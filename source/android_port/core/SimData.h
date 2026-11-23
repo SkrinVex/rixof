@@ -1,0 +1,385 @@
+/*
+    This source file is part of Rigs of Rods
+    Copyright 2005-2012 Pierre-Michel Ricordel
+    Copyright 2007-2012 Thomas Fischer
+    Copyright 2013-2023 Petr Ohlidal
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+*/
+
+#pragma once
+
+#include "OgreMathCompat.h"
+#include "SimConstants.h"
+#include "CmdKeyInertia.h"
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace RoR {
+
+class Actor;
+struct ground_model_t;
+struct shock_t;
+
+struct node_t
+{
+    static const int8_t INVALID_BBOX = -1;
+
+    node_t() { reset(); }
+    node_t(size_t _pos) { reset(); pos = static_cast<NodeNum_t>(_pos); }
+
+    void reset()
+    {
+        RelPosition = Ogre::Vector3::ZERO;
+        AbsPosition = Ogre::Vector3::ZERO;
+        Velocity = Ogre::Vector3::ZERO;
+        Forces = Ogre::Vector3::ZERO;
+        mass = 0.0f;
+        buoyancy = 0.0f;
+        friction_coef = NODE_FRICTION_COEF_DEFAULT;
+        surface_coef = NODE_SURFACE_COEF_DEFAULT;
+        volume_coef = NODE_VOLUME_COEF_DEFAULT;
+        pos = NODENUM_INVALID;
+        nd_coll_bbox_id = INVALID_BBOX;
+        nd_lockgroup = -1;
+
+        nd_cab_node = false;
+        nd_rim_node = false;
+        nd_tyre_node = false;
+        nd_contacter = false;
+        nd_contactable = false;
+        nd_has_ground_contact = false;
+        nd_has_mesh_contact = false;
+        nd_immovable = false;
+        nd_loaded_mass = false;
+        nd_no_ground_contact = false;
+        nd_override_mass = false;
+        nd_under_water = false;
+        nd_no_mouse_grab = false;
+        nd_cinecam_node = false;
+
+        nd_avg_collision_slip = 0.0f;
+        nd_last_collision_slip = Ogre::Vector3::ZERO;
+        nd_last_collision_force = Ogre::Vector3::ZERO;
+        nd_last_collision_gm = nullptr;
+    }
+
+    Ogre::Vector3   RelPosition;
+    Ogre::Vector3   AbsPosition;
+    Ogre::Vector3   Velocity;
+    Ogre::Vector3   Forces;
+
+    Ogre::Real      mass;
+    Ogre::Real      buoyancy;
+    Ogre::Real      friction_coef;
+    Ogre::Real      surface_coef;
+    Ogre::Real      volume_coef;
+
+    NodeNum_t       pos;
+    int16_t         nd_coll_bbox_id;
+    int16_t         nd_lockgroup;
+
+    bool            nd_cab_node:1;
+    bool            nd_rim_node:1;
+    bool            nd_tyre_node:1;
+    bool            nd_contacter:1;
+    bool            nd_contactable:1;
+    bool            nd_has_ground_contact:1;
+    bool            nd_has_mesh_contact:1;
+    bool            nd_immovable:1;
+    bool            nd_loaded_mass:1;
+    bool            nd_no_ground_contact:1;
+    bool            nd_override_mass:1;
+    bool            nd_under_water:1;
+    bool            nd_no_mouse_grab:1;
+    bool            nd_cinecam_node:1;
+
+    Ogre::Real      nd_avg_collision_slip;
+    Ogre::Vector3   nd_last_collision_slip;
+    Ogre::Vector3   nd_last_collision_force;
+    ground_model_t* nd_last_collision_gm;
+};
+
+struct beam_t
+{
+    node_t*         p1 = nullptr;
+    node_t*         p2 = nullptr;
+    float           k = 0.f;
+    float           d = 0.f;
+    float           L = 0.f;
+    float           minmaxposnegstress = 0.f;
+    float           maxposstress = 0.f;
+    float           maxnegstress = 0.f;
+    float           strength = 0.f;
+    float           stress = 0.f;
+    float           plastic_coef = 0.f;
+    int             detacher_group = DEFAULT_DETACHER_GROUP;
+    SpecialBeam     bounded = SpecialBeam::NOSHOCK;
+    BeamType        bm_type = BeamType::BEAM_NORMAL;
+    bool            bm_inter_actor = false;
+    Actor*          bm_locked_actor = nullptr;
+    bool            bm_disabled = false;
+    bool            bm_broken = false;
+
+    float           shortbound = 0.f;
+    float           longbound = 0.f;
+    float           refL = 0.f;
+
+    shock_t*        shock = nullptr;
+
+    float           initial_beam_strength = 0.f;
+    float           default_beam_deform = 0.f;
+    float           default_beam_diameter = 0.f;
+
+    float           debug_k = 0.f;
+    float           debug_d = 0.f;
+    float           debug_v = 0.f;
+};
+
+struct shock_t
+{
+    int   beamid = 0;
+    int   flags = 0;
+    bool  trigger_enabled = true;
+    float trigger_switch_state = 0.f;
+    float trigger_boundary_t = 0.f;
+    int   trigger_cmdlong = 0;
+    int   trigger_cmdshort = 0;
+    bool  trigger_infringing = false;
+    int   last_debug_state = 0;
+
+    float springin = 0.f;
+    float dampin = 0.f;
+    float sprogin = 0.f;
+    float dprogin = 0.f;
+    float springout = 0.f;
+    float dampout = 0.f;
+    float sprogout = 0.f;
+    float dprogout = 0.f;
+
+    float splitin = 0.f;
+    float dslowin = 0.f;
+    float dfastin = 0.f;
+    float splitout = 0.f;
+    float dslowout = 0.f;
+    float dfastout = 0.f;
+
+    float sbd_spring = DEFAULT_SPRING;
+    float sbd_damp = DEFAULT_DAMP;
+    float sbd_break = BEAM_BREAK;
+
+    float shock_precompression = 1.f;
+};
+
+struct collcab_rate_t
+{
+    int rate = 0;
+    int distance = 0;
+};
+
+struct wheel_t
+{
+    int         wh_num_nodes = 0;
+    node_t*     wh_nodes[50] = {};
+    int         wh_num_rim_nodes = 0;
+    node_t*     wh_rim_nodes[50] = {};
+    WheelBraking wh_braking = WheelBraking::NONE;
+    node_t*     wh_arm_node = nullptr;
+    node_t*     wh_near_attach_node = nullptr;
+    node_t*     wh_axis_node_0 = nullptr;
+    node_t*     wh_axis_node_1 = nullptr;
+    WheelPropulsion wh_propulsed = WheelPropulsion::NONE;
+    Ogre::Real  wh_radius = 0.f;
+    Ogre::Real  wh_rim_radius = 0.f;
+    Ogre::Real  wh_speed = 0.f;
+    Ogre::Real  wh_avg_speed = 0.f;
+    Ogre::Real  wh_alb_coef = 1.f;
+    Ogre::Real  wh_tc_coef = 1.f;
+    Ogre::Real  wh_mass = 0.f;
+    Ogre::Real  wh_torque = 0.f;
+    Ogre::Real  wh_last_torque = 0.f;
+    Ogre::Real  wh_last_retorque = 0.f;
+    float       wh_net_rp = 0.f;
+    float       wh_width = 0.f;
+    bool        wh_is_detached = false;
+
+    float debug_rpm = 0.f;
+    float debug_torque = 0.f;
+    Ogre::Vector3 debug_vel = Ogre::Vector3::ZERO;
+    Ogre::Vector3 debug_slip = Ogre::Vector3::ZERO;
+    Ogre::Vector3 debug_force = Ogre::Vector3::ZERO;
+    Ogre::Vector3 debug_scaled_cforce = Ogre::Vector3::ZERO;
+};
+
+struct wheeldetacher_t
+{
+    int wd_wheel_id = 0;
+    int wd_detacher_group = 0;
+};
+
+struct commandbeam_state_t
+{
+    commandbeam_state_t() { std::memset(this, 0, sizeof(commandbeam_state_t)); }
+    int8_t auto_moving_mode;
+    bool   pressed_center_mode:1;
+    bool   auto_move_lock:1;
+};
+
+struct commandbeam_t
+{
+    uint16_t cmb_beam_index = 0;
+    float    cmb_engine_coupling = 1.f;
+    float    cmb_center_length = 1.f;
+    float    cmb_speed = 0.f;
+    float    cmb_boundary_length = 1.f;
+
+    bool     cmb_is_contraction:1;
+    bool     cmb_is_force_restricted:1;
+    bool     cmb_needs_engine:1;
+    bool     cmb_is_autocentering:1;
+    bool     cmb_plays_sound:1;
+    bool     cmb_is_1press:1;
+    bool     cmb_is_1press_center:1;
+
+    std::shared_ptr<commandbeam_state_t> cmb_state;
+};
+
+struct command_t
+{
+    int commandValueState = 0;
+    float commandValue = 0;
+    float triggerInputValue = 0.f;
+    float playerInputValue = 0.f;
+    bool trigger_cmdkeyblock_state = false;
+    std::vector<commandbeam_t> beams;
+    std::vector<int> rotators;
+    Ogre::String description;
+    CmdKeyInertia rotator_inertia;
+    CmdKeyInertia command_inertia;
+};
+
+struct hydrobeam_t
+{
+    uint16_t  hb_beam_index{0};
+    float     hb_ref_length{0};
+    float     hb_speed{0};
+    BitMask_t hb_flags{0};
+    BitMask_t hb_anim_flags{0};
+    float     hb_anim_param{0};
+    CmdKeyInertia hb_inertia;
+};
+
+struct rotator_t
+{
+    bool needs_engine = false;
+    NodeNum_t nodes1[4] = {};
+    NodeNum_t nodes2[4] = {};
+    NodeNum_t axis1 = 0;
+    NodeNum_t axis2 = 0;
+    float angle = 0.f;
+    float rate = 0.f;
+    float force = 0.f;
+    float tolerance = 0.f;
+    float engine_coupling = 0.f;
+    float debug_rate = 0.f;
+    float debug_aerror = 0.f;
+};
+
+class CmdKeyArray
+{
+public:
+    command_t& operator[](int index)
+    {
+        if (index >= 0 && index <= MAX_COMMANDS)
+        {
+            return m_commandkey[index];
+        }
+        else if (index < 0)
+        {
+            return m_virtualkey[index];
+        }
+        else
+        {
+            return m_dummykey;
+        }
+    }
+private:
+    std::array<command_t, MAX_COMMANDS + 1> m_commandkey;
+    std::unordered_map<int, command_t> m_virtualkey;
+    command_t m_dummykey;
+};
+
+struct collision_box_t
+{
+    bool virt = false;
+    bool refined = false;
+    bool selfrotated = false;
+    bool camforced = false;
+    bool enabled = true;
+    CollisionEventFilter event_filter = EVENT_ALL;
+    short eventsourcenum = -1;
+    Ogre::Vector3 lo = Ogre::Vector3::ZERO;
+    Ogre::Vector3 hi = Ogre::Vector3::ZERO;
+    Ogre::Vector3 center = Ogre::Vector3::ZERO;
+    Ogre::Quaternion rot = Ogre::Quaternion::IDENTITY;
+    Ogre::Quaternion unrot = Ogre::Quaternion::IDENTITY;
+    Ogre::Vector3 selfcenter = Ogre::Vector3::ZERO;
+    Ogre::Quaternion selfrot = Ogre::Quaternion::IDENTITY;
+    Ogre::Quaternion selfunrot = Ogre::Quaternion::IDENTITY;
+    Ogre::Vector3 relo = Ogre::Vector3::ZERO;
+    Ogre::Vector3 rehi = Ogre::Vector3::ZERO;
+    Ogre::Vector3 campos = Ogre::Vector3::ZERO;
+    Ogre::Vector3 debug_verts[8] = {};
+    std::string reverb_preset_name;
+};
+typedef std::vector<collision_box_t*> CollisionBoxPtrVec;
+
+struct ground_model_t
+{
+    float va = 3.0f;
+    float ms = 1.2f;
+    float mc = 0.75f;
+    float t2 = 0.01f;
+    float vs = 6.0f;
+    float alpha = 2.0f;
+    float strength = 1.0f;
+
+    float fluid_density = 0.0f;
+    float flow_consistency_index = 0.0f;
+    float flow_behavior_index = 1.0f;
+    float solid_ground_level = 0.0f;
+    float drag_anisotropy = 0.0f;
+
+    int fx_type = 0;
+    Ogre::ColourValue fx_colour;
+    char name[256] = {};
+    char basename[256] = {};
+    char particle_name[256] = {};
+
+    int fx_particle_amount = 20;
+    float fx_particle_min_velo = 5.0f;
+    float fx_particle_max_velo = 99999.0f;
+    float fx_particle_fade = -1.0f;
+    float fx_particle_timedelta = 1.0f;
+    float fx_particle_velo_factor = 0.7f;
+    float fx_particle_ttl = 2.0f;
+};
+
+struct SubmeshCabTri
+{
+    NodeNum_t nodes[3] = {NODENUM_INVALID, NODENUM_INVALID, NODENUM_INVALID};
+    float u[3] = {0.f, 0.f, 0.f};
+    float v[3] = {0.f, 0.f, 0.f};
+    bool backmesh = false;
+    bool contact = false;
+};
+
+} // namespace RoR

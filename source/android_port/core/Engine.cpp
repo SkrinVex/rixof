@@ -1,0 +1,774 @@
+/*
+    This source file is part of Rigs of Rods
+    Copyright 2005-2012 Pierre-Michel Ricordel
+    Copyright 2007-2012 Thomas Fischer
+    Copyright 2013-2023 Petr Ohlidal
+
+    Rigs of Rods is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License version 3, as
+    published by the Free Software Foundation.
+*/
+
+#include "Engine.h"
+#include "RoRActor.h"
+#include "ApproxMath.h"
+
+#include <algorithm>
+#include <cmath>
+
+using namespace Ogre;
+using namespace RoR;
+
+Engine::Engine(float _min_rpm, float _max_rpm, float torque, float reverse_gear, float neutral_gear, std::vector<float> forward_gears, float diff_ratio, Actor* actor)
+    : m_actor(actor)
+    , m_num_gears(static_cast<int>(forward_gears.size()))
+    , m_braking_torque(-torque / 5.0f)
+    , m_diff_ratio(diff_ratio)
+    , m_engine_torque(torque)
+    , m_engine_max_rpm(std::abs(_max_rpm))
+    , m_engine_min_rpm(std::abs(_min_rpm))
+    , m_engine_idle_rpm(std::min(std::abs(_min_rpm), 800.0f))
+    , m_torque_curve(new TorqueCurve())
+{
+    m_full_rpm_range = (m_engine_max_rpm - m_engine_min_rpm);
+    m_one_third_rpm_range = m_full_rpm_range / 3.0f;
+    m_half_rpm_range = m_full_rpm_range / 2.0f;
+
+    m_gear_ratios.push_back(-reverse_gear * diff_ratio);
+    m_gear_ratios.push_back(neutral_gear * diff_ratio);
+    for (float gear : forward_gears)
+        m_gear_ratios.push_back(gear * diff_ratio);
+}
+
+Engine::~Engine()
+{
+    delete m_torque_curve;
+    m_torque_curve = nullptr;
+}
+
+void Engine::SetTurboOptions(int type, float tinertiaFactor, int nturbos, float param1, float param2, float param3, float param4, float param5, float param6, float param7, float param8, float param9, float param10, float param11)
+{
+    m_engine_has_turbo = true;
+    m_engine_turbo_mode = NEW;
+    m_num_turbos = std::min(nturbos, MAXTURBO);
+    m_turbo_ver = type;
+    m_turbo_inertia_factor = tinertiaFactor;
+
+    if (param2 != 9999)
+        m_turbo_engine_rpm_operation = param2;
+
+    if (m_turbo_ver == 1)
+    {
+        for (int i = 0; i < m_num_turbos; i++)
+            m_engine_addi_torque[i] = param1 / static_cast<float>(m_num_turbos);
+    }
+    else
+    {
+        float turbo_max_psi = param1;
+        m_max_turbo_rpm = turbo_max_psi * 10000.0f;
+        m_turbo_has_bov = (param3 == 1);
+        if (param3 != 9999) m_min_bov_psi = param4;
+        m_turbo_has_wastegate = (param5 == 1);
+        if (param6 != 9999) m_min_wastegate_psi = param6 * 10000.0f;
+        if (param7 != 9999)
+        {
+            m_turbo_wg_threshold_n = 1.0f - param7;
+            m_turbo_wg_threshold_p = 1.0f + param7;
+        }
+        m_turbo_has_antilag = (param8 == 1);
+        if (param9 != 9999) m_antilag_rand_chance = param9;
+        if (param10 != 9999) m_antilag_min_rpm = param10;
+        if (param11 != 9999) m_antilag_power_factor = param11;
+    }
+}
+
+void Engine::SetEngineOptions(float einertia, char etype, float eclutch, float ctime, float stime, float pstime, float irpm, float srpm, float maximix, float minimix, float ebraking)
+{
+    m_engine_inertia = einertia;
+    m_engine_type = etype;
+    m_clutch_force = eclutch;
+
+    if (ctime > 0) m_clutch_time = ctime;
+    if (stime > 0) m_shift_time = stime;
+    if (pstime > 0) m_post_shift_time = pstime;
+    if (irpm > 0) m_engine_idle_rpm = irpm;
+    if (srpm > 0) m_engine_stall_rpm = srpm;
+    if (maximix > 0) m_max_idle_mixture = maximix;
+    if (minimix > 0) m_min_idle_mixture = minimix;
+    if (ebraking > 0) m_braking_torque = -ebraking;
+
+    m_shift_time = std::max(0.0f, m_shift_time);
+    m_post_shift_time = std::max(0.0f, m_post_shift_time);
+    m_clutch_time = Math::Clamp(m_clutch_time, 0.0f, 0.9f * m_shift_time);
+    m_engine_stall_rpm = Math::Clamp(m_engine_stall_rpm, 0.0f, 0.9f * m_engine_idle_rpm);
+
+    if (etype == 'c')
+    {
+        m_engine_has_air = false;
+        m_engine_has_turbo = false;
+        m_engine_is_electric = false;
+        if (m_clutch_force < 0.0f) m_clutch_force = 5000.0f;
+    }
+    else if (etype == 'e')
+    {
+        m_engine_is_electric = true;
+        m_engine_has_air = false;
+        m_engine_has_turbo = false;
+        if (m_clutch_force < 0.0f) m_clutch_force = 5000.0f;
+    }
+    else
+    {
+        m_engine_is_electric = false;
+        if (m_clutch_force < 0.0f) m_clutch_force = 10000.0f;
+    }
+}
+
+void Engine::UpdateEngine(float dt, int doUpdate)
+{
+    float acc = m_cur_acc;
+    acc = std::max(getIdleMixture(), acc);
+    acc = std::max(getPrimeMixture(), acc);
+
+    if (m_engine_has_air)
+    {
+        m_air_pressure += dt * m_cur_engine_rpm;
+        if (m_air_pressure > 50000.0f)
+            m_air_pressure = 0.0f;
+    }
+
+    if (m_engine_has_turbo)
+    {
+        if (m_engine_turbo_mode == OLD)
+        {
+            float turbotorque = -m_cur_turbo_rpm[0] / 200000.0f;
+            float turboInertia = 0.000003f;
+            if (m_cur_turbo_rpm[0] < 200000.0f && m_engine_is_running && m_cur_acc > 0.06f)
+                turbotorque += 1.5f * m_cur_acc * (m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm));
+            else
+                turbotorque += 0.1f * (m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm));
+            m_cur_turbo_rpm[0] += dt * turbotorque / turboInertia;
+        }
+        else
+        {
+            for (int i = 0; i < m_num_turbos; i++)
+            {
+                float turbotorque = -m_cur_turbo_rpm[i] / std::max(1.0f, m_max_turbo_rpm);
+                float turboBOVtorque = -m_turbo_bov_rpm[i] / std::max(1.0f, m_max_turbo_rpm);
+                float turboInertia = 0.000003f * m_turbo_inertia_factor;
+
+                float denom = std::max(1.0f, m_engine_max_rpm - m_turbo_engine_rpm_operation);
+                if (m_cur_engine_rpm >= m_turbo_engine_rpm_operation)
+                {
+                    if (m_cur_turbo_rpm[i] <= m_max_turbo_rpm && m_engine_is_running && acc > 0.06f)
+                    {
+                        if (m_turbo_has_wastegate)
+                        {
+                            if (m_cur_turbo_rpm[i] < m_min_wastegate_psi * m_turbo_wg_threshold_p && !m_turbo_flutters)
+                            {
+                                turbotorque += 1.5f * acc * ((m_cur_engine_rpm - m_turbo_engine_rpm_operation) / denom);
+                            }
+                            else
+                            {
+                                m_turbo_flutters = true;
+                                turbotorque -= (m_cur_turbo_rpm[i] / std::max(1.0f, m_max_turbo_rpm)) * 1.5f;
+                            }
+                            if (m_turbo_flutters && m_cur_turbo_rpm[i] < m_min_wastegate_psi * m_turbo_wg_threshold_n)
+                                m_turbo_flutters = false;
+                        }
+                        else
+                        {
+                            turbotorque += 1.5f * acc * ((m_cur_engine_rpm - m_turbo_engine_rpm_operation) / denom);
+                        }
+                    }
+                    else
+                    {
+                        turbotorque += 0.1f * ((m_cur_engine_rpm - m_turbo_engine_rpm_operation) / denom);
+                    }
+
+                    if (m_turbo_has_wastegate)
+                    {
+                        if (m_cur_turbo_rpm[i] > m_min_wastegate_psi * 0.95f)
+                            turboInertia *= 0.7f;
+                        else
+                            turboInertia *= 1.3f;
+                    }
+                }
+
+                if (!m_turbo_has_bov && m_cur_turbo_rpm[i] > 130000.0f && m_cur_acc < 0.06f)
+                    turbotorque += turbotorque * 2.5f;
+
+                if (m_turbo_has_antilag && m_cur_acc < 0.5f)
+                {
+                    float f = frand();
+                    if (m_cur_engine_rpm > m_antilag_min_rpm && f > m_antilag_rand_chance)
+                    {
+                        if (m_cur_turbo_rpm[i] > m_max_turbo_rpm * 0.35f && m_cur_turbo_rpm[i] < m_max_turbo_rpm)
+                            turbotorque -= turbotorque * (f * m_antilag_power_factor);
+                    }
+                }
+
+                m_cur_turbo_rpm[i] += dt * turbotorque / std::max(1e-9f, turboInertia);
+
+                if (m_turbo_has_bov)
+                {
+                    if (m_turbo_bov_rpm[i] < m_cur_turbo_rpm[i])
+                        turboBOVtorque += 1.5f * acc * (m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm));
+                    else
+                        turboBOVtorque += 0.07f * (m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm));
+
+                    if (m_cur_acc < 0.06f && m_cur_turbo_rpm[i] > m_min_bov_psi * 10000.0f)
+                        m_turbo_bov_rpm[i] += dt * turboBOVtorque / (turboInertia * 0.1f);
+                    else if (m_turbo_bov_rpm[i] < m_cur_turbo_rpm[i])
+                        m_turbo_bov_rpm[i] += dt * turboBOVtorque / (turboInertia * 0.05f);
+                    else
+                        m_turbo_bov_rpm[i] += dt * turboBOVtorque / turboInertia;
+                }
+            }
+        }
+    }
+
+    float totaltorque = 0.0f;
+
+    if (m_engine_is_running && m_contact)
+        totaltorque += m_braking_torque * m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm) * (1.0f - m_cur_acc);
+    else if (!m_contact || !m_starter)
+        totaltorque += m_braking_torque;
+
+    if (m_cur_engine_rpm > 100.0f)
+        totaltorque -= 8.0f * m_hydropump_state / (m_cur_engine_rpm * 0.105f * dt);
+
+    if (m_engine_is_running && m_contact && m_cur_engine_rpm < (m_engine_max_rpm * 1.25f))
+    {
+        m_cur_engine_torque = getEnginePower() * acc;
+        totaltorque += m_cur_engine_torque;
+    }
+
+    if (!m_engine_is_electric && m_engine_is_running && m_cur_engine_rpm < m_engine_stall_rpm)
+    {
+        this->stopEngine();
+    }
+
+    if (m_contact && !m_engine_is_running)
+    {
+        if (m_engine_is_electric)
+        {
+            if (m_starter) m_engine_is_running = true;
+        }
+        else
+        {
+            if (m_cur_engine_rpm < m_engine_idle_rpm)
+            {
+                if (m_starter)
+                    totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
+            }
+            else
+            {
+                m_engine_is_running = true;
+            }
+        }
+    }
+
+    if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
+    {
+        totaltorque -= m_cur_clutch_torque / m_gear_ratios[m_cur_gear + 1];
+    }
+
+    m_cur_engine_rpm += dt * totaltorque / std::max(0.1f, m_engine_inertia);
+
+    if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
+    {
+        float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(m_gear_ratios[m_cur_gear + 1]);
+        float force_threshold = 1.5f * std::max(m_engine_torque, getEnginePower()) * gear2;
+        float gearboxspinner = m_cur_engine_rpm / m_gear_ratios[m_cur_gear + 1];
+        m_cur_clutch_torque = (gearboxspinner - m_cur_wheel_revolutions) * m_cur_clutch * m_clutch_force;
+        m_cur_clutch_torque = Math::Clamp(m_cur_clutch_torque, -force_threshold, +force_threshold);
+        m_cur_clutch_torque *= 1.0f - approx_exp(-std::abs(gearboxspinner - m_cur_wheel_revolutions));
+    }
+    else
+    {
+        m_cur_clutch_torque = 0.0f;
+    }
+
+    m_cur_engine_rpm = std::max(0.0f, m_cur_engine_rpm);
+
+    if (m_auto_mode < SimGearboxMode::MANUAL)
+    {
+        if (m_shifting)
+        {
+            m_shift_clock += dt;
+            if (m_shift_val)
+            {
+                float declutchTime = std::min(m_shift_time - m_clutch_time, m_clutch_time);
+                if (declutchTime > 1e-6f && m_shift_clock <= declutchTime)
+                {
+                    float ratio = std::pow(1.0f - (m_shift_clock / declutchTime), 2.0f);
+                    m_cur_clutch = std::min(ratio, m_cur_clutch);
+                    m_cur_acc = std::min(ratio, m_auto_cur_acc);
+                }
+                else
+                {
+                    if (m_autoselect != NEUTRAL)
+                    {
+                        m_cur_gear += m_shift_val;
+                        m_cur_gear = Math::Clamp(m_cur_gear, -1, m_num_gears);
+                    }
+                    m_shift_val = 0;
+                }
+            }
+
+            if (m_shift_clock > m_shift_time)
+            {
+                setAcc(m_auto_cur_acc);
+                m_shifting = 0;
+                m_post_shifting = 1;
+                m_post_shift_clock = 0.0f;
+            }
+            else if (!m_shift_val && m_cur_gear && m_clutch_time > 1e-6f && m_shift_clock >= (m_shift_time - m_clutch_time))
+            {
+                float timer = m_shift_clock - (m_shift_time - m_clutch_time);
+                float ratio = std::sqrt(std::max(0.0f, timer / m_clutch_time));
+                m_cur_acc = (m_auto_cur_acc / 2.0f) * ratio;
+            }
+        }
+
+        if (m_post_shifting)
+        {
+            m_post_shift_clock += dt;
+            if (m_post_shift_clock > m_post_shift_time || m_post_shift_time <= 1e-6f)
+            {
+                m_post_shifting = 0;
+            }
+            else if (m_auto_cur_acc > 0.0f)
+            {
+                float ratio = m_post_shift_clock / m_post_shift_time;
+                m_cur_acc = (m_auto_cur_acc / 2.0f) + (m_auto_cur_acc / 2.0f) * ratio;
+            }
+            else if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
+            {
+                float gearboxspinner = m_cur_engine_rpm / m_gear_ratios[m_cur_gear + 1];
+                if (m_cur_wheel_revolutions > gearboxspinner)
+                {
+                    float ratio = std::sqrt(m_post_shift_clock / m_post_shift_time);
+                    m_cur_clutch = std::max(m_cur_clutch, ratio);
+                }
+            }
+        }
+
+        // Auto clutch
+        float declutchRPM = m_engine_min_rpm * 0.75f + m_engine_stall_rpm * 0.25f;
+        if (m_cur_gear == 0 || m_cur_engine_rpm < declutchRPM)
+        {
+            m_cur_clutch = 0.0f;
+        }
+        else if (m_cur_engine_rpm < m_engine_min_rpm && m_engine_min_rpm > declutchRPM)
+        {
+            float clutch = (m_cur_engine_rpm - declutchRPM) / (m_engine_min_rpm - declutchRPM);
+            m_cur_clutch = std::min(clutch * clutch, m_cur_clutch);
+        }
+        else if (!m_shift_val && m_cur_engine_rpm > m_engine_min_rpm && m_cur_clutch < 1.0f && m_cur_gear != 0)
+        {
+            float gearRatio = m_gear_ratios[m_cur_gear + 1];
+            float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(gearRatio);
+            float threshold = 1.5f * getEnginePower(m_cur_engine_rpm) * gear2;
+            float gearboxspinner = m_cur_engine_rpm / gearRatio;
+            float clutchTorque = (gearboxspinner - m_cur_wheel_revolutions) * m_clutch_force;
+            float reTorque = Math::Clamp(clutchTorque, -threshold, +threshold) / gearRatio;
+
+            float range = std::max(1.0f, (m_engine_max_rpm - m_engine_min_rpm) * 0.4f * std::sqrt(std::max(0.2f, acc)));
+            float powerRatio = std::min((m_cur_engine_rpm - m_engine_min_rpm) / range, 1.0f);
+            float engineTorque = getEnginePower() * std::min(m_cur_acc, 0.9f) * powerRatio;
+
+            float torqueDiff = std::min(engineTorque, std::abs(reTorque));
+            float clutch = (std::abs(reTorque) > 1e-5f) ? (torqueDiff / std::abs(reTorque)) : 1.0f;
+            m_cur_clutch = std::max(m_cur_clutch, clutch);
+        }
+
+        m_cur_clutch = Math::Clamp(m_cur_clutch, 0.0f, 1.0f);
+    }
+
+    if (doUpdate && !m_shifting && !m_post_shifting && m_actor)
+    {
+        float velocity = m_actor->ar_nodes[0].Velocity.length();
+        Vector3 hdir = m_actor->GetCameraDir();
+        if (hdir != Vector3::ZERO)
+            velocity = hdir.dotProduct(m_actor->ar_nodes[0].Velocity);
+
+        if (m_actor->ar_num_wheels > 0 && m_actor->ar_wheels[0].wh_radius != 0.0f)
+            m_ref_wheel_revolutions = velocity / m_actor->ar_wheels[0].wh_radius * RAD_PER_SEC_TO_RPM;
+
+        if (!m_engine_is_electric && m_auto_mode == SimGearboxMode::AUTO && (m_autoselect == DRIVE || m_autoselect == TWO) && m_cur_gear > 0)
+        {
+            if ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||
+                m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] > m_engine_max_rpm - 100.0f)
+            {
+                if ((m_autoselect == DRIVE && m_cur_gear < m_num_gears && m_cur_clutch > 0.99f) ||
+                    (m_autoselect == TWO && m_cur_gear < std::min(2, m_num_gears)))
+                {
+                    m_kickdown_delay_counter = 100;
+                    shift(1);
+                }
+            }
+            else if (m_cur_gear > 1 && m_ref_wheel_revolutions * m_gear_ratios[m_cur_gear] < m_engine_max_rpm &&
+                (m_cur_engine_rpm < m_engine_min_rpm ||
+                 (m_cur_engine_rpm < m_engine_min_rpm + m_shift_behaviour * m_half_rpm_range / 2.0f &&
+                  getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear]) >
+                  getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1]))))
+            {
+                shift(-1);
+            }
+
+            int newGear = m_cur_gear;
+            m_rpms.push_front(m_cur_engine_rpm);
+            m_accs.push_front(acc);
+            m_brakes.push_front(m_actor->ar_brake);
+
+            float avgRPM50 = 0, avgRPM200 = 0, avgAcc50 = 0, avgAcc200 = 0, avgBrake50 = 0, avgBrake200 = 0;
+            for (unsigned int i = 0; i < m_accs.size(); i++)
+            {
+                if (i < 50)
+                {
+                    avgRPM50 += m_rpms[i];
+                    avgAcc50 += m_accs[i];
+                    avgBrake50 += m_brakes[i];
+                }
+                avgRPM200 += m_rpms[i];
+                avgAcc200 += m_accs[i];
+                avgBrake200 += m_brakes[i];
+            }
+
+            avgRPM50 /= static_cast<float>(std::min<size_t>(m_rpms.size(), 50));
+            avgAcc50 /= static_cast<float>(std::min<size_t>(m_accs.size(), 50));
+            avgBrake50 /= static_cast<float>(std::min<size_t>(m_brakes.size(), 50));
+            avgRPM200 /= static_cast<float>(m_rpms.size());
+            avgAcc200 /= static_cast<float>(m_accs.size());
+            avgBrake200 /= static_cast<float>(m_brakes.size());
+
+            if (avgAcc50 > 0.8f || avgAcc200 > 0.8f || avgBrake50 > 0.8f || avgBrake200 > 0.8f)
+                m_shift_behaviour = std::min(m_shift_behaviour + 0.01f, 1.0f);
+            else if (acc < 0.5f && avgAcc50 < 0.5f && avgAcc200 < 0.5f && m_actor->ar_brake < 0.5f && avgBrake50 < 0.5f && avgBrake200 < 0.5f)
+                m_shift_behaviour /= 1.01f;
+
+            if (avgAcc50 > 0.8f && m_cur_engine_rpm < m_engine_max_rpm - m_one_third_rpm_range)
+            {
+                while (newGear > 1 && m_cur_wheel_revolutions * m_gear_ratios[newGear] < m_engine_max_rpm - m_one_third_rpm_range &&
+                       getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[newGear]) * m_gear_ratios[newGear] >
+                       getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[newGear + 1]) * m_gear_ratios[newGear + 1])
+                {
+                    newGear--;
+                }
+            }
+            else if (m_cur_gear < (m_autoselect == TWO ? std::min(2, m_num_gears) : m_num_gears) &&
+                     avgBrake200 < 0.2f && acc < std::min(avgAcc200 + 0.1f, 1.0f) && m_cur_engine_rpm > avgRPM200 - m_full_rpm_range / 20.0f)
+            {
+                if (avgAcc200 < 0.6f && avgAcc200 > 0.4f && m_cur_engine_rpm > m_engine_min_rpm + m_one_third_rpm_range && m_cur_engine_rpm < m_engine_max_rpm - m_one_third_rpm_range)
+                {
+                    if (newGear + 2 < static_cast<int>(m_gear_ratios.size()) &&
+                        m_cur_wheel_revolutions * m_gear_ratios[newGear + 2] > m_engine_min_rpm + m_one_third_rpm_range)
+                        newGear++;
+                }
+                else if (avgAcc200 < 0.4f && avgAcc200 > 0.2f && m_cur_engine_rpm > m_engine_min_rpm + m_one_third_rpm_range)
+                {
+                    if (newGear + 2 < static_cast<int>(m_gear_ratios.size()) &&
+                        m_cur_wheel_revolutions * m_gear_ratios[newGear + 2] > m_engine_min_rpm + m_one_third_rpm_range / 2.0f)
+                        newGear++;
+                }
+                else if (avgAcc200 < 0.2f && m_cur_engine_rpm > m_engine_min_rpm + m_one_third_rpm_range / 2.0f && m_cur_engine_rpm < m_engine_min_rpm + m_half_rpm_range)
+                {
+                    if (newGear + 2 < static_cast<int>(m_gear_ratios.size()) &&
+                        m_cur_wheel_revolutions * m_gear_ratios[newGear + 2] > m_engine_min_rpm + m_one_third_rpm_range / 2.0f)
+                        newGear++;
+                }
+
+                if (newGear > m_cur_gear)
+                {
+                    m_upshift_delay_counter++;
+                    if (m_upshift_delay_counter <= 100 * m_shift_behaviour)
+                        newGear = m_cur_gear;
+                }
+                else
+                {
+                    m_upshift_delay_counter = 0;
+                }
+            }
+
+            if (newGear < m_cur_gear && m_kickdown_delay_counter > 0)
+                newGear = m_cur_gear;
+            m_kickdown_delay_counter = std::max(0, m_kickdown_delay_counter - 1);
+
+            if ((newGear < m_cur_gear && std::abs(m_cur_wheel_revolutions * (m_gear_ratios[newGear + 1] - m_gear_ratios[m_cur_gear + 1])) > m_one_third_rpm_range / 6.0f) ||
+                (newGear > m_cur_gear && std::abs(m_cur_wheel_revolutions * (m_gear_ratios[newGear + 1] - m_gear_ratios[m_cur_gear + 1])) > m_one_third_rpm_range / 3.0f))
+            {
+                if (std::abs(m_actor->GetGForces().y) < 0.25f)
+                    shiftTo(newGear);
+            }
+
+            if (m_accs.size() > 200)
+            {
+                m_rpms.pop_back();
+                m_accs.pop_back();
+                m_brakes.pop_back();
+            }
+
+            if (m_auto_mode <= SimGearboxMode::SEMI_AUTO && m_cur_gear != 0)
+            {
+                if (std::abs(m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1]) > m_engine_max_rpm * 1.25f)
+                {
+                    float clutch = 1.0f / (1.0f + std::abs(m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] - m_engine_max_rpm * 1.25f) / 2.0f);
+                    m_cur_clutch = std::min(clutch, m_cur_clutch);
+                }
+                if (m_cur_gear * m_cur_wheel_revolutions < -10.0f)
+                {
+                    float clutch = 1.0f / (1.0f + std::abs(-10.0f - m_cur_gear * m_cur_wheel_revolutions) / 2.0f);
+                    m_cur_clutch = std::min(clutch, m_cur_clutch);
+                }
+            }
+        }
+    }
+}
+
+void Engine::toggleAutoMode()
+{
+    m_auto_mode = static_cast<SimGearboxMode>((static_cast<int>(m_auto_mode) + 1) % 3); // AUTO -> SEMI_AUTO -> MANUAL -> AUTO
+    if (m_auto_mode == SimGearboxMode::AUTO)
+    {
+        if (m_cur_gear > 0) m_autoselect = DRIVE;
+        else if (m_cur_gear < 0) m_autoselect = REAR;
+        else m_autoselect = NEUTRAL;
+    }
+    else
+    {
+        m_autoselect = MANUALMODE;
+    }
+}
+
+void Engine::setAutoMode(SimGearboxMode mode)
+{
+    m_auto_mode = mode;
+    if (m_auto_mode == SimGearboxMode::AUTO)
+    {
+        if (m_cur_gear > 0) m_autoselect = DRIVE;
+        else if (m_cur_gear < 0) m_autoselect = REAR;
+        else m_autoselect = NEUTRAL;
+    }
+    else
+    {
+        m_autoselect = MANUALMODE;
+    }
+}
+
+void Engine::setAcc(float val) { m_cur_acc = val; }
+float Engine::getAcc() { return m_cur_acc; }
+
+float Engine::getTurboPSI()
+{
+    if (m_engine_turbo_mode == OLD) return m_cur_turbo_rpm[0] / 10000.0f;
+    float turboPSI = 0.0f;
+    for (int i = 0; i < m_num_turbos; i++)
+        turboPSI += (m_turbo_has_bov ? m_turbo_bov_rpm[i] : m_cur_turbo_rpm[i]) / 10000.0f;
+    return turboPSI;
+}
+
+float Engine::getSmoke()
+{
+    if (m_engine_is_running)
+        return m_cur_acc * (1.0f - m_cur_turbo_rpm[0] / std::max(1.0f, m_max_turbo_rpm));
+    return -1.0f;
+}
+
+void Engine::setRPM(float rpm) { m_cur_engine_rpm = rpm; }
+void Engine::setPrime(bool p) { m_engine_is_priming = p; }
+void Engine::setHydroPump(float work) { m_hydropump_state = work; }
+void Engine::setWheelSpin(float rpm) { m_cur_wheel_revolutions = rpm; }
+
+void Engine::setTCaseRatio(float ratio)
+{
+    if (ratio < 1.0f) return;
+    for (float& g : m_gear_ratios) g /= m_tcase_ratio;
+    m_tcase_ratio = ratio;
+    for (float& g : m_gear_ratios) g *= m_tcase_ratio;
+}
+
+float Engine::getGearRatio(int pos)
+{
+    if (pos < -1 || pos > m_num_gears) return 0.f;
+    return (m_gear_ratios[pos + 1] / m_tcase_ratio) / m_diff_ratio;
+}
+
+float Engine::getCrankFactor()
+{
+    float minWorkingRPM = m_engine_idle_rpm * 1.1f;
+    float denom = std::max(1.0f, m_engine_max_rpm - minWorkingRPM);
+    float rpmRatio = Math::Clamp((m_cur_engine_rpm - minWorkingRPM) / denom, 0.0f, 1.0f);
+    return 5.0f * rpmRatio;
+}
+
+void Engine::toggleContact() { m_contact = !m_contact; }
+
+void Engine::startEngine()
+{
+    this->offStart();
+    m_contact = true;
+    m_cur_engine_rpm = m_engine_idle_rpm;
+    m_engine_is_running = true;
+    if (m_auto_mode <= SimGearboxMode::SEMI_AUTO)
+        m_cur_gear = 1;
+    if (m_auto_mode == SimGearboxMode::AUTO)
+        m_autoselect = DRIVE;
+}
+
+void Engine::offStart()
+{
+    m_air_pressure = 0.0f;
+    m_autoselect = MANUALMODE;
+    m_contact = false;
+    m_cur_acc = 0.0f;
+    m_cur_clutch = 0.0f;
+    m_cur_clutch_torque = 0.0f;
+    m_cur_engine_rpm = 0.0f;
+    m_cur_gear = 0;
+    m_post_shifting = 0;
+    m_engine_is_running = false;
+    m_shifting = 0;
+    m_shift_val = 0;
+    if (m_auto_mode == SimGearboxMode::AUTO) m_autoselect = NEUTRAL;
+    for (int i = 0; i < m_num_turbos; i++)
+    {
+        m_cur_turbo_rpm[i] = 0.0f;
+        m_turbo_bov_rpm[i] = 0.0f;
+    }
+}
+
+void Engine::setGear(int v) { m_cur_gear = Math::Clamp(v, -1, m_num_gears); }
+void Engine::setGearRange(int v) { m_cur_gear_range = v; }
+void Engine::stopEngine() { m_engine_is_running = false; }
+
+float Engine::getAccToHoldRPM()
+{
+    float p = std::max(1.0f, getEnginePower());
+    return (-m_braking_torque * std::pow(m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm), 2.0f)) / p;
+}
+
+void Engine::autoSetAcc(float val)
+{
+    m_auto_cur_acc = val;
+    if (!m_shifting) setAcc(val);
+}
+
+void Engine::shift(int val)
+{
+    if (!val || m_cur_gear + val < -1 || m_cur_gear + val > getNumGears())
+        return;
+    if (m_auto_mode < SimGearboxMode::MANUAL)
+    {
+        m_shift_val = val;
+        m_shifting = 1;
+        m_shift_clock = 0.0f;
+    }
+    else
+    {
+        m_cur_gear += val;
+    }
+}
+
+void Engine::shiftTo(int newGear)
+{
+    shift(newGear - m_cur_gear);
+}
+
+void Engine::updateShifts()
+{
+    if (m_autoselect == MANUALMODE) return;
+
+    if (m_autoselect == REAR) m_cur_gear = -1;
+    else if (m_autoselect == NEUTRAL) m_cur_gear = 0;
+    else if (m_autoselect == ONE) m_cur_gear = 1;
+    else
+    {
+        int newGear = 1;
+        while (newGear < m_num_gears && m_cur_wheel_revolutions > 0.0f &&
+               m_cur_wheel_revolutions * m_gear_ratios[newGear + 1] > m_engine_max_rpm - 100.0f)
+        {
+            newGear++;
+        }
+        m_cur_gear = newGear;
+        if (m_autoselect == TWO) m_cur_gear = std::min(m_cur_gear, 2);
+    }
+}
+
+void Engine::autoShiftSet(int mode)
+{
+    m_autoselect = static_cast<autoswitch>(mode);
+    if (m_engine_is_electric && m_autoselect > DRIVE)
+        m_autoselect = DRIVE;
+    updateShifts();
+}
+
+void Engine::autoShiftUp()
+{
+    if (m_autoselect != REAR)
+    {
+        m_autoselect = static_cast<autoswitch>(m_autoselect - 1);
+        updateShifts();
+    }
+}
+
+void Engine::autoShiftDown()
+{
+    if ((m_engine_is_electric && m_autoselect != DRIVE) ||
+        (!m_engine_is_electric && m_autoselect != ONE))
+    {
+        m_autoselect = static_cast<autoswitch>(m_autoselect + 1);
+        updateShifts();
+    }
+}
+
+void Engine::setManualClutch(float val)
+{
+    if (m_auto_mode >= SimGearboxMode::MANUAL)
+    {
+        val = std::max(0.0f, val);
+        m_cur_clutch = 1.0f - val;
+    }
+}
+
+float Engine::getTurboPower()
+{
+    if (!m_engine_has_turbo || m_engine_turbo_mode != NEW) return 0.0f;
+    float atValue = 0.0f;
+    if (m_turbo_ver == 1)
+    {
+        for (int i = 0; i < m_num_turbos; i++)
+            atValue += m_engine_addi_torque[i] * (m_cur_turbo_rpm[i] / std::max(1.0f, m_max_turbo_rpm));
+    }
+    else
+    {
+        atValue = (((getTurboPSI() * 6.8f) * m_engine_torque) / 100.0f);
+    }
+    return atValue;
+}
+
+float Engine::getEnginePower(float rpm)
+{
+    float tqValue = 1.0f;
+    if (m_torque_curve)
+        tqValue = m_torque_curve->getEngineTorque(rpm);
+    return (m_engine_torque * tqValue) + getTurboPower();
+}
+
+float Engine::getIdleMixture()
+{
+    if (m_cur_engine_rpm <= m_engine_idle_rpm)
+        return m_max_idle_mixture;
+    return m_min_idle_mixture;
+}
+
+float Engine::getPrimeMixture()
+{
+    if (m_engine_is_priming)
+    {
+        float crankfactor = getCrankFactor();
+        if (crankfactor < 0.9f) return 1.0f;
+        else if (crankfactor < 1.0f) return 10.0f * (1.0f - crankfactor);
+    }
+    return 0.0f;
+}

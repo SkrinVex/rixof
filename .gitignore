@@ -41,3 +41,8 @@ tmp
 Stamp
 *.tar.gz
 *.zip
+
+# Android Port / Godot 4 GDExtension
+external/godot-cpp/
+godot_project/.godot/
+godot_project/bin/*.so
