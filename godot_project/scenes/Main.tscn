@@ -1,0 +1,385 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
+sky_top_color = Color(0.14, 0.19, 0.27, 1)
+sky_horizon_color = Color(0.28, 0.34, 0.42, 1)
+ground_bottom_color = Color(0.09, 0.10, 0.12, 1)
+ground_horizon_color = Color(0.20, 0.22, 0.26, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("ProceduralSkyMaterial_1")
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 2
+ambient_light_color = Color(0.65, 0.68, 0.74, 1)
+ambient_light_energy = 0.65
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 512, 25, 512)
+light_energy = 1.15
+shadow_enabled = false
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(520, 4, 520)
+fov = 65.0
+near = 0.15
+far = 600.0
+
+[node name="RoRSimulationNode" type="RoRSimulationNode" parent="."]
+
+[node name="TerrainMesh" type="MeshInstance3D" parent="."]
+
+[node name="ObstaclesRoot" type="Node3D" parent="."]
+
+[node name="VehicleBodyMesh" type="MeshInstance3D" parent="."]
+
+[node name="VehicleWheelMesh" type="MeshInstance3D" parent="."]
+
+[node name="VehicleBeamMesh" type="MeshInstance3D" parent="."]
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+
+[node name="MainMenuPanel" type="PanelContainer" parent="UILayer"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -210.0
+offset_top = -170.0
+offset_right = 210.0
+offset_bottom = 170.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/MainMenuPanel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Title" type="Label" parent="UILayer/MainMenuPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.94, 0.97, 1)
+theme_override_font_sizes/font_size = 26
+text = "RIGS OF RODS"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="UILayer/MainMenuPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.68, 0.75, 1)
+theme_override_font_sizes/font_size = 13
+text = "SOFT-BODY PHYSICS PORT • GODOT 4 + C++ GDEXTENSION"
+horizontal_alignment = 1
+
+[node name="BtnPlay" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "PLAY"
+
+[node name="BtnSettings" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "SETTINGS"
+
+[node name="BtnExit" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "EXIT"
+
+[node name="SettingsPanel" type="PanelContainer" parent="UILayer"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -260.0
+offset_top = -200.0
+offset_right = 260.0
+offset_bottom = 200.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/SettingsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Heading" type="Label" parent="UILayer/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.94, 0.97, 1)
+theme_override_font_sizes/font_size = 22
+text = "SETTINGS"
+horizontal_alignment = 1
+
+[node name="BtnVehicle" type="Button" parent="UILayer/SettingsPanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "VEHICLE: DAF Semi Truck"
+
+[node name="SensRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LblSensTitle" type="Label" parent="UILayer/SettingsPanel/VBox/SensRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "STEERING SENSITIVITY"
+
+[node name="BtnSensDown" type="Button" parent="UILayer/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(52, 44)
+layout_mode = 2
+text = "-"
+
+[node name="LblSensVal" type="Label" parent="UILayer/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+text = "1.0x"
+horizontal_alignment = 1
+
+[node name="BtnSensUp" type="Button" parent="UILayer/SettingsPanel/VBox/SensRow"]
+custom_minimum_size = Vector2(52, 44)
+layout_mode = 2
+text = "+"
+
+[node name="BtnGearbox" type="Button" parent="UILayer/SettingsPanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "GEARBOX: AUTOMATIC"
+
+[node name="BtnBeamOverlay" type="Button" parent="UILayer/SettingsPanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "SKELETON: All + Stress"
+
+[node name="BtnBack" type="Button" parent="UILayer/SettingsPanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "BACK"
+
+[node name="PausePanel" type="PanelContainer" parent="UILayer"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -170.0
+offset_right = 200.0
+offset_bottom = 170.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/PausePanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Title" type="Label" parent="UILayer/PausePanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "PAUSED"
+horizontal_alignment = 1
+
+[node name="BtnResume" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "RESUME"
+
+[node name="BtnPauseReset" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "RESET VEHICLE"
+
+[node name="BtnPauseSettings" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "SETTINGS"
+
+[node name="BtnPauseMenu" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "MAIN MENU"
+
+[node name="HUDRoot" type="Control" parent="UILayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopBar" type="PanelContainer" parent="UILayer/HUDRoot"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 52.0
+grow_horizontal = 2
+
+[node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TelemetryLabel" type="Label" parent="UILayer/HUDRoot/TopBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.90, 0.92, 0.95, 1)
+theme_override_font_sizes/font_size = 13
+text = "0.0 km/h | 900 RPM | G:1"
+
+[node name="BtnCam" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
+custom_minimum_size = Vector2(128, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "CAM: Chase Orbit"
+
+[node name="BtnReset" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
+custom_minimum_size = Vector2(72, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "RESET"
+
+[node name="BtnPause" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
+custom_minimum_size = Vector2(72, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "PAUSE"
+
+[node name="BtnMenu" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
+custom_minimum_size = Vector2(72, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "MENU"
+
+[node name="BottomControls" type="Control" parent="UILayer/HUDRoot"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -170.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="LeftPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -132.0
+offset_right = 276.0
+offset_bottom = -20.0
+grow_vertical = 0
+theme_override_constants/separation = 16
+mouse_filter = 2
+
+[node name="BtnSteerLeft" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
+custom_minimum_size = Vector2(118, 112)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "<"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BtnSteerRight" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
+custom_minimum_size = Vector2(118, 112)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = ">"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="RightPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -360.0
+offset_top = -140.0
+offset_right = -24.0
+offset_bottom = -20.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_constants/separation = 12
+alignment = 2
+mouse_filter = 2
+
+[node name="ManualGears" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="BtnGearUp" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
+custom_minimum_size = Vector2(56, 52)
+layout_mode = 2
+text = "G+"
+
+[node name="BtnGearDown" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
+custom_minimum_size = Vector2(56, 52)
+layout_mode = 2
+text = "G-"
+
+[node name="BtnReverse" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
+custom_minimum_size = Vector2(72, 112)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "REV"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BtnBrake" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
+custom_minimum_size = Vector2(96, 112)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "BRK"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BtnGas" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
+custom_minimum_size = Vector2(106, 112)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "GAS"
+horizontal_alignment = 1
+vertical_alignment = 1
