@@ -59,9 +59,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -210.0
-offset_top = -170.0
+offset_top = -152.0
 offset_right = 210.0
-offset_bottom = 170.0
+offset_bottom = 152.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -72,16 +72,9 @@ alignment = 1
 
 [node name="Title" type="Label" parent="UILayer/MainMenuPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.92, 0.94, 0.97, 1)
-theme_override_font_sizes/font_size = 26
-text = "RIGS OF RODS"
-horizontal_alignment = 1
-
-[node name="Subtitle" type="Label" parent="UILayer/MainMenuPanel/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.68, 0.75, 1)
-theme_override_font_sizes/font_size = 13
-text = "SOFT-BODY PHYSICS PORT • GODOT 4 + C++ GDEXTENSION"
+theme_override_colors/font_color = Color(0.94, 0.96, 0.98, 1)
+theme_override_font_sizes/font_size = 24
+text = "RIGS OF RODS MOBILE"
 horizontal_alignment = 1
 
 [node name="BtnPlay" type="Button" parent="UILayer/MainMenuPanel/VBox"]
@@ -280,7 +273,7 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -150.0
+offset_top = -190.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
@@ -291,36 +284,62 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 0.0
-offset_top = -112.0
-offset_right = 252.0
+offset_top = -124.0
+offset_right = 316.0
 offset_bottom = 0.0
 grow_vertical = 0
 theme_override_constants/separation = 16
 mouse_filter = 2
 
 [node name="BtnSteerLeft" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
-custom_minimum_size = Vector2(118, 112)
+custom_minimum_size = Vector2(150, 124)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "<"
+alignment = 1
+theme_override_constants/separation = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+text = "◄"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
+theme_override_font_sizes/font_size = 11
+text = "LEFT"
+horizontal_alignment = 1
 
 [node name="BtnSteerRight" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
-custom_minimum_size = Vector2(118, 112)
+custom_minimum_size = Vector2(150, 124)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = ">"
+alignment = 1
+theme_override_constants/separation = 2
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+text = "►"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
+theme_override_font_sizes/font_size = 11
+text = "RIGHT"
+horizontal_alignment = 1
 
 [node name="RightPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls"]
 layout_mode = 1
@@ -329,64 +348,141 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -336.0
-offset_top = -112.0
+offset_left = -420.0
+offset_top = -172.0
 offset_right = 0.0
 offset_bottom = 0.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_constants/separation = 12
+theme_override_constants/separation = 14
 alignment = 2
 mouse_filter = 2
 
 [node name="ManualGears" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 8
-alignment = 1
+size_flags_vertical = 8
+theme_override_constants/separation = 10
+alignment = 2
 
 [node name="BtnGearUp" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
-custom_minimum_size = Vector2(56, 52)
+custom_minimum_size = Vector2(64, 58)
 layout_mode = 2
+theme_override_font_sizes/font_size = 16
 text = "G+"
 
 [node name="BtnGearDown" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
-custom_minimum_size = Vector2(56, 52)
+custom_minimum_size = Vector2(64, 58)
 layout_mode = 2
+theme_override_font_sizes/font_size = 16
 text = "G-"
 
 [node name="BtnReverse" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(72, 112)
+custom_minimum_size = Vector2(82, 82)
 layout_mode = 2
+size_flags_vertical = 8
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+alignment = 1
+theme_override_constants/separation = 0
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "R"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
+theme_override_font_sizes/font_size = 11
 text = "REV"
 horizontal_alignment = 1
-vertical_alignment = 1
 
 [node name="BtnBrake" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(96, 112)
+custom_minimum_size = Vector2(124, 118)
 layout_mode = 2
+size_flags_vertical = 8
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "BRK"
+alignment = 1
+theme_override_constants/separation = 7
+mouse_filter = 2
+
+[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(76, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.32, 0.36, 0.42, 0.85)
+mouse_filter = 2
+
+[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(76, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.32, 0.36, 0.42, 0.85)
+mouse_filter = 2
+
+[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(76, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.32, 0.36, 0.42, 0.85)
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "BRAKE"
 horizontal_alignment = 1
-vertical_alignment = 1
 
 [node name="BtnGas" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(106, 112)
+custom_minimum_size = Vector2(106, 168)
 layout_mode = 2
+size_flags_vertical = 8
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+alignment = 1
+theme_override_constants/separation = 8
+mouse_filter = 2
+
+[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(56, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.34, 0.39, 0.46, 0.85)
+mouse_filter = 2
+
+[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(56, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.34, 0.39, 0.46, 0.85)
+mouse_filter = 2
+
+[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(56, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.34, 0.39, 0.46, 0.85)
+mouse_filter = 2
+
+[node name="Rib4" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(56, 5)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.34, 0.39, 0.46, 0.85)
+mouse_filter = 2
+
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
 text = "GAS"
 horizontal_alignment = 1
-vertical_alignment = 1

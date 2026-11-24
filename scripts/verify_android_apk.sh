@@ -38,10 +38,13 @@ for required in \
     "assets/assets/vehicles/accord/meshes/accord.rormesh" \
     "assets/assets/vehicles/accord/meshes/accordwheel.rormesh" \
     "assets/assets/vehicles/accord/meshes/accordwindshield.rormesh" \
-    "assets/assets/vehicles/accord/textures/accord.png" \
-    "assets/assets/vehicles/accord/textures/accord_dmg.png" \
-    "assets/assets/vehicles/accord/textures/accordglass.png" \
-    "assets/assets/vehicles/accord/textures/accordglass_dmg.png" \
+    "assets/assets/vehicles/accord/textures/accord.png.import" \
+    "assets/assets/vehicles/accord/textures/accord_dmg.png.import" \
+    "assets/assets/vehicles/accord/textures/accordglass.png.import" \
+    "assets/assets/vehicles/accord/textures/accordglass_dmg.png.import" \
+    "assets/.godot/imported/accord.png-" \
+    "assets/.godot/imported/accord_dmg.png-" \
+    "assets/.godot/imported/accordglass.png-" \
     "assets/assets/vehicles/ror_offroad.truck" \
     "assets/assets/vehicles/b6b0UID-semi.truck" \
     "assets/assets/vehicles/95bbUID-agoras.truck" \

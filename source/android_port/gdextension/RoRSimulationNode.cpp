@@ -69,6 +69,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_position"), &RoRSimulationNode::get_vehicle_position);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction"), &RoRSimulationNode::get_vehicle_direction);
     ClassDB::bind_method(D_METHOD("get_vehicle_up"), &RoRSimulationNode::get_vehicle_up);
+    ClassDB::bind_method(D_METHOD("get_first_person_camera"), &RoRSimulationNode::get_first_person_camera);
     ClassDB::bind_method(D_METHOD("get_speed_kmh"), &RoRSimulationNode::get_speed_kmh);
     ClassDB::bind_method(D_METHOD("get_engine_rpm"), &RoRSimulationNode::get_engine_rpm);
     ClassDB::bind_method(D_METHOD("get_current_gear"), &RoRSimulationNode::get_current_gear);
@@ -485,7 +486,7 @@ void RoRSimulationNode::update_flexbody_visuals(
         {
             if (pd.isSteeringWheel)
             {
-                Ogre::Quaternion srot(Ogre::Degree(-a->ar_hydro_dir_state * pd.steerMaxAngle), Ogre::Vector3::UNIT_Y);
+                Ogre::Quaternion srot(Ogre::Degree(a->ar_hydro_dir_state * pd.steerMaxAngle), Ogre::Vector3::UNIT_Y);
                 ppos = ppos + prot * pd.steerOffset;
                 prot = prot * srot;
             }
@@ -614,6 +615,76 @@ Vector3 RoRSimulationNode::get_vehicle_up() const
     if (!a) return Vector3(0, 1, 0);
     Ogre::Vector3 u = a->GetUp();
     return Vector3(u.x, u.y, u.z);
+}
+
+Dictionary RoRSimulationNode::get_first_person_camera() const
+{
+    Dictionary d;
+    const auto* a = m_world.GetActor();
+    if (!a || a->ar_num_nodes <= 0)
+    {
+        d["valid"] = false;
+        d["pos"] = Vector3(0, 2, 0);
+        d["forward"] = Vector3(-1, 0, 0);
+        d["up"] = Vector3(0, 1, 0);
+        return d;
+    }
+
+    Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
+    Ogre::Vector3 up = a->GetUp().normalisedCopy();
+    if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
+    if (up.squaredLength() < 0.01f) up = Ogre::Vector3::UNIT_Y;
+
+    Ogre::Vector3 eyePos;
+    if (!a->ar_cinecam_nodes.empty())
+    {
+        // Pick the interior driver cinecam: prefer the cinecam closest to the steering wheel prop if present,
+        // otherwise pick the first cinecam inside the vehicle width.
+        Ogre::Vector3 steerPos = Ogre::Vector3::ZERO;
+        bool hasSteer = false;
+        for (const auto& pd : a->ar_prop_defs)
+        {
+            if (pd.isSteeringWheel)
+            {
+                Ogre::Quaternion prot;
+                if (RoR::ComputeNodeFrameTransform(*a, pd.refNode, pd.xNode, pd.yNode, pd.offset, pd.rotDeg, steerPos, prot))
+                {
+                    steerPos = steerPos + prot * pd.steerOffset;
+                    hasSteer = true;
+                    break;
+                }
+            }
+        }
+
+        RoR::NodeNum_t bestNode = a->ar_cinecam_nodes[0];
+        if (hasSteer)
+        {
+            float bestD2 = std::numeric_limits<float>::max();
+            for (RoR::NodeNum_t cn : a->ar_cinecam_nodes)
+            {
+                if (cn < a->ar_num_nodes)
+                {
+                    float d2 = a->ar_nodes[cn].AbsPosition.squaredDistance(steerPos);
+                    if (d2 < bestD2)
+                    {
+                        bestD2 = d2;
+                        bestNode = cn;
+                    }
+                }
+            }
+        }
+        eyePos = a->ar_nodes[bestNode].AbsPosition;
+    }
+    else
+    {
+        eyePos = a->ar_nodes[a->ar_main_camera_node_pos].AbsPosition + up * 0.85f;
+    }
+
+    d["valid"] = true;
+    d["pos"] = Vector3(eyePos.x, eyePos.y, eyePos.z);
+    d["forward"] = Vector3(fwd.x, fwd.y, fwd.z);
+    d["up"] = Vector3(up.x, up.y, up.z);
+    return d;
 }
 
 double RoRSimulationNode::get_speed_kmh() const

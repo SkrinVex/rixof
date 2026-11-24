@@ -50,6 +50,33 @@ func _initialize() -> void:
 	main._update_camera(1.0)
 	await _capture("01_accord_intact_3q.png")
 
+	# Shot 5: First-person interior cockpit camera (steering straight + ergonomic pedals visible)
+	main.hud_root.visible = true
+	main.camera_mode = 1
+	main.cam_orbit_yaw = 0.0
+	main.cam_orbit_pitch = 0.08
+	main._refresh_settings_labels()
+	main._update_all_vehicle_visuals()
+	main._update_camera(1.0)
+	await _capture("05_accord_fpv_straight.png")
+
+	# Shot 6: First-person interior cockpit camera with steering turned right (verify steering wheel rotates!)
+	main.active_touches[-98] = "right"
+	sim_node.set_steering(1.0)
+	for _st in range(30):
+		sim_node.set_steering(1.0)
+		sim_node.step_simulation(1.0 / 60.0)
+	main._update_all_vehicle_visuals()
+	main._update_camera(1.0)
+	await _capture("06_accord_fpv_steer_right.png")
+	main.active_touches.erase(-98)
+	sim_node.set_steering(0.0)
+	for _st2 in range(30):
+		sim_node.set_steering(0.0)
+		sim_node.step_simulation(1.0 / 60.0)
+	main.camera_mode = 0
+	main._refresh_settings_labels()
+
 	# Shot 3: Playing HUD + Margins while driving forward toward concrete barrier
 	main.hud_root.visible = true
 	main.cam_orbit_yaw = 0.12

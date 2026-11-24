@@ -84,6 +84,11 @@ func _initialize() -> void:
 			check(main.tire_instances.size() == 4 and main.rim_instances.size() == 4, "Vehicle[%d] 4 soft-body tires + 4 spinning rims created" % v_idx)
 			check(main.prop_instances.size() >= 1, "Vehicle[%d] steering wheel prop created (%d)" % [v_idx, main.prop_instances.size()])
 			check(main.flex_instances[0].mesh != null and main.flex_instances[0].mesh.get_surface_count() > 0, "Vehicle[%d] primary FlexBody ArrayMesh populated" % v_idx)
+			var accord_tex: Texture2D = main._load_texture("res://assets/vehicles/accord/textures/accord.png")
+			check(accord_tex != null and accord_tex.get_width() == 1024, "Vehicle[%d] Accord texture loaded via ResourceLoader (%s)" % [v_idx, str(accord_tex)])
+			var fpv: Dictionary = sim_node.get_first_person_camera()
+			check(bool(fpv.get("valid", false)), "Vehicle[%d] first-person driver cinecam valid" % v_idx)
+			_assert_vec3_finite(fpv.get("pos", Vector3.ZERO), "Vehicle[%d] fpv pos" % v_idx)
 		else:
 			check(main.body_mesh_inst.mesh != null and main.body_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] deformable body mesh populated" % v_idx)
 			check(main.wheel_mesh_inst.mesh != null and main.wheel_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] soft-body wheel mesh populated" % v_idx)

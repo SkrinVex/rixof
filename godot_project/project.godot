@@ -14,6 +14,8 @@ config/name="Rigs of Rods Mobile"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.08, 0.09, 0.11, 1)
 
 [display]
 

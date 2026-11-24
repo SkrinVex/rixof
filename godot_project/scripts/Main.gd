@@ -54,7 +54,7 @@ const VEHICLE_CATALOG := [
 	}
 ]
 
-const CAMERA_MODES := ["Chase Orbit", "Close Cab", "Suspension View", "Free Orbit"]
+const CAMERA_MODES := ["Chase Orbit", "First Person", "Suspension View", "Free Orbit"]
 const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden"]
 
 const FLEX_STANDARD_SHADER_CODE := """
@@ -195,30 +195,34 @@ func _read_asset_text(path: String) -> String:
 		return ""
 	return f.get_as_text()
 
-func _load_png_texture(path: String) -> ImageTexture:
+func _load_texture(path: String) -> Texture2D:
 	if texture_cache.has(path):
 		return texture_cache[path]
-	if not FileAccess.file_exists(path):
-		return null
-	var bytes := FileAccess.get_file_as_bytes(path)
-	if bytes.is_empty():
-		return null
-	var img := Image.new()
-	if img.load_png_from_buffer(bytes) != OK:
-		push_warning("Failed to decode PNG: " + path)
-		return null
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	texture_cache[path] = tex
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		var res := ResourceLoader.load(path)
+		if res is Texture2D:
+			tex = res
+	if tex == null and FileAccess.file_exists(path):
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if not bytes.is_empty():
+			var img := Image.new()
+			if img.load_png_from_buffer(bytes) == OK:
+				img.generate_mipmaps()
+				tex = ImageTexture.create_from_image(img)
+	if tex != null:
+		texture_cache[path] = tex
+	else:
+		push_warning("Missing texture: " + path)
 	return tex
 
-func _resolve_tex_png(tex_dir: String, raw_name: String) -> ImageTexture:
+func _resolve_tex_png(tex_dir: String, raw_name: String) -> Texture2D:
 	var clean := raw_name.strip_edges()
 	if clean.is_empty() or clean == "-":
 		return null
 	var stem := clean.get_basename()
 	var png_path := tex_dir.path_join(stem + ".png")
-	return _load_png_texture(png_path)
+	return _load_texture(png_path)
 
 func _make_flat_style(bg: Color, radius: int = 4) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -266,7 +270,7 @@ func _setup_ui_theme() -> void:
 
 	for pad in [btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_reverse]:
 		if pad is PanelContainer:
-			pad.add_theme_stylebox_override("panel", _make_flat_style(Color(0.14, 0.17, 0.21, 0.82), 6))
+			pad.add_theme_stylebox_override("panel", _make_flat_style(Color(0.11, 0.13, 0.16, 0.84), 8))
 
 func _apply_safe_area_margins() -> void:
 	var vp_size := get_viewport().get_visible_rect().size
@@ -583,6 +587,12 @@ func _connect_signals() -> void:
 
 	cam_btn.pressed.connect(func():
 		camera_mode = (camera_mode + 1) % CAMERA_MODES.size()
+		if camera_mode == 1:
+			cam_orbit_yaw = 0.0
+			cam_orbit_pitch = 0.04
+		else:
+			cam_orbit_yaw = 0.0
+			cam_orbit_pitch = 0.22
 		cam_btn.text = "CAM: " + CAMERA_MODES[camera_mode]
 	)
 	reset_btn.pressed.connect(func():
@@ -707,15 +717,15 @@ func _gather_driving_inputs() -> void:
 	sim_node.set_brake(brake)
 
 	# Visual highlight on touch pads
-	_highlight_pad(btn_steer_left, steer < -0.1)
-	_highlight_pad(btn_steer_right, steer > 0.1)
-	_highlight_pad(btn_gas, gas > 0.1)
-	_highlight_pad(btn_brake, brake > 0.1)
-	_highlight_pad(btn_reverse, is_reverse_engaged)
+	_highlight_pad(btn_steer_left, steer < -0.1, Color(0.26, 0.33, 0.43, 0.94))
+	_highlight_pad(btn_steer_right, steer > 0.1, Color(0.26, 0.33, 0.43, 0.94))
+	_highlight_pad(btn_gas, gas > 0.1, Color(0.21, 0.36, 0.27, 0.95))
+	_highlight_pad(btn_brake, brake > 0.1, Color(0.45, 0.18, 0.18, 0.95))
+	_highlight_pad(btn_reverse, is_reverse_engaged, Color(0.46, 0.32, 0.14, 0.95))
 
-func _highlight_pad(pad: Control, active: bool) -> void:
+func _highlight_pad(pad: Control, active: bool, active_col: Color = Color(0.28, 0.34, 0.42, 0.95)) -> void:
 	if pad is PanelContainer:
-		var col := Color(0.28, 0.34, 0.42, 0.95) if active else Color(0.14, 0.17, 0.21, 0.82)
+		var col := active_col if active else Color(0.11, 0.13, 0.16, 0.84)
 		var sb: StyleBoxFlat = pad.get_theme_stylebox("panel")
 		if sb != null:
 			sb.bg_color = col
@@ -726,6 +736,32 @@ func _update_camera(delta: float) -> void:
 	if dir.length_squared() < 0.01:
 		dir = Vector3(-1, 0, 0)
 
+	if camera_mode == 1: # First Person cockpit camera with rotating steering wheel
+		var fpv: Dictionary = sim_node.get_first_person_camera()
+		var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
+		var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
+		var up_vec: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
+		if fwd.length_squared() < 0.01:
+			fwd = Vector3(-1, 0, 0)
+		if up_vec.length_squared() < 0.01:
+			up_vec = Vector3.UP
+		var right_vec := fwd.cross(up_vec).normalized()
+		if right_vec.length_squared() < 0.01:
+			right_vec = Vector3(0, 0, -1)
+		up_vec = right_vec.cross(fwd).normalized()
+
+		var look_yaw := clampf(cam_orbit_yaw, -1.25, 1.25)
+		var look_pitch := clampf(cam_orbit_pitch, -0.35, 0.35)
+		var look_dir := fwd.rotated(up_vec, look_yaw)
+		var look_right := look_dir.cross(up_vec).normalized()
+		look_dir = look_dir.rotated(look_right, -look_pitch)
+
+		camera.fov = 74.0
+		camera.global_position = eye_pos
+		camera.look_at(eye_pos + look_dir * 10.0, up_vec)
+		return
+
+	camera.fov = 60.0
 	var alpha := clampf(delta * 6.0, 0.0, 1.0)
 	smoothed_cam_target = smoothed_cam_target.lerp(pos, alpha)
 	smoothed_cam_dir = smoothed_cam_dir.lerp(dir, alpha).normalized()
@@ -736,10 +772,7 @@ func _update_camera(delta: float) -> void:
 	var yaw := base_yaw + cam_orbit_yaw
 	var pitch := cam_orbit_pitch
 
-	if camera_mode == 1: # Close Cab
-		dist *= 0.65
-		target_offset = Vector3(0.0, cam_target_height + 0.25, 0.0)
-	elif camera_mode == 2: # Suspension View
+	if camera_mode == 2: # Suspension View
 		yaw = base_yaw + PI * 0.42 + cam_orbit_yaw
 		pitch = 0.08
 		dist *= 0.72
