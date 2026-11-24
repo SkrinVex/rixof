@@ -70,6 +70,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_direction"), &RoRSimulationNode::get_vehicle_direction);
     ClassDB::bind_method(D_METHOD("get_vehicle_up"), &RoRSimulationNode::get_vehicle_up);
     ClassDB::bind_method(D_METHOD("get_first_person_camera"), &RoRSimulationNode::get_first_person_camera);
+    ClassDB::bind_method(D_METHOD("get_headlight_transforms"), &RoRSimulationNode::get_headlight_transforms);
     ClassDB::bind_method(D_METHOD("get_speed_kmh"), &RoRSimulationNode::get_speed_kmh);
     ClassDB::bind_method(D_METHOD("get_engine_rpm"), &RoRSimulationNode::get_engine_rpm);
     ClassDB::bind_method(D_METHOD("get_current_gear"), &RoRSimulationNode::get_current_gear);
@@ -685,6 +686,64 @@ Dictionary RoRSimulationNode::get_first_person_camera() const
     d["forward"] = Vector3(fwd.x, fwd.y, fwd.z);
     d["up"] = Vector3(up.x, up.y, up.z);
     return d;
+}
+
+Array RoRSimulationNode::get_headlight_transforms() const
+{
+    Array out;
+    const auto* a = m_world.GetActor();
+    if (!a || a->ar_num_nodes <= 224) return out;
+
+    // Accord pop-up headlight node pairs:
+    // Left pocket: outer-back=84, inner-back=224, outer-front=212, inner-front=222
+    // Right pocket: outer-back=85, inner-back=223, outer-front=205, inner-front=221
+    struct PocketSpec { int outerBack; int innerBack; float sideSign; };
+    const PocketSpec specs[2] = {
+        { 84, 224,  1.0f }, // Left headlight (+Z)
+        { 85, 223, -1.0f }  // Right headlight (-Z)
+    };
+
+    Ogre::Vector3 carFwd = a->GetDirection().normalisedCopy();
+    if (carFwd.squaredLength() < 0.01f) carFwd = Ogre::Vector3(-1, 0, 0);
+
+    for (const auto& sp : specs)
+    {
+        Ogre::Vector3 pOut = a->ar_nodes[sp.outerBack].AbsPosition;
+        Ogre::Vector3 pIn  = a->ar_nodes[sp.innerBack].AbsPosition;
+        // Hinge center along rear top seam of the headlight pocket
+        Ogre::Vector3 center = (pOut + pIn) * 0.5f;
+
+        // Right vector (+X in Godot Transform3D points to car's right side)
+        Ogre::Vector3 rightVec = (sp.sideSign > 0.0f) ? (pIn - pOut) : (pOut - pIn);
+        if (rightVec.squaredLength() < 1e-6f) continue;
+        rightVec.normalise();
+
+        // Orthogonalize forward against rightVec so housing stays aligned with nose
+        Ogre::Vector3 fwdVec = carFwd - rightVec * carFwd.dotProduct(rightVec);
+        if (fwdVec.squaredLength() < 1e-6f) fwdVec = carFwd;
+        fwdVec.normalise();
+
+        // Up vector: in right-handed coords where -Z = fwd and +X = right, +Y = (-fwd) x right = right x fwd?
+        // Verify: right=(0,0,-1), fwd=(-1,0,0) => (-fwd) x right = (1,0,0) x (0,0,-1) = (0,1,0)!
+        Ogre::Vector3 backVec = -fwdVec;
+        Ogre::Vector3 upVec = backVec.crossProduct(rightVec);
+        if (upVec.squaredLength() < 1e-6f) upVec = Ogre::Vector3::UNIT_Y;
+        upVec.normalise();
+
+        // Re-orthogonalize rightVec
+        rightVec = upVec.crossProduct(backVec).normalisedCopy();
+
+        // Align hinge right at the rear seam of the Accord's front headlight pocket (zero bumper overhang)
+        Ogre::Vector3 hingePos = center + backVec * 0.21f - upVec * 0.048f;
+
+        Basis basis(
+            Vector3(rightVec.x, rightVec.y, rightVec.z),
+            Vector3(upVec.x, upVec.y, upVec.z),
+            Vector3(backVec.x, backVec.y, backVec.z)
+        );
+        out.append(Transform3D(basis, Vector3(hingePos.x, hingePos.y, hingePos.z)));
+    }
+    return out;
 }
 
 double RoRSimulationNode::get_speed_kmh() const

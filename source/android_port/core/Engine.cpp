@@ -273,7 +273,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         totaltorque -= m_cur_clutch_torque / m_gear_ratios[m_cur_gear + 1];
     }
 
-    m_cur_engine_rpm += dt * totaltorque / std::max(0.1f, m_engine_inertia);
+    m_cur_engine_rpm += dt * totaltorque / std::max(0.005f, m_engine_inertia);
 
     if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
     {

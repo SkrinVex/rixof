@@ -41,32 +41,37 @@ func _initialize() -> void:
 	main._update_camera(1.0)
 	await _capture("04_accord_menu.png")
 
-	# Shot 2: Clean 3/4 front beauty view of intact Accord (no UI panels covering it)
+	# Shot 2: Clean 3/4 front beauty view of intact Accord WITH POP-UP HEADLIGHTS OPEN & GLOWING
 	main._set_app_state(main.AppState.PLAYING)
 	main.hud_root.visible = false
-	main.cam_orbit_yaw = 2.42 # Front-right 3/4 view (car faces -X, yaw=PI is dead front)
-	main.cam_orbit_pitch = 0.20
-	main.cam_orbit_dist = 4.6
+	main.headlights_on = true
+	main._refresh_settings_labels()
+	main._update_popup_headlights(0.0)
+	main.cam_orbit_yaw = 2.48
+	main.cam_orbit_pitch = 0.18
+	main.cam_orbit_dist = 4.2
 	main._update_camera(1.0)
 	await _capture("01_accord_intact_3q.png")
 
-	# Shot 5: First-person interior cockpit camera (steering straight + ergonomic pedals visible)
+	# Shot 5: First-person interior cockpit camera (steering straight + gauges + ergonomic pedals + pop-ups visible)
 	main.hud_root.visible = true
 	main.camera_mode = 1
 	main.cam_orbit_yaw = 0.0
-	main.cam_orbit_pitch = 0.08
+	main.cam_orbit_pitch = 0.06
 	main._refresh_settings_labels()
 	main._update_all_vehicle_visuals()
+	main._update_popup_headlights(0.0)
 	main._update_camera(1.0)
 	await _capture("05_accord_fpv_straight.png")
 
 	# Shot 6: First-person interior cockpit camera with steering turned right (verify steering wheel rotates!)
 	main.active_touches[-98] = "right"
 	sim_node.set_steering(1.0)
-	for _st in range(30):
+	for _st in range(25):
 		sim_node.set_steering(1.0)
 		sim_node.step_simulation(1.0 / 60.0)
 	main._update_all_vehicle_visuals()
+	main._update_popup_headlights(0.0)
 	main._update_camera(1.0)
 	await _capture("06_accord_fpv_steer_right.png")
 	main.active_touches.erase(-98)
@@ -77,7 +82,7 @@ func _initialize() -> void:
 	main.camera_mode = 0
 	main._refresh_settings_labels()
 
-	# Shot 3: Playing HUD + Margins while driving forward toward concrete barrier
+	# Shot 3: Playing HUD + Analog Speedometer/Tachometer + Margins while driving fast toward barrier
 	main.hud_root.visible = true
 	main.cam_orbit_yaw = 0.12
 	main.cam_orbit_pitch = 0.24
@@ -89,11 +94,16 @@ func _initialize() -> void:
 	sim_node.set_steering(0.0)
 	sim_node.set_throttle(1.0)
 
-	# Drive 1.2s forward so speed/RPM/HUD telemetry are live
-	for _i in range(72):
+	# Drive 1.8s forward so Speedometer & Tachometer needles are visibly active
+	for _i in range(108):
 		sim_node.step_simulation(1.0 / 60.0)
 	main._update_all_vehicle_visuals()
+	main._update_popup_headlights(0.0)
 	main._update_camera(1.0)
+	var td: Dictionary = sim_node.get_telemetry_dict()
+	main.gauge_cluster._display_speed = float(td.get("speed_kmh", 0.0))
+	main.gauge_cluster._display_rpm = float(td.get("rpm", 800.0))
+	main.gauge_cluster.set_values(float(td.get("speed_kmh", 0.0)), float(td.get("rpm", 800.0)), str(td.get("gear_str", "1")))
 	await _capture("02_accord_hud_margins.png")
 
 	# Continue driving straight into concrete crash barrier at lx = -36m

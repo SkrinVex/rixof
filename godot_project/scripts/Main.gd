@@ -29,28 +29,8 @@ const VEHICLE_CATALOG := [
 		"meshes": ACCORD_MESH_NAMES,
 		"cam_dist": 5.2,
 		"cam_height": 1.65,
-		"default_overlay": 2
-	},
-	{
-		"label": "DAF Semi Truck (Official)",
-		"path": "res://assets/vehicles/b6b0UID-semi.truck",
-		"cam_dist": 10.5,
-		"cam_height": 3.4,
-		"default_overlay": 0
-	},
-	{
-		"label": "RVI Agora S Bus (Official)",
-		"path": "res://assets/vehicles/95bbUID-agoras.truck",
-		"cam_dist": 13.5,
-		"cam_height": 3.8,
-		"default_overlay": 0
-	},
-	{
-		"label": "RoR 4x4 Offroad Buggy",
-		"path": "res://assets/vehicles/ror_offroad.truck",
-		"cam_dist": 6.8,
-		"cam_height": 2.3,
-		"default_overlay": 0
+		"default_overlay": 2,
+		"has_popup_headlights": true
 	}
 ]
 
@@ -136,10 +116,12 @@ enum AppState { MENU, SETTINGS, PLAYING, PAUSED }
 @onready var hud_root: Control = $UILayer/HUDRoot
 
 @onready var telemetry_label: Label = $UILayer/HUDRoot/TopBar/HBox/TelemetryLabel
+@onready var btn_lights: Button = $UILayer/HUDRoot/TopBar/HBox/BtnLights
 @onready var cam_btn: Button = $UILayer/HUDRoot/TopBar/HBox/BtnCam
 @onready var reset_btn: Button = $UILayer/HUDRoot/TopBar/HBox/BtnReset
 @onready var pause_btn: Button = $UILayer/HUDRoot/TopBar/HBox/BtnPause
 @onready var menu_btn: Button = $UILayer/HUDRoot/TopBar/HBox/BtnMenu
+@onready var gauge_cluster: Control = $UILayer/HUDRoot/BottomControls/GaugeCluster
 
 @onready var btn_steer_left: Control = $UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft
 @onready var btn_steer_right: Control = $UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight
@@ -179,6 +161,11 @@ var flex_instances: Array = []
 var tire_instances: Array = []
 var rim_instances: Array = []
 var prop_instances: Array = []
+var headlight_roots: Array = []
+var headlight_pivots: Array = []
+var headlight_spots: Array = []
+var headlights_on: bool = false
+var headlight_open: float = 0.0
 var texture_cache: Dictionary = {}
 var flex_std_shader: Shader
 var flex_glass_shader: Shader
@@ -263,7 +250,7 @@ func _setup_ui_theme() -> void:
 		$UILayer/PausePanel/VBox/BtnPauseReset,
 		$UILayer/PausePanel/VBox/BtnPauseSettings,
 		$UILayer/PausePanel/VBox/BtnPauseMenu,
-		cam_btn, reset_btn, pause_btn, menu_btn,
+		btn_lights, cam_btn, reset_btn, pause_btn, menu_btn,
 		btn_gear_up, btn_gear_down
 	]:
 		_style_button(b, btn_bg, btn_active)
@@ -355,6 +342,99 @@ func _clear_flexbody_visuals() -> void:
 	tire_instances.clear()
 	rim_instances.clear()
 	prop_instances.clear()
+	headlight_roots.clear()
+	headlight_pivots.clear()
+	headlight_spots.clear()
+
+func _build_popup_headlights() -> void:
+	var lid_mat := StandardMaterial3D.new()
+	lid_mat.albedo_color = Color(0.56, 0.145, 0.15)
+	lid_mat.metallic = 0.28
+	lid_mat.roughness = 0.34
+
+	var housing_mat := StandardMaterial3D.new()
+	housing_mat.albedo_color = Color(0.08, 0.09, 0.10)
+	housing_mat.roughness = 0.78
+
+	var lens_mat := StandardMaterial3D.new()
+	lens_mat.albedo_color = Color(1.0, 0.97, 0.88)
+	lens_mat.emission_enabled = true
+	lens_mat.emission = Color(1.0, 0.95, 0.80)
+	lens_mat.emission_energy_multiplier = 3.2
+	lens_mat.roughness = 0.15
+
+	for idx in range(2):
+		var root_node := Node3D.new()
+		root_node.name = "PopupHeadlight_%d" % idx
+		flex_body_root.add_child(root_node)
+
+		var pivot := Node3D.new()
+		pivot.name = "Pivot"
+		root_node.add_child(pivot)
+
+		# Black plastic pop-up bucket
+		var bucket := MeshInstance3D.new()
+		var b_mesh := BoxMesh.new()
+		b_mesh.size = Vector3(0.225, 0.095, 0.195)
+		bucket.mesh = b_mesh
+		bucket.position = Vector3(0.0, 0.044, -0.105)
+		bucket.material_override = housing_mat
+		pivot.add_child(bucket)
+
+		# Crimson painted top lid flush with Accord nose
+		var lid := MeshInstance3D.new()
+		var l_mesh := BoxMesh.new()
+		l_mesh.size = Vector3(0.232, 0.016, 0.215)
+		lid.mesh = l_mesh
+		lid.position = Vector3(0.0, 0.094, -0.112)
+		lid.material_override = lid_mat
+		pivot.add_child(lid)
+
+		# Glowing rectangular 1980s halogen lamp lens
+		var lens := MeshInstance3D.new()
+		var g_mesh := BoxMesh.new()
+		g_mesh.size = Vector3(0.195, 0.070, 0.014)
+		lens.mesh = g_mesh
+		lens.position = Vector3(0.0, 0.045, -0.203)
+		lens.material_override = lens_mat
+		pivot.add_child(lens)
+
+		# Real SpotLight3D beam pointing forward (-Z)
+		var spot := SpotLight3D.new()
+		spot.position = Vector3(0.0, 0.045, -0.22)
+		spot.light_color = Color(1.0, 0.95, 0.84)
+		spot.light_energy = 5.5
+		spot.spot_range = 42.0
+		spot.spot_angle = 36.0
+		spot.spot_attenuation = 1.2
+		spot.visible = false
+		pivot.add_child(spot)
+
+		pivot.visible = false
+		headlight_roots.append(root_node)
+		headlight_pivots.append(pivot)
+		headlight_spots.append(spot)
+
+func _update_popup_headlights(delta: float) -> void:
+	if headlight_roots.is_empty():
+		return
+	var target := 1.0 if headlights_on else 0.0
+	if delta > 0.0:
+		headlight_open = move_toward(headlight_open, target, delta * 3.0)
+	else:
+		headlight_open = target
+
+	var xforms: Array = sim_node.get_headlight_transforms()
+	for i in range(mini(headlight_roots.size(), xforms.size())):
+		var root_node: Node3D = headlight_roots[i]
+		var pivot: Node3D = headlight_pivots[i]
+		var spot: SpotLight3D = headlight_spots[i]
+		root_node.global_transform = xforms[i]
+		var is_open := headlight_open > 0.02
+		pivot.visible = is_open
+		# Tilt nose of housing upward around rear hinge (+X axis) — authentic low-profile Accord pop-ups
+		pivot.rotation = Vector3(deg_to_rad(headlight_open * 24.0), 0.0, 0.0)
+		spot.visible = (headlight_open > 0.35)
 
 func _build_managed_materials(tex_dir: String) -> Dictionary:
 	var mats: Dictionary = {}
@@ -486,6 +566,9 @@ func _setup_flexbody_visuals(entry: Dictionary) -> void:
 		flex_body_root.add_child(prop_mi)
 		prop_instances.append(prop_mi)
 
+	if bool(entry.get("has_popup_headlights", false)):
+		_build_popup_headlights()
+
 func _update_all_vehicle_visuals() -> void:
 	if sim_node.has_flexbodies():
 		body_mesh_inst.visible = false
@@ -585,6 +668,10 @@ func _connect_signals() -> void:
 	)
 	settings_back_btn.pressed.connect(func(): _set_app_state(settings_return_state))
 
+	btn_lights.pressed.connect(func():
+		headlights_on = !headlights_on
+		_refresh_settings_labels()
+	)
 	cam_btn.pressed.connect(func():
 		camera_mode = (camera_mode + 1) % CAMERA_MODES.size()
 		if camera_mode == 1:
@@ -623,11 +710,15 @@ func _connect_signals() -> void:
 
 func _refresh_settings_labels() -> void:
 	btn_vehicle_cycle.text = "VEHICLE: " + VEHICLE_CATALOG[selected_vehicle_idx]["label"]
+	btn_vehicle_cycle.disabled = (VEHICLE_CATALOG.size() <= 1)
 	sens_val_label.text = "%.1fx" % steering_sensitivity
 	btn_gearbox_mode.text = "GEARBOX: " + ("MANUAL" if gearbox_mode == 2 else "AUTOMATIC")
 	btn_beam_mode.text = "SKELETON: " + OVERLAY_MODES[overlay_mode]
 	manual_gears_box.visible = (gearbox_mode == 2)
 	cam_btn.text = "CAM: " + CAMERA_MODES[camera_mode]
+	btn_lights.text = "LIGHTS: ON" if headlights_on else "LIGHTS: OFF"
+	var l_col := Color(0.46, 0.34, 0.14, 0.96) if headlights_on else Color(0.16, 0.19, 0.23, 0.95)
+	_style_button(btn_lights, l_col, l_col.lightened(0.12))
 
 func _set_app_state(new_state: AppState) -> void:
 	app_state = new_state
@@ -793,8 +884,10 @@ func _process(delta: float) -> void:
 		_gather_driving_inputs()
 		sim_node.step_simulation(delta)
 		_update_all_vehicle_visuals()
+		_update_popup_headlights(delta)
 	elif app_state == AppState.MENU:
 		cam_orbit_yaw += delta * 0.15
+		_update_popup_headlights(delta)
 
 	_update_camera(delta)
 
@@ -803,16 +896,13 @@ func _process(delta: float) -> void:
 	if hud_root.visible:
 		var t: Dictionary = sim_node.get_telemetry_dict()
 		var fps := Engine.get_frames_per_second()
-		telemetry_label.text = "%s | %.1f km/h | %d RPM | G:%s | N:%d B:%d D:%d X:%d | FPS:%d F:%.1fms P:%.2fms" % [
-			str(t.get("name", "RoR")),
-			float(t.get("speed_kmh", 0.0)),
-			int(t.get("rpm", 0.0)),
-			str(t.get("gear_str", "N")),
-			int(t.get("nodes", 0)),
-			int(t.get("beams", 0)),
-			int(t.get("deformed_beams", 0)),
-			int(t.get("broken_beams", 0)),
-			fps,
-			last_frame_time_ms,
-			float(t.get("physics_ms", 0.0))
-		]
+		var spd := float(t.get("speed_kmh", 0.0))
+		var rpm := float(t.get("rpm", 0.0))
+		var gear := str(t.get("gear_str", "N"))
+		var def_b := int(t.get("deformed_beams", 0))
+		var brk_b := int(t.get("broken_beams", 0))
+		gauge_cluster.set_values(spd, rpm, gear)
+		if def_b > 0 or brk_b > 0:
+			telemetry_label.text = "1988 Honda Accord  •  %d FPS  •  DMG %d/%d" % [fps, def_b, brk_b]
+		else:
+			telemetry_label.text = "1988 Honda Accord  •  %d FPS" % [fps]

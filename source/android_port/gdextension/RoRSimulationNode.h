@@ -89,6 +89,7 @@ public:
     Vector3 get_vehicle_direction() const;
     Vector3 get_vehicle_up() const;
     Dictionary get_first_person_camera() const;
+    Array get_headlight_transforms() const;
     double  get_speed_kmh() const;
     double  get_engine_rpm() const;
     int     get_current_gear() const;

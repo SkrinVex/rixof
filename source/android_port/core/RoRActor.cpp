@@ -2038,21 +2038,28 @@ void Actor::CalcHydros()
         }
         else
         {
+            float sens = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
             if (ar_hydro_dir_command != 0.0f)
             {
+                // Responsive touch/keyboard steering with smooth speed damping (never stalls at highway speed)
                 float rate = ar_hydro_speed_coupling_enabled
-                    ? std::max(1.2f, 30.0f / (10.0f + std::abs(ar_wheel_speed / 2.0f)))
-                    : std::max(1.2f, 30.0f / 10.0f);
-                rate *= Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
+                    ? std::max(1.35f, 3.4f / (1.0f + std::abs(ar_wheel_speed) * 0.045f))
+                    : 3.4f;
+                rate *= sens;
+                float step = PHYSICS_DT * rate;
                 if (ar_hydro_dir_state > ar_hydro_dir_command)
-                    ar_hydro_dir_state -= PHYSICS_DT * rate;
+                    ar_hydro_dir_state = std::max(ar_hydro_dir_command, ar_hydro_dir_state - step);
                 else
-                    ar_hydro_dir_state += PHYSICS_DT * rate;
+                    ar_hydro_dir_state = std::min(ar_hydro_dir_command, ar_hydro_dir_state + step);
             }
-            float dirdelta = PHYSICS_DT;
-            if (ar_hydro_dir_state > dirdelta) ar_hydro_dir_state -= dirdelta;
-            else if (ar_hydro_dir_state < -dirdelta) ar_hydro_dir_state += dirdelta;
-            else ar_hydro_dir_state = 0.0f;
+            else
+            {
+                // Smooth self-centering only when steering input is released
+                float dirdelta = PHYSICS_DT * (2.4f * sens);
+                if (ar_hydro_dir_state > dirdelta) ar_hydro_dir_state -= dirdelta;
+                else if (ar_hydro_dir_state < -dirdelta) ar_hydro_dir_state += dirdelta;
+                else ar_hydro_dir_state = 0.0f;
+            }
         }
         ar_hydro_dir_state = Math::Clamp(ar_hydro_dir_state, -1.0f, 1.0f);
     }
