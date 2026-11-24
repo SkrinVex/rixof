@@ -147,6 +147,10 @@ int main()
     // Crash deformation verification against concrete collision_box_t barrier
     verifyBarrierImpactDeformation(world, assetsDir + "/vehicles/ror_offroad.truck");
 
+    // 1988 Honda Accord Hatchback (FlexBody + MeshWheels2 + advanced crumple-zone deformation)
+    verifyVehicleDrivingCycle(world, assetsDir + "/vehicles/accord/accord.truck", 4.0f, 6.0f);
+    verifyBarrierImpactDeformation(world, assetsDir + "/vehicles/accord/accord.truck");
+
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
     return 0;
 }

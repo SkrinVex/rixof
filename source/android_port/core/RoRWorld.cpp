@@ -117,13 +117,21 @@ bool RoRWorld::Initialize(
 void RoRWorld::SetupObstacles()
 {
     if (!m_collisions) return;
-    // Concrete crash barrier straight ahead (-X direction from spawn at x=512, z=512) at lx = -42 (42 meters ahead)
+    // Concrete crash barrier straight ahead (-X direction from spawn at x=512, z=512) at lx = -36 (36 meters ahead)
     m_collisions->addCollisionBox(
         false, false,
-        Vector3(ProvingGroundTerrain::SPAWN_X - 42.0f, 0.0f, ProvingGroundTerrain::SPAWN_Z),
+        Vector3(ProvingGroundTerrain::SPAWN_X - 36.0f, 0.0f, ProvingGroundTerrain::SPAWN_Z),
         Vector3::ZERO,
         Vector3(-1.2f, -0.5f, -6.0f),
         Vector3(1.2f, 2.0f, 6.0f));
+
+    // Nearby offset crash pillar for quick frontal-offset deformation testing
+    m_collisions->addCollisionBox(
+        false, false,
+        Vector3(ProvingGroundTerrain::SPAWN_X - 20.0f, 0.0f, ProvingGroundTerrain::SPAWN_Z - 4.2f),
+        Vector3::ZERO,
+        Vector3(-1.1f, -0.5f, -1.1f),
+        Vector3(1.1f, 1.6f, 1.1f));
 
     // Side concrete blocks for obstacle/slalom testing
     m_collisions->addCollisionBox(
@@ -158,18 +166,37 @@ void RoRWorld::SetupObstacles()
 bool RoRWorld::LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Vector3& spawnOffset)
 {
     auto actor = std::make_unique<Actor>();
+    float groundY = m_terrain.getHeightAt(ProvingGroundTerrain::SPAWN_X + spawnOffset.x, ProvingGroundTerrain::SPAWN_Z + spawnOffset.z);
     Vector3 spawnPos(
         ProvingGroundTerrain::SPAWN_X + spawnOffset.x,
-        m_terrain.getHeightAt(ProvingGroundTerrain::SPAWN_X + spawnOffset.x, ProvingGroundTerrain::SPAWN_Z + spawnOffset.z) + 0.55f + spawnOffset.y,
+        groundY + 0.55f + spawnOffset.y,
         ProvingGroundTerrain::SPAWN_Z + spawnOffset.z);
 
     if (!actor->LoadFromTruckText(truckText, filename, spawnPos, Quaternion::IDENTITY, m_torque_models_text, m_inertia_models_text))
         return false;
 
+    // Auto-place lowest node cleanly 8cm above terrain height so every vehicle settles gently
+    if (actor->ar_num_nodes > 0)
+    {
+        float minY = actor->ar_nodes[0].AbsPosition.y;
+        for (int i = 1; i < actor->ar_num_nodes; ++i)
+            if (actor->ar_nodes[i].AbsPosition.y < minY)
+                minY = actor->ar_nodes[i].AbsPosition.y;
+        float desiredBottomY = groundY + 0.08f + spawnOffset.y;
+        spawnPos.y += (desiredBottomY - minY);
+        actor->ResetPosition(spawnPos, Quaternion::IDENTITY);
+    }
+
     m_last_spawn_pos = spawnPos;
     m_actor = std::move(actor);
     m_accumulator = 0.0f;
     return true;
+}
+
+void RoRWorld::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers)
+{
+    if (m_actor)
+        m_actor->LoadFlexBodyMeshes(meshBuffers);
 }
 
 bool RoRWorld::LoadVehicleFromFile(const std::string& filePath, const Vector3& spawnOffset)

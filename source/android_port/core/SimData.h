@@ -65,6 +65,7 @@ struct node_t
         nd_under_water = false;
         nd_no_mouse_grab = false;
         nd_cinecam_node = false;
+        nd_damaged = false;
 
         nd_avg_collision_slip = 0.0f;
         nd_last_collision_slip = Ogre::Vector3::ZERO;
@@ -101,6 +102,7 @@ struct node_t
     bool            nd_under_water:1;
     bool            nd_no_mouse_grab:1;
     bool            nd_cinecam_node:1;
+    bool            nd_damaged:1;
 
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
@@ -210,6 +212,10 @@ struct wheel_t
     float       wh_net_rp = 0.f;
     float       wh_width = 0.f;
     bool        wh_is_detached = false;
+    int         wh_base_node_idx = -1;
+    bool        wh_rim_reverse = false;
+    std::string wh_rim_mesh;
+    std::string wh_band_material;
 
     float debug_rpm = 0.f;
     float debug_torque = 0.f;

@@ -68,6 +68,7 @@ public:
 
     bool LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
     bool LoadVehicleFromFile(const std::string& filePath, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
+    void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
 
     void StepFrame(float frameDeltaSeconds);
     void StepExactSubsteps(int numSteps);

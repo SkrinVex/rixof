@@ -7,8 +7,8 @@ author chassis -1 RoR Android Port GPLv3
 fileformatversion 3
 
 engine
-; min_rpm, max_rpm, torque, diff_ratio, reverse, forward_gears..., -1.0
-1000.0, 2400.0, 3200.0, 3.60, 6.50, 6.20, 4.10, 2.75, 1.95, 1.42, 1.05, -1.0
+; min_rpm, max_rpm, torque, diff_ratio, reverse, neutral, forward_gears..., -1.0
+1000.0, 2400.0, 3200.0, 3.60, 6.50, 0.0, 6.20, 4.10, 2.75, 1.95, 1.42, 1.05, -1.0
 
 engoption
 ; inertia, type(t=truck), clutch_force, shift_time, clutch_time, post_shift_time, idle_rpm, stall_rpm, max_idle_mix, min_idle_mix, braking_torque

@@ -34,6 +34,14 @@ unzip -l "${APK_PATH}" > "${TMP_DIR}/apk_list.txt"
 for required in \
     "lib/arm64-v8a/libgodot_android.so" \
     "lib/arm64-v8a/libRoRGDExtension.android.template_debug.arm64.so" \
+    "assets/assets/vehicles/accord/accord.truck" \
+    "assets/assets/vehicles/accord/meshes/accord.rormesh" \
+    "assets/assets/vehicles/accord/meshes/accordwheel.rormesh" \
+    "assets/assets/vehicles/accord/meshes/accordwindshield.rormesh" \
+    "assets/assets/vehicles/accord/textures/accord.png" \
+    "assets/assets/vehicles/accord/textures/accord_dmg.png" \
+    "assets/assets/vehicles/accord/textures/accordglass.png" \
+    "assets/assets/vehicles/accord/textures/accordglass_dmg.png" \
     "assets/assets/vehicles/ror_offroad.truck" \
     "assets/assets/vehicles/b6b0UID-semi.truck" \
     "assets/assets/vehicles/95bbUID-agoras.truck" \

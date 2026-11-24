@@ -36,7 +36,10 @@ func _initialize() -> void:
 	check(sim_node.get_class() == "RoRSimulationNode", "GDExtension class bound: RoRSimulationNode")
 	check(main.main_menu_panel.visible, "Initial MainMenuPanel visible")
 	check(not main.hud_root.visible, "Initial HUDRoot hidden")
-	check(main.obstacles_root.get_child_count() >= 5, "Proving ground obstacle boxes built (%d)" % main.obstacles_root.get_child_count())
+	check(main.hud_root.offset_left >= 32.0 and main.hud_root.offset_top >= 16.0, "HUD safe-area margins applied (L=%.0f T=%.0f R=%.0f B=%.0f)" % [
+		main.hud_root.offset_left, main.hud_root.offset_top, main.hud_root.offset_right, main.hud_root.offset_bottom
+	])
+	check(main.obstacles_root.get_child_count() >= 6, "Proving ground obstacle boxes built (%d)" % main.obstacles_root.get_child_count())
 	check(main.terrain_mesh_inst.mesh != null and main.terrain_mesh_inst.mesh.get_surface_count() > 0, "Terrain ArrayMesh built")
 
 	# Transition MENU -> SETTINGS -> BACK -> PLAYING via actual UI signals
@@ -53,12 +56,12 @@ func _initialize() -> void:
 	check(main.hud_root.visible and not main.main_menu_panel.visible, "Play button enters PLAYING state")
 	check(not sim_node.is_paused(), "Simulation unpaused in PLAYING state")
 
-	# Test all 3 vehicles via Settings vehicle cycling + physics driving
-	for v_idx in range(3):
+	# Test all 4 vehicles (0: Honda Accord FlexBody, 1: DAF Semi, 2: Agora S Bus, 3: 4x4 Buggy)
+	for v_idx in range(main.VEHICLE_CATALOG.size()):
 		main.selected_vehicle_idx = v_idx
 		main._load_selected_vehicle()
 		sim_node.step_exact_substeps(1000) # 0.5s settle
-		sim_node.update_vehicle_meshes(main.body_mesh_inst, main.wheel_mesh_inst, main.beam_mesh_inst)
+		main._update_all_vehicle_visuals()
 
 		var t0: Dictionary = sim_node.get_telemetry_dict()
 		var v_name: String = str(t0.get("name", ""))
@@ -66,8 +69,8 @@ func _initialize() -> void:
 		var b_count: int = int(t0.get("beams", 0))
 		var w_count: int = int(t0.get("wheels", 0))
 		var mass_kg: float = float(t0.get("mass_kg", 0.0))
-		print("Vehicle[%d]: %s | nodes=%d beams=%d wheels=%d mass=%.1fkg contacts=%d" % [
-			v_idx, v_name, n_count, b_count, w_count, mass_kg, int(t0.get("contacts", 0))
+		print("Vehicle[%d]: %s | nodes=%d beams=%d wheels=%d mass=%.1fkg contacts=%d flex=%s" % [
+			v_idx, v_name, n_count, b_count, w_count, mass_kg, int(t0.get("contacts", 0)), str(sim_node.has_flexbodies())
 		])
 
 		check(n_count > 20, "Vehicle[%d] node count > 20 (%d)" % [v_idx, n_count])
@@ -76,9 +79,15 @@ func _initialize() -> void:
 		check(mass_kg > 500.0, "Vehicle[%d] mass > 500 kg (%.1f)" % [v_idx, mass_kg])
 		check(int(t0.get("contacts", 0)) > 0, "Vehicle[%d] settled on terrain with contacts" % v_idx)
 
-		check(main.body_mesh_inst.mesh != null and main.body_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] deformable body mesh populated" % v_idx)
-		check(main.wheel_mesh_inst.mesh != null and main.wheel_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] soft-body wheel mesh populated" % v_idx)
-		check(main.beam_mesh_inst.mesh != null and main.beam_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] beam skeleton mesh populated" % v_idx)
+		if sim_node.has_flexbodies():
+			check(main.flex_instances.size() >= 10, "Vehicle[%d] FlexBody MeshInstances created (%d)" % [v_idx, main.flex_instances.size()])
+			check(main.tire_instances.size() == 4 and main.rim_instances.size() == 4, "Vehicle[%d] 4 soft-body tires + 4 spinning rims created" % v_idx)
+			check(main.prop_instances.size() >= 1, "Vehicle[%d] steering wheel prop created (%d)" % [v_idx, main.prop_instances.size()])
+			check(main.flex_instances[0].mesh != null and main.flex_instances[0].mesh.get_surface_count() > 0, "Vehicle[%d] primary FlexBody ArrayMesh populated" % v_idx)
+		else:
+			check(main.body_mesh_inst.mesh != null and main.body_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] deformable body mesh populated" % v_idx)
+			check(main.wheel_mesh_inst.mesh != null and main.wheel_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] soft-body wheel mesh populated" % v_idx)
+			check(main.beam_mesh_inst.mesh != null and main.beam_mesh_inst.mesh.get_surface_count() > 0, "Vehicle[%d] beam skeleton mesh populated" % v_idx)
 
 		var start_pos: Vector3 = sim_node.get_vehicle_position()
 		_assert_vec3_finite(start_pos, "Vehicle[%d] start_pos" % v_idx)
@@ -92,14 +101,14 @@ func _initialize() -> void:
 
 		for _f in range(120): # 2.0s @ 60Hz (4000 substeps)
 			sim_node.step_simulation(1.0 / 60.0)
-		sim_node.update_vehicle_meshes(main.body_mesh_inst, main.wheel_mesh_inst, main.beam_mesh_inst)
+		main._update_all_vehicle_visuals()
 
 		var t1: Dictionary = sim_node.get_telemetry_dict()
 		var end_pos: Vector3 = sim_node.get_vehicle_position()
 		var moved: float = end_pos.distance_to(start_pos)
 		var speed_kmh: float = float(t1.get("speed_kmh", 0.0))
 		var rpm: float = float(t1.get("rpm", 0.0))
-		print("  After 1.5s throttle: speed=%.2f km/h rpm=%.0f gear=%s moved=%.2fm physics_ms=%.3f" % [
+		print("  After 2.0s throttle: speed=%.2f km/h rpm=%.0f gear=%s moved=%.2fm physics_ms=%.3f" % [
 			speed_kmh, rpm, str(t1.get("gear_str", "")), moved, float(t1.get("physics_ms", 0.0))
 		])
 		_assert_vec3_finite(end_pos, "Vehicle[%d] end_pos" % v_idx)
@@ -112,13 +121,32 @@ func _initialize() -> void:
 		var reset_pos: Vector3 = sim_node.get_vehicle_position()
 		check(reset_pos.distance_to(start_pos) < 1.0, "Vehicle[%d] reset returns near start" % v_idx)
 
+		# For Honda Accord (index 0), also verify real barrier crash soft-body deformation
+		if v_idx == 0:
+			sim_node.set_steering(0.0)
+			sim_node.set_throttle(1.0)
+			for _cf in range(360): # up to 6.0s straight into barrier
+				sim_node.step_simulation(1.0 / 60.0)
+				if int(sim_node.get_telemetry_dict().get("deformed_beams", 0)) > 150:
+					for _settle in range(15):
+						sim_node.step_simulation(1.0 / 60.0)
+					break
+			main._update_all_vehicle_visuals()
+			var tc: Dictionary = sim_node.get_telemetry_dict()
+			var def_b := int(tc.get("deformed_beams", 0))
+			var brk_b := int(tc.get("broken_beams", 0))
+			print("  Accord barrier crash: deformed=%d broken=%d pos=%s" % [def_b, brk_b, str(sim_node.get_vehicle_position())])
+			_assert_vec3_finite(sim_node.get_vehicle_position(), "Accord post-crash pos")
+			check(def_b > 100, "Accord barrier crash produces real soft-body deformation (%d deformed, %d broken)" % [def_b, brk_b])
+
 	# Test UI toggles (Camera, Pause, Beam overlay)
 	main.cam_btn.emit_signal("pressed")
 	check(main.camera_mode == 1, "Camera button cycles mode")
 	main.btn_gearbox_mode.emit_signal("pressed")
 	check(sim_node.get_gearbox_mode() == 2, "Gearbox toggle switches to MANUAL (2)")
+	var prev_overlay: int = sim_node.get_beam_overlay_mode()
 	main.btn_beam_mode.emit_signal("pressed")
-	check(sim_node.get_beam_overlay_mode() == 1, "Beam overlay toggle switches mode (1)")
+	check(sim_node.get_beam_overlay_mode() == (prev_overlay + 1) % 3, "Beam overlay toggle cycles mode")
 
 	main.pause_btn.emit_signal("pressed")
 	await process_frame

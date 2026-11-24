@@ -52,7 +52,7 @@ struct ParserBeamDefaults
             d = deform;
             if (!enable_advanced_deformation && d < BEAM_DEFORM)
                 d = BEAM_DEFORM;
-            if (plastic_user_defined && plastic_coef >= BEAM_PLASTIC_COEF_DEFAULT)
+            if (enable_advanced_deformation || (plastic_user_defined && plastic_coef >= BEAM_PLASTIC_COEF_DEFAULT))
                 creak = 0.0f;
         }
         if (d < creak) d = creak;
@@ -235,6 +235,12 @@ bool Actor::LoadFromTruckText(
     ar_has_active_shocks = false;
     m_has_command_beams = false;
     ar_engine.reset();
+    ar_managed_materials.clear();
+    ar_flexbody_defs.clear();
+    ar_prop_defs.clear();
+    ar_flexbodies.clear();
+    ar_wheel_visuals.clear();
+    ar_loaded_meshes.clear();
 
     if (!inertiaModelsText.empty())
         m_inertia_cfg.LoadDefaultInertiaModelsFromText(inertiaModelsText);
@@ -251,7 +257,8 @@ bool Actor::LoadFromTruckText(
 
     enum class Section
     {
-        NONE, GLOBALS, ENGINE, ENGOPTION, ENGTURBO, TORQUECURVE, BRAKES,
+        NONE, GLOBALS, ENGINE, ENGOPTION, ENGTURBO, TORQUECURVE, BRAKES, MINIMASS,
+        MANAGEDMATERIALS, FLEXBODIES, PROPS,
         NODES, NODES2, BEAMS, SHOCKS, SHOCKS2, SHOCKS3, HYDROS,
         COMMANDS, COMMANDS2, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS,
         AXLES, CAMERAS, CINECAM, CONTACTERS, FIXES, ROPABLES,
@@ -281,6 +288,9 @@ bool Actor::LoadFromTruckText(
         float tyre_damp = 3000.0f;
         float rim_spring = 400000.0f;
         float rim_damp = 3000.0f;
+        bool rim_reverse = false;
+        std::string rim_mesh;
+        std::string band_material;
         ParserBeamDefaults bd;
         ParserNodeDefaults nd;
     };
@@ -447,9 +457,9 @@ bool Actor::LoadFromTruckText(
         {
             auto args = SplitCommaOrSpaceKeepEmpty(line.substr(firstTok.size()));
             if (args.size() >= 1) nodeDef.load_weight = ParseFloat(args[0], -1.f);
-            if (args.size() >= 2) nodeDef.friction = ParseFloat(args[1], 1.f);
-            if (args.size() >= 3) nodeDef.volume = ParseFloat(args[2], 1.f);
-            if (args.size() >= 4) nodeDef.surface = ParseFloat(args[3], 1.f);
+            if (args.size() >= 2) { float v = ParseFloat(args[1], -1.f); nodeDef.friction = (v < 0.f) ? NODE_FRICTION_COEF_DEFAULT : v; }
+            if (args.size() >= 3) { float v = ParseFloat(args[2], -1.f); nodeDef.volume = (v < 0.f) ? NODE_VOLUME_COEF_DEFAULT : v; }
+            if (args.size() >= 4) { float v = ParseFloat(args[3], -1.f); nodeDef.surface = (v < 0.f) ? NODE_SURFACE_COEF_DEFAULT : v; }
             if (args.size() >= 5) nodeDef.options = args[4];
             continue;
         }
@@ -478,6 +488,10 @@ bool Actor::LoadFromTruckText(
                 globalMinimass = ParseFloat(args[0], DEFAULT_MINIMASS);
                 if (args.size() >= 2 && args[1].find('l') != std::string::npos)
                     ar_minimass_skip_loaded_nodes = true;
+            }
+            else
+            {
+                section = Section::MINIMASS;
             }
             continue;
         }
@@ -525,15 +539,59 @@ bool Actor::LoadFromTruckText(
             // Let's inspect: in b6b0UID-semi.truck & 95bbUID-agoras.truck, `backmesh` appears right after `cab` lines.
             continue;
         }
+        if (firstTok == "managedmaterials") { section = Section::MANAGEDMATERIALS; continue; }
+        if (firstTok == "flexbodies") { section = Section::FLEXBODIES; continue; }
+        if (firstTok == "props") { section = Section::PROPS; continue; }
         if (firstTok == "end") { section = Section::NONE; continue; }
 
+        if (firstTok == "forset" && section == Section::FLEXBODIES && !ar_flexbody_defs.empty())
+        {
+            std::string rest = line.substr(firstTok.size());
+            auto toks = SplitArgs(rest);
+            auto& fset = ar_flexbody_defs.back().forsetNodes;
+            bool excluding = false;
+            for (const auto& tok : toks)
+            {
+                std::string lt = tok;
+                StringUtil::toLowerCase(lt);
+                if (lt == "exclude") { excluding = true; continue; }
+                if (lt == "include") { excluding = false; continue; }
+                auto dash = tok.find('-');
+                if (dash != std::string::npos && dash > 0 && dash + 1 < tok.size())
+                {
+                    int a = ParseInt(tok.substr(0, dash), -1);
+                    int b = ParseInt(tok.substr(dash + 1), -1);
+                    if (a >= 0 && b >= a)
+                    {
+                        for (int id = a; id <= b; ++id)
+                        {
+                            NodeNum_t nid = resolveNode(std::to_string(id));
+                            if (nid == NODENUM_INVALID) continue;
+                            if (!excluding) fset.push_back(nid);
+                            else fset.erase(std::remove(fset.begin(), fset.end(), nid), fset.end());
+                        }
+                    }
+                }
+                else
+                {
+                    NodeNum_t nid = resolveNode(tok);
+                    if (nid != NODENUM_INVALID)
+                    {
+                        if (!excluding) fset.push_back(nid);
+                        else fset.erase(std::remove(fset.begin(), fset.end(), nid), fset.end());
+                    }
+                }
+            }
+            continue;
+        }
+
         if (firstTok == "forwardcommands" || firstTok == "importcommands" || firstTok == "flares" ||
-            firstTok == "flares2" || firstTok == "flares3" || firstTok == "props" || firstTok == "flexbodies" ||
+            firstTok == "flares2" || firstTok == "flares3" ||
             firstTok == "exhausts" || firstTok == "particles" || firstTok == "soundsources" ||
-            firstTok == "soundsources2" || firstTok == "managedmaterials" || firstTok == "meshwheels_config" ||
+            firstTok == "soundsources2" || firstTok == "meshwheels_config" ||
             firstTok == "author" || firstTok == "fileinfo" || firstTok == "guid" || firstTok == "fileformatversion" ||
             firstTok == "description" || firstTok == "help" || firstTok == "extcamera" || firstTok == "rollon" ||
-            firstTok == "disabledefaultsounds" || firstTok == "envmap" || firstTok == "forset" ||
+            firstTok == "disabledefaultsounds" || firstTok == "envmap" || firstTok == "position_nodes" ||
             firstTok == "add_animation" || firstTok == "sectionconfig" || firstTok == "section" ||
             firstTok == "end_section" || firstTok == "collisionboxes" || firstTok == "camerarails" ||
             firstTok == "fusedrag" || firstTok == "wings" || firstTok == "airbrakes" ||
@@ -563,6 +621,78 @@ bool Actor::LoadFromTruckText(
             if (args.size() >= 2) ar_load_mass = ParseFloat(args[1], 0.f);
             break;
         }
+        case Section::MINIMASS:
+        {
+            auto args = SplitArgs(line);
+            if (!args.empty())
+            {
+                globalMinimass = ParseFloat(args[0], DEFAULT_MINIMASS);
+                if (args.size() >= 2 && args[1].find('l') != std::string::npos)
+                    ar_minimass_skip_loaded_nodes = true;
+            }
+            break;
+        }
+        case Section::MANAGEDMATERIALS:
+        {
+            auto args = SplitArgs(line);
+            if (args.size() >= 3)
+            {
+                ManagedMaterialDef mm;
+                mm.name = args[0];
+                mm.effect = args[1];
+                mm.tex1 = (args[2] != "-") ? args[2] : "";
+                if (args.size() >= 4 && args[3] != "-") mm.tex2 = args[3];
+                if (args.size() >= 5 && args[4] != "-") mm.tex3 = args[4];
+                ar_managed_materials.push_back(mm);
+            }
+            break;
+        }
+        case Section::FLEXBODIES:
+        {
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            if (args.size() >= 10)
+            {
+                FlexBodyDef fb;
+                fb.refNode = resolveNode(args[0]);
+                fb.xNode = resolveNode(args[1]);
+                fb.yNode = resolveNode(args[2]);
+                fb.offset = Vector3(ParseFloat(args[3]), ParseFloat(args[4]), ParseFloat(args[5]));
+                fb.rotDeg = Vector3(ParseFloat(args[6]), ParseFloat(args[7]), ParseFloat(args[8]));
+                auto mtoks = SplitArgs(args[9]);
+                if (!mtoks.empty()) fb.meshName = mtoks[0];
+                if (!fb.meshName.empty())
+                    ar_flexbody_defs.push_back(fb);
+            }
+            break;
+        }
+        case Section::PROPS:
+        {
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            if (args.size() >= 10)
+            {
+                PropDef pd;
+                pd.refNode = resolveNode(args[0]);
+                pd.xNode = resolveNode(args[1]);
+                pd.yNode = resolveNode(args[2]);
+                pd.offset = Vector3(ParseFloat(args[3]), ParseFloat(args[4]), ParseFloat(args[5]));
+                pd.rotDeg = Vector3(ParseFloat(args[6]), ParseFloat(args[7]), ParseFloat(args[8]));
+                auto mtoks = SplitArgs(args[9]);
+                if (!mtoks.empty()) pd.meshName = mtoks[0];
+                if (mtoks.size() >= 2 && mtoks[1].find(".mesh") != std::string::npos)
+                {
+                    pd.isSteeringWheel = true;
+                    pd.steerMeshName = mtoks[1];
+                    float sx = (mtoks.size() >= 3) ? ParseFloat(mtoks[2], 0.f) : 0.f;
+                    float sy = (args.size() >= 11) ? ParseFloat(args[10], 0.f) : 0.f;
+                    float sz = (args.size() >= 12) ? ParseFloat(args[11], 0.f) : 0.f;
+                    pd.steerOffset = Vector3(sx, sy, sz);
+                    pd.steerMaxAngle = (args.size() >= 13) ? ParseFloat(args[12], 450.f) : 450.f;
+                }
+                if (!pd.meshName.empty())
+                    ar_prop_defs.push_back(pd);
+            }
+            break;
+        }
         case Section::ENGINE:
         {
             auto args = SplitCommaOrSpaceKeepEmpty(line);
@@ -574,13 +704,9 @@ bool Actor::LoadFromTruckText(
                 engTorque = ParseFloat(args[2], 1500.f);
                 engDiff = ParseFloat(args[3], 3.5f);
                 engRev = ParseFloat(args[4], 8.0f);
-                // Check if args[5] is neutral (0 or 9.52 like in older RoR formats where neutral was omitted!)
-                // Wait! Look at b6b0UID-semi.truck and 95bbUID-agoras.truck:
-                // 1000, 1500, 5000, 2.0, 10.85, 9.52, 6.56, ..., 1.0, -1.0
-                // In RoR, RigDef_Parser::ParseEngine parses: min_rpm, max_rpm, torque, diff_ratio, reverse, forward gears until -1.0!
-                // And neutral gear is passed as 0.0f separately in ActorSpawner!
+                engNeut = ParseFloat(args[5], 0.0f);
                 engGears.clear();
-                for (size_t gi = 5; gi < args.size(); ++gi)
+                for (size_t gi = 6; gi < args.size(); ++gi)
                 {
                     float g = ParseFloat(args[gi], -1.0f);
                     if (g <= 0.0f) break;
@@ -635,6 +761,15 @@ bool Actor::LoadFromTruckText(
                 Vector3 pos(ParseFloat(args[1]), ParseFloat(args[2]), ParseFloat(args[3]));
                 std::string opts = (args.size() >= 5) ? args[4] : "";
                 float lw = (args.size() >= 6) ? ParseFloat(args[5], -1.0f) : -1.0f;
+                if (lw < 0.0f && !opts.empty())
+                {
+                    auto otoks = SplitArgs(opts);
+                    if (otoks.size() >= 2)
+                    {
+                        opts = otoks[0];
+                        lw = ParseFloat(otoks[1], -1.0f);
+                    }
+                }
                 addNode(nid, nname, pos, opts, lw);
             }
             break;
@@ -788,6 +923,23 @@ bool Actor::LoadFromTruckText(
             }
             break;
         }
+        case Section::COMMANDS:
+        case Section::COMMANDS2:
+        {
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            if (args.size() >= 2)
+            {
+                NodeNum_t n1 = resolveNode(args[0]);
+                NodeNum_t n2 = resolveNode(args[1]);
+                if (n1 != NODENUM_INVALID && n2 != NODENUM_INVALID)
+                {
+                    int bi = addBeam(n1, n2, beamDef, currentDetacherGroup);
+                    ar_beams_storage[bi].bm_type = BEAM_NORMAL;
+                    ar_beams_invisible[bi] = true;
+                }
+            }
+            break;
+        }
         case Section::WHEELS:
         {
             auto args = SplitCommaOrSpaceKeepEmpty(line);
@@ -854,6 +1006,7 @@ bool Actor::LoadFromTruckText(
                 dw.type = (section == Section::MESHWHEELS) ? 2 : 3;
                 dw.radius = ParseFloat(args[0], 0.45f);
                 dw.rim_radius = ParseFloat(args[1], 0.25f);
+                dw.width = ParseFloat(args[2], 0.25f);
                 dw.num_rays = static_cast<unsigned int>(std::max(4, ParseInt(args[3], 12)));
                 dw.n1 = args[4];
                 dw.n2 = args[5];
@@ -864,8 +1017,22 @@ bool Actor::LoadFromTruckText(
                 dw.mass = ParseFloat(args[10], 100.0f);
                 dw.tyre_spring = ParseFloat(args[11], 400000.0f);
                 dw.tyre_damp = ParseFloat(args[12], 3000.0f);
-                dw.rim_spring = (section == Section::MESHWHEELS2) ? beamDef.spring : dw.tyre_spring;
-                dw.rim_damp = (section == Section::MESHWHEELS2) ? beamDef.damp : dw.tyre_damp;
+                dw.rim_spring = (section == Section::MESHWHEELS2) ? beamDef.GetScaledSpring() : dw.tyre_spring;
+                dw.rim_damp = (section == Section::MESHWHEELS2) ? beamDef.GetScaledDamp() : dw.tyre_damp;
+                if (args.size() >= 14)
+                {
+                    std::string sideStr = args[13];
+                    StringUtil::toLowerCase(sideStr);
+                    dw.rim_reverse = (!sideStr.empty() && sideStr[0] != 'r');
+                }
+                if (args.size() >= 15)
+                {
+                    auto mtoks = SplitArgs(args[14]);
+                    if (mtoks.size() >= 1) dw.rim_mesh = mtoks[0];
+                    if (mtoks.size() >= 2) dw.band_material = mtoks[1];
+                }
+                if (args.size() >= 16 && dw.band_material.empty())
+                    dw.band_material = args[15];
                 dw.bd = beamDef;
                 dw.nd = nodeDef;
                 deferredWheels.push_back(dw);
@@ -1054,6 +1221,7 @@ bool Actor::LoadFromTruckText(
             armNode,
             rigNode,
             dw.radius,
+            dw.rim_radius,
             dw.mass,
             dw.tyre_spring,
             dw.tyre_damp,
@@ -1064,11 +1232,14 @@ bool Actor::LoadFromTruckText(
             dw.nd.friction,
             dw.nd.volume,
             dw.nd.surface,
-            dw.bd.scale_spring,
-            dw.bd.scale_damp,
+            1.0f,
+            1.0f,
             dw.bd.GetScaledDeform(),
             dw.bd.GetScaledBreak(),
-            dw.bd.plastic_coef);
+            dw.bd.plastic_coef,
+            dw.rim_reverse,
+            dw.rim_mesh,
+            dw.band_material);
 
         ar_num_wheels++;
     }
@@ -1248,6 +1419,7 @@ void Actor::BuildWheelNodesAndBeams(
     node_t* arm_node,
     node_t* rigidity_node,
     float radius,
+    float rim_radius,
     float wheel_mass,
     float tyre_spring,
     float tyre_damping,
@@ -1262,7 +1434,10 @@ void Actor::BuildWheelNodesAndBeams(
     float damp_scale,
     float deform_thresh,
     float break_thresh,
-    float plastic_coef)
+    float plastic_coef,
+    bool rim_reverse,
+    const std::string& rim_mesh,
+    const std::string& band_material)
 {
     wheel_t& wheel = ar_wheels[wheel_id];
     Vector3 axis_vector = axis_node_2->RelPosition - axis_node_1->RelPosition;
@@ -1275,8 +1450,12 @@ void Actor::BuildWheelNodesAndBeams(
     wheel.wh_axis_node_0 = axis_node_1;
     wheel.wh_axis_node_1 = axis_node_2;
     wheel.wh_radius = radius;
+    wheel.wh_rim_radius = rim_radius;
     wheel.wh_width = axis_length;
     wheel.wh_arm_node = arm_node;
+    wheel.wh_rim_reverse = rim_reverse;
+    wheel.wh_rim_mesh = rim_mesh;
+    wheel.wh_band_material = band_material;
 
     float len1 = (axis_node_1->RelPosition - wheel.wh_arm_node->RelPosition).length();
     float len2 = (axis_node_2->RelPosition - wheel.wh_arm_node->RelPosition).length();
@@ -1288,6 +1467,7 @@ void Actor::BuildWheelNodesAndBeams(
     }
 
     NodeNum_t base_node_index = static_cast<NodeNum_t>(ar_nodes_storage.size());
+    wheel.wh_base_node_idx = base_node_index;
     Vector3 ray_vector = axis_vector.perpendicular() * radius;
     Quaternion ray_rotator(Degree(-360.0f / static_cast<float>(num_rays * 2)), axis_vector);
 
@@ -1546,9 +1726,11 @@ void Actor::CalcNodes(Collisions* collisions, float gravity)
         if (!ar_nodes[i].nd_no_ground_contact && collisions)
         {
             Vector3 oripos = ar_nodes[i].AbsPosition;
-            bool contacted = collisions->groundCollision(&ar_nodes[i], PHYSICS_DT);
-            contacted = contacted || collisions->nodeCollision(&ar_nodes[i], PHYSICS_DT);
-            ar_nodes[i].nd_has_ground_contact = contacted;
+            bool gContact = collisions->groundCollision(&ar_nodes[i], PHYSICS_DT);
+            bool mContact = collisions->nodeCollision(&ar_nodes[i], PHYSICS_DT);
+            ar_nodes[i].nd_has_ground_contact = (gContact || mContact);
+            if (mContact && ar_nodes[i].Velocity.squaredLength() > 16.0f)
+                ar_nodes[i].nd_damaged = true;
             if (ar_nodes[i].nd_has_ground_contact || ar_nodes[i].nd_has_mesh_contact)
                 ar_nodes[i].RelPosition += ar_nodes[i].AbsPosition - oripos;
         }
@@ -2027,6 +2209,11 @@ void Actor::CalcBeams(bool trigger_hooks)
                         Real Lold = ar_beams[i].L;
                         ar_beams[i].L += deform;
                         ar_beams[i].L = std::max(MIN_BEAM_LENGTH, ar_beams[i].L);
+                        if (std::fabs(ar_beams[i].L - ar_beams[i].refL) > 0.015f)
+                        {
+                            ar_beams[i].p1->nd_damaged = true;
+                            ar_beams[i].p2->nd_damaged = true;
+                        }
                         slen = slen - (slen - ar_beams[i].maxposstress) * 0.5f;
                         len = slen;
                         if (ar_beams[i].L > 0.0f && Lold > ar_beams[i].L)
@@ -2042,6 +2229,11 @@ void Actor::CalcBeams(bool trigger_hooks)
                         Real deform = difftoBeamL + yield_length * (1.0f - ar_beams[i].plastic_coef);
                         Real Lold = ar_beams[i].L;
                         ar_beams[i].L += deform;
+                        if (std::fabs(ar_beams[i].L - ar_beams[i].refL) > 0.015f)
+                        {
+                            ar_beams[i].p1->nd_damaged = true;
+                            ar_beams[i].p2->nd_damaged = true;
+                        }
                         slen = slen - (slen - ar_beams[i].maxnegstress) * 0.5f;
                         len = -slen;
                         if (Lold > 0.0f && ar_beams[i].L > Lold)
@@ -2062,6 +2254,8 @@ void Actor::CalcBeams(bool trigger_hooks)
                         slen = 0.0f;
                         ar_beams[i].bm_broken = true;
                         ar_beams[i].bm_disabled = true;
+                        ar_beams[i].p1->nd_damaged = true;
+                        ar_beams[i].p2->nd_damaged = true;
 
                         if (ar_beams[i].detacher_group > 0)
                         {
@@ -2333,6 +2527,7 @@ void Actor::SoftReset()
         ar_nodes[i].Forces = Vector3::ZERO;
         ar_nodes[i].nd_has_ground_contact = false;
         ar_nodes[i].nd_has_mesh_contact = false;
+        ar_nodes[i].nd_damaged = false;
         ar_nodes[i].nd_avg_collision_slip = 0.0f;
         ar_nodes[i].nd_last_collision_slip = Vector3::ZERO;
         ar_nodes[i].nd_last_collision_force = Vector3::ZERO;
@@ -2367,7 +2562,50 @@ void Actor::SoftReset()
     if (ar_engine) ar_engine->startEngine();
     CalculateAveragePosition();
     UpdateBoundingBoxes();
+    for (auto& fb : ar_flexbodies) fb.Reset(*this);
+    for (auto& wv : ar_wheel_visuals) wv.UpdateTire(*this);
     ar_ongoing_reset = false;
+}
+
+void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers)
+{
+    ar_loaded_meshes.clear();
+    ar_flexbodies.clear();
+    ar_wheel_visuals.clear();
+
+    for (const auto& kv : meshBuffers)
+    {
+        RawMeshData rm;
+        if (ParseRorMeshBinary(kv.second.data(), kv.second.size(), rm))
+            ar_loaded_meshes[kv.first] = std::move(rm);
+    }
+
+    for (const auto& def : ar_flexbody_defs)
+    {
+        auto it = ar_loaded_meshes.find(def.meshName);
+        if (it == ar_loaded_meshes.end()) continue;
+        FlexBodyInstance inst;
+        if (inst.Init(*this, def, it->second))
+            ar_flexbodies.push_back(std::move(inst));
+    }
+
+    for (int wi = 0; wi < ar_num_wheels; ++wi)
+    {
+        if (!ar_wheels[wi].wh_rim_mesh.empty())
+        {
+            FlexWheelVisual wv;
+            if (wv.Init(*this, wi))
+                ar_wheel_visuals.push_back(std::move(wv));
+        }
+    }
+}
+
+void Actor::UpdateFlexBodies()
+{
+    for (auto& fb : ar_flexbodies)
+        fb.Compute(*this);
+    for (auto& wv : ar_wheel_visuals)
+        wv.UpdateTire(*this);
 }
 
 void Actor::SetThrottle(float throttle)

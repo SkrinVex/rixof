@@ -79,6 +79,16 @@ public:
     Real valueDegrees() const { return mRad * Math::fRad2Deg; }
 };
 
+class Vector2
+{
+public:
+    Real x = 0.f;
+    Real y = 0.f;
+
+    Vector2() = default;
+    Vector2(Real fx, Real fy) : x(fx), y(fy) {}
+};
+
 class Vector3
 {
 public:

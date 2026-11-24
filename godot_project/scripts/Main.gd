@@ -1,28 +1,121 @@
 extends Node3D
 
+const ACCORD_MESH_NAMES := [
+	"accord.mesh",
+	"accordinterior.mesh",
+	"accordgauges.mesh",
+	"accordwindshield.mesh",
+	"accorddoor.mesh",
+	"accorddoorinterior.mesh",
+	"accorddoorglass.mesh",
+	"accordmirror.mesh",
+	"accordhood.mesh",
+	"accordFbumper.mesh",
+	"accordRbumper.mesh",
+	"accordtailgate.mesh",
+	"accordtailgateglass.mesh",
+	"accordwheel.mesh",
+	"accordsteer.mesh",
+	"accordarm.mesh",
+	"dashboard-accord.mesh"
+]
+
 const VEHICLE_CATALOG := [
+	{
+		"label": "1988 Honda Accord Hatchback",
+		"path": "res://assets/vehicles/accord/accord.truck",
+		"mesh_dir": "res://assets/vehicles/accord/meshes",
+		"tex_dir": "res://assets/vehicles/accord/textures",
+		"meshes": ACCORD_MESH_NAMES,
+		"cam_dist": 5.2,
+		"cam_height": 1.65,
+		"default_overlay": 2
+	},
 	{
 		"label": "DAF Semi Truck (Official)",
 		"path": "res://assets/vehicles/b6b0UID-semi.truck",
 		"cam_dist": 10.5,
-		"cam_height": 3.4
+		"cam_height": 3.4,
+		"default_overlay": 0
 	},
 	{
 		"label": "RVI Agora S Bus (Official)",
 		"path": "res://assets/vehicles/95bbUID-agoras.truck",
 		"cam_dist": 13.5,
-		"cam_height": 3.8
+		"cam_height": 3.8,
+		"default_overlay": 0
 	},
 	{
 		"label": "RoR 4x4 Offroad Buggy",
 		"path": "res://assets/vehicles/ror_offroad.truck",
 		"cam_dist": 6.8,
-		"cam_height": 2.3
+		"cam_height": 2.3,
+		"default_overlay": 0
 	}
 ]
 
 const CAMERA_MODES := ["Chase Orbit", "Close Cab", "Suspension View", "Free Orbit"]
 const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden"]
+
+const FLEX_STANDARD_SHADER_CODE := """
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform sampler2D albedo_tex : source_color;
+uniform sampler2D damage_tex : source_color;
+uniform sampler2D spec_tex : hint_default_white;
+uniform bool has_damage = false;
+uniform bool has_spec = false;
+
+varying float v_damage;
+
+void vertex() {
+	v_damage = COLOR.r;
+}
+
+void fragment() {
+	vec4 base_c = texture(albedo_tex, UV);
+	vec3 col = base_c.rgb;
+	if (has_damage) {
+		vec4 dmg_c = texture(damage_tex, UV);
+		float dmg_w = clamp(v_damage, 0.0, 1.0);
+		col = mix(col, dmg_c.rgb, dmg_w);
+	}
+	ALBEDO = col;
+	float spec_val = has_spec ? texture(spec_tex, UV).r : 0.35;
+	METALLIC = clamp(spec_val * 0.42, 0.06, 0.42);
+	ROUGHNESS = clamp(0.62 - spec_val * 0.34, 0.20, 0.75);
+	SPECULAR = 0.55;
+}
+"""
+
+const FLEX_GLASS_SHADER_CODE := """
+shader_type spatial;
+render_mode blend_mix, cull_disabled;
+
+uniform sampler2D albedo_tex : source_color;
+uniform sampler2D damage_tex : source_color;
+uniform bool has_damage = false;
+
+varying float v_damage;
+
+void vertex() {
+	v_damage = COLOR.r;
+}
+
+void fragment() {
+	vec4 base_c = texture(albedo_tex, UV);
+	float dmg_w = has_damage ? clamp(v_damage, 0.0, 1.0) : 0.0;
+	vec3 tint_clean = mix(vec3(0.08, 0.11, 0.14), base_c.rgb * 0.45, 0.35);
+	float alpha_clean = clamp(base_c.a * 0.42, 0.22, 0.46);
+	vec4 dmg_c = has_damage ? texture(damage_tex, UV) : base_c;
+	ALBEDO = mix(tint_clean, dmg_c.rgb, dmg_w);
+	ALPHA = mix(alpha_clean, clamp(max(dmg_c.a, 0.78), 0.72, 0.94), dmg_w);
+	ROUGHNESS = mix(0.08, 0.45, dmg_w);
+	METALLIC = mix(0.22, 0.05, dmg_w);
+	SPECULAR = 0.85;
+}
+"""
 
 enum AppState { MENU, SETTINGS, PLAYING, PAUSED }
 
@@ -33,6 +126,7 @@ enum AppState { MENU, SETTINGS, PLAYING, PAUSED }
 @onready var body_mesh_inst: MeshInstance3D = $VehicleBodyMesh
 @onready var wheel_mesh_inst: MeshInstance3D = $VehicleWheelMesh
 @onready var beam_mesh_inst: MeshInstance3D = $VehicleBeamMesh
+@onready var flex_body_root: Node3D = $FlexBodyRoot
 
 # UI References
 @onready var ui_layer: CanvasLayer = $UILayer
@@ -70,14 +164,24 @@ var settings_return_state: AppState = AppState.MENU
 var selected_vehicle_idx: int = 0
 var steering_sensitivity: float = 1.0
 var gearbox_mode: int = 0 # 0=AUTO, 2=MANUAL
-var overlay_mode: int = 0
+var overlay_mode: int = 2
 var camera_mode: int = 0
 
-var cam_orbit_yaw: float = 0.0
-var cam_orbit_pitch: float = 0.22
-var cam_orbit_dist: float = 10.5
+var cam_orbit_yaw: float = 0.55
+var cam_orbit_pitch: float = 0.20
+var cam_orbit_dist: float = 5.2
+var cam_target_height: float = 1.0
 var smoothed_cam_target: Vector3 = Vector3.ZERO
 var smoothed_cam_dir: Vector3 = Vector3(-1, 0, 0)
+
+# Dynamic FlexBody / MeshWheels2 / Prop visuals
+var flex_instances: Array = []
+var tire_instances: Array = []
+var rim_instances: Array = []
+var prop_instances: Array = []
+var texture_cache: Dictionary = {}
+var flex_std_shader: Shader
+var flex_glass_shader: Shader
 
 # Multi-touch state: touch pointer index -> action string ("left", "right", "gas", "brake", "orbit")
 var active_touches: Dictionary = {}
@@ -90,6 +194,31 @@ func _read_asset_text(path: String) -> String:
 		push_warning("Missing asset: " + path)
 		return ""
 	return f.get_as_text()
+
+func _load_png_texture(path: String) -> ImageTexture:
+	if texture_cache.has(path):
+		return texture_cache[path]
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(bytes) != OK:
+		push_warning("Failed to decode PNG: " + path)
+		return null
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	texture_cache[path] = tex
+	return tex
+
+func _resolve_tex_png(tex_dir: String, raw_name: String) -> ImageTexture:
+	var clean := raw_name.strip_edges()
+	if clean.is_empty() or clean == "-":
+		return null
+	var stem := clean.get_basename()
+	var png_path := tex_dir.path_join(stem + ".png")
+	return _load_png_texture(png_path)
 
 func _make_flat_style(bg: Color, radius: int = 4) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -119,7 +248,7 @@ func _setup_ui_theme() -> void:
 	main_menu_panel.add_theme_stylebox_override("panel", _make_flat_style(panel_bg, 6))
 	settings_panel.add_theme_stylebox_override("panel", _make_flat_style(panel_bg, 6))
 	pause_panel.add_theme_stylebox_override("panel", _make_flat_style(panel_bg, 6))
-	$UILayer/HUDRoot/TopBar.add_theme_stylebox_override("panel", _make_flat_style(Color(0.07, 0.08, 0.10, 0.85), 0))
+	$UILayer/HUDRoot/TopBar.add_theme_stylebox_override("panel", _make_flat_style(Color(0.07, 0.08, 0.10, 0.88), 6))
 
 	for b in [
 		$UILayer/MainMenuPanel/VBox/BtnPlay,
@@ -139,7 +268,42 @@ func _setup_ui_theme() -> void:
 		if pad is PanelContainer:
 			pad.add_theme_stylebox_override("panel", _make_flat_style(Color(0.14, 0.17, 0.21, 0.82), 6))
 
+func _apply_safe_area_margins() -> void:
+	var vp_size := get_viewport().get_visible_rect().size
+	if vp_size.x <= 1.0 or vp_size.y <= 1.0:
+		return
+
+	var pad_left := 36.0
+	var pad_right := 36.0
+	var pad_top := 18.0
+	var pad_bottom := 28.0
+
+	var screen_size := Vector2(DisplayServer.screen_get_size())
+	var safe_rect := DisplayServer.get_display_safe_area()
+	if screen_size.x > 0.0 and screen_size.y > 0.0 and safe_rect.size.x > 0 and safe_rect.size.y > 0:
+		var sx := vp_size.x / screen_size.x
+		var sy := vp_size.y / screen_size.y
+		var safe_left := float(safe_rect.position.x) * sx
+		var safe_top := float(safe_rect.position.y) * sy
+		var safe_right := maxf(0.0, screen_size.x - float(safe_rect.position.x + safe_rect.size.x)) * sx
+		var safe_bottom := maxf(0.0, screen_size.y - float(safe_rect.position.y + safe_rect.size.y)) * sy
+		pad_left = maxf(pad_left, safe_left + 16.0)
+		pad_right = maxf(pad_right, safe_right + 16.0)
+		pad_top = maxf(pad_top, safe_top + 12.0)
+		pad_bottom = maxf(pad_bottom, safe_bottom + 16.0)
+
+	hud_root.offset_left = pad_left
+	hud_root.offset_top = pad_top
+	hud_root.offset_right = -pad_right
+	hud_root.offset_bottom = -pad_bottom
+
 func _setup_materials() -> void:
+	flex_std_shader = Shader.new()
+	flex_std_shader.code = FLEX_STANDARD_SHADER_CODE
+
+	flex_glass_shader = Shader.new()
+	flex_glass_shader.code = FLEX_GLASS_SHADER_CODE
+
 	var terrain_mat := StandardMaterial3D.new()
 	terrain_mat.vertex_color_use_as_albedo = true
 	terrain_mat.roughness = 0.85
@@ -167,8 +331,8 @@ func _build_obstacles() -> void:
 	for c in obstacles_root.get_children():
 		c.queue_free()
 	var obs_mat := StandardMaterial3D.new()
-	obs_mat.albedo_color = Color(0.50, 0.52, 0.55)
-	obs_mat.roughness = 0.9
+	obs_mat.albedo_color = Color(0.54, 0.56, 0.59)
+	obs_mat.roughness = 0.88
 
 	var boxes: Array = sim_node.get_obstacle_boxes()
 	for b in boxes:
@@ -180,25 +344,184 @@ func _build_obstacles() -> void:
 		mi.material_override = obs_mat
 		obstacles_root.add_child(mi)
 
+func _clear_flexbody_visuals() -> void:
+	for c in flex_body_root.get_children():
+		c.queue_free()
+	flex_instances.clear()
+	tire_instances.clear()
+	rim_instances.clear()
+	prop_instances.clear()
+
+func _build_managed_materials(tex_dir: String) -> Dictionary:
+	var mats: Dictionary = {}
+	var mm_list: Array = sim_node.get_managed_materials()
+	for mm in mm_list:
+		var m_name: String = str(mm.get("name", ""))
+		var effect: String = str(mm.get("effect", ""))
+		var tex1 := _resolve_tex_png(tex_dir, str(mm.get("tex1", "")))
+		var tex2 := _resolve_tex_png(tex_dir, str(mm.get("tex2", "")))
+		var tex3 := _resolve_tex_png(tex_dir, str(mm.get("tex3", "")))
+
+		if effect == "flexmesh_transparent":
+			var sm := ShaderMaterial.new()
+			sm.shader = flex_glass_shader
+			if tex1 != null:
+				sm.set_shader_parameter("albedo_tex", tex1)
+			if tex2 != null:
+				sm.set_shader_parameter("damage_tex", tex2)
+				sm.set_shader_parameter("has_damage", true)
+			else:
+				sm.set_shader_parameter("has_damage", false)
+			mats[m_name] = sm
+		elif effect == "flexmesh_standard":
+			var sm := ShaderMaterial.new()
+			sm.shader = flex_std_shader
+			if tex1 != null:
+				sm.set_shader_parameter("albedo_tex", tex1)
+			if tex2 != null:
+				sm.set_shader_parameter("damage_tex", tex2)
+				sm.set_shader_parameter("has_damage", true)
+			else:
+				sm.set_shader_parameter("has_damage", false)
+			if tex3 != null:
+				sm.set_shader_parameter("spec_tex", tex3)
+				sm.set_shader_parameter("has_spec", true)
+			else:
+				sm.set_shader_parameter("has_spec", false)
+			mats[m_name] = sm
+		else:
+			var std := StandardMaterial3D.new()
+			std.cull_mode = BaseMaterial3D.CULL_DISABLED
+			if tex1 != null:
+				std.albedo_texture = tex1
+			if m_name.find("band") != -1:
+				std.roughness = 0.90
+				std.metallic = 0.04
+			elif m_name.find("wheel") != -1:
+				std.roughness = 0.38
+				std.metallic = 0.35
+			else:
+				std.roughness = 0.72
+				std.metallic = 0.12
+			mats[m_name] = std
+
+	# Dark gauge cluster fallback for renderdash
+	var dash_mat := StandardMaterial3D.new()
+	dash_mat.albedo_color = Color(0.11, 0.12, 0.14)
+	dash_mat.roughness = 0.55
+	dash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mats["renderdash"] = dash_mat
+
+	return mats
+
+func _resolve_material(mats: Dictionary, mat_name: String) -> Material:
+	if mats.has(mat_name):
+		return mats[mat_name]
+	var fallback := StandardMaterial3D.new()
+	fallback.albedo_color = Color(0.32, 0.34, 0.38)
+	fallback.roughness = 0.65
+	fallback.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return fallback
+
+func _setup_flexbody_visuals(entry: Dictionary) -> void:
+	_clear_flexbody_visuals()
+	if not entry.has("mesh_dir"):
+		return
+
+	var mesh_dir: String = str(entry["mesh_dir"])
+	var tex_dir: String = str(entry.get("tex_dir", ""))
+	var mesh_names: Array = entry.get("meshes", [])
+
+	var mesh_dict: Dictionary = {}
+	for mname in mesh_names:
+		var stem := str(mname).get_basename()
+		var rormesh_path := mesh_dir.path_join(stem + ".rormesh")
+		if FileAccess.file_exists(rormesh_path):
+			mesh_dict[str(mname)] = FileAccess.get_file_as_bytes(rormesh_path)
+
+	if mesh_dict.is_empty():
+		return
+
+	sim_node.load_flexbody_meshes(mesh_dict)
+	if not sim_node.has_flexbodies():
+		return
+
+	var mats := _build_managed_materials(tex_dir)
+
+	for fb_info in sim_node.get_flexbody_infos():
+		var mi := MeshInstance3D.new()
+		mi.name = "Flex_" + str(fb_info.get("mesh", "part")).get_basename()
+		mi.material_override = _resolve_material(mats, str(fb_info.get("material", "")))
+		flex_body_root.add_child(mi)
+		flex_instances.append(mi)
+
+	for wr_info in sim_node.get_wheel_rim_infos():
+		var widx := int(wr_info.get("wheel_idx", 0))
+		var tire_mi := MeshInstance3D.new()
+		tire_mi.name = "Tire_%d" % widx
+		tire_mi.material_override = _resolve_material(mats, str(wr_info.get("band_material", "")))
+		flex_body_root.add_child(tire_mi)
+		tire_instances.append(tire_mi)
+
+		var rim_mi := MeshInstance3D.new()
+		rim_mi.name = "Rim_%d" % widx
+		var static_rim: Mesh = wr_info.get("static_mesh", null)
+		if static_rim != null:
+			rim_mi.mesh = static_rim
+		rim_mi.material_override = _resolve_material(mats, str(wr_info.get("rim_material", "")))
+		flex_body_root.add_child(rim_mi)
+		rim_instances.append(rim_mi)
+
+	for p_info in sim_node.get_prop_infos():
+		var prop_mi := MeshInstance3D.new()
+		prop_mi.name = "Prop_" + str(p_info.get("mesh", "prop")).get_basename()
+		var static_prop: Mesh = p_info.get("static_mesh", null)
+		if static_prop != null:
+			prop_mi.mesh = static_prop
+		prop_mi.material_override = _resolve_material(mats, str(p_info.get("material", "")))
+		flex_body_root.add_child(prop_mi)
+		prop_instances.append(prop_mi)
+
+func _update_all_vehicle_visuals() -> void:
+	if sim_node.has_flexbodies():
+		body_mesh_inst.visible = false
+		wheel_mesh_inst.visible = false
+		sim_node.update_flexbody_visuals(flex_instances, tire_instances, rim_instances, prop_instances)
+		if overlay_mode != 2:
+			beam_mesh_inst.visible = true
+			sim_node.update_vehicle_meshes(null, null, beam_mesh_inst)
+		else:
+			beam_mesh_inst.visible = false
+	else:
+		body_mesh_inst.visible = true
+		wheel_mesh_inst.visible = true
+		beam_mesh_inst.visible = (overlay_mode != 2)
+		sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+
 func _load_selected_vehicle() -> void:
 	var entry: Dictionary = VEHICLE_CATALOG[selected_vehicle_idx]
 	var truck_text := _read_asset_text(entry["path"])
 	if truck_text.is_empty():
 		return
 	sim_node.load_vehicle_from_text(truck_text, entry["path"], Vector3.ZERO)
+	_setup_flexbody_visuals(entry)
+	overlay_mode = int(entry.get("default_overlay", 0))
 	sim_node.set_steering_sensitivity(steering_sensitivity)
 	sim_node.set_gearbox_mode(gearbox_mode)
 	sim_node.set_beam_overlay_mode(overlay_mode)
 	is_reverse_engaged = false
-	cam_orbit_dist = entry["cam_dist"]
+	cam_orbit_dist = float(entry["cam_dist"])
+	cam_target_height = clampf(float(entry.get("cam_height", 1.6)) * 0.55, 0.75, 1.8)
 	smoothed_cam_target = sim_node.get_vehicle_position()
 	smoothed_cam_dir = sim_node.get_vehicle_direction()
-	sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+	_update_all_vehicle_visuals()
 	_refresh_settings_labels()
 
 func _ready() -> void:
 	_setup_ui_theme()
 	_setup_materials()
+	_apply_safe_area_margins()
+	get_viewport().size_changed.connect(_apply_safe_area_margins)
 
 	var gm_cfg := _read_asset_text("res://assets/config/simple2_groundmodel.cfg")
 	var tq_cfg := _read_asset_text("res://assets/config/torque_models.cfg")
@@ -211,14 +534,18 @@ func _ready() -> void:
 
 	# Settle 0.35s for crisp initial menu backdrop preview
 	sim_node.step_exact_substeps(700)
-	sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+	_update_all_vehicle_visuals()
 	_update_camera(1.0)
 
 	_connect_signals()
 	_set_app_state(AppState.MENU)
 
 func _connect_signals() -> void:
-	$UILayer/MainMenuPanel/VBox/BtnPlay.pressed.connect(func(): _set_app_state(AppState.PLAYING))
+	$UILayer/MainMenuPanel/VBox/BtnPlay.pressed.connect(func():
+		cam_orbit_yaw = 0.0
+		cam_orbit_pitch = 0.22
+		_set_app_state(AppState.PLAYING)
+	)
 	$UILayer/MainMenuPanel/VBox/BtnSettings.pressed.connect(func():
 		settings_return_state = AppState.MENU
 		_set_app_state(AppState.SETTINGS)
@@ -229,7 +556,7 @@ func _connect_signals() -> void:
 		selected_vehicle_idx = (selected_vehicle_idx + 1) % VEHICLE_CATALOG.size()
 		_load_selected_vehicle()
 		sim_node.step_exact_substeps(700)
-		sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+		_update_all_vehicle_visuals()
 	)
 	btn_sens_down.pressed.connect(func():
 		steering_sensitivity = clampf(steering_sensitivity - 0.1, 0.5, 2.0)
@@ -249,7 +576,7 @@ func _connect_signals() -> void:
 	btn_beam_mode.pressed.connect(func():
 		overlay_mode = (overlay_mode + 1) % OVERLAY_MODES.size()
 		sim_node.set_beam_overlay_mode(overlay_mode)
-		sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+		_update_all_vehicle_visuals()
 		_refresh_settings_labels()
 	)
 	settings_back_btn.pressed.connect(func(): _set_app_state(settings_return_state))
@@ -261,6 +588,7 @@ func _connect_signals() -> void:
 	reset_btn.pressed.connect(func():
 		sim_node.reset_vehicle()
 		is_reverse_engaged = false
+		_update_all_vehicle_visuals()
 	)
 	pause_btn.pressed.connect(func():
 		_set_app_state(AppState.PAUSED if app_state == AppState.PLAYING else AppState.PLAYING)
@@ -271,6 +599,7 @@ func _connect_signals() -> void:
 	$UILayer/PausePanel/VBox/BtnPauseReset.pressed.connect(func():
 		sim_node.reset_vehicle()
 		is_reverse_engaged = false
+		_update_all_vehicle_visuals()
 		_set_app_state(AppState.PLAYING)
 	)
 	$UILayer/PausePanel/VBox/BtnPauseSettings.pressed.connect(func():
@@ -334,6 +663,8 @@ func _input(event: InputEvent) -> void:
 			cam_orbit_pitch = clampf(cam_orbit_pitch + sd.relative.y * 0.004, 0.05, 1.15)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				if $UILayer/HUDRoot/TopBar.get_global_rect().has_point(mb.position):
@@ -349,6 +680,8 @@ func _input(event: InputEvent) -> void:
 				active_touches.erase(-1)
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
+		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if active_touches.get(-1, "") == "orbit":
 			cam_orbit_yaw -= mm.relative.x * 0.005
 			cam_orbit_pitch = clampf(cam_orbit_pitch + mm.relative.y * 0.004, 0.05, 1.15)
@@ -399,18 +732,18 @@ func _update_camera(delta: float) -> void:
 
 	var base_yaw := atan2(-smoothed_cam_dir.x, -smoothed_cam_dir.z)
 	var dist := cam_orbit_dist
-	var target_offset := Vector3(0.0, 1.1, 0.0)
+	var target_offset := Vector3(0.0, cam_target_height, 0.0)
 	var yaw := base_yaw + cam_orbit_yaw
 	var pitch := cam_orbit_pitch
 
 	if camera_mode == 1: # Close Cab
 		dist *= 0.65
-		target_offset = Vector3(0.0, 1.4, 0.0)
+		target_offset = Vector3(0.0, cam_target_height + 0.25, 0.0)
 	elif camera_mode == 2: # Suspension View
 		yaw = base_yaw + PI * 0.42 + cam_orbit_yaw
 		pitch = 0.08
 		dist *= 0.72
-		target_offset = Vector3(0.0, 0.6, 0.0)
+		target_offset = Vector3(0.0, 0.55, 0.0)
 	elif camera_mode == 3: # Free Orbit
 		yaw = cam_orbit_yaw
 
@@ -426,7 +759,7 @@ func _process(delta: float) -> void:
 	if app_state == AppState.PLAYING:
 		_gather_driving_inputs()
 		sim_node.step_simulation(delta)
-		sim_node.update_vehicle_meshes(body_mesh_inst, wheel_mesh_inst, beam_mesh_inst)
+		_update_all_vehicle_visuals()
 	elif app_state == AppState.MENU:
 		cam_orbit_yaw += delta * 0.15
 

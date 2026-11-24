@@ -19,6 +19,7 @@ add_library(ror_core STATIC
     core/Differentials.cpp
     core/DynamicCollisions.cpp
     core/Engine.cpp
+    core/FlexBody.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
     core/RoRWorld.cpp

@@ -16,6 +16,7 @@
 #include "SimData.h"
 #include "Differentials.h"
 #include "Engine.h"
+#include "FlexBody.h"
 #include "PointColDetector.h"
 
 #include <memory>
@@ -51,6 +52,9 @@ public:
     void StepPhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps);
     void ResetPosition(const Ogre::Vector3& spawnPos, const Ogre::Quaternion& spawnRot = Ogre::Quaternion::IDENTITY);
     void SoftReset();
+    void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
+    void UpdateFlexBodies();
+    bool HasFlexBodies() const { return !ar_flexbodies.empty(); }
 
     // Control inputs
     void SetThrottle(float throttle);
@@ -227,6 +231,14 @@ public:
     Ogre::AxisAlignedBox       ar_bounding_box;
     bool                       ar_disable_aerodyn_turbulent_drag = false;
 
+    // FlexBodies, Props, ManagedMaterials & MeshWheel visuals
+    std::vector<ManagedMaterialDef> ar_managed_materials;
+    std::vector<FlexBodyDef>        ar_flexbody_defs;
+    std::vector<PropDef>            ar_prop_defs;
+    std::vector<FlexBodyInstance>   ar_flexbodies;
+    std::vector<FlexWheelVisual>    ar_wheel_visuals;
+    std::unordered_map<std::string, RawMeshData> ar_loaded_meshes;
+
 private:
     void CalcNodes(Collisions* collisions, float gravity);
     void CalcDifferentials();
@@ -248,6 +260,7 @@ private:
         node_t* arm_node,
         node_t* rigidity_node,
         float radius,
+        float rim_radius,
         float wheel_mass,
         float tyre_spring,
         float tyre_damping,
@@ -262,7 +275,10 @@ private:
         float damp_scale,
         float deform_thresh,
         float break_thresh,
-        float plastic_coef);
+        float plastic_coef,
+        bool rim_reverse,
+        const std::string& rim_mesh,
+        const std::string& band_material);
 
     std::unique_ptr<PointColDetector> m_intra_point_col_detector;
     Ogre::Vector3 m_avg_node_position = Ogre::Vector3::ZERO;
