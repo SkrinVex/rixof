@@ -51,6 +51,24 @@ far = 600.0
 
 [node name="FlexBodyRoot" type="Node3D" parent="."]
 
+[node name="DashViewport" type="SubViewport" parent="."]
+transparent_bg = false
+render_target_update_mode = 4
+size = Vector2i(512, 512)
+
+[node name="DashBG" type="ColorRect" parent="DashViewport"]
+offset_right = 512.0
+offset_bottom = 512.0
+color = Color(0.04, 0.045, 0.055, 1)
+
+[node name="DashGauges" type="Control" parent="DashViewport"]
+offset_left = 22.0
+offset_top = 278.0
+offset_right = 412.0
+offset_bottom = 454.0
+scale = Vector2(0.5, 1.0)
+script = ExtResource("2_gauges")
+
 [node name="UILayer" type="CanvasLayer" parent="."]
 
 [node name="MainMenuPanel" type="PanelContainer" parent="UILayer"]
@@ -242,13 +260,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.90, 0.92, 0.95, 1)
 theme_override_font_sizes/font_size = 14
-text = "Honda Accord"
-
-[node name="BtnLights" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
-custom_minimum_size = Vector2(104, 36)
-layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "LIGHTS: OFF"
+text = "1988 Honda Accord"
 
 [node name="BtnCam" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
 custom_minimum_size = Vector2(128, 36)

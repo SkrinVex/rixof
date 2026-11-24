@@ -487,9 +487,12 @@ void RoRSimulationNode::update_flexbody_visuals(
         {
             if (pd.isSteeringWheel)
             {
-                Ogre::Quaternion srot(Ogre::Degree(a->ar_hydro_dir_state * pd.steerMaxAngle), Ogre::Vector3::UNIT_Y);
+                // Exact original Rigs of Rods GfxActor::UpdateProps() steering wheel orientation:
+                // brot = Quaternion(Degree(-59.0), UNIT_X) * Quaternion(Degree(hydro_dir * rot_deg), UNIT_Y)
+                Ogre::Quaternion brot(Ogre::Degree(-59.0f), Ogre::Vector3::UNIT_X);
+                brot = brot * Ogre::Quaternion(Ogre::Degree(a->ar_hydro_dir_state * pd.steerMaxAngle), Ogre::Vector3::UNIT_Y);
                 ppos = ppos + prot * pd.steerOffset;
-                prot = prot * srot;
+                prot = prot * brot;
             }
             Quaternion gq(prot.x, prot.y, prot.z, prot.w);
             gq.normalize();
