@@ -20,7 +20,7 @@ signal map_changed(map_id: String, map_name: String, by: String)
 
 const DEFAULT_SERVER_URL := "https://mp-rixof.nyxora.top"
 const PROTOCOL_VERSION := "rixof-mp-1"
-const CLIENT_VERSION := "1.1.0.21"
+const CLIENT_VERSION := "1.2.0.22"
 const BIN_MSG_VEHICLE_STATE := 0x01
 const NICK_MIN_LEN := 3
 const NICK_MAX_LEN := 10
@@ -198,7 +198,7 @@ func _http_get_json(path: String, cb: Callable) -> void:
 	req.use_threads = true
 	add_child(req)
 	var url := server_url + path
-	var hdrs := PackedStringArray(["Accept: application/json", "User-Agent: Rixof-MP-Client/1.1"])
+	var hdrs := PackedStringArray(["Accept: application/json", "User-Agent: Rixof-MP-Client/1.2"])
 	req.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray):
 		req.queue_free()
 		if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
