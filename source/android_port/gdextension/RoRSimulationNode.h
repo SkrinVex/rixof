@@ -255,6 +255,12 @@ public:
     void set_cruise_control(bool enabled, double target_kmh = -1.0);
     void adjust_cruise_speed(double delta_kmh);
     Dictionary get_cruise_control_state() const;
+    bool puncture_wheel(int wheel_idx = -1);
+    void repair_tyres();
+    Array get_wheel_states() const;
+    void refuel_vehicle(double amount_frac = 1.0);
+    bool set_trailer_legs(int actor_idx, bool extended);
+    bool toggle_trailer_legs(int actor_idx);
     bool repair_active_vehicle_step(double dt_sec);
     Dictionary get_actor_audio_state_for(int actor_idx) const;
     Array get_videocameras_for(int actor_idx) const;
@@ -307,6 +313,7 @@ private:
         PackedByteArray vertex_buf;
         PackedByteArray attr_buf;
         std::vector<float> last_damage;
+        std::vector<float> last_scrape;
         int64_t vertex_count = 0;
         int64_t index_count = 0;
         uint32_t vstride = 0;
@@ -329,7 +336,9 @@ private:
         const std::vector<float>* damage_alphas,
         const std::vector<uint32_t>& indices,
         Ref<ArrayMesh> reuse_mesh,
-        uint64_t surface_flags = 0);
+        uint64_t surface_flags = 0,
+        const std::vector<float>* scrape_alphas = nullptr,
+        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr);
     static Ref<ArrayMesh> build_multi_surface_mesh(const std::vector<RoR::RawMeshData>& submeshes);
     static void update_dynamic_mesh(
         DynamicMeshSlot& slot,
@@ -338,7 +347,9 @@ private:
         const std::vector<Ogre::Vector2>& uvs,
         const std::vector<float>* damage_alphas,
         const std::vector<uint32_t>& indices,
-        const std::vector<Ogre::Vector2>* uvs2 = nullptr);
+        const std::vector<Ogre::Vector2>* uvs2 = nullptr,
+        const std::vector<float>* scrape_alphas = nullptr,
+        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr);
 
     struct ActorVisualCache
     {

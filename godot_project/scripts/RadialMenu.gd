@@ -58,8 +58,9 @@ var fun_items: Array = [
 ]
 
 var world_items: Array = [
-	{"id": "time_of_day", "label": "SKY: DAY", "accent": Color(0.95, 0.56, 0.26), "enabled": true},
-	{"id": "fc_slowmo",   "label": "SLOW-MO",  "accent": Color(0.46, 0.62, 0.88), "enabled": true},
+	{"id": "time_of_day",   "label": "SKY: DAY",      "accent": Color(0.95, 0.56, 0.26), "enabled": true},
+	{"id": "fc_slowmo",     "label": "SLOW-MO",       "accent": Color(0.46, 0.62, 0.88), "enabled": true},
+	{"id": "pause_physics", "label": "PAUSE PHYSICS", "accent": Color(0.92, 0.36, 0.16), "enabled": true},
 ]
 
 var drivetrain_items: Array = []
@@ -283,7 +284,7 @@ func has_icon_for(id: String) -> bool:
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
-		"time_of_day", "fc_slowmo",
+		"time_of_day", "fc_slowmo", "pause_physics",
 		"fc_teleport_car", "fc_set_spawn", "fc_spawn_here", "fc_lift_car", "fc_switch_car", "fc_return_car",
 	]
 
@@ -474,6 +475,11 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			for k in range(8):
 				var a := float(k) * (TAU / 8.0)
 				draw_line(p + Vector2(cos(a), sin(a)) * 7.2, p + Vector2(cos(a), sin(a)) * 10.0, col, sw - 0.3, true)
+		"pause_physics":
+			# Crisp double-bar physics pause icon inside outer ring
+			draw_circle(p, 9.0, col, false, sw - 0.2)
+			draw_rect(Rect2(p.x - 4.4, p.y - 4.8, 3.0, 9.6), col, true)
+			draw_rect(Rect2(p.x + 1.4, p.y - 4.8, 3.0, 9.6), col, true)
 		"cruise":
 			# Speedometer dial with cruise indicator needle
 			draw_arc(p + Vector2(0, 2.0), 8.5, deg_to_rad(180.0), deg_to_rad(360.0), 14, col, sw, true)

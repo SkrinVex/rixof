@@ -97,6 +97,8 @@ public:
     const std::vector<Ogre::Vector2>& GetUVs() const { return m_uvs; }
     const std::vector<Ogre::Vector2>& GetUV2s() const { return m_uvs2; }
     const std::vector<float>& GetDamageAlphas() const { return m_damage_alphas; }
+    const std::vector<float>& GetScrapeAlphas() const { return m_scrape_alphas; }
+    const std::vector<Ogre::Vector2>& GetScrapeDirs() const { return m_scrape_dirs; }
     const std::vector<uint32_t>& GetIndices() const { return m_active_indices.empty() ? m_indices : m_active_indices; }
     const std::vector<FlexLocator>& GetLocators() const { return m_locators; }
     const Ogre::Vector3& GetFrameOrigin() const { return m_frame_origin; }
@@ -142,6 +144,8 @@ private:
     std::vector<Ogre::Vector3> m_dst_positions;
     std::vector<Ogre::Vector3> m_dst_normals;
     std::vector<float> m_damage_alphas;
+    std::vector<float> m_scrape_alphas;
+    std::vector<Ogre::Vector2> m_scrape_dirs;
 
     bool m_has_anchor = false;
     NodeNum_t m_anchor_ref = 0;
@@ -150,6 +154,7 @@ private:
     std::vector<NodeNum_t> m_used_nodes;
     std::vector<Ogre::Vector3> m_cached_local_nodes;
     std::vector<uint8_t> m_cached_damaged;
+    std::vector<uint8_t> m_cached_scrape;
     Ogre::Vector3 m_frame_origin = Ogre::Vector3::ZERO;
     Ogre::Matrix3 m_frame_basis{};
     bool m_mesh_baked = false;

@@ -2545,14 +2545,47 @@ bool Actor::LoadFromTruckText(
             ar_nodes_storage[nid].nd_immovable = true;
     }
 
-    // Record baseline tyre beam stiffnesses for live TyrePressure adjustments (10..100 PSI)
+    // Record baseline tyre beam stiffnesses & per-wheel radial spoke refs for live TyrePressure + Punctures
     m_wheel_beam_base_k.clear();
+    m_wheel_tyre_beams.clear();
+    std::vector<int> nodeToWheel(static_cast<size_t>(std::max(0, ar_num_nodes)), -1);
+    for (int w = 0; w < ar_num_wheels; ++w)
+    {
+        const wheel_t& wh = ar_wheels[w];
+        for (int k = 0; k < wh.wh_num_nodes; ++k)
+            if (wh.wh_nodes[k] && wh.wh_nodes[k]->pos >= 0 && wh.wh_nodes[k]->pos < ar_num_nodes)
+                nodeToWheel[static_cast<size_t>(wh.wh_nodes[k]->pos)] = w;
+        for (int k = 0; k < wh.wh_num_rim_nodes; ++k)
+            if (wh.wh_rim_nodes[k] && wh.wh_rim_nodes[k]->pos >= 0 && wh.wh_rim_nodes[k]->pos < ar_num_nodes)
+                nodeToWheel[static_cast<size_t>(wh.wh_rim_nodes[k]->pos)] = w;
+    }
     for (int bi = 0; bi < ar_num_beams; ++bi)
     {
         const beam_t& b = ar_beams_storage[bi];
         if (b.p1 && b.p2 && (b.p1->nd_tyre_node || b.p2->nd_tyre_node))
+        {
             m_wheel_beam_base_k.push_back({bi, b.k});
+            int wi = (b.p1->nd_tyre_node && b.p1->pos >= 0 && b.p1->pos < ar_num_nodes)
+                ? nodeToWheel[static_cast<size_t>(b.p1->pos)]
+                : ((b.p2->pos >= 0 && b.p2->pos < ar_num_nodes) ? nodeToWheel[static_cast<size_t>(b.p2->pos)] : -1);
+            if (wi >= 0)
+            {
+                // Radial spoke connects a tyre tread node to a non-tyre axis/rim node (directly sets rolling height)
+                const bool radial = (b.p1->nd_tyre_node != b.p2->nd_tyre_node);
+                m_wheel_tyre_beams.push_back({bi, wi, b.k, b.d, b.L, radial});
+            }
+        }
     }
+    const bool isHeavyTruckInit = (ar_engine && ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
+    ar_tyre_pressure = isHeavyTruckInit ? 75.0f : 34.0f;
+    ar_wheel_pressure.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), ar_tyre_pressure);
+    ar_wheel_punctured.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
+    ar_wheel_deflation.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_wheel_heat_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_puncture_event_count = 0;
+    ar_last_punctured_wheel = -1;
+    ar_cc_integral = 0.0f;
+    m_user_throttle = 0.0f;
 
     // Resolve deferred fusedrag now that all nodes exist and ar_nodes_storage is finalized
     if (!deferredFusedrags.empty())
@@ -4430,7 +4463,10 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         m_camera_gforces_accu = Vector3::ZERO;
         CalculateAveragePosition();
         UpdatePhysicsOrigin();
-        UpdateEngineAndRadiatorDamage(m_step_dt * static_cast<float>(std::max(1, num_steps)));
+        const float frameDt = m_step_dt * static_cast<float>(std::max(1, num_steps));
+        UpdateEngineAndRadiatorDamage(frameDt);
+        UpdateSurfaceScratches(frameDt);
+        UpdateTyrePressureAndPunctures(frameDt);
 
         if (ar_blinker_mode != 0)
         {
@@ -4715,11 +4751,19 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             n.nd_has_ground_contact = (gContact || mContact);
             if (__builtin_expect(mContact, 0) && n.Velocity.squaredLength() > 16.0f)
                 n.nd_damaged = true;
-            if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_cinecam_node &&
-                n.Velocity.squaredLength() > 28.0f && ar_spark_events.size() < 16)
+            if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
             {
-                const float spd = approx_sqrt(n.Velocity.squaredLength());
-                ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 5.0f) * 0.08f, 0.15f, 1.0f)});
+                const float vSqC = n.Velocity.squaredLength();
+                if (vSqC > 1.44f)
+                {
+                    const float spd = approx_sqrt(vSqC);
+                    // Accumulate physically-driven surface abrasion at 2000 Hz so even brief glancing barrier/guardrail brushes leave directional paint scuffs & deep bare-metal scratches!
+                    const float scrAdd = Math::Clamp((spd - 1.0f) * (mContact ? 0.55f : 0.34f) * dt, 0.0f, 0.25f);
+                    if (scrAdd > 1e-5f)
+                        n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                    if (vSqC > 28.0f && ar_spark_events.size() < 16)
+                        ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 5.0f) * 0.08f, 0.15f, 1.0f)});
+                }
             }
             if (__builtin_expect(n.nd_has_ground_contact || n.nd_has_mesh_contact, 0))
                 n.RelPosition += n.AbsPosition - oripos;
@@ -5547,13 +5591,16 @@ void Actor::CalcTruckEngine(bool doUpdate)
             if (!ar_engine->isRunning() || ar_brake > 0.12f || ar_parking_brake || ar_engine->getGear() < 0)
             {
                 ar_cc_enabled = false;
+                ar_cc_integral = 0.0f;
+                ar_engine->autoSetAcc(m_user_throttle);
             }
             else if (doUpdate)
             {
-                const float curSpeed = std::max(0.0f, ar_wheel_speed);
+                const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
                 const float err = ar_cc_target_speed_ms - curSpeed;
-                const float ccAcc = Math::Clamp(0.14f + err * 0.38f, 0.0f, 1.0f);
-                ar_engine->autoSetAcc(ccAcc);
+                ar_cc_integral = Math::Clamp(ar_cc_integral + err * 0.012f, -0.22f, 0.58f);
+                const float ccAcc = Math::Clamp(0.14f + err * 0.42f + ar_cc_integral, 0.0f, 1.0f);
+                ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
             }
         }
         ar_engine->UpdateEngine(m_step_dt, doUpdate ? 1 : 0);
@@ -6139,6 +6186,15 @@ void Actor::SoftReset()
     ar_hydro_dir_state = 0.0f;
     ar_brake = 0.0f;
     ar_cc_enabled = false;
+    ar_cc_integral = 0.0f;
+    m_user_throttle = 0.0f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        ar_nodes[i].nd_scrape = 0.0f;
+        ar_nodes[i].nd_scrape_dir_x = 1.0f;
+        ar_nodes[i].nd_scrape_dir_y = 0.0f;
+    }
+    RepairTyres();
     ar_spark_events.clear();
     m_rigid_dirty = true;
     m_lite.dirty = true;
@@ -6685,8 +6741,9 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     }
 
     const bool engRunning = ar_engine->isRunning();
+    const bool isHeavyTruck = (ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
     const float maxRpm = std::max(1500.0f, ar_engine->getShiftUpRPM());
-    const float rpmFrac = engRunning ? Math::Clamp(ar_engine->getRPM() / maxRpm, 0.0f, 1.25f) : 0.0f;
+    const float rpmFrac = engRunning ? Math::Clamp(ar_engine->getRPM() / maxRpm, 0.0f, isHeavyTruck ? 1.15f : 1.25f) : 0.0f;
     const float throttle = engRunning ? Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f) : 0.0f;
     const float speedMs = GetSpeedMs();
 
@@ -6754,7 +6811,9 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     }
     if (engRunning && ar_fuel_level > 0.0f)
     {
-        float burnRate = 0.00018f + 0.0021f * rpmFrac * (0.25f + 0.75f * throttle);
+        // Semi trucks carry 600-1000L diesel tanks (~50 min highway cruise, ~23 min nonstop redline pulling)
+        const float tankScale = isHeavyTruck ? 0.34f : 0.65f;
+        float burnRate = (0.00014f + 0.00175f * rpmFrac * (0.25f + 0.75f * throttle)) * tankScale;
         ar_fuel_level = std::max(0.0f, ar_fuel_level - burnRate * dtUpdate);
     }
 
@@ -6767,8 +6826,10 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         // Dry/low coolant block heats noticeably faster because thermal mass of coolant is gone
         const float dryMassMul = 1.0f + (1.0f - Math::Clamp(ar_coolant_level, 0.0f, 1.0f)) * 0.42f;
         const float loadFrac = rpmFrac * (0.28f + 0.72f * throttle);
+        // Heavy diesel trucks have massive cast-iron thermal inertia & lower peak heat-per-kg than high-revving gas cars
+        const float truckHeatScale = isHeavyTruck ? 0.76f : 1.0f;
         heatIn = (cfg.heat_idle_c_per_s + cfg.heat_load_c_per_s * loadFrac + cfg.heat_rpm2_c_per_s * rpmFrac * rpmFrac)
-            * frictionMul * dryMassMul;
+            * frictionMul * dryMassMul * truckHeatScale;
         const float targetResidual = Math::Clamp(
             0.22f + loadFrac * 0.58f + Math::Clamp((ar_engine_temp_c - 85.0f) / 50.0f, 0.0f, 0.40f),
             0.0f, 1.0f);
@@ -6785,14 +6846,22 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
 
     const float radHealth = Math::Clamp(1.0f - ar_radiator_damage * 0.88f, 0.05f, 1.0f);
     const float coolEff = radHealth * Math::Clamp(ar_coolant_level * 1.12f, 0.0f, 1.0f);
-    const float airflow = cfg.airflow_base + cfg.airflow_speed_gain * Math::Clamp(speedMs / cfg.airflow_ref_speed_ms, 0.0f, 1.35f);
+    // Heavy trucks have high-CFM viscous cooling fans that pull strong airflow even during slow heavy towing
+    const float fanBoost = (ar_engine_temp_c > 94.0f && engRunning)
+        ? Math::Clamp((ar_engine_temp_c - 94.0f) / 10.0f, 0.0f, 1.0f) * (isHeavyTruck ? 0.52f : 0.24f)
+        : 0.0f;
+    const float baseAirflow = (isHeavyTruck ? std::max(cfg.airflow_base, 0.90f) : cfg.airflow_base) + fanBoost;
+    const float airflow = baseAirflow + cfg.airflow_speed_gain * Math::Clamp(speedMs / cfg.airflow_ref_speed_ms, 0.0f, 1.35f);
     const float thermSpan = std::max(2.0f, cfg.thermostat_full_c - cfg.thermostat_open_c);
     const float thermostat = Math::Clamp((ar_engine_temp_c - cfg.thermostat_open_c) / thermSpan, 0.12f, 1.0f);
     const float pumpCirc = engRunning ? 1.0f : cfg.rad_cool_engine_off_factor;
     const float deltaAmb = std::max(0.0f, ar_engine_temp_c - cfg.ambient_temp_c);
-    const float radCool = deltaAmb * (cfg.rad_cool_coeff * coolEff * airflow * thermostat * pumpCirc);
+    const float radCoeff = cfg.rad_cool_coeff * (isHeavyTruck ? 1.35f : 1.0f);
+    const float radCool = deltaAmb * (radCoeff * coolEff * airflow * thermostat * pumpCirc);
     const float passiveCool = deltaAmb * (engRunning ? cfg.passive_cool_running : cfg.passive_cool_off);
-    ar_engine_temp_c = Math::Clamp(ar_engine_temp_c + (heatIn - radCool - passiveCool) * dtUpdate, cfg.ambient_temp_c, cfg.max_temp_c);
+    // Heavy truck blocks have higher thermal capacity so temperatures evolve smoothly instead of spiking
+    const float thermalInertia = isHeavyTruck ? 0.70f : 1.0f;
+    ar_engine_temp_c = Math::Clamp(ar_engine_temp_c + (heatIn - radCool - passiveCool) * thermalInertia * dtUpdate, cfg.ambient_temp_c, cfg.max_temp_c);
 
     // Boiling coolant evaporates when above boil_temp_c
     if (ar_engine_temp_c > cfg.boil_temp_c && ar_coolant_level > 0.0f)
@@ -7307,8 +7376,9 @@ void Actor::UpdateFlexBodies()
 
 void Actor::SetThrottle(float throttle)
 {
-    throttle = Math::Clamp(throttle, 0.0f, 1.0f);
-    if (ar_engine) ar_engine->autoSetAcc(throttle);
+    m_user_throttle = Math::Clamp(throttle, 0.0f, 1.0f);
+    if (ar_engine && !ar_cc_enabled)
+        ar_engine->autoSetAcc(m_user_throttle);
 }
 
 void Actor::SetBrake(float brake)
@@ -8726,9 +8796,104 @@ void Actor::CalcTriggersAndAnimators()
     }
 }
 
+void Actor::UpdateSurfaceScratches(float dtUpdate)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || !ar_nodes || ar_num_nodes <= 0)
+        return;
+    dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
+    const Vector3 fwd = GetDirection();
+    const Vector3 up = GetUp();
+    const Vector3 right = fwd.crossProduct(up).normalisedCopy();
+
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        node_t& n = ar_nodes[i];
+        if (n.nd_tyre_node || n.nd_rim_node || n.nd_cinecam_node)
+            continue;
+
+        // 1. Sliding abrasion against asphalt, walls, guardrails, rocks, or another vehicle
+        if (n.nd_has_ground_contact || n.nd_has_mesh_contact)
+        {
+            const Vector3& slip = n.nd_last_collision_slip;
+            const float slipLen = slip.length();
+            if (slipLen > 0.65f)
+            {
+                const float forceMag = n.nd_last_collision_force.length();
+                // Light brushing (1-3 m/s) -> clearcoat scuffs; fast grinding -> deep bare-metal gouges
+                const float rate = (slipLen - 0.55f) * (0.095f + std::min(0.24f, forceMag * 0.000022f));
+                const float add = Math::Clamp(rate * dtUpdate, 0.0f, 0.34f);
+                if (add > 0.0008f)
+                {
+                    n.nd_scrape = std::min(1.0f, n.nd_scrape + add);
+                    // Project world slip vector into chassis local (fwd, up/right) for aligned scratch streaks
+                    const float sf = slip.dotProduct(fwd);
+                    const float su = slip.dotProduct(up);
+                    const float sr = slip.dotProduct(right);
+                    float dx = (std::fabs(sf) >= std::fabs(sr)) ? sf : sr;
+                    float dy = su;
+                    const float dl = std::sqrt(dx * dx + dy * dy);
+                    if (dl > 0.05f)
+                    {
+                        dx /= dl; dy /= dl;
+                        const float blend = Math::Clamp(add * 3.5f, 0.18f, 0.85f);
+                        float nx = n.nd_scrape_dir_x * (1.0f - blend) + dx * blend;
+                        float ny = n.nd_scrape_dir_y * (1.0f - blend) + dy * blend;
+                        const float nl = std::sqrt(nx * nx + ny * ny);
+                        if (nl > 0.05f) { n.nd_scrape_dir_x = nx / nl; n.nd_scrape_dir_y = ny / nl; }
+                    }
+                }
+            }
+        }
+        // 2. Structural crumple folds naturally flake/scuff paint slightly around creased metal
+        if (n.nd_damaged && n.nd_scrape < 0.24f)
+        {
+            n.nd_scrape = std::min(0.24f, n.nd_scrape + 0.14f * dtUpdate);
+        }
+    }
+}
+
 void Actor::SetTyrePressure(float psi)
 {
     ar_tyre_pressure = Math::Clamp(psi, 10.0f, 100.0f);
+    for (size_t w = 0; w < ar_wheel_pressure.size(); ++w)
+    {
+        if (w < ar_wheel_punctured.size() && !ar_wheel_punctured[w])
+            ar_wheel_pressure[w] = ar_tyre_pressure;
+    }
+    const bool isHeavyTruck = (ar_engine && ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
+    const float refPsi = isHeavyTruck ? 75.0f : 34.0f;
+
+    if (!m_wheel_tyre_beams.empty())
+    {
+        for (const auto& ref : m_wheel_tyre_beams)
+        {
+            if (ref.beamIdx < 0 || ref.beamIdx >= ar_num_beams) continue;
+            beam_t& b = ar_beams[ref.beamIdx];
+            if (!b.p1 || !b.p2 || b.bm_broken) continue;
+            const int wi = ref.wheelIdx;
+            const float wPsi = (wi >= 0 && wi < static_cast<int>(ar_wheel_pressure.size())) ? ar_wheel_pressure[static_cast<size_t>(wi)] : ar_tyre_pressure;
+            const float defl = (wi >= 0 && wi < static_cast<int>(ar_wheel_deflation.size())) ? ar_wheel_deflation[static_cast<size_t>(wi)] : 0.0f;
+            const float ratio = Math::Clamp(wPsi / refPsi, 0.25f, 2.2f);
+            float kScale = Math::Clamp(0.38f + 0.62f * ratio, 0.32f, 1.60f);
+            float dScale = 1.0f;
+            float lScale = ref.isRadial ? Math::Clamp(0.955f + 0.045f * ratio, 0.945f, 1.028f) : 1.0f;
+            if (defl > 0.001f)
+            {
+                // Punctured / flat tyre collapses cleanly onto the steel rim (~20% drop) while remaining rollable so the player can limp on the flat rim!
+                kScale = kScale * (1.0f - defl) + 0.36f * defl;
+                dScale = 1.0f * (1.0f - defl) + 0.52f * defl;
+                if (ref.isRadial)
+                    lScale = lScale * (1.0f - defl) + 0.80f * defl;
+            }
+            const float minMass = std::max(1.0f, std::min(b.p1->mass, b.p2->mass));
+            const float maxSafeK = std::max(ref.baseK, 0.085f * minMass / (PHYSICS_DT * PHYSICS_DT));
+            b.k = std::min(ref.baseK * kScale, maxSafeK);
+            b.d = ref.baseD * dScale;
+            b.L = ref.baseL * lScale;
+            b.refL = b.L;
+        }
+        return;
+    }
     const float scale = 0.45f + 0.55f * (ar_tyre_pressure / 50.0f);
     for (const auto& kv : m_wheel_beam_base_k)
     {
@@ -8747,21 +8912,216 @@ void Actor::AdjustTyrePressure(float deltaPsi)
     SetTyrePressure(ar_tyre_pressure + deltaPsi);
 }
 
+bool Actor::PunctureWheel(int wheelIdx)
+{
+    if (ar_num_wheels <= 0) return false;
+    if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels)
+    {
+        ar_wheel_pressure.assign(static_cast<size_t>(ar_num_wheels), ar_tyre_pressure);
+        ar_wheel_punctured.assign(static_cast<size_t>(ar_num_wheels), false);
+        ar_wheel_deflation.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+        ar_wheel_heat_timer.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+    }
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
+    {
+        // Pick first intact wheel when called with -1
+        for (int w = 0; w < ar_num_wheels; ++w)
+        {
+            if (!ar_wheel_punctured[static_cast<size_t>(w)]) { wheelIdx = w; break; }
+        }
+        if (wheelIdx < 0 || wheelIdx >= ar_num_wheels) return false;
+    }
+    const size_t wi = static_cast<size_t>(wheelIdx);
+    if (ar_wheel_punctured[wi]) return false;
+    ar_wheel_punctured[wi] = true;
+    ar_wheel_pressure[wi] = 0.0f;
+    ar_wheel_deflation[wi] = std::max(ar_wheel_deflation[wi], 0.25f);
+    ar_puncture_event_count++;
+    ar_last_punctured_wheel = wheelIdx;
+    SetTyrePressure(ar_tyre_pressure);
+    return true;
+}
+
+void Actor::RepairTyres()
+{
+    const bool isHeavyTruck = (ar_engine && ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
+    const float defPsi = isHeavyTruck ? 75.0f : 34.0f;
+    if (ar_tyre_pressure < 15.0f) ar_tyre_pressure = defPsi;
+    ar_wheel_pressure.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), ar_tyre_pressure);
+    ar_wheel_punctured.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
+    ar_wheel_deflation.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_wheel_heat_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_last_punctured_wheel = -1;
+    SetTyrePressure(ar_tyre_pressure);
+}
+
+int Actor::GetPuncturedWheelCount() const
+{
+    int cnt = 0;
+    for (bool p : ar_wheel_punctured)
+        if (p) ++cnt;
+    return cnt;
+}
+
+void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || m_wheel_tyre_beams.empty())
+        return;
+    dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
+    if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels)
+        RepairTyres();
+
+    const float speedMs = GetSpeedMs();
+    bool needsBeamRefresh = false;
+
+    // 1. Detect physical curb/impact pinch-flats, broken tyre beams, overinflation blowouts & fire blowouts
+    std::vector<float> maxComp(static_cast<size_t>(ar_num_wheels), 0.0f);
+    std::vector<bool> hasBroken(static_cast<size_t>(ar_num_wheels), false);
+    for (const auto& ref : m_wheel_tyre_beams)
+    {
+        if (ref.beamIdx < 0 || ref.beamIdx >= ar_num_beams || ref.wheelIdx < 0 || ref.wheelIdx >= ar_num_wheels) continue;
+        const beam_t& b = ar_beams[ref.beamIdx];
+        const size_t wi = static_cast<size_t>(ref.wheelIdx);
+        if (b.bm_broken) { hasBroken[wi] = true; continue; }
+        if (ref.isRadial && ref.baseL > 0.05f && b.p1 && b.p2)
+        {
+            const float curL = b.p1->RelPosition.distance(b.p2->RelPosition);
+            const float comp = (ref.baseL - curL) / ref.baseL;
+            if (comp > maxComp[wi]) maxComp[wi] = comp;
+        }
+    }
+
+    for (int w = 0; w < ar_num_wheels; ++w)
+    {
+        const size_t wi = static_cast<size_t>(w);
+        if (!ar_wheel_punctured[wi])
+        {
+            const float psi = ar_wheel_pressure[wi];
+            // Overinflated tyres (>88 PSI) blow out more easily on sharp curb impacts; normal tyres require severe rim-pinching impact (>64% sidewall collapse), never normal driving/cornering flex!
+            const float compThresh = (psi > 88.0f) ? 0.50f : ((psi > 75.0f) ? 0.58f : 0.64f);
+            bool blew = hasBroken[wi] || (speedMs > 12.0f && maxComp[wi] > compThresh);
+            if (!blew && ar_fire_intensity > 0.50f)
+            {
+                ar_wheel_heat_timer[wi] += dtUpdate * ar_fire_intensity;
+                if (ar_wheel_heat_timer[wi] > 3.2f) blew = true;
+            }
+            if (blew)
+            {
+                PunctureWheel(w);
+                needsBeamRefresh = true;
+            }
+        }
+        else
+        {
+            if (ar_wheel_deflation[wi] < 1.0f)
+            {
+                ar_wheel_deflation[wi] = std::min(1.0f, ar_wheel_deflation[wi] + dtUpdate * 1.9f);
+                needsBeamRefresh = true;
+            }
+            // Rolling fast on a flat rim throws realistic rim-scrape sparks!
+            if (ar_wheel_deflation[wi] > 0.80f && speedMs > 7.5f && ar_spark_events.size() < 16)
+            {
+                const wheel_t& wh = ar_wheels[w];
+                if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+                {
+                    Vector3 rimPos = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+                    rimPos.y -= std::max(0.12f, wh.wh_rim_radius * 0.85f);
+                    SparkEvent sev;
+                    sev.pos = rimPos;
+                    sev.vel = -GetDirection() * speedMs * 0.4f + Vector3(0.0f, 1.5f, 0.0f);
+                    sev.intensity = Math::Clamp(speedMs / 25.0f, 0.25f, 1.0f);
+                    ar_spark_events.push_back(sev);
+                }
+            }
+        }
+    }
+
+    if (needsBeamRefresh)
+        SetTyrePressure(ar_tyre_pressure);
+}
+
+void Actor::Refuel(float amountFrac)
+{
+    if (!ar_engine) return;
+    ar_fuel_level = Math::Clamp(ar_fuel_level + std::max(0.0f, amountFrac), 0.0f, 1.0f);
+    // If engine only stopped because tank ran dry (NOT mechanical seizure), allow immediate restart!
+    if (ar_fuel_level > 0.01f && !ar_engine_seized && ar_engine_damage < 0.78f && ar_thermal_wear < 1.0f && ar_oil_seize_progress < 1.0f)
+    {
+        ar_engine->setEngineDestroyed(false);
+        ar_engine->setDamagePowerScale(1.0f);
+    }
+}
+
+int Actor::FindLandingLegCommandPair() const
+{
+    for (int i = 0; i < static_cast<int>(ar_command_pairs.size()); ++i)
+    {
+        std::string low = ar_command_pairs[static_cast<size_t>(i)].description;
+        StringUtil::toLowerCase(low);
+        if (low.find("leg") != std::string::npos || low.find("feet") != std::string::npos ||
+            low.find("foot") != std::string::npos || low.find("support") != std::string::npos ||
+            low.find("stand") != std::string::npos || low.find("jack") != std::string::npos ||
+            low.find("landing") != std::string::npos)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool Actor::SetLandingLegsExtended(bool extended)
+{
+    const int pairIdx = FindLandingLegCommandPair();
+    if (pairIdx < 0 || pairIdx >= static_cast<int>(ar_command_pairs.size()))
+        return false;
+    const auto& cp = ar_command_pairs[static_cast<size_t>(pairIdx)];
+    // Matches RoRWorld.cpp:1348: shortKey retracts landing gear (progress -> 0), longKey extends landing gear (progress -> 1)!
+    const int targetKey = extended ? cp.longKey : cp.shortKey;
+    const int otherKey = extended ? cp.shortKey : cp.longKey;
+    if (otherKey >= 1 && otherKey <= MAX_COMMANDS)
+    {
+        ar_command_key[otherKey].playerInputValue = 0.0f;
+        for (auto& cb : ar_command_key[otherKey].beams)
+            if (cb.cmb_state) cb.cmb_state->auto_moving_mode = 0;
+    }
+    if (targetKey >= 1 && targetKey <= MAX_COMMANDS)
+    {
+        for (auto& cb : ar_command_key[targetKey].beams)
+        {
+            if (cb.cmb_state)
+                cb.cmb_state->auto_moving_mode = static_cast<int8_t>(cb.cmb_is_contraction ? -2 : 2);
+        }
+    }
+    return true;
+}
+
+bool Actor::AreLandingLegsExtended() const
+{
+    const int pairIdx = FindLandingLegCommandPair();
+    if (pairIdx < 0 || pairIdx >= static_cast<int>(ar_command_pairs.size()))
+        return false;
+    return ComputeCommandPairProgress(ar_command_pairs[static_cast<size_t>(pairIdx)]) > 0.55f;
+}
+
 void Actor::ToggleCruiseControl()
 {
     if (!ar_engine || !ar_engine->isRunning())
     {
         ar_cc_enabled = false;
+        ar_cc_integral = 0.0f;
         return;
     }
     if (ar_cc_enabled)
     {
         ar_cc_enabled = false;
-        ar_engine->autoSetAcc(0.0f);
+        ar_cc_integral = 0.0f;
+        ar_engine->autoSetAcc(m_user_throttle);
     }
     else
     {
-        ar_cc_target_speed_ms = Math::Clamp(std::max(ar_wheel_speed, 8.333f), 5.556f, 55.556f); // 20..200 km/h (default >= 30 km/h)
+        const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
+        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, 8.333f), 5.556f, 55.556f); // 20..200 km/h (default >= 30 km/h)
+        ar_cc_integral = 0.0f;
         ar_cc_enabled = true;
     }
 }
@@ -8771,12 +9131,16 @@ void Actor::SetCruiseControl(bool enabled, float targetSpeedMs)
     if (!enabled || !ar_engine || !ar_engine->isRunning())
     {
         ar_cc_enabled = false;
+        ar_cc_integral = 0.0f;
+        if (ar_engine) ar_engine->autoSetAcc(m_user_throttle);
         return;
     }
+    const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
     if (targetSpeedMs > 0.5f)
         ar_cc_target_speed_ms = Math::Clamp(targetSpeedMs, 5.556f, 55.556f);
     else if (ar_cc_target_speed_ms < 5.556f)
-        ar_cc_target_speed_ms = Math::Clamp(std::max(ar_wheel_speed, 8.333f), 5.556f, 55.556f);
+        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, 8.333f), 5.556f, 55.556f);
+    ar_cc_integral = 0.0f;
     ar_cc_enabled = true;
 }
 
@@ -8883,6 +9247,11 @@ bool Actor::RepairInPlaceStep(float dtSec)
                 if (alpha >= 0.2f || !stillDamaged) n.nd_damaged = false;
                 else stillDamaged = true;
             }
+            if (n.nd_scrape > 0.0f)
+            {
+                n.nd_scrape = std::max(0.0f, n.nd_scrape - alpha * 1.6f);
+                if (n.nd_scrape > 0.02f) stillDamaged = true;
+            }
             if (n.nd_immovable) continue;
             const Vector3 rel = ar_initial_node_positions[i] - restCtr;
             const Vector3 idealWorld = curCtr + fwd * rel.dotProduct(restFwd)
@@ -8906,6 +9275,9 @@ bool Actor::RepairInPlaceStep(float dtSec)
 
     if (!stillDamaged)
     {
+        RepairTyres();
+        for (int i = 0; i < ar_num_nodes; ++i)
+            ar_nodes[i].nd_scrape = 0.0f;
         ar_engine_damage = 0.0f;
         ar_radiator_damage = 0.0f;
         ar_fuel_tank_damage = 0.0f;
@@ -9930,12 +10302,16 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             if (!ar_engine->isRunning() || ar_brake > 0.12f || ar_parking_brake || ar_engine->getGear() < 0)
             {
                 ar_cc_enabled = false;
+                ar_cc_integral = 0.0f;
+                ar_engine->autoSetAcc(m_user_throttle);
             }
             else if (doUpdate)
             {
-                const float curSpeed = std::max(0.0f, ar_wheel_speed);
+                const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
                 const float err = ar_cc_target_speed_ms - curSpeed;
-                ar_engine->autoSetAcc(Math::Clamp(0.14f + err * 0.38f, 0.0f, 1.0f));
+                ar_cc_integral = Math::Clamp(ar_cc_integral + err * 0.012f, -0.22f, 0.58f);
+                const float ccAcc = Math::Clamp(0.14f + err * 0.42f + ar_cc_integral, 0.0f, 1.0f);
+                ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
             }
         }
         const float engDt = dt * 0.125f;

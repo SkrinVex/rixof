@@ -185,6 +185,8 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_dst_positions.resize(vcount);
     m_dst_normals.resize(vcount);
     m_damage_alphas.assign(vcount, 0.0f);
+    m_scrape_alphas.assign(vcount, 0.0f);
+    m_scrape_dirs.assign(vcount, Ogre::Vector2(1.0f, 0.0f));
 
     static constexpr float ORTHO_COS_LIMIT = 0.70710678f; // sqrt(2)/2 (45 degrees)
 
@@ -371,6 +373,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
 
     m_cached_local_nodes.assign(m_used_nodes.size(), Vector3::ZERO);
     m_cached_damaged.assign(m_used_nodes.size(), 0);
+    m_cached_scrape.assign(m_used_nodes.size(), 0);
     m_mesh_baked = false;
     m_mesh_revision = 0;
 
@@ -442,6 +445,12 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
 
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
+        const float sRef = nodes[loc.ref].nd_scrape;
+        const float sX = nodes[loc.nx].nd_scrape;
+        const float sY = nodes[loc.ny].nd_scrape;
+        m_scrape_alphas[i] = std::min(1.0f, std::max(sRef, 0.68f * std::max(sX, sY)));
+        const node_t& domNd = (sRef >= sX && sRef >= sY) ? nodes[loc.ref] : ((sX >= sY) ? nodes[loc.nx] : nodes[loc.ny]);
+        m_scrape_dirs[i] = Ogre::Vector2(domNd.nd_scrape_dir_x, domNd.nd_scrape_dir_y);
     }
     UpdateTornTriangles();
 }
@@ -538,7 +547,8 @@ bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold
         {
             const node_t& nd = nodes[m_used_nodes[k]];
             const uint8_t dmg = nd.nd_damaged ? 1u : 0u;
-            if (dmg != m_cached_damaged[k])
+            const uint8_t scr = static_cast<uint8_t>(std::clamp(nd.nd_scrape, 0.0f, 1.0f) * 32.0f + 0.5f);
+            if (dmg != m_cached_damaged[k] || scr != m_cached_scrape[k])
             {
                 needsReskin = true;
                 break;
@@ -564,6 +574,7 @@ bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold
         const Vector3 rel = nd.AbsPosition - origin;
         m_cached_local_nodes[k] = Vector3(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
         m_cached_damaged[k] = nd.nd_damaged ? 1u : 0u;
+        m_cached_scrape[k] = static_cast<uint8_t>(std::clamp(nd.nd_scrape, 0.0f, 1.0f) * 32.0f + 0.5f);
     }
     m_mesh_baked = true;
     ++m_mesh_revision;
@@ -605,6 +616,12 @@ void FlexBodyInstance::Compute(const Actor& actor)
 
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
+        const float sRef = nodes[loc.ref].nd_scrape;
+        const float sX = nodes[loc.nx].nd_scrape;
+        const float sY = nodes[loc.ny].nd_scrape;
+        m_scrape_alphas[i] = std::min(1.0f, std::max(sRef, 0.68f * std::max(sX, sY)));
+        const node_t& domNd = (sRef >= sX && sRef >= sY) ? nodes[loc.ref] : ((sX >= sY) ? nodes[loc.nx] : nodes[loc.ny]);
+        m_scrape_dirs[i] = Ogre::Vector2(domNd.nd_scrape_dir_x, domNd.nd_scrape_dir_y);
     }
     UpdateTornTriangles();
 }
@@ -612,6 +629,9 @@ void FlexBodyInstance::Compute(const Actor& actor)
 void FlexBodyInstance::Reset(const Actor& actor)
 {
     std::fill(m_damage_alphas.begin(), m_damage_alphas.end(), 0.0f);
+    std::fill(m_scrape_alphas.begin(), m_scrape_alphas.end(), 0.0f);
+    std::fill(m_scrape_dirs.begin(), m_scrape_dirs.end(), Ogre::Vector2(1.0f, 0.0f));
+    std::fill(m_cached_scrape.begin(), m_cached_scrape.end(), 0);
     if (m_active_indices.size() != m_indices.size())
     {
         m_active_indices = m_indices;
@@ -690,6 +710,17 @@ bool FlexBodyInstance::ApplyLiteImpactDent(
         {
             const float newDmg = std::min(1.0f, m_damage_alphas[i] + w * intensity * 1.15f);
             m_damage_alphas[i] = newDmg;
+        }
+        if (i < m_scrape_alphas.size())
+        {
+            const float newScr = std::min(1.0f, m_scrape_alphas[i] + w * intensity * 1.05f);
+            m_scrape_alphas[i] = newScr;
+            if (i < m_scrape_dirs.size())
+            {
+                Ogre::Vector2 sd(dirLoc.z, dirLoc.y);
+                float sl = std::sqrt(sd.x * sd.x + sd.y * sd.y);
+                m_scrape_dirs[i] = (sl > 0.05f) ? Ogre::Vector2(sd.x / sl, sd.y / sl) : Ogre::Vector2(1.0f, 0.0f);
+            }
         }
         modified = true;
     }

@@ -601,8 +601,16 @@ public:
     bool                            ar_import_commands = false;
     bool                            ar_lockgroup_default_nolock = false;
     float                           ar_tyre_pressure = 50.0f;
+    std::vector<float>              ar_wheel_pressure;
+    std::vector<bool>               ar_wheel_punctured;
+    std::vector<float>              ar_wheel_deflation; // 0.0 = inflated, 1.0 = completely flat on rim
+    std::vector<float>              ar_wheel_heat_timer;
+    int                             ar_puncture_event_count = 0;
+    int                             ar_last_punctured_wheel = -1;
     bool                            ar_cc_enabled = false;
     float                           ar_cc_target_speed_ms = 0.0f;
+    float                           ar_cc_integral = 0.0f;
+    float                           m_user_throttle = 0.0f;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
@@ -744,6 +752,15 @@ public:
     void                       GetRadiatorLeakSource(Ogre::Vector3& outPos, Ogre::Vector3& outDir) const;
     void                       InitEngineBayDamageZones();
     void                       UpdateEngineAndRadiatorDamage(float dtUpdate = 1.0f / 60.0f);
+    void                       UpdateSurfaceScratches(float dtUpdate = 1.0f / 60.0f);
+    void                       UpdateTyrePressureAndPunctures(float dtUpdate = 1.0f / 60.0f);
+    bool                       PunctureWheel(int wheelIdx = -1);
+    void                       RepairTyres();
+    void                       Refuel(float amountFrac = 1.0f);
+    int                        GetPuncturedWheelCount() const;
+    int                        FindLandingLegCommandPair() const;
+    bool                       SetLandingLegsExtended(bool extended);
+    bool                       AreLandingLegsExtended() const;
     void                       Ignite(uint8_t zone = 2, float initialIntensity = 0.35f);
     void                       TriggerFuelExplosion();
 
@@ -974,7 +991,17 @@ private:
         uint8_t  coolant_flow_u8 = 0; // 0..255 -> ar_coolant_leak_flow (0..1)
         uint8_t  state_flags_u8 = 0;  // bit0 = seized, bit1 = oil_low, bits2..7 = thermal_wear(0..63)
     };
+    struct WheelTyreBeamRef
+    {
+        int beamIdx = -1;
+        int wheelIdx = -1;
+        float baseK = 0.0f;
+        float baseD = 0.0f;
+        float baseL = 0.0f;
+        bool isRadial = false; // Connects tyre tread node to axis/rim node (controls tyre height!)
+    };
     std::vector<std::pair<int, float>> m_wheel_beam_base_k;
+    std::vector<WheelTyreBeamRef> m_wheel_tyre_beams;
     std::vector<float> m_net_cmd_progress;
     void CalcTriggersAndAnimators();
     void BuildNetworkNodeTable();

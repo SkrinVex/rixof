@@ -1055,6 +1055,7 @@ void RoRWorld::ClearCouplerLocksForActor(int actorIdx, bool reindexAfterRemove)
         if (auto* tr = GetActorAt(adj); tr && !tr->HasEngine() && !IsActorCoupled(adj))
         {
             tr->SetParkingBrake(true);
+            tr->SetLandingLegsExtended(true);
             tr->ar_trailer_has_power = false;
             tr->ar_trailer_reverse_light = false;
             tr->ar_blinker_mode = 0;
@@ -1145,6 +1146,7 @@ bool RoRWorld::ToggleCoupler(int actorIdx, int couplerIdx)
                     if (auto* tr = GetActorAt(idx); tr && !tr->HasEngine() && !IsActorCoupled(idx))
                     {
                         tr->SetParkingBrake(true);
+                        tr->SetLandingLegsExtended(true);
                         tr->ar_trailer_has_power = false;
                         tr->ar_trailer_reverse_light = false;
                         tr->ar_blinker_mode = 0;
@@ -1183,8 +1185,8 @@ bool RoRWorld::ToggleCoupler(int actorIdx, int couplerIdx)
         lk.restDist = bestDist;
         m_coupler_locks.push_back(lk);
 
-        if (!a->HasEngine()) a->SetParkingBrake(false);
-        if (auto* b = GetActorAt(bestActor); b && !b->HasEngine()) b->SetParkingBrake(false);
+        if (!a->HasEngine()) { a->SetParkingBrake(false); a->SetLandingLegsExtended(false); }
+        if (auto* b = GetActorAt(bestActor); b && !b->HasEngine()) { b->SetParkingBrake(false); b->SetLandingLegsExtended(false); }
         return true;
     }
 
@@ -1251,6 +1253,7 @@ int RoRWorld::UnlockAllCouplers(int actorIdx)
         if (auto* tr = GetActorAt(idx); tr && !tr->HasEngine() && !IsActorCoupled(idx))
         {
             tr->SetParkingBrake(true);
+            tr->SetLandingLegsExtended(true);
             tr->ar_trailer_has_power = false;
             tr->ar_trailer_reverse_light = false;
             tr->ar_blinker_mode = 0;
@@ -1284,8 +1287,8 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
             lk.locked = true;
             lk.armed = false;
             lk.restDist = bestDist;
-            if (!a->HasEngine()) a->SetParkingBrake(false);
-            if (auto* b = GetActorAt(bestActor); b && !b->HasEngine()) b->SetParkingBrake(false);
+            if (!a->HasEngine()) { a->SetParkingBrake(false); a->SetLandingLegsExtended(false); }
+            if (auto* b = GetActorAt(bestActor); b && !b->HasEngine()) { b->SetParkingBrake(false); b->SetLandingLegsExtended(false); }
         }
     }
 

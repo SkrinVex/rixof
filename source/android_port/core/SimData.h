@@ -72,6 +72,9 @@ struct node_t
         nd_last_collision_slip = Ogre::Vector3::ZERO;
         nd_last_collision_force = Ogre::Vector3::ZERO;
         nd_last_collision_gm = nullptr;
+        nd_scrape = 0.0f;
+        nd_scrape_dir_x = 1.0f;
+        nd_scrape_dir_y = 0.0f;
     }
 
     // Hot 64-byte cache line (accessed every 2000 Hz substep in CalcBeams & CalcNodes)
@@ -110,6 +113,9 @@ struct node_t
     Ogre::Vector3   nd_last_collision_slip;
     Ogre::Vector3   nd_last_collision_force;
     ground_model_t* nd_last_collision_gm;
+    Ogre::Real      nd_scrape;       // Accumulated surface abrasion/scratch intensity [0..1]
+    Ogre::Real      nd_scrape_dir_x; // Dominant scrape streak direction in chassis local space
+    Ogre::Real      nd_scrape_dir_y;
 };
 
 struct beam_t

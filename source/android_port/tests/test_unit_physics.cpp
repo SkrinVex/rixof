@@ -789,6 +789,79 @@ static void test_mixed_comma_whitespace_tokenization()
     assert(a.ar_num_collcabs == 1);
 }
 
+static void test_rixof_1_2_physics()
+{
+    std::cout << "[TEST] Rixof 1.2 physics: Scania thermals, Cruise Control PI, Tyre Puncture, Scratches, Refuel...\n";
+    const std::string scaniaPath = std::string(ROR_ASSETS_DIR) + "/vehicles/scania_r560/a234UID-ScaniaR560sidepipe.truck";
+    std::ifstream sfs(scaniaPath);
+    if (sfs.good())
+    {
+        std::ostringstream oss;
+        oss << sfs.rdbuf();
+        Actor scania;
+        assert(scania.LoadFromTruckText(oss.str(), "a234UID-ScaniaR560sidepipe.truck", Vector3::ZERO));
+        scania.ar_engine->startEngine();
+
+        // 1. Intact Scania R560 under heavy low-speed towing for 120 simulated seconds MUST NOT boil or seize!
+        scania.ar_engine->setAcc(1.0f);
+        scania.ar_engine->setRPM(1900.0f);
+        for (int k = 0; k < 1200; ++k)
+            scania.UpdateEngineAndRadiatorDamage(0.1f);
+        assert(scania.ar_engine_temp_c >= 80.0f && scania.ar_engine_temp_c < 106.0f);
+        assert(scania.ar_coolant_level > 0.98f);
+        assert(scania.ar_thermal_wear < 0.01f);
+        assert(!scania.ar_engine_seized);
+        assert(scania.ar_fuel_level > 0.90f); // 700L diesel endurance!
+
+        // 2. Cruise Control PI: SetThrottle(0.0f) MUST NOT clobber cruise throttle!
+        scania.SetCruiseControl(true, 18.0f); // target 18 m/s (~65 km/h) while stationary
+        scania.SetThrottle(0.0f);
+        scania.ar_engine->setGear(2);
+        scania.StepPhysics(nullptr, 0.0f, true, 1);
+        assert(scania.ar_cc_enabled && scania.ar_engine->getAcc() > 0.25f);
+        scania.SetCruiseControl(false);
+
+        // 3. Tyre Pressure & Physical Puncture / Repair
+        scania.SetTyrePressure(75.0f);
+        assert(std::fabs(scania.GetTyrePressure() - 75.0f) < 0.5f);
+        assert(scania.GetPuncturedWheelCount() == 0);
+        scania.PunctureWheel(0);
+        for (int k = 0; k < 30; ++k)
+            scania.UpdateTyrePressureAndPunctures(0.1f);
+        assert(scania.GetPuncturedWheelCount() == 1);
+        assert(scania.ar_wheel_punctured[0] && scania.ar_wheel_deflation[0] > 0.90f);
+        scania.RepairTyres();
+        assert(scania.GetPuncturedWheelCount() == 0);
+        assert(!scania.ar_wheel_punctured[0] && scania.ar_wheel_deflation[0] < 0.01f);
+
+        // 4. Procedural Scratches accumulate during sliding ground contact & clear on RepairInPlaceStep/Reset
+        for (int i = 0; i < std::min(scania.ar_num_nodes, 20); ++i)
+        {
+            scania.ar_nodes[i].nd_has_ground_contact = true;
+            scania.ar_nodes[i].nd_last_collision_slip = Vector3(8.0f, 0.0f, 1.5f);
+            scania.ar_nodes[i].nd_last_collision_force = Vector3(0.0f, 4500.0f, 0.0f);
+        }
+        for (int k = 0; k < 25; ++k)
+            scania.UpdateSurfaceScratches(0.05f);
+        float maxScr = 0.0f;
+        for (int i = 0; i < scania.ar_num_nodes; ++i)
+            maxScr = std::max(maxScr, scania.ar_nodes[i].nd_scrape);
+        assert(maxScr > 0.15f);
+        scania.SoftReset();
+        float maxScrAfter = 0.0f;
+        for (int i = 0; i < scania.ar_num_nodes; ++i)
+            maxScrAfter = std::max(maxScrAfter, scania.ar_nodes[i].nd_scrape);
+        assert(maxScrAfter < 0.001f);
+
+        // 5. Refuel restores empty tank and clears dry-tank stop
+        scania.ar_fuel_level = 0.0f;
+        scania.UpdateEngineAndRadiatorDamage(0.1f);
+        scania.Refuel(0.5f);
+        assert(std::fabs(scania.ar_fuel_level - 0.5f) < 0.02f);
+        assert(!scania.ar_engine->isEngineDestroyed());
+    }
+}
+
 int main()
 {
     test_vehicle_mesh_with_second_uv_channel();
@@ -801,6 +874,7 @@ int main()
     test_engine_and_differentials();
     test_upstream_ror_parity();
     test_mixed_comma_whitespace_tokenization();
+    test_rixof_1_2_physics();
     std::cout << "ALL LEVEL A PHYSICS UNIT TESTS PASSED.\n";
     return 0;
 }

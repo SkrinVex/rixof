@@ -284,6 +284,12 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_cruise_control", "enabled", "target_kmh"), &RoRSimulationNode::set_cruise_control, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("adjust_cruise_speed", "delta_kmh"), &RoRSimulationNode::adjust_cruise_speed);
     ClassDB::bind_method(D_METHOD("get_cruise_control_state"), &RoRSimulationNode::get_cruise_control_state);
+    ClassDB::bind_method(D_METHOD("puncture_wheel", "wheel_idx"), &RoRSimulationNode::puncture_wheel, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("repair_tyres"), &RoRSimulationNode::repair_tyres);
+    ClassDB::bind_method(D_METHOD("get_wheel_states"), &RoRSimulationNode::get_wheel_states);
+    ClassDB::bind_method(D_METHOD("refuel_vehicle", "amount_frac"), &RoRSimulationNode::refuel_vehicle, DEFVAL(1.0));
+    ClassDB::bind_method(D_METHOD("set_trailer_legs", "actor_idx", "extended"), &RoRSimulationNode::set_trailer_legs);
+    ClassDB::bind_method(D_METHOD("toggle_trailer_legs", "actor_idx"), &RoRSimulationNode::toggle_trailer_legs);
     ClassDB::bind_method(D_METHOD("repair_active_vehicle_step", "dt_sec"), &RoRSimulationNode::repair_active_vehicle_step);
     ClassDB::bind_method(D_METHOD("get_actor_audio_state_for", "actor_idx"), &RoRSimulationNode::get_actor_audio_state_for);
     ClassDB::bind_method(D_METHOD("get_videocameras_for", "actor_idx"), &RoRSimulationNode::get_videocameras_for);
@@ -1320,7 +1326,9 @@ Ref<ArrayMesh> RoRSimulationNode::build_indexed_mesh(
     const std::vector<float>* damage_alphas,
     const std::vector<uint32_t>& indices,
     Ref<ArrayMesh> reuse_mesh,
-    uint64_t surface_flags)
+    uint64_t surface_flags,
+    const std::vector<float>* scrape_alphas,
+    const std::vector<Ogre::Vector2>* scrape_dirs)
 {
     Ref<ArrayMesh> mesh = reuse_mesh.is_valid() ? reuse_mesh : Ref<ArrayMesh>(memnew(ArrayMesh));
     mesh->clear_surfaces();
@@ -1360,7 +1368,10 @@ Ref<ArrayMesh> RoRSimulationNode::build_indexed_mesh(
         uw[i] = (si < uvs.size()) ? Vector2(uvs[si].x, uvs[si].y) : Vector2(0, 0);
         if (u2w) u2w[i] = Vector2((*uvs2)[si].x, (*uvs2)[si].y);
         float da = (damage_alphas && si < damage_alphas->size()) ? (*damage_alphas)[si] : 0.0f;
-        cw[i] = Color(da, da, da, 1.0f);
+        float sa = (scrape_alphas && si < scrape_alphas->size()) ? (*scrape_alphas)[si] : 0.0f;
+        float sdx = (scrape_dirs && si < scrape_dirs->size()) ? ((*scrape_dirs)[si].x * 0.5f + 0.5f) : 1.0f;
+        float sdy = (scrape_dirs && si < scrape_dirs->size()) ? ((*scrape_dirs)[si].y * 0.5f + 0.5f) : 0.5f;
+        cw[i] = Color(da, sa, std::clamp(sdx, 0.0f, 1.0f), std::clamp(sdy, 0.0f, 1.0f));
     }
 
     // Flip Ogre CCW triangle winding -> Godot CW front-face winding
@@ -1451,7 +1462,9 @@ void RoRSimulationNode::update_dynamic_mesh(
     const std::vector<Ogre::Vector2>& uvs,
     const std::vector<float>* damage_alphas,
     const std::vector<uint32_t>& indices,
-    const std::vector<Ogre::Vector2>* uvs2)
+    const std::vector<Ogre::Vector2>* uvs2,
+    const std::vector<float>* scrape_alphas,
+    const std::vector<Ogre::Vector2>* scrape_dirs)
 {
     const int64_t vcount = static_cast<int64_t>(positions.size());
     const int64_t icount = static_cast<int64_t>(indices.size());
@@ -1463,7 +1476,7 @@ void RoRSimulationNode::update_dynamic_mesh(
     {
         slot.mesh = build_indexed_mesh(
             positions, normals, uvs, uvs2, damage_alphas, indices,
-            slot.mesh, Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE);
+            slot.mesh, Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE, scrape_alphas, scrape_dirs);
         slot.vertex_count = vcount;
         slot.index_count = icount;
         slot.initialized = false;
@@ -1485,8 +1498,11 @@ void RoRSimulationNode::update_dynamic_mesh(
             {
                 slot.initialized = true;
                 slot.last_damage.assign(static_cast<size_t>(vcount), 0.0f);
+                slot.last_scrape.assign(static_cast<size_t>(vcount), 0.0f);
                 if (damage_alphas && damage_alphas->size() == positions.size())
                     slot.last_damage = *damage_alphas;
+                if (scrape_alphas && scrape_alphas->size() == positions.size())
+                    slot.last_scrape = *scrape_alphas;
             }
         }
         return;
@@ -1515,26 +1531,35 @@ void RoRSimulationNode::update_dynamic_mesh(
     const RID rid = slot.mesh->get_rid();
     rs->mesh_surface_update_vertex_region(rid, 0, 0, slot.vertex_buf);
 
-    // Update vertex color (damage mask) ONLY when at least one vertex actually changed damage state!
-    if (damage_alphas && damage_alphas->size() == positions.size() && slot.astride >= 4 &&
+    // Update vertex color (R=deform, G=procedural scratch, B/A=local scratch direction) ONLY when changed!
+    const bool has_dmg = (damage_alphas && damage_alphas->size() == positions.size());
+    const bool has_scr = (scrape_alphas && scrape_alphas->size() == positions.size());
+    if ((has_dmg || has_scr) && slot.astride >= 4 &&
         slot.attr_buf.size() >= static_cast<int64_t>(slot.off_c) + vcount * static_cast<int64_t>(slot.astride))
     {
-        bool dmg_dirty = false;
+        bool col_dirty = false;
         uint8_t* aw = slot.attr_buf.ptrw();
         for (int64_t i = 0; i < vcount; ++i)
         {
             const size_t si = static_cast<size_t>(i);
-            float da = (*damage_alphas)[si];
-            if (da != slot.last_damage[si])
+            const float da = has_dmg ? (*damage_alphas)[si] : 0.0f;
+            const float sa = has_scr ? (*scrape_alphas)[si] : 0.0f;
+            if (da != slot.last_damage[si] || std::fabs(sa - slot.last_scrape[si]) > 0.012f)
             {
                 slot.last_damage[si] = da;
-                uint8_t b = static_cast<uint8_t>(std::clamp(da, 0.0f, 1.0f) * 255.0f + 0.5f);
+                slot.last_scrape[si] = sa;
+                uint8_t bd = static_cast<uint8_t>(std::clamp(da, 0.0f, 1.0f) * 255.0f + 0.5f);
+                uint8_t bs = static_cast<uint8_t>(std::clamp(sa, 0.0f, 1.0f) * 255.0f + 0.5f);
+                float dx = (scrape_dirs && si < scrape_dirs->size()) ? ((*scrape_dirs)[si].x * 0.5f + 0.5f) : 1.0f;
+                float dy = (scrape_dirs && si < scrape_dirs->size()) ? ((*scrape_dirs)[si].y * 0.5f + 0.5f) : 0.5f;
+                uint8_t bx = static_cast<uint8_t>(std::clamp(dx, 0.0f, 1.0f) * 255.0f + 0.5f);
+                uint8_t by = static_cast<uint8_t>(std::clamp(dy, 0.0f, 1.0f) * 255.0f + 0.5f);
                 uint8_t* cp = aw + slot.off_c + i * slot.astride;
-                cp[0] = b; cp[1] = b; cp[2] = b; cp[3] = 255;
-                dmg_dirty = true;
+                cp[0] = bd; cp[1] = bs; cp[2] = bx; cp[3] = by;
+                col_dirty = true;
             }
         }
-        if (dmg_dirty)
+        if (col_dirty)
             rs->mesh_surface_update_attribute_region(rid, 0, 0, slot.attr_buf);
     }
 
@@ -1778,7 +1803,8 @@ void RoRSimulationNode::update_flexbody_visuals_for(
             if (idx_changed)
                 slot.initialized = false;
             update_dynamic_mesh(
-                slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s());
+                slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s(),
+                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs());
             slot.last_revision = rev;
             slot.last_index_revision = idx_rev;
             if (!was_init || idx_changed || mi->get_mesh() != slot.mesh)
@@ -3216,6 +3242,17 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["engine_seized"] = a ? a->ar_engine_seized : false;
     d["fire_intensity"] = a ? static_cast<double>(a->ar_fire_intensity) : 0.0;
     d["exploded"] = a ? a->ar_exploded : false;
+    d["tyre_pressure"] = a ? static_cast<double>(a->GetTyrePressure()) : 34.0;
+    d["punctured_count"] = a ? a->GetPuncturedWheelCount() : 0;
+    d["puncture_event_count"] = a ? a->ar_puncture_event_count : 0;
+    d["last_punctured_wheel"] = a ? a->ar_last_punctured_wheel : -1;
+    float maxScrape = 0.0f;
+    if (a && a->ar_nodes)
+    {
+        for (int ni = 0; ni < a->ar_num_nodes; ++ni)
+            if (a->ar_nodes[ni].nd_scrape > maxScrape) maxScrape = a->ar_nodes[ni].nd_scrape;
+    }
+    d["max_scrape"] = static_cast<double>(maxScrape);
     d["clutch"] = get_clutch();
     d["parking_brake"] = is_parking_brake_on();
     d["blinker_mode"] = get_blinker_mode();
@@ -3468,6 +3505,8 @@ Array RoRSimulationNode::get_coupler_infos() const
             d["nearest_dist"] = (nearActor >= 0) ? static_cast<double>(nearDist) : -1.0;
             d["nearest_name"] = nearName;
             d["lock_range"] = static_cast<double>(cd.lockRange);
+            d["has_landing_legs"] = (a->FindLandingLegCommandPair() >= 0);
+            d["legs_extended"] = a->AreLandingLegsExtended();
             out.append(d);
         }
     }
@@ -4304,6 +4343,69 @@ Dictionary RoRSimulationNode::get_cruise_control_state() const
     d["enabled"] = a ? a->IsCruiseControlActive() : false;
     d["target_kmh"] = a ? static_cast<double>(a->GetCruiseControlSpeedKmh()) : 0.0;
     return d;
+}
+
+bool RoRSimulationNode::puncture_wheel(int wheel_idx)
+{
+    auto* a = m_world.GetActor();
+    return a ? a->PunctureWheel(wheel_idx) : false;
+}
+
+void RoRSimulationNode::repair_tyres()
+{
+    if (auto* a = m_world.GetActor()) a->RepairTyres();
+}
+
+Array RoRSimulationNode::get_wheel_states() const
+{
+    Array out;
+    const auto* a = m_world.GetActor();
+    if (!a || a->ar_num_wheels <= 0) return out;
+    const Ogre::Vector3 ctr = a->GetOrbitCenter();
+    const Ogre::Vector3 fwd = a->GetDirection();
+    const Ogre::Vector3 right = fwd.crossProduct(a->GetUp()).normalisedCopy();
+    for (int w = 0; w < a->ar_num_wheels; ++w)
+    {
+        const auto& wh = a->ar_wheels[w];
+        String lbl = String("W") + String::num_int64(w + 1);
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+        {
+            Ogre::Vector3 wp = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - ctr;
+            bool isFront = wp.dotProduct(fwd) >= 0.0f;
+            bool isRight = wp.dotProduct(right) >= 0.0f;
+            if (a->ar_num_wheels == 4)
+                lbl = String(isFront ? "F" : "R") + String(isRight ? "R" : "L");
+            else
+                lbl = String(isFront ? "F" : "R") + String(isRight ? "R" : "L") + String::num_int64(w + 1);
+        }
+        Dictionary d;
+        d["index"] = w;
+        d["label"] = lbl;
+        d["pressure"] = (w < static_cast<int>(a->ar_wheel_pressure.size())) ? static_cast<double>(a->ar_wheel_pressure[static_cast<size_t>(w)]) : static_cast<double>(a->GetTyrePressure());
+        d["punctured"] = (w < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(w)]) : false;
+        d["deflation"] = (w < static_cast<int>(a->ar_wheel_deflation.size())) ? static_cast<double>(a->ar_wheel_deflation[static_cast<size_t>(w)]) : 0.0;
+        out.append(d);
+    }
+    return out;
+}
+
+void RoRSimulationNode::refuel_vehicle(double amount_frac)
+{
+    if (auto* a = m_world.GetActor())
+        a->Refuel(static_cast<float>(amount_frac));
+}
+
+bool RoRSimulationNode::set_trailer_legs(int actor_idx, bool extended)
+{
+    auto* a = m_world.GetActorAt(actor_idx);
+    return a ? a->SetLandingLegsExtended(extended) : false;
+}
+
+bool RoRSimulationNode::toggle_trailer_legs(int actor_idx)
+{
+    auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || a->FindLandingLegCommandPair() < 0) return false;
+    return a->SetLandingLegsExtended(!a->AreLandingLegsExtended());
 }
 
 bool RoRSimulationNode::repair_active_vehicle_step(double dt_sec)

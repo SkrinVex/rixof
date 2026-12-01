@@ -56,8 +56,8 @@ func _initialize() -> void:
 		elif vid == "rock_pack": rock_idx = vi
 	check(accord_idx >= 0 and (main.VEHICLE_CATALOG[accord_idx].get("configs", []) as Array).size() == 4,
 		"Honda Accord has 4 configs")
-	check(ekeri_idx >= 0 and (main.VEHICLE_CATALOG[ekeri_idx].get("configs", []) as Array).size() == 2,
-		"Ekeri Trailers has 2 configs (semi + drawbar)")
+	check(ekeri_idx >= 0 and (main.VEHICLE_CATALOG[ekeri_idx].get("configs", []) as Array).size() == 4,
+		"Ekeri Trailers has 4 configs (semi + drawbar, empty + heavy loaded)")
 	check(mv4_idx >= 0 and (main.VEHICLE_CATALOG[mv4_idx].get("configs", []) as Array).size() == 3,
 		"Gavril MV4 has 3 configs")
 	check(scania_idx >= 0 and (main.VEHICLE_CATALOG[scania_idx].get("configs", []) as Array).size() == 2,
@@ -3596,6 +3596,100 @@ end
 						k += 3
 			check(max_e < 3.0, "B25 Exploded White Gavril MV4S has ZERO stretched FlexBody polygon spikes (max_edge=%.2fm < 3.0m)" % max_e)
 			main._reset_active_vehicle()
+
+		# B26 (Rixof 1.2): Live FOV & Camera Settings Tab, Advanced Lighting, 3D Acoustics, Photo Auto-Pause, Tyres, Refuel, Gas Stations, Loaded Trailers!
+		check(main.btn_tab_camera != null and main.tab_camera != null,
+			"B26 Dedicated CAMERA Settings tab created cleanly")
+		main._select_settings_tab(5)
+		check(main.tab_camera.visible and not main.tab_gameplay.visible,
+			"B26 Selecting CAMERA Settings tab displays FOV sliders & camera controls")
+		main.camera_mode = 0
+		main.slider_fov_ext.value = 82.0
+		check(absf(main.camera_fov_exterior - 82.0) < 0.5 and absf(main.camera.fov - 82.0) < 0.5,
+			"B26 Live Exterior FOV slider updates camera.fov immediately (%.1f deg)" % main.camera.fov)
+		main.camera_mode = 1
+		main.slider_fov_fpv.value = 94.0
+		check(absf(main.camera_fov_cockpit - 94.0) < 0.5 and absf(main.camera.fov - 94.0) < 0.5,
+			"B26 Live Cockpit (FPV) FOV slider updates camera.fov immediately (%.1f deg)" % main.camera.fov)
+		main.slider_fov_ext.value = 65.0
+		main.slider_fov_fpv.value = 76.0
+		main.camera_mode = 0
+
+		# Advanced Lighting & 3D Acoustics controls
+		check(main.btn_light_shadow_dist != null and main.btn_light_headlights != null and main.btn_light_bloom != null and main.slider_light_exposure != null and main.btn_audio_acoustics != null,
+			"B26 Advanced Lighting (Shadow Distance, Dynamic Headlights, Bloom, Exposure) & 3D Acoustics controls present")
+		main.slider_light_exposure.value = 1.20
+		check(absf(main.world_env.environment.adjustment_brightness - 1.20) < 0.02,
+			"B26 Exposure slider updates environment brightness live (%.2f)" % main.world_env.environment.adjustment_brightness)
+		main.slider_light_exposure.value = 1.00
+
+		# Time Menu Pause Physics + Photo Mode Auto-Pause & Restore
+		check(main.btn_slowmo_pause != null, "B26 SlowMo dropdown includes PAUSE PHYSICS (0x) button")
+		main.physics_frozen = false
+		main._enter_photo_mode()
+		check(main.photo_mode_active and main.physics_frozen and sim_node.is_paused() and main.photo_btn_pause != null,
+			"B26 Entering Photo Mode auto-pauses physics & exposes PAUSE/RESUME button on PhotoBar")
+		main._exit_photo_mode()
+		check(not main.photo_mode_active and not main.physics_frozen and not sim_node.is_paused(),
+			"B26 Exiting Photo Mode cleanly restores prior unpaused physics state")
+
+		# Tyre Pressure, Puncture & Repair + VehiclePanel Refuel
+		sim_node.set_tyre_pressure(55.0)
+		check(absf(sim_node.get_tyre_pressure() - 55.0) < 1.0, "B26 Tyre pressure updates live via GDExtension (55 PSI)")
+		sim_node.puncture_wheel(0)
+		for _pf in range(30):
+			sim_node.step_simulation(1.0 / 60.0)
+		var td_p: Dictionary = sim_node.get_telemetry_dict()
+		check(int(td_p.get("punctured_count", 0)) >= 1,
+			"B26 Manual wheel puncture deflates tyre physically (punctured=%d)" % int(td_p.get("punctured_count", 0)))
+		sim_node.repair_tyres()
+		var td_pr: Dictionary = sim_node.get_telemetry_dict()
+		check(int(td_pr.get("punctured_count", 0)) == 0, "B26 Repair Tyres restores all punctured tyres")
+
+		main._refuel_active_vehicle(1.0)
+		check(absf(float(sim_node.get_fuel_level()) - 1.0) < 0.02 and main._veh_refuel_box != null,
+			"B26 VehiclePanel Refuel UI and sim_node.refuel_vehicle() restore tank to 100%")
+
+		# Gas Stations on Wild West (desert) & NeoQueretaro (city)
+		var b26_ww_idx := -1
+		var b26_nq_idx := -1
+		for ti in range(main.TERRAIN_CATALOG.size()):
+			var tid_str := str(main.TERRAIN_CATALOG[ti].get("id", ""))
+			if tid_str == "rock_crawl_heaven":
+				b26_ww_idx = ti
+			elif tid_str == "neo_queretaro":
+				b26_nq_idx = ti
+		if b26_ww_idx >= 0:
+			main.selected_terrain_idx = b26_ww_idx
+			main._load_selected_terrain()
+			check(main._gas_station_positions.size() >= 1 and main._gas_stations_root != null and main._gas_stations_root.get_child_count() >= 1,
+				"B26 Wild West desert spawns drive-through 3D Rixof Gas Station (%d stations)" % main._gas_station_positions.size())
+		if b26_nq_idx >= 0:
+			main.selected_terrain_idx = b26_nq_idx
+			main._load_selected_terrain()
+			check(main._gas_station_positions.size() >= 4,
+				"B26 NeoQueretaro registers 3 Pemex + 1 Rixof Plaza Fuel Station (%d total)" % main._gas_station_positions.size())
+
+		# Loaded Ekeri Trailer config + Landing Legs API
+		if ekeri_idx >= 0:
+			main.selected_terrain_idx = 0
+			main._load_selected_terrain()
+			check(main._replace_active_vehicle(ekeri_idx, 2), "B26 Loaded Ekeri Semi-Trailer 20t config spawns cleanly")
+			sim_node.step_exact_substeps(400)
+			check(sim_node.get_broken_beam_count() == 0, "B26 Loaded Ekeri 20t settles with 0 broken beams")
+			sim_node.set_trailer_legs(0, true)
+			var c_legs: Array = sim_node.get_coupler_infos()
+			var has_legs_flag := false
+			for cl in c_legs:
+				if bool(cl.get("has_landing_legs", false)):
+					has_legs_flag = true
+			check(has_legs_flag, "B26 Ekeri Trailer exposes has_landing_legs metadata in coupler infos")
+
+		# Russian Localization spot check for 1.2 strings
+		Loc.set_lang("ru")
+		check(Loc.tr_text("CAMERA") == "КАМЕРА" and Loc.tr_text("PAUSE PHYSICS") == "ПАУЗА ФИЗИКИ" and Loc.tr_text("EXTERIOR FOV: 65°") == "ВНЕШНИЙ FOV: 65°",
+			"B26 Russian localization covers 1.2 Camera, FOV, and Pause Physics strings")
+		Loc.set_lang("en")
 
 	main.queue_free()
 	await process_frame

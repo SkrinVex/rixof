@@ -43,6 +43,7 @@ uniform sampler2D albedo_tex : source_color;
 uniform sampler2D damage_tex : source_color;
 uniform sampler2D spec_tex : hint_default_white;
 uniform sampler2D emission_tex : source_color, hint_default_black;
+uniform sampler2D scratch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform bool has_damage = false;
 uniform bool has_spec = false;
 uniform bool has_emission = false;
@@ -56,10 +57,18 @@ uniform vec4 lamp_pos_rad[16];
 uniform vec4 lamp_col[16];
 
 varying float v_damage;
+varying float v_scrape;
+varying vec2 v_scrape_dir;
+varying vec3 v_local_pos;
+varying vec3 v_local_norm;
 varying vec3 v_world_pos;
 
 void vertex() {
 	v_damage = COLOR.r;
+	v_scrape = COLOR.g;
+	v_scrape_dir = COLOR.ba * 2.0 - 1.0;
+	v_local_pos = VERTEX;
+	v_local_norm = normalize(NORMAL);
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -83,6 +92,52 @@ void fragment() {
 		col = mix(col, tinted, paint_tint.a * body_mask);
 	}
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
+
+	// Global UV-independent procedural 3-layer surface scratches (works on ALL cars & mods automatically!)
+	float scr_metal = 0.0;
+	float scr_rough_add = 0.0;
+	float scr_strength = clamp(v_scrape, 0.0, 1.0);
+	if (scr_strength > 0.015) {
+		// Triplanar projection in FlexBody local space so scratches never stretch on bad UVs & stay locked to panels
+		vec3 an = abs(v_local_norm);
+		vec2 tri_uv;
+		if (an.y > an.x && an.y > an.z) {
+			tri_uv = v_local_pos.xz;
+		} else if (an.x > an.z) {
+			tri_uv = v_local_pos.zy;
+		} else {
+			tri_uv = v_local_pos.xy;
+		}
+		// Rotate triplanar UVs along real physical sliding collision direction
+		vec2 sd = length(v_scrape_dir) > 0.15 ? normalize(v_scrape_dir) : vec2(1.0, 0.0);
+		vec2 rot_uv = vec2(tri_uv.x * sd.x + tri_uv.y * sd.y, -tri_uv.x * sd.y + tri_uv.y * sd.x);
+		// Slightly cross-angled 2nd octave breaks all tiling repetition across large hoods & doors
+		vec2 rot_uv2 = vec2(rot_uv.x * 0.992 - rot_uv.y * 0.125, rot_uv.x * 0.125 + rot_uv.y * 0.992);
+		vec3 s_main = texture(scratch_tex, rot_uv * vec2(0.72, 1.18)).rgb;
+		vec3 s_detail = texture(scratch_tex, rot_uv2 * vec2(1.63, 2.71) + vec2(0.37, 0.61)).rgb;
+		// Organic non-repeating patch mask so scratches cluster naturally at real contact points (zero uniform stripes!)
+		float organic_patch = texture(scratch_tex, tri_uv * 0.31 + vec2(s_main.g * 0.19, s_detail.g * 0.14)).g;
+		float patch_mask = smoothstep(0.14, 0.88, organic_patch * 0.55 + scr_strength * 0.78);
+		float streak_v = clamp(max(s_main.r * 0.95, s_detail.r * 0.82) * patch_mask, 0.0, 1.0);
+		// Broad scuff halo around deep scratches so glancing hits dull the clearcoat naturally
+		float scuff_halo = clamp((s_main.g * 0.5 + s_detail.g * 0.5) * scr_strength * patch_mask, 0.0, 1.0);
+		float cov = clamp(scr_strength * 1.45 * streak_v, 0.0, 1.0);
+		// Smart dark-plastic filter: matte dark bumpers/trim scuff light-grey instead of shiny bare steel
+		float is_painted = smoothstep(0.08, 0.20, luma);
+		float clearcoat_scuff = smoothstep(0.06, 0.42, max(cov, scuff_halo * 0.55));
+		float primer_mask = smoothstep(0.24, 0.54, cov) * is_painted;
+		float bare_metal_mask = smoothstep(0.46, 0.82, cov) * is_painted;
+		float plastic_scuff = smoothstep(0.14, 0.68, max(cov, scuff_halo * 0.45)) * (1.0 - is_painted);
+		// Layer 1: hazy scuffed clearcoat; Layer 2: light grey primer; Layer 3: bright brushed bare steel + dark groove edge
+		vec3 clear_col = mix(col, vec3(0.86, 0.88, 0.90), clearcoat_scuff * 0.22 * is_painted);
+		vec3 prim_col = mix(clear_col, vec3(0.46, 0.48, 0.50), primer_mask * 0.78);
+		float groove_hi = clamp(0.65 + max(s_main.b, s_detail.b) * 0.42, 0.54, 1.04);
+		vec3 metal_col = mix(prim_col, vec3(0.78, 0.81, 0.85) * groove_hi, bare_metal_mask * 0.95);
+		col = mix(metal_col, vec3(0.32, 0.33, 0.35), plastic_scuff * 0.68);
+		scr_metal = bare_metal_mask * 0.86;
+		scr_rough_add = clearcoat_scuff * 0.34 + primer_mask * 0.28 + plastic_scuff * 0.30 - bare_metal_mask * 0.20;
+	}
+
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
 	if (lamp_count > 0) {
@@ -104,8 +159,8 @@ void fragment() {
 	}
 	float spec_val = has_spec ? texture(spec_tex, UV).r : clamp(0.22 + luma * 0.36, 0.18, 0.58);
 	// Single-lobe Mobile-optimized Automotive PBR: crisp glossy metallic paint WITHOUT heavy dual-lobe CLEARCOAT IBL pass!
-	float scuff = deform_w * (has_damage ? 0.18 : 0.06);
-	float paint_gloss = smoothstep(0.11, 0.34, luma) * smoothstep(0.18, 0.52, spec_val) * (1.0 - scuff * 0.45);
+	float scuff = clamp(deform_w * (has_damage ? 0.18 : 0.06) + scr_rough_add, 0.0, 0.92);
+	float paint_gloss = smoothstep(0.11, 0.34, luma) * smoothstep(0.18, 0.52, spec_val) * (1.0 - scuff * 0.55);
 	float om = 1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
 	float om2 = om * om;
 	float fresnel = om2 * om2;
@@ -118,9 +173,9 @@ void fragment() {
 	}
 	EMISSION = final_emit;
 	float base_met = clamp(spec_val * mix(0.24, 0.34, probe_reflect_boost) * (1.0 - scuff * 0.25), 0.04, 0.36);
-	float base_rgh = clamp(mix(0.36, 0.20, probe_reflect_boost) - paint_gloss * 0.12 + scuff * 0.30, 0.12, 0.88);
-	METALLIC = clamp(base_met + paint_metallic_add * (1.0 - scuff * 0.20), 0.02, 0.96);
-	ROUGHNESS = paint_roughness_override >= 0.0 ? clamp(paint_roughness_override + scuff * 0.22, 0.06, 0.94) : base_rgh;
+	float base_rgh = clamp(mix(0.36, 0.20, probe_reflect_boost) - paint_gloss * 0.12 + scuff * 0.42, 0.12, 0.92);
+	METALLIC = clamp(max(base_met + paint_metallic_add * (1.0 - scuff * 0.20), scr_metal), 0.02, 0.96);
+	ROUGHNESS = paint_roughness_override >= 0.0 ? clamp(paint_roughness_override + scuff * 0.32, 0.06, 0.94) : base_rgh;
 	SPECULAR = mix(0.64, 0.48, scuff);
 }
 """
@@ -131,6 +186,7 @@ render_mode blend_mix, cull_disabled;
 
 uniform sampler2D albedo_tex : source_color;
 uniform sampler2D damage_tex : source_color;
+uniform sampler2D scratch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform bool has_damage = false;
 uniform float probe_reflect_boost = 0.0;
 uniform int lamp_count = 0;
@@ -138,16 +194,25 @@ uniform vec4 lamp_pos_rad[16];
 uniform vec4 lamp_col[16];
 
 varying float v_damage;
+varying float v_scrape;
+varying vec3 v_local_pos;
 varying vec3 v_world_pos;
 
 void vertex() {
 	v_damage = COLOR.r;
+	v_scrape = COLOR.g;
+	v_local_pos = VERTEX;
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	vec4 base_c = texture(albedo_tex, UV);
 	float dmg_w = has_damage ? clamp(v_damage, 0.0, 1.0) : 0.0;
+	float glass_scuff = 0.0;
+	if (v_scrape > 0.08) {
+		float st = texture(scratch_tex, v_local_pos.xz * 2.2 + v_local_pos.xy * 1.4).r;
+		glass_scuff = clamp((v_scrape - 0.08) * st * 0.72, 0.0, 0.65);
+	}
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
 	float fresnel = pow(1.0 - ndv, 3.0);
 	// Preserve tinted red/amber taillight glass lenses while keeping windshields dark smoked glass!
@@ -155,12 +220,11 @@ void fragment() {
 	vec3 glass_base = mix(vec3(0.06, 0.09, 0.12), base_c.rgb * 0.90, clamp(0.28 + base_sat * 1.6, 0.28, 0.96));
 	vec3 sky_ref = vec3(0.58, 0.74, 0.92);
 	vec3 tint_clean = mix(glass_base, sky_ref, fresnel * mix(0.42, 0.10, probe_reflect_boost));
-	float alpha_clean = clamp(base_c.a * 0.36 + fresnel * 0.34 + base_sat * 0.28, 0.22, 0.76);
+	float alpha_clean = clamp(base_c.a * 0.36 + fresnel * 0.34 + base_sat * 0.28 + glass_scuff * 0.28, 0.22, 0.80);
 	vec4 dmg_c = has_damage ? texture(damage_tex, UV) : base_c;
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
 	// Only TINTED red/amber taillight/blinker glass lenses should glow across the plastic cover!
-	// Clear headlight covers (base_sat < 0.08, e.g. MV4 mv4Flens) MUST stay crystal-clear so the real dual projector rings inside shine through sharply with ZERO milky fog!
 	float tinted_lens = smoothstep(0.06, 0.20, base_sat);
 	if (lamp_count > 0 && tinted_lens > 0.01) {
 		for (int li = 0; li < lamp_count; li++) {
@@ -173,15 +237,15 @@ void fragment() {
 			}
 		}
 	}
-	vec3 clean_albedo = mix(tint_clean, dmg_c.rgb, dmg_w);
+	vec3 clean_albedo = mix(mix(tint_clean, vec3(0.76, 0.80, 0.84), glass_scuff * 0.55), dmg_c.rgb, dmg_w);
 	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.55 + clean_albedo * 0.45, 0.0, 1.0), lamp_glow * 0.30);
 	EMISSION = lamp_emit;
 	ALPHA = clamp(mix(alpha_clean, clamp(max(dmg_c.a, 0.80), 0.74, 0.95), dmg_w) + lamp_glow * 0.12, 0.0, 0.82);
-	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost), 0.58, dmg_w);
+	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42, 0.58, dmg_w);
 	METALLIC = mix(mix(0.18, 0.42, probe_reflect_boost), 0.04, dmg_w);
 	SPECULAR = 0.95;
-	CLEARCOAT = mix(0.95, 0.0, dmg_w);
-	CLEARCOAT_ROUGHNESS = 0.03;
+	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6), 0.0, dmg_w);
+	CLEARCOAT_ROUGHNESS = 0.03 + glass_scuff * 0.25;
 }
 """
 
@@ -714,12 +778,57 @@ var fc_btn_photo: Button = null
 var photo_mode_active: bool = false
 var photo_overlay: Control = null
 var photo_btn_capture: Button = null
+var photo_btn_pause: Button = null
 var photo_btn_wm: Button = null
 var photo_btn_close: Button = null
+var _photo_prev_frozen: bool = false
 var photo_watermark_overlay: Control = null
 var photo_flash_rect: ColorRect = null
 var _photo_flash_timer: float = 0.0
 var last_saved_photo_path: String = ""
+
+# 1.2 Features: Live FOV, Advanced Lighting, 3D Acoustics, Procedural Scratches, Tyres & Refuel, Gas Stations
+var camera_fov_exterior: float = 65.0
+var camera_fov_cockpit: float = 76.0
+var light_exposure_scale: float = 1.0 # 0.70..1.35
+var light_shadow_dist_idx: int = 1 # 0=NEAR (40m), 1=MEDIUM (75m), 2=FAR (130m)
+var light_dynamic_headlights: bool = true
+var light_bloom_enabled: bool = true
+var audio_acoustics_enabled: bool = true
+var _last_fpv_window_open: float = 0.0
+var _last_cam_dist: float = 5.0
+var _last_puncture_events: int = 0
+var _procedural_scratch_tex: ImageTexture = null
+
+# Dedicated Camera Settings Tab + Advanced Lighting + Audio Acoustics controls
+var btn_tab_camera: Button = null
+var tab_camera: VBoxContainer = null
+var _tab_camera_scroll: ScrollContainer = null
+var lbl_fov_ext: Label = null
+var slider_fov_ext: HSlider = null
+var lbl_fov_fpv: Label = null
+var slider_fov_fpv: HSlider = null
+var btn_light_shadow_dist: Button = null
+var btn_light_headlights: Button = null
+var btn_light_bloom: Button = null
+var lbl_light_exposure: Label = null
+var slider_light_exposure: HSlider = null
+var btn_audio_acoustics: Button = null
+var btn_slowmo_pause: Button = null
+
+# VehiclePanel Refuel UI + Floating TyresPanel + Map Gas Stations
+var _veh_fuel_lbl: Label = null
+var _veh_fuel_bar: ProgressBar = null
+var _veh_refuel_box: VBoxContainer = null
+var tyres_panel: PanelContainer = null
+var tyres_psi_lbl: Label = null
+var tyres_psi_slider: HSlider = null
+var tyres_wheels_box: VBoxContainer = null
+var _gas_stations_root: Node3D = null
+var _gas_station_positions: Array[Vector3] = []
+var _at_gas_station: bool = false
+var _gas_prompt_panel: PanelContainer = null
+var _gas_prompt_lbl: Label = null
 var _headlight_spots: Array[SpotLight3D] = []
 var _tether_mesh_inst: MeshInstance3D = null
 var _tether_imm: ImmediateMesh = null
@@ -1286,6 +1395,195 @@ func _clear_terrain_objects() -> void:
 			water_mesh_inst.get_parent().remove_child(water_mesh_inst)
 		water_mesh_inst.queue_free()
 		water_mesh_inst = null
+	_clear_gas_stations()
+
+func _clear_gas_stations() -> void:
+	_gas_station_positions.clear()
+	_at_gas_station = false
+	if _gas_prompt_panel != null and is_instance_valid(_gas_prompt_panel):
+		_gas_prompt_panel.visible = false
+	if _gas_stations_root != null and is_instance_valid(_gas_stations_root):
+		if _gas_stations_root.get_parent() != null:
+			_gas_stations_root.get_parent().remove_child(_gas_stations_root)
+		_gas_stations_root.queue_free()
+		_gas_stations_root = null
+
+func _build_gas_station_3d(world_pos: Vector3, yaw_deg: float, is_desert_style: bool) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RixofGasStation"
+	root.position = world_pos
+	root.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+
+	var make_mat := func(col: Color, rough: float = 0.85, met: float = 0.0, emis: Color = Color(0, 0, 0), emis_e: float = 0.0) -> StandardMaterial3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = rough
+		m.metallic = met
+		if emis_e > 0.01:
+			m.emission_enabled = true
+			m.emission = emis
+			m.emission_energy_multiplier = emis_e
+		return m
+
+	var mat_pad: StandardMaterial3D = make_mat.call(Color(0.36, 0.37, 0.39) if not is_desert_style else Color(0.46, 0.42, 0.36), 0.96, 0.0)
+	var mat_island: StandardMaterial3D = make_mat.call(Color(0.56, 0.58, 0.60), 0.92, 0.0)
+	var mat_steel: StandardMaterial3D = make_mat.call(Color(0.16, 0.18, 0.22), 0.52, 0.55)
+	var mat_roof: StandardMaterial3D = make_mat.call(Color(0.90, 0.92, 0.94), 0.48, 0.10)
+	var mat_orange: StandardMaterial3D = make_mat.call(Color(0.96, 0.42, 0.10), 0.40, 0.12, Color(0.96, 0.38, 0.08), 0.28)
+	var mat_pump: StandardMaterial3D = make_mat.call(Color(0.84, 0.86, 0.89), 0.35, 0.30)
+	var mat_screen: StandardMaterial3D = make_mat.call(Color(0.06, 0.12, 0.10), 0.20, 0.10, Color(0.16, 0.92, 0.52), 1.35)
+	var mat_led: StandardMaterial3D = make_mat.call(Color(1.0, 0.97, 0.90), 0.20, 0.0, Color(1.0, 0.96, 0.84), 2.1)
+	var mat_bollard: StandardMaterial3D = make_mat.call(Color(0.95, 0.74, 0.10), 0.45, 0.15)
+	var mat_nozzle_r: StandardMaterial3D = make_mat.call(Color(0.86, 0.16, 0.14), 0.35, 0.20)
+	var mat_nozzle_g: StandardMaterial3D = make_mat.call(Color(0.14, 0.72, 0.30), 0.35, 0.20)
+
+	var add_box := func(sz: Vector3, p: Vector3, mat: Material, sh: bool = true) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mi.mesh = bm
+		mi.position = p
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+
+	# Concrete apron slab & central fuel island (wide enough for semi-trucks on BOTH lanes!)
+	add_box.call(Vector3(11.5, 0.14, 17.0), Vector3(0.0, -0.02, 0.0), mat_pad, false)
+	add_box.call(Vector3(1.65, 0.20, 10.6), Vector3(0.0, 0.12, 0.0), mat_island, true)
+
+	# 4 structural columns + 5.5m high-clearance canopy roof + Rixof orange fascia + glowing light strips
+	for cz in [-4.4, 4.4]:
+		for cx in [-0.42, 0.42]:
+			add_box.call(Vector3(0.28, 5.5, 0.28), Vector3(cx, 2.85, cz), mat_steel, true)
+	add_box.call(Vector3(10.6, 0.62, 14.6), Vector3(0.0, 5.82, 0.0), mat_roof, true)
+	# Orange accent fascia trim around all 4 canopy edges
+	add_box.call(Vector3(10.72, 0.24, 14.72), Vector3(0.0, 5.66, 0.0), mat_orange, false)
+	# Glowing under-canopy LED fixtures (visible even in day, bright at sunset/night)
+	for lx in [-3.0, 0.0, 3.0]:
+		add_box.call(Vector3(0.55, 0.06, 10.8), Vector3(lx, 5.49, 0.0), mat_led, false)
+
+	# 2 Dual-sided fuel dispensers on the island + protective yellow bollards
+	for pz in [-2.4, 2.4]:
+		add_box.call(Vector3(0.86, 1.85, 0.62), Vector3(0.0, 1.14, pz), mat_pump, true)
+		add_box.call(Vector3(0.92, 0.24, 0.68), Vector3(0.0, 2.12, pz), mat_orange, true)
+		add_box.call(Vector3(0.90, 0.42, 0.44), Vector3(0.0, 1.56, pz), mat_screen, false)
+		add_box.call(Vector3(0.92, 0.36, 0.12), Vector3(0.0, 1.02, pz - 0.22), mat_nozzle_r, false)
+		add_box.call(Vector3(0.92, 0.36, 0.12), Vector3(0.0, 1.02, pz + 0.22), mat_nozzle_g, false)
+	for bz in [-5.1, 5.1]:
+		for bx in [-0.62, 0.62]:
+			add_box.call(Vector3(0.16, 0.86, 0.16), Vector3(bx, 0.56, bz), mat_bollard, true)
+
+	# Roadside Rixof Fuel Totem Sign (6.2m tall landmark easily spotted from the road!)
+	var tx := 6.8
+	var tz := -6.6
+	add_box.call(Vector3(0.32, 6.2, 0.32), Vector3(tx, 3.1, tz), mat_steel, true)
+	add_box.call(Vector3(1.9, 3.2, 0.36), Vector3(tx, 4.55, tz), mat_steel, true)
+	add_box.call(Vector3(1.96, 0.85, 0.40), Vector3(tx, 5.65, tz), mat_orange, false)
+	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 4.62, tz), mat_screen, false)
+	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 4.02, tz), mat_screen, false)
+	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 3.42, tz), mat_led, false)
+	return root
+
+func _spawn_map_gas_stations(t_entry: Dictionary) -> void:
+	_clear_gas_stations()
+	var tid: String = str(t_entry.get("id", "")).to_lower()
+	_gas_stations_root = Node3D.new()
+	_gas_stations_root.name = "GasStationsRoot"
+	add_child(_gas_stations_root)
+
+	# 1. Auto-register any built-in map gas stations (e.g. NeoQueretaro Pemex stations) as working refuel zones!
+	for obj in t_entry.get("objects", []):
+		var oname: String = str(obj.get("name", "")).to_lower()
+		if oname.find("gasolin") != -1 or oname.find("pemex") != -1 or oname.find("fuel_station") != -1:
+			var pa: Array = obj.get("pos", [0.0, 0.0, 0.0])
+			if pa.size() >= 3:
+				_gas_station_positions.append(Vector3(float(pa[0]), float(pa[1]), float(pa[2])))
+
+	# 2. Place accessible drive-through 3D Rixof Fuel Stations near spawn on each major map!
+	var placements: Array = [] # [{x, z, yaw, desert}]
+	if tid == "neo_queretaro":
+		placements.append({"x": 2418.0, "z": 1055.0, "yaw": 0.0, "desert": false})
+	elif tid == "rock_crawl_heaven":
+		placements.append({"x": 1922.0, "z": 2160.0, "yaw": 0.0, "desert": true})
+	elif tid == "auriga":
+		placements.append({"x": 890.0, "z": 560.0, "yaw": 90.0, "desert": false})
+	elif tid == "proving_ground":
+		placements.append({"x": 512.0, "z": 536.0, "yaw": 90.0, "desert": false})
+
+	for pl in placements:
+		var gx: float = float(pl["x"])
+		var gz: float = float(pl["z"])
+		var gy: float = float(sim_node.get_surface_height_at(gx, gz)) if sim_node != null else 0.0
+		var wpos := Vector3(gx, gy, gz)
+		var st_node := _build_gas_station_3d(wpos, float(pl["yaw"]), bool(pl["desert"]))
+		_gas_stations_root.add_child(st_node)
+		_gas_station_positions.append(wpos)
+
+func _ensure_gas_prompt_ui() -> void:
+	if _gas_prompt_panel != null or hud_root == null:
+		return
+	_gas_prompt_panel = PanelContainer.new()
+	_gas_prompt_panel.name = "GasStationPrompt"
+	_gas_prompt_panel.visible = false
+	_gas_prompt_panel.anchor_left = 0.5
+	_gas_prompt_panel.anchor_right = 0.5
+	_gas_prompt_panel.anchor_top = 1.0
+	_gas_prompt_panel.anchor_bottom = 1.0
+	_gas_prompt_panel.offset_left = -205.0
+	_gas_prompt_panel.offset_right = 205.0
+	_gas_prompt_panel.offset_top = -232.0
+	_gas_prompt_panel.offset_bottom = -178.0
+	_style_panel(_gas_prompt_panel, Color(0.07, 0.11, 0.10, 0.94), Color(0.20, 0.78, 0.42, 0.88), 12, 14, 8, 2)
+	hud_root.add_child(_gas_prompt_panel)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_gas_prompt_panel.add_child(hb)
+
+	_gas_prompt_lbl = Label.new()
+	_gas_prompt_lbl.text = "FUEL STATION • 100%"
+	_gas_prompt_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gas_prompt_lbl.add_theme_font_size_override("font_size", 13)
+	_gas_prompt_lbl.add_theme_color_override("font_color", Color(0.86, 0.98, 0.90))
+	hb.add_child(_gas_prompt_lbl)
+
+	var btn_ref := Button.new()
+	btn_ref.name = "BtnGasStationRefuel"
+	btn_ref.text = "REFUEL 100% [G]"
+	btn_ref.focus_mode = Control.FOCUS_NONE
+	btn_ref.custom_minimum_size = Vector2(138, 36)
+	btn_ref.add_theme_font_size_override("font_size", 12)
+	_style_button(btn_ref, Color(0.14, 0.54, 0.28, 0.98), Color(0.20, 0.68, 0.36, 1.0), 8, 10, 4)
+	btn_ref.pressed.connect(func(): _refuel_active_vehicle(1.0))
+	hb.add_child(btn_ref)
+	Loc.apply_tree(_gas_prompt_panel)
+
+func _update_gas_station_proximity() -> void:
+	if sim_node == null or sim_node.get_vehicle_count() <= 0 or _gas_station_positions.is_empty() or app_state != AppState.PLAYING or photo_mode_active or is_walking:
+		_at_gas_station = false
+		if _gas_prompt_panel != null:
+			_gas_prompt_panel.visible = false
+		return
+	var vpos := sim_node.get_vehicle_position()
+	var near := false
+	for sp in _gas_station_positions:
+		var dx := vpos.x - sp.x
+		var dz := vpos.z - sp.z
+		if (dx * dx + dz * dz) <= 256.0: # 16m forecourt radius
+			near = true
+			break
+	_at_gas_station = near
+	if near:
+		_ensure_gas_prompt_ui()
+		if _gas_prompt_panel != null:
+			_gas_prompt_panel.visible = true
+			var td: Dictionary = sim_node.get_telemetry_dict()
+			var fpct: int = int(round(clampf(float(td.get("fuel_level", 1.0)), 0.0, 1.0) * 100.0))
+			if _gas_prompt_lbl != null:
+				_gas_prompt_lbl.text = Loc.tr_text("FUEL STATION") + " • %d%%" % fpct
+	elif _gas_prompt_panel != null:
+		_gas_prompt_panel.visible = false
 
 func _make_ror_object_basis(rot_deg: Vector3, mode_standard: bool) -> Basis:
 	var qx := Quaternion(Vector3.RIGHT, deg_to_rad(rot_deg.x))
@@ -1410,6 +1708,8 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 			sky_mat.sky_horizon_color = Color(0.07, 0.11, 0.20)
 			sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
 			sky_mat.ground_horizon_color = Color(0.05, 0.07, 0.12)
+	env.adjustment_enabled = true
+	env.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
 
 func set_time_of_day(mode: int) -> void:
 	time_of_day = clampi(mode, 0, 2)
@@ -1450,6 +1750,7 @@ func _load_selected_terrain() -> void:
 		terrain_mesh_inst.material_override = pg_mat
 		terrain_mesh_inst.mesh = sim_node.build_terrain_mesh()
 		_build_obstacles()
+		_spawn_map_gas_stations(t_entry)
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
@@ -1944,6 +2245,7 @@ func _load_selected_terrain() -> void:
 		_build_terrain_water_surface(float(ws[0]), float(ws[2]), water_y)
 
 	_build_obstacles()
+	_spawn_map_gas_stations(t_entry)
 	_apply_graphics_settings()
 
 func _update_terrain_chunk_lod(force: bool = false) -> void:
@@ -2136,6 +2438,11 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				if tint.v > 0.0 and (role not in ["brake", "tail"] or tint.s > 0.05):
 					emit_col = tint
 			std.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			# Pre-enable emission at 0.0 energy so blinking hazards/turn signals NEVER recompile/rebind GPU shader pipelines!
+			std.emission_enabled = true
+			std.emission_texture = tex_on if tex_on != null else tex_off
+			std.emission = emit_col
+			std.emission_energy_multiplier = 0.0
 			out_anim_lights.append({
 				"mat": std,
 				"role": role,
@@ -2148,6 +2455,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 		mats[em_str] = std
 
 	# 2. ManagedMaterials parsed from .truck (overrides extra_materials if same name)
+	var scr_tex := _get_procedural_scratch_texture()
 	for mm in sim_node.get_managed_materials_for(actor_idx):
 		var m_name: String = str(mm.get("name", ""))
 		var effect: String = str(mm.get("effect", ""))
@@ -2166,6 +2474,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				var sm := ShaderMaterial.new()
 				sm.shader = flex_glass_shader
 				if tex1 != null: sm.set_shader_parameter("albedo_tex", tex1)
+				if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
 				if tex2 != null:
 					sm.set_shader_parameter("damage_tex", tex2)
 					sm.set_shader_parameter("has_damage", true)
@@ -2176,6 +2485,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			var sm := ShaderMaterial.new()
 			sm.shader = flex_std_shader
 			if tex1 != null: sm.set_shader_parameter("albedo_tex", tex1)
+			if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
 			if tex2 != null:
 				sm.set_shader_parameter("damage_tex", tex2)
 				sm.set_shader_parameter("has_damage", true)
@@ -2207,6 +2517,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				var sm := ShaderMaterial.new()
 				sm.shader = flex_std_shader
 				sm.set_shader_parameter("albedo_tex", tex1)
+				if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
 				sm.set_shader_parameter("has_damage", false)
 				if tex2 != null:
 					sm.set_shader_parameter("spec_tex", tex2)
@@ -2230,6 +2541,67 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 	dash_mat.albedo_texture = dash_viewport.get_texture()
 	mats["renderdash"] = dash_mat
 	return mats
+
+func _get_procedural_scratch_texture() -> ImageTexture:
+	if _procedural_scratch_tex != null:
+		return _procedural_scratch_tex
+	# Generate a crisp tileable 512x512 anisotropic micro-scratch & gouge map once at startup (zero disk assets!)
+	# R = razor-sharp clustered scratch streaks, G = organic contact patch density, B = bright brushed-steel groove highlight
+	const SZ := 512
+	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
+	var fine_buf := PackedFloat32Array()
+	var patch_buf := PackedFloat32Array()
+	var hi_buf := PackedFloat32Array()
+	fine_buf.resize(SZ * SZ)
+	patch_buf.resize(SZ * SZ)
+	hi_buf.resize(SZ * SZ)
+	# Organic multi-frequency tileable patch variation (breaks up any linear banding!)
+	for y in range(SZ):
+		var fy := float(y) / float(SZ) * TAU
+		for x in range(SZ):
+			var fx := float(x) / float(SZ) * TAU
+			var p := 0.48 + 0.18 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.15 * cos(fy * 2.0 - sin(fx * 3.0)) + 0.12 * sin(fx * 5.0 - fy * 4.0) + 0.08 * cos(fx * 7.0 + fy * 6.0)
+			patch_buf[y * SZ + x] = clampf(p, 0.0, 1.0)
+			hi_buf[y * SZ + x] = 0.50
+	# Draw clustered realistic scrape bands (groups of 3-7 parallel micro-scratches + individual key/gravel hairlines!)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261201
+	for _cl in range(36):
+		var cy0 := rng.randi_range(0, SZ - 1)
+		var cx0 := rng.randi_range(0, SZ - 1)
+		var c_slope := rng.randf_range(-0.07, 0.07)
+		var c_len := rng.randi_range(95, 290)
+		var sub_cnt := rng.randi_range(3, 7)
+		for _sub in range(sub_cnt):
+			var y0 := posmod(cy0 + rng.randi_range(-10, 10), SZ)
+			var x0 := posmod(cx0 + rng.randi_range(-28, 28), SZ)
+			var slen := clampi(c_len + rng.randi_range(-45, 45), 35, 340)
+			var slope := c_slope + rng.randf_range(-0.025, 0.025)
+			var thick := 1 if rng.randf() < 0.70 else (2 if rng.randf() < 0.80 else 3)
+			var inten := rng.randf_range(0.38, 1.00)
+			for k in range(slen):
+				var u := float(k) / float(slen)
+				# Irregular jagged pressure modulation along the scratch (authentic metal-on-concrete chatter!)
+				var env := sin(u * PI) * (0.65 + 0.35 * sin(u * 19.0 + float(_sub) * 2.3))
+				var xx := (x0 + k) % SZ
+				var yy := posmod(int(round(float(y0) + float(k) * slope)), SZ)
+				for dy in range(thick):
+					var py := (yy + dy) % SZ
+					var idx := py * SZ + xx
+					var v := clampf(inten * env * (1.0 if dy == 0 else (0.72 if dy == 1 else 0.45)), 0.0, 1.0)
+					if v > fine_buf[idx]:
+						fine_buf[idx] = v
+					hi_buf[idx] = clampf(hi_buf[idx] + v * 0.46, 0.0, 1.0)
+				var edge_y := (yy + thick) % SZ
+				var eidx := edge_y * SZ + xx
+				hi_buf[eidx] = clampf(hi_buf[eidx] - inten * env * 0.24, 0.14, 1.0)
+	for y in range(SZ):
+		for x in range(SZ):
+			var idx := y * SZ + x
+			img.set_pixel(x, y, Color(fine_buf[idx], patch_buf[idx], hi_buf[idx], 1.0))
+	img.generate_mipmaps()
+	_procedural_scratch_tex = ImageTexture.create_from_image(img)
+	return _procedural_scratch_tex
 
 func _is_texture_fully_transparent(tex: Texture2D) -> bool:
 	if tex == null:
@@ -2708,12 +3080,10 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 			if want_on != bool(al.get("last_on", false)):
 				al["last_on"] = want_on
 				var smat: StandardMaterial3D = al["mat"]
-				smat.albedo_texture = al["tex_on"] if want_on else al["tex_off"]
-				smat.emission_enabled = want_on
-				if want_on:
-					smat.emission_texture = al["tex_on"]
-					smat.emission = al["emit_col"]
-					smat.emission_energy_multiplier = 2.4 if (role in ["left", "right", "brake", "beacon"]) else (2.1 if role == "highbeam" else 1.45)
+				if al["tex_on"] != al["tex_off"]:
+					smat.albedo_texture = al["tex_on"] if want_on else al["tex_off"]
+				# Keep emission_enabled=true permanently and ONLY adjust energy -> ZERO shader pipeline stalls on hazard blink!
+				smat.emission_energy_multiplier = (2.4 if (role in ["left", "right", "brake", "beacon"]) else (2.1 if role == "highbeam" else 1.45)) if want_on else 0.0
 
 	if smats.is_empty():
 		return
@@ -2721,9 +3091,21 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 	if not any_lamp_on:
 		if bool(slot.get("had_lamps", false)):
 			slot["had_lamps"] = false
+			slot["last_lamp_frame"] = -1
 			for sm in smats:
 				(sm as ShaderMaterial).set_shader_parameter("lamp_count", 0)
 		return
+	# Throttle lamp emitter uniform uploads when parked or unchanged (avoids 60fps C++->GDScript Dictionary churn during hazards!)
+	var cur_frame := Engine.get_physics_frames()
+	var state_sig := (1 if head_on else 0) | (2 if high_on else 0) | (4 if fog_on else 0) | (8 if beacon_on else 0) | (16 if braking else 0) | (32 if reversing else 0) | (64 if left_on else 0) | (128 if right_on else 0)
+	var vpos := sim_node.get_vehicle_position_for(actor_idx)
+	var last_vpos: Vector3 = slot.get("last_lamp_vpos", Vector3(1e9, 1e9, 1e9))
+	if int(slot.get("last_lamp_sig", -1)) == state_sig and vpos.distance_squared_to(last_vpos) < 0.0004 and (cur_frame - int(slot.get("last_lamp_frame", -99))) < 6:
+		return
+	slot["last_lamp_sig"] = state_sig
+	slot["last_lamp_vpos"] = vpos
+	slot["last_lamp_frame"] = cur_frame
+
 	var emitters: Array = sim_node.get_lamp_emitters_for(actor_idx)
 	var cnt := mini(emitters.size(), 16)
 	if cnt == 0:
@@ -2734,10 +3116,18 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 		return
 
 	slot["had_lamps"] = true
-	var pos_arr: Array[Vector4] = []
-	var col_arr: Array[Vector4] = []
-	pos_arr.resize(16)
-	col_arr.resize(16)
+	var pos_arr: Array[Vector4]
+	var col_arr: Array[Vector4]
+	if slot.has("lamp_pos_arr"):
+		pos_arr = slot["lamp_pos_arr"]
+		col_arr = slot["lamp_col_arr"]
+	else:
+		pos_arr = []
+		col_arr = []
+		pos_arr.resize(16)
+		col_arr.resize(16)
+		slot["lamp_pos_arr"] = pos_arr
+		slot["lamp_col_arr"] = col_arr
 	for k in range(16):
 		if k < cnt:
 			var em: Dictionary = emitters[k]
@@ -3115,9 +3505,16 @@ func _load_persistent_settings() -> void:
 		photo_watermark_enabled = bool(cfg.get_value("gameplay", "photo_watermark_enabled", true))
 		steering_mode = clampi(int(cfg.get_value("controls", "steering_mode", 0)), 0, 2)
 		saved_slowmo_scale = clampf(float(cfg.get_value("gameplay", "saved_slowmo_scale", 0.50)), 0.05, 0.90)
+		camera_fov_exterior = clampf(float(cfg.get_value("camera", "fov_exterior", 65.0)), 45.0, 110.0)
+		camera_fov_cockpit = clampf(float(cfg.get_value("camera", "fov_cockpit", 76.0)), 50.0, 115.0)
+		audio_acoustics_enabled = bool(cfg.get_value("audio", "acoustics_enabled", true))
 		tracks_lifetime_idx = clampi(int(cfg.get_value("graphics", "tracks_lifetime_idx", 1)), 0, 3)
 		frame_limit = int(cfg.get_value("graphics", "frame_limit", 60))
 		time_of_day = clampi(int(cfg.get_value("graphics", "time_of_day", 0)), 0, 2)
+		light_exposure_scale = clampf(float(cfg.get_value("graphics", "light_exposure_scale", 1.0)), 0.70, 1.35)
+		light_shadow_dist_idx = clampi(int(cfg.get_value("graphics", "light_shadow_dist_idx", 1)), 0, 2)
+		light_dynamic_headlights = bool(cfg.get_value("graphics", "light_dynamic_headlights", true))
+		light_bloom_enabled = bool(cfg.get_value("graphics", "light_bloom_enabled", OS.get_name() != "Android"))
 		if not FRAME_LIMITS.has(frame_limit):
 			frame_limit = 60
 		if cfg.has_section_key("graphics", "gfx_preset"):
@@ -3178,8 +3575,15 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "show_cockpit_hud_gauges", show_cockpit_hud_gauges)
 	cfg.set_value("gameplay", "photo_watermark_enabled", photo_watermark_enabled)
 	cfg.set_value("gameplay", "saved_slowmo_scale", saved_slowmo_scale)
+	cfg.set_value("camera", "fov_exterior", camera_fov_exterior)
+	cfg.set_value("camera", "fov_cockpit", camera_fov_cockpit)
+	cfg.set_value("audio", "acoustics_enabled", audio_acoustics_enabled)
 	cfg.set_value("controls", "steering_mode", steering_mode)
 	cfg.set_value("graphics", "tracks_lifetime_idx", tracks_lifetime_idx)
+	cfg.set_value("graphics", "light_exposure_scale", light_exposure_scale)
+	cfg.set_value("graphics", "light_shadow_dist_idx", light_shadow_dist_idx)
+	cfg.set_value("graphics", "light_dynamic_headlights", light_dynamic_headlights)
+	cfg.set_value("graphics", "light_bloom_enabled", light_bloom_enabled)
 	if cfg.has_section_key("gameplay", "simplified_physics"):
 		cfg.erase_section_key("gameplay", "simplified_physics")
 	cfg.set_value("graphics", "frame_limit", frame_limit)
@@ -4218,6 +4622,7 @@ func _toggle_physics_freeze() -> void:
 	sim_node.set_paused(physics_frozen or move_vehicle_mode)
 	vehicle_audio.set_paused(physics_frozen)
 	_set_time_scale(time_scale)
+	_refresh_photo_pause_btn()
 
 func _set_time_scale(val: float) -> void:
 	time_scale = clampf(val, 0.05, 1.0)
@@ -4225,14 +4630,17 @@ func _set_time_scale(val: float) -> void:
 		saved_slowmo_scale = time_scale
 	if absf(slowmo_slider.value - time_scale) > 0.005:
 		slowmo_slider.value = time_scale
-	slowmo_label.text = Loc.tr_text("TIME SCALE  |  %.2fx" % time_scale)
+	slowmo_label.text = Loc.tr_text("TIME SCALE  |  %.2fx" % time_scale) if not physics_frozen else Loc.tr_text("TIME SCALE  |  PAUSED (0.00x)")
 	slowmo_btn.text = "%.2fx" % time_scale if time_scale < 0.99 else "1.0x"
 	if physics_frozen:
-		slowmo_btn.text = "FROZEN"
+		slowmo_btn.text = "PAUSED" if language_code == "en" else "ПАУЗА"
 	if physics_frozen or time_scale < 0.99:
 		_style_button(slowmo_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 7, 10, 5)
 	else:
 		_style_button(slowmo_btn, Color(0.14, 0.17, 0.22, 0.90), Color(0.24, 0.30, 0.38, 1.0), 7, 10, 5)
+	if btn_slowmo_pause != null:
+		btn_slowmo_pause.text = ("ПРОДОЛЖИТЬ ФИЗИКУ" if physics_frozen else "ПАУЗА ФИЗИКИ (0x)") if language_code == "ru" else ("RESUME PHYSICS" if physics_frozen else "PAUSE PHYSICS (0x)")
+		_style_button(btn_slowmo_pause, Color(0.92, 0.40, 0.12, 0.96) if physics_frozen else Color(0.18, 0.22, 0.29, 0.96), Color(1.0, 0.49, 0.19, 1.0) if physics_frozen else Color(0.26, 0.32, 0.42, 1.0), 7, 8, 5)
 	if quick_slowmo_btn != null:
 		var q_active := (not physics_frozen) and (time_scale < 0.99)
 		quick_slowmo_btn.text = "SLO"
@@ -4983,6 +5391,7 @@ func _setup_settings_scroll() -> void:
 		pad.add_child(tab_ctrl)
 		return sc
 	_tab_gameplay_scroll = wrap_tab.call(tab_gameplay, "TabGameplayScroll")
+	_tab_camera_scroll = wrap_tab.call(tab_camera, "TabCameraScroll")
 	_tab_graphics_scroll = wrap_tab.call(tab_graphics, "TabGraphicsScroll")
 	_tab_audio_scroll = wrap_tab.call(tab_audio, "TabAudioScroll")
 
@@ -4991,13 +5400,18 @@ func _select_settings_tab(tab_idx: int) -> void:
 		tab_idx = 0
 	if tab_idx == 4 and not _is_desktop_platform():
 		tab_idx = 0
-	active_settings_tab = clampi(tab_idx, 0, 4)
+	active_settings_tab = clampi(tab_idx, 0, 5)
 	tab_gameplay.visible = (active_settings_tab == 0)
 	tab_graphics.visible = (active_settings_tab == 1)
 	tab_audio.visible = (active_settings_tab == 2)
+	if tab_camera != null:
+		tab_camera.visible = (active_settings_tab == 5)
 	if _tab_gameplay_scroll != null:
 		_tab_gameplay_scroll.visible = (active_settings_tab == 0)
 		if active_settings_tab == 0: _tab_gameplay_scroll.scroll_vertical = 0
+	if _tab_camera_scroll != null:
+		_tab_camera_scroll.visible = (active_settings_tab == 5)
+		if active_settings_tab == 5: _tab_camera_scroll.scroll_vertical = 0
 	if _tab_graphics_scroll != null:
 		_tab_graphics_scroll.visible = (active_settings_tab == 1)
 		if active_settings_tab == 1: _tab_graphics_scroll.scroll_vertical = 0
@@ -5012,14 +5426,213 @@ func _select_settings_tab(tab_idx: int) -> void:
 	var idle_bg := Color(0.13, 0.16, 0.21, 0.90)
 	var idle_h := Color(0.19, 0.23, 0.30, 0.96)
 	_style_button(btn_tab_gameplay, act_bg if active_settings_tab == 0 else idle_bg, act_h if active_settings_tab == 0 else idle_h, 8)
+	if btn_tab_camera != null:
+		_style_button(btn_tab_camera, act_bg if active_settings_tab == 5 else idle_bg, act_h if active_settings_tab == 5 else idle_h, 8)
 	_style_button(btn_tab_graphics, act_bg if active_settings_tab == 1 else idle_bg, act_h if active_settings_tab == 1 else idle_h, 8)
 	_style_button(btn_tab_audio, act_bg if active_settings_tab == 2 else idle_bg, act_h if active_settings_tab == 2 else idle_h, 8)
 	_style_button(btn_tab_gamepad, act_bg if active_settings_tab == 3 else idle_bg, act_h if active_settings_tab == 3 else idle_h, 8)
 	if btn_tab_controls != null:
 		_style_button(btn_tab_controls, act_bg if active_settings_tab == 4 else idle_bg, act_h if active_settings_tab == 4 else idle_h, 8)
+	# Slightly translucent settings backdrop when previewing Camera/Graphics live in-game!
+	if settings_panel != null and app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED]:
+		var bg_a: float = 0.72 if active_settings_tab in [1, 5] else 0.92
+		_style_panel(settings_panel, Color(0.07, 0.09, 0.12, bg_a), Color(0.28, 0.34, 0.44, 0.78), 16, 24, 20)
+
+func _ensure_vehicle_refuel_ui() -> void:
+	if _veh_refuel_box != null or vehicle_panel == null:
+		return
+	var vb := vehicle_panel.get_node_or_null("VBox") as VBoxContainer
+	if vb == null:
+		return
+	var sep := HSeparator.new()
+	vb.add_child(sep)
+	_veh_refuel_box = VBoxContainer.new()
+	_veh_refuel_box.name = "RefuelBox"
+	_veh_refuel_box.add_theme_constant_override("separation", 6)
+	vb.add_child(_veh_refuel_box)
+
+	_veh_fuel_lbl = Label.new()
+	_veh_fuel_lbl.text = "FUEL: 100%"
+	_veh_fuel_lbl.add_theme_font_size_override("font_size", 12)
+	_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
+	_veh_refuel_box.add_child(_veh_fuel_lbl)
+
+	_veh_fuel_bar = ProgressBar.new()
+	_veh_fuel_bar.custom_minimum_size = Vector2(0, 10)
+	_veh_fuel_bar.min_value = 0.0
+	_veh_fuel_bar.max_value = 100.0
+	_veh_fuel_bar.value = 100.0
+	_veh_fuel_bar.show_percentage = false
+	_veh_refuel_box.add_child(_veh_fuel_bar)
+
+	var r_hb := HBoxContainer.new()
+	r_hb.add_theme_constant_override("separation", 6)
+	_veh_refuel_box.add_child(r_hb)
+	for pair in [[0.25, "+25%"], [0.50, "+50%"], [1.00, "100%"]]:
+		var amt: float = float(pair[0])
+		var lbl: String = str(pair[1])
+		var b := Button.new()
+		b.name = "BtnRefuel_" + lbl.replace("%", "").replace("+", "")
+		b.text = lbl
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 32)
+		b.add_theme_font_size_override("font_size", 12)
+		_style_button(b, Color(0.14, 0.42, 0.26, 0.96) if amt >= 0.99 else Color(0.16, 0.22, 0.30, 0.96), Color(0.20, 0.56, 0.34, 1.0), 6, 6, 3)
+		b.pressed.connect(func():
+			_refuel_active_vehicle(amt)
+		)
+		r_hb.add_child(b)
+
+func _refuel_active_vehicle(amount_frac: float) -> void:
+	if sim_node == null or not sim_node.has_engine():
+		return
+	sim_node.refuel_vehicle(amount_frac)
+	var td := sim_node.get_telemetry_dict()
+	var pct := int(round(float(td.get("fuel_level", 1.0)) * 100.0))
+	_show_hud_toast(("ЗАПРАВЛЕНО: %d%%" if language_code == "ru" else "REFUELED: %d%%") % pct, 2.0)
+	_refresh_vehicle_panel()
+
+func _ensure_tyres_panel() -> void:
+	if tyres_panel != null or hud_root == null:
+		return
+	tyres_panel = PanelContainer.new()
+	tyres_panel.name = "TyresPanel"
+	tyres_panel.visible = false
+	tyres_panel.anchor_left = 1.0
+	tyres_panel.anchor_right = 1.0
+	tyres_panel.anchor_top = 0.0
+	tyres_panel.anchor_bottom = 0.0
+	tyres_panel.offset_left = -316.0
+	tyres_panel.offset_right = -14.0
+	tyres_panel.offset_top = 66.0
+	tyres_panel.offset_bottom = 350.0
+	_style_panel(tyres_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.78), 12, 12, 10, 1)
+	hud_root.add_child(tyres_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	tyres_panel.add_child(vb)
+
+	var hdr_hb := HBoxContainer.new()
+	vb.add_child(hdr_hb)
+	tyres_psi_lbl = Label.new()
+	tyres_psi_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tyres_psi_lbl.text = "TYRES  •  34 PSI"
+	tyres_psi_lbl.add_theme_font_size_override("font_size", 13)
+	tyres_psi_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+	hdr_hb.add_child(tyres_psi_lbl)
+
+	var btn_x := Button.new()
+	btn_x.text = "X"
+	btn_x.custom_minimum_size = Vector2(30, 26)
+	_style_button(btn_x, Color(0.18, 0.21, 0.28, 0.95), Color(0.28, 0.32, 0.40, 1.0), 6, 4, 2)
+	btn_x.pressed.connect(func(): tyres_panel.visible = false)
+	hdr_hb.add_child(btn_x)
+
+	tyres_psi_slider = HSlider.new()
+	tyres_psi_slider.min_value = 10.0
+	tyres_psi_slider.max_value = 100.0
+	tyres_psi_slider.step = 1.0
+	tyres_psi_slider.value = 34.0
+	tyres_psi_slider.value_changed.connect(func(v: float):
+		sim_node.set_tyre_pressure(v)
+		_refresh_tyres_panel()
+	)
+	vb.add_child(tyres_psi_slider)
+
+	var p_hb := HBoxContainer.new()
+	p_hb.add_theme_constant_override("separation", 6)
+	vb.add_child(p_hb)
+	for pr in [[18.0, "18 PSI"], [34.0, "34 PSI"], [55.0, "55 PSI"], [80.0, "80 PSI"]]:
+		var pv: float = float(pr[0])
+		var pb := Button.new()
+		pb.text = str(pr[1])
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size = Vector2(0, 28)
+		pb.add_theme_font_size_override("font_size", 11)
+		_style_button(pb, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 6, 4, 2)
+		pb.pressed.connect(func():
+			sim_node.set_tyre_pressure(pv)
+			_refresh_tyres_panel()
+		)
+		p_hb.add_child(pb)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 124)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+
+	tyres_wheels_box = VBoxContainer.new()
+	tyres_wheels_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tyres_wheels_box.add_theme_constant_override("separation", 5)
+	scroll.add_child(tyres_wheels_box)
+
+	var btn_rep := Button.new()
+	btn_rep.name = "BtnRepairTyres"
+	btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if language_code == "ru" else "REPAIR ALL TYRES"
+	btn_rep.custom_minimum_size = Vector2(0, 34)
+	btn_rep.add_theme_font_size_override("font_size", 12)
+	_style_button(btn_rep, Color(0.14, 0.44, 0.26, 0.96), Color(0.20, 0.56, 0.34, 1.0), 7, 8, 4)
+	btn_rep.pressed.connect(func():
+		sim_node.repair_tyres()
+		_show_hud_toast("ШИНЫ ВОССТАНОВЛЕНЫ" if language_code == "ru" else "TYRES REPAIRED", 1.8)
+		_refresh_tyres_panel()
+	)
+	vb.add_child(btn_rep)
+
+func _refresh_tyres_panel() -> void:
+	_ensure_tyres_panel()
+	if tyres_panel == null or sim_node == null:
+		return
+	var cur_psi: float = sim_node.get_tyre_pressure()
+	var bar_v := cur_psi * 0.0689476
+	tyres_psi_lbl.text = ("%s  •  %d PSI (%.1f BAR)" % ["ШИНЫ" if language_code == "ru" else "TYRES", int(round(cur_psi)), bar_v])
+	if absf(tyres_psi_slider.value - cur_psi) > 0.5:
+		tyres_psi_slider.set_value_no_signal(cur_psi)
+	var btn_rep := tyres_panel.find_child("BtnRepairTyres", true, false) as Button
+	if btn_rep != null:
+		btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if language_code == "ru" else "REPAIR ALL TYRES"
+	for c in tyres_wheels_box.get_children():
+		c.queue_free()
+	var ws: Array = sim_node.get_wheel_states()
+	for w in ws:
+		var wi: int = int(w.get("index", 0))
+		var wlbl: String = str(w.get("label", "W%d" % (wi + 1)))
+		var wpsi: float = float(w.get("pressure", cur_psi))
+		var wflat: bool = bool(w.get("punctured", false))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var l := Label.new()
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.add_theme_font_size_override("font_size", 11)
+		if wflat:
+			l.text = "%s  •  %s" % [wlbl, "ПРОБИТО (0 PSI)" if language_code == "ru" else "FLAT (0 PSI)"]
+			l.add_theme_color_override("font_color", Color(0.98, 0.32, 0.24))
+		else:
+			l.text = "%s  •  %d PSI" % [wlbl, int(round(wpsi))]
+			l.add_theme_color_override("font_color", Color(0.42, 0.90, 0.58))
+		row.add_child(l)
+		var pb := Button.new()
+		pb.custom_minimum_size = Vector2(92, 26)
+		pb.add_theme_font_size_override("font_size", 11)
+		pb.disabled = wflat
+		pb.text = ("ПРОБИТО" if wflat else "ПРОКОЛОТЬ") if language_code == "ru" else ("FLAT" if wflat else "PUNCTURE")
+		_style_button(pb, Color(0.45, 0.16, 0.14, 0.92) if wflat else Color(0.24, 0.18, 0.18, 0.95), Color(0.68, 0.22, 0.18, 1.0), 5, 6, 2)
+		var cap_wi := wi
+		pb.pressed.connect(func():
+			if sim_node.puncture_wheel(cap_wi):
+				vehicle_audio.play_tyre_puncture()
+				_refresh_tyres_panel()
+		)
+		row.add_child(pb)
+		tyres_wheels_box.add_child(row)
 
 func _refresh_vehicle_panel() -> void:
+	_ensure_vehicle_refuel_ui()
 	if not sim_node.has_engine():
+		if _veh_refuel_box != null:
+			_veh_refuel_box.visible = false
 		lbl_power_status.text = "TRAILER  •  NO ENGINE"
 		lbl_power_status.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
 		btn_power_toggle.text = "N/A"
@@ -5065,6 +5678,16 @@ func _refresh_vehicle_panel() -> void:
 		btn_engine_toggle.text = "START ENGINE"
 		btn_engine_toggle.disabled = false
 		_style_button(btn_engine_toggle, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 8, 4)
+	if _veh_refuel_box != null:
+		_veh_refuel_box.visible = true
+		var td := sim_node.get_telemetry_dict()
+		var fpct := clampf(float(td.get("fuel_level", 1.0)) * 100.0, 0.0, 100.0)
+		var station_tag := ("  •  АЗС" if language_code == "ru" else "  •  GAS STATION") if _at_gas_station else ""
+		_veh_fuel_lbl.text = ("%s: %d%%%s" % ["ТОПЛИВО / ЗАПРАВИТЬ" if language_code == "ru" else "FUEL / REFUEL", int(round(fpct)), station_tag])
+		_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.32, 0.92, 0.56) if _at_gas_station else (Color(0.98, 0.36, 0.24) if fpct < 18.0 else Color(0.88, 0.92, 0.98)))
+		_veh_fuel_bar.value = fpct
+	if vehicle_panel != null:
+		Loc.apply_tree(vehicle_panel)
 
 func _refresh_signals_ui() -> void:
 	var bm := sim_node.get_blinker_mode()
@@ -5310,17 +5933,19 @@ func _on_radial_action(action_id: String) -> void:
 			else:
 				_show_hud_toast("CRUISE CONTROL: OFF")
 		"tyre_psi":
-			const PSI_STEPS := [20.0, 35.0, 50.0, 75.0]
-			var cur_psi: float = sim_node.get_tyre_pressure()
-			var next_psi := 50.0
-			for p in PSI_STEPS:
-				if p > cur_psi + 2.0:
-					next_psi = p
-					break
-			if cur_psi >= 73.0:
-				next_psi = PSI_STEPS[0]
-			sim_node.set_tyre_pressure(next_psi)
-			_show_hud_toast("TYRE PRESSURE: %d PSI" % int(round(next_psi)))
+			_ensure_tyres_panel()
+			slowmo_dropdown.visible = false
+			signals_dropdown.visible = false
+			vehicle_panel.visible = false
+			commands_panel.visible = false
+			if couplers_panel != null:
+				couplers_panel.visible = false
+			tyres_panel.visible = not tyres_panel.visible
+			if tyres_panel.visible:
+				_refresh_tyres_panel()
+		"pause_physics":
+			_toggle_physics_freeze()
+			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
 		"time_of_day":
 			set_time_of_day((time_of_day + 1) % 3)
 			_show_hud_toast("TIME OF DAY: %s" % TIME_OF_DAY_LABELS[time_of_day])
@@ -5947,6 +6572,22 @@ func _rebuild_couplers_panel() -> void:
 				_sync_radial_state()
 		)
 		hb.add_child(act_btn)
+
+		if bool(info.get("has_landing_legs", false)):
+			var legs_btn := Button.new()
+			legs_btn.custom_minimum_size = Vector2(68, 30)
+			legs_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+			legs_btn.add_theme_font_size_override("font_size", 11)
+			var ext_now: bool = bool(info.get("legs_extended", false))
+			legs_btn.text = ("ОПОРЫ ▲" if ext_now else "ОПОРЫ ▼") if language_code == "ru" else ("LEGS UP" if ext_now else "LEGS DN")
+			_style_button(legs_btn, Color(0.20, 0.34, 0.46, 0.95) if ext_now else Color(0.16, 0.20, 0.26, 0.95), Color(0.28, 0.44, 0.58, 1.0), 6, 6, 3)
+			legs_btn.pressed.connect(func():
+				if _ui_scroll_accum >= 14.0:
+					return
+				sim_node.toggle_trailer_legs(a_idx)
+				_rebuild_couplers_panel()
+			)
+			hb.add_child(legs_btn)
 
 		couplers_list.add_child(row_panel)
 		var rec := {"actor_idx": a_idx, "coupler_idx": c_idx, "sub": sub_l, "btn": act_btn, "last_state": ""}
@@ -6597,6 +7238,16 @@ func _connect_ui_signals() -> void:
 	$UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn025.pressed.connect(func(): _set_time_scale(0.25))
 	$UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn05.pressed.connect(func(): _set_time_scale(0.50))
 	$UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn10.pressed.connect(func(): _set_time_scale(1.00))
+	var sm_vbox := $UILayer/HUDRoot/SlowMoDropdown/VBox as VBoxContainer
+	if sm_vbox != null and btn_slowmo_pause == null:
+		btn_slowmo_pause = Button.new()
+		btn_slowmo_pause.name = "BtnSlowMoPause"
+		btn_slowmo_pause.custom_minimum_size = Vector2(0, 34)
+		btn_slowmo_pause.add_theme_font_size_override("font_size", 12)
+		btn_slowmo_pause.text = "ПАУЗА ФИЗИКИ (0x)" if language_code == "ru" else "PAUSE PHYSICS (0x)"
+		_style_button(btn_slowmo_pause, Color(0.18, 0.22, 0.29, 0.96), Color(0.26, 0.32, 0.42, 1.0), 7, 8, 5)
+		btn_slowmo_pause.pressed.connect(func(): _toggle_physics_freeze())
+		sm_vbox.add_child(btn_slowmo_pause)
 	reset_btn.pressed.connect(func():
 		_reset_active_vehicle()
 	)
@@ -6663,6 +7314,9 @@ func _load_preset_defaults_only(preset_idx: int) -> void:
 		skidmarks_quality = 0
 		reflections_quality = 0
 		mirrors_quality = 0
+		light_shadow_dist_idx = 0
+		light_dynamic_headlights = false
+		light_bloom_enabled = false
 	elif gfx_preset == 1: # LOW: High mobile FPS, crisp 65% 3D, shadows & reflections OFF
 		render_scale_idx = 1 # 65%
 		shadow_quality = 0   # OFF
@@ -6671,6 +7325,9 @@ func _load_preset_defaults_only(preset_idx: int) -> void:
 		skidmarks_quality = 1
 		reflections_quality = 0
 		mirrors_quality = 0
+		light_shadow_dist_idx = 0
+		light_dynamic_headlights = true
+		light_bloom_enabled = false
 	elif gfx_preset == 2: # MEDIUM: Smooth mobile default (crisp native HUD + 75% 3D + vehicle shadow, zero 6-face probe stalls)
 		render_scale_idx = 2 # 75%
 		shadow_quality = 1   # LOW
@@ -6679,6 +7336,9 @@ func _load_preset_defaults_only(preset_idx: int) -> void:
 		skidmarks_quality = 2
 		reflections_quality = 0
 		mirrors_quality = 0
+		light_shadow_dist_idx = 1
+		light_dynamic_headlights = true
+		light_bloom_enabled = false
 	else: # HIGH: Full resolution + extended shadows & far view distance + real-time reflections & mirrors
 		render_scale_idx = 4 # 100%
 		shadow_quality = 2   # HIGH
@@ -6687,6 +7347,9 @@ func _load_preset_defaults_only(preset_idx: int) -> void:
 		skidmarks_quality = 2
 		reflections_quality = 3
 		mirrors_quality = 2
+		light_shadow_dist_idx = 1 if OS.get_name() == "Android" else 2
+		light_dynamic_headlights = true
+		light_bloom_enabled = (OS.get_name() != "Android")
 
 func _apply_graphics_preset(preset_idx: int) -> void:
 	_load_preset_defaults_only(preset_idx)
@@ -6716,24 +7379,25 @@ func _apply_graphics_settings() -> void:
 		vp.scaling_3d_scale = float(RENDER_SCALE_VALUES[clampi(render_scale_idx, 0, RENDER_SCALE_VALUES.size() - 1)])
 
 	# 2. Directional Sun Shadows (ZERO effect on physics or vehicle sky reflections!)
+	const SHADOW_DIST_VALUES := [40.0, 75.0, 130.0]
+	var sh_dist_base: float = float(SHADOW_DIST_VALUES[clampi(light_shadow_dist_idx, 0, 2)])
 	if sun_light != null:
 		if shadow_quality <= 0:
 			sun_light.shadow_enabled = false
 		elif shadow_quality == 1:
-			# LOW shadows: fast single-pass 1024 16-bit atlas tightly focused around the car (32m) with 4-tap PCF!
+			# LOW shadows: fast single-pass 1024 16-bit atlas tightly focused around the car with 4-tap PCF!
 			RenderingServer.directional_shadow_atlas_set_size(1024, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 			sun_light.shadow_enabled = true
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 			sun_light.directional_shadow_blend_splits = false
-			sun_light.directional_shadow_max_distance = 32.0
+			sun_light.directional_shadow_max_distance = clampf(sh_dist_base * 0.55, 24.0, 75.0)
 			sun_light.directional_shadow_fade_start = 0.78
 			sun_light.shadow_bias = 0.12
 			sun_light.shadow_normal_bias = 1.75
 			sun_light.shadow_blur = 1.1
 		else:
-			# HIGH shadows: crisp 2048 2-split cascades (1024x1024 near split over ~13m around car = ~2.5cm texels!)
-			# + smooth PCF filtering on BOTH Android (16-bit fast bandwidth) and Desktop!
+			# HIGH shadows: crisp 2048 2-split cascades + smooth PCF filtering on BOTH Android and Desktop!
 			var is_mob_sh := OS.get_name() == "Android"
 			RenderingServer.directional_shadow_atlas_set_size(2048, is_mob_sh)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
@@ -6741,7 +7405,7 @@ func _apply_graphics_settings() -> void:
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun_light.directional_shadow_split_1 = 0.18
 			sun_light.directional_shadow_blend_splits = true
-			sun_light.directional_shadow_max_distance = 72.0 if is_mob_sh else 95.0
+			sun_light.directional_shadow_max_distance = sh_dist_base * (0.80 if is_mob_sh else 1.0)
 			sun_light.directional_shadow_fade_start = 0.80
 			sun_light.shadow_bias = 0.12
 			sun_light.shadow_normal_bias = 1.75
@@ -6756,10 +7420,10 @@ func _apply_graphics_settings() -> void:
 	if world_env != null and world_env.environment != null:
 		world_env.environment.fog_depth_end = far_d * 0.96
 		world_env.environment.fog_depth_begin = minf(135.0, far_d * 0.24)
-		# Disable heavy full-screen HDR bloom mip-chain on Android (saves ~4-5ms/frame at 2400x1080!)
-		# and never accidentally enable bloom on CUSTOM (gfx_preset == 4)!
-		world_env.environment.glow_enabled = (gfx_preset == 3 and OS.get_name() != "Android")
+		world_env.environment.glow_enabled = light_bloom_enabled
 		world_env.environment.fog_enabled = (gfx_preset >= 1)
+		world_env.environment.adjustment_enabled = true
+		world_env.environment.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
 	var use_fast_t: bool = (gfx_preset <= 2)
 	var use_mac_t: bool = (gfx_preset >= 2)
 	if terrain_mesh_inst != null and terrain_mesh_inst.material_override is ShaderMaterial:
@@ -6854,7 +7518,117 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_gameplay.add_child(btn_live_repair)
-	if btn_cam_auto_return == null and tab_gameplay != null:
+	# Dedicated CAMERA Settings Tab (tab_idx == 5) positioned right after GAMEPLAY for instant live FOV & camera tuning!
+	if btn_tab_camera == null and settings_panel != null:
+		var tabs_bar := settings_panel.get_node_or_null("VBox/TabsBar") as HBoxContainer
+		var settings_vbox := settings_panel.get_node_or_null("VBox") as VBoxContainer
+		if tabs_bar != null and settings_vbox != null:
+			btn_tab_camera = Button.new()
+			btn_tab_camera.name = "BtnTabCamera"
+			btn_tab_camera.text = "CAMERA"
+			btn_tab_camera.custom_minimum_size = Vector2(0, 38)
+			btn_tab_camera.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn_tab_camera.add_theme_font_size_override("font_size", 12)
+			_style_button(btn_tab_camera, Color(0.13, 0.16, 0.21, 0.90), Color(0.19, 0.23, 0.30, 0.96), 8)
+			btn_tab_camera.pressed.connect(func(): _select_settings_tab(5))
+			tabs_bar.add_child(btn_tab_camera)
+			if btn_tab_gameplay != null and btn_tab_gameplay.get_parent() == tabs_bar:
+				tabs_bar.move_child(btn_tab_camera, btn_tab_gameplay.get_index() + 1)
+
+			tab_camera = VBoxContainer.new()
+			tab_camera.name = "TabCamera"
+			tab_camera.visible = false
+			tab_camera.add_theme_constant_override("separation", 10)
+			settings_vbox.add_child(tab_camera)
+			settings_vbox.move_child(tab_camera, settings_back_btn.get_index())
+
+			var fov_hdr := Label.new()
+			fov_hdr.text = "FIELD OF VIEW (LIVE)"
+			fov_hdr.add_theme_font_size_override("font_size", 13)
+			fov_hdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+			tab_camera.add_child(fov_hdr)
+
+			# Exterior FOV slider (45..110 deg) — updates live while playing!
+			var ext_card := PanelContainer.new()
+			_style_panel(ext_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
+			tab_camera.add_child(ext_card)
+			var ext_vb := VBoxContainer.new()
+			ext_vb.add_theme_constant_override("separation", 6)
+			ext_card.add_child(ext_vb)
+			lbl_fov_ext = Label.new()
+			lbl_fov_ext.text = "EXTERIOR FOV: %d°" % int(round(camera_fov_exterior))
+			lbl_fov_ext.add_theme_font_size_override("font_size", 14)
+			ext_vb.add_child(lbl_fov_ext)
+			slider_fov_ext = HSlider.new()
+			slider_fov_ext.name = "SliderFovExterior"
+			slider_fov_ext.min_value = 45.0
+			slider_fov_ext.max_value = 110.0
+			slider_fov_ext.step = 1.0
+			slider_fov_ext.value = camera_fov_exterior
+			slider_fov_ext.custom_minimum_size = Vector2(0, 28)
+			slider_fov_ext.value_changed.connect(func(v: float):
+				camera_fov_exterior = clampf(v, 45.0, 110.0)
+				if camera != null and camera_mode != View.COCKPIT:
+					camera.fov = camera_fov_exterior
+				_update_camera(0.0)
+				_save_persistent_settings()
+				_refresh_settings_labels()
+			)
+			ext_vb.add_child(slider_fov_ext)
+
+			# Cockpit / FPV FOV slider (50..115 deg, default 76 deg) — updates live while sitting in cab!
+			var fpv_card := PanelContainer.new()
+			_style_panel(fpv_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
+			tab_camera.add_child(fpv_card)
+			var fpv_vb := VBoxContainer.new()
+			fpv_vb.add_theme_constant_override("separation", 6)
+			fpv_card.add_child(fpv_vb)
+			lbl_fov_fpv = Label.new()
+			lbl_fov_fpv.text = "COCKPIT (FPV) FOV: %d°" % int(round(camera_fov_cockpit))
+			lbl_fov_fpv.add_theme_font_size_override("font_size", 14)
+			fpv_vb.add_child(lbl_fov_fpv)
+			slider_fov_fpv = HSlider.new()
+			slider_fov_fpv.name = "SliderFovCockpit"
+			slider_fov_fpv.min_value = 50.0
+			slider_fov_fpv.max_value = 115.0
+			slider_fov_fpv.step = 1.0
+			slider_fov_fpv.value = camera_fov_cockpit
+			slider_fov_fpv.custom_minimum_size = Vector2(0, 28)
+			slider_fov_fpv.value_changed.connect(func(v: float):
+				camera_fov_cockpit = clampf(v, 50.0, 115.0)
+				if camera != null and camera_mode == View.COCKPIT:
+					camera.fov = camera_fov_cockpit
+				_update_camera(0.0)
+				_save_persistent_settings()
+				_refresh_settings_labels()
+			)
+			fpv_vb.add_child(slider_fov_fpv)
+
+			var btn_fov_reset := Button.new()
+			btn_fov_reset.name = "BtnResetFov"
+			btn_fov_reset.text = "RESET DEFAULT FOV (65° / 76°)"
+			btn_fov_reset.custom_minimum_size = Vector2(0, 40)
+			btn_fov_reset.add_theme_font_size_override("font_size", 13)
+			_style_button(btn_fov_reset, Color(0.15, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+			btn_fov_reset.pressed.connect(func():
+				camera_fov_exterior = 65.0
+				camera_fov_cockpit = 76.0
+				if slider_fov_ext != null: slider_fov_ext.value = 65.0
+				if slider_fov_fpv != null: slider_fov_fpv.value = 76.0
+				_update_camera(0.0)
+				_save_persistent_settings()
+				_refresh_settings_labels()
+			)
+			tab_camera.add_child(btn_fov_reset)
+
+			var cam_beh_hdr := Label.new()
+			cam_beh_hdr.text = "CAMERA BEHAVIOR & PHOTO"
+			cam_beh_hdr.add_theme_font_size_override("font_size", 13)
+			cam_beh_hdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+			tab_camera.add_child(cam_beh_hdr)
+
+	var cam_target: VBoxContainer = tab_camera if tab_camera != null else (tab_gameplay as VBoxContainer)
+	if btn_cam_auto_return == null and cam_target != null:
 		btn_cam_auto_return = Button.new()
 		btn_cam_auto_return.name = "BtnCamAutoReturn"
 		btn_cam_auto_return.custom_minimum_size = Vector2(0, 44)
@@ -6866,8 +7640,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_save_persistent_settings()
 			_refresh_settings_labels()
 		)
-		tab_gameplay.add_child(btn_cam_auto_return)
-	if btn_cam_reverse_look == null and tab_gameplay != null:
+		cam_target.add_child(btn_cam_auto_return)
+	if btn_cam_reverse_look == null and cam_target != null:
 		btn_cam_reverse_look = Button.new()
 		btn_cam_reverse_look.name = "BtnCamReverseLook"
 		btn_cam_reverse_look.custom_minimum_size = Vector2(0, 44)
@@ -6881,7 +7655,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_save_persistent_settings()
 			_refresh_settings_labels()
 		)
-		tab_gameplay.add_child(btn_cam_reverse_look)
+		cam_target.add_child(btn_cam_reverse_look)
 	if btn_node_grab_mesh == null and tab_gameplay != null:
 		btn_node_grab_mesh = Button.new()
 		btn_node_grab_mesh.name = "BtnNodeGrabMesh"
@@ -6934,7 +7708,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_gameplay.add_child(btn_fire_enabled)
-	if btn_cockpit_gauges == null and tab_gameplay != null:
+	if btn_cockpit_gauges == null and cam_target != null:
 		btn_cockpit_gauges = Button.new()
 		btn_cockpit_gauges.name = "BtnCockpitGauges"
 		btn_cockpit_gauges.custom_minimum_size = Vector2(0, 44)
@@ -6945,8 +7719,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_save_persistent_settings()
 			_refresh_settings_labels()
 		)
-		tab_gameplay.add_child(btn_cockpit_gauges)
-	if btn_photo_watermark == null and tab_gameplay != null:
+		cam_target.add_child(btn_cockpit_gauges)
+	if btn_photo_watermark == null and cam_target != null:
 		btn_photo_watermark = Button.new()
 		btn_photo_watermark.name = "BtnPhotoWatermark"
 		btn_photo_watermark.custom_minimum_size = Vector2(0, 44)
@@ -6957,7 +7731,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_save_persistent_settings()
 			_refresh_settings_labels()
 		)
-		tab_gameplay.add_child(btn_photo_watermark)
+		cam_target.add_child(btn_photo_watermark)
 	if btn_tracks_lifetime == null and tab_graphics != null:
 		btn_tracks_lifetime = Button.new()
 		btn_tracks_lifetime.name = "BtnTracksLifetime"
@@ -7073,6 +7847,92 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_graphics.add_child(btn_mirrors)
+	if btn_light_shadow_dist == null and tab_graphics != null:
+		var lhdr := Label.new()
+		lhdr.text = "ADVANCED LIGHTING"
+		lhdr.add_theme_font_size_override("font_size", 13)
+		lhdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+		tab_graphics.add_child(lhdr)
+
+		btn_light_shadow_dist = Button.new()
+		btn_light_shadow_dist.name = "BtnLightShadowDist"
+		btn_light_shadow_dist.custom_minimum_size = Vector2(0, 44)
+		btn_light_shadow_dist.add_theme_font_size_override("font_size", 14)
+		_style_button(btn_light_shadow_dist, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_light_shadow_dist.pressed.connect(func():
+			light_shadow_dist_idx = (light_shadow_dist_idx + 1) % 3
+			_apply_graphics_settings()
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_graphics.add_child(btn_light_shadow_dist)
+
+		btn_light_headlights = Button.new()
+		btn_light_headlights.name = "BtnLightHeadlights"
+		btn_light_headlights.custom_minimum_size = Vector2(0, 44)
+		btn_light_headlights.add_theme_font_size_override("font_size", 14)
+		_style_button(btn_light_headlights, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_light_headlights.pressed.connect(func():
+			light_dynamic_headlights = not light_dynamic_headlights
+			_update_road_headlights()
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_graphics.add_child(btn_light_headlights)
+
+		btn_light_bloom = Button.new()
+		btn_light_bloom.name = "BtnLightBloom"
+		btn_light_bloom.custom_minimum_size = Vector2(0, 44)
+		btn_light_bloom.add_theme_font_size_override("font_size", 14)
+		_style_button(btn_light_bloom, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_light_bloom.pressed.connect(func():
+			light_bloom_enabled = not light_bloom_enabled
+			_apply_graphics_settings()
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_graphics.add_child(btn_light_bloom)
+
+		var exp_card := PanelContainer.new()
+		_style_panel(exp_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
+		tab_graphics.add_child(exp_card)
+		var exp_vb := VBoxContainer.new()
+		exp_vb.add_theme_constant_override("separation", 6)
+		exp_card.add_child(exp_vb)
+		lbl_light_exposure = Label.new()
+		lbl_light_exposure.text = "EXPOSURE / BRIGHTNESS: %d%%" % int(round(light_exposure_scale * 100.0))
+		lbl_light_exposure.add_theme_font_size_override("font_size", 14)
+		exp_vb.add_child(lbl_light_exposure)
+		slider_light_exposure = HSlider.new()
+		slider_light_exposure.name = "SliderLightExposure"
+		slider_light_exposure.min_value = 0.70
+		slider_light_exposure.max_value = 1.35
+		slider_light_exposure.step = 0.05
+		slider_light_exposure.value = light_exposure_scale
+		slider_light_exposure.custom_minimum_size = Vector2(0, 28)
+		slider_light_exposure.value_changed.connect(func(v: float):
+			light_exposure_scale = clampf(v, 0.70, 1.35)
+			_apply_graphics_settings()
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		exp_vb.add_child(slider_light_exposure)
+
+	if btn_audio_acoustics == null and tab_audio != null:
+		btn_audio_acoustics = Button.new()
+		btn_audio_acoustics.name = "BtnAudioAcoustics"
+		btn_audio_acoustics.custom_minimum_size = Vector2(0, 44)
+		btn_audio_acoustics.add_theme_font_size_override("font_size", 14)
+		_style_button(btn_audio_acoustics, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_audio_acoustics.pressed.connect(func():
+			audio_acoustics_enabled = not audio_acoustics_enabled
+			if vehicle_audio != null and not audio_acoustics_enabled and vehicle_audio.has_method("update_acoustics"):
+				vehicle_audio.update_acoustics(false, 0.0, 0.0, 5.0, 1.0)
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_audio.add_child(btn_audio_acoustics)
+
 	_setup_settings_scroll()
 	_select_settings_tab(active_settings_tab)
 	_apply_analog_pedals_mode()
@@ -7155,6 +8015,27 @@ func _refresh_settings_labels() -> void:
 		btn_reflections.text = "REFLECTIONS: " + REFLECT_MIRROR_LABELS[clampi(reflections_quality, 0, 3)]
 	if btn_mirrors != null:
 		btn_mirrors.text = "MIRRORS: " + REFLECT_MIRROR_LABELS[clampi(mirrors_quality, 0, 3)]
+	if lbl_fov_ext != null:
+		lbl_fov_ext.text = "EXTERIOR FOV: %d°" % int(round(camera_fov_exterior))
+	if slider_fov_ext != null and absf(slider_fov_ext.value - camera_fov_exterior) > 0.5:
+		slider_fov_ext.set_value_no_signal(camera_fov_exterior)
+	if lbl_fov_fpv != null:
+		lbl_fov_fpv.text = "COCKPIT (FPV) FOV: %d°" % int(round(camera_fov_cockpit))
+	if slider_fov_fpv != null and absf(slider_fov_fpv.value - camera_fov_cockpit) > 0.5:
+		slider_fov_fpv.set_value_no_signal(camera_fov_cockpit)
+	if btn_light_shadow_dist != null:
+		const SD_LABELS := ["NEAR (40m)", "MEDIUM (75m)", "FAR (130m)"]
+		btn_light_shadow_dist.text = "SHADOW DISTANCE: " + SD_LABELS[clampi(light_shadow_dist_idx, 0, 2)]
+	if btn_light_headlights != null:
+		btn_light_headlights.text = "DYNAMIC HEADLIGHTS: " + ("ON" if light_dynamic_headlights else "OFF")
+	if btn_light_bloom != null:
+		btn_light_bloom.text = "BLOOM / GLOW: " + ("ON" if light_bloom_enabled else "OFF")
+	if lbl_light_exposure != null:
+		lbl_light_exposure.text = "EXPOSURE / BRIGHTNESS: %d%%" % int(round(light_exposure_scale * 100.0))
+	if slider_light_exposure != null and absf(slider_light_exposure.value - light_exposure_scale) > 0.01:
+		slider_light_exposure.set_value_no_signal(light_exposure_scale)
+	if btn_audio_acoustics != null:
+		btn_audio_acoustics.text = "3D CABIN & DISTANCE ACOUSTICS: " + ("ON" if audio_acoustics_enabled else "OFF")
 	if btn_frame_limit != null:
 		btn_frame_limit.text = "FPS LIMIT: %d FPS" % frame_limit
 	_apply_analog_pedals_mode()
@@ -7216,6 +8097,10 @@ func _set_app_state(new_state: AppState) -> void:
 		vehicle_panel.visible = false
 		if couplers_panel != null:
 			couplers_panel.visible = false
+		if tyres_panel != null:
+			tyres_panel.visible = false
+		if _gas_prompt_panel != null:
+			_gas_prompt_panel.visible = false
 		_update_couplers_panel_and_3d_markers(0.0)
 	menu_nav.clear()
 	get_viewport().gui_release_focus()
@@ -7234,6 +8119,9 @@ func _set_app_state(new_state: AppState) -> void:
 			mp_ui.set_terrains(TERRAIN_CATALOG)
 			mp_ui.on_opened()
 	settings_panel.visible = (app_state == AppState.SETTINGS)
+	if app_state == AppState.SETTINGS and settings_panel != null:
+		var bg_a: float = 0.72 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.94
+		_style_panel(settings_panel, Color(0.07, 0.09, 0.12, bg_a), Color(0.28, 0.34, 0.44, 0.80), 16, 24, 20)
 	pause_panel.visible = (app_state == AppState.PAUSED)
 	hud_root.visible = (app_state == AppState.PLAYING)
 	var is_paused := (app_state != AppState.PLAYING) or move_vehicle_mode or physics_frozen
@@ -7301,6 +8189,10 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		return true
 	if couplers_panel != null and couplers_panel.visible and couplers_panel.get_global_rect().has_point(pos):
 		return true
+	if tyres_panel != null and tyres_panel.visible and tyres_panel.get_global_rect().has_point(pos):
+		return true
+	if _gas_prompt_panel != null and _gas_prompt_panel.visible and _gas_prompt_panel.get_global_rect().has_point(pos):
+		return true
 	if move_vehicle_mode and mv_action_bar != null and mv_action_bar.get_global_rect().has_point(pos):
 		return true
 	if photo_mode_active and photo_overlay != null and photo_overlay.visible:
@@ -7350,6 +8242,8 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 	elif app_state == AppState.SETTINGS and settings_panel.visible:
 		if _tab_gameplay_scroll != null and _tab_gameplay_scroll.visible:
 			cands.append(_tab_gameplay_scroll)
+		if _tab_camera_scroll != null and _tab_camera_scroll.visible:
+			cands.append(_tab_camera_scroll)
 		if _tab_graphics_scroll != null and _tab_graphics_scroll.visible:
 			cands.append(_tab_graphics_scroll)
 		if _tab_audio_scroll != null and _tab_audio_scroll.visible:
@@ -7815,6 +8709,8 @@ func _input(event: InputEvent) -> void:
 					exit_walk_mode()
 				else:
 					enter_walk_mode()
+			elif ke.keycode == KEY_G and _at_gas_station and not is_walking and not photo_mode_active:
+				_refuel_active_vehicle(1.0)
 			elif ke.keycode in [KEY_M, KEY_E] and not move_vehicle_mode and camera_mode != View.FREE:
 				_toggle_radial_menu(true)
 			elif ke.keycode == KEY_SPACE and is_walking:
@@ -8191,11 +9087,15 @@ func _update_camera(delta: float) -> void:
 		camera.fov = 68.0
 		camera.global_position = walk_pos + Vector3(0.0, 1.66 + bob, 0.0)
 		camera.global_basis = Basis.from_euler(Vector3(walk_pitch, walk_yaw, 0.0), EULER_ORDER_YXZ)
+		_last_fpv_window_open = 1.0
+		_last_cam_dist = camera.global_position.distance_to(sim_node.get_vehicle_position())
 		return
 	if camera_mode == View.FREE and app_state == AppState.PLAYING and not move_vehicle_mode:
 		camera.fov = 68.0
 		camera.global_position = freecam_pos
 		camera.global_basis = Basis.from_euler(Vector3(freecam_pitch, freecam_yaw, 0.0), EULER_ORDER_YXZ)
+		_last_fpv_window_open = 1.0
+		_last_cam_dist = freecam_pos.distance_to(sim_node.get_vehicle_position())
 		return
 
 	var pos := sim_node.get_vehicle_position()
@@ -8203,7 +9103,7 @@ func _update_camera(delta: float) -> void:
 	if dir.length_squared() < 0.01:
 		dir = Vector3(-1, 0, 0)
 
-	if camera_mode == View.COCKPIT and app_state == AppState.PLAYING: # First Person cockpit camera (BeamNG realistic neck limits + lean-out-window!)
+	if camera_mode == View.COCKPIT and (app_state == AppState.PLAYING or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED])): # First Person cockpit camera (BeamNG realistic neck limits + lean-out-window!)
 		var fpv: Dictionary = sim_node.get_first_person_camera(cockpit_index)
 		var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
 		var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
@@ -8225,21 +9125,27 @@ func _update_camera(delta: float) -> void:
 
 		# BeamNG-style lean out driver side window when turning past ~77 deg toward the window!
 		var window_yaw := look_yaw if driver_is_left else -look_yaw
+		var lean_t := 0.0
 		if cockpit_index == 0 and window_yaw > 1.35:
-			var lean_t := smoothstep(1.35, 2.30, window_yaw)
+			lean_t = smoothstep(1.35, 2.30, window_yaw)
 			var out_dir := -right_vec if driver_is_left else right_vec
 			eye_pos += out_dir * (0.44 * lean_t) + up_vec * (0.04 * lean_t) - fwd * (0.06 * lean_t)
+		# Dynamic acoustics: turning toward the side window (>30 deg) opens sound; leaning out opens it 100%!
+		var side_turn := smoothstep(0.52, 1.50, maxf(window_yaw, absf(look_yaw) * 0.55))
+		_last_fpv_window_open = clampf(maxf(side_turn * 0.72, lean_t), 0.0, 1.0)
+		_last_cam_dist = 1.6
 
 		var look_dir := fwd.rotated(up_vec, look_yaw)
 		var look_right := look_dir.cross(up_vec).normalized()
 		look_dir = look_dir.rotated(look_right, -look_pitch)
 
-		camera.fov = 62.0
+		camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
 		camera.global_position = eye_pos
 		camera.look_at(eye_pos + look_dir * 10.0, up_vec)
 		return
 
-	camera.fov = 60.0
+	_last_fpv_window_open = 0.0
+	camera.fov = clampf(camera_fov_exterior, 45.0, 110.0)
 	var is_orbit_dragging := false
 	for role in active_touches.values():
 		if role == "orbit":
@@ -8314,6 +9220,7 @@ func _update_camera(delta: float) -> void:
 	var cam_offset := Vector3(sin(yaw) * horiz, vert, cos(yaw) * horiz)
 	var cam_pos := target + cam_offset
 	cam_pos.y = maxf(cam_pos.y, sim_node.get_terrain_height_at(cam_pos.x, cam_pos.z) + 0.18)
+	_last_cam_dist = cam_pos.distance_to(target)
 	camera.global_position = cam_pos
 	var look_target := target
 	if app_state == AppState.MENU:
@@ -8479,6 +9386,35 @@ func _process(delta: float) -> void:
 			if dash_viewport.render_target_update_mode != want_dash_upd:
 				dash_viewport.render_target_update_mode = want_dash_upd
 		vehicle_audio.update_from_telemetry(t, time_scale, delta, camera_mode == View.COCKPIT)
+		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
+		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
+		_last_cam_dist = cam_d
+		var open_door_frac := 0.0
+		if camera_mode == View.COCKPIT:
+			var pmask := sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index())
+			if pmask != 0:
+				open_door_frac = 0.85
+			else:
+				for cmd in sim_node.get_vehicle_commands():
+					var clbl := str(cmd.get("label", "")).to_lower()
+					if clbl.find("door") != -1 or clbl.find("window") != -1 or clbl.find("двер") != -1:
+						open_door_frac = maxf(open_door_frac, float(cmd.get("progress", 0.0)))
+		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
+		vehicle_audio.update_acoustics(camera_mode == View.COCKPIT and not is_walking, _last_fpv_window_open, open_door_frac, cam_d, delta)
+		# Detect new physical tyre punctures / blowouts!
+		var p_evts := int(t.get("puncture_event_count", 0))
+		if p_evts > _last_puncture_events:
+			_last_puncture_events = p_evts
+			vehicle_audio.play_tyre_puncture()
+			_show_hud_toast(Loc.rf("ПРОКОЛ ШИНЫ! Колесо #%d" if language_code == "ru" else "TYRE PUNCTURE! Wheel #%d") % (int(t.get("last_punctured_wheel", 0)) + 1), 2.6)
+			if tyres_panel != null and tyres_panel.visible:
+				_refresh_tyres_panel()
+		elif p_evts < _last_puncture_events:
+			_last_puncture_events = p_evts
+		if tyres_panel != null and tyres_panel.visible and (_hud_frame_counter % 8 == 0):
+			_refresh_tyres_panel()
+		if _hud_frame_counter % 10 == 0:
+			_update_gas_station_proximity()
 		if gamepad_rumble:
 			var gp_id := _get_gamepad_device_id()
 			if gp_id >= 0:
@@ -8645,7 +9581,7 @@ func _update_road_headlights() -> void:
 	var lst: Dictionary = sim_node.get_light_state_for(active_idx)
 	var hl_mode: int = int(lst.get("headlight_mode", 1 if bool(lst.get("headlights", false)) else 0))
 	var fog_on: bool = bool(lst.get("fog_lights", false))
-	var beam_active: bool = (hl_mode > 0 or fog_on) and gfx_preset >= 1
+	var beam_active: bool = (hl_mode > 0 or fog_on) and light_dynamic_headlights
 	if not beam_active:
 		for sp in _headlight_spots:
 			if is_instance_valid(sp): sp.visible = false
@@ -9131,6 +10067,10 @@ func enter_walk_mode() -> void:
 	commands_panel.visible = false
 	if couplers_panel != null:
 		couplers_panel.visible = false
+	if _gas_prompt_panel != null:
+		_gas_prompt_panel.visible = false
+	if hud_toast_panel != null:
+		hud_toast_panel.visible = false
 	active_touches.clear()
 	_joystick_touch_id = -999
 	if walk_joystick != null:
@@ -9356,6 +10296,17 @@ func _build_photo_mode_overlay() -> void:
 	photo_btn_capture.pressed.connect(func(): capture_photo())
 	hb.add_child(photo_btn_capture)
 
+	photo_btn_pause = Button.new()
+	photo_btn_pause.name = "BtnPhotoPauseToggle"
+	photo_btn_pause.text = "RESUME" if physics_frozen else "PAUSE"
+	photo_btn_pause.custom_minimum_size = Vector2(118, 42)
+	photo_btn_pause.add_theme_font_size_override("font_size", 13)
+	_style_button(photo_btn_pause, Color(0.15, 0.19, 0.26, 0.94), Color(0.24, 0.30, 0.40, 1.0), 9, 8, 5)
+	photo_btn_pause.pressed.connect(func():
+		_toggle_physics_freeze()
+	)
+	hb.add_child(photo_btn_pause)
+
 	photo_btn_wm = Button.new()
 	photo_btn_wm.name = "BtnPhotoWatermarkToggle"
 	photo_btn_wm.text = "WATERMARK: " + ("ON" if photo_watermark_enabled else "OFF")
@@ -9392,23 +10343,56 @@ func _build_photo_mode_overlay() -> void:
 	photo_flash_rect.visible = false
 	hud_root.add_child(photo_flash_rect)
 
+func _refresh_photo_pause_btn() -> void:
+	if photo_btn_pause == null:
+		return
+	if language_code == "ru":
+		photo_btn_pause.text = "ПЛЕЙ" if physics_frozen else "ПАУЗА"
+	else:
+		photo_btn_pause.text = "RESUME" if physics_frozen else "PAUSE"
+	_style_button(
+		photo_btn_pause,
+		Color(0.92, 0.42, 0.12, 0.96) if physics_frozen else Color(0.15, 0.19, 0.26, 0.94),
+		Color(1.0, 0.50, 0.18, 1.0) if physics_frozen else Color(0.24, 0.30, 0.40, 1.0),
+		9, 8, 5
+	)
+
 func _enter_photo_mode() -> void:
 	if is_walking or app_state != AppState.PLAYING:
 		return
 	photo_mode_active = true
+	_photo_prev_frozen = physics_frozen
+	if not physics_frozen:
+		physics_frozen = true
+		sim_node.set_paused(true)
+		vehicle_audio.set_paused(true)
+		_set_time_scale(time_scale)
 	radial_menu.visible = false
 	slowmo_dropdown.visible = false
 	signals_dropdown.visible = false
 	vehicle_panel.visible = false
 	commands_panel.visible = false
+	if tyres_panel != null:
+		tyres_panel.visible = false
 	if couplers_panel != null:
 		couplers_panel.visible = false
+	if _gas_prompt_panel != null:
+		_gas_prompt_panel.visible = false
+	if hud_toast_panel != null:
+		hud_toast_panel.visible = false
 	active_touches.clear()
+	_refresh_photo_pause_btn()
 	_refresh_settings_labels()
 	_update_touch_controls_visibility()
 
 func _exit_photo_mode() -> void:
 	photo_mode_active = false
+	if physics_frozen != _photo_prev_frozen:
+		physics_frozen = _photo_prev_frozen
+		sim_node.set_paused(physics_frozen or move_vehicle_mode)
+		vehicle_audio.set_paused(physics_frozen)
+		_set_time_scale(time_scale)
+	_refresh_photo_pause_btn()
 	_update_touch_controls_visibility()
 
 func _resolve_gallery_photo_path() -> String:

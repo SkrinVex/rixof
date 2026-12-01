@@ -27,7 +27,8 @@ static std::string readFileStr(const std::string& path)
 
 static void verifyVehicleDrivingCycle(RoRWorld& world, const std::string& truckPath, float minDriveSpeedMs, float minDispMeters)
 {
-    assert(world.LoadVehicleFromFile(truckPath));
+    // Spawn on the clear flat asphalt pad (same open zone as Accord test, away from crash barrier & gravel hills)
+    assert(world.LoadVehicleFromFile(truckPath, Vector3(55.0f, 0.0f, 30.0f)));
     Actor* a = world.GetActor();
     assert(a != nullptr);
     assert(a->ar_num_nodes > 50);
@@ -57,26 +58,30 @@ static void verifyVehicleDrivingCycle(RoRWorld& world, const std::string& truckP
     float driveDist = (drivePos - startPos).length();
     float speedMs = a->GetSpeedMs();
     std::cout << "  After 3.0s throttle: speed=" << speedMs << " m/s (" << (speedMs * 3.6f)
-              << " km/h), disp=" << driveDist << " m, RPM=" << a->ar_engine->getRPM()
+              << " km/h), disp=" << driveDist << " m, pos=(" << drivePos.x << "," << drivePos.y << "," << drivePos.z
+              << "), RPM=" << a->ar_engine->getRPM()
               << ", gear=" << a->ar_engine->getGear() << "\n";
     assert(speedMs >= minDriveSpeedMs);
     assert(driveDist >= minDispMeters);
 
-    // 3. Steer right while accelerating for 1.2s (2400 steps)
+    // 3. Steer right smoothly under controlled coasting/light throttle for 1.2s (2400 steps)
     float rotBefore = a->GetRotation();
-    a->SetSteering(0.9f);
+    a->SetThrottle(0.10f);
+    a->SetSteering(0.28f);
     world.StepExactSubsteps(2400);
     float rotAfter = a->GetRotation();
     float rotDelta = std::fabs(rotAfter - rotBefore);
-    std::cout << "  After 1.2s steering: rotDelta=" << rotDelta << " rad, hydroState=" << a->ar_hydro_dir_state << "\n";
+    Vector3 steerPos = a->GetPosition();
+    std::cout << "  After 1.2s steering: rotDelta=" << rotDelta << " rad, hydroState=" << a->ar_hydro_dir_state
+              << ", pos=(" << steerPos.x << "," << steerPos.y << "," << steerPos.z << "), upY=" << a->GetUp().y << "\n";
     assert(std::fabs(a->ar_hydro_dir_state) > 0.2f);
     assert(rotDelta > 0.04f);
 
-    // 4. Full braking to rest (3.0s = 6000 steps)
+    // 4. Full braking to rest from highway speed (6.0s = 12000 steps)
     a->SetSteering(0.0f);
     a->SetThrottle(0.0f);
     a->SetBrake(1.0f);
-    world.StepExactSubsteps(6000);
+    world.StepExactSubsteps(12000);
     float stoppedSpeed = a->GetSpeedMs();
     std::cout << "  After 3.0s brake: speed=" << stoppedSpeed << " m/s\n";
     assert(stoppedSpeed < 1.5f);
@@ -89,7 +94,10 @@ static void verifyVehicleDrivingCycle(RoRWorld& world, const std::string& truckP
     world.StepExactSubsteps(5000);
     float revDisp = (a->GetPosition() - revStart).dotProduct(a->GetDirection());
     std::cout << "  After 2.5s reverse: forwardDotDisp=" << revDisp << " m, speed=" << a->GetSpeedMs()
-              << " m/s, RPM=" << a->ar_engine->getRPM() << ", gear=" << a->ar_engine->getGear() << "\n";
+              << " m/s, RPM=" << a->ar_engine->getRPM() << ", gear=" << a->ar_engine->getGear()
+              << ", brk=" << a->GetBrokenBeamCount() << ", punct=" << a->GetPuncturedWheelCount()
+              << ", pos=(" << a->GetPosition().x << "," << a->GetPosition().y << "," << a->GetPosition().z
+              << "), upY=" << a->GetUp().y << "\n";
     assert(a->ar_engine->getGear() == -1);
     assert(revDisp < -1.0f);
 

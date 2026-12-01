@@ -405,7 +405,20 @@ void RoR::ResolveInterActorCollisions(
                     na.nd_has_mesh_contact = true;
                     nb.nd_has_mesh_contact = true;
                 }
-                if (relVel.squaredLength() > 9.0f)
+                const float rvSq = relVel.squaredLength();
+                if (rvSq > 2.25f)
+                {
+                    const float scrAdd = std::min(0.28f, (std::sqrt(rvSq) - 1.2f) * 0.045f);
+                    if (applyToHit && !hitnode.nd_tyre_node && !hitnode.nd_rim_node)
+                        hitnode.nd_scrape = std::min(1.0f, hitnode.nd_scrape + scrAdd);
+                    if (applyToOther)
+                    {
+                        if (!no.nd_tyre_node && !no.nd_rim_node) no.nd_scrape = std::min(1.0f, no.nd_scrape + scrAdd * 0.85f);
+                        if (!na.nd_tyre_node && !na.nd_rim_node) na.nd_scrape = std::min(1.0f, na.nd_scrape + scrAdd * 0.85f);
+                        if (!nb.nd_tyre_node && !nb.nd_rim_node) nb.nd_scrape = std::min(1.0f, nb.nd_scrape + scrAdd * 0.85f);
+                    }
+                }
+                if (rvSq > 9.0f)
                 {
                     if (applyToHit)
                         hitnode.nd_damaged = true;

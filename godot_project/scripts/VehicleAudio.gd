@@ -26,9 +26,18 @@ var _blinker_player: AudioStreamPlayer = null
 var _explosion_player: AudioStreamPlayer = null
 var _seize_player: AudioStreamPlayer = null
 var _fire_loop_player: AudioStreamPlayer = null
+var _puncture_player: AudioStreamPlayer = null
 var _explosion_wav: AudioStreamWAV = null
 var _seize_wav: AudioStreamWAV = null
 var _fire_wav: AudioStreamWAV = null
+var _puncture_wav: AudioStreamWAV = null
+
+# Dynamic 3D Acoustics (cab muffling, window/door opening, camera distance rolloff)
+var acoustics_enabled: bool = true
+var _ext_bus_idx: int = -1
+var _ext_lpf: AudioEffectLowPassFilter = null
+var _acoustics_cutoff_hz: float = 20000.0
+var _acoustics_gain_db: float = 0.0
 
 var _horn_active: bool = false
 var _last_brake_val: float = 0.0
@@ -53,8 +62,58 @@ var _engine_fade_in: float = 1.0
 var _pending_starter: bool = false
 
 func _ready() -> void:
+	_setup_acoustics_bus()
 	set_master_volume(master_volume)
 	_build_procedural_fx_wavs()
+
+func _setup_acoustics_bus() -> void:
+	_ext_bus_idx = AudioServer.get_bus_index("VehicleExterior")
+	if _ext_bus_idx < 0:
+		_ext_bus_idx = AudioServer.bus_count
+		AudioServer.add_bus(_ext_bus_idx)
+		AudioServer.set_bus_name(_ext_bus_idx, "VehicleExterior")
+		AudioServer.set_bus_send(_ext_bus_idx, "Master")
+	_ext_lpf = null
+	for i in range(AudioServer.get_bus_effect_count(_ext_bus_idx)):
+		var fx := AudioServer.get_bus_effect(_ext_bus_idx, i)
+		if fx is AudioEffectLowPassFilter:
+			_ext_lpf = fx as AudioEffectLowPassFilter
+			break
+	if _ext_lpf == null:
+		_ext_lpf = AudioEffectLowPassFilter.new()
+		_ext_lpf.cutoff_hz = 20000.0
+		_ext_lpf.resonance = 0.52
+		AudioServer.add_bus_effect(_ext_bus_idx, _ext_lpf, 0)
+
+func update_acoustics(is_fpv: bool, window_open_frac: float, door_open_frac: float, cam_dist_m: float, delta: float) -> void:
+	if _ext_bus_idx < 0 or _ext_lpf == null:
+		return
+	var target_cutoff := 20000.0
+	var target_db := 0.0
+	if acoustics_enabled:
+		if is_fpv:
+			# Inside cabin: cozy soundproofing, opening smoothly as you turn toward the side window, lean out, or open doors!
+			var open_w := clampf(maxf(window_open_frac, door_open_frac * 0.92), 0.0, 1.0)
+			target_cutoff = lerpf(1550.0, 16500.0, pow(open_w, 0.85))
+			target_db = lerpf(-6.2, -0.4, open_w)
+		else:
+			# Exterior / Orbit / FreeCam / Walk: physical distance attenuation + natural air-absorption LPF
+			var d := maxf(1.4, cam_dist_m)
+			var ref_d := 4.4
+			if d < ref_d:
+				# Zooming in close makes the exhaust/engine slightly punchier & crisper
+				target_db = clampf(linear_to_db(ref_d / maxf(2.2, d)) * 0.45, 0.0, 2.4)
+				target_cutoff = 20000.0
+			else:
+				var ratio := ref_d / d
+				target_db = clampf(linear_to_db(pow(ratio, 0.82)), -26.0, 0.0)
+				var air_t := clampf((d - ref_d) / 52.0, 0.0, 1.0)
+				target_cutoff = lerpf(19500.0, 1900.0, pow(air_t, 0.72))
+	var alpha := clampf(delta * 12.0, 0.08, 1.0)
+	_acoustics_cutoff_hz = lerpf(_acoustics_cutoff_hz, target_cutoff, alpha)
+	_acoustics_gain_db = lerpf(_acoustics_gain_db, target_db, alpha)
+	_ext_lpf.cutoff_hz = clampf(_acoustics_cutoff_hz, 350.0, 20500.0)
+	AudioServer.set_bus_volume_db(_ext_bus_idx, _acoustics_gain_db)
 
 func _make_pcm16_wav(samples: PackedFloat32Array, mix_rate: int, looped: bool) -> AudioStreamWAV:
 	var n := samples.size()
@@ -135,6 +194,24 @@ func _build_procedural_fx_wavs() -> void:
 		fr_s[i] = clampf((lp_f * 1.15 + crackle * 0.35) * edge, -0.90, 0.90)
 	_fire_wav = _make_pcm16_wav(fr_s, sr, true)
 
+	# 4. Tyre blowout POP + pressurized air HISS (~0.75s)
+	var pn_n := int(sr * 0.75)
+	var pn_s := PackedFloat32Array()
+	pn_s.resize(pn_n)
+	var hp_p := 0.0
+	var prev_r := 0.0
+	var pop_ph := 0.0
+	for i in range(pn_n):
+		var t := float(i) / float(sr)
+		pop_ph += TAU * lerpf(185.0, 48.0, clampf(t / 0.06, 0.0, 1.0)) / float(sr)
+		var pop := sin(pop_ph) * exp(-t * 42.0) * 0.92
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		hp_p = 0.84 * (hp_p + raw_n - prev_r)
+		prev_r = raw_n
+		var hiss_env := exp(-t * 4.2) * clampf(t / 0.008, 0.0, 1.0)
+		pn_s[i] = clampf(pop + hp_p * hiss_env * 0.75, -0.98, 0.98)
+	_puncture_wav = _make_pcm16_wav(pn_s, sr, false)
+
 func _ensure_fx_players() -> void:
 	if _explosion_wav != null and (_explosion_player == null or not is_instance_valid(_explosion_player)):
 		_explosion_player = _make_player(_explosion_wav, -1.5)
@@ -142,6 +219,17 @@ func _ensure_fx_players() -> void:
 		_seize_player = _make_player(_seize_wav, -2.5)
 	if _fire_wav != null and (_fire_loop_player == null or not is_instance_valid(_fire_loop_player)):
 		_fire_loop_player = _make_player(_fire_wav, -80.0)
+	if _puncture_wav != null and (_puncture_player == null or not is_instance_valid(_puncture_player)):
+		_puncture_player = _make_player(_puncture_wav, -2.0)
+
+func play_tyre_puncture() -> void:
+	if _is_paused:
+		return
+	_ensure_fx_players()
+	if is_instance_valid(_puncture_player):
+		_puncture_player.volume_db = -1.5
+		_puncture_player.pitch_scale = randf_range(0.92, 1.08)
+		_puncture_player.play(0.0)
 
 func play_explosion(intensity: float = 1.0) -> void:
 	if _is_paused:
@@ -219,11 +307,11 @@ func _load_wav(path: String, looped: bool) -> AudioStream:
 	_stream_cache[key] = st
 	return st
 
-func _make_player(stream: AudioStream, initial_db: float = -80.0) -> AudioStreamPlayer:
+func _make_player(stream: AudioStream, initial_db: float = -80.0, bus_name: String = "VehicleExterior") -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
 	p.volume_db = initial_db
-	p.bus = "Master"
+	p.bus = bus_name if AudioServer.get_bus_index(bus_name) >= 0 else "Master"
 	add_child(p)
 	return p
 
@@ -263,6 +351,7 @@ func clear_sounds() -> void:
 	_explosion_player = null
 	_seize_player = null
 	_fire_loop_player = null
+	_puncture_player = null
 	_horn_active = false
 	_last_brake_val = 0.0
 	_airbrake_cooldown = 0.0
@@ -418,10 +507,10 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 		if fb_st != null:
 			_break_player = _make_player(fb_st, -4.0)
 
-	# 7. Authentic upstream RoR Turn Signal Relay Click (plays independently of engine whenever battery power is ON!)
+	# 7. Authentic upstream RoR Turn Signal Relay Click (interior relay -> always crisp on Master bus!)
 	var ts_st := _load_wav("res://assets/sounds/default_turn_signal.wav", false)
 	if ts_st != null:
-		_blinker_player = _make_player(ts_st, -14.0)
+		_blinker_player = _make_player(ts_st, -14.0, "Master")
 
 	_last_gear = 1
 	_last_deformed = 0
