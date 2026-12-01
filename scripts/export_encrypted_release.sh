@@ -91,6 +91,7 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "android" ]; then
     exit 1
   fi
   echo "=== Exporting Encrypted Signed Android Release APK ==="
+  rm -f "$ROOT/build/rixof-release.apk" "$ROOT/build/rixof-release.apk.idsig"
   /usr/local/bin/godot4 --headless --path "$PROJ" --export-release "Android" "$ROOT/build/rixof-release.apk"
   chmod 664 "$ROOT/build/rixof-release.apk"
   setfacl -m u:komari:rw "$ROOT/build/rixof-release.apk" || true
@@ -102,12 +103,14 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "android" ]; then
     "$APKSIGNER" verify --print-certs "$ROOT/build/rixof-release.apk"
   fi
   echo "=== Verifying Android Release APK Protection ==="
-  python3 - "$ROOT/build/rixof-release.apk" <<'PY'
-import sys, zipfile
-apk = sys.argv[1]
+  python3 - "$ROOT/build/rixof-release.apk" "$PROJ/bin/libRoRGDExtension.android.template_release.arm64.so" <<'PY'
+import hashlib, sys, zipfile
+apk, expected_so = sys.argv[1], sys.argv[2]
+expected_sha = hashlib.sha256(open(expected_so, "rb").read()).hexdigest()
 with zipfile.ZipFile(apk) as zf:
     names = zf.namelist()
-    has_so = any("libRoRGDExtension.android.template_release.arm64.so" in n for n in names)
+    so_entries = [n for n in names if "libRoRGDExtension.android.template_release.arm64.so" in n]
+    has_so = bool(so_entries)
     plain_gd = [n for n in names if n.endswith(".gd")]
     print(f"APK entries={len(names)}, release_gdext={has_so}, plain_gd_files={len(plain_gd)}")
     # Check if encrypted .pck or assets are present
@@ -122,6 +125,9 @@ with zipfile.ZipFile(apk) as zf:
                 leaked.append(n)
     print("Plaintext GDScript leaks:", leaked)
     assert has_so, "Release GDExtension .so missing!"
+    apk_so_sha = hashlib.sha256(zf.read(so_entries[0])).hexdigest()
+    print(f"Android release .so SHA-256: {apk_so_sha}")
+    assert apk_so_sha == expected_sha, f"Stale .so in APK! apk={apk_so_sha} != built={expected_sha}"
     assert not leaked, f"Found unencrypted GDScript: {leaked}"
 PY
 fi
