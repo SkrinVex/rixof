@@ -1,0 +1,749 @@
+extends PanelContainer
+class_name ConfiguratorUI
+
+# BeamNG.drive-style Vehicle Configurator Drawer (Mobile-first + PC-friendly)
+# Live 3D vehicle stays visible & rotatable on the right while editing:
+#   0: CONFIGS (trim / variant hot-swap)
+#   1: PAINT   (presets + custom RGB + strength + Gloss/Metallic/Matte/Chrome)
+#   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
+#   3: TUNING  (Engine Power, Tire Grip, Suspension Stiffness, Ride Height, Tyre PSI, Drivetrain)
+
+signal config_selected(config_idx: int)
+signal open_garage_requested()
+signal paint_changed(rgba: Array, finish_idx: int)
+signal parts_changed(hidden_parts: Array)
+signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float)
+signal drivetrain_action(action_id: String)
+signal closed()
+
+const PAINT_PRESETS := [
+	{"name": "Factory",   "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
+	{"name": "Rosso",     "col": Color(0.86, 0.12, 0.14), "strength": 1.0},
+	{"name": "Cobalt",    "col": Color(0.11, 0.36, 0.88), "strength": 1.0},
+	{"name": "Emerald",   "col": Color(0.10, 0.54, 0.30), "strength": 1.0},
+	{"name": "Pearl",     "col": Color(0.95, 0.96, 0.98), "strength": 1.0},
+	{"name": "Obsidian",  "col": Color(0.10, 0.11, 0.13), "strength": 1.0},
+	{"name": "Graphite",  "col": Color(0.36, 0.40, 0.46), "strength": 1.0},
+	{"name": "Sunburst",  "col": Color(0.96, 0.78, 0.10), "strength": 1.0},
+	{"name": "Tangerine", "col": Color(0.96, 0.42, 0.10), "strength": 1.0},
+	{"name": "Amethyst",  "col": Color(0.48, 0.18, 0.76), "strength": 1.0},
+	{"name": "Bronze",    "col": Color(0.56, 0.38, 0.22), "strength": 1.0},
+	{"name": "Mint",      "col": Color(0.14, 0.76, 0.68), "strength": 1.0},
+]
+
+const FINISH_NAMES := ["GLOSS", "METALLIC", "MATTE", "CHROME"]
+
+var active_tab: int = 0
+var _supports_paint: bool = true
+var _title_lbl: Label
+var _subtitle_lbl: Label
+var _tab_buttons: Array[Button] = []
+var _pages: Array[Control] = []
+
+# Tab 0: Configs
+var _configs_vbox: VBoxContainer
+
+# Tab 1: Paint
+var _paint_preview: ColorRect
+var _paint_r_slider: HSlider
+var _paint_g_slider: HSlider
+var _paint_b_slider: HSlider
+var _paint_s_slider: HSlider
+var _paint_r_val: Label
+var _paint_g_val: Label
+var _paint_b_val: Label
+var _paint_s_val: Label
+var _finish_btns: Array[Button] = []
+var _paint_color: Color = Color(1.0, 1.0, 1.0)
+var _paint_strength: float = 0.0
+var _paint_finish: int = 0
+var _suppress_paint_emit: bool = false
+
+# Tab 2: Parts
+var _parts_vbox: VBoxContainer
+var _part_rows: Dictionary = {} # part_name -> {btn, label}
+var _all_parts: Array[String] = []
+var _hidden_parts: Dictionary = {} # part_name -> true
+
+# Tab 3: Tuning
+var _tune_power_sl: HSlider
+var _tune_grip_sl: HSlider
+var _tune_susp_sl: HSlider
+var _tune_height_sl: HSlider
+var _tune_psi_sl: HSlider
+var _tune_power_val: Label
+var _tune_grip_val: Label
+var _tune_susp_val: Label
+var _tune_height_val: Label
+var _tune_psi_val: Label
+var _drivetrain_box: VBoxContainer
+var _suppress_tuning_emit: bool = false
+
+func _make_box(bg: Color, radius: int = 8, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_border_width_all(0)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	return sb
+
+func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 8, font_sz: int = 13) -> void:
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_stylebox_override("normal", _make_box(bg, radius, 10, 8))
+	btn.add_theme_stylebox_override("hover", _make_box(hov, radius, 10, 8))
+	btn.add_theme_stylebox_override("pressed", _make_box(hov.lightened(0.08), radius, 10, 8))
+
+func _style_slider(sl: HSlider) -> void:
+	sl.custom_minimum_size = Vector2(0, 30)
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var track := _make_box(Color(0.16, 0.19, 0.25, 0.95), 4, 0, 4)
+	var fill := _make_box(Color(0.94, 0.46, 0.16, 0.96), 4, 0, 4)
+	sl.add_theme_stylebox_override("slider", track)
+	sl.add_theme_stylebox_override("grabber_area", fill)
+	sl.add_theme_stylebox_override("grabber_area_highlight", fill)
+
+func _ready() -> void:
+	name = "ConfiguratorUI"
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	# Left floating side drawer (leaves right 60%+ clear for live 3D car preview & orbit!)
+	set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	offset_left = 12
+	offset_top = 64
+	offset_right = 360
+	offset_bottom = -16
+
+	add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.08, 0.11, 0.93), 12, 12, 12))
+
+	var root_vb := VBoxContainer.new()
+	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vb.add_theme_constant_override("separation", 10)
+	add_child(root_vb)
+
+	# Header
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	root_vb.add_child(hdr)
+
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 1)
+	hdr.add_child(title_col)
+
+	_title_lbl = Label.new()
+	_title_lbl.text = "CONFIGURATOR"
+	_title_lbl.add_theme_font_size_override("font_size", 16)
+	_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+	title_col.add_child(_title_lbl)
+
+	_subtitle_lbl = Label.new()
+	_subtitle_lbl.text = "Vehicle"
+	_subtitle_lbl.add_theme_font_size_override("font_size", 12)
+	_subtitle_lbl.add_theme_color_override("font_color", Color(0.66, 0.72, 0.80))
+	_subtitle_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_col.add_child(_subtitle_lbl)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(40, 36)
+	_style_btn(close_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.26, 0.30, 0.38, 1.0), 8, 15)
+	close_btn.pressed.connect(func():
+		visible = false
+		closed.emit()
+	)
+	hdr.add_child(close_btn)
+
+	# 4-Tab Bar
+	var tab_hb := HBoxContainer.new()
+	tab_hb.add_theme_constant_override("separation", 5)
+	root_vb.add_child(tab_hb)
+	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING"]
+	for i in range(tab_names.size()):
+		var tb := Button.new()
+		tb.text = tab_names[i]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 38)
+		var idx := i
+		tb.pressed.connect(func(): select_tab(idx))
+		tab_hb.add_child(tb)
+		_tab_buttons.append(tb)
+
+	# Scrollable Content Container
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(scroll)
+
+	var content_holder := VBoxContainer.new()
+	content_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_holder.add_theme_constant_override("separation", 10)
+	scroll.add_child(content_holder)
+
+	_build_configs_page(content_holder)
+	_build_paint_page(content_holder)
+	_build_parts_page(content_holder)
+	_build_tuning_page(content_holder)
+
+	select_tab(0)
+
+func _build_configs_page(parent: Control) -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 8)
+	parent.add_child(page)
+	_pages.append(page)
+
+	var hint := Label.new()
+	hint.text = "Select trim / configuration for instant hot-swap:"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
+	page.add_child(hint)
+
+	_configs_vbox = VBoxContainer.new()
+	_configs_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_configs_vbox.add_theme_constant_override("separation", 6)
+	page.add_child(_configs_vbox)
+
+	var garage_btn := Button.new()
+	garage_btn.text = "BROWSE ALL VEHICLES"
+	garage_btn.custom_minimum_size = Vector2(0, 42)
+	_style_btn(garage_btn, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 8, 13)
+	garage_btn.pressed.connect(func():
+		visible = false
+		open_garage_requested.emit()
+	)
+	page.add_child(garage_btn)
+
+func _build_paint_page(parent: Control) -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	parent.add_child(page)
+	_pages.append(page)
+
+	# Swatch Grid (4 columns x 3 rows)
+	var sw_lbl := Label.new()
+	sw_lbl.text = "QUICK PAINT PRESETS"
+	sw_lbl.add_theme_font_size_override("font_size", 11)
+	sw_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	page.add_child(sw_lbl)
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	page.add_child(grid)
+
+	for pr in PAINT_PRESETS:
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 40)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.text = str(pr["name"])
+		var pcol: Color = pr["col"]
+		var pstr: float = float(pr["strength"])
+		var bg := Color(0.18, 0.21, 0.27, 0.95) if pstr < 0.01 else pcol.darkened(0.08)
+		var hov := bg.lightened(0.14)
+		_style_btn(btn, bg, hov, 8, 11)
+		var luma := pcol.r * 0.299 + pcol.g * 0.587 + pcol.b * 0.114
+		if pstr > 0.01 and luma > 0.62:
+			btn.add_theme_color_override("font_color", Color(0.08, 0.10, 0.14))
+			btn.add_theme_color_override("font_hover_color", Color(0.05, 0.07, 0.10))
+		btn.pressed.connect(func():
+			set_paint_preset(pcol, pstr, _paint_finish)
+		)
+		grid.add_child(btn)
+
+	# Finish Selector
+	var fin_lbl := Label.new()
+	fin_lbl.text = "PAINT FINISH"
+	fin_lbl.add_theme_font_size_override("font_size", 11)
+	fin_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	page.add_child(fin_lbl)
+
+	var fin_hb := HBoxContainer.new()
+	fin_hb.add_theme_constant_override("separation", 5)
+	page.add_child(fin_hb)
+	for fi in range(FINISH_NAMES.size()):
+		var fb := Button.new()
+		fb.text = FINISH_NAMES[fi]
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fb.custom_minimum_size = Vector2(0, 36)
+		var fidx := fi
+		fb.pressed.connect(func():
+			_paint_finish = fidx
+			if _paint_strength < 0.05 and fidx > 0:
+				_paint_strength = 0.0
+			_refresh_finish_buttons()
+			_emit_paint()
+		)
+		fin_hb.add_child(fb)
+		_finish_btns.append(fb)
+
+	# Custom RGB + Strength Sliders
+	var cust_hdr := HBoxContainer.new()
+	cust_hdr.add_theme_constant_override("separation", 8)
+	page.add_child(cust_hdr)
+
+	var cust_lbl := Label.new()
+	cust_lbl.text = "CUSTOM COLOR"
+	cust_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cust_lbl.add_theme_font_size_override("font_size", 11)
+	cust_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	cust_hdr.add_child(cust_lbl)
+
+	_paint_preview = ColorRect.new()
+	_paint_preview.custom_minimum_size = Vector2(44, 20)
+	_paint_preview.color = Color.WHITE
+	cust_hdr.add_child(_paint_preview)
+
+	var r_row := _make_slider_row(page, "Red", 0.0, 255.0, 1.0, 255.0)
+	_paint_r_slider = r_row["slider"]; _paint_r_val = r_row["val"]
+	var g_row := _make_slider_row(page, "Green", 0.0, 255.0, 1.0, 255.0)
+	_paint_g_slider = g_row["slider"]; _paint_g_val = g_row["val"]
+	var b_row := _make_slider_row(page, "Blue", 0.0, 255.0, 1.0, 255.0)
+	_paint_b_slider = b_row["slider"]; _paint_b_val = b_row["val"]
+	var s_row := _make_slider_row(page, "Blend", 0.0, 100.0, 1.0, 0.0)
+	_paint_s_slider = s_row["slider"]; _paint_s_val = s_row["val"]
+
+	var on_rgb := func(_v: float):
+		if _suppress_paint_emit:
+			return
+		_paint_color = Color(_paint_r_slider.value / 255.0, _paint_g_slider.value / 255.0, _paint_b_slider.value / 255.0)
+		if _paint_s_slider.value < 5.0:
+			_suppress_paint_emit = true
+			_paint_s_slider.value = 100.0
+			_suppress_paint_emit = false
+		_paint_strength = _paint_s_slider.value / 100.0
+		_sync_paint_labels()
+		_emit_paint()
+
+	_paint_r_slider.value_changed.connect(on_rgb)
+	_paint_g_slider.value_changed.connect(on_rgb)
+	_paint_b_slider.value_changed.connect(on_rgb)
+	_paint_s_slider.value_changed.connect(func(_v: float):
+		if _suppress_paint_emit:
+			return
+		_paint_strength = _paint_s_slider.value / 100.0
+		_sync_paint_labels()
+		_emit_paint()
+	)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "RESET FACTORY PAINT"
+	reset_btn.custom_minimum_size = Vector2(0, 40)
+	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset_btn.pressed.connect(func():
+		set_paint_preset(Color(1.0, 1.0, 1.0), 0.0, 0)
+	)
+	page.add_child(reset_btn)
+
+func _build_parts_page(parent: Control) -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 8)
+	parent.add_child(page)
+	_pages.append(page)
+
+	var util_hb := HBoxContainer.new()
+	util_hb.add_theme_constant_override("separation", 6)
+	page.add_child(util_hb)
+
+	var strip_btn := Button.new()
+	strip_btn.text = "STRIP PANELS"
+	strip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip_btn.custom_minimum_size = Vector2(0, 38)
+	_style_btn(strip_btn, Color(0.22, 0.16, 0.16, 0.95), Color(0.32, 0.22, 0.22, 1.0), 8, 12)
+	strip_btn.pressed.connect(_strip_removable_panels)
+	util_hb.add_child(strip_btn)
+
+	var restore_btn := Button.new()
+	restore_btn.text = "RESTORE ALL"
+	restore_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restore_btn.custom_minimum_size = Vector2(0, 38)
+	_style_btn(restore_btn, Color(0.14, 0.24, 0.18, 0.95), Color(0.20, 0.34, 0.24, 1.0), 8, 12)
+	restore_btn.pressed.connect(restore_all_parts)
+	util_hb.add_child(restore_btn)
+
+	_parts_vbox = VBoxContainer.new()
+	_parts_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parts_vbox.add_theme_constant_override("separation", 5)
+	page.add_child(_parts_vbox)
+
+func _build_tuning_page(parent: Control) -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	parent.add_child(page)
+	_pages.append(page)
+
+	var r1 := _make_slider_row(page, "Engine Power", 50.0, 250.0, 5.0, 100.0)
+	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]
+	var r2 := _make_slider_row(page, "Tire Grip", 60.0, 160.0, 5.0, 100.0)
+	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
+	var r3 := _make_slider_row(page, "Suspension Stiffness", 60.0, 180.0, 5.0, 100.0)
+	_tune_susp_sl = r3["slider"]; _tune_susp_val = r3["val"]
+	var r4 := _make_slider_row(page, "Ride Height", -8.0, 12.0, 1.0, 0.0)
+	_tune_height_sl = r4["slider"]; _tune_height_val = r4["val"]
+	var r5 := _make_slider_row(page, "Tyre Pressure", 20.0, 75.0, 5.0, 50.0)
+	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]
+
+	var on_tune := func(_v: float):
+		if _suppress_tuning_emit:
+			return
+		_sync_tuning_labels()
+		_emit_tuning()
+
+	for sl in [_tune_power_sl, _tune_grip_sl, _tune_susp_sl, _tune_height_sl, _tune_psi_sl]:
+		sl.value_changed.connect(on_tune)
+
+	_drivetrain_box = VBoxContainer.new()
+	_drivetrain_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_drivetrain_box.add_theme_constant_override("separation", 6)
+	page.add_child(_drivetrain_box)
+
+	var reset_btn := Button.new()
+	reset_btn.text = "RESET TUNING"
+	reset_btn.custom_minimum_size = Vector2(0, 40)
+	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset_btn.pressed.connect(func():
+		set_tuning_values(1.0, 1.0, 1.0, 0.0, 50.0)
+	)
+	page.add_child(reset_btn)
+
+func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: float, step_v: float, def_v: float) -> Dictionary:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 2)
+	parent.add_child(box)
+
+	var top := HBoxContainer.new()
+	box.add_child(top)
+	var lbl := Label.new()
+	lbl.text = label_txt
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+	top.add_child(lbl)
+
+	var val_lbl := Label.new()
+	val_lbl.text = str(int(round(def_v)))
+	val_lbl.add_theme_font_size_override("font_size", 12)
+	val_lbl.add_theme_color_override("font_color", Color(0.96, 0.62, 0.30))
+	top.add_child(val_lbl)
+
+	var sl := HSlider.new()
+	sl.min_value = min_v
+	sl.max_value = max_v
+	sl.step = step_v
+	sl.value = def_v
+	_style_slider(sl)
+	box.add_child(sl)
+	return {"slider": sl, "val": val_lbl}
+
+func select_tab(tab_idx: int) -> void:
+	var target := clampi(tab_idx, 0, _pages.size() - 1)
+	if target == 1 and not _supports_paint:
+		target = 0
+	active_tab = target
+	for i in range(_pages.size()):
+		_pages[i].visible = (i == active_tab) and (i != 1 or _supports_paint)
+	for i in range(_tab_buttons.size()):
+		if i == active_tab:
+			_style_btn(_tab_buttons[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
+		else:
+			_style_btn(_tab_buttons[i], Color(0.13, 0.16, 0.22, 0.92), Color(0.20, 0.25, 0.33, 1.0), 8, 11)
+
+func _refresh_finish_buttons() -> void:
+	for i in range(_finish_btns.size()):
+		if i == _paint_finish:
+			_style_btn(_finish_btns[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 7, 10)
+		else:
+			_style_btn(_finish_btns[i], Color(0.14, 0.17, 0.23, 0.92), Color(0.22, 0.27, 0.35, 1.0), 7, 10)
+
+func _sync_paint_labels() -> void:
+	_paint_r_val.text = str(int(round(_paint_r_slider.value)))
+	_paint_g_val.text = str(int(round(_paint_g_slider.value)))
+	_paint_b_val.text = str(int(round(_paint_b_slider.value)))
+	_paint_s_val.text = "%d%%" % int(round(_paint_s_slider.value))
+	_paint_preview.color = _paint_color if _paint_strength > 0.01 else Color(0.32, 0.36, 0.42)
+
+func _emit_paint() -> void:
+	paint_changed.emit([_paint_color.r, _paint_color.g, _paint_color.b, _paint_strength], _paint_finish)
+
+func set_paint_preset(col: Color, strength: float, finish_idx: int) -> void:
+	_paint_color = col
+	_paint_strength = clampf(strength, 0.0, 1.0)
+	_paint_finish = clampi(finish_idx, 0, 3)
+	_suppress_paint_emit = true
+	_paint_r_slider.value = round(col.r * 255.0)
+	_paint_g_slider.value = round(col.g * 255.0)
+	_paint_b_slider.value = round(col.b * 255.0)
+	_paint_s_slider.value = round(_paint_strength * 100.0)
+	_suppress_paint_emit = false
+	_refresh_finish_buttons()
+	_sync_paint_labels()
+	_emit_paint()
+
+func _sync_tuning_labels() -> void:
+	_tune_power_val.text = "%d%%" % int(round(_tune_power_sl.value))
+	_tune_grip_val.text = "%d%%" % int(round(_tune_grip_sl.value))
+	_tune_susp_val.text = "%d%%" % int(round(_tune_susp_sl.value))
+	var rh := int(round(_tune_height_sl.value))
+	_tune_height_val.text = ("%+d cm" % rh) if rh != 0 else "0 cm"
+	_tune_psi_val.text = "%d PSI" % int(round(_tune_psi_sl.value))
+
+func _emit_tuning() -> void:
+	tuning_changed.emit(
+		_tune_power_sl.value / 100.0,
+		_tune_grip_sl.value / 100.0,
+		_tune_susp_sl.value / 100.0,
+		_tune_height_sl.value * 0.01,
+		_tune_psi_sl.value
+	)
+
+func set_tuning_values(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float) -> void:
+	_suppress_tuning_emit = true
+	_tune_power_sl.value = clampf(round(power_mul * 100.0), 50.0, 250.0)
+	_tune_grip_sl.value = clampf(round(grip_mul * 100.0), 60.0, 160.0)
+	_tune_susp_sl.value = clampf(round(susp_mul * 100.0), 60.0, 180.0)
+	_tune_height_sl.value = clampf(round(ride_h_m * 100.0), -8.0, 12.0)
+	_tune_psi_sl.value = clampf(round(tyre_psi), 20.0, 75.0)
+	_suppress_tuning_emit = false
+	_sync_tuning_labels()
+	_emit_tuning()
+
+static func _prettify_part_name(raw_name: String) -> String:
+	var s := raw_name.trim_prefix("Flex_").replace("_", " ").replace("-", " ").strip_edges()
+	var low := s.to_lower()
+	if low.find("hood") != -1 or low.find("bonnet") != -1:
+		return "Hood  (%s)" % s
+	if low.find("fbumper") != -1 or low.find("frontbumper") != -1 or (low.find("bumper") != -1 and low.find("f") != -1 and low.find("rear") == -1):
+		return "Front Bumper  (%s)" % s
+	if low.find("rbumper") != -1 or low.find("rearbumper") != -1 or low.find("bumper") != -1:
+		return "Rear Bumper  (%s)" % s
+	if low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("boot") != -1:
+		return "Trunk / Tailgate  (%s)" % s
+	if low.find("door") != -1:
+		return "Door  (%s)" % s
+	if low.find("fender") != -1 or low.find("wing") != -1:
+		return "Fender  (%s)" % s
+	if low.find("spoiler") != -1:
+		return "Spoiler  (%s)" % s
+	if low.find("mirror") != -1:
+		return "Mirror  (%s)" % s
+	return s.capitalize() if not s.is_empty() else raw_name
+
+func toggle_part_by_name(part_name: String) -> void:
+	if _hidden_parts.has(part_name):
+		_hidden_parts.erase(part_name)
+	else:
+		_hidden_parts[part_name] = true
+	_refresh_part_row_style(part_name)
+	parts_changed.emit(_hidden_parts.keys())
+
+func restore_all_parts() -> void:
+	_hidden_parts.clear()
+	for pn in _all_parts:
+		_refresh_part_row_style(pn)
+	parts_changed.emit([])
+
+func _strip_removable_panels() -> void:
+	for pn in _all_parts:
+		var low := pn.to_lower()
+		if low.find("hood") != -1 or low.find("bonnet") != -1 or low.find("bumper") != -1 or low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("door") != -1 or low.find("spoiler") != -1 or low.find("fender") != -1:
+			_hidden_parts[pn] = true
+			_refresh_part_row_style(pn)
+	parts_changed.emit(_hidden_parts.keys())
+
+func _refresh_part_row_style(part_name: String) -> void:
+	if not _part_rows.has(part_name):
+		return
+	var btn: Button = _part_rows[part_name]
+	var removed := _hidden_parts.has(part_name)
+	btn.text = Loc.tr_text("REMOVED" if removed else "INSTALLED")
+	if removed:
+		_style_btn(btn, Color(0.28, 0.14, 0.15, 0.95), Color(0.38, 0.18, 0.20, 1.0), 7, 11)
+	else:
+		_style_btn(btn, Color(0.14, 0.26, 0.19, 0.95), Color(0.19, 0.36, 0.26, 1.0), 7, 11)
+
+func open_for_vehicle(info: Dictionary) -> void:
+	var vp := get_viewport_rect().size
+	if vp.x > 100.0:
+		offset_right = minf(364.0, maxf(290.0, vp.x * 0.42))
+
+	_subtitle_lbl.text = str(info.get("vehicle_name", "Vehicle"))
+	_supports_paint = bool(info.get("supports_paint", false))
+	if _tab_buttons.size() > 1:
+		_tab_buttons[1].visible = _supports_paint
+	if _pages.size() > 1 and not _supports_paint:
+		_pages[1].visible = false
+	if not _supports_paint and active_tab == 1:
+		select_tab(0)
+	else:
+		select_tab(active_tab)
+
+	# 1. Populate Configs
+	for ch in _configs_vbox.get_children():
+		ch.queue_free()
+	var configs: Array = info.get("configs", [])
+	var active_cfg := int(info.get("active_config_idx", 0))
+	for ci in range(configs.size()):
+		var cfg: Dictionary = configs[ci]
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var lbl_txt := str(cfg.get("label", "Config %d" % (ci + 1)))
+		btn.text = ("●  " + lbl_txt) if ci == active_cfg else ("    " + lbl_txt)
+		if ci == active_cfg:
+			_style_btn(btn, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+		else:
+			_style_btn(btn, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 13)
+		var cap_ci := ci
+		btn.pressed.connect(func(): config_selected.emit(cap_ci))
+		_configs_vbox.add_child(btn)
+
+	# 2. Populate Paint
+	var custom: Dictionary = info.get("custom", {})
+	var p_arr: Array = custom.get("paint", [1.0, 1.0, 1.0, 0.0])
+	if p_arr.size() >= 4:
+		_paint_color = Color(float(p_arr[0]), float(p_arr[1]), float(p_arr[2]))
+		_paint_strength = clampf(float(p_arr[3]), 0.0, 1.0)
+	else:
+		_paint_color = Color.WHITE
+		_paint_strength = 0.0
+	_paint_finish = clampi(int(custom.get("finish", 0)), 0, 3)
+	_suppress_paint_emit = true
+	_paint_r_slider.value = round(_paint_color.r * 255.0)
+	_paint_g_slider.value = round(_paint_color.g * 255.0)
+	_paint_b_slider.value = round(_paint_color.b * 255.0)
+	_paint_s_slider.value = round(_paint_strength * 100.0)
+	_suppress_paint_emit = false
+	_refresh_finish_buttons()
+	_sync_paint_labels()
+
+	# 3. Populate Parts
+	for ch in _parts_vbox.get_children():
+		ch.queue_free()
+	_part_rows.clear()
+	_all_parts.clear()
+	_hidden_parts.clear()
+	for hp in custom.get("hidden_parts", []):
+		_hidden_parts[str(hp)] = true
+
+	var raw_parts: Array = info.get("parts", [])
+	if raw_parts.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "This vehicle has no separate FlexBody panels."
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.add_theme_font_size_override("font_size", 12)
+		empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+		_parts_vbox.add_child(empty_lbl)
+	else:
+		for pn_v in raw_parts:
+			var pn := str(pn_v)
+			_all_parts.append(pn)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			_parts_vbox.add_child(row)
+
+			var plbl := Label.new()
+			plbl.text = _prettify_part_name(pn)
+			plbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			plbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			plbl.add_theme_font_size_override("font_size", 12)
+			plbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
+			row.add_child(plbl)
+
+			var tbtn := Button.new()
+			tbtn.custom_minimum_size = Vector2(96, 36)
+			var cap_pn := pn
+			tbtn.pressed.connect(func(): toggle_part_by_name(cap_pn))
+			row.add_child(tbtn)
+			_part_rows[pn] = tbtn
+			_refresh_part_row_style(pn)
+
+	# 4. Populate Tuning & Drivetrain
+	var tune: Dictionary = info.get("tuning", {})
+	_suppress_tuning_emit = true
+	_tune_power_sl.value = clampf(round(float(tune.get("power_mul", 1.0)) * 100.0), 50.0, 250.0)
+	_tune_grip_sl.value = clampf(round(float(tune.get("grip_mul", 1.0)) * 100.0), 60.0, 160.0)
+	_tune_susp_sl.value = clampf(round(float(tune.get("susp_stiff_mul", 1.0)) * 100.0), 60.0, 180.0)
+	_tune_height_sl.value = clampf(round(float(tune.get("ride_height_m", 0.0)) * 100.0), -8.0, 12.0)
+	_tune_psi_sl.value = clampf(round(float(tune.get("tyre_psi", 50.0))), 20.0, 75.0)
+	_suppress_tuning_emit = false
+	_sync_tuning_labels()
+
+	refresh_drivetrain(info.get("drivetrain", {}))
+	Loc.apply_tree(self)
+	visible = true
+
+func refresh_drivetrain(dt: Dictionary) -> void:
+	for ch in _drivetrain_box.get_children():
+		ch.queue_free()
+	if dt.is_empty():
+		return
+	var lbl := Label.new()
+	lbl.text = "DRIVETRAIN"
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	_drivetrain_box.add_child(lbl)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	_drivetrain_box.add_child(grid)
+
+	if bool(dt.get("transfer_case", false)):
+		var b_dm := Button.new()
+		b_dm.text = "DRIVE: %s" % ("4WD" if bool(dt.get("four_wd", false)) else "2WD")
+		b_dm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_dm.custom_minimum_size = Vector2(0, 36)
+		b_dm.disabled = not bool(dt.get("switch_drive", false))
+		_style_btn(b_dm, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		b_dm.pressed.connect(func(): drivetrain_action.emit("drive_mode"))
+		grid.add_child(b_dm)
+		if bool(dt.get("has_low_range", false)):
+			var b_rg := Button.new()
+			b_rg.text = "RANGE: %s" % ("HIGH" if is_equal_approx(float(dt.get("ratio", 1.0)), 1.0) else "LOW")
+			b_rg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b_rg.custom_minimum_size = Vector2(0, 36)
+			b_rg.disabled = not bool(dt.get("switch_range", false))
+			_style_btn(b_rg, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+			b_rg.pressed.connect(func(): drivetrain_action.emit("drive_range"))
+			grid.add_child(b_rg)
+
+	var wmodes: PackedStringArray = dt.get("wheel_modes", PackedStringArray())
+	if not wmodes.is_empty():
+		var b_wd := Button.new()
+		b_wd.text = "WHEEL DIFF: %s" % str(wmodes[0]).to_upper()
+		b_wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_wd.custom_minimum_size = Vector2(0, 36)
+		b_wd.disabled = not bool(dt.get("switch_wheels", false))
+		_style_btn(b_wd, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		b_wd.pressed.connect(func(): drivetrain_action.emit("drive_wheels"))
+		grid.add_child(b_wd)
+
+	var amodes: PackedStringArray = dt.get("axle_modes", PackedStringArray())
+	if not amodes.is_empty():
+		var b_ad := Button.new()
+		b_ad.text = "CENTER DIFF: %s" % str(amodes[0]).to_upper()
+		b_ad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b_ad.custom_minimum_size = Vector2(0, 36)
+		b_ad.disabled = not bool(dt.get("switch_axles", false))
+		_style_btn(b_ad, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		b_ad.pressed.connect(func(): drivetrain_action.emit("drive_axles"))
+		grid.add_child(b_ad)
+	Loc.apply_tree(_drivetrain_box)

@@ -1,0 +1,927 @@
+extends Node3D
+
+# Tracks are pooled GPU instances. Smoke and dust each share one billboard batch.
+
+const QUALITY_NAMES := ["OFF", "LOW", "MEDIUM", "HIGH"]
+const SKID_MAX_BY_Q := [0, 160, 360, 720]
+const SKID_LIFE_BY_Q := [0.0, 12.0, 24.0, 45.0]
+const SMOKE_MAX_BY_Q := [0, 32, 72, 140]
+const SMOKE_RATE_BY_Q := [0.0, 12.0, 24.0, 42.0]
+const PUDDLE_MAX_BY_Q := [0, 48, 96, 220]
+const COOLANT_MAX_BY_Q := [0, 28, 60, 108]
+const COOLANT_CULL_DIST_BY_Q := [0.0, 32.0, 48.0, 68.0]
+const TRACK_LIFETIME_OPTIONS := [30.0, 60.0, 180.0, 0.0] # 0.0 = INFINITE (never fade!)
+const TRACK_LIFETIME_LABELS := ["30s", "60s", "3m", "INF"]
+
+var skid_quality: int = 2
+var smoke_quality: int = 2
+var tracks_lifetime_idx: int = 1 # default 60s (user can switch up to INF!)
+
+const TREAD_TEXTURES := {
+	"loose_light": "Box1", "loose_medium": "Box2", "loose_heavy": "Box3",
+	"road_light": "BoxA1", "road_medium": "BoxA2", "road_heavy": "BoxA3",
+}
+var _tracks: MultiMesh
+var _tracks_inst: MultiMeshInstance3D
+var _track_material := ShaderMaterial.new()
+var _track_time := 0.0
+var _track_write := 0
+var _track_count := 0
+var _expires := PackedFloat64Array()
+var _wheel_prev_pts := {}
+var _particles: Array[MultiMesh] = []
+var _particle_insts: Array[MultiMeshInstance3D] = []
+var _puffs: Array = []
+var _smoke_spawn_acc := 0.0
+var _exhaust_acc := 0.0
+var _steam_acc := 0.0
+var _spark_batch: MultiMesh
+var _spark_inst: MultiMeshInstance3D
+var _sparks: Array = []
+const MAX_SPARKS := 96
+var _puddle_batch: MultiMesh
+var _puddle_inst: MultiMeshInstance3D
+var _puddle_material := ShaderMaterial.new()
+var _puddle_write := 0
+var _puddle_count := 0
+var _puddle_active_by_key := {}
+var _fluid_acc := 0.0
+var _coolant_batch: MultiMesh
+var _coolant_inst: MultiMeshInstance3D
+var _coolant_drops: Array = []
+var _coolant_acc_by_actor := {}
+var _flame_batch: MultiMesh
+var _flame_inst: MultiMeshInstance3D
+var _flames: Array = []
+const MAX_FLAMES := 96
+var _fire_acc := 0.0
+var _fire_light: OmniLight3D = null
+var _blast_flash_timer := 0.0
+var _blast_flash_pos := Vector3.ZERO
+
+func _make_batch(label: String, material: Material, with_custom: bool) -> Dictionary:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.use_custom_data = with_custom
+	batch.mesh = QuadMesh.new()
+	var inst := MultiMeshInstance3D.new()
+	inst.name = label
+	inst.multimesh = batch
+	inst.material_override = material
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.extra_cull_margin = 4.0
+	inst.layers = 4 # Minor FX layer: visible to main camera (1|2|4), excluded from ReflectionProbe (layer 1)!
+	inst.visible = false
+	add_child(inst)
+	return {"batch": batch, "inst": inst}
+
+func _ready() -> void:
+	_track_material.shader = preload("res://assets/effects/skidmarks.gdshader")
+	for key in TREAD_TEXTURES:
+		_track_material.set_shader_parameter(key, load("res://assets/effects/%s.png" % TREAD_TEXTURES[key]))
+	var tr_res := _make_batch("Skidmarks", _track_material, true)
+	_tracks = tr_res["batch"]
+	_tracks_inst = tr_res["inst"]
+	for label in ["smoke", "dust"]:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = load("res://assets/effects/%s.png" % label)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var pr_res := _make_batch(label, mat, false)
+		_particles.append(pr_res["batch"])
+		_particle_insts.append(pr_res["inst"])
+
+	# Authentic Rigs of Rods crash sparks GPU MultiMesh (tracks/SparkMat: flaretrail.png + additive blend, 1 draw call!)
+	var sp_mat := StandardMaterial3D.new()
+	sp_mat.albedo_texture = load("res://assets/effects/flaretrail.png")
+	sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sp_mat.vertex_color_use_as_albedo = true
+	sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sp_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	sp_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	sp_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var sp_res := _make_batch("CrashSparks", sp_mat, false)
+	_spark_batch = sp_res["batch"]
+	_spark_inst = sp_res["inst"]
+	_spark_batch.instance_count = MAX_SPARKS
+	_spark_batch.visible_instance_count = 0
+
+	# Ground-vehicle fluid puddles (Engine Oil / Radiator Coolant / Fuel) — 1 GPU draw call!
+	_puddle_material.shader = preload("res://assets/effects/fluid_puddle.gdshader")
+	var pd_res := _make_batch("FluidPuddles", _puddle_material, true)
+	_puddle_batch = pd_res["batch"]
+	_puddle_inst = pd_res["inst"]
+	var pq := PlaneMesh.new()
+	pq.size = Vector2(1.0, 1.0)
+	_puddle_batch.mesh = pq
+
+	# Radiator coolant leak jet & droplets (pooled GPU MultiMesh, 1 draw call, distance-culled!)
+	var cl_mat := ShaderMaterial.new()
+	cl_mat.shader = preload("res://assets/effects/coolant_drop.gdshader")
+	var cl_res := _make_batch("CoolantStream", cl_mat, true)
+	_coolant_batch = cl_res["batch"]
+	_coolant_inst = cl_res["inst"]
+
+	# Vehicle fire & explosion flames (procedural licking fire shader, 1 pooled GPU MultiMesh draw call!)
+	var fl_mat := ShaderMaterial.new()
+	fl_mat.shader = preload("res://assets/effects/fire_flame.gdshader")
+	var fl_res := _make_batch("VehicleFlames", fl_mat, true)
+	_flame_batch = fl_res["batch"]
+	_flame_inst = fl_res["inst"]
+	_flame_batch.instance_count = MAX_FLAMES
+	_flame_batch.visible_instance_count = 0
+
+	_fire_light = OmniLight3D.new()
+	_fire_light.name = "VehicleFireLight"
+	_fire_light.light_color = Color(1.0, 0.52, 0.14)
+	_fire_light.light_energy = 0.0
+	_fire_light.omni_range = 10.0
+	_fire_light.shadow_enabled = false
+	_fire_light.visible = false
+	add_child(_fire_light)
+
+	set_skid_quality(skid_quality)
+	set_smoke_quality(smoke_quality)
+	set_tracks_lifetime_idx(tracks_lifetime_idx)
+
+func set_tracks_lifetime_idx(idx: int) -> void:
+	tracks_lifetime_idx = clampi(idx, 0, TRACK_LIFETIME_OPTIONS.size() - 1)
+	var life: float = TRACK_LIFETIME_OPTIONS[tracks_lifetime_idx]
+	_track_material.set_shader_parameter("lifetime", life)
+	_puddle_material.set_shader_parameter("lifetime", life)
+
+func set_skid_quality(q: int) -> void:
+	skid_quality = clampi(q, 0, 3)
+	if not _tracks or _tracks.instance_count == SKID_MAX_BY_Q[skid_quality]:
+		return
+	_tracks.instance_count = SKID_MAX_BY_Q[skid_quality]
+	_tracks.visible_instance_count = 0
+	if _tracks_inst: _tracks_inst.visible = false
+	var life: float = TRACK_LIFETIME_OPTIONS[tracks_lifetime_idx]
+	_track_material.set_shader_parameter("lifetime", life)
+	_expires.resize(_tracks.instance_count)
+	_track_count = 0
+	_track_write = 0
+	_wheel_prev_pts.clear()
+	if _puddle_batch:
+		var pcap: int = PUDDLE_MAX_BY_Q[skid_quality]
+		_puddle_batch.instance_count = pcap
+		_puddle_batch.visible_instance_count = 0
+		if _puddle_inst: _puddle_inst.visible = false
+		_puddle_material.set_shader_parameter("lifetime", life)
+		_puddle_write = 0
+		_puddle_count = 0
+		_puddle_active_by_key.clear()
+
+func set_smoke_quality(q: int) -> void:
+	smoke_quality = clampi(q, 0, 3)
+	var cap: int = SMOKE_MAX_BY_Q[smoke_quality]
+	if _puffs.size() > cap: _puffs.resize(cap)
+	for bi in range(_particles.size()):
+		var batch := _particles[bi]
+		if batch.instance_count != cap:
+			batch.instance_count = cap
+			batch.visible_instance_count = 0
+			if bi < _particle_insts.size() and _particle_insts[bi]:
+				_particle_insts[bi].visible = false
+	if _coolant_batch:
+		var cl_cap: int = COOLANT_MAX_BY_Q[smoke_quality]
+		if _coolant_drops.size() > cl_cap:
+			_coolant_drops.resize(cl_cap)
+		if _coolant_batch.instance_count != cl_cap:
+			_coolant_batch.instance_count = cl_cap
+			_coolant_batch.visible_instance_count = 0
+			if _coolant_inst:
+				_coolant_inst.visible = false
+
+func clear_all() -> void:
+	_track_count = 0
+	_track_write = 0
+	_track_time = 0
+	_wheel_prev_pts.clear()
+	if _tracks: _tracks.visible_instance_count = 0
+	if _tracks_inst: _tracks_inst.visible = false
+	_puffs.clear()
+	for bi in range(_particles.size()):
+		_particles[bi].visible_instance_count = 0
+		if bi < _particle_insts.size() and _particle_insts[bi]:
+			_particle_insts[bi].visible = false
+	_sparks.clear()
+	if _spark_batch: _spark_batch.visible_instance_count = 0
+	if _spark_inst: _spark_inst.visible = false
+	_puddle_write = 0
+	_puddle_count = 0
+	_puddle_active_by_key.clear()
+	if _puddle_batch: _puddle_batch.visible_instance_count = 0
+	if _puddle_inst: _puddle_inst.visible = false
+	_coolant_drops.clear()
+	_coolant_acc_by_actor.clear()
+	if _coolant_batch: _coolant_batch.visible_instance_count = 0
+	if _coolant_inst: _coolant_inst.visible = false
+	_flames.clear()
+	if _flame_batch: _flame_batch.visible_instance_count = 0
+	if _flame_inst: _flame_inst.visible = false
+	_blast_flash_timer = 0.0
+	if _fire_light:
+		_fire_light.visible = false
+		_fire_light.light_energy = 0.0
+
+func get_active_skid_count() -> int:
+	return _track_count
+
+func get_active_smoke_count() -> int:
+	var c := 0
+	for p in _puffs:
+		if not bool(p.get("is_exhaust", false)):
+			c += 1
+	return c
+
+func get_active_exhaust_count() -> int:
+	var c := 0
+	for p in _puffs:
+		if bool(p.get("is_exhaust", false)):
+			c += 1
+	return c
+
+func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
+	if delta <= 0.0001 or sim_node == null:
+		return
+
+	var max_skids: int = SKID_MAX_BY_Q[skid_quality]
+	var max_smoke: int = SMOKE_MAX_BY_Q[smoke_quality]
+	var smoke_rate: float = SMOKE_RATE_BY_Q[smoke_quality]
+	var skid_life: float = TRACK_LIFETIME_OPTIONS[tracks_lifetime_idx]
+
+	_track_time += delta
+	_track_material.set_shader_parameter("elapsed", _track_time)
+	_puddle_material.set_shader_parameter("elapsed", _track_time)
+	if skid_life > 0.0:
+		while _track_count > 0 and _expires[posmod(_track_write - _track_count, max_skids)] <= _track_time:
+			_track_count -= 1
+		if _track_count == 0:
+			_track_write = 0
+			_tracks.visible_instance_count = 0
+			if _tracks_inst: _tracks_inst.visible = false
+	var n_actors := sim_node.get_vehicle_count()
+	var active_keys: Dictionary = {}
+
+	if max_skids > 0 or max_smoke > 0:
+		_smoke_spawn_acc = minf(_smoke_spawn_acc + delta * smoke_rate, 4.0)
+
+		for ai in range(n_actors):
+			if sim_node.is_actor_networked(ai):
+				continue
+			var contacts: Array = sim_node.get_wheel_contacts_for(ai)
+			for c in contacts:
+				var wi: int = int(c.get("wheel_idx", 0))
+				var pos: Vector3 = c.get("pos", Vector3.ZERO)
+				var vel: Vector3 = c.get("vel", Vector3.ZERO)
+				var width: float = float(c.get("width", 0.22))
+				var slip: float = float(c.get("slip", 0.0))
+				var avg_slip: float = float(c.get("avg_slip", slip))
+				var spd: float = float(c.get("speed_ms", 0.0))
+				var wh_spd: float = float(c.get("wheel_speed_ms", 0.0))
+				var fx_type: int = int(c.get("fx_type", 1)) # 0=NONE, 1=HARD, 2=DUSTY, 3=CLUMPY
+				var fx_col: Color = c.get("fx_color", Color(0.75, 0.65, 0.50, 1.0))
+
+				var key := "%d_%d" % [ai, wi]
+				var is_loose := (fx_type == 2 or fx_type == 3)
+				# Authentic upstream RoR thresholds:
+				# - On HARD asphalt/concrete/rock: dark rubber skids ONLY on real slip (> 4.4)
+				# - On DUSTY/CLUMPY sand/dirt/gravel/grass: natural tire tracks when rolling/turning off-road!
+				var leave_track := false
+				var track_alpha := 0.0
+				if fx_type == 0:
+					continue
+				if is_loose:
+					leave_track = spd > 2.2 or (slip > 1.4 and wh_spd > 2.0)
+					track_alpha = 0.85
+				else:
+					leave_track = slip > 4.4 and (spd > 1.2 or wh_spd > 2.5)
+					track_alpha = clampf(slip * 0.23, 0.15, 1.0)
+				var sand: bool = c.get("gm_name", "") == "sand"
+				var tread := (0 if is_loose else 3) + (0 if slip < 0.1 else 1 if slip < (3.5 if is_loose else 3.3) else 2)
+
+				if sand: tread = maxi(tread, 1) # Rolling tires also compress loose sand.
+
+				if max_skids > 0 and leave_track:
+					active_keys[key] = true
+					var lift_pos := pos + Vector3(0.0, 0.022, 0.0)
+					var hw := maxf(width * 0.5, 0.01)
+
+					if _wheel_prev_pts.has(key):
+						var prev: Dictionary = _wheel_prev_pts[key]
+						var prev_c: Vector3 = prev["center"]
+						var move_v := Vector3(lift_pos.x - prev_c.x, 0.0, lift_pos.z - prev_c.z)
+						var dist := move_v.length()
+						var connected := dist <= maxf(2.2, spd * delta * 1.8)
+						if dist >= 0.16 and connected:
+							# Ribbon perpendicular to actual wheel travel path = laser-smooth curved drift tracks!
+							var lat := move_v.normalized().cross(Vector3.UP).normalized()
+							var cur_l := lift_pos - lat * hw
+							var cur_r := lift_pos + lat * hw
+							var p_l: Vector3 = prev["left"]
+							var p_r: Vector3 = prev["right"]
+							# If previous point was a fresh start, orient its edges cleanly along the first segment
+							if bool(prev.get("fresh", false)):
+								p_l = prev_c - lat * hw
+								p_r = prev_c + lat * hw
+							var phase := float(prev.get("phase", 0.0))
+							_add_skid_segment(p_l, p_r, cur_l, cur_r, track_alpha, skid_life, tread, phase, sand)
+							_wheel_prev_pts[key] = {"left": cur_l, "right": cur_r, "center": lift_pos, "fresh": false, "phase": fposmod(phase + dist / (2 * hw), 1)}
+						elif not connected:
+							_wheel_prev_pts[key] = {"left": lift_pos, "right": lift_pos, "center": lift_pos, "fresh": true}
+					else:
+						_wheel_prev_pts[key] = {"left": lift_pos, "right": lift_pos, "center": lift_pos, "fresh": true}
+
+				# Surface-aware particles:
+				# - On DUSTY/CLUMPY sand/dirt/gravel: kick up surface-colored desert dust/dirt clouds at speed or wheelspin!
+				# - On HARD asphalt/rock: white-grey tire smoke ONLY on heavy slip (> 6.0 / 6.5)!
+				if max_smoke > 0 and _smoke_spawn_acc >= 1.0:
+					if is_loose and ((spd > 4.2) or (slip > 2.4 and wh_spd > 2.5)):
+						_smoke_spawn_acc -= 1.0
+						var dust_int := clampf(0.18 + (spd - 3.5) * 0.026 + slip * 0.04, 0.20, 0.52)
+						var dust_col := Color(
+							clampf(fx_col.r * 0.86, 0.30, 0.82),
+							clampf(fx_col.g * 0.82, 0.26, 0.74),
+							clampf(fx_col.b * 0.76, 0.20, 0.62),
+							1.0
+						)
+						_spawn_smoke_puff(pos + Vector3(0.0, 0.18, 0.0), vel, dust_int, max_smoke, dust_col, 1)
+					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and (spd > 1.2 or wh_spd > 2.5):
+						_smoke_spawn_acc -= 1.0
+						var intensity := clampf((maxf(avg_slip, slip) - 5.5) * 0.12, 0.35, 0.95)
+						_spawn_smoke_puff(pos + Vector3(0.0, 0.16, 0.0), vel, intensity, max_smoke, Color(0.95, 0.96, 0.99, 1.0))
+
+	# Break ribbon continuity for wheels no longer slipping
+	for k in _wheel_prev_pts.keys():
+		if not active_keys.has(k):
+			_wheel_prev_pts.erase(k)
+
+	# Exhaust smoke puffs (diesel soot vs petrol vapor, scaled by RPM & throttle, OFF when smoke_quality == 0!)
+	if max_smoke > 0:
+		_exhaust_acc = minf(_exhaust_acc + delta * (7.0 + float(smoke_quality) * 4.5), 4.0)
+		if _exhaust_acc >= 1.0:
+			_exhaust_acc -= 1.0
+			for ai in range(n_actors):
+				var emitters: Array = sim_node.get_exhaust_emitters_for(ai)
+				for em in emitters:
+					var e_pos: Vector3 = em.get("pos", Vector3.ZERO)
+					var e_dir: Vector3 = (em.get("dir", Vector3.BACK) as Vector3).normalized()
+					var rpm_r: float = float(em.get("rpm_ratio", 0.2))
+					var thr: float = float(em.get("throttle", 0.0))
+					var is_diesel: bool = bool(em.get("is_diesel", false))
+					if not is_diesel and thr < 0.25 and randf() > 0.35:
+						continue
+					var soot_col := Color(0.16, 0.16, 0.17, 1.0) if is_diesel else Color(0.76, 0.78, 0.82, 1.0)
+					var alpha_base := (0.34 + thr * 0.42 + rpm_r * 0.18) if is_diesel else (0.14 + thr * 0.24)
+					_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, soot_col, is_diesel)
+
+		# Radiator steam / overheating vapor after hard front crash (reuses pooled smoke batch = 0 extra draw calls!)
+		# Runs for BOTH local and multiplayer NETWORKED_OK vehicles so remote crashed cars visibly steam!
+		_steam_acc = minf(_steam_acc + delta * (5.0 + float(smoke_quality) * 3.0), 3.0)
+		if _steam_acc >= 1.0:
+			_steam_acc -= 1.0
+			for ai in range(n_actors):
+				var st: Dictionary = sim_node.get_radiator_steam_for(ai)
+				if bool(st.get("active", false)):
+					var s_pos: Vector3 = st.get("pos", Vector3.ZERO)
+					var s_vel: Vector3 = st.get("vel", Vector3.ZERO)
+					var s_int: float = float(st.get("intensity", 0.5))
+					var destroyed: bool = bool(st.get("engine_destroyed", false))
+					var steam_col := Color(0.45, 0.46, 0.49, 1.0) if destroyed else Color(0.92, 0.94, 0.98, 1.0)
+					_spawn_smoke_puff(s_pos, s_vel * 0.35 + Vector3(0.0, 1.6, 0.0), clampf(0.32 + s_int * 0.45, 0.35, 0.78), max_smoke, steam_col, 0)
+
+	# Ground-vehicle fluid puddles & pressurized radiator coolant leak stream (Oil / Coolant / Fuel)
+	# Runs for BOTH local and multiplayer NETWORKED_OK vehicles (1 pooled GPU MultiMesh each, distance-culled!)
+	var max_puddles: int = PUDDLE_MAX_BY_Q[skid_quality]
+	var max_coolant: int = COOLANT_MAX_BY_Q[smoke_quality]
+	var cull_dist_sq: float = COOLANT_CULL_DIST_BY_Q[smoke_quality] * COOLANT_CULL_DIST_BY_Q[smoke_quality]
+	var cam_for_lod := get_viewport().get_camera_3d()
+	var cam_lod_pos := cam_for_lod.global_position if cam_for_lod else Vector3.ZERO
+	var has_cam_lod := cam_for_lod != null
+	if (max_puddles > 0 or max_coolant > 0) and sim_node.has_method("get_fluid_leaks_for"):
+		_fluid_acc = minf(_fluid_acc + delta * 10.0, 2.0)
+		var do_puddle_tick := _fluid_acc >= 1.0
+		if do_puddle_tick:
+			_fluid_acc -= 1.0
+		var active_pkeys: Dictionary = {}
+		var active_coolant_actors: Dictionary = {}
+		for ai in range(n_actors):
+			var leaks: Array = sim_node.get_fluid_leaks_for(ai)
+			for lk in leaks:
+				var kind: int = int(lk.get("kind", 0)) # 0=oil, 1=coolant, 2=fuel
+				var src_pos: Vector3 = lk.get("pos", Vector3.ZERO)
+				var gy: float = float(lk.get("ground_y", src_pos.y - 0.35))
+				var rate: float = float(lk.get("rate", 0.5))
+				var can_puddle: bool = bool(lk.get("can_puddle", true))
+				if do_puddle_tick and max_puddles > 0 and _puddle_batch and can_puddle:
+					var g_pos := Vector3(src_pos.x, gy + 0.016 + float(kind) * 0.004, src_pos.z)
+					var pkey := "%d_%d" % [ai, kind]
+					active_pkeys[pkey] = true
+					_emit_fluid_puddle(pkey, kind, g_pos, rate, max_puddles)
+				if kind == 1 and max_coolant > 0 and _coolant_batch:
+					var flow: float = float(lk.get("flow", rate))
+					var level: float = float(lk.get("level", 1.0))
+					if flow > 0.008 and level > 0.001:
+						# Distance culling for mobile GPU performance (skip distant cars cleanly)
+						if has_cam_lod and src_pos.distance_squared_to(cam_lod_pos) > cull_dist_sq:
+							continue
+						active_coolant_actors[ai] = true
+						var ldir: Vector3 = (lk.get("dir", Vector3.DOWN) as Vector3).normalized()
+						var cvel: Vector3 = lk.get("vel", Vector3.ZERO)
+						var pressure: float = float(lk.get("pressure", flow))
+						var temp_c: float = float(lk.get("temp_c", 82.0))
+						# Spawn rate strictly reflects actual physical coolant outflow (5 drops/s mild drip -> 75 drops/s pressurized jet)
+						var q_mul := 0.55 if smoke_quality == 1 else (0.82 if smoke_quality == 2 else 1.0)
+						var spawn_hz := (5.0 + flow * 72.0) * q_mul
+						var acc: float = float(_coolant_acc_by_actor.get(ai, 0.0)) + delta * spawn_hz
+						var emit_n := mini(int(floor(acc)), 5)
+						_coolant_acc_by_actor[ai] = minf(acc - float(emit_n), 2.0)
+						for _ei in range(emit_n):
+							_spawn_coolant_drop(src_pos, ldir, cvel, gy, flow, pressure, temp_c, max_coolant)
+		if do_puddle_tick:
+			for pk in _puddle_active_by_key.keys():
+				if not active_pkeys.has(pk):
+					_puddle_active_by_key.erase(pk)
+		for ck in _coolant_acc_by_actor.keys():
+			if not active_coolant_actors.has(ck):
+				_coolant_acc_by_actor.erase(ck)
+
+	# Authentic Rigs of Rods metal crash & scrape sparks (OFF when smoke_quality == 0!)
+	var spark_evts: Array = sim_node.drain_spark_events()
+	if max_smoke > 0 and not spark_evts.is_empty():
+		for ev in spark_evts:
+			var sp_pos: Vector3 = ev.get("pos", Vector3.ZERO)
+			var sp_vel: Vector3 = ev.get("vel", Vector3.ZERO)
+			var sp_int: float = float(ev.get("intensity", 0.5))
+			# Each RoR flaretrail.png sprite contains a full multi-streak spark cluster -> 1..3 bursts looks super authentic!
+			var burst := clampi(int(round(1.0 + sp_int * 2.0)), 1, 3)
+			for _b in range(burst):
+				_spawn_spark(sp_pos, sp_vel, sp_int)
+
+	# Vehicle fire & black smoke plumes (local + multiplayer NETWORKED_OK cars, 1 pooled additive flame batch!)
+	var max_fire_int := 0.0
+	var fire_light_pos := Vector3.ZERO
+	if sim_node.has_method("get_fire_state_for"):
+		_fire_acc = minf(_fire_acc + delta * 26.0, 4.0)
+		var do_spawn_fire := _fire_acc >= 1.0
+		if do_spawn_fire:
+			_fire_acc -= 1.0
+		for ai in range(n_actors):
+			var fs: Dictionary = sim_node.get_fire_state_for(ai)
+			if bool(fs.get("active", false)):
+				var f_int: float = float(fs.get("intensity", 0.5))
+				var f_zone: int = int(fs.get("zone", 1))
+				var e_pos: Vector3 = fs.get("engine_pos", Vector3.ZERO)
+				var t_pos: Vector3 = fs.get("tank_pos", e_pos)
+				var f_vel: Vector3 = fs.get("vel", Vector3.ZERO)
+				if f_int > max_fire_int:
+					max_fire_int = f_int
+					fire_light_pos = (t_pos if f_zone == 2 else e_pos) + Vector3(0.0, 0.85, 0.0)
+				if do_spawn_fire:
+					if f_zone == 1 or f_zone == 3:
+						_spawn_flame_puff(e_pos + Vector3(0.0, 0.34, 0.0), f_vel, f_int, 1.15)
+						_spawn_flame_puff(e_pos + Vector3(randf_range(-0.35, 0.35), 0.28, randf_range(-0.35, 0.35)), f_vel, f_int, 0.90)
+						if max_smoke > 0 and randf() < 0.55:
+							_spawn_smoke_puff(e_pos + Vector3(0.0, 1.15, 0.0), f_vel * 0.25 + Vector3(0.0, 2.4, 0.0), clampf(0.55 + f_int * 0.32, 0.55, 0.90), max_smoke, Color(0.08, 0.08, 0.09, 1.0), 0)
+					if f_zone == 2 or f_zone == 3:
+						_spawn_flame_puff(t_pos + Vector3(0.0, 0.38, 0.0), f_vel, f_int, 1.15)
+						_spawn_flame_puff(t_pos + Vector3(randf_range(-0.35, 0.35), 0.30, randf_range(-0.35, 0.35)), f_vel, f_int, 0.90)
+						if max_smoke > 0 and randf() < 0.55:
+							_spawn_smoke_puff(t_pos + Vector3(0.0, 1.20, 0.0), f_vel * 0.25 + Vector3(0.0, 2.6, 0.0), clampf(0.58 + f_int * 0.32, 0.58, 0.92), max_smoke, Color(0.07, 0.07, 0.08, 1.0), 0)
+
+	_update_flames(delta, max_fire_int, fire_light_pos)
+	_update_coolant_drops(delta)
+	_update_smoke_puffs(delta)
+	_update_sparks(delta)
+
+func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, cap: int) -> void:
+	if cap <= 0 or not _puddle_batch:
+		return
+	var kind_f := float(kind) * 0.5 # 0.0=oil, 0.5=coolant, 1.0=fuel
+	# If the leak point stayed near the current puddle, smoothly grow that puddle instead of stacking!
+	if _puddle_active_by_key.has(pkey):
+		var cur: Dictionary = _puddle_active_by_key[pkey]
+		var prev_pos: Vector3 = cur["pos"]
+		var dx := g_pos.x - prev_pos.x
+		var dz := g_pos.z - prev_pos.z
+		if (dx * dx + dz * dz) < 0.22 * 0.22:
+			var idx: int = int(cur["idx"])
+			# Grow organic pooled puddle up to ~2.4-3.1m diameter so fluid visibly oozes out from under the chassis!
+			var max_rad := 2.35 + rate * 0.85
+			var sz: float = minf(max_rad, float(cur["size"]) + (0.095 + rate * 0.135))
+			cur["size"] = sz
+			var ang: float = float(cur["ang"])
+			var seed_v: float = float(cur["seed"])
+			var basis := Basis(Vector3.UP, ang).scaled(Vector3(sz, 1.0, sz * float(cur["aspect"])))
+			_puddle_batch.set_instance_transform(idx, Transform3D(basis, prev_pos))
+			_puddle_batch.set_instance_custom_data(idx, Color(kind_f, seed_v, clampf(0.80 + rate * 0.20, 0.80, 1.0), _track_time))
+			return
+
+	# Spawn a new organic puddle (or moving drip trail patch)
+	var idx := _puddle_write
+	var sz0 := randf_range(0.55, 0.78) * (0.90 + rate * 0.30)
+	var aspect := randf_range(0.75, 1.32)
+	var ang := randf_range(0.0, TAU)
+	var seed_v := randf()
+	# Slight lateral offset per fluid kind so oil (0) and coolant (1) form distinct overlapping pools
+	var jitter := Vector3(randf_range(-0.22, 0.22), 0.0, randf_range(-0.28, 0.28) + (0.28 if kind == 1 else -0.22 if kind == 0 else 0.0))
+	var p_pos := g_pos + jitter
+	var basis := Basis(Vector3.UP, ang).scaled(Vector3(sz0, 1.0, sz0 * aspect))
+	_puddle_batch.set_instance_transform(idx, Transform3D(basis, p_pos))
+	_puddle_batch.set_instance_custom_data(idx, Color(kind_f, seed_v, clampf(0.55 + rate * 0.40, 0.55, 0.96), _track_time))
+	_puddle_batch.visible_instance_count = maxi(_puddle_batch.visible_instance_count, idx + 1)
+	if _puddle_inst and not _puddle_inst.visible:
+		_puddle_inst.visible = true
+	_puddle_active_by_key[pkey] = {"idx": idx, "pos": p_pos, "size": sz0, "ang": ang, "aspect": aspect, "seed": seed_v}
+	_puddle_write = (_puddle_write + 1) % cap
+	_puddle_count = mini(cap, _puddle_count + 1)
+
+func _add_skid_segment(pl: Vector3, pr: Vector3, left: Vector3, right: Vector3, alpha: float, life: float, tread: int, phase: float, sand: bool) -> void:
+	var start := (pr + pl) * 0.5
+	var edge := (pr - pl) * 0.5
+	var travel := (right + left) * 0.5 - start
+	var normal := edge.cross(travel)
+	if normal.length_squared() < 1e-10:
+		return
+	var basis := Basis(edge, travel, normal.normalized())
+	var end_edge := basis.inverse() * ((right - left) * 0.5)
+	_tracks.set_instance_transform(_track_write, Transform3D(basis, start))
+	_tracks.set_instance_custom_data(_track_write, Color(end_edge.x, end_edge.y, end_edge.z, _track_time))
+	_tracks.set_instance_color(_track_write, Color(phase, float(sand), tread / 5.0, alpha))
+	_expires[_track_write] = _track_time + life
+	_tracks.visible_instance_count = maxi(_tracks.visible_instance_count, _track_write + 1)
+	if _tracks_inst and not _tracks_inst.visible:
+		_tracks_inst.visible = true
+	_track_write = (_track_write + 1) % _tracks.instance_count
+	_track_count = mini(_tracks.instance_count, _track_count + 1)
+
+func _spawn_smoke_puff(pos: Vector3, car_vel: Vector3, intensity: float, cap: int, base_col: Color = Color(0.95, 0.96, 0.99, 1.0), kind: int = 0) -> void:
+	if cap <= 0:
+		return
+	var jitter := Vector3(randf_range(-0.14, 0.14), randf_range(0.0, 0.08), randf_range(-0.14, 0.14))
+	var puff := {
+		"kind": kind,
+		"pos": pos + jitter,
+		"vel": car_vel * 0.22 + Vector3(randf_range(-0.55, 0.55), randf_range(0.65, 1.35), randf_range(-0.55, 0.55)),
+		"size": randf_range(0.50, 0.78),
+		"grow": randf_range(1.25, 1.85),
+		"rot": randf_range(0.0, TAU),
+		"rot_v": randf_range(-1.1, 1.1),
+		"age": 0.0,
+		"max_age": randf_range(1.60, 2.50),
+		"alpha": clampf(intensity * 1.05, 0.50, 0.88),
+		"col": base_col,
+	}
+	if _puffs.size() < cap:
+		_puffs.append(puff)
+	else:
+		# Recycle oldest puff cleanly
+		var oldest_i := 0
+		var oldest_a := -1.0
+		for i in range(_puffs.size()):
+			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
+			if pa > oldest_a:
+				oldest_a = pa
+				oldest_i = i
+		_puffs[oldest_i] = puff
+
+func _update_smoke_puffs(delta: float) -> void:
+	if _particles.is_empty():
+		return
+	var i := _puffs.size() - 1
+	while i >= 0:
+		var p: Dictionary = _puffs[i]
+		p["age"] = float(p["age"]) + delta
+		if float(p["age"]) >= float(p["max_age"]):
+			_puffs.remove_at(i)
+		else:
+			var vel: Vector3 = p["vel"]
+			vel.x *= maxf(0.0, 1.0 - delta * 1.6)
+			vel.z *= maxf(0.0, 1.0 - delta * 1.6)
+			vel.y = lerpf(vel.y, 0.45, clampf(delta * 1.2, 0.0, 1.0))
+			p["vel"] = vel
+			p["pos"] = (p["pos"] as Vector3) + vel * delta
+			p["size"] = float(p["size"]) + float(p["grow"]) * delta
+			p["rot"] = float(p["rot"]) + float(p["rot_v"]) * delta
+		i -= 1
+
+	var cam := get_viewport().get_camera_3d()
+	var facing := cam.global_basis if cam else Basis.IDENTITY
+	var counts := [0, 0]
+	for puff in _puffs:
+		var kind := int(puff.kind)
+		var t := float(puff.age) / float(puff.max_age)
+		var col: Color = puff.col
+		col.a = float(puff.alpha) * clampf(t / 0.10, 0, 1) * pow(1.0 - t, 1.15)
+		var basis := facing * Basis(Vector3.BACK, float(puff.rot))
+		basis = basis.scaled(Vector3.ONE * float(puff.size))
+		_particles[kind].set_instance_transform(counts[kind], Transform3D(basis, puff.pos))
+		_particles[kind].set_instance_color(counts[kind], col)
+		counts[kind] += 1
+	for kind in range(2):
+		_particles[kind].visible_instance_count = counts[kind]
+		if kind < _particle_insts.size() and _particle_insts[kind]:
+			_particle_insts[kind].visible = (counts[kind] > 0)
+
+func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color, is_diesel: bool) -> void:
+	if cap <= 0:
+		return
+	var puff := {
+		"kind": 0,
+		"is_exhaust": true,
+		"pos": pos + Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04)),
+		"vel": emit_vel + Vector3(randf_range(-0.35, 0.35), randf_range(0.55, 1.25), randf_range(-0.35, 0.35)),
+		"size": randf_range(0.22, 0.38) if is_diesel else randf_range(0.16, 0.28),
+		"grow": randf_range(0.95, 1.55) if is_diesel else randf_range(0.65, 1.05),
+		"rot": randf_range(0.0, TAU),
+		"rot_v": randf_range(-1.4, 1.4),
+		"age": 0.0,
+		"max_age": randf_range(0.95, 1.65) if is_diesel else randf_range(0.55, 1.05),
+		"alpha": clampf(intensity, 0.14, 0.78),
+		"col": base_col,
+	}
+	if _puffs.size() < cap:
+		_puffs.append(puff)
+	else:
+		var oldest_i := 0
+		var oldest_a := -1.0
+		for i in range(_puffs.size()):
+			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
+			if pa > oldest_a:
+				oldest_a = pa
+				oldest_i = i
+		_puffs[oldest_i] = puff
+
+func _spawn_spark(pos: Vector3, car_vel: Vector3, intensity: float) -> void:
+	# Authentic upstream RoR tracks/Sparks (resources/particles/dust.particle:64-119):
+	# Box emitter (0.5x0.3x0.5), TTL ~0.3s, Rotator (-180..180, spin -60..60 deg/s), Scaler (+2.6/s), DeflectorPlane (bounce 0.2)
+	var jitter := Vector3(randf_range(-0.18, 0.18), randf_range(0.02, 0.16), randf_range(-0.18, 0.18))
+	var dir_rand := Vector3(randf_range(-2.6, 2.6), randf_range(1.2, 4.2), randf_range(-2.6, 2.6))
+	var sp := {
+		"pos": pos + jitter,
+		"ground_y": pos.y,
+		"vel": -car_vel * randf_range(0.18, 0.42) + dir_rand * (0.65 + intensity * 0.65),
+		"age": 0.0,
+		"max_age": randf_range(0.24, 0.42),
+		"size": randf_range(0.24, 0.36) * (0.85 + intensity * 0.35),
+		"grow": randf_range(2.2, 3.0),
+		"rot": randf_range(-PI, PI),
+		"rot_v": deg_to_rad(randf_range(-60.0, 60.0)),
+	}
+	if _sparks.size() < MAX_SPARKS:
+		_sparks.append(sp)
+	else:
+		_sparks[randi() % MAX_SPARKS] = sp
+
+func _update_sparks(delta: float) -> void:
+	if _spark_batch == null:
+		return
+	var dt := minf(delta, 0.05)
+	var i := _sparks.size() - 1
+	while i >= 0:
+		var sp: Dictionary = _sparks[i]
+		sp["age"] = float(sp["age"]) + dt
+		if float(sp["age"]) >= float(sp["max_age"]):
+			_sparks.remove_at(i)
+		else:
+			var vel: Vector3 = sp["vel"]
+			vel.y -= 11.5 * dt
+			vel.x *= maxf(0.0, 1.0 - dt * 1.4)
+			vel.z *= maxf(0.0, 1.0 - dt * 1.4)
+			var next_pos: Vector3 = (sp["pos"] as Vector3) + vel * dt
+			var gy: float = float(sp.get("ground_y", next_pos.y - 1.0))
+			if next_pos.y < gy + 0.03 and vel.y < 0.0:
+				next_pos.y = gy + 0.03
+				vel.y = -vel.y * 0.22 # RoR DeflectorPlane bounce 0.2
+			sp["vel"] = vel
+			sp["pos"] = next_pos
+			sp["size"] = float(sp["size"]) + float(sp["grow"]) * dt
+			sp["rot"] = float(sp["rot"]) + float(sp["rot_v"]) * dt
+		i -= 1
+
+	var cam := get_viewport().get_camera_3d()
+	var facing := cam.global_basis if cam else Basis.IDENTITY
+	var cnt := mini(_sparks.size(), MAX_SPARKS)
+	for k in range(cnt):
+		var sp: Dictionary = _sparks[k]
+		var age: float = float(sp["age"])
+		var t: float = clampf(age / float(sp["max_age"]), 0.0, 1.0)
+		var pos: Vector3 = sp["pos"]
+		var sz: float = float(sp["size"])
+		var basis := facing * Basis(Vector3.BACK, float(sp["rot"]))
+		basis = basis.scaled(Vector3.ONE * sz)
+		# Authentic RoR ColourFader: starts bright white-gold (1.0,1.0,1.0,0.85), cools R:-0.25/s G:-1.0/s B:-2.0/s -> fiery orange!
+		var fade_out := pow(1.0 - t, 1.35)
+		var r := clampf(1.0 - 0.25 * age, 0.55, 1.0) * fade_out
+		var g := clampf(1.0 - 1.35 * age, 0.20, 1.0) * fade_out
+		var b := clampf(1.0 - 2.60 * age, 0.02, 1.0) * fade_out
+		var a := clampf((0.88 - 0.05 * age) * fade_out, 0.0, 1.0)
+		_spark_batch.set_instance_transform(k, Transform3D(basis, pos))
+		_spark_batch.set_instance_color(k, Color(r, g, b, a))
+	_spark_batch.visible_instance_count = cnt
+	if _spark_inst:
+		_spark_inst.visible = (cnt > 0)
+
+func get_active_spark_count() -> int:
+	return _sparks.size()
+
+func get_active_flame_count() -> int:
+	return _flames.size()
+
+func get_active_coolant_drop_count() -> int:
+	return _coolant_drops.size()
+
+func _spawn_coolant_drop(src_pos: Vector3, emit_dir: Vector3, car_vel: Vector3, ground_y: float, flow: float, pressure: float, temp_c: float, cap: int) -> void:
+	if cap <= 0:
+		return
+	var is_jet := flow >= 0.20
+	var jet_speed := (0.25 + flow * 0.85) if not is_jet else (1.35 + flow * 2.40 + clampf(pressure, 0.0, 1.5) * 1.05)
+	var spread := 0.12 if not is_jet else (0.16 + flow * 0.20)
+	var rnd := Vector3(randf_range(-spread, spread), randf_range(-spread * 0.35, spread * 0.45), randf_range(-spread, spread))
+	# Low pressure: drips nearly straight down; pressurized jet: arcs cleanly outward & slightly upward from busted radiator!
+	var horiz_dir := Vector3(emit_dir.x, 0.0, emit_dir.z)
+	if horiz_dir.length_squared() > 1e-4:
+		horiz_dir = horiz_dir.normalized()
+	else:
+		horiz_dir = Vector3(1.0, 0.0, 0.0)
+	var jet_dir := (horiz_dir * 0.92 + Vector3(0.0, -0.18 + clampf(pressure, 0.0, 1.4) * 0.24, 0.0)).normalized()
+	var dir_use := Vector3(0.0, -1.0, 0.0).lerp(jet_dir, clampf(flow * 1.55, 0.10, 1.0)).normalized()
+	var init_vel := car_vel * 0.72 + (dir_use + rnd) * jet_speed
+	var jitter := Vector3(randf_range(-0.06, 0.06), randf_range(-0.03, 0.04), randf_range(-0.06, 0.06)) * (0.6 + flow * 0.7)
+	var steam_mix := clampf((temp_c - 96.0) / 28.0, 0.0, 1.0)
+	var drop := {
+		"pos": src_pos + jitter,
+		"vel": init_vel,
+		"ground_y": ground_y,
+		"width": randf_range(0.038, 0.060) * (0.85 + flow * 0.55),
+		"age": 0.0,
+		"max_age": randf_range(0.45, 0.78),
+		"alpha": clampf(0.68 + flow * 0.28, 0.65, 0.96),
+		"steam_mix": steam_mix,
+		"splashed": false,
+	}
+	if _coolant_drops.size() < cap:
+		_coolant_drops.append(drop)
+	else:
+		_coolant_drops[randi() % cap] = drop
+
+func _update_coolant_drops(delta: float) -> void:
+	if _coolant_batch == null:
+		return
+	var dt := minf(delta, 0.05)
+	var i := _coolant_drops.size() - 1
+	while i >= 0:
+		var dr: Dictionary = _coolant_drops[i]
+		dr["age"] = float(dr["age"]) + dt
+		if float(dr["age"]) >= float(dr["max_age"]):
+			_coolant_drops.remove_at(i)
+		else:
+			var vel: Vector3 = dr["vel"]
+			vel.y -= 9.81 * dt
+			vel.x *= maxf(0.0, 1.0 - dt * 0.85)
+			vel.z *= maxf(0.0, 1.0 - dt * 0.85)
+			var next_pos: Vector3 = (dr["pos"] as Vector3) + vel * dt
+			var gy: float = float(dr["ground_y"])
+			if next_pos.y <= gy + 0.025:
+				next_pos.y = gy + 0.025
+				if not bool(dr["splashed"]):
+					dr["splashed"] = true
+					dr["vel"] = Vector3(vel.x * 0.35 + randf_range(-0.4, 0.4), maxf(0.25, absf(vel.y) * 0.16), vel.z * 0.35 + randf_range(-0.4, 0.4))
+					dr["age"] = maxf(float(dr["age"]), float(dr["max_age"]) - 0.10)
+				else:
+					dr["age"] = float(dr["max_age"])
+			else:
+				dr["vel"] = vel
+			dr["pos"] = next_pos
+		i -= 1
+
+	var cam := get_viewport().get_camera_3d()
+	var cam_pos := cam.global_position if cam else Vector3(0.0, 2.0, 5.0)
+	var cap := _coolant_batch.instance_count
+	var cnt := mini(_coolant_drops.size(), cap)
+	for k in range(cnt):
+		var dr: Dictionary = _coolant_drops[k]
+		var pos: Vector3 = dr["pos"]
+		var vel: Vector3 = dr["vel"]
+		var spd := vel.length()
+		var t: float = clampf(float(dr["age"]) / float(dr["max_age"]), 0.0, 1.0)
+		# Velocity-aligned cylindrical billboard: stretches along falling/spraying direction into a continuous jet!
+		var up_axis := (-vel / spd) if spd > 0.12 else Vector3.UP
+		var to_cam := cam_pos - pos
+		var right_axis := up_axis.cross(to_cam)
+		if right_axis.length_squared() < 1e-4:
+			right_axis = Vector3.RIGHT
+		else:
+			right_axis = right_axis.normalized()
+		var fwd_axis := right_axis.cross(up_axis).normalized()
+		var w: float = float(dr["width"]) * (1.35 if bool(dr["splashed"]) else 1.0)
+		var h: float = w * (1.15 if bool(dr["splashed"]) else clampf(1.35 + spd * 0.95, 1.35, 5.6))
+		var basis := Basis(right_axis * w, up_axis * h, fwd_axis * w)
+		var fade := clampf(t / 0.08, 0.0, 1.0) * (1.0 - smoothstep(0.70, 1.0, t))
+		_coolant_batch.set_instance_transform(k, Transform3D(basis, pos))
+		_coolant_batch.set_instance_color(k, Color(1.0, 1.0, 1.0, float(dr["alpha"]) * fade))
+		_coolant_batch.set_instance_custom_data(k, Color(float(dr["steam_mix"]), 0.0, 0.0, 0.0))
+	_coolant_batch.visible_instance_count = cnt
+	if _coolant_inst:
+		_coolant_inst.visible = (cnt > 0)
+
+func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mul: float = 1.0) -> void:
+	var jitter := Vector3(randf_range(-0.34, 0.34), randf_range(-0.02, 0.18), randf_range(-0.34, 0.34)) * size_mul
+	var fl := {
+		"pos": pos + jitter,
+		"vel": car_vel * 0.18 + Vector3(randf_range(-0.32, 0.32), randf_range(0.65, 1.45), randf_range(-0.32, 0.32)) * size_mul,
+		"size": randf_range(0.85, 1.35) * (0.80 + intensity * 0.45) * size_mul,
+		"grow": randf_range(0.45, 0.95) * size_mul,
+		"phase": randf(),
+		"age": 0.0,
+		"max_age": randf_range(0.36, 0.62) * (0.85 + 0.25 * size_mul),
+		"alpha": clampf(0.80 + intensity * 0.20, 0.72, 1.0),
+	}
+	if _flames.size() < MAX_FLAMES:
+		_flames.append(fl)
+	else:
+		_flames[randi() % MAX_FLAMES] = fl
+
+func spawn_explosion_burst(pos: Vector3, radius: float = 5.5) -> void:
+	var sc := clampf(radius / 5.5, 0.75, 1.5)
+	_blast_flash_timer = 0.42
+	_blast_flash_pos = pos + Vector3(0.0, 0.9, 0.0)
+	for _i in range(20):
+		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.15), randf_range(-1.0, 1.0)).normalized()
+		_spawn_flame_puff(pos + dir * randf_range(0.2, 1.1) * sc + Vector3(0.0, 0.35, 0.0), dir * randf_range(2.5, 6.5) * sc, 1.0, 1.75 * sc)
+	var max_smoke: int = maxi(24, SMOKE_MAX_BY_Q[smoke_quality])
+	for _s in range(14):
+		var sdir := Vector3(randf_range(-1.0, 1.0), randf_range(0.45, 1.35), randf_range(-1.0, 1.0)).normalized()
+		_spawn_smoke_puff(pos + sdir * randf_range(0.4, 1.6) * sc + Vector3(0.0, 0.85, 0.0), sdir * randf_range(3.5, 8.0) * sc, 0.94, max_smoke, Color(0.07, 0.07, 0.08, 1.0), 0)
+	for _k in range(14):
+		_spawn_spark(pos + Vector3(0.0, 0.4, 0.0), Vector3(randf_range(-8.0, 8.0), randf_range(-3.0, 2.0), randf_range(-8.0, 8.0)), 1.0)
+
+func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> void:
+	if _flame_batch == null:
+		return
+	var dt := minf(delta, 0.05)
+	var i := _flames.size() - 1
+	while i >= 0:
+		var fl: Dictionary = _flames[i]
+		fl["age"] = float(fl["age"]) + dt
+		if float(fl["age"]) >= float(fl["max_age"]):
+			_flames.remove_at(i)
+		else:
+			var vel: Vector3 = fl["vel"]
+			vel.y += 1.8 * dt
+			vel.x *= maxf(0.0, 1.0 - dt * 2.4)
+			vel.z *= maxf(0.0, 1.0 - dt * 2.4)
+			fl["vel"] = vel
+			fl["pos"] = (fl["pos"] as Vector3) + vel * dt
+			fl["size"] = float(fl["size"]) + float(fl["grow"]) * dt
+		i -= 1
+
+	var cam := get_viewport().get_camera_3d()
+	var cam_pos := cam.global_position if cam else Vector3(0.0, 2.0, 5.0)
+	var cnt := mini(_flames.size(), MAX_FLAMES)
+	for k in range(cnt):
+		var fl: Dictionary = _flames[k]
+		var t: float = clampf(float(fl["age"]) / float(fl["max_age"]), 0.0, 1.0)
+		var fpos: Vector3 = fl["pos"]
+		# Upright Y-axis cylindrical billboard so flame tongues ALWAYS rise vertically toward the sky!
+		var to_cam := Vector3(cam_pos.x - fpos.x, 0.0, cam_pos.z - fpos.z)
+		if to_cam.length_squared() < 1e-4:
+			to_cam = Vector3.BACK
+		else:
+			to_cam = to_cam.normalized()
+		var right := Vector3.UP.cross(to_cam).normalized()
+		var sz: float = float(fl["size"])
+		var basis := Basis(right * (sz * 0.82), Vector3.UP * (sz * 1.38), to_cam * sz)
+		var fade := clampf(t / 0.14, 0.0, 1.0) * pow(1.0 - t, 1.15)
+		_flame_batch.set_instance_transform(k, Transform3D(basis, fpos))
+		_flame_batch.set_instance_color(k, Color(1.0, 1.0, 1.0, float(fl["alpha"]) * fade))
+		_flame_batch.set_instance_custom_data(k, Color(float(fl.get("phase", 0.0)), t, 0.0, 0.0))
+	_flame_batch.visible_instance_count = cnt
+	if _flame_inst:
+		_flame_inst.visible = (cnt > 0)
+
+	if _fire_light != null:
+		if _blast_flash_timer > 0.0:
+			_blast_flash_timer = maxf(0.0, _blast_flash_timer - dt)
+			var bt := _blast_flash_timer / 0.42
+			_fire_light.visible = true
+			_fire_light.global_position = _blast_flash_pos
+			_fire_light.omni_range = 24.0
+			_fire_light.light_color = Color(1.0, 0.72, 0.30)
+			_fire_light.light_energy = 12.0 * bt * bt
+		elif max_fire_int > 0.02:
+			_fire_light.visible = true
+			_fire_light.global_position = light_pos
+			_fire_light.omni_range = 8.5 + max_fire_int * 4.5
+			_fire_light.light_color = Color(1.0, 0.46, 0.10)
+			var flicker := 0.82 + 0.36 * sin(_track_time * 27.0) * cos(_track_time * 17.0)
+			_fire_light.light_energy = (1.6 + max_fire_int * 3.2) * flicker
+		else:
+			_fire_light.visible = false
+			_fire_light.light_energy = 0.0

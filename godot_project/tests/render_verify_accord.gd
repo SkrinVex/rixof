@@ -1,6 +1,6 @@
 extends SceneTree
 
-const OUT_DIR := "/home/agy2/.gemini/antigravity-cli/brain/82490037-3f8e-4b8f-b6de-c574db1b977c/scratch"
+const OUT_DIR := "/home/komari/projects/rixof/rigs-of-rods/build/render_verify_accord"
 
 func _capture(filename: String) -> void:
 	await process_frame

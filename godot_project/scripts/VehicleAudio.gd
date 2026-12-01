@@ -1,0 +1,732 @@
+extends Node
+
+# Authentic Rigs of Rods .soundscript audio engine (zero hardcode!)
+# Plays real per-config vehicle WAVs: multi-layer RPM engine, tire skid, road rollin, wind, starter, shift, break, horn.
+
+var master_volume: float = 0.80
+var _stream_cache: Dictionary = {}
+
+var _engine_players: Array = [] # Flat list of all engine AudioStreamPlayer dicts (for mute/stop/test inspection)
+var _engine_groups: Array = []  # Multi-script RoR engine groups: [{cfg: Dictionary, entries: [{player, ref_pitch, is_silence}]}]
+var _engine_cfg: Dictionary = {}
+
+var _skid_player: AudioStreamPlayer = null
+var _rollin_player: AudioStreamPlayer = null
+var _wind_player: AudioStreamPlayer = null
+var _horn_player: AudioStreamPlayer = null
+var _turbo_player: AudioStreamPlayer = null
+var _airbrake_player: AudioStreamPlayer = null
+var _reverse_beep_player: AudioStreamPlayer = null
+var _hydraulics_player: AudioStreamPlayer = null
+
+var _starter_player: AudioStreamPlayer = null
+var _shift_player: AudioStreamPlayer = null
+var _break_player: AudioStreamPlayer = null
+var _blinker_player: AudioStreamPlayer = null
+var _explosion_player: AudioStreamPlayer = null
+var _seize_player: AudioStreamPlayer = null
+var _fire_loop_player: AudioStreamPlayer = null
+var _explosion_wav: AudioStreamWAV = null
+var _seize_wav: AudioStreamWAV = null
+var _fire_wav: AudioStreamWAV = null
+
+var _horn_active: bool = false
+var _last_brake_val: float = 0.0
+var _airbrake_cooldown: float = 0.0
+var _remote_3d_audio: Dictionary = {} # peer_id -> {eng: AudioStreamPlayer3D, crash: AudioStreamPlayer3D, last_dmg: int, cooldown: float}
+
+var _last_gear: int = 1
+var _last_deformed: int = 0
+var _last_broken: int = 0
+var _last_world_deformed: int = 0
+var _last_world_broken: int = 0
+var _last_world_actor_count: int = 0
+var _world_dmg_synced: bool = false
+var last_impact_play_count: int = 0
+var _last_blinker_phase: bool = false
+var _impact_cooldown: float = 0.0
+var _is_paused: bool = true
+
+# Starter sequencing: silence engine completely while starter cranks, then smoothly fade in as ignition catches!
+var _starter_mute_timer: float = 0.0
+var _engine_fade_in: float = 1.0
+var _pending_starter: bool = false
+
+func _ready() -> void:
+	set_master_volume(master_volume)
+	_build_procedural_fx_wavs()
+
+func _make_pcm16_wav(samples: PackedFloat32Array, mix_rate: int, looped: bool) -> AudioStreamWAV:
+	var n := samples.size()
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		var v := clampi(int(round(samples[i] * 32767.0)), -32767, 32767)
+		bytes[i * 2] = v & 0xFF
+		bytes[i * 2 + 1] = (v >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = mix_rate
+	wav.stereo = false
+	wav.data = bytes
+	if looped:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = n
+	else:
+		wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return wav
+
+func _build_procedural_fx_wavs() -> void:
+	var sr := 16000
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4201337
+	# 1. Fuel-tank explosion boom (sub-bass shockwave + filtered roar rumble, ~1.25s)
+	var exp_n := int(sr * 1.25)
+	var exp_s := PackedFloat32Array()
+	exp_s.resize(exp_n)
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var phase := 0.0
+	for i in range(exp_n):
+		var t := float(i) / float(sr)
+		var env := exp(-t * 3.1) * clampf(t / 0.012, 0.0, 1.0)
+		var freq := lerpf(72.0, 22.0, clampf(t * 2.2, 0.0, 1.0))
+		phase += TAU * freq / float(sr)
+		var sub := sin(phase) * exp(-t * 4.5) * 0.72
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		lp1 += (raw_n - lp1) * (0.18 if t < 0.14 else 0.065)
+		lp2 += (lp1 - lp2) * 0.12
+		exp_s[i] = clampf((sub + lp2 * 1.65) * env * 1.15, -0.98, 0.98)
+	_explosion_wav = _make_pcm16_wav(exp_s, sr, false)
+
+	# 2. Mechanical engine seizure (sharp metallic clank + piston lock crunch + winding groan, ~0.68s)
+	var sz_n := int(sr * 0.68)
+	var sz_s := PackedFloat32Array()
+	sz_s.resize(sz_n)
+	var ph_m := 0.0
+	var ph_g := 0.0
+	var lp_s := 0.0
+	for i in range(sz_n):
+		var t := float(i) / float(sr)
+		var clank_env := exp(-t * 14.0)
+		var grind_env := exp(-t * 4.8) * clampf(t / 0.015, 0.0, 1.0)
+		var f_g := lerpf(420.0, 95.0, clampf(t / 0.55, 0.0, 1.0))
+		ph_g += TAU * f_g / float(sr)
+		ph_m += TAU * 860.0 / float(sr)
+		var metallic := (sin(ph_m) * 0.5 + sin(ph_m * 2.37) * 0.35) * clank_env
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		lp_s += (raw_n - lp_s) * 0.28
+		var grind := (sin(ph_g) * 0.45 + lp_s * 0.85) * grind_env
+		sz_s[i] = clampf((metallic * 0.95 + grind * 0.75), -0.95, 0.95)
+	_seize_wav = _make_pcm16_wav(sz_s, sr, false)
+
+	# 3. Vehicle fire roar + dry crackles (looped 1.4s)
+	var fr_n := int(sr * 1.4)
+	var fr_s := PackedFloat32Array()
+	fr_s.resize(fr_n)
+	var lp_f := 0.0
+	for i in range(fr_n):
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		lp_f += (raw_n - lp_f) * 0.075
+		var crackle := (rng.randf_range(0.45, 0.95) * (1.0 if rng.randf() > 0.5 else -1.0)) if rng.randf() < 0.0045 else 0.0
+		# Smooth crossfade margins at ends for clickless looping
+		var edge := clampf(float(mini(i, fr_n - 1 - i)) / 320.0, 0.0, 1.0)
+		fr_s[i] = clampf((lp_f * 1.15 + crackle * 0.35) * edge, -0.90, 0.90)
+	_fire_wav = _make_pcm16_wav(fr_s, sr, true)
+
+func _ensure_fx_players() -> void:
+	if _explosion_wav != null and (_explosion_player == null or not is_instance_valid(_explosion_player)):
+		_explosion_player = _make_player(_explosion_wav, -1.5)
+	if _seize_wav != null and (_seize_player == null or not is_instance_valid(_seize_player)):
+		_seize_player = _make_player(_seize_wav, -2.5)
+	if _fire_wav != null and (_fire_loop_player == null or not is_instance_valid(_fire_loop_player)):
+		_fire_loop_player = _make_player(_fire_wav, -80.0)
+
+func play_explosion(intensity: float = 1.0) -> void:
+	if _is_paused:
+		return
+	_ensure_fx_players()
+	if is_instance_valid(_explosion_player):
+		_explosion_player.volume_db = linear_to_db(clampf(0.88 * intensity, 0.2, 1.0))
+		_explosion_player.pitch_scale = randf_range(0.92, 1.08)
+		_explosion_player.play(0.0)
+
+func play_engine_seize() -> void:
+	if _is_paused:
+		return
+	_ensure_fx_players()
+	if is_instance_valid(_seize_player):
+		_seize_player.volume_db = -2.0
+		_seize_player.pitch_scale = randf_range(0.94, 1.06)
+		_seize_player.play(0.0)
+
+func update_fire_audio(intensity: float) -> void:
+	if intensity <= 0.02 and _fire_loop_player == null:
+		return
+	_ensure_fx_players()
+	var gain := clampf(intensity * 0.42, 0.0, 0.45) if intensity > 0.02 else 0.0
+	_set_loop_player(_fire_loop_player, gain, 0.95 + intensity * 0.14)
+
+func set_master_volume(vol: float) -> void:
+	master_volume = clampf(vol, 0.0, 1.0)
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_mute(bus, master_volume <= 0.005)
+		if master_volume > 0.005:
+			AudioServer.set_bus_volume_db(bus, linear_to_db(master_volume))
+
+func _load_wav(path: String, looped: bool) -> AudioStream:
+	if path.is_empty():
+		return null
+	var key := path + ("|L" if looped else "|O")
+	if _stream_cache.has(key):
+		return _stream_cache[key]
+	var res: AudioStream = null
+	if ResourceLoader.exists(path):
+		var loaded := ResourceLoader.load(path)
+		if loaded is AudioStream:
+			res = loaded
+	if res == null and FileAccess.file_exists(path):
+		# Runtime WAV / OGG loader for user-imported mods in user://mods/
+		var low_p := path.to_lower()
+		if low_p.ends_with(".wav"):
+			var wav_dyn := AudioStreamWAV.load_from_file(path)
+			if wav_dyn != null:
+				res = wav_dyn
+		elif low_p.ends_with(".ogg"):
+			var ogg_dyn := AudioStreamOggVorbis.load_from_file(path)
+			if ogg_dyn != null:
+				res = ogg_dyn
+	if res == null:
+		return null
+	var st: AudioStream = res
+	if res is AudioStreamWAV:
+		var dup: AudioStreamWAV = (res as AudioStreamWAV).duplicate()
+		if looped:
+			dup.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			dup.loop_begin = 0
+			var est_samples := int(round(dup.get_length() * float(dup.mix_rate)))
+			if est_samples > 0:
+				dup.loop_end = est_samples
+		else:
+			dup.loop_mode = AudioStreamWAV.LOOP_DISABLED
+		st = dup
+	elif res is AudioStreamOggVorbis:
+		var dup_o: AudioStreamOggVorbis = (res as AudioStreamOggVorbis).duplicate()
+		dup_o.loop = looped
+		st = dup_o
+	_stream_cache[key] = st
+	return st
+
+func _make_player(stream: AudioStream, initial_db: float = -80.0) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = initial_db
+	p.bus = "Master"
+	add_child(p)
+	return p
+
+func _stop_engine_players() -> void:
+	for ep in _engine_players:
+		var p: AudioStreamPlayer = ep["player"]
+		if is_instance_valid(p) and p.playing:
+			p.stop()
+
+func stop_engine_audio() -> void:
+	_starter_mute_timer = 0.0
+	_engine_fade_in = 0.0
+	if is_instance_valid(_starter_player) and _starter_player.playing:
+		_starter_player.stop()
+	_stop_engine_players()
+
+func clear_sounds() -> void:
+	for c in get_children():
+		if c is AudioStreamPlayer:
+			(c as AudioStreamPlayer).stop()
+			c.queue_free()
+	_engine_players.clear()
+	_engine_groups.clear()
+	_engine_cfg = {}
+	_skid_player = null
+	_rollin_player = null
+	_wind_player = null
+	_horn_player = null
+	_turbo_player = null
+	_airbrake_player = null
+	_reverse_beep_player = null
+	_hydraulics_player = null
+	_starter_player = null
+	_shift_player = null
+	_break_player = null
+	_blinker_player = null
+	_explosion_player = null
+	_seize_player = null
+	_fire_loop_player = null
+	_horn_active = false
+	_last_brake_val = 0.0
+	_airbrake_cooldown = 0.0
+	_last_blinker_phase = false
+	_starter_mute_timer = 0.0
+	_engine_fade_in = 1.0
+
+func _ensure_fallback_break_player() -> void:
+	if _break_player == null or not is_instance_valid(_break_player):
+		var fb_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
+		if fb_st != null:
+			_break_player = _make_player(fb_st, -4.0)
+
+func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> void:
+	clear_sounds()
+	var snd_dir := str(entry.get("dir", "")).path_join("sounds")
+	var sounds: Dictionary = entry.get("sounds", {})
+	if sounds.is_empty():
+		# Silent props / rocks / trailers still play world-wide metal crash & impact audio immediately!
+		_ensure_fallback_break_player()
+		return
+
+	# 1. Engine soundscripts (supports BOTH single-script vehicles AND multi-script V8 diesel trucks!)
+	var eng_scripts: Array = []
+	if sounds.has("engine_scripts") and sounds["engine_scripts"] is Array and not (sounds["engine_scripts"] as Array).is_empty():
+		eng_scripts = sounds["engine_scripts"]
+	elif sounds.has("engine") and sounds["engine"] is Dictionary:
+		eng_scripts = [sounds["engine"]]
+
+	for sc in eng_scripts:
+		if not (sc is Dictionary):
+			continue
+		var sc_cfg: Dictionary = (sc as Dictionary).duplicate(true)
+		if _engine_cfg.is_empty():
+			_engine_cfg = sc_cfg
+		var layers: Array = (sc_cfg.get("sounds", []) as Array).duplicate()
+		layers.sort_custom(func(a, b): return float(a.get("ref_pitch", 0.0)) < float(b.get("ref_pitch", 0.0)))
+		var entries: Array = []
+		var has_real_sound := false
+		for ly in layers:
+			var wf: String = str(ly.get("file", ""))
+			var is_sil: bool = bool(ly.get("is_silence", false)) or (wf.to_lower().find("silence") != -1)
+			var ref_p: float = float(ly.get("ref_pitch", 2000.0))
+			if is_sil:
+				entries.append({"player": null, "ref_pitch": ref_p, "is_silence": true})
+			else:
+				var st := _load_wav(snd_dir.path_join(wf), true)
+				if st != null:
+					var p := _make_player(st, -40.0)
+					var rec := {"player": p, "ref_pitch": maxf(250.0, ref_p), "is_silence": false}
+					entries.append(rec)
+					_engine_players.append(rec)
+					has_real_sound = true
+		if has_real_sound:
+			_engine_groups.append({"cfg": sc_cfg, "entries": entries})
+
+	# Helper: pick first non-silence WAV from a soundscript dict
+	var pick_sound_file := func(sd: Dictionary, prefer_start: bool = false) -> String:
+		if prefer_start and sd.get("start_sound") is Dictionary:
+			var sf: String = str(sd["start_sound"].get("file", ""))
+			if not sf.is_empty() and sf.to_lower().find("silence") == -1:
+				return sf
+		for it in (sd.get("sounds", []) as Array):
+			if it is Dictionary:
+				var f: String = str((it as Dictionary).get("file", ""))
+				if not f.is_empty() and f.to_lower().find("silence") == -1:
+					return f
+		if sd.get("start_sound") is Dictionary:
+			return str(sd["start_sound"].get("file", ""))
+		return ""
+
+	# 2. Tire Skid (looped)
+	if sounds.has("skid"):
+		var wf: String = pick_sound_file.call(sounds["skid"], true)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_skid_player = _make_player(st, -80.0)
+
+	# 3. Rolling Tire / Road Noise (looped — skips silence anchors!)
+	if sounds.has("rollin"):
+		var wf: String = pick_sound_file.call(sounds["rollin"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_rollin_player = _make_player(st, -80.0)
+
+	# 4. Wind (looped)
+	if sounds.has("wind"):
+		var wf: String = pick_sound_file.call(sounds["wind"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_wind_player = _make_player(st, -80.0)
+
+	# 5. Horn (looped while held; fallback to Scania/Accord horn if present)
+	if sounds.has("horn"):
+		var wf: String = pick_sound_file.call(sounds["horn"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_horn_player = _make_player(st, -8.0)
+
+	# 5b. Custom Mod SoundSources: Turbo, Airbrake, Reverse Beeper, Hydraulics
+	if sounds.has("turbo"):
+		var wf: String = pick_sound_file.call(sounds["turbo"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_turbo_player = _make_player(st, -80.0)
+	if sounds.has("airbrake"):
+		var wf: String = pick_sound_file.call(sounds["airbrake"], true)
+		var st := _load_wav(snd_dir.path_join(wf), false)
+		if st != null:
+			_airbrake_player = _make_player(st, -10.0)
+	if sounds.has("reverse_beep"):
+		var wf: String = pick_sound_file.call(sounds["reverse_beep"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_reverse_beep_player = _make_player(st, -14.0)
+	if sounds.has("hydraulics"):
+		var wf: String = pick_sound_file.call(sounds["hydraulics"], false)
+		var st := _load_wav(snd_dir.path_join(wf), true)
+		if st != null:
+			_hydraulics_player = _make_player(st, -80.0)
+
+	# 6. One-shots: Starter, Shift, Crash/Break
+	if sounds.has("starter"):
+		var st_d: Dictionary = sounds["starter"]
+		# Prefer main crank loop sound (e.g. ScaniaRstart.wav 0.85s) if present, else start_sound
+		var wf: String = pick_sound_file.call(st_d, false)
+		if wf.is_empty():
+			wf = pick_sound_file.call(st_d, true)
+		var st := _load_wav(snd_dir.path_join(wf), false)
+		if st != null:
+			_starter_player = _make_player(st, -7.0)
+
+	if sounds.has("shift"):
+		var sh_d: Dictionary = sounds["shift"]
+		var wf := str(sh_d["start_sound"].get("file", "")) if sh_d.get("start_sound") is Dictionary else ""
+		var st := _load_wav(snd_dir.path_join(wf), false)
+		if st != null:
+			_shift_player = _make_player(st, -9.0)
+
+	if sounds.has("break"):
+		var br_d: Dictionary = sounds["break"]
+		var wf := ""
+		if not (br_d.get("sounds", []) as Array).is_empty():
+			wf = str(br_d["sounds"][0].get("file", ""))
+		elif br_d.get("start_sound") is Dictionary:
+			wf = str(br_d["start_sound"].get("file", ""))
+		var st := _load_wav(snd_dir.path_join(wf), false)
+		if st != null:
+			_break_player = _make_player(st, -4.0)
+	if _break_player == null:
+		# Always keep a universal metal crash/impact player even when controlling a silent prop/rock/trailer!
+		var fb_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
+		if fb_st != null:
+			_break_player = _make_player(fb_st, -4.0)
+
+	# 7. Authentic upstream RoR Turn Signal Relay Click (plays independently of engine whenever battery power is ON!)
+	var ts_st := _load_wav("res://assets/sounds/default_turn_signal.wav", false)
+	if ts_st != null:
+		_blinker_player = _make_player(ts_st, -14.0)
+
+	_last_gear = 1
+	_last_deformed = 0
+	_last_broken = 0
+	_last_blinker_phase = false
+
+	if play_starter_now:
+		play_starter()
+
+func reset_world_damage_baseline() -> void:
+	_world_dmg_synced = false
+	_last_world_deformed = 0
+	_last_world_broken = 0
+	_last_world_actor_count = 0
+
+func play_starter() -> void:
+	# Silence engine & motion loops FIRST so starter cranks cleanly before ignition fires!
+	_stop_engine_players()
+	for lp in [_skid_player, _rollin_player, _wind_player]:
+		if is_instance_valid(lp) and (lp as AudioStreamPlayer).playing:
+			(lp as AudioStreamPlayer).stop()
+	_last_deformed = 0
+	_last_broken = 0
+
+	if _starter_player != null and is_instance_valid(_starter_player):
+		var st_len := 0.65
+		if _starter_player.stream != null:
+			st_len = maxf(0.35, _starter_player.stream.get_length())
+		_starter_mute_timer = clampf(st_len * 0.85, 0.42, 0.95)
+		_engine_fade_in = 0.0
+		if not _is_paused:
+			_pending_starter = false
+			_starter_player.stop()
+			_starter_player.play(0.0)
+		else:
+			_pending_starter = true
+	else:
+		_pending_starter = false
+		_starter_mute_timer = 0.0
+		_engine_fade_in = 1.0
+
+func is_starter_cranking() -> bool:
+	return _starter_mute_timer > 0.0
+
+func set_horn_active(active: bool) -> void:
+	_horn_active = active
+	if not active and is_instance_valid(_horn_player) and _horn_player.playing:
+		_horn_player.stop()
+
+func set_paused(paused: bool) -> void:
+	_is_paused = paused
+	if paused:
+		_stop_engine_players()
+		if is_instance_valid(_starter_player) and _starter_player.playing:
+			_starter_player.stop()
+		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player]:
+			if is_instance_valid(lp) and (lp as AudioStreamPlayer).playing:
+				(lp as AudioStreamPlayer).stop()
+		for pid in _remote_3d_audio:
+			var rec: Dictionary = _remote_3d_audio[pid]
+			var eng3d: AudioStreamPlayer3D = rec.get("eng")
+			if is_instance_valid(eng3d) and eng3d.playing:
+				eng3d.stop()
+	elif _pending_starter:
+		_pending_starter = false
+		play_starter()
+
+func _set_loop_player(p: AudioStreamPlayer, gain: float, pitch: float) -> void:
+	if p == null or not is_instance_valid(p):
+		return
+	if gain <= 0.008 or _is_paused:
+		if p.playing:
+			p.stop()
+		return
+	p.pitch_scale = clampf(pitch, 0.25, 3.2)
+	p.volume_db = linear_to_db(clampf(gain, 0.001, 1.0))
+	if not p.playing:
+		p.play()
+
+func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_interior_cam: bool = false) -> void:
+	if _is_paused:
+		return
+	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+
+	var ts := clampf(time_scale, 0.20, 1.0)
+	var eng_running := bool(t.get("engine_running", true))
+	var has_contact := bool(t.get("has_contact", true))
+	var starter_act := bool(t.get("starter_active", false))
+	var blk_mode := int(t.get("blinker_mode", 0))
+	var blk_phase := bool(t.get("blinker_phase", false))
+	var rpm := float(t.get("rpm", 800.0))
+	var throttle := clampf(float(t.get("throttle", 0.0)), 0.0, 1.0)
+	var spd_kmh := float(t.get("speed_kmh", 0.0))
+	var wh_spd_kmh := float(t.get("wheel_speed_kmh", spd_kmh))
+	var wheel_slip := float(t.get("wheel_slip", 0.0))
+	var grounded := int(t.get("grounded_wheels", 4))
+	var gear := int(t.get("gear", 1))
+	var def_b := int(t.get("deformed_beams", 0))
+	var brk_b := int(t.get("broken_beams", 0))
+
+	# 0. Authentic RoR Turn Signal Relay Click (works whenever Battery Power is ON — even with engine OFF! Louder in cockpit FPV!)
+	if has_contact and blk_mode != 0:
+		if blk_phase and not _last_blinker_phase:
+			if _blinker_player != null and is_instance_valid(_blinker_player):
+				_blinker_player.volume_db = -3.5 if is_interior_cam else -16.0
+				_blinker_player.pitch_scale = clampf(ts, 0.5, 1.05)
+				_blinker_player.play(0.0)
+		_last_blinker_phase = blk_phase
+	else:
+		_last_blinker_phase = false
+		if _blinker_player != null and is_instance_valid(_blinker_player) and _blinker_player.playing:
+			_blinker_player.stop()
+
+	# 1. Multi-layer RoR Engine audio (muted when engine is OFF or while starter is cranking!)
+	if not eng_running or starter_act or rpm < 120.0:
+		_stop_engine_players()
+		_engine_fade_in = 0.0
+		if starter_act and _starter_player != null and is_instance_valid(_starter_player) and not _starter_player.playing:
+			_starter_player.play(0.0)
+	elif _starter_mute_timer > 0.0:
+		_starter_mute_timer = maxf(0.0, _starter_mute_timer - delta)
+		_stop_engine_players()
+	else:
+		_engine_fade_in = minf(1.0, _engine_fade_in + delta * 3.8)
+		var group_scale: float = 1.0 if _engine_groups.size() <= 1 else (0.72 / sqrt(float(_engine_groups.size())))
+		for grp in _engine_groups:
+			var sc_cfg: Dictionary = grp["cfg"]
+			var entries: Array = grp["entries"]
+			var n_ent: int = entries.size()
+			if n_ent == 0:
+				continue
+			var pf: Array = sc_cfg.get("pitch_factors", [0.0, 1.0])
+			var gf: Array = sc_cfg.get("gain_factors", [0.20, 0.25])
+			var p_mul: float = float(pf[1]) if pf.size() >= 2 else 1.0
+			var g_base: float = float(gf[0]) if gf.size() >= 1 else 0.20
+			var g_thr: float = float(gf[1]) if gf.size() >= 2 else 0.25
+			var raw_gain: float = clampf(g_base + g_thr * throttle, 0.0, 1.2)
+			var eng_gain: float = clampf(raw_gain * 1.15 * group_scale, 0.0, 0.80) * _engine_fade_in
+
+			for i in range(n_ent):
+				var ep: Dictionary = entries[i]
+				if bool(ep.get("is_silence", false)):
+					continue
+				var p: AudioStreamPlayer = ep["player"]
+				var ref_p: float = float(ep["ref_pitch"])
+				var weight: float = 1.0
+				if n_ent > 1:
+					var prev_p: float = float(entries[i - 1]["ref_pitch"]) if i > 0 else 0.0
+					var next_p: float = float(entries[i + 1]["ref_pitch"]) if i + 1 < n_ent else 100000.0
+					if i > 0 and rpm < ref_p:
+						weight = clampf((rpm - prev_p) / maxf(80.0, ref_p - prev_p), 0.0, 1.0)
+					elif i + 1 < n_ent and rpm > ref_p:
+						weight = clampf((next_p - rpm) / maxf(80.0, next_p - ref_p), 0.0, 1.0)
+				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts
+				_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, 2.5))
+
+	# 2. Tire Skid (authentic upstream RoR threshold: SCREECH_THRESHOLD ~ 4.8)
+	var skid_gain := 0.0
+	if grounded > 0 and wheel_slip > 4.6:
+		skid_gain = clampf((wheel_slip - 4.6) * 0.09, 0.0, 0.55)
+	_set_loop_player(_skid_player, skid_gain, (0.90 + clampf((wheel_slip - 4.6) * 0.03, 0.0, 0.35)) * ts)
+
+	# 3. Road Rolling Noise
+	var roll_gain := 0.0
+	if grounded > 0 and wh_spd_kmh > 4.0:
+		roll_gain = clampf((wh_spd_kmh - 4.0) * 0.0038, 0.0, 0.42)
+	_set_loop_player(_rollin_player, roll_gain, clampf((0.55 + wh_spd_kmh / 95.0) * ts, 0.35, 2.2))
+
+	# 4. Wind Noise
+	var wind_gain := 0.0
+	if spd_kmh > 30.0:
+		wind_gain = clampf((spd_kmh - 30.0) * 0.0032, 0.0, 0.40)
+	_set_loop_player(_wind_player, wind_gain, clampf((0.75 + spd_kmh / 180.0) * ts, 0.45, 2.2))
+
+	# 5. Gear shift one-shot (only when engine is running and not cranking)
+	if eng_running and _starter_mute_timer <= 0.0 and gear != _last_gear and _last_gear != 0 and gear != 0:
+		if _shift_player != null and is_instance_valid(_shift_player):
+			_shift_player.pitch_scale = clampf(ts, 0.4, 1.2)
+			_shift_player.play()
+	_last_gear = gear
+
+	# 6. World-wide metal crash / beam break one-shot across ALL actors immediately on impact
+	#    (never delayed until switching back to a damaged vehicle!)
+	var w_def := int(t.get("world_deformed_beams", def_b))
+	var w_brk := int(t.get("world_broken_beams", brk_b))
+	var w_cnt := int(t.get("world_actor_count", t.get("vehicle_count", 1)))
+	if not _world_dmg_synced or w_cnt != _last_world_actor_count:
+		_world_dmg_synced = true
+		_last_world_actor_count = w_cnt
+		_last_world_deformed = w_def
+		_last_world_broken = w_brk
+	else:
+		var delta_dmg := maxi(0, w_def - _last_world_deformed) + maxi(0, w_brk - _last_world_broken) * 3
+		if delta_dmg >= 4 and _impact_cooldown <= 0.0:
+			if _break_player != null and is_instance_valid(_break_player):
+				var intensity := clampf(float(delta_dmg) / 28.0, 0.25, 1.0)
+				_break_player.volume_db = linear_to_db(intensity * 0.85)
+				_break_player.pitch_scale = clampf((0.88 + randf() * 0.24) * ts, 0.35, 1.4)
+				_break_player.play()
+				last_impact_play_count += 1
+				_impact_cooldown = 0.14
+		_last_world_deformed = w_def
+		_last_world_broken = w_brk
+	# 7. Custom Mod Sounds: Horn, Turbo Spool, Airbrake Purge, Reverse Beeper, Hydraulics
+	_airbrake_cooldown = maxf(0.0, _airbrake_cooldown - delta)
+	_set_loop_player(_horn_player, 0.55 if (_horn_active and has_contact) else 0.0, 1.0 * ts)
+
+	var turbo_gain := 0.0
+	var redline := maxf(1800.0, float(t.get("redline_rpm", 5500.0)))
+	if eng_running and _starter_mute_timer <= 0.0 and throttle > 0.25 and rpm > redline * 0.35:
+		turbo_gain = clampf((rpm / redline - 0.30) * throttle * 0.45, 0.0, 0.38)
+	_set_loop_player(_turbo_player, turbo_gain, clampf((0.65 + (rpm / redline) * 0.95) * ts, 0.4, 2.2))
+
+	var cur_brake := float(t.get("brake", 0.0))
+	if _last_brake_val > 0.45 and cur_brake < 0.10 and _airbrake_cooldown <= 0.0:
+		if _airbrake_player != null and is_instance_valid(_airbrake_player):
+			_airbrake_player.pitch_scale = clampf(ts, 0.5, 1.2)
+			_airbrake_player.play(0.0)
+			_airbrake_cooldown = 0.75
+	_last_brake_val = cur_brake
+
+	var rev_beep_on := has_contact and eng_running and gear < 0
+	_set_loop_player(_reverse_beep_player, 0.32 if rev_beep_on else 0.0, 1.0 * ts)
+
+	var hyd_moving := bool(t.get("hydraulics_moving", false))
+	_set_loop_player(_hydraulics_player, 0.34 if (hyd_moving and has_contact) else 0.0, 1.0 * ts)
+
+	_last_deformed = def_b
+	_last_broken = brk_b
+
+func update_remote_peer_audio(peer_id: String, world_pos: Vector3, rpm: float, max_rpm: float, throttle: float, running: bool, dmg_total: int, delta: float, time_scale: float = 1.0) -> void:
+	if peer_id.is_empty():
+		return
+	if not _remote_3d_audio.has(peer_id):
+		var eng_st := _load_wav("res://assets/vehicles/accord/sounds/accord2000.wav", true)
+		var brk_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
+		var eng3d := AudioStreamPlayer3D.new()
+		eng3d.name = "RemoteEng3D_" + peer_id
+		eng3d.stream = eng_st
+		eng3d.unit_size = 7.0
+		eng3d.max_distance = 75.0
+		eng3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		eng3d.volume_db = -80.0
+		eng3d.bus = "Master"
+		add_child(eng3d)
+
+		var crash3d := AudioStreamPlayer3D.new()
+		crash3d.name = "RemoteCrash3D_" + peer_id
+		crash3d.stream = brk_st
+		crash3d.unit_size = 10.0
+		crash3d.max_distance = 90.0
+		crash3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		crash3d.volume_db = -4.0
+		crash3d.bus = "Master"
+		add_child(crash3d)
+
+		_remote_3d_audio[peer_id] = {
+			"eng": eng3d,
+			"crash": crash3d,
+			"last_dmg": dmg_total,
+			"cooldown": 0.0,
+		}
+
+	var rec: Dictionary = _remote_3d_audio[peer_id]
+	var eng3d: AudioStreamPlayer3D = rec["eng"]
+	var crash3d: AudioStreamPlayer3D = rec["crash"]
+	rec["cooldown"] = maxf(0.0, float(rec["cooldown"]) - delta)
+
+	if is_instance_valid(eng3d):
+		eng3d.global_position = world_pos
+		if _is_paused or not running or rpm < 120.0:
+			if eng3d.playing:
+				eng3d.stop()
+		else:
+			var ts := clampf(time_scale, 0.25, 1.0)
+			var gain := clampf(0.18 + clampf(throttle, 0.0, 1.0) * 0.34, 0.05, 0.56)
+			var norm_rpm := clampf(rpm / maxf(1800.0, max_rpm), 0.12, 1.4)
+			eng3d.volume_db = linear_to_db(gain)
+			eng3d.pitch_scale = clampf((0.48 + norm_rpm * 1.45) * ts, 0.35, 2.4)
+			if not eng3d.playing and eng3d.stream != null:
+				eng3d.play()
+
+	if is_instance_valid(crash3d):
+		crash3d.global_position = world_pos
+		var prev_dmg: int = int(rec["last_dmg"])
+		var dd := maxi(0, dmg_total - prev_dmg)
+		rec["last_dmg"] = dmg_total
+		if dd >= 4 and float(rec["cooldown"]) <= 0.0 and not _is_paused and crash3d.stream != null:
+			var inten := clampf(float(dd) / 24.0, 0.3, 1.0)
+			crash3d.volume_db = linear_to_db(inten * 0.85)
+			crash3d.pitch_scale = clampf(0.88 + randf() * 0.24, 0.5, 1.35)
+			crash3d.play(0.0)
+			rec["cooldown"] = 0.18
+
+func remove_remote_peer_audio(peer_id: String) -> void:
+	if not _remote_3d_audio.has(peer_id):
+		return
+	var rec: Dictionary = _remote_3d_audio[peer_id]
+	for k in ["eng", "crash"]:
+		var n: AudioStreamPlayer3D = rec.get(k)
+		if is_instance_valid(n):
+			n.stop()
+			n.queue_free()
+	_remote_3d_audio.erase(peer_id)
+
+func clear_remote_peer_audio() -> void:
+	for pid in _remote_3d_audio.keys():
+		remove_remote_peer_audio(str(pid))

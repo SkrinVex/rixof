@@ -1,13 +1,24 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/GaugeCluster.gd" id="2_gauges"]
+[ext_resource type="Script" path="res://scripts/HudIcon.gd" id="3_icon"]
+[ext_resource type="Script" path="res://scripts/RadialMenu.gd" id="4_radial"]
+[ext_resource type="Script" path="res://scripts/DamageDiagram.gd" id="5_damage"]
+[ext_resource type="Script" path="res://scripts/VehicleAudio.gd" id="6_audio"]
+[ext_resource type="Script" path="res://scripts/TireEffects.gd" id="7_tirefx"]
+[ext_resource type="Script" path="res://scripts/AnalogClutchPedal.gd" id="8_clutch"]
+[ext_resource type="Script" path="res://scripts/BootSplashOverlay.gd" id="9_splash"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
-sky_top_color = Color(0.18, 0.27, 0.40, 1)
-sky_horizon_color = Color(0.45, 0.53, 0.63, 1)
-ground_bottom_color = Color(0.14, 0.16, 0.19, 1)
-ground_horizon_color = Color(0.32, 0.36, 0.41, 1)
+sky_top_color = Color(0.14, 0.36, 0.72, 1)
+sky_horizon_color = Color(0.66, 0.80, 0.94, 1)
+sky_curve = 0.16
+ground_bottom_color = Color(0.16, 0.15, 0.14, 1)
+ground_horizon_color = Color(0.46, 0.44, 0.40, 1)
+ground_curve = 0.06
+sun_angle_max = 22.0
+sun_curve = 0.10
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("ProceduralSkyMaterial_1")
@@ -15,9 +26,33 @@ sky_material = SubResource("ProceduralSkyMaterial_1")
 [sub_resource type="Environment" id="Environment_1"]
 background_mode = 2
 sky = SubResource("Sky_1")
-ambient_light_source = 2
-ambient_light_color = Color(0.76, 0.80, 0.86, 1)
-ambient_light_energy = 0.85
+ambient_light_source = 3
+ambient_light_color = Color(0.56, 0.64, 0.76, 1)
+ambient_light_sky_contribution = 0.82
+ambient_light_energy = 0.58
+tonemap_mode = 3
+tonemap_exposure = 1.04
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.32
+glow_strength = 0.78
+glow_bloom = 0.08
+glow_blend_mode = 1
+glow_hdr_threshold = 1.15
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.64, 0.77, 0.91, 1)
+fog_light_energy = 0.92
+fog_sun_scatter = 0.36
+fog_density = 0.42
+fog_aerial_perspective = 0.60
+fog_sky_affect = 0.18
+fog_depth_begin = 150.0
+fog_depth_end = 1100.0
+adjustment_enabled = true
+adjustment_brightness = 1.01
+adjustment_contrast = 1.06
+adjustment_saturation = 1.08
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -26,34 +61,45 @@ script = ExtResource("1_main")
 environment = SubResource("Environment_1")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 512, 25, 512)
-light_energy = 1.4
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 256, 40, 256)
+light_color = Color(1, 0.96, 0.89, 1)
+light_energy = 1.35
 shadow_enabled = true
-directional_shadow_max_distance = 120.0
+shadow_bias = 0.12
+shadow_normal_bias = 1.8
+directional_shadow_mode = 1
+directional_shadow_split_1 = 0.22
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.78
+directional_shadow_max_distance = 75.0
 
 [node name="Camera3D" type="Camera3D" parent="."]
-position = Vector3(520, 4, 520)
+position = Vector3(264, 4, 264)
 fov = 60.0
 near = 0.15
-far = 600.0
+far = 900.0
 
 [node name="RoRSimulationNode" type="RoRSimulationNode" parent="."]
 
 [node name="TerrainMesh" type="MeshInstance3D" parent="."]
 
+[node name="TerrainObjectsRoot" type="Node3D" parent="."]
+
 [node name="ObstaclesRoot" type="Node3D" parent="."]
 
-[node name="VehicleBodyMesh" type="MeshInstance3D" parent="."]
+[node name="VehiclesRoot" type="Node3D" parent="."]
 
-[node name="VehicleWheelMesh" type="MeshInstance3D" parent="."]
+[node name="EffectsRoot" type="Node3D" parent="."]
 
-[node name="VehicleBeamMesh" type="MeshInstance3D" parent="."]
+[node name="TireEffects" type="Node3D" parent="."]
+script = ExtResource("7_tirefx")
 
-[node name="FlexBodyRoot" type="Node3D" parent="."]
+[node name="VehicleAudio" type="Node" parent="."]
+script = ExtResource("6_audio")
 
 [node name="DashViewport" type="SubViewport" parent="."]
 transparent_bg = false
-render_target_update_mode = 4
+render_target_update_mode = 1
 size = Vector2i(512, 512)
 
 [node name="DashBG" type="ColorRect" parent="DashViewport"]
@@ -72,47 +118,235 @@ script = ExtResource("2_gauges")
 [node name="UILayer" type="CanvasLayer" parent="."]
 
 [node name="MainMenuPanel" type="PanelContainer" parent="UILayer"]
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 36.0
+offset_top = 28.0
+offset_right = 446.0
+offset_bottom = -28.0
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/MainMenuPanel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="BrandTopSpace" type="Control" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+
+[node name="AccentBar" type="ColorRect" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(68, 5)
+layout_mode = 2
+size_flags_horizontal = 0
+color = Color(0.92, 0.40, 0.12, 0.96)
+
+[node name="Title" type="Label" parent="UILayer/MainMenuPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 54
+text = "RIXOF"
+
+[node name="AuthorBadge" type="Label" parent="UILayer/MainMenuPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.82, 0.52, 0.30, 0.92)
+theme_override_font_sizes/font_size = 14
+text = "BY SKRINVEX"
+
+[node name="MenuGap" type="Control" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+
+[node name="BtnPlay" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "PLAY"
+
+[node name="BtnGarage" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+theme_override_font_sizes/font_size = 19
+text = "GARAGE"
+
+[node name="BtnSettings" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 62)
+layout_mode = 2
+theme_override_font_sizes/font_size = 19
+text = "SETTINGS"
+
+[node name="BottomSpacer" type="Control" parent="UILayer/MainMenuPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="BtnExit" type="Button" parent="UILayer/MainMenuPanel/VBox"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "EXIT"
+
+[node name="MapSelectorPanel" type="PanelContainer" parent="UILayer"]
+visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -210.0
-offset_top = -152.0
-offset_right = 210.0
-offset_bottom = 152.0
+offset_left = -430.0
+offset_top = -270.0
+offset_right = 430.0
+offset_bottom = 270.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/MainMenuPanel"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/MapSelectorPanel"]
 layout_mode = 2
-theme_override_constants/separation = 14
-alignment = 1
+theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="UILayer/MainMenuPanel/VBox"]
+[node name="Header" type="HBoxContainer" parent="UILayer/MapSelectorPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.94, 0.96, 0.98, 1)
-theme_override_font_sizes/font_size = 24
-text = "RIGS OF RODS MOBILE"
-horizontal_alignment = 1
 
-[node name="BtnPlay" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 52)
+[node name="Heading" type="Label" parent="UILayer/MapSelectorPanel/VBox/Header"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "PLAY"
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.96, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "FREEROAM  •  SELECT MAP"
 
-[node name="BtnSettings" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 48)
+[node name="BtnMapBack" type="Button" parent="UILayer/MapSelectorPanel/VBox/Header"]
+custom_minimum_size = Vector2(96, 38)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "SETTINGS"
+text = "BACK"
 
-[node name="BtnExit" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 48)
+[node name="Scroll" type="ScrollContainer" parent="UILayer/MapSelectorPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "EXIT"
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Grid" type="GridContainer" parent="UILayer/MapSelectorPanel/VBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 14
+columns = 2
+
+[node name="Footer" type="HBoxContainer" parent="UILayer/MapSelectorPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SelectedInfo" type="Label" parent="UILayer/MapSelectorPanel/VBox/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.85, 1)
+theme_override_font_sizes/font_size = 13
+text = "Select a map to load"
+
+[node name="BtnMapLoad" type="Button" parent="UILayer/MapSelectorPanel/VBox/Footer"]
+custom_minimum_size = Vector2(180, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "LOAD & DRIVE"
+
+[node name="VehicleSelectorPanel" type="PanelContainer" parent="UILayer"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -275.0
+offset_right = 480.0
+offset_bottom = 275.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/VehicleSelectorPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox"]
+layout_mode = 2
+
+[node name="Heading" type="Label" parent="UILayer/VehicleSelectorPanel/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.96, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "VEHICLES  |  GARAGE"
+
+[node name="SlotCountLabel" type="Label" parent="UILayer/VehicleSelectorPanel/VBox/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.56, 0.22, 1)
+theme_override_font_sizes/font_size = 13
+text = "ACTIVE VEHICLES: 1 / 5"
+
+[node name="BtnVehicleBack" type="Button" parent="UILayer/VehicleSelectorPanel/VBox/Header"]
+custom_minimum_size = Vector2(96, 38)
+layout_mode = 2
+text = "BACK"
+
+[node name="BodySplit" type="HBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="Scroll" type="ScrollContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+size_flags_stretch_ratio = 1.25
+horizontal_scroll_mode = 0
+
+[node name="Grid" type="GridContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+columns = 2
+
+[node name="SpecsPanel" type="PanelContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PreviewImage" type="TextureRect" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="TitleLabel" type="Label" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.99, 1, 1)
+theme_override_font_sizes/font_size = 17
+text = "Honda Accord Hatchback"
+
+[node name="SpecsList" type="VBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 5
+
+[node name="ActionButtons" type="HBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BtnVehicleReplace" type="Button" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox/ActionButtons"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "REPLACE"
+
+[node name="BtnVehicleSpawnNew" type="Button" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox/ActionButtons"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "SPAWN NEW"
 
 [node name="SettingsPanel" type="PanelContainer" parent="UILayer"]
 visible = false
@@ -121,67 +355,316 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -260.0
-offset_top = -200.0
-offset_right = 260.0
-offset_bottom = 200.0
+offset_left = -340.0
+offset_top = -295.0
+offset_right = 340.0
+offset_bottom = 295.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="UILayer/SettingsPanel"]
 layout_mode = 2
-theme_override_constants/separation = 12
-alignment = 1
+theme_override_constants/separation = 14
 
 [node name="Heading" type="Label" parent="UILayer/SettingsPanel/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.92, 0.94, 0.97, 1)
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 20
 text = "SETTINGS"
 horizontal_alignment = 1
 
-[node name="BtnVehicle" type="Button" parent="UILayer/SettingsPanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
-layout_mode = 2
-text = "VEHICLE: DAF Semi Truck"
-
-[node name="SensRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox"]
+[node name="TabsBar" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="LblSensTitle" type="Label" parent="UILayer/SettingsPanel/VBox/SensRow"]
+[node name="BtnTabGameplay" type="Button" parent="UILayer/SettingsPanel/VBox/TabsBar"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "GAMEPLAY"
+
+[node name="BtnTabGraphics" type="Button" parent="UILayer/SettingsPanel/VBox/TabsBar"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "GRAPHICS"
+
+[node name="BtnTabAudio" type="Button" parent="UILayer/SettingsPanel/VBox/TabsBar"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "AUDIO"
+
+[node name="BtnTabGamepad" type="Button" parent="UILayer/SettingsPanel/VBox/TabsBar"]
+visible = false
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "GAMEPAD"
+
+[node name="TabGameplay" type="VBoxContainer" parent="UILayer/SettingsPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="BtnGearbox" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "GEARBOX: AUTOMATIC"
+
+[node name="BtnAutoStart" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "AUTO-START ENGINE: ON"
+
+[node name="SensRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGameplay"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LblSensTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabGameplay/SensRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
 text = "STEERING SENSITIVITY"
 
-[node name="BtnSensDown" type="Button" parent="UILayer/SettingsPanel/VBox/SensRow"]
-custom_minimum_size = Vector2(52, 44)
+[node name="BtnSensDown" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay/SensRow"]
+custom_minimum_size = Vector2(56, 48)
 layout_mode = 2
+theme_override_font_sizes/font_size = 18
 text = "-"
 
-[node name="LblSensVal" type="Label" parent="UILayer/SettingsPanel/VBox/SensRow"]
-custom_minimum_size = Vector2(64, 0)
+[node name="LblSensVal" type="Label" parent="UILayer/SettingsPanel/VBox/TabGameplay/SensRow"]
+custom_minimum_size = Vector2(68, 0)
 layout_mode = 2
+theme_override_font_sizes/font_size = 15
 text = "1.0x"
 horizontal_alignment = 1
 
-[node name="BtnSensUp" type="Button" parent="UILayer/SettingsPanel/VBox/SensRow"]
-custom_minimum_size = Vector2(52, 44)
+[node name="BtnSensUp" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay/SensRow"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "+"
+
+[node name="UiScaleRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGameplay"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LblScaleTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabGameplay/UiScaleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "UI SCALE"
+
+[node name="BtnScaleDown" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay/UiScaleRow"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "-"
+
+[node name="LblScaleVal" type="Label" parent="UILayer/SettingsPanel/VBox/TabGameplay/UiScaleRow"]
+custom_minimum_size = Vector2(104, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "AUTO (1.0x)"
+horizontal_alignment = 1
+
+[node name="BtnScaleUp" type="Button" parent="UILayer/SettingsPanel/VBox/TabGameplay/UiScaleRow"]
+custom_minimum_size = Vector2(56, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "+"
+
+[node name="TabGraphics" type="VBoxContainer" parent="UILayer/SettingsPanel/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="BtnGfxPreset" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "QUALITY PRESET: MEDIUM"
+
+[node name="BtnRenderScale" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "RENDER SCALE: 85%"
+
+[node name="BtnShadows" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "SHADOWS: LOW"
+
+[node name="BtnViewDist" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "VIEW DISTANCE: MEDIUM"
+
+[node name="BtnTireSmoke" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "TIRE SMOKE: MEDIUM"
+
+[node name="BtnSkidmarks" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "SKIDMARKS: MEDIUM"
+
+[node name="BtnBeamOverlay" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "SKELETON: Hidden"
+
+[node name="TabAudio" type="VBoxContainer" parent="UILayer/SettingsPanel/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="VolRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox/TabAudio"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LblVolTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabAudio/VolRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SOUND VOLUME"
+
+[node name="VolSlider" type="HSlider" parent="UILayer/SettingsPanel/VBox/TabAudio/VolRow"]
+custom_minimum_size = Vector2(180, 28)
+layout_mode = 2
+size_flags_vertical = 4
+min_value = 0.0
+max_value = 100.0
+step = 5.0
+value = 80.0
+
+[node name="LblVolVal" type="Label" parent="UILayer/SettingsPanel/VBox/TabAudio/VolRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 2
+
+[node name="TabGamepad" type="ScrollContainer" parent="UILayer/SettingsPanel/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGamepad"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="LblGamepadDevice" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.90, 0.70, 0.95)
+theme_override_font_sizes/font_size = 12
+text = "CONNECTED: Controller"
+
+[node name="DeadzoneRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LblTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/DeadzoneRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "STICK DEADZONE"
+
+[node name="BtnDzDown" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/DeadzoneRow"]
+custom_minimum_size = Vector2(44, 32)
+layout_mode = 2
+text = "-"
+
+[node name="LblDzVal" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/DeadzoneRow"]
+custom_minimum_size = Vector2(54, 0)
+layout_mode = 2
+text = "10%"
+horizontal_alignment = 1
+
+[node name="BtnDzUp" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/DeadzoneRow"]
+custom_minimum_size = Vector2(44, 32)
 layout_mode = 2
 text = "+"
 
-[node name="BtnGearbox" type="Button" parent="UILayer/SettingsPanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+[node name="LinRow" type="HBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
 layout_mode = 2
-text = "GEARBOX: AUTOMATIC"
+theme_override_constants/separation = 8
 
-[node name="BtnBeamOverlay" type="Button" parent="UILayer/SettingsPanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+[node name="LblTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/LinRow"]
 layout_mode = 2
-text = "SKELETON: All + Stress"
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "STEER RESPONSE CURVE"
+
+[node name="BtnLinDown" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/LinRow"]
+custom_minimum_size = Vector2(44, 32)
+layout_mode = 2
+text = "-"
+
+[node name="LblLinVal" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/LinRow"]
+custom_minimum_size = Vector2(54, 0)
+layout_mode = 2
+text = "1.4x"
+horizontal_alignment = 1
+
+[node name="BtnLinUp" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/LinRow"]
+custom_minimum_size = Vector2(44, 32)
+layout_mode = 2
+text = "+"
+
+[node name="BtnGpLayout" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "LAYOUT: STANDARD (B/X GEARS • LB CLUTCH)"
+
+[node name="BtnGpAutoHide" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "AUTO-HIDE TOUCH HUD: ON"
+
+[node name="BtnGpRumble" type="Button" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "VIBRATION / RUMBLE: ON"
+
+[node name="GuideCard" type="PanelContainer" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox"]
+layout_mode = 2
+
+[node name="GuideVBox" type="VBoxContainer" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/GuideCard"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="GuideTitle" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/GuideCard/GuideVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.95, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "CONTROLLER BINDINGS"
+
+[node name="LblGpGuide" type="Label" parent="UILayer/SettingsPanel/VBox/TabGamepad/VBox/GuideCard/GuideVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.74, 0.80, 0.88, 0.96)
+theme_override_font_sizes/font_size = 11
+text = "L-Stick: Steer   |   R-Stick: Camera Orbit / Look
+RT / LT: Analog Gas & Brake   |   A: Handbrake (P)
+B / X: Shift + / -   |   LB: Analog Clutch
+Y: Switch Camera   |   Select / L3: Radial Menu
+D-Pad L/R/Up: Turn Signals & Hazards   |   D-Pad Down: Ignition
+Start: Pause   |   Touch screen anytime to restore touch HUD"
 
 [node name="BtnBack" type="Button" parent="UILayer/SettingsPanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "BACK"
 
@@ -192,16 +675,16 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -170.0
-offset_right = 200.0
-offset_bottom = 170.0
+offset_left = -215.0
+offset_top = -220.0
+offset_right = 215.0
+offset_bottom = 220.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="UILayer/PausePanel"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="Title" type="Label" parent="UILayer/PausePanel/VBox"]
@@ -216,17 +699,27 @@ layout_mode = 2
 text = "RESUME"
 
 [node name="BtnPauseReset" type="Button" parent="UILayer/PausePanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 text = "RESET VEHICLE"
 
+[node name="BtnPauseVehicles" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "CHANGE VEHICLE"
+
+[node name="BtnPauseMaps" type="Button" parent="UILayer/PausePanel/VBox"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "CHANGE MAP"
+
 [node name="BtnPauseSettings" type="Button" parent="UILayer/PausePanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 text = "SETTINGS"
 
 [node name="BtnPauseMenu" type="Button" parent="UILayer/PausePanel/VBox"]
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 text = "MAIN MENU"
 
@@ -244,47 +737,427 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="TopBar" type="PanelContainer" parent="UILayer/HUDRoot"]
+[node name="TopBar" type="HBoxContainer" parent="UILayer/HUDRoot"]
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 52.0
+offset_bottom = 48.0
 grow_horizontal = 2
+theme_override_constants/separation = 10
+mouse_filter = 2
 
-[node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/TopBar"]
+[node name="StatusPill" type="PanelContainer" parent="UILayer/HUDRoot/TopBar"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/TopBar/StatusPill"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="AccentBar" type="ColorRect" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
+custom_minimum_size = Vector2(4, 28)
+layout_mode = 2
+color = Color(1, 0.44, 0.12, 1)
+
+[node name="TelemetryLabel" type="Label" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
+theme_override_font_sizes/font_size = 15
+text = "Vehicle"
+
+[node name="DamageBadge" type="Label" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.42, 0.22, 1)
+theme_override_font_sizes/font_size = 14
+text = "DMG 0"
+
+[node name="Spacer" type="Control" parent="UILayer/HUDRoot/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="ActionPill" type="PanelContainer" parent="UILayer/HUDRoot/TopBar"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/TopBar/ActionPill"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="BtnRadial" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(54, 44)
+layout_mode = 2
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox/BtnRadial"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "radial"
+
+[node name="BtnCam" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(88, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "CHASE"
+
+[node name="BtnSwitchCar" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+visible = false
+custom_minimum_size = Vector2(84, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "CAR 1/1"
+
+[node name="BtnSlowMo" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(68, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "1.0x"
+
+[node name="BtnSignals" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(48, 44)
+layout_mode = 2
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox/BtnSignals"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "signals"
+
+[node name="BtnReset" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(48, 44)
+layout_mode = 2
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox/BtnReset"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "reset"
+
+[node name="BtnPause" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(48, 44)
+layout_mode = 2
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox/BtnPause"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "pause"
+
+[node name="BtnMenu" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
+custom_minimum_size = Vector2(48, 44)
+layout_mode = 2
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox/BtnMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "menu"
+
+[node name="SlowMoDropdown" type="PanelContainer" parent="UILayer/HUDRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -316.0
+offset_top = 68.0
+offset_right = 0.0
+offset_bottom = 192.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/SlowMoDropdown"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TitleLabel" type="Label" parent="UILayer/HUDRoot/SlowMoDropdown/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "TIME SCALE  |  1.00x"
+
+[node name="Slider" type="HSlider" parent="UILayer/HUDRoot/SlowMoDropdown/VBox"]
+layout_mode = 2
+min_value = 0.05
+max_value = 1.0
+step = 0.05
+value = 1.0
+
+[node name="Presets" type="HBoxContainer" parent="UILayer/HUDRoot/SlowMoDropdown/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="TelemetryLabel" type="Label" parent="UILayer/HUDRoot/TopBar/HBox"]
+[node name="Btn01" type="Button" parent="UILayer/HUDRoot/SlowMoDropdown/VBox/Presets"]
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.90, 0.92, 0.95, 1)
+theme_override_font_sizes/font_size = 13
+text = "0.1x"
+
+[node name="Btn025" type="Button" parent="UILayer/HUDRoot/SlowMoDropdown/VBox/Presets"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "0.25x"
+
+[node name="Btn05" type="Button" parent="UILayer/HUDRoot/SlowMoDropdown/VBox/Presets"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "0.5x"
+
+[node name="Btn10" type="Button" parent="UILayer/HUDRoot/SlowMoDropdown/VBox/Presets"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "1.0x"
+
+[node name="DamagePanel" type="PanelContainer" parent="UILayer/HUDRoot"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 0.0
+offset_top = 68.0
+offset_right = 104.0
+offset_bottom = 260.0
+mouse_filter = 2
+
+[node name="DamageDiagram" type="Control" parent="UILayer/HUDRoot/DamagePanel"]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("5_damage")
+
+[node name="SignalsDropdown" type="PanelContainer" parent="UILayer/HUDRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -256.0
+offset_top = 68.0
+offset_right = 0.0
+offset_bottom = 132.0
+grow_horizontal = 0
+
+[node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/SignalsDropdown"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="Headlights" type="Button" parent="UILayer/HUDRoot/SignalsDropdown/HBox"]
+custom_minimum_size = Vector2(88, 44)
+text = "LIGHTS"
+toggle_mode = true
+tooltip_text = "Headlights"
+
+[node name="BtnSigLeft" type="Button" parent="UILayer/HUDRoot/SignalsDropdown/HBox"]
+custom_minimum_size = Vector2(68, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/SignalsDropdown/HBox/BtnSigLeft"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "sig_left"
+
+[node name="BtnSigHazard" type="Button" parent="UILayer/HUDRoot/SignalsDropdown/HBox"]
+custom_minimum_size = Vector2(68, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/SignalsDropdown/HBox/BtnSigHazard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "sig_hazard"
+
+[node name="BtnSigRight" type="Button" parent="UILayer/HUDRoot/SignalsDropdown/HBox"]
+custom_minimum_size = Vector2(68, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+text = ""
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/SignalsDropdown/HBox/BtnSigRight"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "sig_right"
+
+[node name="VehiclePanel" type="PanelContainer" parent="UILayer/HUDRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -356.0
+offset_top = 68.0
+offset_right = 0.0
+offset_bottom = 236.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/VehiclePanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="UILayer/HUDRoot/VehiclePanel/VBox"]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="UILayer/HUDRoot/VehiclePanel/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "IGNITION & ENGINE"
+
+[node name="BtnClose" type="Button" parent="UILayer/HUDRoot/VehiclePanel/VBox/Header"]
+custom_minimum_size = Vector2(40, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "X"
+
+[node name="PowerRow" type="HBoxContainer" parent="UILayer/HUDRoot/VehiclePanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LblPower" type="Label" parent="UILayer/HUDRoot/VehiclePanel/VBox/PowerRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.84, 0.89, 0.95, 1)
 theme_override_font_sizes/font_size = 14
-text = "1988 Honda Accord"
+text = "POWER: ON"
 
-[node name="BtnCam" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
-custom_minimum_size = Vector2(128, 36)
+[node name="BtnPowerToggle" type="Button" parent="UILayer/HUDRoot/VehiclePanel/VBox/PowerRow"]
+custom_minimum_size = Vector2(144, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "CAM: Chase Orbit"
+theme_override_font_sizes/font_size = 13
+text = "POWER OFF"
 
-[node name="BtnReset" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
-custom_minimum_size = Vector2(72, 36)
+[node name="EngineRow" type="HBoxContainer" parent="UILayer/HUDRoot/VehiclePanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "RESET"
+theme_override_constants/separation = 10
 
-[node name="BtnPause" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
-custom_minimum_size = Vector2(72, 36)
+[node name="LblEngine" type="Label" parent="UILayer/HUDRoot/VehiclePanel/VBox/EngineRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "PAUSE"
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.84, 0.89, 0.95, 1)
+theme_override_font_sizes/font_size = 14
+text = "ENGINE: RUNNING"
 
-[node name="BtnMenu" type="Button" parent="UILayer/HUDRoot/TopBar/HBox"]
-custom_minimum_size = Vector2(72, 36)
+[node name="BtnEngineToggle" type="Button" parent="UILayer/HUDRoot/VehiclePanel/VBox/EngineRow"]
+custom_minimum_size = Vector2(144, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "MENU"
+theme_override_font_sizes/font_size = 13
+text = "STOP ENGINE"
+
+[node name="CommandsPanel" type="PanelContainer" parent="UILayer/HUDRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -396.0
+offset_top = 68.0
+offset_right = 0.0
+offset_bottom = 448.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/CommandsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="UILayer/HUDRoot/CommandsPanel/VBox"]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="UILayer/HUDRoot/CommandsPanel/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 1)
+theme_override_font_sizes/font_size = 16
+text = "VEHICLE COMMANDS"
+
+[node name="BtnClose" type="Button" parent="UILayer/HUDRoot/CommandsPanel/VBox/Header"]
+custom_minimum_size = Vector2(42, 36)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "X"
+
+[node name="Scroll" type="ScrollContainer" parent="UILayer/HUDRoot/CommandsPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="CmdList" type="VBoxContainer" parent="UILayer/HUDRoot/CommandsPanel/VBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 9
+
+[node name="BulkRow" type="HBoxContainer" parent="UILayer/HUDRoot/CommandsPanel/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="BtnAllOpen" type="Button" parent="UILayer/HUDRoot/CommandsPanel/VBox/BulkRow"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
+text = "OPEN ALL"
+
+[node name="BtnAllClose" type="Button" parent="UILayer/HUDRoot/CommandsPanel/VBox/BulkRow"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
+text = "CLOSE ALL"
 
 [node name="BottomControls" type="Control" parent="UILayer/HUDRoot"]
 layout_mode = 1
@@ -292,7 +1165,7 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -190.0
+offset_top = -300.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
@@ -310,214 +1183,283 @@ offset_right = 142.0
 offset_bottom = 0.0
 grow_horizontal = 2
 grow_vertical = 0
+pivot_offset = Vector2(142, 126)
 mouse_filter = 2
 script = ExtResource("2_gauges")
 
-[node name="LeftPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls"]
+[node name="LeftControlsGroup" type="Control" parent="UILayer/HUDRoot/BottomControls"]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 0.0
-offset_top = -124.0
-offset_right = 316.0
+offset_top = -286.0
+offset_right = 332.0
+offset_bottom = 0.0
+grow_vertical = 0
+pivot_offset = Vector2(0, 286)
+mouse_filter = 2
+
+[node name="BtnClutch" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup"]
+visible = false
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = -280.0
+offset_right = 158.0
+offset_bottom = -142.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="AnalogClutch" type="Control" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup/BtnClutch"]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("8_clutch")
+
+[node name="LeftPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = -126.0
+offset_right = 332.0
 offset_bottom = 0.0
 grow_vertical = 0
 theme_override_constants/separation = 16
 mouse_filter = 2
 
-[node name="BtnSteerLeft" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
-custom_minimum_size = Vector2(150, 124)
+[node name="BtnSteerLeft" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad"]
+custom_minimum_size = Vector2(158, 126)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft"]
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad/BtnSteerLeft"]
 layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 2
 mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "left"
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 34
-text = "◄"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerLeft/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
-theme_override_font_sizes/font_size = 11
-text = "LEFT"
-horizontal_alignment = 1
-
-[node name="BtnSteerRight" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad"]
-custom_minimum_size = Vector2(150, 124)
+[node name="BtnSteerRight" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad"]
+custom_minimum_size = Vector2(158, 126)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight"]
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad/BtnSteerRight"]
 layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 2
 mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "right"
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 34
-text = "►"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/LeftPad/BtnSteerRight/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
-theme_override_font_sizes/font_size = 11
-text = "RIGHT"
-horizontal_alignment = 1
-
-[node name="RightPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls"]
+[node name="RightControlsGroup" type="Control" parent="UILayer/HUDRoot/BottomControls"]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -420.0
-offset_top = -172.0
+offset_left = -272.0
+offset_top = -286.0
 offset_right = 0.0
 offset_bottom = 0.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_constants/separation = 14
-alignment = 2
+pivot_offset = Vector2(272, 286)
 mouse_filter = 2
 
-[node name="ManualGears" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
+[node name="ManualGears" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup"]
 visible = false
-layout_mode = 2
-size_flags_vertical = 8
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -272.0
+offset_top = -278.0
+offset_right = -138.0
+offset_bottom = -138.0
+grow_horizontal = 0
+grow_vertical = 0
 theme_override_constants/separation = 10
 alignment = 2
 
-[node name="BtnGearUp" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
-custom_minimum_size = Vector2(64, 58)
+[node name="BtnGearUp" type="Button" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/ManualGears"]
+custom_minimum_size = Vector2(134, 64)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "G+"
+theme_override_font_sizes/font_size = 28
+text = "+"
 
-[node name="BtnGearDown" type="Button" parent="UILayer/HUDRoot/BottomControls/RightPad/ManualGears"]
-custom_minimum_size = Vector2(64, 58)
+[node name="BtnGearDown" type="Button" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/ManualGears"]
+custom_minimum_size = Vector2(134, 64)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "G-"
+theme_override_font_sizes/font_size = 30
+text = "-"
 
-[node name="BtnReverse" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(82, 82)
-layout_mode = 2
-size_flags_vertical = 8
+[node name="BtnReverse" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -272.0
+offset_top = -208.0
+offset_right = -138.0
+offset_bottom = -138.0
+grow_horizontal = 0
+grow_vertical = 0
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse"]
+[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/BtnReverse"]
 layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 0
-mouse_filter = 2
-
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 26
 text = "R"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="Sub" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnReverse/VBox"]
+[node name="BtnHandbrake" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -122.0
+offset_top = -238.0
+offset_right = 0.0
+offset_bottom = -170.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="Icon" type="Control" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/BtnHandbrake"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.68, 0.72, 0.78, 1)
-theme_override_font_sizes/font_size = 11
-text = "REV"
-horizontal_alignment = 1
+mouse_filter = 2
+script = ExtResource("3_icon")
+icon_type = "handbrake"
 
-[node name="BtnBrake" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(124, 118)
+[node name="RightPad" type="HBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -272.0
+offset_top = -156.0
+offset_right = 0.0
+offset_bottom = 0.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_constants/separation = 16
+alignment = 2
+mouse_filter = 2
+
+[node name="BtnBrake" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad"]
+custom_minimum_size = Vector2(134, 124)
 layout_mode = 2
 size_flags_vertical = 8
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnBrake"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 7
+theme_override_constants/separation = 12
 mouse_filter = 2
 
-[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
-custom_minimum_size = Vector2(76, 5)
+[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(84, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.32, 0.36, 0.42, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
-custom_minimum_size = Vector2(76, 5)
+[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(84, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.32, 0.36, 0.42, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
-custom_minimum_size = Vector2(76, 5)
+[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(84, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.32, 0.36, 0.42, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnBrake/VBox"]
+[node name="Rib4" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnBrake/VBox"]
+custom_minimum_size = Vector2(84, 7)
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
-text = "BRAKE"
-horizontal_alignment = 1
+size_flags_horizontal = 4
+color = Color(0.38, 0.43, 0.50, 0.88)
+mouse_filter = 2
 
-[node name="BtnGas" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightPad"]
-custom_minimum_size = Vector2(106, 168)
+[node name="BtnGas" type="PanelContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad"]
+custom_minimum_size = Vector2(122, 156)
 layout_mode = 2
 size_flags_vertical = 8
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas"]
+[node name="VBox" type="VBoxContainer" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 8
+theme_override_constants/separation = 12
 mouse_filter = 2
 
-[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
-custom_minimum_size = Vector2(56, 5)
+[node name="Rib1" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(68, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.34, 0.39, 0.46, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
-custom_minimum_size = Vector2(56, 5)
+[node name="Rib2" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(68, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.34, 0.39, 0.46, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
-custom_minimum_size = Vector2(56, 5)
+[node name="Rib3" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(68, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.34, 0.39, 0.46, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Rib4" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
-custom_minimum_size = Vector2(56, 5)
+[node name="Rib4" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(68, 7)
 layout_mode = 2
 size_flags_horizontal = 4
-color = Color(0.34, 0.39, 0.46, 0.85)
+color = Color(0.38, 0.43, 0.50, 0.88)
 mouse_filter = 2
 
-[node name="Lbl" type="Label" parent="UILayer/HUDRoot/BottomControls/RightPad/BtnGas/VBox"]
+[node name="Rib5" type="ColorRect" parent="UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas/VBox"]
+custom_minimum_size = Vector2(68, 7)
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "GAS"
-horizontal_alignment = 1
+size_flags_horizontal = 4
+color = Color(0.38, 0.43, 0.50, 0.88)
+mouse_filter = 2
+
+[node name="RadialMenu" type="Control" parent="UILayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_radial")
+
+[node name="BootSplashOverlay" type="Control" parent="UILayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("9_splash")
