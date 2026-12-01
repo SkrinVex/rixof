@@ -141,9 +141,9 @@ void fragment() {
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
 	if (lamp_count > 0) {
-		// Real surface emission strictly on lamp lenses/reflectors (tight falloff so white truck bumpers never glow!)
-		float warm_lens = smoothstep(0.13, 0.28, col.r) * smoothstep(0.04, 0.16, col.r - col.b);
-		float bright_ref = smoothstep(0.26, 0.48, luma);
+		// Real surface emission on lamp lenses/reflectors (tight falloff so white bumpers never glow, while dark projector lenses light up crisply!)
+		float warm_lens = smoothstep(0.12, 0.26, col.r) * smoothstep(0.04, 0.15, col.r - col.b);
+		float bright_ref = smoothstep(0.14, 0.36, luma);
 		float lens_mask = clamp(max(warm_lens, bright_ref), 0.0, 1.0);
 		if (lens_mask > 0.02) {
 			for (int li = 0; li < lamp_count; li++) {
@@ -151,7 +151,7 @@ void fragment() {
 				float d = distance(v_world_pos, lamp_pos_rad[li].xyz);
 				if (d < rad) {
 					float w = smoothstep(rad, rad * 0.14, d) * lens_mask;
-					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 1.35) * w;
+					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 1.65) * w;
 					lamp_glow = max(lamp_glow, w);
 				}
 			}
@@ -224,23 +224,36 @@ void fragment() {
 	vec4 dmg_c = has_damage ? texture(damage_tex, UV) : base_c;
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
-	// Only TINTED red/amber taillight/blinker glass lenses should glow across the plastic cover!
+	float clear_hl_scatter = 0.0;
+	// Tinted red/amber taillight/blinker glass glows across the plastic cover;
+	// Clear headlight covers right in front of white headlight projectors (d < rad) scatter clean white optical halo!
 	float tinted_lens = smoothstep(0.06, 0.20, base_sat);
-	if (lamp_count > 0 && tinted_lens > 0.01) {
+	if (lamp_count > 0) {
 		for (int li = 0; li < lamp_count; li++) {
 			float rad = lamp_pos_rad[li].w;
 			float d = distance(v_world_pos, lamp_pos_rad[li].xyz);
 			if (d < rad) {
-				float w = smoothstep(rad, rad * 0.22, d) * tinted_lens;
-				lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.52) * w;
-				lamp_glow = max(lamp_glow, w);
+				float fall = smoothstep(rad, rad * 0.18, d);
+				float is_white_hl = smoothstep(0.65, 0.85, lamp_col[li].b);
+				if (tinted_lens > 0.01) {
+					float wt = fall * tinted_lens;
+					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.58) * wt;
+					lamp_glow = max(lamp_glow, wt);
+				}
+				if (is_white_hl > 0.01) {
+					float wh = fall * is_white_hl * (1.0 - tinted_lens * 0.7);
+					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.20) * wh;
+					clear_hl_scatter = max(clear_hl_scatter, wh);
+					lamp_glow = max(lamp_glow, wh * 0.55);
+				}
 			}
 		}
 	}
 	vec3 clean_albedo = mix(mix(tint_clean, vec3(0.76, 0.80, 0.84), glass_scuff * 0.55), dmg_c.rgb, dmg_w);
-	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.55 + clean_albedo * 0.45, 0.0, 1.0), lamp_glow * 0.30);
+	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.55 + clean_albedo * 0.45, 0.0, 1.0), lamp_glow * 0.22);
 	EMISSION = lamp_emit;
-	ALPHA = clamp(mix(alpha_clean, clamp(max(dmg_c.a, 0.80), 0.74, 0.95), dmg_w) + lamp_glow * 0.12, 0.0, 0.82);
+	float lit_alpha = alpha_clean * (1.0 - clear_hl_scatter * 0.65);
+	ALPHA = clamp(mix(lit_alpha, clamp(max(dmg_c.a, 0.80), 0.74, 0.95), dmg_w) + lamp_glow * 0.14, 0.0, 0.84);
 	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42, 0.58, dmg_w);
 	METALLIC = mix(mix(0.18, 0.42, probe_reflect_boost), 0.04, dmg_w);
 	SPECULAR = 0.95;

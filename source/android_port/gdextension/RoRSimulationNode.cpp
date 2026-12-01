@@ -2888,13 +2888,13 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 const bool isInnerAuxBulb = (fl.size > 0.01f && fl.size < 0.45f);
                 if (a->ar_headlight_mode >= 2)
                 {
-                    col = isInnerAuxBulb ? Color(0.90f, 0.96f, 1.0f, 1.0f) : Color(0.98f, 0.98f, 0.96f, 1.0f);
-                    energy = isInnerAuxBulb ? 4.60f : 3.50f;
+                    col = isInnerAuxBulb ? Color(0.92f, 0.97f, 1.0f, 1.0f) : Color(1.0f, 0.99f, 0.96f, 1.0f);
+                    energy = isInnerAuxBulb ? 5.20f : 4.20f;
                 }
                 else
                 {
-                    col = Color(1.0f, 0.96f, 0.88f, 1.0f);
-                    energy = isInnerAuxBulb ? 1.85f : 3.25f;
+                    col = Color(1.0f, 0.97f, 0.92f, 1.0f);
+                    energy = isInnerAuxBulb ? 3.05f : 3.85f;
                 }
             }
         }
@@ -2924,8 +2924,8 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 effType = 'f';
                 // Subtle parking/DRL corner on cars (e.g. MV4 u:1 tracks/blinkflare size=0.26) vs full main beam on trucks (Scania u:1)
                 const bool isAmberPark = (matLow.find("blink") != std::string::npos || matLow.find("amber") != std::string::npos);
-                col = isAmberPark ? Color(1.0f, 0.62f, 0.16f, 1.0f) : Color(1.0f, 0.95f, 0.86f, 1.0f);
-                energy = isAmberPark ? 1.15f : ((a->ar_headlight_mode >= 2) ? 2.8f : 2.1f);
+                col = isAmberPark ? Color(1.0f, 0.62f, 0.16f, 1.0f) : Color(1.0f, 0.96f, 0.90f, 1.0f);
+                energy = isAmberPark ? 0.55f : ((a->ar_headlight_mode >= 2) ? 3.2f : 2.4f);
             }
             else
             {
@@ -3013,8 +3013,8 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         float rad = 0.11f;
         if (cl.type == 'f')
         {
-            float baseBulbRad = (cl.maxSize >= 0.45f) ? 0.138f : ((cl.maxSize >= 0.30f) ? 0.108f : 0.075f);
-            rad = Ogre::Math::Clamp(halfDiag + baseBulbRad, 0.075f, 0.142f);
+            float baseBulbRad = (cl.maxSize >= 0.45f) ? 0.155f : ((cl.maxSize >= 0.30f) ? 0.125f : 0.058f);
+            rad = Ogre::Math::Clamp(halfDiag + baseBulbRad, 0.058f, 0.160f);
         }
         else
         {
