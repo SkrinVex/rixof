@@ -625,16 +625,20 @@ func tick(delta: float) -> void:
 
 			var cur_pos: Vector3 = sim_node.get_vehicle_position_for(active_idx)
 			var moved := cur_pos.distance_squared_to(_last_sent_pos) > 0.0004
+			var has_peers := not remote_peers.is_empty()
 			var near_peer := false
 			for pid in remote_peers.keys():
 				var a_idx: int = int(remote_peers[pid].get("actor_idx", -1))
 				if a_idx >= 0 and cur_pos.distance_squared_to(sim_node.get_vehicle_position_for(a_idx)) < 625.0:
 					near_peer = true
 					break
+			var has_active_tether: bool = has_peers and (not (sim_node.get_active_tethers() as Array).is_empty())
 
-			var send_interval := 0.03 if (near_peer or _impact_burst_timer > 0.0) else (0.04 if moved else 0.10)
+			# Avoid hammering binary serialization at 33-60 Hz when solo in an empty room (eliminates solo-room micro-hitches),
+			# and boost to 50 Hz (20 ms) during active peer-to-peer towing for smooth rope tension!
+			var send_interval := 0.25 if not has_peers else (0.02 if has_active_tether else (0.03 if (near_peer or _impact_burst_timer > 0.0) else (0.04 if moved else 0.10)))
 			_send_accum += delta
-			if damage_changed or sent_impact or _send_accum >= send_interval:
+			if (has_peers and (damage_changed or sent_impact)) or _send_accum >= send_interval:
 				_send_accum = 0.0
 				_last_sent_pos = cur_pos
 				_send_local_state_now()

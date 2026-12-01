@@ -1595,7 +1595,7 @@ int RoRWorld::AddVehicleTether(int actorA, NodeNum_t nodeA, int actorB, NodeNum_
     t.restLength = (customRestLen > 0.05f) ? customRestLen : std::max(0.35f, curDist);
     t.minLength = (kind == 2) ? 0.02f : 0.35f;
     t.maxLength = std::max(35.0f, t.restLength + 10.0f);
-    t.spring = (kind == 2) ? 350000.0f : 180000.0f;
+    t.spring = (kind == 2) ? 350000.0f : ((kind == 0) ? 75000.0f : 180000.0f);
     t.damp = (kind == 2) ? 2800.0f : 1800.0f;
     t.breakForce = std::max(50000.0f, breakForce);
     t.kind = kind;
@@ -1833,6 +1833,10 @@ int RoRWorld::ToggleQuickTowRope(int actorIdx)
     const NodeNum_t nB = b->FindFrontOrRearTowNode(useRearB);
     if (nA == NODENUM_INVALID || nB == NODENUM_INVALID) return 0;
 
+    // Automatically release parking brake on a locally simulated towed vehicle so it rolls freely!
+    if (b->ar_state == ActorState::LOCAL_SIMULATED)
+        b->SetParkingBrake(false);
+
     return AddVehicleTether(actorIdx, nA, bestOther, nB, -1.0f, 0, 650000.0f, -1);
 }
 
@@ -1892,10 +1896,13 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
 
             const float mA = std::max(10.0f, nA.mass);
             const float mB = std::max(10.0f, nB.mass);
+            const bool isNetTether = (aLocal != bLocal);
             const float mu = (aLocal && bLocal) ? ((mA * mB) / (mA + mB)) : (aLocal ? mA : mB);
             const float kMax = 0.048f * mu / (m_step_dt * m_step_dt);
-            const float k = std::min(t.spring, kMax);
-            const float d = 1.05f * std::sqrt(k * mu);
+            const float baseSpring = (isNetTether && t.kind == 0) ? 16000.0f : t.spring;
+            const float k = std::min(baseSpring, kMax);
+            const float dampMul = (isNetTether && t.kind == 0) ? 1.55f : 1.25f;
+            const float d = dampMul * std::sqrt(k * mu);
 
             const Vector3 relVel = nB.Velocity - nA.Velocity;
             Vector3 force = Vector3::ZERO;
@@ -1912,7 +1919,16 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
                 const Vector3 dir = delta / dist;
                 const float ext = dist - t.restLength;
                 const float vRad = relVel.dotProduct(dir);
-                const float mag = std::max(0.0f, ext * k + vRad * d);
+                float mag = std::max(0.0f, ext * k + vRad * d);
+                if (isNetTether && t.kind == 0)
+                {
+                    // Cap latency-induced tether spikes against a remote peer's delayed snapshot so
+                    // towing a lightweight car never feels like hitting a 5-ton brick wall!
+                    const Actor* remoteAct = aLocal ? b : a;
+                    const float remoteMass = std::max(800.0f, remoteAct->ar_total_mass);
+                    const float maxNetPull = std::min(t.breakForce, remoteMass * 7.5f);
+                    mag = std::min(mag, maxNetPull);
+                }
                 if (mag > t.breakForce) { t.broken = true; continue; }
                 force = dir * mag;
             }

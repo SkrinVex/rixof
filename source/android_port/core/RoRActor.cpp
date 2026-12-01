@@ -8965,22 +8965,65 @@ NodeNum_t Actor::FindFrontOrRearTowNode(bool rear) const
     const Vector3 fwd = GetDirection();
     const Vector3 targetDir = rear ? -fwd : fwd;
 
-    NodeNum_t best = NODENUM_INVALID;
-    float bestScore = -1e9f;
-    for (int i = 0; i < ar_num_nodes; ++i)
+    // Measure structural beam strength & degree per node so tow ropes hook onto
+    // main chassis frame rails (real tow eye) instead of weak detachable plastic bumpers!
+    std::vector<int> beamDeg(static_cast<size_t>(ar_num_nodes), 0);
+    std::vector<float> minBreak(static_cast<size_t>(ar_num_nodes), 1e12f);
+    std::vector<float> sumBreak(static_cast<size_t>(ar_num_nodes), 0.0f);
+    if (ar_beams && ar_num_beams > 0)
     {
-        if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_cinecam_node) continue;
-        const Vector3 rel = ar_nodes[i].AbsPosition - ctr;
-        const float along = rel.dotProduct(targetDir);
-        const float lateral = std::fabs(rel.crossProduct(targetDir).y);
-        const float heightPenalty = std::fabs(rel.y) * 1.2f;
-        const float score = along - lateral * 0.9f - heightPenalty;
-        if (score > bestScore)
+        for (int bi = 0; bi < ar_num_beams; ++bi)
         {
-            bestScore = score;
-            best = static_cast<NodeNum_t>(i);
+            const beam_t& b = ar_beams[bi];
+            if (b.bm_disabled || b.bm_broken || !b.p1 || !b.p2) continue;
+            if (b.bm_type != BEAM_NORMAL) continue;
+            const int i1 = b.p1->pos;
+            const int i2 = b.p2->pos;
+            if (i1 < 0 || i1 >= ar_num_nodes || i2 < 0 || i2 >= ar_num_nodes) continue;
+            beamDeg[static_cast<size_t>(i1)]++;
+            beamDeg[static_cast<size_t>(i2)]++;
+            sumBreak[static_cast<size_t>(i1)] += b.strength;
+            sumBreak[static_cast<size_t>(i2)] += b.strength;
+            minBreak[static_cast<size_t>(i1)] = std::min(minBreak[static_cast<size_t>(i1)], b.strength);
+            minBreak[static_cast<size_t>(i2)] = std::min(minBreak[static_cast<size_t>(i2)], b.strength);
         }
     }
+
+    const std::vector<int> panelGroup = BuildNodePanelGroups(*this);
+    auto pickBest = [&](bool requireMainChassis) -> NodeNum_t {
+        NodeNum_t best = NODENUM_INVALID;
+        float bestScore = -1e9f;
+        for (int i = 0; i < ar_num_nodes; ++i)
+        {
+            if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_cinecam_node) continue;
+            const size_t si = static_cast<size_t>(i);
+            if (requireMainChassis)
+            {
+                if (si < panelGroup.size() && panelGroup[si] != 1) continue;
+                if (beamDeg[si] < 4) continue;
+            }
+            const Vector3 rel = ar_nodes[i].AbsPosition - ctr;
+            const float along = rel.dotProduct(targetDir);
+            if (requireMainChassis && along < 0.35f) continue;
+            const float lateral = std::fabs(rel.crossProduct(targetDir).y);
+            const float heightPenalty = std::fabs(rel.y) * 1.15f;
+            const float avgStr = (beamDeg[si] > 0) ? (sumBreak[si] / static_cast<float>(beamDeg[si])) : 0.0f;
+            // Favor sturdy structural frame nodes over fragile outer bumper tips
+            const float structuralBonus = std::min(avgStr / 350000.0f, 1.2f) * 0.45f
+                                        + std::min(ar_nodes[i].mass / 25.0f, 1.0f) * 0.25f;
+            const float score = along - lateral * 0.95f - heightPenalty + structuralBonus;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = static_cast<NodeNum_t>(i);
+            }
+        }
+        return best;
+    };
+
+    NodeNum_t best = pickBest(true);
+    if (best == NODENUM_INVALID)
+        best = pickBest(false);
     return (best != NODENUM_INVALID) ? best : static_cast<NodeNum_t>(0);
 }
 
