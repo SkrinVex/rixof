@@ -97,7 +97,7 @@ static std::vector<std::string> SplitArgs(const std::string& line, const char* s
 
 static std::vector<std::string> SplitCommaOrSpaceKeepEmpty(const std::string& line)
 {
-    // Used when commas separate arguments and whitespace may appear around them
+    // Used when commas separate arguments and a single field may contain spaces (e.g. descriptions/mesh names)
     if (line.find(',') != std::string::npos)
     {
         std::vector<std::string> out;
@@ -111,6 +111,39 @@ static std::vector<std::string> SplitCommaOrSpaceKeepEmpty(const std::string& li
         return out;
     }
     return SplitArgs(line);
+}
+
+// Authentic upstream RigDef::Parser::TokenizeCurrentLine() separator parity:
+// treats commas AND spaces/tabs simultaneously as token separators (so real-world mods
+// with omitted commas like `134, 2.020,  0.689   0.296, l 1.2` or `21,43,37 u` parse
+// identically to official Rigs of Rods), while still preserving explicit empty `,,` slots.
+static std::vector<std::string> SplitRoRTokens(const std::string& line)
+{
+    if (line.find(',') == std::string::npos)
+        return SplitArgs(line);
+    std::vector<std::string> out;
+    size_t start = 0;
+    while (start <= line.size())
+    {
+        size_t comma = line.find(',', start);
+        std::string part = (comma == std::string::npos) ? line.substr(start) : line.substr(start, comma - start);
+        StringUtil::trim(part);
+        if (part.empty())
+        {
+            if (comma != std::string::npos)
+                out.push_back("");
+        }
+        else
+        {
+            auto sub = SplitArgs(part, " \t");
+            for (auto& tok : sub)
+                out.push_back(std::move(tok));
+        }
+        if (comma == std::string::npos)
+            break;
+        start = comma + 1;
+    }
+    return out;
 }
 
 static float ParseFloat(const std::string& s, float def = 0.0f)
@@ -662,7 +695,7 @@ bool Actor::LoadFromTruckText(
         // Directives that can appear anywhere
         if (firstTok == "set_beam_defaults")
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line.substr(firstTok.size()));
+            auto args = SplitRoRTokens(line.substr(firstTok.size()));
             beamDef.user_defined = true;
             if (args.size() >= 1) { float v = ParseFloat(args[0], -1.f); beamDef.spring = (v < 0.f) ? DEFAULT_SPRING : v; }
             if (args.size() >= 2) { float v = ParseFloat(args[1], -1.f); beamDef.damp = (v < 0.f) ? DEFAULT_DAMP : v; }
@@ -679,7 +712,7 @@ bool Actor::LoadFromTruckText(
         }
         if (firstTok == "set_beam_defaults_scale")
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line.substr(firstTok.size()));
+            auto args = SplitRoRTokens(line.substr(firstTok.size()));
             if (args.size() >= 1) beamDef.scale_spring = ParseFloat(args[0], 1.f);
             if (args.size() >= 2) beamDef.scale_damp = ParseFloat(args[1], 1.f);
             if (args.size() >= 3) beamDef.scale_deform = ParseFloat(args[2], 1.f);
@@ -688,7 +721,7 @@ bool Actor::LoadFromTruckText(
         }
         if (firstTok == "set_node_defaults")
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line.substr(firstTok.size()));
+            auto args = SplitRoRTokens(line.substr(firstTok.size()));
             if (args.size() >= 1) nodeDef.load_weight = ParseFloat(args[0], -1.f);
             if (args.size() >= 2) { float v = ParseFloat(args[1], -1.f); nodeDef.friction = (v < 0.f) ? NODE_FRICTION_COEF_DEFAULT : v; }
             if (args.size() >= 3) { float v = ParseFloat(args[2], -1.f); nodeDef.volume = (v < 0.f) ? NODE_VOLUME_COEF_DEFAULT : v; }
@@ -1050,7 +1083,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::ENGINE:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 7)
             {
                 hasEngine = true;
@@ -1074,7 +1107,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::ENGOPTION:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             hasEngOption = true;
             if (args.size() >= 1) eoInertia = ParseFloat(args[0], 10.f);
             if (args.size() >= 2 && !args[1].empty()) eoType = args[1][0];
@@ -1094,7 +1127,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::TORQUECURVE:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() == 1) namedTorqueModel = args[0];
             else if (args.size() >= 2) customTorqueCurvePts.emplace_back(ParseFloat(args[0]), ParseFloat(args[1]));
             break;
@@ -1103,7 +1136,7 @@ bool Actor::LoadFromTruckText(
         {
             // Authentic upstream RoR (ActorSpawner::ProcessBrakes, line 5549):
             // single-line section; parking_brake_force == -1 (or omitted) defaults to 2 * default_braking_force.
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (!args.empty())
             {
                 ar_brake_force = std::max(0.0f, ParseFloat(args[0], 30000.f));
@@ -1121,7 +1154,7 @@ bool Actor::LoadFromTruckText(
         case Section::NODES:
         case Section::NODES2:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 4)
             {
                 int nid = (section == Section::NODES) ? ParseInt(args[0], -1) : -1;
@@ -1155,7 +1188,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::HOOKS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (!args.empty())
             {
                 NodeNum_t hn = resolveNode(args[0]);
@@ -1166,7 +1199,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::BEAMS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 2)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1191,7 +1224,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SHOCKS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 7)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1237,7 +1270,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SHOCKS2:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 13)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1294,7 +1327,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SHOCKS3:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 15)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1355,7 +1388,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::HYDROS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1564,7 +1597,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SLIDENODES:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
             {
                 NodeNum_t sn = resolveNode(args[0]);
@@ -1695,7 +1728,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::WHEELDETACHERS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 2)
             {
                 wheeldetacher_t wd;
@@ -1807,7 +1840,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::CAMERAS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3 && ar_num_cameras < MAX_CAMERAS)
             {
                 ar_camera_node_pos[ar_num_cameras] = resolveNode(args[0]);
@@ -1827,7 +1860,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::CINECAM:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 11)
             {
                 Vector3 pos(ParseFloat(args[0]), ParseFloat(args[1]), ParseFloat(args[2]));
@@ -1869,7 +1902,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::FUSEDRAG:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
             {
                 DeferredFusedrag df;
@@ -1937,7 +1970,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SUBMESH_TEXCOORDS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
             {
                 NodeNum_t nid = resolveNode(args[0]);
@@ -1950,7 +1983,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::SUBMESH_CAB:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
             {
                 NodeNum_t n0 = resolveNode(args[0]);
@@ -2032,7 +2065,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::TIES:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 5)
             {
                 NodeNum_t root = resolveNode(args[0]);
@@ -2059,7 +2092,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::ROPES:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 2)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -2086,7 +2119,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::LOCKGROUPS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 2)
             {
                 int grp = ParseInt(args[0], -1);
@@ -2120,7 +2153,7 @@ bool Actor::LoadFromTruckText(
         }
         case Section::TRIGGERS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line);
             if (args.size() >= 6)
             {
                 NodeNum_t n1 = resolveNode(args[0]);

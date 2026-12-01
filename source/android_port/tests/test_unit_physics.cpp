@@ -747,6 +747,48 @@ end
     }
 }
 
+static void test_mixed_comma_whitespace_tokenization()
+{
+    std::cout << "[TEST] Upstream RigDef mixed comma+whitespace tokenization (ETK I-Series trunk parity)...\n";
+    const std::string rig =
+        "MixedCommaSpaceTest\n"
+        "globals\n"
+        "4.0, 0.0\n"
+        "minimass\n"
+        "1.0\n"
+        "nodes2\n"
+        "0, 0.0, 0.0, 0.0\n"
+        "1, 1.0, 0.0, 0.0\n"
+        "2, 0.0, 1.0, 0.0\n"
+        // Omitted comma between Y and Z (exact pattern from ETK I-Series line 285: `134, 2.020,  0.689   0.296, l 1.2`)
+        "134, 2.020,  0.689   0.296, l 1.2\n"
+        "beams\n"
+        "0, 1\n"
+        "1, 2\n"
+        "0, 2\n"
+        "0, 134\n"
+        "1, 134\n"
+        "2, 134\n"
+        "submesh\n"
+        "cab\n"
+        // Omitted comma before cab flag `u` (exact pattern from ETK I-Series line 4006: `21,43,37 u`)
+        "0,1,2 u\n"
+        "end\n";
+
+    Actor a;
+    assert(a.LoadFromTruckText(rig, "mixed_sep.truck", Vector3::ZERO));
+    assert(a.ar_num_nodes == 4);
+    // Node 3 ("134") must have exact Z=0.296 (NOT 0.0!) and parsed `l 1.2` loadweight flags
+    assert(std::fabs(a.ar_nodes[3].RelPosition.x - 2.020f) < 1e-4f);
+    assert(std::fabs(a.ar_nodes[3].RelPosition.y - 0.689f) < 1e-4f);
+    assert(std::fabs(a.ar_nodes[3].RelPosition.z - 0.296f) < 1e-4f);
+    assert(a.ar_nodes[3].nd_loaded_mass && a.ar_nodes[3].nd_override_mass);
+    assert(a.ar_nodes[3].mass >= 1.15f && a.ar_nodes[3].mass < 50.0f);
+    // Cab triangle `0,1,2 u` must parse the `u` (contactable) flag properly
+    assert(a.ar_num_cabs == 1);
+    assert(a.ar_num_collcabs == 1);
+}
+
 int main()
 {
     test_vehicle_mesh_with_second_uv_channel();
@@ -758,6 +800,7 @@ int main()
     test_shocks_and_hydros();
     test_engine_and_differentials();
     test_upstream_ror_parity();
+    test_mixed_comma_whitespace_tokenization();
     std::cout << "ALL LEVEL A PHYSICS UNIT TESTS PASSED.\n";
     return 0;
 }
