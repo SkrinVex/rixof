@@ -32,18 +32,9 @@ bool ReadPod(const uint8_t* data, size_t size, size_t& offset, T& outVal)
     return true;
 }
 
-} // namespace
-
-bool RoR::ParseRorMeshBinary(const uint8_t* data, size_t size, RawMeshData& outMesh)
+bool ReadSurface(const uint8_t* data, size_t size, size_t& off, bool hasUv2, RawMeshData& outMesh)
 {
-    outMesh = RawMeshData{};
-    if (!data || size < 16) return false;
-    if (std::memcmp(data, "RORM", 4) != 0) return false;
-
-    size_t off = 4;
-    uint32_t version = 0;
     uint32_t matLen = 0;
-    if (!ReadPod(data, size, off, version) || version != 1) return false;
     if (!ReadPod(data, size, off, matLen) || off + matLen > size) return false;
 
     outMesh.materialName.assign(reinterpret_cast<const char*>(data + off), matLen);
@@ -53,29 +44,63 @@ bool RoR::ParseRorMeshBinary(const uint8_t* data, size_t size, RawMeshData& outM
     uint32_t icount = 0;
     if (!ReadPod(data, size, off, vcount) || !ReadPod(data, size, off, icount)) return false;
 
-    size_t vbytes = static_cast<size_t>(vcount) * 8 * sizeof(float);
+    const size_t stride = (hasUv2 ? 10 : 8) * sizeof(float);
+    size_t vbytes = static_cast<size_t>(vcount) * stride;
     size_t ibytes = static_cast<size_t>(icount) * sizeof(uint32_t);
     if (off + vbytes + ibytes > size) return false;
 
     outMesh.positions.resize(vcount);
     outMesh.normals.resize(vcount);
     outMesh.uvs.resize(vcount);
+    if (hasUv2) outMesh.uvs2.resize(vcount);
     for (uint32_t i = 0; i < vcount; ++i)
     {
-        float f[8];
-        std::memcpy(f, data + off, sizeof(f));
-        off += sizeof(f);
+        float f[10];
+        std::memcpy(f, data + off, stride);
+        off += stride;
         outMesh.positions[i] = Vector3(f[0], f[1], f[2]);
         outMesh.normals[i] = Vector3(f[3], f[4], f[5]);
         outMesh.uvs[i] = Vector2(f[6], f[7]);
+        if (hasUv2) outMesh.uvs2[i] = Vector2(f[8], f[9]);
     }
 
     outMesh.indices.resize(icount);
     if (icount > 0)
     {
         std::memcpy(outMesh.indices.data(), data + off, ibytes);
+        off += ibytes;
     }
-    return outMesh.IsValid();
+    return std::all_of(outMesh.indices.begin(), outMesh.indices.end(),
+        [vcount](uint32_t index) { return index < vcount; });
+}
+
+} // namespace
+
+bool RoR::ParseRorMeshMulti(const uint8_t* data, size_t size, std::vector<RawMeshData>& surfaces)
+{
+    surfaces.clear();
+    if (!data || size < 12 || std::memcmp(data, "RORM", 4) != 0) return false;
+    size_t off = 4;
+    uint32_t version, count = 1;
+    if (!ReadPod(data, size, off, version) || version < 1 || version > 3) return false;
+    if (version == 3 && !ReadPod(data, size, off, count)) return false;
+    std::vector<RawMeshData> decoded;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        RawMeshData surface;
+        if (!ReadSurface(data, size, off, version == 2, surface)) return false;
+        if (surface.IsValid()) decoded.push_back(std::move(surface));
+    }
+    surfaces.swap(decoded);
+    return !surfaces.empty();
+}
+
+bool RoR::ParseRorMeshBinary(const uint8_t* data, size_t size, RawMeshData& outMesh)
+{
+    std::vector<RawMeshData> surfaces;
+    if (!ParseRorMeshMulti(data, size, surfaces) || surfaces.size() != 1) return false;
+    outMesh = std::move(surfaces.front());
+    return true;
 }
 
 bool RoR::ComputeNodeFrameTransform(
@@ -124,6 +149,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_mesh_name = def.meshName;
     m_material_name = mesh.materialName;
     m_uvs = mesh.uvs;
+    m_uvs2 = mesh.uvs2;
     m_indices = mesh.indices;
 
     Vector3 position = Vector3::ZERO;
@@ -245,7 +271,213 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         m_src_normals[i] = invMat * (orientation * mesh.normals[i]);
     }
 
-    Compute(actor);
+    // Collect deduplicated locator nodes and pick a stable orthonormal rigid anchor frame.
+    // Prefer the authored (refNode, xNode, yNode) when they belong to this part's own locator set;
+    // otherwise pick 3 well-spaced non-collinear nodes from m_used_nodes (handles doors, wheels,
+    // booms, and custom mods whose authored ref/x/y lie on the main chassis).
+    m_used_nodes.clear();
+    m_used_nodes.reserve(nodeIndices.size());
+    for (const auto& loc : m_locators)
+    {
+        m_used_nodes.push_back(loc.ref);
+        m_used_nodes.push_back(loc.nx);
+        m_used_nodes.push_back(loc.ny);
+    }
+    std::sort(m_used_nodes.begin(), m_used_nodes.end());
+    m_used_nodes.erase(std::unique(m_used_nodes.begin(), m_used_nodes.end()), m_used_nodes.end());
+
+    auto validAnchor = [&](NodeNum_t r, NodeNum_t x, NodeNum_t y) -> bool {
+        if (r == NODENUM_INVALID || x == NODENUM_INVALID || y == NODENUM_INVALID) return false;
+        if (r >= actor.ar_num_nodes || x >= actor.ar_num_nodes || y >= actor.ar_num_nodes) return false;
+        if (r == x || r == y || x == y) return false;
+        const Vector3 e1 = nodes[x].AbsPosition - nodes[r].AbsPosition;
+        const Vector3 e2 = nodes[y].AbsPosition - nodes[r].AbsPosition;
+        if (e1.squaredLength() < 1e-6f || e2.squaredLength() < 1e-6f) return false;
+        return e1.crossProduct(e2).squaredLength() > 1e-7f;
+    };
+
+    auto inUsed = [&](NodeNum_t nid) -> bool {
+        return std::binary_search(m_used_nodes.begin(), m_used_nodes.end(), nid);
+    };
+
+    m_has_anchor = false;
+    if (inUsed(def.refNode) && inUsed(def.xNode) && inUsed(def.yNode) &&
+        validAnchor(def.refNode, def.xNode, def.yNode))
+    {
+        m_anchor_ref = def.refNode;
+        m_anchor_x = def.xNode;
+        m_anchor_y = def.yNode;
+        m_has_anchor = true;
+    }
+    else if (m_used_nodes.size() >= 3)
+    {
+        Vector3 centroid = Vector3::ZERO;
+        for (NodeNum_t nid : m_used_nodes) centroid += nodes[nid].AbsPosition;
+        centroid /= static_cast<float>(m_used_nodes.size());
+
+        NodeNum_t a0 = m_used_nodes[0];
+        float bestD0 = 1e30f;
+        for (NodeNum_t nid : m_used_nodes)
+        {
+            float d2 = nodes[nid].AbsPosition.squaredDistance(centroid);
+            if (d2 < bestD0) { bestD0 = d2; a0 = nid; }
+        }
+        NodeNum_t a1 = a0;
+        float bestD1 = -1.0f;
+        for (NodeNum_t nid : m_used_nodes)
+        {
+            float d2 = nodes[nid].AbsPosition.squaredDistance(nodes[a0].AbsPosition);
+            if (d2 > bestD1) { bestD1 = d2; a1 = nid; }
+        }
+        const Vector3 edge01 = nodes[a1].AbsPosition - nodes[a0].AbsPosition;
+        NodeNum_t a2 = a0;
+        float bestAreaSq = -1.0f;
+        for (NodeNum_t nid : m_used_nodes)
+        {
+            if (nid == a0 || nid == a1) continue;
+            float areaSq = edge01.crossProduct(nodes[nid].AbsPosition - nodes[a0].AbsPosition).squaredLength();
+            if (areaSq > bestAreaSq) { bestAreaSq = areaSq; a2 = nid; }
+        }
+        if (validAnchor(a0, a1, a2))
+        {
+            m_anchor_ref = a0;
+            m_anchor_x = a1;
+            m_anchor_y = a2;
+            m_has_anchor = true;
+        }
+    }
+
+    m_cached_local_nodes.assign(m_used_nodes.size(), Vector3::ZERO);
+    m_cached_damaged.assign(m_used_nodes.size(), 0);
+    m_mesh_baked = false;
+    m_mesh_revision = 0;
+
+    ComputeAdaptive(actor, 0.0f);
+    return true;
+}
+
+bool FlexBodyInstance::ComputeAnchorFrame(const Actor& actor, Vector3& outOrigin, Matrix3& outBasis) const
+{
+    if (!m_has_anchor || !actor.ar_nodes) return false;
+    const node_t* nodes = actor.ar_nodes;
+    const Vector3& p0 = nodes[m_anchor_ref].AbsPosition;
+    const Vector3& p1 = nodes[m_anchor_x].AbsPosition;
+    const Vector3& p2 = nodes[m_anchor_y].AbsPosition;
+    Vector3 vx = p1 - p0;
+    const float lxSq = vx.squaredLength();
+    if (lxSq < 1e-8f) return false;
+    vx /= std::sqrt(lxSq);
+    Vector3 vz = vx.crossProduct(p2 - p0);
+    const float lzSq = vz.squaredLength();
+    if (lzSq < 1e-8f) return false;
+    vz /= std::sqrt(lzSq);
+    Vector3 vy = vz.crossProduct(vx);
+    outOrigin = p0;
+    outBasis.SetColumn(0, vx);
+    outBasis.SetColumn(1, vy);
+    outBasis.SetColumn(2, vz);
+    return true;
+}
+
+void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, const Matrix3& basis)
+{
+    const node_t* nodes = actor.ar_nodes;
+    if (!nodes) return;
+
+    const Vector3 bx = basis.GetColumn(0);
+    const Vector3 by = basis.GetColumn(1);
+    const Vector3 bz = basis.GetColumn(2);
+
+    const size_t vcount = m_locators.size();
+    for (size_t i = 0; i < vcount; ++i)
+    {
+        const FlexLocator& loc = m_locators[i];
+        const Vector3& pRef = nodes[loc.ref].AbsPosition;
+        const Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
+        const Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
+        const Vector3 nCross = fast_normalise(diffX.crossProduct(diffY));
+
+        const Vector3 rel(
+            (pRef.x - origin.x) + diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z,
+            (pRef.y - origin.y) + diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * loc.coords.z,
+            (pRef.z - origin.z) + diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * loc.coords.z);
+        m_dst_positions[i] = Vector3(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
+
+        const Vector3& sn = m_src_normals[i];
+        const Vector3 wn = fast_normalise(Vector3(
+            diffX.x * sn.x + diffY.x * sn.y + nCross.x * sn.z,
+            diffX.y * sn.x + diffY.y * sn.y + nCross.y * sn.z,
+            diffX.z * sn.x + diffY.z * sn.y + nCross.z * sn.z));
+        m_dst_normals[i] = Vector3(bx.dotProduct(wn), by.dotProduct(wn), bz.dotProduct(wn));
+
+        m_damage_alphas[i] =
+            (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
+    }
+}
+
+bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold)
+{
+    const node_t* nodes = actor.ar_nodes;
+    if (!nodes) return false;
+
+    Vector3 origin;
+    Matrix3 basis;
+    if (!ComputeAnchorFrame(actor, origin, basis))
+    {
+        // Degenerate or unanchored flexbody: fall back to exact world-space skinning.
+        m_frame_origin = Vector3::ZERO;
+        m_frame_basis = Matrix3();
+        Compute(actor);
+        m_mesh_baked = false;
+        ++m_mesh_revision;
+        return true;
+    }
+
+    m_frame_origin = origin;
+    m_frame_basis = basis;
+
+    const Vector3 bx = basis.GetColumn(0);
+    const Vector3 by = basis.GetColumn(1);
+    const Vector3 bz = basis.GetColumn(2);
+
+    bool needsReskin = !m_mesh_baked || deformThreshold <= 0.0f;
+    if (!needsReskin)
+    {
+        const float threshSq = deformThreshold * deformThreshold;
+        const size_t nUsed = m_used_nodes.size();
+        for (size_t k = 0; k < nUsed; ++k)
+        {
+            const node_t& nd = nodes[m_used_nodes[k]];
+            const uint8_t dmg = nd.nd_damaged ? 1u : 0u;
+            if (dmg != m_cached_damaged[k])
+            {
+                needsReskin = true;
+                break;
+            }
+            const Vector3 rel = nd.AbsPosition - origin;
+            const Vector3 loc(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
+            if (loc.squaredDistance(m_cached_local_nodes[k]) > threshSq)
+            {
+                needsReskin = true;
+                break;
+            }
+        }
+    }
+
+    if (!needsReskin)
+        return false;
+
+    ComputeLocal(actor, origin, basis);
+    const size_t nUsed = m_used_nodes.size();
+    for (size_t k = 0; k < nUsed; ++k)
+    {
+        const node_t& nd = nodes[m_used_nodes[k]];
+        const Vector3 rel = nd.AbsPosition - origin;
+        m_cached_local_nodes[k] = Vector3(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
+        m_cached_damaged[k] = nd.nd_damaged ? 1u : 0u;
+    }
+    m_mesh_baked = true;
+    ++m_mesh_revision;
     return true;
 }
 
@@ -274,18 +506,92 @@ void FlexBodyInstance::Compute(const Actor& actor)
             diffX.z * sn.x + diffY.z * sn.y + nCross.z * sn.z);
         m_dst_normals[i] = fast_normalise(dn);
 
-        if (m_damage_alphas[i] < 1.0f &&
-            (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged))
-        {
-            m_damage_alphas[i] = 1.0f;
-        }
+        m_damage_alphas[i] =
+            (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
     }
 }
 
 void FlexBodyInstance::Reset(const Actor& actor)
 {
     std::fill(m_damage_alphas.begin(), m_damage_alphas.end(), 0.0f);
-    Compute(actor);
+    m_mesh_baked = false;
+    ComputeAdaptive(actor, 0.0f);
+}
+
+bool FlexBodyInstance::GetRestBoundsInBasis(
+    const Vector3& cm,
+    const Vector3& fwd,
+    const Vector3& up,
+    const Vector3& right,
+    Vector3& outMin,
+    Vector3& outMax) const
+{
+    if (m_dst_positions.empty())
+        return false;
+    outMin = Vector3(1e9f, 1e9f, 1e9f);
+    outMax = Vector3(-1e9f, -1e9f, -1e9f);
+    for (const Vector3& lp : m_dst_positions)
+    {
+        const Vector3 wp = m_frame_origin + m_frame_basis * lp;
+        const Vector3 rel = wp - cm;
+        const float f = rel.dotProduct(fwd);
+        const float u = rel.dotProduct(up);
+        const float r = rel.dotProduct(right);
+        if (f < outMin.x) outMin.x = f;
+        if (f > outMax.x) outMax.x = f;
+        if (u < outMin.y) outMin.y = u;
+        if (u > outMax.y) outMax.y = u;
+        if (r < outMin.z) outMin.z = r;
+        if (r > outMax.z) outMax.z = r;
+    }
+    return true;
+}
+
+bool FlexBodyInstance::ApplyLiteImpactDent(
+    const Vector3& hitWorld,
+    const Vector3& inwardWorld,
+    float radius,
+    float maxDepth,
+    float intensity)
+{
+    if (m_dst_positions.empty() || radius <= 0.01f || maxDepth <= 1e-4f)
+        return false;
+
+    const Vector3 bx = m_frame_basis.GetColumn(0);
+    const Vector3 by = m_frame_basis.GetColumn(1);
+    const Vector3 bz = m_frame_basis.GetColumn(2);
+    const Vector3 hitRel = hitWorld - m_frame_origin;
+    const Vector3 hitLoc(bx.dotProduct(hitRel), by.dotProduct(hitRel), bz.dotProduct(hitRel));
+    Vector3 dirLoc(bx.dotProduct(inwardWorld), by.dotProduct(inwardWorld), bz.dotProduct(inwardWorld));
+    if (dirLoc.squaredLength() < 1e-6f)
+        return false;
+    dirLoc.normalise();
+
+    const float radSq = radius * radius;
+    const float invRad = 1.0f / radius;
+    bool modified = false;
+    const size_t n = m_dst_positions.size();
+    for (size_t i = 0; i < n; ++i)
+    {
+        Vector3& p = m_dst_positions[i];
+        const float dSq = p.squaredDistance(hitLoc);
+        if (dSq >= radSq)
+            continue;
+        const float t = 1.0f - std::sqrt(dSq) * invRad;
+        const float w = t * t * (3.0f - 2.0f * t);
+        // Subtle bounded dent + gentle deterministic metallic crease
+        const float crease = std::sin(p.x * 21.0f + p.z * 27.0f + p.y * 17.0f) * 0.009f * w;
+        p += dirLoc * (w * maxDepth + crease);
+        if (i < m_damage_alphas.size())
+        {
+            const float newDmg = std::min(1.0f, m_damage_alphas[i] + w * intensity * 1.15f);
+            m_damage_alphas[i] = newDmg;
+        }
+        modified = true;
+    }
+    if (modified)
+        ++m_mesh_revision;
+    return modified;
 }
 
 // ----------------------------------------------------------------------------
@@ -366,8 +672,10 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
 
     for (int i = 0; i < m_num_rays; ++i)
     {
-        const Vector3& pOut = nodes[m_base_node_idx + i * 2].AbsPosition;
-        const Vector3& pIn = nodes[m_base_node_idx + i * 2 + 1].AbsPosition;
+        const node_t* nOut = (i * 2 < wh.wh_num_nodes && wh.wh_nodes[i * 2]) ? wh.wh_nodes[i * 2] : &nodes[m_base_node_idx + i * 2];
+        const node_t* nIn = (i * 2 + 1 < wh.wh_num_nodes && wh.wh_nodes[i * 2 + 1]) ? wh.wh_nodes[i * 2 + 1] : &nodes[m_base_node_idx + i * 2 + 1];
+        const Vector3& pOut = nOut->AbsPosition;
+        const Vector3& pIn = nIn->AbsPosition;
 
         Plane pl0(axis, a0);
         Vector3 ray0 = pl0.projectVector(pOut - a0).normalisedCopy();
@@ -385,7 +693,8 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
     for (int i = 0; i < m_num_rays; ++i)
     {
         int next = (i + 1) % m_num_rays;
-        const Vector3& pIn = nodes[m_base_node_idx + i * 2 + 1].AbsPosition;
+        const node_t* nIn = (i * 2 + 1 < wh.wh_num_nodes && wh.wh_nodes[i * 2 + 1]) ? wh.wh_nodes[i * 2 + 1] : &nodes[m_base_node_idx + i * 2 + 1];
+        const Vector3& pIn = nIn->AbsPosition;
         Plane pl1(-axis, a1);
         Vector3 ray = pl1.projectVector(pIn - a1).normalisedCopy();
 

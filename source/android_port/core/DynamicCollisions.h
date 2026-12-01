@@ -13,6 +13,8 @@
 
 #include "SimData.h"
 
+#include <vector>
+
 namespace RoR {
 
 class PointColDetector;
@@ -27,5 +29,33 @@ void ResolveIntraActorCollisions(
     node_t nodes[],
     float collrange,
     ground_model_t& submesh_ground_model);
+
+struct InterActorImpactAccum
+{
+    Ogre::Vector3 impulseToOther = Ogre::Vector3::ZERO; // Total impulse (N*s) exerted ONTO the 'other' (triangle) actor
+    Ogre::Vector3 impulseToHit = Ogre::Vector3::ZERO;   // Total impulse (N*s) exerted ONTO the 'hit' (node) actor
+    Ogre::Vector3 weightedPos = Ogre::Vector3::ZERO;    // Contact position weighted by |impulse|
+    float weightSum = 0.0f;
+    float maxClosingSpeed = 0.0f;
+    int hitCount = 0;
+};
+
+void ResolveInterActorCollisions(
+    float dt,
+    node_t* hitNodes,
+    int numHitNodes,
+    const Ogre::AxisAlignedBox& hitBox,
+    const Ogre::AxisAlignedBox& otherBox,
+    int otherNumCollcabs,
+    const int otherCollcabs[],
+    const int otherCabs[],
+    node_t* otherNodes,
+    float collrange,
+    ground_model_t& submesh_ground_model,
+    bool applyToHit = true,
+    bool applyToOther = true,
+    InterActorImpactAccum* outImpact = nullptr,
+    const std::vector<std::vector<int>>* hitNodeConnections = nullptr,
+    collcab_rate_t* interCollcabRate = nullptr);
 
 } // namespace RoR

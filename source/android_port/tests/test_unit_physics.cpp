@@ -2,11 +2,14 @@
 #include "RoRWorld.h"
 #include "Collisions.h"
 #include "Differentials.h"
+#include "DynamicCollisions.h"
 #include "Engine.h"
 
 #include <cassert>
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 using namespace Ogre;
@@ -237,6 +240,44 @@ static void test_engine_and_differentials()
     assert(eng.getRPM() > 1500.0f);
     assert(eng.getTorque() > 100.0f);
 
+    // Semi-auto gearbox mode (manual shifting with auto-clutch) must transfer torque cleanly
+    Engine semiEng(1900.0f, 5500.0f, 170.0f, 3.0f, 5.0f, {3.181f, 1.842f, 1.250f}, 4.066f, &dummy);
+    semiEng.SetEngineOptions(0.05f, 'c', 350.0f, 0.25f, 0.55f, 0.25f, 800.0f, 300.0f, 0.1f, 0.0f, -1.0f);
+    semiEng.startEngine();
+    semiEng.setAutoMode(SimGearboxMode::SEMI_AUTO);
+    semiEng.shift(1); // 1 -> 2 (timed auto-clutch shift)
+    semiEng.autoSetAcc(1.0f);
+    float mWheelRpm = 0.0f;
+    for (int i = 0; i < 4000; ++i)
+    {
+        semiEng.UpdateEngine(PHYSICS_DT, (i % 40 == 0) ? 1 : 0);
+        mWheelRpm += (semiEng.getTorque() / 20.0f) * PHYSICS_DT;
+        semiEng.setWheelSpin(mWheelRpm);
+    }
+    assert(semiEng.getGear() == 2);
+    assert(semiEng.getClutch() > 0.01f);
+    assert(semiEng.getTorque() > 100.0f);
+    assert(mWheelRpm > 50.0f);
+
+    // Hardcore MANUAL gearbox mode: defaults to neutral while stopped, requires clutch pedal to shift
+    Engine manualEng(1900.0f, 5500.0f, 170.0f, 3.0f, 5.0f, {3.181f, 1.842f, 1.250f}, 4.066f, &dummy);
+    manualEng.SetEngineOptions(0.05f, 'c', 350.0f, 0.25f, 0.55f, 0.25f, 800.0f, 300.0f, 0.1f, 0.0f, -1.0f);
+    manualEng.startEngine();
+    manualEng.setAutoMode(SimGearboxMode::MANUAL);
+    assert(manualEng.getGear() == 0);
+    // Without clutch pressed, shifting out of neutral is blocked
+    manualEng.setManualClutch(0.0f);
+    manualEng.shift(1);
+    assert(manualEng.getGear() == 0);
+    // With clutch fully pressed, shifting 0 -> 1 -> 2 succeeds
+    manualEng.setManualClutch(1.0f);
+    assert(approxEqual(manualEng.getClutch(), 0.0f, 1e-4f));
+    manualEng.shift(1);
+    manualEng.shift(1);
+    assert(manualEng.getGear() == 2);
+    manualEng.setManualClutch(0.0f);
+    assert(approxEqual(manualEng.getClutch(), 1.0f, 1e-4f));
+
     // Differential test
     Differential openDiff;
     openDiff.AddDifferentialType(OPEN_DIFF);
@@ -244,6 +285,13 @@ static void test_engine_and_differentials()
     openDiff.CalcAxleTorque(dOpen);
     assert(approxEqual(dOpen.out_torque[0] + dOpen.out_torque[1], 1000.0f, 1e-2f));
     assert(dOpen.out_torque[1] > dOpen.out_torque[0]); // Open diff sends more to faster spinning wheel
+
+    DifferentialData viscous = {{10.f, 12.f}, 0.5f, {0.f, 0.f}, 1000.f, PHYSICS_DT};
+    Differential::CalcViscousDiff(viscous);
+    assert(viscous.out_torque[0] == 20500.f && viscous.out_torque[1] == -19500.f);
+    viscous.speed[1] = viscous.speed[0];
+    Differential::CalcViscousDiff(viscous);
+    assert(viscous.out_torque[0] == 500.f && viscous.out_torque[1] == 500.f);
 
     Differential lockedDiff;
     lockedDiff.AddDifferentialType(LOCKED_DIFF);
@@ -253,14 +301,463 @@ static void test_engine_and_differentials()
     std::cout << "[PASS] test_engine_and_differentials\n";
 }
 
+static void test_vehicle_mesh_with_second_uv_channel()
+{
+    std::vector<uint8_t> bytes{'R', 'O', 'R', 'M'};
+    auto append = [&](const auto& value) {
+        const auto* start = reinterpret_cast<const uint8_t*>(&value);
+        bytes.insert(bytes.end(), start, start + sizeof(value));
+    };
+    append(uint32_t{2}); // Version with two UV channels
+    append(uint32_t{0}); // Empty material name
+    append(uint32_t{3});
+    append(uint32_t{3});
+    for (int i = 0; i < 3; ++i)
+    {
+        const float vertex[] = {float(i), 0, 0, 0, 1, 0, 0, 0, 0.5f, 1.f};
+        append(vertex);
+    }
+    const uint32_t indices[] = {0, 1, 2};
+    append(indices);
+    std::vector<RawMeshData> surfaces;
+    assert(ParseRorMeshMulti(bytes.data(), bytes.size(), surfaces));
+    assert(surfaces.size() == 1);
+    assert(surfaces[0].positions[2].x == 2.f);
+    assert(surfaces[0].uvs2[2].x == 0.5f);
+    assert(surfaces[0].indices.back() == 2);
+    assert(!ParseRorMeshMulti(bytes.data(), bytes.size() - 1, surfaces));
+    assert(surfaces.empty());
+}
+
+static void test_sideways_contact_on_solid_road()
+{
+    Collisions road(Vector3(50, 50, 50));
+    road.addCollisionTri(Vector3(1, 1, 1), Vector3(1, 1, 20), Vector3(20, 1, 1));
+    for (float depth : {0.0005f, 0.002f, 0.005f})
+    {
+        node_t node{};
+        node.mass = 10.f;
+        node.friction_coef = 1.f;
+        node.AbsPosition = Vector3(4, 1.f - depth, 4);
+        node.Velocity = Vector3(28, -0.25f, 0);
+        node.Forces = Vector3(0, -98.1f, 0);
+        const auto expected = node.Forces + primitiveCollision(&node, node.Velocity, node.mass,
+            Vector3::UNIT_Y, PHYSICS_DT, road.defaultgm);
+        assert(road.nodeCollision(&node, PHYSICS_DT));
+        assert(node.Forces.squaredDistance(expected) < 0.01f);
+    }
+}
+
+static void test_upstream_ror_parity()
+{
+    // 1. Collision box must NOT inject extra penetration force spike (matches upstream Collisions.cpp:1035, 1069)
+    {
+        Collisions boxCol(Vector3(50, 50, 50));
+        boxCol.addCollisionBox(false, false, Vector3(10, 2, 10), Vector3::ZERO,
+            Vector3(-2, -2, -2), Vector3(2, 2, 2), Vector3::ZERO, Vector3(1, 1, 1));
+        node_t n{};
+        n.mass = 10.0f;
+        n.friction_coef = 1.0f;
+        n.AbsPosition = Vector3(10.0f, 3.95f, 10.0f); // 5cm inside top face of box (y=4)
+        n.Velocity = Vector3(0.0f, -15.0f, 0.0f);
+        n.Forces = Vector3::ZERO;
+        const Vector3 expected = primitiveCollision(&n, n.Velocity, n.mass, Vector3::UNIT_Y, PHYSICS_DT, boxCol.defaultgm, 0.0f);
+        assert(boxCol.nodeCollision(&n, PHYSICS_DT));
+        assert(n.Forces.squaredDistance(expected) < 1e-2f);
+    }
+
+    // 2. Sub-1kg node mass must integrate with true mass (no 1.0 kg floor in CalcNodes)
+    {
+        const std::string truck = R"(Sub1KgTest
+globals
+1.0, 0.0, tracks/trans
+minimass
+0.7
+nodes
+0, 0.0, 5.0, 0.0
+1, 1.0, 5.0, 0.0
+beams
+0, 1
+end
+)";
+        Actor a;
+        assert(a.LoadFromTruckText(truck, "sub1kg.truck", Vector3::ZERO));
+        assert(a.ar_num_nodes == 2);
+        assert(a.ar_nodes[0].mass > 0.69f && a.ar_nodes[0].mass < 0.71f);
+        a.ar_nodes[0].Forces = Vector3(7.0f, 0.0f, 0.0f);
+        a.ar_nodes[1].Forces = Vector3(7.0f, 0.0f, 0.0f);
+        a.StepPhysics(nullptr, 0.0f, true, 1);
+        // F = 7N on m = 0.7kg -> a = 10 m/s^2 -> dv = 10 * 0.0005 = 0.005 m/s (NOT 0.0035 from 1kg clamp!)
+        assert(std::fabs(a.ar_nodes[0].Velocity.x - (7.0f / a.ar_nodes[0].mass) * PHYSICS_DT) < 1e-4f);
+    }
+
+    // 3. Unscaled wheel/cinecam breaking, shocks3, wheeldetachers, ropes, wheels2/flexbodywheels 4-ring, cab flags, set_collision_range, submesh_groundmodel
+    {
+        const std::string truck = R"(ParityRig
+globals
+1000.0, 0.0, tracks/trans
+enable_advanced_deformation
+set_collision_range 0.035
+submesh_groundmodel asphalt
+set_beam_defaults_scale 1.0, 1.0, 0.5, 0.5
+set_beam_defaults 500000, 1000, 100000, 200000, 0.05, default, 0.0
+nodes
+0, 0.0, 1.0, -0.5
+1, 0.0, 1.0,  0.5
+2, 1.0, 1.0, -0.5
+3, 1.0, 1.0,  0.5
+4, 2.0, 1.0, -0.5
+5, 2.0, 1.0,  0.5
+6, 1.0, 2.0,  0.0
+beams
+0, 1
+2, 3
+4, 5
+0, 2
+1, 3
+2, 4
+3, 5
+shocks3
+0, 6, 50000, 2000, 0.8, 0.5, 1.5, 45000, 1800, 0.7, 0.4, 1.2, 0.25, 0.35, 1.0, i
+ropes
+1, 6
+cinecam
+0.5, 1.5, 0.0, 0, 1, 2, 3, 4, 5, 6, 0, 8000, 800
+wheels2
+0.22, 0.42, 0.30, 8, 0, 1, 9999, 1, 1, 2, 40.0, 900000, 4000, 250000, 2000, matFace, matBand
+flexbodywheels
+0.44, 0.24, 0.30, 8, 4, 5, 9999, 1, 0, 2, 40.0, 260000, 2100, 910000, 4100, l, rim.mesh, tire.mesh
+wheeldetachers
+0, 7
+1, 9
+submesh
+cab
+0, 1, 2, c
+2, 3, 4, D
+end
+)";
+        Actor a;
+        assert(a.LoadFromTruckText(truck, "parity.truck", Vector3::ZERO));
+        assert(std::fabs(a.ar_collision_range - 0.035f) < 1e-5f);
+        assert(a.ar_submesh_ground_model_name == "asphalt");
+
+        // shocks3 parsed
+        assert(a.ar_num_shocks == 1);
+        assert(a.ar_beams[a.ar_shocks[0].beamid].bounded == SHOCK3);
+        assert(std::fabs(a.ar_shocks[0].splitin - 0.5f) < 1e-5f);
+        assert(std::fabs(a.ar_shocks[0].dfastout - 1.2f) < 1e-5f);
+
+        // ropes uses ROPE bounded + un-clamped spring (500000 > 180000)
+        bool foundRope = false;
+        for (int i = 0; i < a.ar_num_beams; ++i)
+        {
+            if (a.ar_beams[i].bounded == ROPE && a.ar_beams[i].bm_type == BEAM_HYDRO)
+            {
+                foundRope = true;
+                assert(a.ar_beams[i].k > 400000.0f);
+            }
+        }
+        assert(foundRope);
+
+        // cinecam beams keep UNSCALED breaking_threshold (200000, not 100000)
+        bool foundCinecam = false;
+        for (int i = 0; i < a.ar_num_beams; ++i)
+        {
+            if (a.ar_beams[i].p1->nd_cinecam_node || a.ar_beams[i].p2->nd_cinecam_node)
+            {
+                foundCinecam = true;
+                assert(std::fabs(a.ar_beams[i].strength - 200000.0f) < 1.0f);
+            }
+        }
+        assert(foundCinecam);
+
+        // wheels2 & flexbodywheels: 4-ring dual-ring physics + correct radius order + unscaled break
+        assert(a.ar_num_wheels == 2);
+        assert(std::fabs(a.ar_wheels[0].wh_rim_radius - 0.22f) < 1e-4f);
+        assert(std::fabs(a.ar_wheels[0].wh_radius - 0.42f) < 1e-4f);
+        assert(a.ar_wheels[0].wh_num_rim_nodes == 16 && a.ar_wheels[0].wh_num_nodes == 16);
+        assert(a.ar_wheels[0].wh_rim_nodes[0]->nd_rim_node);
+        assert(a.ar_wheels[0].wh_nodes[0]->nd_tyre_node);
+
+        assert(std::fabs(a.ar_wheels[1].wh_rim_radius - 0.24f) < 1e-4f);
+        assert(std::fabs(a.ar_wheels[1].wh_radius - 0.44f) < 1e-4f);
+        assert(a.ar_wheels[1].wh_num_rim_nodes == 16 && a.ar_wheels[1].wh_num_nodes == 16);
+        assert(a.ar_flexbody_defs.size() == 1 && a.ar_flexbody_defs[0].forsetNodes.size() == 32);
+
+        // Wheel beams keep UNSCALED breaking_threshold (200000)
+        int wheelBeamsChecked = 0;
+        for (int i = 0; i < a.ar_num_beams; ++i)
+        {
+            if (a.ar_beams[i].p1->nd_tyre_node || a.ar_beams[i].p2->nd_tyre_node ||
+                a.ar_beams[i].p1->nd_rim_node || a.ar_beams[i].p2->nd_rim_node)
+            {
+                assert(std::fabs(a.ar_beams[i].strength - 200000.0f) < 1.0f);
+                wheelBeamsChecked++;
+            }
+        }
+        assert(wheelBeamsChecked > 50);
+
+        // wheeldetachers parsed
+        assert(a.ar_wheeldetachers.size() == 2);
+        assert(a.ar_wheeldetachers[0].wd_wheel_id == 0 && a.ar_wheeldetachers[0].wd_detacher_group == 7);
+        assert(a.ar_wheeldetachers[1].wd_wheel_id == 1 && a.ar_wheeldetachers[1].wd_detacher_group == 9);
+
+        // cab flags: only 'c' triangle is collcab, NOT 'D' triangle; nd_contactable set on cab/rim nodes
+        assert(a.ar_num_cabs == 2);
+        assert(a.ar_num_collcabs == 1);
+        assert(a.ar_nodes[0].nd_contactable && a.ar_nodes[1].nd_contactable && a.ar_nodes[2].nd_contactable);
+        assert(!a.ar_nodes[6].nd_contactable);
+    }
+
+    // 4. Inter-actor BackfaceCollisionTest + adaptive inter_collcabrate + engine/radiator damage progression & reset
+    {
+        // Test BackfaceCollisionTest: node slightly past thin panel midplane (distance = -0.005)
+        // whose 4 neighbors are all on the +Y (front) side must be pushed back toward +Y, NOT through -Y!
+        node_t panel[3]{};
+        panel[0].AbsPosition = Vector3(0.0f, 0.0f, 0.0f); panel[0].mass = 50.0f; panel[0].pos = 0;
+        panel[1].AbsPosition = Vector3(0.0f, 0.0f, 2.0f); panel[1].mass = 50.0f; panel[1].pos = 1;
+        panel[2].AbsPosition = Vector3(2.0f, 0.0f, 0.0f); panel[2].mass = 50.0f; panel[2].pos = 2;
+        int cabs[3] = {0, 1, 2};
+        int collcabs[1] = {0};
+        collcab_rate_t rates[1]{};
+
+        node_t carNodes[5]{};
+        carNodes[0].AbsPosition = Vector3(0.5f, -0.005f, 0.5f); // slightly past plane
+        carNodes[0].Velocity = Vector3(0.0f, -8.0f, 0.0f);
+        carNodes[0].mass = 20.0f;
+        carNodes[0].nd_contactable = true;
+        for (int i = 1; i <= 4; ++i)
+        {
+            carNodes[i].AbsPosition = Vector3(0.5f, 0.5f + 0.1f * i, 0.5f); // all 4 neighbors on +Y side!
+            carNodes[i].mass = 20.0f;
+        }
+        std::vector<std::vector<int>> conns(5);
+        conns[0] = {1, 2, 3, 4};
+
+        AxisAlignedBox boxA(Vector3(-1, -1, -1), Vector3(3, 3, 3));
+        ground_model_t gm{};
+        gm.va = 3.0f; gm.ms = 1.2f; gm.mc = 0.75f; gm.t2 = 0.01f; gm.vs = 6.0f; gm.alpha = 2.0f; gm.strength = 1.0f;
+        ResolveInterActorCollisions(PHYSICS_DT, carNodes, 5, boxA, boxA, 1, collcabs, cabs, panel,
+            0.02f, gm, true, true, nullptr, &conns, rates);
+        // Must push carNodes[0] UP (+Y) back out of the panel instead of through (-Y)!
+        assert(carNodes[0].Forces.y > 1000.0f);
+        assert(rates[0].rate == 0);
+
+        // Engine & radiator damage test on Gavril MV4
+        const std::string mv4Path = std::string(ROR_ASSETS_DIR) + "/vehicles/gavril_mv4/gavrilmv4.truck";
+        std::ifstream ifs(mv4Path);
+        if (ifs.good())
+        {
+            std::ostringstream oss;
+            oss << ifs.rdbuf();
+            Actor mv4;
+            assert(mv4.LoadFromTruckText(oss.str(), "gavrilmv4.truck", Vector3::ZERO));
+            assert(!mv4.m_radiator_beams.empty() && !mv4.m_engine_beams.empty() && !mv4.m_fuel_tank_beams.empty());
+            assert(mv4.ar_engine_damage == 0.0f && mv4.ar_radiator_damage == 0.0f && mv4.ar_fuel_tank_damage == 0.0f);
+            assert(mv4.ar_oil_level == 1.0f && mv4.ar_coolant_level == 1.0f && mv4.ar_fuel_level == 1.0f);
+            // Car ('c'): fuel tank must be behind engine bay!
+            Vector3 fwd = mv4.GetDirection().normalisedCopy();
+            assert(mv4.GetFuelTankPosition().dotProduct(fwd) < mv4.GetEngineBayPosition().dotProduct(fwd) - 0.8f);
+            // Break radiator, engine & fuel tank beams -> fluid levels drain + engine stalls!
+            for (int bi : mv4.m_radiator_beams) mv4.ar_beams[bi].bm_broken = true;
+            for (int bi : mv4.m_engine_beams) mv4.ar_beams[bi].bm_broken = true;
+            for (int bi : mv4.m_fuel_tank_beams) mv4.ar_beams[bi].bm_broken = true;
+            mv4.UpdateEngineAndRadiatorDamage(0.5f);
+            assert(mv4.ar_radiator_damage > 0.9f && mv4.ar_engine_damage > 0.9f && mv4.ar_fuel_tank_damage > 0.9f);
+            assert(mv4.ar_oil_level < 1.0f && mv4.ar_coolant_level < 1.0f && mv4.ar_fuel_level < 1.0f);
+            assert(mv4.ar_engine && mv4.ar_engine->isEngineDestroyed() && !mv4.ar_engine->isRunning());
+            // Destroyed engine must never latch m_starter=1 forever (prevents infinite starter sound loop!)
+            mv4.ar_engine->setStarter(true);
+            assert(!mv4.ar_engine->isStarterActive());
+
+            // Multiplayer "DM" damage/fluid sync round-trip (crashed -> remote peer -> remote reset!)
+            Actor mv4Remote;
+            assert(mv4Remote.LoadFromTruckText(oss.str(), "gavrilmv4.truck", Vector3::ZERO));
+            mv4Remote.SetNetworked(true);
+            auto pktDamaged = mv4.PackNetworkState(1000);
+            assert(mv4Remote.PushNetworkState(pktDamaged.data(), pktDamaged.size(), 1000.0));
+            mv4Remote.UpdateNetworkInterpolation(1060.0);
+            assert(mv4Remote.ar_radiator_damage > 0.9f && mv4Remote.ar_engine_damage > 0.9f && mv4Remote.ar_fuel_tank_damage > 0.9f);
+            assert(mv4Remote.ar_oil_level < 1.0f && mv4Remote.ar_coolant_level < 1.0f && mv4Remote.ar_fuel_level < 1.0f);
+            assert(mv4Remote.ar_engine && mv4Remote.ar_engine->isEngineDestroyed());
+
+            // SoftReset must cleanly restore engine, radiator & all fluid levels (both local and MP peer!)
+            mv4.SoftReset();
+            assert(mv4.ar_engine_damage == 0.0f && mv4.ar_radiator_damage == 0.0f && mv4.ar_fuel_tank_damage == 0.0f);
+            assert(mv4.ar_oil_level == 1.0f && mv4.ar_coolant_level == 1.0f && mv4.ar_fuel_level == 1.0f);
+            assert(mv4.ar_engine && !mv4.ar_engine->isEngineDestroyed() && mv4.ar_engine->isRunning());
+
+            auto pktIntact = mv4.PackNetworkState(2000);
+            assert(pktIntact.size() + 12 == pktDamaged.size()); // 0 bytes overhead when intact, 12-byte DM trailer when damaged!
+            assert(mv4Remote.PushNetworkState(pktIntact.data(), pktIntact.size(), 2000.0));
+            mv4Remote.UpdateNetworkInterpolation(2200.0);
+            assert(mv4Remote.ar_engine_damage == 0.0f && mv4Remote.ar_radiator_damage == 0.0f && mv4Remote.ar_fuel_tank_damage == 0.0f);
+            assert(mv4Remote.ar_oil_level == 1.0f && mv4Remote.ar_coolant_level == 1.0f && mv4Remote.ar_fuel_level == 1.0f);
+            assert(mv4Remote.ar_engine && !mv4Remote.ar_engine->isEngineDestroyed());
+
+            // 1. Thermal config parsing verification
+            Actor::LoadThermalConfig("ambient_temp_c = 25.0\nrad_damage_leak_thresh = 0.08\n");
+            assert(std::fabs(Actor::s_thermal_cfg.ambient_temp_c - 25.0f) < 0.01f);
+            Actor::LoadThermalConfig(""); // restore defaults
+
+            // 2. Mild vs severe radiator damage, RPM pump pressure boost, residual pressure decay, & complete drain
+            mv4.SoftReset();
+            mv4.ar_radiator_damage = 0.16f; // mild damage -> light drip
+            mv4.ar_engine->setRPM(900.0f);
+            mv4.ar_engine->setAcc(0.0f);
+            for (int k = 0; k < 15; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            const float flowMildIdle = mv4.ar_coolant_leak_flow;
+            assert(flowMildIdle > 0.01f && flowMildIdle < 0.25f);
+
+            mv4.ar_radiator_damage = 0.78f; // severe damage -> strong stream
+            for (int k = 0; k < 15; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            const float flowSevereIdle = mv4.ar_coolant_leak_flow;
+            assert(flowSevereIdle > flowMildIdle * 2.5f);
+
+            // Revving engine raises water pump pressure & leak flow!
+            mv4.ar_engine->setRPM(5200.0f);
+            mv4.ar_engine->setAcc(0.9f);
+            for (int k = 0; k < 15; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            const float flowSevereHighRpm = mv4.ar_coolant_leak_flow;
+            assert(flowSevereHighRpm > flowSevereIdle * 1.15f);
+
+            // Radiator leak source follows live deformed node positions!
+            Vector3 leakPos0, leakDir0, leakPos1, leakDir1;
+            mv4.GetRadiatorLeakSource(leakPos0, leakDir0);
+            for (int bi : mv4.m_radiator_beams)
+            {
+                mv4.ar_beams[bi].bm_broken = true;
+                mv4.ar_beams[bi].p1->AbsPosition += Vector3(0.45f, 0.25f, 0.0f);
+                mv4.ar_beams[bi].p2->AbsPosition += Vector3(0.45f, 0.25f, 0.0f);
+            }
+            mv4.GetRadiatorLeakSource(leakPos1, leakDir1);
+            assert((leakPos1 - leakPos0).length() > 0.30f);
+
+            // Shutting off engine -> residual pressure & residual heat soak decay gradually (NOT instant drop!)
+            mv4.SoftReset();
+            mv4.ar_radiator_damage = 0.70f;
+            mv4.ar_engine_temp_c = 112.0f;
+            mv4.ar_engine->setRPM(4800.0f);
+            mv4.ar_engine->setAcc(0.9f);
+            for (int k = 0; k < 20; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            const float pBeforeOff = mv4.ar_coolant_pressure;
+            const float tBeforeOff = mv4.ar_engine_temp_c;
+            mv4.ar_engine->stopEngine();
+            mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_coolant_pressure > pBeforeOff * 0.5f && mv4.ar_coolant_leak_flow > 0.05f); // residual pressure still active!
+            assert(mv4.ar_engine_temp_c > tBeforeOff - 1.0f); // residual heat prevents instant drop!
+            for (int k = 0; k < 60; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_coolant_pressure < pBeforeOff * 0.65f); // pressure gradually bled off!
+
+            // Complete coolant depletion -> leak stops completely!
+            mv4.ar_coolant_level = 0.002f;
+            for (int k = 0; k < 10; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_coolant_level <= 0.0001f && mv4.ar_coolant_leak_flow == 0.0f);
+
+            // 3. Critical overheat WITHOUT oil/fuel leak:
+            //    - gradually drops power
+            //    - accumulates irreversible thermal_wear (DOES NOT heal on cool down!)
+            //    - eventually seizes engine
+            //    - NEVER automatically catches fire or explodes!
+            mv4.SoftReset();
+            mv4.ar_radiator_damage = 0.90f;
+            mv4.ar_coolant_level = 0.0f;
+            mv4.ar_engine_damage = 0.0f;
+            mv4.ar_fuel_tank_damage = 0.0f;
+            mv4.ar_engine->setAcc(0.85f);
+            mv4.ar_engine->setRPM(4600.0f);
+            for (int k = 0; k < 80 && mv4.ar_thermal_wear < 0.40f; ++k)
+                mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_engine_temp_c > 120.0f);
+            assert(mv4.ar_thermal_wear >= 0.35f && mv4.ar_engine->getDamagePowerScale() < 0.75f);
+            assert(mv4.ar_fire_intensity == 0.0f && !mv4.ar_exploded); // NO auto-fire on bare overheat!
+            // Cool engine down after partial thermal damage -> wear MUST NOT self-heal!
+            const float wearBeforeCool = mv4.ar_thermal_wear;
+            const float tempBeforeCool = mv4.ar_engine_temp_c;
+            mv4.ar_engine->stopEngine();
+            for (int k = 0; k < 250; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_engine_temp_c < tempBeforeCool - 15.0f);
+            assert(mv4.ar_thermal_wear >= wearBeforeCool - 1e-4f);
+            assert(mv4.ar_engine->getDamagePowerScale() < 0.85f); // damaged engine stays weakened after cooling!
+            // Resume driving hot until full thermal seizure — STILL no auto-fire!
+            mv4.ar_engine->startEngine();
+            mv4.ar_engine->setAcc(1.0f);
+            mv4.ar_engine->setRPM(5200.0f);
+            for (int k = 0; k < 220 && !mv4.ar_engine_seized; ++k)
+                mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_engine_seized && mv4.ar_engine->isEngineDestroyed());
+            assert(mv4.ar_fire_intensity == 0.0f && !mv4.ar_exploded);
+
+            // 4. Engine-only fire with intact fuel tank burns out WITHOUT exploding!
+            mv4.SoftReset();
+            mv4.ar_fuel_tank_damage = 0.0f;
+            mv4.Ignite(1, 0.35f);
+            for (int k = 0; k < 220; ++k)
+                mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(!mv4.ar_exploded && mv4.ar_fire_intensity == 0.0f && mv4.ar_engine_seized);
+
+            // 5. Progressive oil-starvation seizure (gives player grace window!)
+            mv4.SoftReset();
+            mv4.ar_oil_level = 0.05f;
+            mv4.ar_coolant_level = 0.05f;
+            mv4.ar_radiator_damage = 0.85f;
+            mv4.ar_engine->setAcc(1.0f);
+            mv4.ar_engine->setRPM(5200.0f);
+            mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_oil_pressure_low);
+            assert(!mv4.ar_engine_seized);
+            for (int k = 0; k < 45 && !mv4.ar_engine_seized; ++k)
+                mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_engine_seized && mv4.ar_seize_sound_pending && mv4.ar_engine->isEngineDestroyed());
+
+            // 6. Fuel-tank zone fire -> explosion -> MP 12-byte sync + NO independent remote fire!
+            mv4.SoftReset();
+            mv4.ar_radiator_damage = 0.70f;
+            mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            auto pktLeak = mv4.PackNetworkState(2500);
+            assert(mv4Remote.PushNetworkState(pktLeak.data(), pktLeak.size(), 2500.0));
+            mv4Remote.UpdateNetworkInterpolation(2600.0);
+            assert(mv4Remote.ar_coolant_leak_flow > 0.05f);
+            // Remote peer must NEVER simulate independent fire/overheat when UpdateEngineAndRadiatorDamage is invoked
+            mv4Remote.ar_engine_temp_c = 148.0f;
+            mv4Remote.ar_fuel_tank_damage = 0.9f;
+            mv4Remote.UpdateEngineAndRadiatorDamage(1.0f);
+            assert(mv4Remote.ar_fire_intensity == 0.0f && !mv4Remote.ar_exploded);
+
+            mv4.Ignite(2, 0.5f);
+            for (int k = 0; k < 60 && !mv4.ar_exploded; ++k)
+                mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_exploded && !mv4.ar_explosion_events.empty() && mv4.ar_fire_intensity > 0.5f);
+            auto pktExploded = mv4.PackNetworkState(3000);
+            assert(mv4Remote.PushNetworkState(pktExploded.data(), pktExploded.size(), 3000.0));
+            mv4Remote.UpdateNetworkInterpolation(3200.0);
+            assert(mv4Remote.ar_exploded && mv4Remote.ar_engine_seized && mv4Remote.ar_fire_intensity > 0.5f && !mv4Remote.ar_explosion_events.empty());
+        }
+        // Truck ('t') fuel tank detection check on Scania R560
+        const std::string scaniaPath = std::string(ROR_ASSETS_DIR) + "/vehicles/scania_r560/a234UID-ScaniaR560rigid.truck";
+        std::ifstream sfs(scaniaPath);
+        if (sfs.good())
+        {
+            std::ostringstream oss;
+            oss << sfs.rdbuf();
+            Actor scania;
+            assert(scania.LoadFromTruckText(oss.str(), "a234UID-ScaniaR560rigid.truck", Vector3::ZERO));
+            assert(!scania.m_radiator_beams.empty() && !scania.m_engine_beams.empty() && !scania.m_fuel_tank_beams.empty());
+        }
+    }
+}
+
 int main()
 {
+    test_vehicle_mesh_with_second_uv_channel();
     test_hookes_law_and_damping();
     test_fixed_dt_stability();
     test_beam_plastic_deformation_and_breaking();
     test_ground_collision_and_stribeck_friction();
+    test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();
     test_engine_and_differentials();
-    std::cout << "ALL LEVEL A PHYSICS UNIT TESTS PASSED (6/6).\n";
+    test_upstream_ror_parity();
+    std::cout << "ALL LEVEL A PHYSICS UNIT TESTS PASSED.\n";
     return 0;
 }

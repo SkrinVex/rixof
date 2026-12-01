@@ -20,6 +20,7 @@ add_library(ror_core STATIC
     core/DynamicCollisions.cpp
     core/Engine.cpp
     core/FlexBody.cpp
+    core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
     core/RoRWorld.cpp
@@ -32,11 +33,17 @@ target_include_directories(ror_core PUBLIC
 
 target_compile_options(ror_core PRIVATE
     -O3
+    -fno-math-errno
+    -fno-trapping-math
+    -ffp-contract=fast
     -Wall
     -Wextra
     -Wno-unused-parameter
     -Wno-sign-compare
 )
+if(ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    target_compile_options(ror_core PRIVATE -fno-stack-protector -fomit-frame-pointer)
+endif()
 set_target_properties(ror_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ----------------------------------------------------------------------------
@@ -64,13 +71,15 @@ if(ROR_BUILD_GDEXTENSION)
         godot::cpp
     )
 
+    target_compile_options(RoRGDExtension PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=fast)
+
     target_include_directories(RoRGDExtension PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/core
         ${CMAKE_CURRENT_SOURCE_DIR}/gdextension
     )
 
     # Match Godot .gdextension naming:
-    # libRoRGDExtension.<platform>.<target>.<arch>.so
+    # libRoRGDExtension.<platform>.<target>.<arch>.(so|dll)
     if(ANDROID)
         set(ROR_GDEXT_PLAT "android")
         if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
@@ -78,21 +87,45 @@ if(ROR_BUILD_GDEXTENSION)
         else()
             set(ROR_GDEXT_ARCH "${CMAKE_ANDROID_ARCH_ABI}")
         endif()
+        set(ROR_GDEXT_SUFFIX ".so")
+    elseif(WIN32)
+        set(ROR_GDEXT_PLAT "windows")
+        set(ROR_GDEXT_ARCH "x86_64")
+        set(ROR_GDEXT_SUFFIX ".dll")
     elseif(UNIX)
         set(ROR_GDEXT_PLAT "linux")
         set(ROR_GDEXT_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+        set(ROR_GDEXT_SUFFIX ".so")
     endif()
 
-    set_target_properties(RoRGDExtension PROPERTIES
-        OUTPUT_NAME "RoRGDExtension.${ROR_GDEXT_PLAT}.${GODOTCPP_TARGET}.${ROR_GDEXT_ARCH}"
-        PREFIX "lib"
-        SUFFIX ".so"
-        LIBRARY_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
-        RUNTIME_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
-    )
+    if(WIN32 AND GODOTCPP_TARGET STREQUAL "template_release")
+        set_target_properties(RoRGDExtension PROPERTIES
+            OUTPUT_NAME "rixof_physics"
+            PREFIX ""
+            SUFFIX ".dll"
+            LIBRARY_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
+            RUNTIME_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
+        )
+    else()
+        set_target_properties(RoRGDExtension PROPERTIES
+            OUTPUT_NAME "RoRGDExtension.${ROR_GDEXT_PLAT}.${GODOTCPP_TARGET}.${ROR_GDEXT_ARCH}"
+            PREFIX "lib"
+            SUFFIX "${ROR_GDEXT_SUFFIX}"
+            LIBRARY_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
+            RUNTIME_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
+        )
+    endif()
 
     if(ANDROID)
         target_link_libraries(RoRGDExtension PRIVATE log)
+    elseif(MINGW)
+        # Bundle libgcc, libstdc++, and winpthread 100% statically so the Windows .dll
+        # depends ONLY on KERNEL32.dll + msvcrt.dll (zero external MinGW DLLs needed!)
+        target_link_options(RoRGDExtension PRIVATE
+            -static
+            -static-libgcc
+            -static-libstdc++
+        )
     endif()
 endif()
 

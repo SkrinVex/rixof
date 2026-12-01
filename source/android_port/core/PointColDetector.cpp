@@ -25,7 +25,7 @@ void PointColDetector::UpdateIntraPoint(bool contactables)
         return;
     }
 
-    if (contacters_size != m_object_list_size)
+    if (m_object_list_size < 0)
     {
         m_collision_partners.clear();
         m_collision_partners.push_back(m_actor->ar_instance_id);
@@ -37,6 +37,8 @@ void PointColDetector::UpdateIntraPoint(bool contactables)
         refresh_node_positions();
     }
 
+    if (m_object_list_size <= 0) return;
+
     m_kdtree[0].refid = -1;
     m_kdtree[0].begin = 0;
     m_kdtree[0].end = -m_object_list_size;
@@ -44,40 +46,53 @@ void PointColDetector::UpdateIntraPoint(bool contactables)
 
 void PointColDetector::update_structures_for_contacters(bool ignoreinternal)
 {
-    m_ref_list.resize(m_object_list_size);
-    hit_pointid_list.resize(m_object_list_size);
+    m_ref_list.clear();
+    hit_pointid_list.clear();
+    m_ref_list.reserve(m_object_list_size);
+    hit_pointid_list.reserve(m_object_list_size);
 
     int refi = 0;
     for (int i = 0; i < m_actor->ar_num_nodes; i++)
     {
-        if (m_actor->ar_nodes[i].nd_contacter || (!ignoreinternal && m_actor->ar_nodes[i].nd_contactable))
+        const node_t& n = m_actor->ar_nodes[i];
+        // ResolveIntraActorCollisions unconditionally skips nd_tyre_node; excluding them here
+        // halves the k-d tree size and refresh cost with 100% identical collision physics!
+        if (n.nd_tyre_node) continue;
+        // Upstream PointColDetector::update_structures_for_contacters (lines 109-112):
+        // internal_collision = !ignoreinternal -> include nd_contactable ONLY when ignoreinternal == true!
+        if (n.nd_contacter || (ignoreinternal && n.nd_contactable))
         {
             if (refi >= m_object_list_size) break;
-            hit_pointid_list[refi].actorid = m_actor->ar_instance_id;
-            hit_pointid_list[refi].nodenum = static_cast<NodeNum_t>(i);
-            m_ref_list[refi].pidrefid = refi;
-            m_ref_list[refi].setPoint(m_actor->ar_nodes[i].AbsPosition);
+            hit_pointid_list.push_back({m_actor->ar_instance_id, static_cast<NodeNum_t>(i)});
+            refelem_t re;
+            re.pidrefid = refi;
+            re.setPoint(n.AbsPosition);
+            m_ref_list.push_back(re);
             refi++;
         }
     }
     m_object_list_size = refi;
     m_kdtree.resize(static_cast<size_t>(std::max(1.0, std::pow(2.0, std::ceil(std::log2(std::max(1, m_object_list_size))) + 1.0))));
+    if (hit_list.capacity() < 64)
+        hit_list.reserve(64);
 }
 
 void PointColDetector::refresh_node_positions()
 {
+    const node_t* __restrict nodes = m_actor->ar_nodes;
+    const int numNodes = m_actor->ar_num_nodes;
+    const pointid_t* __restrict pids = hit_pointid_list.data();
     for (refelem_t& refelem : m_ref_list)
     {
-        NodeNum_t nodenum = hit_pointid_list[refelem.pidrefid].nodenum;
-        if (nodenum >= 0 && nodenum < m_actor->ar_num_nodes)
-            refelem.setPoint(m_actor->ar_nodes[nodenum].AbsPosition);
+        const NodeNum_t nodenum = pids[refelem.pidrefid].nodenum;
+        if (nodenum >= 0 && nodenum < numNodes)
+            refelem.setPoint(nodes[nodenum].AbsPosition);
     }
 }
 
 void PointColDetector::query(const Vector3& vec1, const Vector3& vec2, const Vector3& vec3, float enlargeBB)
 {
     hit_list.clear();
-    hit_list_actorset.clear();
     if (m_object_list_size <= 0 || m_kdtree.empty()) return;
 
     m_bbmin = vec1;
@@ -95,22 +110,22 @@ void PointColDetector::query(const Vector3& vec1, const Vector3& vec2, const Vec
 
 void PointColDetector::queryrec(int kdindex, int axis)
 {
+    const int kdSize = static_cast<int>(m_kdtree.size());
     for (;;)
     {
-        if (kdindex < 0 || kdindex >= static_cast<int>(m_kdtree.size())) return;
+        if (kdindex < 0 || kdindex >= kdSize) return;
         if (m_kdtree[kdindex].end < 0)
             build_kdtree_incr(axis, kdindex);
 
-        if (m_kdtree[kdindex].refid != -1)
+        const int refid = m_kdtree[kdindex].refid;
+        if (refid != -1)
         {
-            const std::array<float, 3>& point = m_ref_list[m_kdtree[kdindex].refid].point;
+            const std::array<float, 3>& point = m_ref_list[refid].point;
             if (point[0] >= m_bbmin.x && point[0] <= m_bbmax.x &&
                 point[1] >= m_bbmin.y && point[1] <= m_bbmax.y &&
                 point[2] >= m_bbmin.z && point[2] <= m_bbmax.z)
             {
-                int pid = m_ref_list[m_kdtree[kdindex].refid].pidrefid;
-                hit_list.push_back(pid);
-                hit_list_actorset.insert(hit_pointid_list[pid].actorid);
+                hit_list.push_back(m_ref_list[refid].pidrefid);
             }
             return;
         }

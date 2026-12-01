@@ -18,6 +18,7 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
@@ -43,8 +44,74 @@ public:
 
     // Lifecycle & asset loading
     bool init_world(const String& ground_models_cfg, const String& torque_models_cfg, const String& inertia_models_cfg);
+    void load_thermal_config(const String& thermal_cfg);
+    bool load_proving_ground();
+    bool load_custom_terrain(
+        double world_size_x,
+        double world_size_y,
+        double world_size_z,
+        const Vector3& start_pos,
+        double gravity,
+        int hm_width,
+        int hm_height,
+        const PackedFloat32Array& hm_heights);
+    bool load_custom_terrain_r16(
+        double world_size_x,
+        double world_size_y,
+        double world_size_z,
+        const Vector3& start_pos,
+        double gravity,
+        int hm_width,
+        int hm_height,
+        const PackedByteArray& raw16_bytes);
+    void set_terrain_ground_map(
+        int map_w,
+        int map_h,
+        const PackedByteArray& map_bytes,
+        const PackedStringArray& palette);
+    void   set_water_level(bool enabled, double water_line);
+    bool   has_water() const;
+    double get_water_level() const;
+    int  add_terrain_collision_mesh(
+        const PackedByteArray& rormesh_bytes,
+        const Vector3& pos,
+        const Vector3& rot_deg,
+        const Vector3& scale,
+        bool mode_standard,
+        const String& ground_model_name);
+    Ref<ArrayMesh> build_static_rormesh(const PackedByteArray& rormesh_bytes);
+    Dictionary     build_static_rormesh_info(const PackedByteArray& rormesh_bytes);
+    Array          build_spatial_super_batches(const Array& entries, double cell_size = 300.0);
+    PackedByteArray convert_ogre_mesh_bytes(const PackedByteArray& ogre_mesh_bytes, bool preserve_submeshes = true);
     bool load_vehicle_from_text(const String& truck_text, const String& filename, const Vector3& spawn_offset = Vector3());
+    int  spawn_additional_vehicle(const String& truck_text, const String& filename);
+    int  spawn_additional_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
+    int  spawn_remote_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
+    bool replace_active_vehicle(const String& truck_text, const String& filename);
+    bool replace_vehicle_at_from_text(int actor_idx, const String& truck_text, const String& filename);
+    bool remove_active_vehicle();
+    bool remove_vehicle_at(int actor_idx);
+    bool set_actor_networked(int actor_idx, bool networked);
+    bool is_actor_networked(int actor_idx) const;
+    bool is_actor_network_proxy(int actor_idx) const;
+    Dictionary get_actor_net_signature(int actor_idx) const;
+    PackedByteArray pack_actor_net_state(int actor_idx, int timestamp_ms) const;
+    bool push_actor_net_state(int actor_idx, const PackedByteArray& data, double local_now_ms);
+    void update_network_actors(double local_now_ms);
+    Array pop_pending_net_impacts();
+    bool apply_remote_impact(int actor_idx, const Vector3& world_pos, const Vector3& impulse, double impact_speed, double attacker_mass);
+    int  get_vehicle_count() const;
+    int  get_active_vehicle_index() const;
+    bool set_active_vehicle(int idx);
+    int  switch_next_vehicle();
     void reset_vehicle();
+    void disassemble_vehicle();
+    void explode_vehicle();
+    double get_terrain_height_at(double x, double z) const;
+    double get_surface_height_at(double x, double z) const;
+    bool set_vehicle_spawn_point(const Vector3& pos, double yaw_rad);
+    bool teleport_active_vehicle(const Vector3& pos, double yaw_rad, bool reset_damage = false);
+    bool move_active_vehicle(const Vector3& delta_pos, double delta_yaw_rad, bool level_upright = false);
 
     // Fixed-step physics simulation (2000 Hz PHYSICS_DT = 0.0005s)
     void step_simulation(double delta);
@@ -52,17 +119,27 @@ public:
 
     // Geometry generation from live soft-body state
     Ref<ArrayMesh> build_terrain_mesh();
+    Array build_terrain_chunks(int grid_div = 6);
     Array get_obstacle_boxes() const;
     void update_vehicle_meshes(MeshInstance3D* body_mesh_inst, MeshInstance3D* wheel_mesh_inst, MeshInstance3D* beam_mesh_inst);
+    void update_vehicle_meshes_for(int actor_idx, MeshInstance3D* body_mesh_inst, MeshInstance3D* wheel_mesh_inst, MeshInstance3D* beam_mesh_inst);
 
     // FlexBody, MeshWheel, Prop & ManagedMaterials API
     void load_flexbody_meshes(const Dictionary& mesh_buffers);
+    void load_flexbody_meshes_for(int actor_idx, const Dictionary& mesh_buffers);
     bool has_flexbodies() const;
+    bool has_flexbodies_for(int actor_idx) const;
     Array get_managed_materials() const;
+    Array get_managed_materials_for(int actor_idx) const;
     Array get_flexbody_infos() const;
+    Array get_flexbody_infos_for(int actor_idx) const;
     Array get_wheel_rim_infos() const;
+    Array get_wheel_rim_infos_for(int actor_idx) const;
     Array get_prop_infos() const;
+    Array get_prop_infos_for(int actor_idx) const;
     void update_flexbody_visuals(const Array& flex_instances, const Array& tire_instances, const Array& rim_instances, const Array& prop_instances);
+    void update_flexbody_visuals_for(int actor_idx, const Array& flex_instances, const Array& tire_instances, const Array& rim_instances, const Array& prop_instances);
+    void prepare_all_flexbodies_parallel();
 
     // Driving & simulation controls
     void set_throttle(double value);
@@ -73,6 +150,13 @@ public:
     void toggle_reverse();
     void set_parking_brake(bool engaged);
     void toggle_parking_brake();
+    Dictionary get_drivetrain_state() const;
+    void toggle_transfer_mode();
+    void toggle_transfer_range();
+    void cycle_differentials(bool between_axles);
+    bool is_parking_brake_on() const;
+    void set_clutch(double value);
+    double get_clutch() const;
     void shift_up();
     void shift_down();
     void set_gearbox_mode(int mode);
@@ -82,16 +166,122 @@ public:
     bool is_paused() const;
     void set_beam_overlay_mode(int mode);
     int  get_beam_overlay_mode() const;
+    void set_headlights(bool on);
+    void toggle_headlights();
+    bool get_headlights_on() const;
+    void set_headlight_mode(int mode);
+    void cycle_headlight_mode();
+    int  get_headlight_mode() const;
+    void set_fog_lights(bool on);
+    void toggle_fog_lights();
+    bool get_fog_lights_on() const;
+    void set_beacons(bool on);
+    void toggle_beacons();
+    bool get_beacons_on() const;
+    void set_engine_running(bool on);
+    void stop_engine_keep_power();
+    void toggle_engine();
+    bool is_engine_running() const;
+    void set_ignition_contact(bool on);
+    bool has_ignition_contact() const;
+    void set_starter(bool on);
+    bool is_starter_active() const;
+    void set_blinker_mode(int mode);
+    void toggle_blinker_mode(int mode);
+    int  get_blinker_mode() const;
+    bool get_blinker_phase() const;
+
+    // Authentic RoR vehicle commands (doors, hood, trunk, crane booms, hydraulics)
+    Array get_vehicle_commands() const;
+    void set_command_key(int cmd_key, double val);
+    void toggle_command_pair(int short_key, int long_key);
+
+    // Live Configurator Tuning, Interactive Walk-Mode Panels & Walker Collision
+    void set_vehicle_tuning(double power_mul, double grip_mul, double susp_stiff_mul, double ride_height_m);
+    Dictionary get_vehicle_tuning() const;
+    Array get_interactive_parts_for(int actor_idx) const;
+    bool toggle_interactive_part(int actor_idx, const String& part_id);
+    void set_panel_open_mask_for(int actor_idx, int mask);
+    int get_panel_open_mask_for(int actor_idx) const;
+    Dictionary step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt) const;
+
+    // Inter-vehicle couplers (5th wheel, rear hitch, drawbar, road-train)
+    Array get_coupler_infos() const;
+    bool toggle_coupler(int actor_idx, int coupler_idx);
+    int arm_or_lock_all_couplers();
+    int unlock_all_couplers();
+    bool has_engine() const;
+    Dictionary get_flare_material_types(int actor_idx) const;
+    Dictionary get_light_state_for(int actor_idx) const;
+
+    // Node Grabber, Tow Ropes, Cargo Ties, Lockgroups, Exhausts, Sparks, SoundSources, Cruise, TyrePressure, Live Repair
+    Dictionary pick_nearest_node(const Vector3& ray_origin, const Vector3& ray_dir, double max_dist = 45.0) const;
+    bool set_node_grab(int actor_idx, int node_idx, const Vector3& target_pos, double strength = 1.0);
+    void clear_node_grab();
+    Dictionary get_node_grab_info() const;
+    int add_world_pin_tether(int actor_idx, int node_idx, const Vector3& anchor_pos);
+    int add_vehicle_tether(int actor_a, int node_a, int actor_b, int node_b, double custom_rest_len = -1.0, int kind = 0);
+    bool adjust_tether_length(int tether_id, double delta_m);
+    bool remove_tether(int tether_id);
+    int toggle_ties(int group = -1);
+    int toggle_lockgroups(int group = -1);
+    int toggle_quick_tow_rope();
+    Array get_active_tethers() const;
+    Array get_exhaust_emitters_for(int actor_idx) const;
+    Dictionary get_radiator_steam_for(int actor_idx) const;
+    Array get_fluid_leaks_for(int actor_idx) const;
+    double get_engine_damage() const;
+    double get_radiator_damage() const;
+    double get_engine_temp_c() const;
+    double get_fuel_level() const;
+    double get_oil_level() const;
+    double get_coolant_level() const;
+    bool is_oil_pressure_low() const;
+    bool is_engine_seized() const;
+    bool is_engine_destroyed() const;
+    bool pop_engine_seize_event();
+    void set_fire_enabled(bool enabled);
+    bool is_fire_enabled() const;
+    Dictionary get_fire_state_for(int actor_idx) const;
+    Array drain_explosion_events();
+    void ignite_active_vehicle();
+    Array drain_spark_events();
+    Array get_sound_sources_for(int actor_idx) const;
+    void set_tyre_pressure(double psi);
+    void adjust_tyre_pressure(double delta_psi);
+    double get_tyre_pressure() const;
+    void toggle_cruise_control();
+    void set_cruise_control(bool enabled, double target_kmh = -1.0);
+    void adjust_cruise_speed(double delta_kmh);
+    Dictionary get_cruise_control_state() const;
+    bool repair_active_vehicle_step(double dt_sec);
+    Dictionary get_actor_audio_state_for(int actor_idx) const;
+    Array get_videocameras_for(int actor_idx) const;
 
     // Telemetry getters
     String  get_vehicle_name() const;
     Vector3 get_vehicle_position() const;
+    Vector3 get_vehicle_position_for(int actor_idx) const;
     Vector3 get_vehicle_direction() const;
     Vector3 get_vehicle_up() const;
-    Dictionary get_first_person_camera() const;
+    Dictionary get_first_person_camera(int index = 0) const;
+    int get_cockpit_camera_count() const;
+    PackedVector3Array get_camera_rail() const;
+    Vector3 get_orbit_center() const;
+    void set_physics_detail(int level) { m_world.SetPhysicsDetail(level); }
+    int get_physics_detail() const { return m_world.GetPhysicsDetail(); }
+    void set_simplified_physics(bool enabled) { m_world.SetSimplifiedPhysics(enabled); }
+    int get_last_flex_reskin_count() const { const auto* a = m_world.GetActor(); return a ? a->GetLastFlexReskinCount() : 0; }
+    int get_total_flexbody_count() const { const auto* a = m_world.GetActor(); return a ? a->GetTotalFlexBodyCount() : 0; }
+    bool is_rigid_chassis_active() const { const auto* a = m_world.GetActor(); return a && a->IsRigidChassisActive(); }
     Array get_headlight_transforms() const;
+    Array get_flare_states() const;
+    Array get_flare_states_for(int actor_idx) const;
+    Array get_lamp_emitters_for(int actor_idx) const;
+    Array get_wheel_contacts_for(int actor_idx) const;
     double  get_speed_kmh() const;
     double  get_engine_rpm() const;
+    double  get_engine_redline_rpm() const;
     int     get_current_gear() const;
     String  get_gear_string() const;
     int     get_node_count() const;
@@ -99,37 +289,77 @@ public:
     int     get_deformed_beam_count() const;
     int     get_broken_beam_count() const;
     int     get_wheel_count() const;
+    int     get_wheel_count_for(int actor_idx) const;
+    String  get_cab_material_for(int actor_idx) const;
     int     get_active_ground_contacts() const;
     double  get_total_mass_kg() const;
     double  get_physics_step_time_ms() const;
     double  get_substep_time_us() const;
     int     get_last_substep_count() const;
     Dictionary get_telemetry_dict() const;
+    Dictionary get_damage_zones() const;
 
 private:
+    struct DynamicMeshSlot
+    {
+        Ref<ArrayMesh> mesh;
+        PackedByteArray vertex_buf;
+        PackedByteArray attr_buf;
+        std::vector<float> last_damage;
+        int64_t vertex_count = 0;
+        int64_t index_count = 0;
+        uint32_t vstride = 0;
+        uint32_t nstride = 0;
+        uint32_t astride = 0;
+        uint32_t off_n = 0;
+        uint32_t off_c = 0;
+        uint64_t last_revision = 0;
+        bool initialized = false;
+    };
+
     static Ref<ArrayMesh> build_triangle_mesh_from_vertices(const std::vector<RoR::RenderVertex>& verts, Ref<ArrayMesh> reuse_mesh);
     static Ref<ArrayMesh> build_line_mesh_from_vertices(const std::vector<RoR::RenderLineVertex>& verts, Ref<ArrayMesh> reuse_mesh);
     static Ref<ArrayMesh> build_indexed_mesh(
         const std::vector<Ogre::Vector3>& positions,
         const std::vector<Ogre::Vector3>& normals,
         const std::vector<Ogre::Vector2>& uvs,
+        const std::vector<Ogre::Vector2>* uvs2,
         const std::vector<float>* damage_alphas,
         const std::vector<uint32_t>& indices,
-        Ref<ArrayMesh> reuse_mesh);
+        Ref<ArrayMesh> reuse_mesh,
+        uint64_t surface_flags = 0);
+    static Ref<ArrayMesh> build_multi_surface_mesh(const std::vector<RoR::RawMeshData>& submeshes);
+    static void update_dynamic_mesh(
+        DynamicMeshSlot& slot,
+        const std::vector<Ogre::Vector3>& positions,
+        const std::vector<Ogre::Vector3>& normals,
+        const std::vector<Ogre::Vector2>& uvs,
+        const std::vector<float>* damage_alphas,
+        const std::vector<uint32_t>& indices,
+        const std::vector<Ogre::Vector2>* uvs2 = nullptr);
+
+    struct ActorVisualCache
+    {
+        Ref<ArrayMesh> body_mesh;
+        Ref<ArrayMesh> wheel_mesh;
+        Ref<ArrayMesh> beam_mesh;
+        std::vector<DynamicMeshSlot> flex_meshes;
+        std::vector<DynamicMeshSlot> tire_meshes;
+        uint32_t idle_skip_counter = 0;
+        int last_broken_count = -1;
+        bool flex_preskinned = false;
+    };
 
     RoR::RoRWorld m_world;
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;
     bool m_world_initialized = false;
+    bool m_fire_enabled = true;
 
     std::vector<RoR::RenderVertex> m_scratch_body_verts;
     std::vector<RoR::RenderVertex> m_scratch_wheel_verts;
     std::vector<RoR::RenderLineVertex> m_scratch_beam_verts;
 
-    Ref<ArrayMesh> m_body_mesh;
-    Ref<ArrayMesh> m_wheel_mesh;
-    Ref<ArrayMesh> m_beam_mesh;
-    std::vector<Ref<ArrayMesh>> m_flex_meshes;
-    std::vector<Ref<ArrayMesh>> m_tire_meshes;
+    std::vector<ActorVisualCache> m_actor_visuals;
 };
 
 } // namespace godot

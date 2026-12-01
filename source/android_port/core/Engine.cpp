@@ -239,7 +239,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
     if (m_engine_is_running && m_contact && m_cur_engine_rpm < (m_engine_max_rpm * 1.25f))
     {
-        m_cur_engine_torque = getEnginePower() * acc;
+        m_cur_engine_torque = getEnginePower() * acc * m_damage_power_scale;
         totaltorque += m_cur_engine_torque;
     }
 
@@ -248,7 +248,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         this->stopEngine();
     }
 
-    if (m_contact && !m_engine_is_running)
+    if (m_contact && !m_engine_is_running && !m_engine_destroyed)
     {
         if (m_engine_is_electric)
         {
@@ -264,8 +264,13 @@ void Engine::UpdateEngine(float dt, int doUpdate)
             else
             {
                 m_engine_is_running = true;
+                m_starter = 0;
             }
         }
+    }
+    else if (m_engine_is_running && m_starter)
+    {
+        m_starter = 0;
     }
 
     if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
@@ -277,10 +282,21 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
     if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
     {
-        float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(m_gear_ratios[m_cur_gear + 1]);
+        const float gearRatio = m_gear_ratios[m_cur_gear + 1];
+        float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(gearRatio);
         float force_threshold = 1.5f * std::max(m_engine_torque, getEnginePower()) * gear2;
-        float gearboxspinner = m_cur_engine_rpm / m_gear_ratios[m_cur_gear + 1];
-        m_cur_clutch_torque = (gearboxspinner - m_cur_wheel_revolutions) * m_cur_clutch * m_clutch_force;
+        float gearboxspinner = m_cur_engine_rpm / gearRatio;
+        float clutchForce = m_clutch_force;
+        if (dt > PHYSICS_DT)
+        {
+            // Keep explicit-Euler clutch-engine coupling numerically stable at coarse steps
+            // without softening healthy clutches or altering 2000 Hz FULL/LIGHT behavior.
+            const float g2I = gearRatio * gearRatio * std::max(0.005f, m_engine_inertia);
+            const float maxAlpha = std::min(1.65f, std::max(1.50f, PHYSICS_DT * m_clutch_force / g2I));
+            if (dt * clutchForce > maxAlpha * g2I)
+                clutchForce = maxAlpha * g2I / dt;
+        }
+        m_cur_clutch_torque = (gearboxspinner - m_cur_wheel_revolutions) * m_cur_clutch * clutchForce;
         m_cur_clutch_torque = Math::Clamp(m_cur_clutch_torque, -force_threshold, +force_threshold);
         m_cur_clutch_torque *= 1.0f - approx_exp(-std::abs(gearboxspinner - m_cur_wheel_revolutions));
     }
@@ -353,8 +369,11 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                 }
             }
         }
+    }
 
-        // Auto clutch
+    if (m_auto_mode < SimGearboxMode::MANUAL || !m_has_manual_clutch_input)
+    {
+        // Auto clutch (also active in MANUAL mode when no manual clutch pedal is connected)
         float declutchRPM = m_engine_min_rpm * 0.75f + m_engine_stall_rpm * 0.25f;
         if (m_cur_gear == 0 || m_cur_engine_rpm < declutchRPM)
         {
@@ -543,16 +562,47 @@ void Engine::toggleAutoMode()
 
 void Engine::setAutoMode(SimGearboxMode mode)
 {
+    if (m_shifting)
+    {
+        if (m_shift_val && m_autoselect != NEUTRAL)
+            m_cur_gear = Math::Clamp(m_cur_gear + m_shift_val, -1, m_num_gears);
+        m_shifting = 0;
+        m_shift_val = 0;
+        m_post_shifting = 0;
+        setAcc(m_auto_cur_acc);
+    }
     m_auto_mode = mode;
     if (m_auto_mode == SimGearboxMode::AUTO)
     {
-        if (m_cur_gear > 0) m_autoselect = DRIVE;
-        else if (m_cur_gear < 0) m_autoselect = REAR;
-        else m_autoselect = NEUTRAL;
+        m_has_manual_clutch_input = false;
+        if (m_cur_gear < 0)
+        {
+            m_autoselect = REAR;
+        }
+        else
+        {
+            // Never trap an AUTOMATIC gearbox in NEUTRAL when switching back from MANUAL!
+            m_autoselect = DRIVE;
+            if (m_cur_gear == 0)
+                m_cur_gear = 1;
+        }
     }
     else
     {
         m_autoselect = MANUALMODE;
+        if (m_auto_mode >= SimGearboxMode::MANUAL)
+        {
+            m_has_manual_clutch_input = true;
+            // Clutch pedal defaults to released (engaged = 1.0) in hardcore manual until pressed
+            m_cur_clutch = 1.0f;
+            // If switching to hardcore manual while nearly stopped, put in Neutral so it doesn't instantly stall
+            if (std::fabs(m_cur_wheel_revolutions) < 8.0f)
+                m_cur_gear = 0;
+        }
+        else
+        {
+            m_has_manual_clutch_input = false;
+        }
     }
 }
 
@@ -602,16 +652,47 @@ float Engine::getCrankFactor()
     return 5.0f * rpmRatio;
 }
 
-void Engine::toggleContact() { m_contact = !m_contact; }
+void Engine::toggleContact()
+{
+    setContact(!m_contact);
+}
+
+void Engine::setContact(bool on)
+{
+    if (!on)
+    {
+        this->offStart();
+    }
+    else
+    {
+        m_contact = true;
+    }
+}
+
+void Engine::setStarter(bool on)
+{
+    if (on && m_contact && !m_engine_is_running && !m_engine_destroyed)
+        m_starter = 1;
+    else
+        m_starter = 0;
+}
+
+void Engine::setUseManualClutch(bool enabled)
+{
+    m_has_manual_clutch_input = enabled;
+}
 
 void Engine::startEngine()
 {
+    if (m_engine_destroyed) return;
     this->offStart();
     m_contact = true;
     m_cur_engine_rpm = m_engine_idle_rpm;
     m_engine_is_running = true;
-    if (m_auto_mode <= SimGearboxMode::SEMI_AUTO)
+    if (m_auto_mode <= SimGearboxMode::SEMI_AUTO || !m_has_manual_clutch_input)
         m_cur_gear = 1;
+    else
+        m_cur_clutch = 1.0f;
     if (m_auto_mode == SimGearboxMode::AUTO)
         m_autoselect = DRIVE;
 }
@@ -630,6 +711,12 @@ void Engine::offStart()
     m_engine_is_running = false;
     m_shifting = 0;
     m_shift_val = 0;
+    m_shift_behaviour = 0.0f;
+    m_upshift_delay_counter = 0;
+    m_kickdown_delay_counter = 0;
+    m_rpms.clear();
+    m_accs.clear();
+    m_brakes.clear();
     if (m_auto_mode == SimGearboxMode::AUTO) m_autoselect = NEUTRAL;
     for (int i = 0; i < m_num_turbos; i++)
     {
@@ -651,22 +738,41 @@ float Engine::getAccToHoldRPM()
 void Engine::autoSetAcc(float val)
 {
     m_auto_cur_acc = val;
+    if (m_auto_mode == SimGearboxMode::AUTO && m_engine_is_running && m_autoselect == NEUTRAL && val > 0.05f)
+    {
+        m_autoselect = DRIVE;
+        if (m_cur_gear == 0)
+            m_cur_gear = 1;
+    }
     if (!m_shifting) setAcc(val);
 }
 
 void Engine::shift(int val)
 {
-    if (!val || m_cur_gear + val < -1 || m_cur_gear + val > getNumGears())
+    if (!val)
         return;
     if (m_auto_mode < SimGearboxMode::MANUAL)
     {
-        m_shift_val = val;
-        m_shifting = 1;
-        m_shift_clock = 0.0f;
+        int targetGear = Math::Clamp(m_cur_gear + (m_shifting ? m_shift_val : 0) + val, -1, getNumGears());
+        int newShiftVal = targetGear - m_cur_gear;
+        if (newShiftVal == 0)
+            return;
+        m_shift_val = newShiftVal;
+        if (!m_shifting)
+        {
+            m_shifting = 1;
+            m_shift_clock = 0.0f;
+        }
     }
     else
     {
-        m_cur_gear += val;
+        int targetGear = m_cur_gear + val;
+        if (targetGear < -1 || targetGear > getNumGears())
+            return;
+        // Hardcore manual gearbox: require clutch pressed (>60%) to engage any gear (shifting into Neutral always allowed)
+        if (m_auto_mode >= SimGearboxMode::MANUAL && m_has_manual_clutch_input && targetGear != 0 && m_cur_clutch > 0.40f)
+            return;
+        m_cur_gear = targetGear;
     }
 }
 
@@ -724,9 +830,10 @@ void Engine::autoShiftDown()
 
 void Engine::setManualClutch(float val)
 {
+    m_has_manual_clutch_input = true;
     if (m_auto_mode >= SimGearboxMode::MANUAL)
     {
-        val = std::max(0.0f, val);
+        val = Math::Clamp(val, 0.0f, 1.0f);
         m_cur_clutch = 1.0f - val;
     }
 }

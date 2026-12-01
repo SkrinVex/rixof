@@ -27,6 +27,7 @@
 namespace RoR {
 
 class Collisions;
+struct InterActorImpactAccum;
 
 class Actor
 {
@@ -49,12 +50,62 @@ public:
         const std::string& torqueModelsText = "",
         const std::string& inertiaModelsText = "");
 
-    void StepPhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps);
+    void SetPhysicsStep(float dt, bool simplified, bool rigidChassis = false);
+    bool IsRigidChassisActive() const { return m_lite.active || m_rigid_active; }
+    bool IsLitePhysicsActive() const { return m_lite.active; }
+    int  GetRigidNodeCount() const { return m_lite.active ? ar_num_nodes : static_cast<int>(m_rigid_nodes.size()); }
+    int  GetActiveBeamCount() const { return m_lite.active ? 0 : (m_rigid_active ? static_cast<int>(m_rigid_active_beams.size()) : ar_num_beams); }
+    void ResolveLiteInterActorCollision(Actor& other, float dt, InterActorImpactAccum* outImpact = nullptr);
+    void ApplyLiteExternalForceAtNode(int nodeIdx, const Ogre::Vector3& force, float dt);
+    bool ApplyRemoteImpactImpulse(const Ogre::Vector3& worldPos, const Ogre::Vector3& impulseWorld, float impactSpeed, float attackerMass);
+    void GetLiteDamageZones(float outZones[9], float& outEngine) const;
+    int  GetLiteDetachedPartCount() const;
+    bool IsLiteHoodPopped() const;
+
+    // Live Configurator Tuning (works in BOTH FULL 2000 Hz & LITE 120 Hz!)
+    void SetTuning(float powerMul, float gripMul, float suspStiffMul, float rideHeightMeters);
+    float GetTunePowerMul() const { return m_tune_power_mul; }
+    float GetTuneGripMul() const { return m_tune_grip_mul; }
+    float GetTuneSuspMul() const { return m_tune_susp_mul; }
+    float GetTuneRideHeight() const { return m_tune_ride_height; }
+
+    // Universal Interactive Hinged Panels (Hood, Trunk, Doors) in BOTH FULL, LITE & Multiplayer!
+    struct InteractivePartInfo
+    {
+        std::string id;
+        std::string label;
+        Ogre::Vector3 worldPos = Ogre::Vector3::ZERO;
+        bool isOpen = false;
+        bool isCommand = false;
+        int cmdShortKey = 0;
+        int cmdLongKey = 0;
+    };
+    std::vector<InteractivePartInfo> GetInteractiveParts() const;
+    bool ToggleInteractivePart(const std::string& partId);
+    void SetPanelOpenMask(uint8_t mask);
+    uint8_t GetPanelOpenMask() const { return m_panel_open_mask; }
+    void SetHiddenFlexMask(uint64_t mask) { m_hidden_flex_mask = mask; }
+    uint64_t GetHiddenFlexMask() const { return m_hidden_flex_mask; }
+
+    // Multiplayer soft-body network sync (RoRnet half-float node compression + proxy fallback)
+    void SetNetworked(bool networked);
+    bool IsNetworked() const { return ar_state == ActorState::NETWORKED_OK; }
+    bool IsNetworkProxyMode() const { return m_net_proxy_mode; }
+    int  GetNetNonTyreNodeCount() const;
+    std::vector<uint8_t> PackNetworkState(uint32_t timestampMs) const;
+    bool PushNetworkState(const uint8_t* data, size_t size, double localNowMs);
+    void UpdateNetworkInterpolation(double localNowMs);
+    void StepPhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps, bool hasWater = false, float waterLine = 0.0f, float waterTime = 0.0f);
     void ResetPosition(const Ogre::Vector3& spawnPos, const Ogre::Quaternion& spawnRot = Ogre::Quaternion::IDENTITY);
     void SoftReset();
+    void Disassemble();
+    void Explode();
+    void ApplyExternalBlastImpulse(const Ogre::Vector3& blastOrigin, float blastRadius = 16.0f, float blastStrength = 26.0f);
+    std::string GetDrivetrainString() const;
     void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
     void UpdateFlexBodies();
-    bool HasFlexBodies() const { return !ar_flexbodies.empty(); }
+    bool HasFlexBodies() const { return !ar_flexbodies.empty() || !ar_wheel_visuals.empty() || !ar_prop_defs.empty(); }
+    bool HasEngine() const { return ar_engine != nullptr; }
 
     // Control inputs
     void SetThrottle(float throttle);
@@ -67,7 +118,285 @@ public:
     void ShiftGearUp();
     void ShiftGearDown();
     void ToggleGearboxMode();
+    bool CanToggleTransferMode() const;
+    bool CanToggleTransferRange() const;
+    void ToggleTransferMode();
+    void ToggleTransferRange();
+    int GetInterAxleCount() const; // Excludes the transfer case coupling.
+    void CycleDifferentials(bool between_axles);
     void SetCommandInput(int cmdIndex, float val);
+    void ToggleCommandPair(int shortKey, int longKey);
+    void SetHeadlights(bool on) { ar_headlight_mode = on ? std::max(1, ar_headlight_mode) : 0; ar_headlights_on = (ar_headlight_mode > 0); }
+    void ToggleHeadlights() { SetHeadlights(!ar_headlights_on); }
+    bool AreHeadlightsOn() const { return ar_headlights_on; }
+    void SetHeadlightMode(int mode) { ar_headlight_mode = std::clamp(mode, 0, 2); ar_headlights_on = (ar_headlight_mode > 0); }
+    void CycleHeadlightMode() { SetHeadlightMode((ar_headlight_mode + 1) % 3); }
+    int  GetHeadlightMode() const { return ar_headlight_mode; }
+    void SetFogLights(bool on) { ar_fog_lights_on = on; }
+    void ToggleFogLights() { ar_fog_lights_on = !ar_fog_lights_on; }
+    bool AreFogLightsOn() const { return ar_fog_lights_on; }
+    void SetBeacons(bool on) { ar_beacons_on = on; }
+    void ToggleBeacons() { ar_beacons_on = !ar_beacons_on; }
+    bool AreBeaconsOn() const { return ar_beacons_on; }
+
+    // Tyre Pressure (10..100 PSI), Cruise Control & Live In-Place Repair
+    void  SetTyrePressure(float psi);
+    void  AdjustTyrePressure(float deltaPsi);
+    float GetTyrePressure() const { return ar_tyre_pressure; }
+
+    void  ToggleCruiseControl();
+    void  SetCruiseControl(bool enabled, float targetSpeedMs = -1.0f);
+    void  AdjustCruiseSpeed(float deltaMs);
+    bool  IsCruiseControlActive() const { return ar_cc_enabled; }
+    float GetCruiseControlSpeedKmh() const { return ar_cc_target_speed_ms * 3.6f; }
+
+    bool      RepairInPlaceStep(float dtSec);
+    NodeNum_t FindNearestNodeTo(const Ogre::Vector3& worldPos, float maxDist, bool excludeTyres = true) const;
+    NodeNum_t FindFrontOrRearTowNode(bool rear) const;
+
+    // Turn signals & hazards: 0=OFF, 1=LEFT, 2=RIGHT, 3=HAZARDS
+    void SetBlinkerMode(int mode)
+    {
+        int m = (mode >= 0 && mode <= 3) ? mode : 0;
+        if (m != ar_blinker_mode)
+        {
+            ar_blinker_mode = m;
+            ar_blinker_timer = 0.0f;
+            ar_blinker_phase = (m != 0);
+        }
+    }
+    void ToggleBlinkerMode(int mode)
+    {
+        SetBlinkerMode((ar_blinker_mode == mode) ? 0 : mode);
+    }
+    int  GetBlinkerMode() const { return ar_blinker_mode; }
+    bool GetBlinkerPhase() const { return ar_blinker_phase; }
+
+    void SetEngineRunning(bool on)
+    {
+        if (!ar_engine) return;
+        if (on)
+            ar_engine->startEngine();
+        else
+            ar_engine->offStart();
+    }
+    void StopEngineKeepPower()
+    {
+        if (!ar_engine) return;
+        ar_engine->stopEngine();
+        ar_engine->setStarter(false);
+    }
+    void SetIgnitionContact(bool on)
+    {
+        if (!ar_engine) return;
+        ar_engine->setContact(on);
+        if (!on)
+        {
+            ar_blinker_mode = 0;
+            ar_blinker_phase = false;
+        }
+    }
+    bool HasIgnitionContact() const
+    {
+        return ar_engine ? ar_engine->hasContact() : false;
+    }
+    void SetStarter(bool on)
+    {
+        if (ar_engine) ar_engine->setStarter(on);
+    }
+    bool IsStarterActive() const
+    {
+        return ar_engine ? ar_engine->isStarterActive() : false;
+    }
+    bool IsEngineRunning() const
+    {
+        return ar_engine ? (ar_engine->isRunning() && ar_engine->hasContact()) : false;
+    }
+    void SetClutch(float val)
+    {
+        if (ar_engine) ar_engine->setManualClutch(val);
+    }
+    float GetClutch() const
+    {
+        return ar_engine ? ar_engine->getClutch() : 1.0f;
+    }
+    bool IsParkingBrakeOn() const
+    {
+        return ar_parking_brake;
+    }
+
+    struct PropAnimDef
+    {
+        float factor = 0.0f;
+        float lowerLimit = 0.0f;
+        float upperLimit = 0.0f;
+        std::string source; // permanent, steeringwheel, speedo, tacho, accel, brakes, parking
+        std::string mode;   // x-rotation, y-rotation, z-rotation, x-offset, y-offset, z-offset
+    };
+
+    struct CommandBeamRef
+    {
+        int beamIdx = -1;
+        float shortBound = 1.0f;
+        float longBound = 1.0f;
+        bool swapped = false;
+    };
+
+    struct CommandPairInfo
+    {
+        int shortKey = 0;
+        int longKey = 0;
+        std::string description;
+        bool is1Press = false;
+        bool contractFromRest = false;
+        bool isRotator = false;
+        int rotatorIndex = -1;
+        float shortBound = 1.0f;
+        float longBound = 1.0f;
+        std::vector<int> beamIndices;
+        std::vector<CommandBeamRef> beamRefs;
+    };
+
+    struct SlideNodeDef
+    {
+        NodeNum_t slideNode = NODENUM_INVALID;
+        std::vector<NodeNum_t> railNodes;
+        float spring = 9000000.0f;
+        float breakForce = 0.0f;
+        bool broken = false;
+    };
+
+    struct FlareDef
+    {
+        NodeNum_t refNode = NODENUM_INVALID;
+        NodeNum_t xNode = NODENUM_INVALID;
+        NodeNum_t yNode = NODENUM_INVALID;
+        float offsetX = 0.0f;
+        float offsetY = 0.0f;
+        float offsetZ = 0.0f;
+        char type = 'f'; // 'f'=headlight/taillight, 'b'=brake, 'R'=reverse, 'l'=left, 'r'=right, 'u'=user
+        int controlNumber = -1;
+        float size = 0.3f;
+        std::string material;
+    };
+
+    struct CouplerDef
+    {
+        NodeNum_t nodeA = NODENUM_INVALID;
+        NodeNum_t nodeB = NODENUM_INVALID; // Optional 2nd node for symmetric midpoint hitch (e.g. rear towbar)
+        std::string label;
+        bool isHook = true;
+        bool isPin = true;
+        float lockRange = 1.65f;
+    };
+
+    struct ExhaustDef
+    {
+        NodeNum_t emitterNode = NODENUM_INVALID;
+        NodeNum_t directionNode = NODENUM_INVALID;
+        std::string materialName;
+        bool isOldFormat = false;
+    };
+
+    struct TieDef
+    {
+        NodeNum_t rootNode = NODENUM_INVALID;
+        float maxReachLength = 3.0f;
+        float autoShrinkRate = 0.0f;
+        float minLength = 0.0f;
+        float maxLength = 1.0f;
+        float maxStress = 100000.0f;
+        int group = -1;
+        bool invisible = false;
+    };
+
+    struct RopeDef
+    {
+        NodeNum_t nodeA = NODENUM_INVALID;
+        NodeNum_t nodeB = NODENUM_INVALID;
+        bool invisible = false;
+    };
+
+    struct LockGroupEntry
+    {
+        int group = -1;
+        NodeNum_t node = NODENUM_INVALID;
+    };
+
+    struct TriggerDef
+    {
+        NodeNum_t nodeA = NODENUM_INVALID;
+        NodeNum_t nodeB = NODENUM_INVALID;
+        float contractionLimit = 0.9f;
+        float expansionLimit = 1.1f;
+        int shortBoundKey = 0;
+        int longBoundKey = 0;
+        bool engineTrigger = false;
+        bool hookToggle = false;
+        bool blocker = false;
+        bool autoLock = false;
+        float boundaryTimer = 0.0f;
+        bool triggered = false;
+    };
+
+    struct AnimatorDef
+    {
+        NodeNum_t nodeA = NODENUM_INVALID;
+        NodeNum_t nodeB = NODENUM_INVALID;
+        float rate = 1.0f;
+        float shortLimit = 0.5f;
+        float longLimit = 1.5f;
+        std::string source; // throttle, brake, steering, speedo, rpm, clutch, gear, lights, airspeed, etc.
+        float upperLimit = 1.0f;
+        float lowerLimit = 0.0f;
+        int beamIndex = -1;
+        float refLength = 1.0f;
+    };
+
+    struct SoundSourceDef
+    {
+        NodeNum_t node = NODENUM_INVALID;
+        std::string scriptName;
+        int mode = -2; // -2=always, -1=exterior, >=0=cinecam index
+    };
+
+    struct SparkEvent
+    {
+        Ogre::Vector3 pos{0.0f, 0.0f, 0.0f};
+        Ogre::Vector3 vel{0.0f, 0.0f, 0.0f};
+        float intensity = 0.0f;
+    };
+
+    struct VideoCameraDef
+    {
+        NodeNum_t refNode = NODENUM_INVALID;
+        NodeNum_t xNode = NODENUM_INVALID;
+        NodeNum_t yNode = NODENUM_INVALID;
+        NodeNum_t altRefNode = NODENUM_INVALID;
+        NodeNum_t altOrientNode = NODENUM_INVALID;
+        Ogre::Vector3 offset{0.0f, 0.0f, 0.0f};
+        Ogre::Vector3 rotDeg{0.0f, 0.0f, 0.0f};
+        float fov = 60.0f;
+        int texWidth = 256;
+        int texHeight = 256;
+        float minClip = 0.1f;
+        float maxClip = 120.0f;
+        int role = -1; // -1 = mirror (flipped), 0 = normal camera, 1 = mirror
+        int mode = -2; // -2 = always, -1 = exterior, >=0 = cinecam index
+        std::string materialName;
+    };
+
+    Ogre::Vector3 GetCouplerWorldPos(int idx) const;
+    Ogre::Vector3 GetCouplerVelocity(int idx) const;
+    float         GetCouplerEffectiveMass(int idx) const;
+    void          AddCouplerForce(int idx, const Ogre::Vector3& force);
+
+    float ComputeCommandPairProgress(const CommandPairInfo& cp) const;
+    int   GetCommandPairMovingDir(const CommandPairInfo& cp) const;
+
+    Ogre::Vector3 ComputeSpawnPosForTarget(const Ogre::Vector3& targetGroundPos, const Ogre::Quaternion& targetRot) const;
+    void  TranslateAndRotateInPlace(const Ogre::Vector3& deltaPos, float deltaYawRad, bool levelUpright = false);
+    void  TeleportTo(const Ogre::Vector3& targetGroundPos, float targetYawRad, bool resetDamage = false);
 
     // State & telemetry queries
     Ogre::Vector3 GetPosition() const { return m_avg_node_position; }
@@ -97,6 +426,7 @@ public:
     bool              ar_ongoing_reset = false;
     bool              ar_arcade_controls = false;
     std::string       ar_design_name;
+    std::string       ar_cab_material;
     std::string       ar_filename;
 
     Ogre::Vector3     ar_origin = Ogre::Vector3::ZERO;
@@ -114,6 +444,7 @@ public:
     std::vector<float>         ar_minimass;
     std::vector<float>         ar_initial_node_masses;
     std::vector<Ogre::Vector3> ar_initial_node_positions;
+    std::vector<uint8_t>       ar_initial_node_no_ground_contact;
     bool                       ar_minimass_skip_loaded_nodes = false;
     float                      ar_dry_mass = 1000.0f;
     float                      ar_load_mass = 0.0f;
@@ -167,7 +498,7 @@ public:
     bool                       tc_mode = false;
     bool                       tc_pulse_state = false;
     float                      tc_timer = 0.0f;
-    float                      tc_pulse_time = 2000.0f;
+    float                      tc_pulse_time = 0.0005f;
     float                      tc_ratio = 1.0f;
     float                      tc_wheelslip_constant = 0.25f;
     bool                       m_tractioncontrol = false;
@@ -175,7 +506,7 @@ public:
     bool                       alb_mode = false;
     bool                       alb_pulse_state = false;
     float                      alb_timer = 0.0f;
-    float                      alb_pulse_time = 2000.0f;
+    float                      alb_pulse_time = 0.0005f;
     float                      alb_minspeed = 0.0f;
     float                      alb_ratio = 1.0f;
     bool                       m_antilockbrake = false;
@@ -195,8 +526,10 @@ public:
     float                      ar_hydro_elevator_command = 0.0f;
     float                      ar_hydro_elevator_state = 0.0f;
 
-    // Commands & Rotators
+    // Commands, SlideNodes & Rotators
     CmdKeyArray                ar_command_key;
+    std::vector<CommandPairInfo> ar_command_pairs;
+    std::vector<SlideNodeDef>  ar_slidenodes;
     bool                       m_has_command_beams = false;
     std::vector<rotator_t>     ar_rotators_storage;
     rotator_t*                 ar_rotators = nullptr;
@@ -211,8 +544,14 @@ public:
     NodeNum_t                  ar_main_camera_node_pos = 0;
     NodeNum_t                  ar_main_camera_node_dir = 0;
     NodeNum_t                  ar_main_camera_node_roll = 0;
+    float                      ar_camera_up_sign = 1.f;
     Ogre::Quaternion           ar_main_camera_dir_corr = Ogre::Quaternion::IDENTITY;
     std::vector<NodeNum_t>     ar_cinecam_nodes;
+    std::vector<NodeNum_t>     ar_camera_rail;
+    std::vector<NodeNum_t>     ar_chassis_center_nodes;
+    std::vector<NodeNum_t>     ar_orbit_nodes;
+    int                        ar_driver_camera = 0;
+    Ogre::Vector3 GetOrbitCenter() const;
 
     // Cabs & Submeshes (deformable body geometry + intra-actor collisions)
     std::vector<SubmeshCabTri> ar_submesh_tris;
@@ -221,33 +560,446 @@ public:
     int                        ar_collcabs[MAX_CABS] = {};
     int                        ar_num_collcabs = 0;
     collcab_rate_t             ar_intra_collcabrate[MAX_CABS] = {};
+    collcab_rate_t             ar_inter_collcabrate[MAX_CABS] = {};
     int                        ar_num_contacters = 0;
     int                        ar_num_contactable_nodes = 0;
     float                      ar_collision_range = DEFAULT_COLLISION_RANGE;
     ground_model_t             ar_submesh_ground_model;
+    std::string                ar_submesh_ground_model_name;
     std::vector<std::vector<int>> ar_node_to_node_connections;
     std::vector<std::vector<int>> ar_node_to_beam_connections;
 
     Ogre::AxisAlignedBox       ar_bounding_box;
+    bool                       ar_simplified_physics = false;
     bool                       ar_disable_aerodyn_turbulent_drag = false;
+    bool                       m_has_fusedrag = false;
+    node_t*                    m_fusealge_front = nullptr;
+    node_t*                    m_fusealge_back = nullptr;
+    float                      m_fusealge_width = 0.0f;
+    Ogre::Vector3              ar_fusedrag = Ogre::Vector3::ZERO;
 
     // FlexBodies, Props, ManagedMaterials & MeshWheel visuals
     std::vector<ManagedMaterialDef> ar_managed_materials;
     std::vector<FlexBodyDef>        ar_flexbody_defs;
     std::vector<PropDef>            ar_prop_defs;
+    std::vector<std::vector<PropAnimDef>> ar_prop_anims;
+    std::vector<FlareDef>           ar_flares;
+    std::vector<std::pair<int, std::string>> ar_flare_materials;
+    std::vector<CouplerDef>         ar_couplers;
+    std::vector<ExhaustDef>         ar_exhausts;
+    NodeNum_t                       ar_exhaust_pos_node = NODENUM_INVALID;
+    NodeNum_t                       ar_exhaust_dir_node = NODENUM_INVALID;
+    std::vector<TieDef>             ar_ties;
+    std::vector<RopeDef>            ar_ropes;
+    std::vector<LockGroupEntry>     ar_lockgroups;
+    std::vector<TriggerDef>         ar_triggers;
+    std::vector<AnimatorDef>        ar_animators;
+    std::vector<SoundSourceDef>     ar_soundsources;
+    std::vector<SparkEvent>         ar_spark_events;
+    std::vector<VideoCameraDef>     ar_videocameras;
+    bool                            ar_forward_commands = false;
+    bool                            ar_import_commands = false;
+    bool                            ar_lockgroup_default_nolock = false;
+    float                           ar_tyre_pressure = 50.0f;
+    bool                            ar_cc_enabled = false;
+    float                           ar_cc_target_speed_ms = 0.0f;
+    bool                            ar_headlights_on = false;
+    int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
+    bool                            ar_fog_lights_on = false;
+    bool                            ar_beacons_on = false;
+    float                           ar_beacon_timer = 0.0f;
+    int                             ar_blinker_mode = 0; // 0=OFF, 1=LEFT, 2=RIGHT, 3=HAZARDS
+    float                           ar_blinker_timer = 0.0f;
+    bool                            ar_blinker_phase = false;
+    bool                            ar_trailer_has_power = false;
+    bool                            ar_trailer_reverse_light = false;
     std::vector<FlexBodyInstance>   ar_flexbodies;
     std::vector<FlexWheelVisual>    ar_wheel_visuals;
     std::unordered_map<std::string, RawMeshData> ar_loaded_meshes;
+    std::unordered_map<std::string, std::vector<RawMeshData>> ar_loaded_submeshes;
+
+    int                        ar_underwater_nodes = 0;
+    bool                       ar_in_water = false;
+
+    // Ground-vehicle crash engine, radiator & fuel-tank damage + fluid reservoirs (0.0..1.0)
+    float                      ar_engine_damage = 0.0f;
+    float                      ar_radiator_damage = 0.0f;
+    float                      ar_fuel_tank_damage = 0.0f;
+    float                      ar_oil_level = 1.0f;
+    float                      ar_coolant_level = 1.0f;
+    float                      ar_fuel_level = 1.0f;
+
+    struct EngineThermalConfig
+    {
+        float ambient_temp_c = 22.0f;
+        float normal_temp_c = 82.0f;
+        float thermostat_open_c = 76.0f;
+        float thermostat_full_c = 92.0f;
+        float steam_temp_c = 96.0f;
+        float boil_temp_c = 108.0f;
+        float overheat_power_start_c = 112.0f;
+        float overheat_wear_start_c = 118.0f;
+        float max_temp_c = 155.0f;
+
+        float heat_idle_c_per_s = 1.25f;
+        float heat_load_c_per_s = 4.90f;
+        float heat_rpm2_c_per_s = 2.15f;
+        float heat_low_oil_mult = 1.40f;
+        float heat_eng_dmg_mult = 0.65f;
+        float heat_fire_c_per_s = 11.50f;
+        float residual_heat_charge_rate = 0.14f;
+        float residual_heat_release_rate = 0.11f;
+        float residual_heat_max_c_per_s = 1.65f;
+
+        float rad_cool_coeff = 0.070f;
+        float rad_cool_engine_off_factor = 0.24f;
+        float passive_cool_running = 0.008f;
+        float passive_cool_off = 0.014f;
+        float airflow_base = 0.60f;
+        float airflow_speed_gain = 0.72f;
+        float airflow_ref_speed_ms = 24.0f;
+
+        float rad_beam_strain_thresh = 0.025f;
+        float rad_beam_strain_scale = 5.20f;
+        float rad_damage_leak_thresh = 0.08f;
+        float coolant_pump_idle_pressure = 0.32f;
+        float coolant_pump_rpm_pressure = 0.78f;
+        float coolant_thermal_pressure_gain = 0.48f;
+        float coolant_pressure_rise_rate = 1.80f;
+        float coolant_pressure_decay_rate = 0.22f;
+        float coolant_leak_min_rate = 0.0045f;
+        float coolant_leak_max_rate = 0.058f;
+        float coolant_boil_rate = 0.026f;
+
+        float oil_damage_leak_thresh = 0.14f;
+        float oil_leak_min_rate = 0.015f;
+        float oil_leak_max_rate = 0.052f;
+        float fuel_damage_leak_thresh = 0.22f;
+        float fuel_leak_min_rate = 0.016f;
+        float fuel_leak_max_rate = 0.050f;
+
+        float overheat_power_drop_max = 0.42f;
+        float thermal_wear_power_drop_max = 0.62f;
+        float thermal_wear_base_rate = 0.028f;
+        float thermal_wear_temp_gain = 0.115f;
+        float thermal_wear_rpm_gain = 0.75f;
+        float oil_seize_idle_rate = 0.055f;
+        float oil_seize_rpm2_rate = 0.34f;
+
+        float fire_hot_surface_c = 130.0f;
+        float fire_oil_leak_dmg_thresh = 0.26f;
+        float fire_fuel_leak_dmg_thresh = 0.22f;
+        float fire_risk_temp_rate = 0.18f;
+        float fire_risk_impact_thresh = 0.50f;
+        float fire_risk_decay_rate = 0.18f;
+        float fire_engine_only_burnout_sec = 15.0f;
+        float explosion_tank_dmg_thresh = 0.20f;
+        float explosion_heat_rate_tank_zone = 0.24f;
+        float explosion_heat_rate_spread = 0.15f;
+        float explosion_min_fuel = 0.04f;
+    };
+    static EngineThermalConfig s_thermal_cfg;
+    static void LoadThermalConfig(const std::string& cfgText);
+
+    // BeamNG-style engine thermodynamics, cooling pressure, residual heat soak, oil pressure, seizure & realistic fire
+    float                      ar_engine_temp_c = 82.0f;
+    float                      ar_residual_heat = 0.0f;      // 0..1 stored block heat released after engine off
+    float                      ar_coolant_pressure = 0.0f;   // 0..1.5 water pump + thermal pressure (decays smoothly on stop)
+    float                      ar_coolant_leak_flow = 0.0f;  // 0..1 actual physical outflow driving level drain & visual jet
+    float                      ar_thermal_wear = 0.0f;       // 0..1 irreversible overheat damage (never auto-heals on cool)
+    float                      ar_oil_seize_progress = 0.0f;
+    bool                       ar_oil_pressure_low = false;
+    bool                       ar_engine_seized = false;
+    bool                       ar_seize_sound_pending = false;
+
+    bool                       ar_fire_enabled = true;
+    float                      ar_fire_intensity = 0.0f;  // 0..1 active flame strength
+    float                      ar_fire_risk = 0.0f;       // 0..1 ignition accumulator (needs combustible leak + heat/impact)
+    float                      ar_fuel_tank_heat = 0.0f;  // 0..1+ tank heating before optional detonation
+    float                      ar_fire_timer = 0.0f;      // seconds burning
+    float                      ar_fire_burn_rem = 0.0f;   // post-explosion or burnout smolder countdown
+    uint8_t                    ar_fire_zone = 0;          // 0=none, 1=engine, 2=fuel_tank, 3=both
+    bool                       ar_exploded = false;
+    float                      m_recent_impact_heat = 0.0f;
+    int                        m_prev_broken_for_fire = 0;
+    int                        m_prev_deformed_for_fire = 0;
+
+    struct ExplosionEvent
+    {
+        Ogre::Vector3 pos{0.0f, 0.0f, 0.0f};
+        float radius = 5.0f;
+    };
+    std::vector<ExplosionEvent> ar_explosion_events;
+
+    std::vector<int>           m_radiator_beams;
+    std::vector<int>           m_engine_beams;
+    std::vector<int>           m_fuel_tank_beams;
+    std::vector<NodeNum_t>     m_radiator_nodes;
+    std::vector<NodeNum_t>     m_engine_bay_nodes;
+    std::vector<NodeNum_t>     m_oil_sump_nodes;
+    std::vector<NodeNum_t>     m_fuel_tank_nodes;
+    Ogre::Vector3              GetEngineBayPosition() const;
+    Ogre::Vector3              GetOilSumpPosition() const;
+    Ogre::Vector3              GetFuelTankPosition() const;
+    void                       GetRadiatorLeakSource(Ogre::Vector3& outPos, Ogre::Vector3& outDir) const;
+    void                       InitEngineBayDamageZones();
+    void                       UpdateEngineAndRadiatorDamage(float dtUpdate = 1.0f / 60.0f);
+    void                       Ignite(uint8_t zone = 2, float initialIntensity = 0.35f);
+    void                       TriggerFuelExplosion();
+
+    void SetStaticBroadphase(const Ogre::AxisAlignedBox& safeBox, bool skipStatic, float staticMaxY = 1e30f)
+    {
+        m_static_safe_box = safeBox;
+        m_skip_static_collisions = skipStatic;
+        m_static_max_y = staticMaxY;
+    }
+
+    int GetLastFlexReskinCount() const { return m_last_flex_reskin_count; }
+    int GetTotalFlexBodyCount() const { return static_cast<int>(ar_flexbodies.size()); }
 
 private:
-    void CalcNodes(Collisions* collisions, float gravity);
+    void CalcNodes(Collisions* collisions, float gravity, bool hasWater, float waterLine, float waterTime);
+    void CalcFuseDrag();
     void CalcDifferentials();
+    void ApplyTransferDrive();
     void CalcWheels(bool doUpdate, int num_steps);
     void CalcShocks(bool doUpdate, int num_steps);
     void CalcHydros();
     void CalcCommands(bool doUpdate);
+    void CalcSlideNodes();
     void CalcTruckEngine(bool doUpdate);
-    void CalcBeams(bool trigger_hooks);
+    float m_step_dt = PHYSICS_DT;
+    bool ar_rigid_chassis = false;
+    bool m_rigid_active = false;
+    bool m_rigid_partition_built = false;
+    bool m_rigid_dirty = true;
+    std::vector<uint8_t> m_node_is_rigid;
+    std::vector<int> m_rigid_nodes;
+    std::vector<int> m_free_nodes;
+    std::vector<Ogre::Vector3> m_rigid_local_offsets;
+    std::vector<int> m_rigid_active_beams;
+    Ogre::Vector3 m_rigid_cm = Ogre::Vector3::ZERO;
+    Ogre::Vector3 m_rigid_vel = Ogre::Vector3::ZERO;
+    Ogre::Quaternion m_rigid_rot = Ogre::Quaternion::IDENTITY;
+    Ogre::Vector3 m_rigid_angvel = Ogre::Vector3::ZERO;
+    float m_rigid_mass = 0.0f;
+    float m_rigid_inv_mass = 0.0f;
+    Ogre::Matrix3 m_rigid_inertia{};
+    Ogre::Matrix3 m_rigid_inv_inertia{};
+
+    void BuildRigidChassisPartition();
+    void CaptureRigidChassisState();
+
+    // -------------------------------------------------------------------------
+    // LITE 120 Hz Rigid-Body + Raycast Wheel + Drift + Zero-Bounce + Min-Damage
+    // -------------------------------------------------------------------------
+    struct LiteWheelState
+    {
+        int wheelIdx = -1;
+        int axisNode0 = -1;
+        int axisNode1 = -1;
+        int baseNodeIdx = -1;
+        int numRays = 0;
+        Ogre::Vector3 restHubLocal = Ogre::Vector3::ZERO; // (fwd, up, right)
+        Ogre::Vector3 restAxisLocal = Ogre::Vector3::UNIT_Z; // unit vector (a0 - a1) in chassis local
+        float halfWidth = 0.14f;
+        float radius = 0.34f;
+        bool isSteered = false;
+        bool isDriven = false;
+        bool isFront = false;
+        bool isLeft = false;
+        int pairedWheelIdx = -1;
+        float suspRestLen = 0.30f;
+        float suspTravel = 0.24f;
+        float suspK = 28000.0f;
+        float suspC = 2800.0f;
+        float compression = 0.0f;
+        float prevCompression = 0.0f;
+        float suspCRebound = 3200.0f;
+        float compEq = 0.105f;
+        float spinAngle = 0.0f;
+        float omega = 0.0f;
+        float steerAngle = 0.0f;
+        bool grounded = false;
+        float slipMag = 0.0f;
+        float avgSlip = 0.0f;
+        Ogre::Vector3 contactPos = Ogre::Vector3::ZERO;
+        Ogre::Vector3 contactNormal = Ogre::Vector3::UNIT_Y;
+        ground_model_t* contactGm = nullptr;
+    };
+
+    struct LitePartState
+    {
+        enum Kind : uint8_t
+        {
+            PART_BODY = 0,
+            PART_HOOD = 1,
+            PART_FRONT_BUMPER = 2,
+            PART_REAR_BUMPER = 3,
+            PART_TRUNK = 4,
+            PART_DOOR_LEFT = 5,
+            PART_DOOR_RIGHT = 6
+        };
+        Kind kind = PART_BODY;
+        Ogre::Vector3 hingeLocal = Ogre::Vector3::ZERO; // in chassis (fwd, up, right)
+        Ogre::Vector3 handleLocal = Ogre::Vector3::ZERO; // latch/handle point in chassis local
+        Ogre::Vector3 centerLocal = Ogre::Vector3::ZERO;
+        float openAngle = 0.0f;
+        float openAngVel = 0.0f;
+        float sagAngle = 0.0f;
+        bool detached = false;
+        Ogre::Vector3 worldPos = Ogre::Vector3::ZERO;
+        Ogre::Vector3 worldVel = Ogre::Vector3::ZERO;
+        Ogre::Quaternion worldRot = Ogre::Quaternion::IDENTITY;
+        Ogre::Vector3 worldAngVel = Ogre::Vector3::ZERO;
+        Ogre::Vector3 frameOffsetFromCenter = Ogre::Vector3::ZERO;
+        Ogre::Matrix3 frameRotInPart{};
+        float halfHeight = 0.14f;
+        float halfRadius = 0.36f;
+    };
+
+    struct LitePendingDent
+    {
+        Ogre::Vector3 hitLocal = Ogre::Vector3::ZERO;
+        Ogre::Vector3 inwardLocal = Ogre::Vector3::ZERO;
+        float radius = 0.75f;
+        float maxDepth = 0.05f;
+        float intensity = 0.5f;
+    };
+
+    struct LiteCmdDoor
+    {
+        int cmdPairIdx = -1;
+        std::vector<int> nodeIndices;
+        std::vector<int> flexBodyIndices;
+        Ogre::Vector3 hingeLocal = Ogre::Vector3::ZERO;
+        Ogre::Vector3 handleLocal = Ogre::Vector3::ZERO;
+        Ogre::Vector3 centerLocal = Ogre::Vector3::ZERO;
+        float openAngle = 0.0f;
+        float openAngVel = 0.0f;
+        float rotSign = 1.0f;
+        bool isOpen = false;
+        bool isHoodOrTrunk = false;
+        bool needsCloseReskin = false;
+    };
+
+    struct LiteState
+    {
+        bool active = false;
+        bool built = false;
+        bool dirty = true;
+        bool partsBuilt = false;
+        Ogre::Vector3 pos = Ogre::Vector3::ZERO; // world CM
+        Ogre::Vector3 vel = Ogre::Vector3::ZERO;
+        Ogre::Quaternion rot = Ogre::Quaternion::IDENTITY; // maps chassis local (X=fwd, Y=up, Z=right) -> world
+        Ogre::Vector3 angVel = Ogre::Vector3::ZERO;
+        float mass = 1500.0f;
+        float invMass = 1.0f / 1500.0f;
+        Ogre::Vector3 inertiaLocal = Ogre::Vector3(1200.0f, 2400.0f, 2200.0f);
+        Ogre::Vector3 invInertiaLocal = Ogre::Vector3(1.0f / 1200.0f, 1.0f / 2400.0f, 1.0f / 2200.0f);
+        Ogre::Vector3 chassisMin = Ogre::Vector3(-2.0f, -0.5f, -0.9f);
+        Ogre::Vector3 chassisMax = Ogre::Vector3(2.0f, 0.9f, 0.9f);
+        Ogre::Vector3 initCm = Ogre::Vector3::ZERO;
+        Ogre::Vector3 initFwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
+        Ogre::Vector3 initUp = Ogre::Vector3::UNIT_Y;
+        Ogre::Vector3 initRight = Ogre::Vector3(0.0f, 0.0f, -1.0f);
+        std::vector<Ogre::Vector3> nodeLocalRest;
+        std::vector<uint8_t> nodeIsWheel;
+        std::vector<Ogre::Vector3> hullPointsLocal;
+        std::vector<LiteWheelState> wheels;
+        std::vector<LitePartState> parts;
+        std::vector<LiteCmdDoor> cmdDoors;
+        std::vector<LitePendingDent> pendingDents;
+        float dmgFront = 0.0f;
+        float dmgRear = 0.0f;
+        float dmgLeft = 0.0f;
+        float dmgRight = 0.0f;
+        float dmgRoof = 0.0f;
+        float dmgEngine = 0.0f;
+        float hitCooldown = 0.0f;
+    };
+
+    LiteState m_lite;
+    float m_tune_power_mul = 1.0f;
+    float m_tune_grip_mul = 1.0f;
+    float m_tune_susp_mul = 1.0f;
+    float m_tune_ride_height = 0.0f;
+    bool m_tune_bases_captured = false;
+    std::vector<std::pair<int, float>> m_tune_base_tyre_fric;
+    struct TuneShockBase { int beamIdx; float k; float d; float refL; };
+    std::vector<TuneShockBase> m_tune_base_shocks;
+    uint8_t m_panel_open_mask = 0; // bit0=Hood, bit1=Trunk, bit2=LeftDoor, bit3=RightDoor
+    uint64_t m_hidden_flex_mask = 0;
+    Ogre::Vector3 m_prev_panel_vel = Ogre::Vector3::ZERO;
+
+    void BuildLitePhysics();
+    void CaptureLitePhysics();
+    void BuildLitePartTable();
+    void ResetLiteDamage();
+    void StepPanelHingesAndApply(float dtVis);
+    void RecordLiteImpact(const Ogre::Vector3& localPt, const Ogre::Vector3& worldPt, const Ogre::Vector3& worldNormal, float impactSpeed);
+    void StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps, bool hasWater, float waterLine, float waterTime);
+    void SyncNodesFromLite();
+    void UpdateLiteFlexBodies(float dtVis);
+
+    struct NetSnapshot
+    {
+        double   recv_ms = 0.0;
+        uint32_t sender_ms = 0;
+        bool     is_proxy = false;
+        Ogre::Vector3 center_pos = Ogre::Vector3::ZERO;
+        Ogre::Vector3 forward_dir = Ogre::Vector3::UNIT_X;
+        Ogre::Vector3 up_dir = Ogre::Vector3::UNIT_Y;
+        float    rpm = 0.0f;
+        float    throttle = 0.0f;
+        float    brake = 0.0f;
+        float    steer = 0.0f;
+        float    wheel_speed = 0.0f;
+        int16_t  gear = 0;
+        uint16_t flags = 0;
+        std::vector<Ogre::Vector3> node_pos;
+        std::vector<float> wheel_rp;
+        std::vector<uint8_t> damaged_bits;
+        std::vector<uint8_t> cmd_progress;
+        bool     has_damage_state = false;
+        bool     has_ext_damage_state = false;
+        uint8_t  eng_dmg = 0;
+        uint8_t  rad_dmg = 0;
+        uint8_t  fuel_dmg = 0;
+        uint8_t  oil_lvl = 255;
+        uint8_t  coolant_lvl = 255;
+        uint8_t  fuel_lvl = 255;
+        uint8_t  temp_u8 = 82;
+        uint8_t  fire_u8 = 0; // bits 0..4 = fire_intensity(0..31), bits 5..6 = fire_zone(0..3), bit 7 = exploded
+        uint8_t  coolant_flow_u8 = 0; // 0..255 -> ar_coolant_leak_flow (0..1)
+        uint8_t  state_flags_u8 = 0;  // bit0 = seized, bit1 = oil_low, bits2..7 = thermal_wear(0..63)
+    };
+    std::vector<std::pair<int, float>> m_wheel_beam_base_k;
+    std::vector<float> m_net_cmd_progress;
+    void CalcTriggersAndAnimators();
+    void BuildNetworkNodeTable();
+    void ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot& s2, float t, double dtSec);
+    mutable std::vector<int> m_net_non_tyre_nodes;
+    std::vector<NetSnapshot> m_net_snapshots;
+    double m_net_time_offset_ms = 0.0;
+    double m_net_jitter_ms = 12.0;
+    double m_net_last_recv_ms = 0.0;
+    uint32_t m_net_last_sender_ms = 0;
+    bool   m_net_clock_synced = false;
+    bool   m_net_proxy_mode = false;
+    double m_net_last_interp_ms = 0.0;
+    float  m_net_proxy_wheel_angle = 0.0f;
+    Ogre::Vector3 m_net_rest_center = Ogre::Vector3::ZERO;
+    Ogre::Matrix3 m_net_rest_inv_basis{};
+    bool   m_net_rest_basis_ready = false;
+
+    std::vector<Ogre::Vector2> m_beam_step_scale;
+    std::vector<float> m_beam_step_cap;
+    Ogre::AxisAlignedBox m_static_safe_box;
+    bool m_skip_static_collisions = false;
+    float m_static_max_y = 1e30f;
+    int m_last_flex_reskin_count = 0;
+    template<bool coarse, bool rigidMode> void CalcBeams(bool trigger_hooks);
     void CalcShocks2(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcShocks3(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcCabCollisions();
@@ -273,6 +1025,36 @@ private:
         float node_surface,
         float spring_scale,
         float damp_scale,
+        float deform_thresh,
+        float break_thresh,
+        float plastic_coef,
+        bool rim_reverse,
+        const std::string& rim_mesh,
+        const std::string& band_material,
+        float max_extension = 0.0f);
+
+    void BuildDualRingWheelNodesAndBeams(
+        int wheel_id,
+        bool is_flexbody_wheel,
+        unsigned int num_rays,
+        node_t* axis_node_1,
+        node_t* axis_node_2,
+        node_t* arm_node,
+        node_t* rigidity_node,
+        float tyre_radius,
+        float rim_radius,
+        float wheel_mass,
+        float tyre_spring,
+        float tyre_damping,
+        float rim_spring,
+        float rim_damping,
+        float tread_spring,
+        float tread_damping,
+        WheelPropulsion propulsion,
+        WheelBraking braking,
+        float node_friction,
+        float node_volume,
+        float node_surface,
         float deform_thresh,
         float break_thresh,
         float plastic_coef,

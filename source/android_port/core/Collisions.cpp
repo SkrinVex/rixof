@@ -101,6 +101,9 @@ Collisions::Collisions(Vector3 terrn_size)
     defaultgm = getGroundModelByString("concrete");
     defaultgroundgm = getGroundModelByString("asphalt");
     if (!defaultgroundgm) defaultgroundgm = getGroundModelByString("gravel");
+    m_gm_asphalt = getGroundModelByString("asphalt");
+    m_gm_concrete = getGroundModelByString("concrete");
+    m_gm_gravel = getGroundModelByString("gravel");
 }
 
 void Collisions::initBuiltinDefaultModels()
@@ -112,6 +115,9 @@ void Collisions::initBuiltinDefaultModels()
         "[gravel]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
         "[dirt]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.0\nsliding friction coefficient = 0.7\nhydrodynamic friction = 0.008\nstribeck velocity = 4\nalpha = 2\nstrength = 1\n"
         "[grass]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.95\nsliding friction coefficient = 0.65\nhydrodynamic friction = 0.007\nstribeck velocity = 7\nalpha = 2\nstrength = 1\n"
+        "[ice]\nadhesion velocity = 1.0\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\nhydrodynamic friction = 0.0001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\n"
+        "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
+        "[metal]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.5\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
         "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n";
     loadGroundModelsFromText(defaultCfg);
 }
@@ -199,6 +205,14 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
     defaultgm = getGroundModelByString("concrete");
     defaultgroundgm = getGroundModelByString("asphalt");
     if (!defaultgroundgm) defaultgroundgm = getGroundModelByString("gravel");
+    m_gm_asphalt = getGroundModelByString("asphalt");
+    m_gm_concrete = getGroundModelByString("concrete");
+    m_gm_gravel = getGroundModelByString("gravel");
+    m_gm_sand = getGroundModelByString("sand");
+    m_gm_rock = getGroundModelByString("rock");
+    m_gm_dirt = getGroundModelByString("dirt");
+    m_gm_grass = getGroundModelByString("grass");
+    m_gm_mud = getGroundModelByString("mud");
     return 0;
 }
 
@@ -214,8 +228,12 @@ int Collisions::loadGroundModelsConfigFile(const std::string& filename)
 ground_model_t* Collisions::getGroundModelByString(const String& name)
 {
     auto it = ground_models.find(name);
-    if (it == ground_models.end()) return nullptr;
-    return &it->second;
+    if (it != ground_models.end()) return &it->second;
+    String low = name;
+    StringUtil::toLowerCase(low);
+    it = ground_models.find(low);
+    if (it != ground_models.end()) return &it->second;
+    return nullptr;
 }
 
 unsigned int Collisions::hashfunc(unsigned int cellid) const
@@ -350,6 +368,8 @@ int Collisions::addCollisionTri(Vector3 p1, Vector3 p2, Vector3 p3, ground_model
     Vector3 bx = p2 - p1;
     Vector3 by = p3 - p1;
     Vector3 bz = bx.crossProduct(by);
+    if (bz.squaredLength() < 1e-10f)
+        return -1;
     bz.normalise();
     new_tri.reverse.SetColumn(0, bx);
     new_tri.reverse.SetColumn(1, by);
@@ -371,39 +391,519 @@ int Collisions::addCollisionTri(Vector3 p1, Vector3 p2, Vector3 p3, ground_model
         for (int j = ilo_z; j <= ihi_z; j++)
             hash_add(i, j, new_tri_index + hash_coll_element_t::ELEMENT_TRI_BASE_INDEX, new_tri.aab.getMaximum().y);
 
+    m_collision_aab.merge(new_tri.aab);
     m_collision_tris.push_back(new_tri);
     return new_tri_index;
+}
+
+int Collisions::addCollisionMeshFromRaw(
+    const std::vector<Vector3>& positions,
+    const std::vector<uint32_t>& indices,
+    const Vector3& pos,
+    const Quaternion& q,
+    const Vector3& scale,
+    ground_model_t* gm)
+{
+    if (!gm) gm = defaultgm;
+    int added = 0;
+    const size_t nVerts = positions.size();
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+    {
+        uint32_t i0 = indices[i];
+        uint32_t i1 = indices[i + 1];
+        uint32_t i2 = indices[i + 2];
+        if (i0 >= nVerts || i1 >= nVerts || i2 >= nVerts) continue;
+        Vector3 v0 = pos + q * (positions[i0] * scale);
+        Vector3 v1 = pos + q * (positions[i1] * scale);
+        Vector3 v2 = pos + q * (positions[i2] * scale);
+        if (addCollisionTri(v0, v1, v2, gm) >= 0)
+            added++;
+    }
+    return added;
+}
+
+float Collisions::getSurfaceHeightAt(float x, float z, float maxY) const
+{
+    float bestY = m_terrain ? m_terrain->getHeightAt(x, z) : 0.0f;
+    int refx = static_cast<int>(std::floor(x / static_cast<float>(CELL_SIZE)));
+    int refz = static_cast<int>(std::floor(z / static_cast<float>(CELL_SIZE)));
+    if (refx < 0 || refz < 0 || refx > MAXIMUM_CELL || refz > MAXIMUM_CELL)
+        return bestY;
+
+    int hash = hash_find(refx, refz);
+    unsigned int cell_id = (static_cast<unsigned int>(refx) << 16) + static_cast<unsigned int>(refz);
+    for (const auto& elem : hashtable[hash])
+    {
+        if (elem.cell_id != cell_id || !elem.IsCollisionTri())
+            continue;
+        int idx = elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX;
+        if (idx < 0 || idx >= static_cast<int>(m_collision_tris.size()))
+            continue;
+        const collision_tri_t& tri = m_collision_tris[idx];
+        if (!tri.enabled) continue;
+        // 2D barycentric test in XZ plane for upward-facing surfaces
+        Vector3 e1 = tri.b - tri.a;
+        Vector3 e2 = tri.c - tri.a;
+        Vector3 normal = e1.crossProduct(e2);
+        if (normal.y <= 1e-4f) continue;
+        float denom = e1.x * e2.z - e1.z * e2.x;
+        if (std::fabs(denom) < 1e-6f) continue;
+        float px = x - tri.a.x;
+        float pz = z - tri.a.z;
+        float u = (px * e2.z - pz * e2.x) / denom;
+        float v = (e1.x * pz - e1.z * px) / denom;
+        if (u >= -1e-4f && v >= -1e-4f && (u + v) <= 1.0001f)
+        {
+            float y = tri.a.y + u * e1.y + v * e2.y;
+            if (y <= maxY && y > bestY)
+                bestY = y;
+        }
+    }
+    return bestY;
+}
+
+ground_model_t* Collisions::resolveTerrainGroundModel(float x, float z) const
+{
+    if (!m_terrain) return defaultgroundgm;
+    ground_model_t* ogm = nullptr;
+    const char* gmCStr = m_terrain->getGroundModelCStringAt(x, z);
+    if (gmCStr && gmCStr[0] != '\0')
+    {
+        if (gmCStr[0] == 'a' && std::strcmp(gmCStr, "asphalt") == 0) ogm = m_gm_asphalt;
+        else if (gmCStr[0] == 'c' && std::strcmp(gmCStr, "concrete") == 0) ogm = m_gm_concrete;
+        else if (gmCStr[0] == 's' && std::strcmp(gmCStr, "sand") == 0) ogm = m_gm_sand;
+        else if (gmCStr[0] == 'r' && std::strcmp(gmCStr, "rock") == 0) ogm = m_gm_rock;
+        else if (gmCStr[0] == 'd' && std::strcmp(gmCStr, "dirt") == 0) ogm = m_gm_dirt;
+        else if (gmCStr[0] == 'g' && std::strcmp(gmCStr, "gravel") == 0) ogm = m_gm_gravel;
+        else if (gmCStr[0] == 'g' && std::strcmp(gmCStr, "grass") == 0) ogm = m_gm_grass;
+        else if (gmCStr[0] == 'm' && std::strcmp(gmCStr, "mud") == 0) ogm = m_gm_mud;
+        else
+        {
+            auto it = ground_models.find(gmCStr);
+            if (it != ground_models.end()) ogm = const_cast<ground_model_t*>(&it->second);
+        }
+    }
+    else
+    {
+        std::string gmName = m_terrain->getGroundModelNameAt(x, z);
+        if (!gmName.empty())
+        {
+            auto it = ground_models.find(gmName);
+            if (it != ground_models.end()) ogm = const_cast<ground_model_t*>(&it->second);
+        }
+    }
+    return ogm ? ogm : defaultgroundgm;
+}
+
+bool Collisions::raycastDown(
+    const Vector3& startPos,
+    const Vector3& rayDir,
+    float maxDist,
+    float& outDist,
+    Vector3& outNormal,
+    ground_model_t*& outGm) const
+{
+    bool hit = false;
+    float bestT = maxDist;
+    Vector3 bestN = Vector3::UNIT_Y;
+    ground_model_t* bestGm = defaultgroundgm;
+
+    // 1. Heightfield terrain intersection (1-step Newton refinement for tilted wheel rays)
+    if (m_terrain && rayDir.y < -0.10f)
+    {
+        const float h0 = m_terrain->getHeightAt(startPos.x, startPos.z);
+        if (startPos.y <= h0)
+        {
+            hit = true;
+            bestT = 0.0f;
+            bestN = m_terrain->getNormalAt(startPos.x, h0, startPos.z);
+            bestGm = resolveTerrainGroundModel(startPos.x, startPos.z);
+        }
+        else
+        {
+            float tEst = Math::Clamp((startPos.y - h0) / (-rayDir.y), 0.0f, maxDist);
+            Vector3 p1 = startPos + rayDir * tEst;
+            float h1 = m_terrain->getHeightAt(p1.x, p1.z);
+            float tHit = (startPos.y - h1) / (-rayDir.y);
+            if (tHit >= 0.0f && tHit <= bestT)
+            {
+                Vector3 pHit = startPos + rayDir * tHit;
+                float hHit = m_terrain->getHeightAt(pHit.x, pHit.z);
+                float tRef = (startPos.y - hHit) / (-rayDir.y);
+                if (tRef >= -0.05f && tRef <= bestT)
+                {
+                    hit = true;
+                    bestT = std::max(0.0f, tRef);
+                    Vector3 pFinal = startPos + rayDir * bestT;
+                    bestN = m_terrain->getNormalAt(pFinal.x, hHit, pFinal.z);
+                    bestGm = resolveTerrainGroundModel(pFinal.x, pFinal.z);
+                }
+            }
+        }
+    }
+
+    // 2. Static collision boxes & triangles in the spatial hash along [startPos .. endPos]
+    if (!m_collision_tris.empty() || !m_collision_boxes.empty())
+    {
+        const Vector3 endPos = startPos + rayDir * bestT;
+        const float minY = std::min(startPos.y, endPos.y) - 0.1f;
+        const float maxY = std::max(startPos.y, endPos.y) + 0.1f;
+        if (minY <= m_collision_aab.getMaximum().y && maxY >= m_collision_aab.getMinimum().y)
+        {
+            const int x0 = Math::Clamp(static_cast<int>(std::floor(std::min(startPos.x, endPos.x) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+            const int x1 = Math::Clamp(static_cast<int>(std::floor(std::max(startPos.x, endPos.x) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+            const int z0 = Math::Clamp(static_cast<int>(std::floor(std::min(startPos.z, endPos.z) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+            const int z1 = Math::Clamp(static_cast<int>(std::floor(std::max(startPos.z, endPos.z) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+
+            for (int cx = x0; cx <= x1; ++cx)
+            {
+                for (int cz = z0; cz <= z1; ++cz)
+                {
+                    const int hash = hash_find(cx, cz);
+                    if (hashtable[hash].empty() || minY > hashtable_height[hash])
+                        continue;
+                    const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+                    for (const auto& elem : hashtable[hash])
+                    {
+                        if (elem.cell_id != cell_id)
+                            continue;
+                        if (elem.IsCollisionBox())
+                        {
+                            const collision_box_t& cbox = m_collision_boxes[elem.element_index];
+                            if (!cbox.enabled || cbox.virt) continue;
+                            Vector3 rOrig = startPos;
+                            Vector3 rDir = rayDir;
+                            Vector3 bLo = cbox.lo;
+                            Vector3 bHi = cbox.hi;
+                            if (cbox.refined || cbox.selfrotated)
+                            {
+                                rOrig = startPos - cbox.center;
+                                if (cbox.refined)
+                                {
+                                    rOrig = cbox.unrot * rOrig;
+                                    rDir = cbox.unrot * rDir;
+                                }
+                                if (cbox.selfrotated)
+                                {
+                                    rOrig = cbox.selfunrot * (rOrig - cbox.selfcenter) + cbox.selfcenter;
+                                    rDir = cbox.selfunrot * rDir;
+                                }
+                                bLo = cbox.relo;
+                                bHi = cbox.rehi;
+                            }
+                            float tmin = 0.0f;
+                            float tmax = bestT;
+                            int hitAxis = -1;
+                            float hitSign = 1.0f;
+                            bool ok = true;
+                            const float o[3] = {rOrig.x, rOrig.y, rOrig.z};
+                            const float d[3] = {rDir.x, rDir.y, rDir.z};
+                            const float lo[3] = {bLo.x, bLo.y, bLo.z};
+                            const float hi[3] = {bHi.x, bHi.y, bHi.z};
+                            for (int ax = 0; ax < 3; ++ax)
+                            {
+                                if (std::fabs(d[ax]) < 1e-7f)
+                                {
+                                    if (o[ax] < lo[ax] || o[ax] > hi[ax]) { ok = false; break; }
+                                }
+                                else
+                                {
+                                    float invD = 1.0f / d[ax];
+                                    float t1 = (lo[ax] - o[ax]) * invD;
+                                    float t2 = (hi[ax] - o[ax]) * invD;
+                                    float sgn = -1.0f;
+                                    if (t1 > t2) { std::swap(t1, t2); sgn = 1.0f; }
+                                    if (t1 > tmin) { tmin = t1; hitAxis = ax; hitSign = sgn; }
+                                    if (t2 < tmax) tmax = t2;
+                                    if (tmin > tmax) { ok = false; break; }
+                                }
+                            }
+                            if (ok && tmin >= 0.0f && tmin < bestT)
+                            {
+                                Vector3 nLoc = Vector3::UNIT_Y;
+                                if (hitAxis == 0) nLoc = Vector3(hitSign, 0.0f, 0.0f);
+                                else if (hitAxis == 1) nLoc = Vector3(0.0f, hitSign, 0.0f);
+                                else if (hitAxis == 2) nLoc = Vector3(0.0f, 0.0f, hitSign);
+                                if (cbox.selfrotated) nLoc = cbox.selfrot * nLoc;
+                                if (cbox.refined) nLoc = cbox.rot * nLoc;
+                                if (nLoc.dotProduct(rayDir) < 0.05f)
+                                {
+                                    hit = true;
+                                    bestT = tmin;
+                                    bestN = nLoc.normalisedCopy();
+                                    bestGm = defaultgm;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            const int tidx = elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX;
+                            const collision_tri_t& tri = m_collision_tris[tidx];
+                            if (!tri.enabled) continue;
+                            const Vector3 e1 = tri.b - tri.a;
+                            const Vector3 e2 = tri.c - tri.a;
+                            const Vector3 pvec = rayDir.crossProduct(e2);
+                            const float det = e1.dotProduct(pvec);
+                            if (std::fabs(det) < 1e-7f) continue;
+                            const float invDet = 1.0f / det;
+                            const Vector3 tvec = startPos - tri.a;
+                            const float u = tvec.dotProduct(pvec) * invDet;
+                            if (u < -0.002f || u > 1.002f) continue;
+                            const Vector3 qvec = tvec.crossProduct(e1);
+                            const float v = rayDir.dotProduct(qvec) * invDet;
+                            if (v < -0.002f || u + v > 1.002f) continue;
+                            const float t = e2.dotProduct(qvec) * invDet;
+                            if (t >= 0.0f && t < bestT)
+                            {
+                                Vector3 n = tri.reverse * Vector3::UNIT_Z;
+                                if (n.dotProduct(rayDir) > 0.0f)
+                                    n = -n;
+                                // Accept drivable/sloped surfaces (up to ~78 deg for loop-the-loops!)
+                                hit = true;
+                                bestT = t;
+                                bestN = n.normalisedCopy();
+                                bestGm = tri.gm ? tri.gm : defaultgm;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (hit)
+    {
+        outDist = bestT;
+        outNormal = bestN;
+        outGm = bestGm ? bestGm : defaultgroundgm;
+    }
+    return hit;
+}
+
+bool Collisions::queryPointCollision(
+    const Vector3& pos,
+    float radius,
+    Vector3& outNormal,
+    float& outPenetration,
+    ground_model_t*& outGm) const
+{
+    bool hit = false;
+    float bestPen = 0.0f;
+    Vector3 bestN = Vector3::UNIT_Y;
+    ground_model_t* bestGm = defaultgroundgm;
+
+    // 1. Heightfield terrain
+    if (m_terrain)
+    {
+        const float h = m_terrain->getHeightAt(pos.x, pos.z);
+        const float pen = h - (pos.y - radius);
+        if (pen > 0.0f)
+        {
+            hit = true;
+            bestPen = pen;
+            bestN = m_terrain->getNormalAt(pos.x, h, pos.z);
+            bestGm = resolveTerrainGroundModel(pos.x, pos.z);
+        }
+    }
+
+    // 2. Static collision boxes & triangles
+    if ((!m_collision_tris.empty() || !m_collision_boxes.empty()) &&
+        pos.y - radius <= m_collision_aab.getMaximum().y &&
+        pos.y + radius >= m_collision_aab.getMinimum().y)
+    {
+        const int x0 = Math::Clamp(static_cast<int>(std::floor((pos.x - radius) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+        const int x1 = Math::Clamp(static_cast<int>(std::floor((pos.x + radius) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+        const int z0 = Math::Clamp(static_cast<int>(std::floor((pos.z - radius) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+        const int z1 = Math::Clamp(static_cast<int>(std::floor((pos.z + radius) / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+
+        for (int cx = x0; cx <= x1; ++cx)
+        {
+            for (int cz = z0; cz <= z1; ++cz)
+            {
+                const int hash = hash_find(cx, cz);
+                if (hashtable[hash].empty() || (pos.y - radius) > hashtable_height[hash])
+                    continue;
+                const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+                for (const auto& elem : hashtable[hash])
+                {
+                    if (elem.cell_id != cell_id)
+                        continue;
+                    if (elem.IsCollisionBox())
+                    {
+                        const collision_box_t& cbox = m_collision_boxes[elem.element_index];
+                        if (!cbox.enabled || cbox.virt) continue;
+                        if (pos.x + radius < cbox.lo.x || pos.x - radius > cbox.hi.x ||
+                            pos.y + radius < cbox.lo.y || pos.y - radius > cbox.hi.y ||
+                            pos.z + radius < cbox.lo.z || pos.z - radius > cbox.hi.z)
+                            continue;
+
+                        Vector3 lp = pos;
+                        Vector3 lo = cbox.lo;
+                        Vector3 hi = cbox.hi;
+                        if (cbox.refined || cbox.selfrotated)
+                        {
+                            lp = pos - cbox.center;
+                            if (cbox.refined) lp = cbox.unrot * lp;
+                            if (cbox.selfrotated) lp = cbox.selfunrot * (lp - cbox.selfcenter) + cbox.selfcenter;
+                            lo = cbox.relo;
+                            hi = cbox.rehi;
+                        }
+                        const Vector3 clamped(
+                            Math::Clamp(lp.x, lo.x, hi.x),
+                            Math::Clamp(lp.y, lo.y, hi.y),
+                            Math::Clamp(lp.z, lo.z, hi.z));
+                        const Vector3 diff = lp - clamped;
+                        const float dSq = diff.squaredLength();
+                        float pen = 0.0f;
+                        Vector3 n = Vector3::UNIT_Y;
+                        if (dSq > 1e-8f)
+                        {
+                            if (dSq >= radius * radius) continue;
+                            const float dist = std::sqrt(dSq);
+                            pen = radius - dist;
+                            n = diff / dist;
+                        }
+                        else
+                        {
+                            // Inside box: find shallowest exit face
+                            float minExit = lp.z - lo.z; n = Vector3(0, 0, -1);
+                            float t = hi.z - lp.z; if (t < minExit) { minExit = t; n = Vector3(0, 0, 1); }
+                            t = lp.x - lo.x;       if (t < minExit) { minExit = t; n = Vector3(-1, 0, 0); }
+                            t = hi.x - lp.x;       if (t < minExit) { minExit = t; n = Vector3(1, 0, 0); }
+                            t = lp.y - lo.y;       if (t < minExit) { minExit = t; n = Vector3(0, -1, 0); }
+                            t = hi.y - lp.y;       if (t < minExit) { minExit = t; n = Vector3(0, 1, 0); }
+                            pen = minExit + radius;
+                        }
+                        if (cbox.selfrotated) n = cbox.selfrot * n;
+                        if (cbox.refined) n = cbox.rot * n;
+                        if (pen > bestPen)
+                        {
+                            hit = true;
+                            bestPen = pen;
+                            bestN = n.normalisedCopy();
+                            bestGm = defaultgm;
+                        }
+                    }
+                    else
+                    {
+                        const int tidx = elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX;
+                        const collision_tri_t& tri = m_collision_tris[tidx];
+                        if (!tri.enabled) continue;
+                        if (pos.x + radius < tri.aab.getMinimum().x || pos.x - radius > tri.aab.getMaximum().x ||
+                            pos.y + radius < tri.aab.getMinimum().y || pos.y - radius > tri.aab.getMaximum().y ||
+                            pos.z + radius < tri.aab.getMinimum().z || pos.z - radius > tri.aab.getMaximum().z)
+                            continue;
+                        const Vector3 pt = tri.forward * (pos - tri.a);
+                        if (pt.x >= -0.04f && pt.y >= -0.04f && (pt.x + pt.y) <= 1.04f &&
+                            pt.z < radius && pt.z > -(radius + 0.22f))
+                        {
+                            const float pen = radius - pt.z;
+                            if (pen > bestPen)
+                            {
+                                hit = true;
+                                bestPen = pen;
+                                bestN = (tri.reverse * Vector3::UNIT_Z).normalisedCopy();
+                                bestGm = tri.gm ? tri.gm : defaultgm;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (hit)
+    {
+        outNormal = bestN;
+        outPenetration = bestPen;
+        outGm = bestGm ? bestGm : defaultgroundgm;
+    }
+    return hit;
 }
 
 bool Collisions::groundCollision(node_t* node, float dt)
 {
     if (!m_terrain) return false;
-    Real v = m_terrain->getHeightAt(node->AbsPosition.x, node->AbsPosition.z);
-    if (v > node->AbsPosition.y)
+    const Vector3& p = node->AbsPosition;
+    const Real v = m_terrain->getHeightAt(p.x, p.z);
+    if (v > p.y)
     {
-        std::string gmName = m_terrain->getGroundModelNameAt(node->AbsPosition.x, node->AbsPosition.z);
-        ground_model_t* ogm = gmName.empty() ? nullptr : getGroundModelByString(gmName);
-        if (!ogm) ogm = defaultgroundgm;
-        Vector3 normal = m_terrain->getNormalAt(node->AbsPosition.x, v, node->AbsPosition.z);
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - node->AbsPosition.y);
+        ground_model_t* ogm = resolveTerrainGroundModel(p.x, p.z);
+        Vector3 normal = m_terrain->getNormalAt(p.x, v, p.z);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - p.y);
         node->nd_last_collision_gm = ogm;
         return true;
     }
     return false;
 }
 
+bool Collisions::getStaticCollisionInfoInBox(const AxisAlignedBox& box, float& outMaxY) const
+{
+    outMaxY = -1e30f;
+    if (m_collision_tris.empty() && m_collision_boxes.empty())
+        return false;
+    if (box.isNull() || !box.intersects(m_collision_aab))
+        return false;
+
+    const Vector3& bmin = box.getMinimum();
+    const Vector3& bmax = box.getMaximum();
+    const int ilo_x = Math::Clamp(static_cast<int>(std::floor(bmin.x / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+    const int ilo_z = Math::Clamp(static_cast<int>(std::floor(bmin.z / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+    const int ihi_x = Math::Clamp(static_cast<int>(std::floor(bmax.x / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+    const int ihi_z = Math::Clamp(static_cast<int>(std::floor(bmax.z / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL);
+
+    const int nx = ihi_x - ilo_x + 1;
+    const int nz = ihi_z - ilo_z + 1;
+    if (nx <= 0 || nz <= 0)
+        return false;
+    if (nx * nz > 256)
+    {
+        outMaxY = m_collision_aab.getMaximum().y;
+        return true;
+    }
+
+    bool found = false;
+    float maxY = -1e30f;
+    for (int cx = ilo_x; cx <= ihi_x; ++cx)
+    {
+        for (int cz = ilo_z; cz <= ihi_z; ++cz)
+        {
+            const int hash = hash_find(cx, cz);
+            if (!hashtable[hash].empty() && bmin.y <= hashtable_height[hash])
+            {
+                found = true;
+                if (hashtable_height[hash] > maxY)
+                    maxY = hashtable_height[hash];
+            }
+        }
+    }
+    if (found)
+        outMaxY = maxY;
+    return found;
+}
+
+bool Collisions::hasStaticCollisionInBox(const AxisAlignedBox& box) const
+{
+    float unusedMaxY = -1e30f;
+    return getStaticCollisionInfoInBox(box, unusedMaxY);
+}
+
 bool Collisions::nodeCollision(node_t* node, float dt)
 {
+    if (m_collision_tris.empty() && m_collision_boxes.empty())
+        return false;
+    if (node->AbsPosition.y > m_collision_aab.getMaximum().y)
+        return false;
+
     int refx = static_cast<int>(std::floor(node->AbsPosition.x / static_cast<float>(CELL_SIZE)));
     int refz = static_cast<int>(std::floor(node->AbsPosition.z / static_cast<float>(CELL_SIZE)));
     if (refx < 0 || refz < 0 || refx > MAXIMUM_CELL || refz > MAXIMUM_CELL)
         return false;
 
     int hash = hash_find(refx, refz);
-    unsigned int cell_id = (static_cast<unsigned int>(refx) << 16) + static_cast<unsigned int>(refz);
-
-    if (node->AbsPosition.y > hashtable_height[hash])
+    if (hashtable[hash].empty() || node->AbsPosition.y > hashtable_height[hash])
         return false;
+    unsigned int cell_id = (static_cast<unsigned int>(refx) << 16) + static_cast<unsigned int>(refz);
 
     collision_tri_t* minctri = nullptr;
     float minctridist = 100.0f;
@@ -448,7 +948,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                         if (cbox->selfrotated) normal = cbox->selfrot * normal;
                         if (cbox->refined) normal = cbox->rot * normal;
 
-                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm, min);
+                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
                         node->nd_last_collision_gm = defaultgm;
                     }
                 }
@@ -468,7 +968,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                     t = cbox->hi.y - node->AbsPosition.y;
                     if (t < min) { min = t; normal = Vector3(0, 1, 0); }
 
-                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm, min);
+                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
                     node->nd_last_collision_gm = defaultgm;
                 }
             }
@@ -497,9 +997,10 @@ bool Collisions::nodeCollision(node_t* node, float dt)
 
     if (minctri)
     {
+        // Static mesh thickness selects a face. Only terrain feeds depth into the ground model.
         contacted = true;
         Vector3 normal = minctri->reverse * Vector3::UNIT_Z;
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, minctri->gm, minctridist);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, minctri->gm);
         node->nd_last_collision_gm = minctri->gm;
     }
 

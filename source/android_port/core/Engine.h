@@ -70,6 +70,8 @@ public:
     int   getGearRange() const { return m_cur_gear_range; }
     bool  isRunning() const { return m_engine_is_running; }
     bool  hasContact() const { return m_contact; }
+    bool  isStarterActive() const { return m_starter != 0; }
+    bool  usesManualClutch() const { return m_has_manual_clutch_input; }
     float getCurEngineTorque() const { return m_cur_engine_torque; }
     float getInputShaftRPM() const { return m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1]; }
     float getDriveRatio() const { return m_gear_ratios[m_cur_gear + 1]; }
@@ -91,11 +93,18 @@ public:
     void setPrime(bool p);
     void setHydroPump(float work);
     void setManualClutch(float val);
+    void setUseManualClutch(bool enabled);
     void setTCaseRatio(float ratio);
     void toggleContact();
+    void setContact(bool on);
+    void setStarter(bool on);
     void offStart();
     void startEngine();
     void stopEngine();
+    void setDamagePowerScale(float s) { m_damage_power_scale = Ogre::Math::Clamp(s, 0.0f, 1.0f); }
+    float getDamagePowerScale() const { return m_damage_power_scale; }
+    void setEngineDestroyed(bool d) { m_engine_destroyed = d; if (d) { m_starter = 0; if (m_engine_is_running) stopEngine(); } }
+    bool isEngineDestroyed() const { return m_engine_destroyed; }
 
     void toggleAutoMode();
     void autoShiftDown();
@@ -108,6 +117,14 @@ public:
 
     void updateShifts();
     void UpdateEngine(float dt, int doUpdate);
+    void pushNetworkState(float rpm, float acc, int gear, bool running, bool contact)
+    {
+        m_cur_engine_rpm = std::max(0.0f, rpm);
+        m_cur_acc = acc;
+        m_cur_gear = std::max(-1, std::min(gear, m_num_gears));
+        m_engine_is_running = running;
+        m_contact = contact;
+    }
 
     enum autoswitch
     {
@@ -145,6 +162,8 @@ private:
     bool  m_engine_has_turbo = true;
     int   m_engine_turbo_mode = OLD;
     bool  m_engine_is_running = false;
+    bool  m_engine_destroyed = false;
+    float m_damage_power_scale = 1.0f;
     char  m_engine_type = 't';
     float m_braking_torque = 0.0f;
     float m_cur_acc = 0.0f;
@@ -178,6 +197,7 @@ private:
     int   m_shift_val = 0;
 
     SimGearboxMode m_auto_mode = SimGearboxMode::AUTO;
+    bool  m_has_manual_clutch_input = false;
     autoswitch m_autoselect = DRIVE;
     float m_auto_cur_acc = 0.0f;
     float m_full_rpm_range = 0.0f;

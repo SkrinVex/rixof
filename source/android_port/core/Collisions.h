@@ -43,6 +43,11 @@ public:
     virtual float getHeightAt(float x, float z) const = 0;
     virtual Ogre::Vector3 getNormalAt(float x, float y, float z) const = 0;
     virtual std::string getGroundModelNameAt(float x, float z) const = 0;
+    // Zero-allocation hot-path variant for 2000 Hz groundCollision()
+    virtual const char* getGroundModelCStringAt(float x, float z) const { (void)x; (void)z; return nullptr; }
+    // Optional terrain height bounds for 2000 Hz fast rejection of airborne/chassis nodes
+    virtual bool isFlatTerrain(float& outHeight) const { (void)outHeight; return false; }
+    virtual float getMaxTerrainHeight() const { return 1e30f; }
 };
 
 class Collisions
@@ -60,7 +65,27 @@ public:
     explicit Collisions(Ogre::Vector3 terrn_size);
     ~Collisions() = default;
 
-    void setTerrainQuery(TerrainHeightQuery* query) { m_terrain = query; }
+    void setTerrainQuery(TerrainHeightQuery* query)
+    {
+        m_terrain = query;
+        m_terrain_is_flat = false;
+        m_terrain_flat_height = 0.0f;
+        m_terrain_max_height = 1e30f;
+        if (m_terrain)
+        {
+            float flatH = 0.0f;
+            if (m_terrain->isFlatTerrain(flatH))
+            {
+                m_terrain_is_flat = true;
+                m_terrain_flat_height = flatH;
+                m_terrain_max_height = flatH;
+            }
+            else
+            {
+                m_terrain_max_height = m_terrain->getMaxTerrainHeight();
+            }
+        }
+    }
 
     int loadGroundModelsFromText(const std::string& content);
     int loadGroundModelsConfigFile(const std::string& filename);
@@ -78,15 +103,63 @@ public:
         Ogre::Vector3 sc = Ogre::Vector3::UNIT_SCALE);
 
     int addCollisionTri(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, ground_model_t* gm = nullptr);
+    int addCollisionMeshFromRaw(
+        const std::vector<Ogre::Vector3>& positions,
+        const std::vector<uint32_t>& indices,
+        const Ogre::Vector3& pos,
+        const Ogre::Quaternion& q,
+        const Ogre::Vector3& scale,
+        ground_model_t* gm = nullptr);
 
     bool groundCollision(node_t* node, float dt);
+    inline bool groundCollisionFast(node_t* node, float dt)
+    {
+        if (__builtin_expect(!m_terrain, 0))
+            return false;
+        const float py = node->AbsPosition.y;
+        if (m_terrain_is_flat)
+        {
+            if (__builtin_expect(py >= m_terrain_flat_height, 1))
+                return false;
+        }
+        else if (__builtin_expect(py >= m_terrain_max_height, 0))
+        {
+            return false;
+        }
+        return groundCollision(node, dt);
+    }
     bool nodeCollision(node_t* node, float dt);
+    bool hasStaticCollisionInBox(const Ogre::AxisAlignedBox& box) const;
+    bool getStaticCollisionInfoInBox(const Ogre::AxisAlignedBox& box, float& outMaxY) const;
+    float getSurfaceHeightAt(float x, float z, float maxY = 1000.0f) const;
+    bool raycastDown(
+        const Ogre::Vector3& startPos,
+        const Ogre::Vector3& rayDir,
+        float maxDist,
+        float& outDist,
+        Ogre::Vector3& outNormal,
+        ground_model_t*& outGm) const;
+    bool queryPointCollision(
+        const Ogre::Vector3& pos,
+        float radius,
+        Ogre::Vector3& outNormal,
+        float& outPenetration,
+        ground_model_t*& outGm) const;
+    ground_model_t* resolveTerrainGroundModel(float x, float z) const;
 
     const std::vector<collision_box_t>& getCollisionBoxes() const { return m_collision_boxes; }
     const std::vector<collision_tri_t>& getCollisionTriangles() const { return m_collision_tris; }
 
     ground_model_t* defaultgm = nullptr;
     ground_model_t* defaultgroundgm = nullptr;
+    ground_model_t* m_gm_asphalt = nullptr;
+    ground_model_t* m_gm_concrete = nullptr;
+    ground_model_t* m_gm_gravel = nullptr;
+    ground_model_t* m_gm_sand = nullptr;
+    ground_model_t* m_gm_rock = nullptr;
+    ground_model_t* m_gm_dirt = nullptr;
+    ground_model_t* m_gm_grass = nullptr;
+    ground_model_t* m_gm_mud = nullptr;
 
 private:
     struct hash_coll_element_t
@@ -99,7 +172,7 @@ private:
         int element_index;
     };
 
-    static constexpr int HASH_POWER = 16;
+    static constexpr int HASH_POWER = 18;
     static constexpr int HASH_SIZE = 1 << HASH_POWER;
     static constexpr int CELL_SIZE = 2;
     static constexpr int MAXIMUM_CELL = 0x7FFF;
@@ -111,6 +184,9 @@ private:
     unsigned int hashfunc(unsigned int cellid) const;
 
     TerrainHeightQuery* m_terrain = nullptr;
+    bool m_terrain_is_flat = false;
+    float m_terrain_flat_height = 0.0f;
+    float m_terrain_max_height = 1e30f;
     Ogre::Vector3 m_terrain_size;
     int collision_version = 3;
     unsigned int hashmask = 0;

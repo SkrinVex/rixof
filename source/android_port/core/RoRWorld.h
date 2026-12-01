@@ -14,8 +14,13 @@
 #include "Collisions.h"
 #include "RoRActor.h"
 
+#include <atomic>
+#include <condition_variable>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace RoR {
@@ -49,41 +54,240 @@ public:
     float getHeightAt(float x, float z) const override;
     Ogre::Vector3 getNormalAt(float x, float y, float z) const override;
     std::string getGroundModelNameAt(float x, float z) const override;
+    const char* getGroundModelCStringAt(float x, float z) const override;
 
     static constexpr float WORLD_SIZE = 1024.0f;
     static constexpr float SPAWN_X = 512.0f;
     static constexpr float SPAWN_Z = 512.0f;
 };
 
+class HeightmapTerrain final : public TerrainHeightQuery
+{
+public:
+    HeightmapTerrain() = default;
+
+    void Configure(float worldSizeX, float worldSizeY, float worldSizeZ,
+                   int gridW, int gridH, const std::vector<float>& heights,
+                   const std::string& defaultGroundModel = "asphalt");
+    void SetGroundModelMap(int mapW, int mapH, const std::vector<uint8_t>& data,
+                           const std::vector<std::string>& palette);
+
+    float getHeightAt(float x, float z) const override;
+    Ogre::Vector3 getNormalAt(float x, float y, float z) const override;
+    std::string getGroundModelNameAt(float x, float z) const override;
+    const char* getGroundModelCStringAt(float x, float z) const override;
+    bool isFlatTerrain(float& outHeight) const override { outHeight = m_flat_height; return m_is_flat; }
+    float getMaxTerrainHeight() const override { return m_max_height; }
+
+    float GetWorldSizeX() const { return m_world_x; }
+    float GetWorldSizeY() const { return m_world_y; }
+    float GetWorldSizeZ() const { return m_world_z; }
+    int   GetGridW() const { return m_grid_w; }
+    int   GetGridH() const { return m_grid_h; }
+
+private:
+    float m_world_x = 512.0f;
+    float m_world_y = 1.0f;
+    float m_world_z = 512.0f;
+    int m_grid_w = 0;
+    int m_grid_h = 0;
+    bool m_is_flat = true;
+    float m_flat_height = 0.0f;
+    float m_max_height = 0.0f;
+    std::vector<float> m_heights;
+    std::string m_default_gm = "asphalt";
+    int m_gm_w = 0;
+    int m_gm_h = 0;
+    std::vector<uint8_t> m_gm_map;
+    std::vector<std::string> m_gm_palette;
+};
+
 class RoRWorld
 {
 public:
     RoRWorld();
-    ~RoRWorld() = default;
+    ~RoRWorld();
 
     bool Initialize(
         const std::string& groundModelsCfgText,
         const std::string& torqueModelsCfgText,
         const std::string& inertiaModelsCfgText);
 
+    bool LoadProvingGround();
+    bool LoadCustomTerrain(
+        float worldSizeX,
+        float worldSizeY,
+        float worldSizeZ,
+        const Ogre::Vector3& startPos,
+        float gravity,
+        int hmWidth,
+        int hmHeight,
+        const std::vector<float>& hmHeights);
+    bool LoadCustomTerrainR16(
+        float worldSizeX,
+        float worldSizeY,
+        float worldSizeZ,
+        const Ogre::Vector3& startPos,
+        float gravity,
+        int hmWidth,
+        int hmHeight,
+        const uint16_t* raw16,
+        size_t sampleCount);
+    void SetTerrainGroundMap(
+        int mapW,
+        int mapH,
+        const std::vector<uint8_t>& data,
+        const std::vector<std::string>& palette);
+    void  SetWaterLevel(bool enabled, float waterLine);
+    bool  HasWater() const { return m_has_water; }
+    float GetWaterLevel() const { return m_water_line; }
+    const HeightmapTerrain& GetCustomTerrain() const { return m_custom_terrain; }
+    int AddTerrainCollisionMesh(
+        const uint8_t* rormeshData,
+        size_t rormeshSize,
+        const Ogre::Vector3& pos,
+        const Ogre::Vector3& rotDeg,
+        const Ogre::Vector3& scale,
+        bool modeStandard,
+        const std::string& groundModelName);
+
+    static constexpr int MAX_ACTORS = 5;
+
+    struct CouplerLock
+    {
+        int actorA = -1;
+        int couplerA = -1;
+        int actorB = -1; // -1 when only armed/prelocked waiting for proximity
+        int couplerB = -1;
+        bool locked = false;
+        bool armed = false;
+        float restDist = 0.0f;
+    };
+
+    struct NodeGrabState
+    {
+        bool active = false;
+        int actorIdx = -1;
+        NodeNum_t nodeIdx = NODENUM_INVALID;
+        Ogre::Vector3 targetPos{0.0f, 0.0f, 0.0f};
+        float strength = 1.0f; // multiplier
+    };
+
+    struct WorldTether
+    {
+        int id = 0;
+        int actorA = -1;
+        NodeNum_t nodeA = NODENUM_INVALID;
+        int actorB = -1; // -1 => pinned to static world point worldAnchorB
+        NodeNum_t nodeB = NODENUM_INVALID;
+        Ogre::Vector3 worldAnchorB{0.0f, 0.0f, 0.0f};
+        float restLength = 1.0f;
+        float minLength = 0.25f;
+        float maxLength = 35.0f;
+        float spring = 180000.0f;
+        float damp = 1800.0f;
+        float breakForce = 650000.0f;
+        int kind = 0; // 0 = tow rope / winch, 1 = cargo tie-down strap, 2 = lockgroup rigid pin, 3 = world pin
+        int group = -1;
+        bool active = true;
+        bool broken = false;
+    };
+
     bool LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
     bool LoadVehicleFromFile(const std::string& filePath, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
+    int  SpawnAdditionalVehicleFromText(const std::string& truckText, const std::string& filename);
+    int  SpawnAdditionalVehicleAt(const std::string& truckText, const std::string& filename, const Ogre::Vector3& worldPos, float yawRad);
+    int  SpawnRemoteVehicleAt(const std::string& truckText, const std::string& filename, const Ogre::Vector3& worldPos, float yawRad);
+    bool ReplaceActiveVehicleFromText(const std::string& truckText, const std::string& filename);
+    bool ReplaceVehicleAtFromText(int actorIdx, const std::string& truckText, const std::string& filename);
+    bool RemoveActiveVehicle();
+    bool RemoveVehicleAt(int actorIdx);
+    struct PendingNetImpact
+    {
+        int sourceActorIdx = -1;
+        int targetActorIdx = -1;
+        Ogre::Vector3 worldPos{0.0f, 0.0f, 0.0f};
+        Ogre::Vector3 impulse{0.0f, 0.0f, 0.0f};
+        float impactSpeed = 0.0f;
+        float attackerMass = 1500.0f;
+    };
+
+    bool SetActorNetworked(int actorIdx, bool networked);
+    std::vector<uint8_t> PackActorNetworkState(int actorIdx, uint32_t timestampMs) const;
+    bool PushActorNetworkState(int actorIdx, const uint8_t* data, size_t size, double localNowMs);
+    void UpdateNetworkActors(double localNowMs);
+    std::vector<PendingNetImpact> PopPendingNetImpacts();
+    bool ApplyRemoteImpact(int actorIdx, const Ogre::Vector3& worldPos, const Ogre::Vector3& impulse, float impactSpeed, float attackerMass);
     void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
+    void LoadFlexBodyMeshesFor(int actorIdx, const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
+
+    // Inter-vehicle couplers (5th wheel, pintle hitch, drawbar, road-train chaining)
+    bool ToggleCoupler(int actorIdx, int couplerIdx);
+    int  ArmOrLockAllCouplers(int actorIdx);
+    int  UnlockAllCouplers(int actorIdx);
+    const std::vector<CouplerLock>& GetCouplerLocks() const { return m_coupler_locks; }
+    bool FindNearestCompatibleCoupler(int actorIdx, int couplerIdx, int& outActor, int& outCoupler, float& outDist) const;
+    bool IsActorCoupled(int actorIdx) const;
+
+    // BeamNG / RoR SceneMouse Node Grabber (2000 Hz spring-damper)
+    bool PickNearestNode(const Ogre::Vector3& rayOrigin, const Ogre::Vector3& rayDir, float maxRayDist,
+                         int& outActorIdx, NodeNum_t& outNodeIdx, Ogre::Vector3& outNodePos) const;
+    bool SetNodeGrab(int actorIdx, NodeNum_t nodeIdx, const Ogre::Vector3& targetPos, float strength = 1.0f);
+    void ClearNodeGrab();
+    const NodeGrabState& GetNodeGrab() const { return m_node_grab; }
+
+    // Tow ropes, winches, world pins, cargo ties, and lockgroups
+    int  AddWorldPinTether(int actorIdx, NodeNum_t nodeIdx, const Ogre::Vector3& anchorPos);
+    int  AddVehicleTether(int actorA, NodeNum_t nodeA, int actorB, NodeNum_t nodeB,
+                          float customRestLen = -1.0f, int kind = 0, float breakForce = 650000.0f, int group = -1);
+    bool AdjustTetherLength(int tetherId, float deltaMeters);
+    bool RemoveTether(int tetherId);
+    void ClearTethersForActor(int actorIdx, bool reindexAfterRemove = false);
+    int  ToggleTiesForActor(int actorIdx, int group = -1);
+    int  ToggleLockGroupsForActor(int actorIdx, int group = -1);
+    int  ToggleQuickTowRope(int actorIdx);
+    const std::vector<WorldTether>& GetTethers() const { return m_tethers; }
+
+    // Live in-place repair step (called only when user enables Live Repair setting)
+    bool RepairActorInPlaceStep(int actorIdx, float dtSec);
 
     void StepFrame(float frameDeltaSeconds);
     void StepExactSubsteps(int numSteps);
+    void UpdateAllFlexBodiesParallel();
     void ResetVehicle();
+    void DisassembleActiveVehicle();
+    void ExplodeActiveVehicle();
+    float GetTerrainHeightAt(float x, float z) const;
+    float GetSurfaceHeightAt(float x, float z, float maxCheckY = 1000.0f) const;
+    bool SetActiveVehicleSpawnPoint(const Ogre::Vector3& worldPos, float yawRad);
+    bool TeleportActiveVehicle(const Ogre::Vector3& worldPos, float yawRad, bool resetDamage = false);
+    bool MoveActiveVehicleInPlace(const Ogre::Vector3& deltaPos, float deltaYawRad, bool levelUpright = false);
 
-    Actor* GetActor() { return m_actor.get(); }
-    const Actor* GetActor() const { return m_actor.get(); }
+    void SetPaused(bool paused);
+    void SetPhysicsDetail(int level);
+    int GetPhysicsDetail() const { return m_physics_detail; }
+    void SetSimplifiedPhysics(bool enabled) { SetPhysicsDetail(enabled ? 1 : 0); }
+    bool IsPaused() const { return m_world_paused; }
+
+    int    GetActorCount() const { return static_cast<int>(m_actors.size()); }
+    int    GetActiveActorIndex() const { return m_active_actor_idx; }
+    bool   SetActiveActor(int idx);
+    int    SwitchNextActor();
+    Actor* GetActorAt(int idx);
+    const Actor* GetActorAt(int idx) const;
+
+    Actor* GetActor() { return GetActorAt(m_active_actor_idx); }
+    const Actor* GetActor() const { return GetActorAt(m_active_actor_idx); }
     Collisions* GetCollisions() { return m_collisions.get(); }
     const Collisions* GetCollisions() const { return m_collisions.get(); }
     const ProvingGroundTerrain& GetTerrain() const { return m_terrain; }
+    bool IsUsingCustomTerrain() const { return m_use_custom_terrain; }
+    const Ogre::Vector3& GetTerrainStartPos() const { return m_terrain_start_pos; }
 
     // Deformable geometry builders from live soft-body state
-    void BuildDeformableBodyTriangles(std::vector<RenderVertex>& outVerts) const;
-    void BuildDeformableWheelTriangles(std::vector<RenderVertex>& outVerts) const;
-    void BuildBeamSkeletonLines(std::vector<RenderLineVertex>& outLines, BeamOverlayMode mode) const;
+    void BuildDeformableBodyTriangles(std::vector<RenderVertex>& outVerts, int actorIdx = -1, bool texturedOnly = false) const;
+    void BuildDeformableWheelTriangles(std::vector<RenderVertex>& outVerts, int actorIdx = -1, bool skipMeshWheels = false) const;
+    void BuildBeamSkeletonLines(std::vector<RenderLineVertex>& outLines, BeamOverlayMode mode, int actorIdx = -1) const;
     void BuildTerrainTriangles(std::vector<RenderVertex>& outVerts, float minX = 432.0f, float maxX = 592.0f, float minZ = 432.0f, float maxZ = 592.0f, float step = 2.0f) const;
 
     double GetPhysicsStepTimeMs() const { return m_physics_step_time_ms; }
@@ -93,20 +297,70 @@ public:
 
 private:
     void SetupObstacles();
+    void RebuildCollisions(const Ogre::Vector3& worldSize);
+    void StartWorkerPool();
+    void StopWorkerPool();
+    void DispatchParallel(int count, const std::function<void(int)>& fn);
+    std::unique_ptr<Actor> CreateGroundedActor(
+        const std::string& truckText,
+        const std::string& filename,
+        float worldX,
+        float worldZ,
+        float yOffset,
+        Ogre::Vector3& outSpawnPos);
+
+    // Persistent multi-core worker pool (0 thread-creation cost per frame, 100% bit-exact physics!)
+    static constexpr int MAX_WORKERS = 4;
+    std::vector<std::thread> m_workers;
+    std::mutex m_pool_mutex;
+    std::condition_variable m_pool_cv;
+    std::condition_variable m_pool_done_cv;
+    std::function<void(int)> m_pool_fn;
+    int m_pool_task_count = 0;
+    std::atomic<int> m_pool_next_task{0};
+    std::atomic<int> m_pool_remaining{0};
+    uint64_t m_pool_gen = 0;
+    bool m_pool_stop = false;
+
+    void ClearCouplerLocksForActor(int actorIdx, bool reindexAfterRemove = false);
+    void UpdateArmedCouplersAndTrailerSync();
+    void CalcCouplerLocksForActors(const int* actorIds, int count);
+    void CalcTethersForActors(const int* actorIds, int count);
+    void CalcNodeGrabForceForActors(const int* actorIds, int count);
 
     ProvingGroundTerrain m_terrain;
+    HeightmapTerrain m_custom_terrain;
+    bool m_use_custom_terrain = false;
+    Ogre::Vector3 m_terrain_start_pos{ProvingGroundTerrain::SPAWN_X, 0.55f, ProvingGroundTerrain::SPAWN_Z};
     std::unique_ptr<Collisions> m_collisions;
-    std::unique_ptr<Actor> m_actor;
+    std::vector<std::unique_ptr<Actor>> m_actors;
+    std::vector<Ogre::Vector3> m_actor_spawn_positions;
+    std::vector<Ogre::Quaternion> m_actor_spawn_rotations;
+    std::vector<CouplerLock> m_coupler_locks;
+    std::vector<WorldTether> m_tethers;
+    std::mutex m_net_impact_mutex;
+    std::vector<PendingNetImpact> m_pending_net_impacts;
+    NodeGrabState m_node_grab;
+    int m_next_tether_id = 1;
+    int m_active_actor_idx = 0;
+    bool m_world_paused = false;
+    int m_next_actor_id = 1;
 
+    std::string m_ground_models_text;
     std::string m_torque_models_text;
     std::string m_inertia_models_text;
 
+    int m_physics_detail = 0;
+    float m_step_dt = PHYSICS_DT;
+    void RunSubsteps(int numSteps);
     float  m_gravity = DEFAULT_GRAVITY;
-    float  m_accumulator = 0.0f;
+    bool   m_has_water = false;
+    float  m_water_line = 0.0f;
+    float  m_water_time = 0.0f;
+    double m_accumulator = 0.0f;
     double m_physics_step_time_ms = 0.0;
     double m_substep_time_us = 0.0;
     int    m_last_substep_count = 0;
-    Ogre::Vector3 m_last_spawn_pos{ProvingGroundTerrain::SPAWN_X, 0.65f, ProvingGroundTerrain::SPAWN_Z};
 };
 
 } // namespace RoR

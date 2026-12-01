@@ -28,12 +28,15 @@ struct RawMeshData
     std::vector<Ogre::Vector3> positions;
     std::vector<Ogre::Vector3> normals;
     std::vector<Ogre::Vector2> uvs;
+    std::vector<Ogre::Vector2> uvs2;
     std::vector<uint32_t> indices;
 
     bool IsValid() const { return !positions.empty() && !indices.empty(); }
 };
 
 bool ParseRorMeshBinary(const uint8_t* data, size_t size, RawMeshData& outMesh);
+
+bool ParseRorMeshMulti(const uint8_t* data, size_t size, std::vector<RawMeshData>& surfaces);
 
 struct ManagedMaterialDef
 {
@@ -82,6 +85,7 @@ class FlexBodyInstance
 public:
     bool Init(const Actor& actor, const FlexBodyDef& def, const RawMeshData& mesh);
     void Compute(const Actor& actor);
+    bool ComputeAdaptive(const Actor& actor, float deformThreshold = 0.0025f);
     void Reset(const Actor& actor);
 
     const std::string& GetMeshName() const { return m_mesh_name; }
@@ -89,20 +93,60 @@ public:
     const std::vector<Ogre::Vector3>& GetPositions() const { return m_dst_positions; }
     const std::vector<Ogre::Vector3>& GetNormals() const { return m_dst_normals; }
     const std::vector<Ogre::Vector2>& GetUVs() const { return m_uvs; }
+    const std::vector<Ogre::Vector2>& GetUV2s() const { return m_uvs2; }
     const std::vector<float>& GetDamageAlphas() const { return m_damage_alphas; }
     const std::vector<uint32_t>& GetIndices() const { return m_indices; }
+    const std::vector<FlexLocator>& GetLocators() const { return m_locators; }
+    const Ogre::Vector3& GetFrameOrigin() const { return m_frame_origin; }
+    const Ogre::Matrix3& GetFrameBasis() const { return m_frame_basis; }
+    uint64_t GetMeshRevision() const { return m_mesh_revision; }
+    bool IsAnchored() const { return m_has_anchor; }
+
+    void SetFrameTransform(const Ogre::Vector3& origin, const Ogre::Matrix3& basis)
+    {
+        m_frame_origin = origin;
+        m_frame_basis = basis;
+    }
+    bool GetRestBoundsInBasis(
+        const Ogre::Vector3& cm,
+        const Ogre::Vector3& fwd,
+        const Ogre::Vector3& up,
+        const Ogre::Vector3& right,
+        Ogre::Vector3& outMin,
+        Ogre::Vector3& outMax) const;
+    bool ApplyLiteImpactDent(
+        const Ogre::Vector3& hitWorld,
+        const Ogre::Vector3& inwardWorld,
+        float radius,
+        float maxDepth,
+        float intensity);
 
 private:
+    bool ComputeAnchorFrame(const Actor& actor, Ogre::Vector3& outOrigin, Ogre::Matrix3& outBasis) const;
+    void ComputeLocal(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
+
     std::string m_mesh_name;
     std::string m_material_name;
     std::vector<FlexLocator> m_locators;
     std::vector<Ogre::Vector3> m_src_normals;
-    std::vector<Ogre::Vector2> m_uvs;
+    std::vector<Ogre::Vector2> m_uvs, m_uvs2;
     std::vector<uint32_t> m_indices;
 
     std::vector<Ogre::Vector3> m_dst_positions;
     std::vector<Ogre::Vector3> m_dst_normals;
     std::vector<float> m_damage_alphas;
+
+    bool m_has_anchor = false;
+    NodeNum_t m_anchor_ref = 0;
+    NodeNum_t m_anchor_x = 0;
+    NodeNum_t m_anchor_y = 0;
+    std::vector<NodeNum_t> m_used_nodes;
+    std::vector<Ogre::Vector3> m_cached_local_nodes;
+    std::vector<uint8_t> m_cached_damaged;
+    Ogre::Vector3 m_frame_origin = Ogre::Vector3::ZERO;
+    Ogre::Matrix3 m_frame_basis{};
+    bool m_mesh_baked = false;
+    uint64_t m_mesh_revision = 0;
 };
 
 class FlexWheelVisual

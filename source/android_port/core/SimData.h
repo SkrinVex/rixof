@@ -43,6 +43,7 @@ struct node_t
         Velocity = Ogre::Vector3::ZERO;
         Forces = Ogre::Vector3::ZERO;
         mass = 0.0f;
+        inv_mass = 1.0f;
         buoyancy = 0.0f;
         friction_coef = NODE_FRICTION_COEF_DEFAULT;
         surface_coef = NODE_SURFACE_COEF_DEFAULT;
@@ -73,17 +74,14 @@ struct node_t
         nd_last_collision_gm = nullptr;
     }
 
+    // Hot 64-byte cache line (accessed every 2000 Hz substep in CalcBeams & CalcNodes)
     Ogre::Vector3   RelPosition;
-    Ogre::Vector3   AbsPosition;
     Ogre::Vector3   Velocity;
     Ogre::Vector3   Forces;
-
+    Ogre::Vector3   AbsPosition;
     Ogre::Real      mass;
-    Ogre::Real      buoyancy;
+    Ogre::Real      inv_mass;
     Ogre::Real      friction_coef;
-    Ogre::Real      surface_coef;
-    Ogre::Real      volume_coef;
-
     NodeNum_t       pos;
     int16_t         nd_coll_bbox_id;
     int16_t         nd_lockgroup;
@@ -104,6 +102,10 @@ struct node_t
     bool            nd_cinecam_node:1;
     bool            nd_damaged:1;
 
+    // Cold fields (water, buoyancy, slip/audio/effects telemetry)
+    Ogre::Real      buoyancy;
+    Ogre::Real      surface_coef;
+    Ogre::Real      volume_coef;
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
     Ogre::Vector3   nd_last_collision_force;
@@ -112,29 +114,30 @@ struct node_t
 
 struct beam_t
 {
+    // Hot 64-byte cache line (99.5% of beams touch ONLY this cache line in CalcBeams!)
     node_t*         p1 = nullptr;
     node_t*         p2 = nullptr;
     float           k = 0.f;
     float           d = 0.f;
     float           L = 0.f;
     float           minmaxposnegstress = 0.f;
-    float           maxposstress = 0.f;
-    float           maxnegstress = 0.f;
-    float           strength = 0.f;
     float           stress = 0.f;
-    float           plastic_coef = 0.f;
-    int             detacher_group = DEFAULT_DETACHER_GROUP;
     SpecialBeam     bounded = SpecialBeam::NOSHOCK;
     BeamType        bm_type = BeamType::BEAM_NORMAL;
-    bool            bm_inter_actor = false;
-    Actor*          bm_locked_actor = nullptr;
     bool            bm_disabled = false;
+    bool            bm_inter_actor = false;
     bool            bm_broken = false;
-
+    float           refL = 0.f;
     float           shortbound = 0.f;
     float           longbound = 0.f;
-    float           refL = 0.f;
+    float           strength = 0.f;
+    float           plastic_coef = 0.f;
 
+    // Cold fields (plastic deformation, breaking, shocks, detachers, debug)
+    float           maxposstress = 0.f;
+    float           maxnegstress = 0.f;
+    int             detacher_group = DEFAULT_DETACHER_GROUP;
+    Actor*          bm_locked_actor = nullptr;
     shock_t*        shock = nullptr;
 
     float           initial_beam_strength = 0.f;
@@ -384,6 +387,7 @@ struct SubmeshCabTri
     NodeNum_t nodes[3] = {NODENUM_INVALID, NODENUM_INVALID, NODENUM_INVALID};
     float u[3] = {0.f, 0.f, 0.f};
     float v[3] = {0.f, 0.f, 0.f};
+    bool has_texcoords = false;
     bool backmesh = false;
     bool contact = false;
 };

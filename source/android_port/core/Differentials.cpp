@@ -9,6 +9,7 @@
 */
 
 #include "Differentials.h"
+#include "SimConstants.h"
 #include "OgreMathCompat.h"
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,7 @@ void Differential::ToggleDifferentialMode()
 {
     if (m_available_diffs.size() > 1)
     {
+        di_delta_rotation = 0.0f;
         std::rotate(m_available_diffs.begin(), m_available_diffs.begin() + 1, m_available_diffs.end());
     }
 }
@@ -74,24 +76,17 @@ void Differential::CalcOpenDiff(DifferentialData& diff_data)
 
 void Differential::CalcViscousDiff(DifferentialData& diff_data)
 {
-    const float m_torsion_rate = 1000000.0f;
-    const float m_torsion_damp = 1000.0f;
-    const float delta_speed = diff_data.speed[0] - diff_data.speed[1];
-
-    diff_data.out_torque[0] = diff_data.out_torque[1] = diff_data.in_torque / 2.0f;
-    diff_data.delta_rotation += delta_speed * diff_data.dt;
-
-    diff_data.out_torque[0] -= diff_data.delta_rotation * m_torsion_rate;
-    diff_data.out_torque[0] -= delta_speed * m_torsion_damp;
-
-    diff_data.out_torque[1] += diff_data.delta_rotation * m_torsion_rate;
-    diff_data.out_torque[1] += delta_speed * m_torsion_damp;
+    const float frequencyScale = PHYSICS_DT / diff_data.dt;
+    const float damping = (diff_data.speed[0] - diff_data.speed[1]) * (10000.0f * frequencyScale);
+    diff_data.out_torque[0] = diff_data.in_torque * 0.5f - damping;
+    diff_data.out_torque[1] = diff_data.in_torque * 0.5f + damping;
 }
 
 void Differential::CalcLockedDiff(DifferentialData& diff_data)
 {
-    const float m_torsion_rate = 1000000.0f;
-    const float m_torsion_damp = 1000.0f;
+    const float frequencyScale = PHYSICS_DT / diff_data.dt;
+    const float m_torsion_rate = 1000000.0f * frequencyScale * frequencyScale;
+    const float m_torsion_damp = 10000.0f * frequencyScale;
     const float delta_speed = diff_data.speed[0] - diff_data.speed[1];
 
     diff_data.out_torque[0] = diff_data.out_torque[1] = diff_data.in_torque / 2.0f;

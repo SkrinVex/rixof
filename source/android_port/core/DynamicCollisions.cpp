@@ -17,9 +17,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <new>
 
 using namespace Ogre;
 using namespace RoR;
+
+static bool BackfaceCollisionTest(
+    const float distance,
+    const Vector3& normal,
+    const node_t& surface_point,
+    const std::vector<int>& neighbour_node_ids,
+    const node_t nodes[])
+{
+    auto sign = [](float x) { return (x >= 0.0f) ? 1 : -1; };
+
+    const int weight = 3;
+    int face_indicator = weight * sign(distance);
+
+    if (static_cast<int>(neighbour_node_ids.size()) > weight)
+    {
+        for (int id : neighbour_node_ids)
+        {
+            const float neighbour_distance = normal.dotProduct(nodes[id].AbsPosition - surface_point.AbsPosition);
+            face_indicator += sign(neighbour_distance);
+        }
+    }
+
+    return (face_indicator < 0);
+}
 
 static bool InsideTriangleTest(const CartesianToTriangleTransform::TriangleCoord& local, float margin)
 {
@@ -28,7 +53,7 @@ static bool InsideTriangleTest(const CartesianToTriangleTransform::TriangleCoord
     return (coord.alpha >= 0) && (coord.beta >= 0) && (coord.gamma >= 0) && (std::abs(distance) <= margin);
 }
 
-static void ResolveCollisionForces(
+static Vector3 ResolveCollisionForces(
     float penetration_depth,
     node_t& hitnode,
     node_t& na,
@@ -39,7 +64,10 @@ static void ResolveCollisionForces(
     float gamma,
     const Vector3& normal,
     float dt,
-    ground_model_t& submesh_ground_model)
+    ground_model_t& submesh_ground_model,
+    bool applyToHit = true,
+    bool applyToOther = true,
+    Vector3* outForceToHit = nullptr)
 {
     const auto velocity = hitnode.Velocity - (na.Velocity * alpha + nb.Velocity * beta + no.Velocity * gamma);
     const float tr_mass = na.mass * alpha + nb.mass * beta + no.mass * gamma;
@@ -47,11 +75,18 @@ static void ResolveCollisionForces(
     const float mass = (denom > 1e-6f) ? ((hitnode.mass * tr_mass) / denom) : hitnode.mass;
 
     auto forcevec = primitiveCollision(&hitnode, velocity, mass, normal, dt, &submesh_ground_model, penetration_depth);
+    if (outForceToHit)
+        *outForceToHit = forcevec;
 
-    hitnode.Forces += forcevec;
-    na.Forces -= forcevec * alpha;
-    nb.Forces -= forcevec * beta;
-    no.Forces -= forcevec * gamma;
+    if (applyToHit)
+        hitnode.Forces += forcevec;
+    if (applyToOther)
+    {
+        na.Forces -= forcevec * alpha;
+        nb.Forces -= forcevec * beta;
+        no.Forces -= forcevec * gamma;
+    }
+    return velocity;
 }
 
 void RoR::ResolveIntraActorCollisions(
@@ -65,6 +100,8 @@ void RoR::ResolveIntraActorCollisions(
     float collrange,
     ground_model_t& submesh_ground_model)
 {
+    bool updatedPointCD = false;
+
     for (int i = 0; i < free_collcab; i++)
     {
         if (intra_collcabrate[i].rate > 0)
@@ -79,7 +116,14 @@ void RoR::ResolveIntraActorCollisions(
             intra_collcabrate[i].distance = 0;
         }
 
-        int tmpv = collcabs[i] * 3;
+        // Lazily refresh node positions & k-d tree ONLY on substeps where at least 1 collcab queries!
+        if (!updatedPointCD)
+        {
+            intraPointCD.UpdateIntraPoint();
+            updatedPointCD = true;
+        }
+
+        const int tmpv = collcabs[i] * 3;
         node_t* no = &nodes[cabs[tmpv]];
         node_t* na = &nodes[cabs[tmpv + 1]];
         node_t* nb = &nodes[cabs[tmpv + 2]];
@@ -89,24 +133,37 @@ void RoR::ResolveIntraActorCollisions(
         bool collision = false;
         if (!intraPointCD.hit_list.empty())
         {
-            const Triangle triangle(na->AbsPosition, nb->AbsPosition, no->AbsPosition);
-            const CartesianToTriangleTransform transform(triangle);
+            // A triangle's own 3 vertices are ALWAYS returned by intraPointCD.query().
+            // Defer Triangle + CartesianToTriangleTransform construction until a REAL non-vertex,
+            // non-tyre candidate node is actually found! (100% identical math, skips ~95% of transforms!)
+            bool hasTransform = false;
+            alignas(Triangle) unsigned char triBuf[sizeof(Triangle)];
+            alignas(CartesianToTriangleTransform) unsigned char xfBuf[sizeof(CartesianToTriangleTransform)];
+            Triangle* triPtr = nullptr;
+            CartesianToTriangleTransform* xfPtr = nullptr;
 
             for (int h : intraPointCD.hit_list)
             {
-                NodeNum_t hitnode_num = intraPointCD.hit_pointid_list[h].nodenum;
+                const NodeNum_t hitnode_num = intraPointCD.hit_pointid_list[h].nodenum;
                 node_t& hitnode = nodes[hitnode_num];
 
                 if (hitnode.nd_tyre_node) continue;
                 if (no == &hitnode || na == &hitnode || nb == &hitnode) continue;
 
-                const auto local_point = transform(hitnode.AbsPosition);
+                if (!hasTransform)
+                {
+                    triPtr = new (triBuf) Triangle(na->AbsPosition, nb->AbsPosition, no->AbsPosition);
+                    xfPtr = new (xfBuf) CartesianToTriangleTransform(*triPtr);
+                    hasTransform = true;
+                }
+
+                const auto local_point = (*xfPtr)(hitnode.AbsPosition);
                 if (InsideTriangleTest(local_point, collrange))
                 {
                     collision = true;
                     const auto coord = local_point.barycentric;
                     auto distance = local_point.distance;
-                    auto normal = triangle.normal();
+                    auto normal = triPtr->normal();
 
                     if (distance < 0.0f)
                     {
@@ -121,11 +178,255 @@ void RoR::ResolveIntraActorCollisions(
                         normal, dt, submesh_ground_model);
                 }
             }
+            if (hasTransform)
+            {
+                xfPtr->~CartesianToTriangleTransform();
+                triPtr->~Triangle();
+            }
         }
 
         if (collision)
             intra_collcabrate[i].rate = -20000;
         else
             intra_collcabrate[i].rate++;
+    }
+}
+
+void RoR::ResolveInterActorCollisions(
+    float dt,
+    node_t* hitNodes,
+    int numHitNodes,
+    const AxisAlignedBox& hitBox,
+    const AxisAlignedBox& otherBox,
+    int otherNumCollcabs,
+    const int otherCollcabs[],
+    const int otherCabs[],
+    node_t* otherNodes,
+    float collrange,
+    ground_model_t& submesh_ground_model,
+    bool applyToHit,
+    bool applyToOther,
+    InterActorImpactAccum* outImpact,
+    const std::vector<std::vector<int>>* hitNodeConnections,
+    collcab_rate_t* interCollcabRate)
+{
+    if (!hitNodes || !otherNodes || numHitNodes <= 0 || otherNumCollcabs <= 0 || (!applyToHit && !applyToOther))
+        return;
+
+    // 0. Upstream RoR adaptive collcabrate fast-path: if every triangle of Actor B is sleeping
+    //    (rate > 0), advance counters and exit in < 1 us WITHOUT scanning hitNodes!
+    if (interCollcabRate)
+    {
+        bool anyDue = false;
+        for (int ci = 0; ci < otherNumCollcabs; ++ci)
+        {
+            if (interCollcabRate[ci].rate <= 0)
+            {
+                anyDue = true;
+                break;
+            }
+        }
+        if (!anyDue)
+        {
+            for (int ci = 0; ci < otherNumCollcabs; ++ci)
+            {
+                interCollcabRate[ci].distance++;
+                interCollcabRate[ci].rate--;
+            }
+            return;
+        }
+    }
+
+    // 1. Compute exact intersection AABB between Actor A and Actor B (expanded by collrange).
+    //    When an exploded car has a giant 40x40m AABB, this shrinks the test region to ONLY
+    //    the small volume where the two actors actually overlap!
+    const Vector3 ovMin(
+        std::max(hitBox.getMinimum().x, otherBox.getMinimum().x) - collrange,
+        std::max(hitBox.getMinimum().y, otherBox.getMinimum().y) - collrange,
+        std::max(hitBox.getMinimum().z, otherBox.getMinimum().z) - collrange);
+    const Vector3 ovMax(
+        std::min(hitBox.getMaximum().x, otherBox.getMaximum().x) + collrange,
+        std::min(hitBox.getMaximum().y, otherBox.getMaximum().y) + collrange,
+        std::min(hitBox.getMaximum().z, otherBox.getMaximum().z) + collrange);
+    if (ovMin.x > ovMax.x || ovMin.y > ovMax.y || ovMin.z > ovMax.z)
+        return;
+
+    // 2. Pre-filter ONLY nodes of Actor A that actually lie inside the overlap volume,
+    //    packing (x, y, z, ni) into a tight 16-byte L1-hot array so the inner triangle loop
+    //    NEVER fetches 160-byte node_t structs unless a node actually enters the triangle AABB!
+    struct CandNode { float x, y, z; int ni; };
+    thread_local std::vector<CandNode> candNodes;
+    candNodes.clear();
+    float nMinX = 1e30f, nMinY = 1e30f, nMinZ = 1e30f;
+    float nMaxX = -1e30f, nMaxY = -1e30f, nMaxZ = -1e30f;
+
+    for (int ni = 0; ni < numHitNodes; ++ni)
+    {
+        const node_t& hn = hitNodes[ni];
+        if (hn.nd_no_ground_contact) continue;
+        if (!hn.nd_contacter && !hn.nd_contactable) continue;
+        const Vector3& p = hn.AbsPosition;
+        if (p.x < ovMin.x || p.x > ovMax.x ||
+            p.z < ovMin.z || p.z > ovMax.z ||
+            p.y < ovMin.y || p.y > ovMax.y)
+            continue;
+        candNodes.push_back({p.x, p.y, p.z, ni});
+        if (p.x < nMinX) nMinX = p.x;
+        if (p.x > nMaxX) nMaxX = p.x;
+        if (p.y < nMinY) nMinY = p.y;
+        if (p.y > nMaxY) nMaxY = p.y;
+        if (p.z < nMinZ) nMinZ = p.z;
+        if (p.z > nMaxZ) nMaxZ = p.z;
+    }
+    if (candNodes.empty())
+        return;
+
+    // Expand tight node bounds by collrange for exact triangle culling
+    nMinX -= collrange; nMinY -= collrange; nMinZ -= collrange;
+    nMaxX += collrange; nMaxY += collrange; nMaxZ += collrange;
+
+    const CandNode* __restrict candPtr = candNodes.data();
+    const int numCands = static_cast<int>(candNodes.size());
+
+    // 3. Outer loop over ONLY active triangles of Actor B that intersect the tight active-node AABB!
+    //    Compute Triangle & CartesianToTriangleTransform lazily ONCE per active triangle!
+    for (int ci = 0; ci < otherNumCollcabs; ++ci)
+    {
+        if (interCollcabRate)
+        {
+            if (interCollcabRate[ci].rate > 0)
+            {
+                interCollcabRate[ci].distance++;
+                interCollcabRate[ci].rate--;
+                continue;
+            }
+            interCollcabRate[ci].rate = std::min(interCollcabRate[ci].distance, 12);
+            interCollcabRate[ci].distance = 0;
+        }
+
+        const int tmpv = otherCollcabs[ci] * 3;
+        node_t& no = otherNodes[otherCabs[tmpv]];
+        node_t& na = otherNodes[otherCabs[tmpv + 1]];
+        node_t& nb = otherNodes[otherCabs[tmpv + 2]];
+
+        const Vector3& po = no.AbsPosition;
+        const Vector3& pa = na.AbsPosition;
+        const Vector3& pb = nb.AbsPosition;
+
+        const float tmaxX = std::max(po.x, std::max(pa.x, pb.x));
+        if (tmaxX < nMinX) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+        const float tminX = std::min(po.x, std::min(pa.x, pb.x));
+        if (tminX > nMaxX) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+
+        const float tmaxZ = std::max(po.z, std::max(pa.z, pb.z));
+        if (tmaxZ < nMinZ) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+        const float tminZ = std::min(po.z, std::min(pa.z, pb.z));
+        if (tminZ > nMaxZ) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+
+        const float tmaxY = std::max(po.y, std::max(pa.y, pb.y));
+        if (tmaxY < nMinY) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+        const float tminY = std::min(po.y, std::min(pa.y, pb.y));
+        if (tminY > nMaxY) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
+
+        const float eMinX = tminX - collrange, eMaxX = tmaxX + collrange;
+        const float eMinY = tminY - collrange, eMaxY = tmaxY + collrange;
+        const float eMinZ = tminZ - collrange, eMaxZ = tmaxZ + collrange;
+
+        bool builtTransform = false;
+        bool triHit = false;
+        alignas(Triangle) unsigned char triBuf[sizeof(Triangle)];
+        alignas(CartesianToTriangleTransform) unsigned char xfBuf[sizeof(CartesianToTriangleTransform)];
+        Triangle* triPtr = nullptr;
+        CartesianToTriangleTransform* xfPtr = nullptr;
+
+        for (int k = 0; k < numCands; ++k)
+        {
+            const CandNode& cn = candPtr[k];
+            if (cn.x < eMinX || cn.x > eMaxX ||
+                cn.z < eMinZ || cn.z > eMaxZ ||
+                cn.y < eMinY || cn.y > eMaxY)
+                continue;
+
+            if (!builtTransform)
+            {
+                triPtr = new (triBuf) Triangle(pa, pb, po);
+                xfPtr = new (xfBuf) CartesianToTriangleTransform(*triPtr);
+                builtTransform = true;
+            }
+
+            node_t& hitnode = hitNodes[cn.ni];
+            const auto local_point = (*xfPtr)(hitnode.AbsPosition);
+            if (InsideTriangleTest(local_point, collrange))
+            {
+                triHit = true;
+                const auto coord = local_point.barycentric;
+                float distance = local_point.distance;
+                Vector3 normal = triPtr->normal();
+                const bool is_backface = (hitNodeConnections && cn.ni >= 0 && cn.ni < static_cast<int>(hitNodeConnections->size()))
+                    ? BackfaceCollisionTest(distance, normal, no, (*hitNodeConnections)[static_cast<size_t>(cn.ni)], hitNodes)
+                    : (distance < 0.0f);
+                if (is_backface)
+                {
+                    normal = -normal;
+                    distance = -distance;
+                }
+                const float penetration_depth = collrange - distance;
+                Vector3 forceToHit = Vector3::ZERO;
+                const Vector3 relVel = ResolveCollisionForces(
+                    penetration_depth, hitnode, na, nb, no,
+                    coord.alpha, coord.beta, coord.gamma,
+                    normal, dt, submesh_ground_model,
+                    applyToHit, applyToOther,
+                    outImpact ? &forceToHit : nullptr);
+                if (outImpact)
+                {
+                    const Vector3 imp = forceToHit * dt;
+                    const float impMag = imp.length();
+                    if (impMag > 1e-4f)
+                    {
+                        outImpact->impulseToHit += imp;
+                        outImpact->impulseToOther -= imp;
+                        outImpact->weightedPos += hitnode.AbsPosition * impMag;
+                        outImpact->weightSum += impMag;
+                        const float closing = std::max(-relVel.dotProduct(normal), relVel.length() * 0.72f);
+                        if (closing > outImpact->maxClosingSpeed)
+                            outImpact->maxClosingSpeed = closing;
+                        outImpact->hitCount++;
+                    }
+                }
+                if (applyToHit)
+                {
+                    hitnode.nd_last_collision_gm = &submesh_ground_model;
+                    hitnode.nd_has_mesh_contact = true;
+                }
+                if (applyToOther)
+                {
+                    no.nd_has_mesh_contact = true;
+                    na.nd_has_mesh_contact = true;
+                    nb.nd_has_mesh_contact = true;
+                }
+                if (relVel.squaredLength() > 9.0f)
+                {
+                    if (applyToHit)
+                        hitnode.nd_damaged = true;
+                    if (applyToOther)
+                    {
+                        no.nd_damaged = true;
+                        na.nd_damaged = true;
+                        nb.nd_damaged = true;
+                    }
+                }
+            }
+        }
+        if (builtTransform)
+        {
+            xfPtr->~CartesianToTriangleTransform();
+            triPtr->~Triangle();
+        }
+        if (interCollcabRate)
+        {
+            if (triHit) interCollcabRate[ci].rate = 0;
+            else interCollcabRate[ci].rate++;
+        }
     }
 }

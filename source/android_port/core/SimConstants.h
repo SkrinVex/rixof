@@ -82,6 +82,8 @@ static const float DEFAULT_THERMAL_CONDUCTIVITY = 0.5f;
 static const float DEFAULT_THERMAL_SPECIFIC_HEAT= 0.5f;
 static const float BEAM_PLASTIC_COEF_DEFAULT    = 0.0f;
 static const float DEFAULT_COMMAND_POWER        = 1.0f;
+static const float ROTATOR_FORCE_DEFAULT        = 10000000.0f;
+static const float ROTATOR_TOLERANCE_DEFAULT    = 0.0f;
 static const float BOUNDING_BOX_PADDING         = 0.1f;
 
 enum BeamType : short
