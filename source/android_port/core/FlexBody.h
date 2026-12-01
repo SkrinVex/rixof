@@ -78,6 +78,8 @@ struct FlexLocator
     NodeNum_t nx = 0;
     NodeNum_t ny = 0;
     Ogre::Vector3 coords = Ogre::Vector3::ZERO;
+    float restLenX = 0.0f;
+    float restLenY = 0.0f;
 };
 
 class FlexBodyInstance
@@ -95,11 +97,12 @@ public:
     const std::vector<Ogre::Vector2>& GetUVs() const { return m_uvs; }
     const std::vector<Ogre::Vector2>& GetUV2s() const { return m_uvs2; }
     const std::vector<float>& GetDamageAlphas() const { return m_damage_alphas; }
-    const std::vector<uint32_t>& GetIndices() const { return m_indices; }
+    const std::vector<uint32_t>& GetIndices() const { return m_active_indices.empty() ? m_indices : m_active_indices; }
     const std::vector<FlexLocator>& GetLocators() const { return m_locators; }
     const Ogre::Vector3& GetFrameOrigin() const { return m_frame_origin; }
     const Ogre::Matrix3& GetFrameBasis() const { return m_frame_basis; }
     uint64_t GetMeshRevision() const { return m_mesh_revision; }
+    uint64_t GetIndexRevision() const { return m_index_revision; }
     bool IsAnchored() const { return m_has_anchor; }
 
     void SetFrameTransform(const Ogre::Vector3& origin, const Ogre::Matrix3& basis)
@@ -124,6 +127,7 @@ public:
 private:
     bool ComputeAnchorFrame(const Actor& actor, Ogre::Vector3& outOrigin, Ogre::Matrix3& outBasis) const;
     void ComputeLocal(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
+    void UpdateTornTriangles();
 
     std::string m_mesh_name;
     std::string m_material_name;
@@ -131,6 +135,9 @@ private:
     std::vector<Ogre::Vector3> m_src_normals;
     std::vector<Ogre::Vector2> m_uvs, m_uvs2;
     std::vector<uint32_t> m_indices;
+    std::vector<uint32_t> m_active_indices;
+    std::vector<float> m_tri_rest_max_edge;
+    std::vector<uint8_t> m_tri_torn;
 
     std::vector<Ogre::Vector3> m_dst_positions;
     std::vector<Ogre::Vector3> m_dst_normals;
@@ -147,6 +154,7 @@ private:
     Ogre::Matrix3 m_frame_basis{};
     bool m_mesh_baked = false;
     uint64_t m_mesh_revision = 0;
+    uint64_t m_index_revision = 0;
 };
 
 class FlexWheelVisual

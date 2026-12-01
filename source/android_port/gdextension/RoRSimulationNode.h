@@ -216,6 +216,7 @@ public:
 
     // Node Grabber, Tow Ropes, Cargo Ties, Lockgroups, Exhausts, Sparks, SoundSources, Cruise, TyrePressure, Live Repair
     Dictionary pick_nearest_node(const Vector3& ray_origin, const Vector3& ray_dir, double max_dist = 45.0) const;
+    PackedVector3Array get_grabbable_nodes_for(int actor_idx) const;
     bool set_node_grab(int actor_idx, int node_idx, const Vector3& target_pos, double strength = 1.0);
     void clear_node_grab();
     Dictionary get_node_grab_info() const;
@@ -314,6 +315,7 @@ private:
         uint32_t off_n = 0;
         uint32_t off_c = 0;
         uint64_t last_revision = 0;
+        uint64_t last_index_revision = 0;
         bool initialized = false;
     };
 

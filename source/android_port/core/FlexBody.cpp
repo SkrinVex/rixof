@@ -259,6 +259,8 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         // Compute local coordinates & normal in the 3-node Euclidean basis
         Vector3 diffX = nodes[loc.nx].AbsPosition - nodes[loc.ref].AbsPosition;
         Vector3 diffY = nodes[loc.ny].AbsPosition - nodes[loc.ref].AbsPosition;
+        loc.restLenX = diffX.length();
+        loc.restLenY = diffY.length();
         Vector3 diffZ = diffX.crossProduct(diffY).normalisedCopy();
 
         Matrix3 mat;
@@ -347,6 +349,26 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         }
     }
 
+    // Precompute rest-pose max edge length per triangle for clean mesh tearing (anti-spike guard)
+    const size_t nTris = m_indices.size() / 3;
+    m_tri_rest_max_edge.resize(nTris);
+    m_tri_torn.assign(nTris, 0);
+    for (size_t t = 0; t < nTris; ++t)
+    {
+        const uint32_t i0 = m_indices[t * 3 + 0];
+        const uint32_t i1 = m_indices[t * 3 + 1];
+        const uint32_t i2 = m_indices[t * 3 + 2];
+        const Vector3& p0 = mesh.positions[i0];
+        const Vector3& p1 = mesh.positions[i1];
+        const Vector3& p2 = mesh.positions[i2];
+        const float e01 = p0.distance(p1);
+        const float e12 = p1.distance(p2);
+        const float e20 = p2.distance(p0);
+        m_tri_rest_max_edge[t] = std::max(e01, std::max(e12, e20));
+    }
+    m_active_indices = m_indices;
+    m_index_revision = 1;
+
     m_cached_local_nodes.assign(m_used_nodes.size(), Vector3::ZERO);
     m_cached_damaged.assign(m_used_nodes.size(), 0);
     m_mesh_baked = false;
@@ -393,8 +415,16 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
     {
         const FlexLocator& loc = m_locators[i];
         const Vector3& pRef = nodes[loc.ref].AbsPosition;
-        const Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
-        const Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
+        Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
+        Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
+        const float maxX = std::max(loc.restLenX * 2.35f, loc.restLenX + 0.35f);
+        const float lenXSq = diffX.squaredLength();
+        if (lenXSq > maxX * maxX)
+            diffX *= (maxX / std::sqrt(lenXSq));
+        const float maxY = std::max(loc.restLenY * 2.35f, loc.restLenY + 0.35f);
+        const float lenYSq = diffY.squaredLength();
+        if (lenYSq > maxY * maxY)
+            diffY *= (maxY / std::sqrt(lenYSq));
         const Vector3 nCross = fast_normalise(diffX.crossProduct(diffY));
 
         const Vector3 rel(
@@ -413,6 +443,65 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
     }
+    UpdateTornTriangles();
+}
+
+void FlexBodyInstance::UpdateTornTriangles()
+{
+    const size_t nTris = m_tri_rest_max_edge.size();
+    if (nTris == 0 || m_dst_positions.empty())
+        return;
+
+    bool changed = false;
+    size_t intactCount = 0;
+    for (size_t t = 0; t < nTris; ++t)
+    {
+        const uint32_t i0 = m_indices[t * 3 + 0];
+        const uint32_t i1 = m_indices[t * 3 + 1];
+        const uint32_t i2 = m_indices[t * 3 + 2];
+        const Vector3& p0 = m_dst_positions[i0];
+        const Vector3& p1 = m_dst_positions[i1];
+        const Vector3& p2 = m_dst_positions[i2];
+        const float lim = std::max(m_tri_rest_max_edge[t] * 2.65f, m_tri_rest_max_edge[t] + 0.45f);
+        const float limSq = lim * lim;
+        const bool torn = (p0.squaredDistance(p1) > limSq) ||
+                          (p1.squaredDistance(p2) > limSq) ||
+                          (p2.squaredDistance(p0) > limSq);
+        const uint8_t newFlag = torn ? 1u : 0u;
+        if (newFlag != m_tri_torn[t])
+        {
+            m_tri_torn[t] = newFlag;
+            changed = true;
+        }
+        if (!torn)
+            ++intactCount;
+    }
+
+    if (!changed)
+        return;
+
+    m_active_indices.clear();
+    if (intactCount == 0)
+    {
+        // Keep one zero-area degenerate triangle so Godot ArrayMesh surface remains valid
+        m_active_indices.push_back(0);
+        m_active_indices.push_back(0);
+        m_active_indices.push_back(0);
+    }
+    else
+    {
+        m_active_indices.reserve(intactCount * 3);
+        for (size_t t = 0; t < nTris; ++t)
+        {
+            if (!m_tri_torn[t])
+            {
+                m_active_indices.push_back(m_indices[t * 3 + 0]);
+                m_active_indices.push_back(m_indices[t * 3 + 1]);
+                m_active_indices.push_back(m_indices[t * 3 + 2]);
+            }
+        }
+    }
+    ++m_index_revision;
 }
 
 bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold)
@@ -493,6 +582,14 @@ void FlexBodyInstance::Compute(const Actor& actor)
         const Vector3& pRef = nodes[loc.ref].AbsPosition;
         Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
         Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
+        const float maxX = std::max(loc.restLenX * 2.35f, loc.restLenX + 0.35f);
+        const float lenXSq = diffX.squaredLength();
+        if (lenXSq > maxX * maxX)
+            diffX *= (maxX / std::sqrt(lenXSq));
+        const float maxY = std::max(loc.restLenY * 2.35f, loc.restLenY + 0.35f);
+        const float lenYSq = diffY.squaredLength();
+        if (lenYSq > maxY * maxY)
+            diffY *= (maxY / std::sqrt(lenYSq));
         Vector3 nCross = fast_normalise(diffX.crossProduct(diffY));
 
         m_dst_positions[i].x = pRef.x + diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z;
@@ -509,11 +606,18 @@ void FlexBodyInstance::Compute(const Actor& actor)
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
     }
+    UpdateTornTriangles();
 }
 
 void FlexBodyInstance::Reset(const Actor& actor)
 {
     std::fill(m_damage_alphas.begin(), m_damage_alphas.end(), 0.0f);
+    if (m_active_indices.size() != m_indices.size())
+    {
+        m_active_indices = m_indices;
+        std::fill(m_tri_torn.begin(), m_tri_torn.end(), 0);
+        ++m_index_revision;
+    }
     m_mesh_baked = false;
     ComputeAdaptive(actor, 0.0f);
 }
@@ -670,12 +774,19 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
     const Vector3& a1 = wh.wh_axis_node_1->AbsPosition;
     Vector3 axis = (a0 - a1).normalisedCopy();
 
+    const float maxTireSpan = std::max(wh.wh_radius * 2.2f, 0.65f);
     for (int i = 0; i < m_num_rays; ++i)
     {
         const node_t* nOut = (i * 2 < wh.wh_num_nodes && wh.wh_nodes[i * 2]) ? wh.wh_nodes[i * 2] : &nodes[m_base_node_idx + i * 2];
         const node_t* nIn = (i * 2 + 1 < wh.wh_num_nodes && wh.wh_nodes[i * 2 + 1]) ? wh.wh_nodes[i * 2 + 1] : &nodes[m_base_node_idx + i * 2 + 1];
-        const Vector3& pOut = nOut->AbsPosition;
-        const Vector3& pIn = nIn->AbsPosition;
+        Vector3 pOut = nOut->AbsPosition;
+        Vector3 pIn = nIn->AbsPosition;
+        Vector3 dOut = pOut - a0;
+        if (dOut.squaredLength() > maxTireSpan * maxTireSpan)
+            pOut = a0 + dOut.normalisedCopy() * maxTireSpan;
+        Vector3 dIn = pIn - a1;
+        if (dIn.squaredLength() > maxTireSpan * maxTireSpan)
+            pIn = a1 + dIn.normalisedCopy() * maxTireSpan;
 
         Plane pl0(axis, a0);
         Vector3 ray0 = pl0.projectVector(pOut - a0).normalisedCopy();

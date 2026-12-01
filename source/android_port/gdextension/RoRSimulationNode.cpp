@@ -245,6 +245,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_damage_zones"), &RoRSimulationNode::get_damage_zones);
 
     ClassDB::bind_method(D_METHOD("pick_nearest_node", "ray_origin", "ray_dir", "max_dist"), &RoRSimulationNode::pick_nearest_node, DEFVAL(45.0));
+    ClassDB::bind_method(D_METHOD("get_grabbable_nodes_for", "actor_idx"), &RoRSimulationNode::get_grabbable_nodes_for);
     ClassDB::bind_method(D_METHOD("set_node_grab", "actor_idx", "node_idx", "target_pos", "strength"), &RoRSimulationNode::set_node_grab, DEFVAL(1.0));
     ClassDB::bind_method(D_METHOD("clear_node_grab"), &RoRSimulationNode::clear_node_grab);
     ClassDB::bind_method(D_METHOD("get_node_grab_info"), &RoRSimulationNode::get_node_grab_info);
@@ -1302,7 +1303,10 @@ void RoRSimulationNode::update_vehicle_meshes_for(int actor_idx, MeshInstance3D*
     }
     if (beam_mesh_inst)
     {
-        m_world.BuildBeamSkeletonLines(m_scratch_beam_verts, m_beam_overlay_mode, actor_idx);
+        const auto effMode = (m_beam_overlay_mode == RoR::BeamOverlayMode::HIDDEN)
+            ? RoR::BeamOverlayMode::ALL_STRESS
+            : m_beam_overlay_mode;
+        m_world.BuildBeamSkeletonLines(m_scratch_beam_verts, effMode, actor_idx);
         cache.beam_mesh = build_line_mesh_from_vertices(m_scratch_beam_verts, cache.beam_mesh);
         beam_mesh_inst->set_mesh(cache.beam_mesh);
     }
@@ -1767,12 +1771,17 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         auto& slot = cache.flex_meshes[i];
         const bool was_init = slot.initialized;
         const uint64_t rev = fb.GetMeshRevision();
-        if (!was_init || slot.last_revision != rev)
+        const uint64_t idx_rev = fb.GetIndexRevision();
+        const bool idx_changed = (slot.last_index_revision != idx_rev);
+        if (!was_init || slot.last_revision != rev || idx_changed)
         {
+            if (idx_changed)
+                slot.initialized = false;
             update_dynamic_mesh(
                 slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s());
             slot.last_revision = rev;
-            if (!was_init || mi->get_mesh() != slot.mesh)
+            slot.last_index_revision = idx_rev;
+            if (!was_init || idx_changed || mi->get_mesh() != slot.mesh)
                 mi->set_mesh(slot.mesh);
         }
         const auto& fo = fb.GetFrameOrigin();
@@ -4048,6 +4057,22 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
         pushLeak(1, radPos, radDir, a->ar_radiator_damage, cfg.rad_damage_leak_thresh, a->ar_coolant_level, flow);
     }
     pushLeak(2, a->GetFuelTankPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_fuel_tank_damage, cfg.fuel_damage_leak_thresh, a->ar_fuel_level, -1.0f);
+    return out;
+}
+
+PackedVector3Array RoRSimulationNode::get_grabbable_nodes_for(int actor_idx) const
+{
+    PackedVector3Array out;
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    if (!a || !a->ar_nodes || a->ar_num_nodes <= 0)
+        return out;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        const RoR::node_t& n = a->ar_nodes[i];
+        if (n.nd_immovable || n.nd_tyre_node || n.nd_cinecam_node)
+            continue;
+        out.push_back(Vector3(n.AbsPosition.x, n.AbsPosition.y, n.AbsPosition.z));
+    }
     return out;
 }
 
