@@ -3347,13 +3347,13 @@ end
 			for e in em_low:
 				if str(e.get("type", "")) == "f":
 					front_low += 1
-					if float(e.get("radius", 0.0)) > 0.09 and float(e.get("radius", 0.0)) < 0.14:
+					if float(e.get("radius", 0.0)) > 0.09 and float(e.get("radius", 0.0)) < 0.12:
 						inner_low_en = maxf(inner_low_en, float(e.get("energy", 0.0)))
 			sim_node.set_headlight_mode(2) # HIGH
 			var em_hi: Array = sim_node.get_lamp_emitters_for(0)
 			var inner_hi_en := 0.0
 			for e in em_hi:
-				if str(e.get("type", "")) == "f" and float(e.get("radius", 0.0)) > 0.09 and float(e.get("radius", 0.0)) < 0.14:
+				if str(e.get("type", "")) == "f" and float(e.get("radius", 0.0)) > 0.09 and float(e.get("radius", 0.0)) < 0.12:
 					inner_hi_en = maxf(inner_hi_en, float(e.get("energy", 0.0)))
 			check(front_low >= 6 and inner_hi_en > inner_low_en + 1.5,
 				"B21 MV4 dual-projector headlights stay unmerged (%d front emitters) & HIGH boosts inner optic (%.2f -> %.2f)" % [front_low, inner_low_en, inner_hi_en])

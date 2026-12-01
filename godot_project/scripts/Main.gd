@@ -92,8 +92,13 @@ void fragment() {
 		col = mix(col, tinted, paint_tint.a * body_mask);
 	}
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
+	// Renderer-independent perceptual sRGB color (identical thresholds on Vulkan Mobile LINEAR & OpenGL3 sRGB!)
+	vec3 col_srgb = OUTPUT_IS_SRGB ? col : pow(max(col, vec3(0.0)), vec3(0.454545));
+	float luma_srgb = dot(col_srgb, vec3(0.299, 0.587, 0.114));
+	float col_sat_srgb = max(col_srgb.r, max(col_srgb.g, col_srgb.b)) - min(col_srgb.r, min(col_srgb.g, col_srgb.b));
+	float spec_val = has_spec ? texture(spec_tex, UV).r : clamp(0.22 + luma_srgb * 0.36, 0.18, 0.58);
 
-	// Global UV-independent procedural 3-layer surface scratches (works on ALL cars & mods automatically!)
+	// Global UV-independent procedural 3-layer surface scratches (works on ALL cars & mods, light OR black paint!)
 	float scr_metal = 0.0;
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
@@ -113,54 +118,61 @@ void fragment() {
 		vec2 rot_uv = vec2(tri_uv.x * sd.x + tri_uv.y * sd.y, -tri_uv.x * sd.y + tri_uv.y * sd.x);
 		// Slightly cross-angled 2nd octave breaks all tiling repetition across large hoods & doors
 		vec2 rot_uv2 = vec2(rot_uv.x * 0.992 - rot_uv.y * 0.125, rot_uv.x * 0.125 + rot_uv.y * 0.992);
-		vec3 s_main = texture(scratch_tex, rot_uv * vec2(0.72, 1.18)).rgb;
-		vec3 s_detail = texture(scratch_tex, rot_uv2 * vec2(1.63, 2.71) + vec2(0.37, 0.61)).rgb;
+		vec3 s_main = texture(scratch_tex, rot_uv * vec2(0.75, 1.22)).rgb;
+		vec3 s_detail = texture(scratch_tex, rot_uv2 * vec2(1.68, 2.75) + vec2(0.37, 0.61)).rgb;
 		// Organic non-repeating patch mask so scratches cluster naturally at real contact points (zero uniform stripes!)
 		float organic_patch = texture(scratch_tex, tri_uv * 0.31 + vec2(s_main.g * 0.19, s_detail.g * 0.14)).g;
-		float patch_mask = smoothstep(0.14, 0.88, organic_patch * 0.55 + scr_strength * 0.78);
-		float streak_v = clamp(max(s_main.r * 0.95, s_detail.r * 0.82) * patch_mask, 0.0, 1.0);
+		float patch_mask = smoothstep(0.08, 0.68, organic_patch * 0.46 + scr_strength * 0.94);
+		float streak_v = clamp(max(s_main.r * 1.05, s_detail.r * 0.90) * patch_mask, 0.0, 1.0);
 		// Broad scuff halo around deep scratches so glancing hits dull the clearcoat naturally
 		float scuff_halo = clamp((s_main.g * 0.5 + s_detail.g * 0.5) * scr_strength * patch_mask, 0.0, 1.0);
-		float cov = clamp(scr_strength * 1.45 * streak_v, 0.0, 1.0);
-		// Smart dark-plastic filter: matte dark bumpers/trim scuff light-grey instead of shiny bare steel
-		float is_painted = smoothstep(0.08, 0.20, luma);
-		float clearcoat_scuff = smoothstep(0.06, 0.42, max(cov, scuff_halo * 0.55));
-		float primer_mask = smoothstep(0.24, 0.54, cov) * is_painted;
-		float bare_metal_mask = smoothstep(0.46, 0.82, cov) * is_painted;
-		float plastic_scuff = smoothstep(0.14, 0.68, max(cov, scuff_halo * 0.45)) * (1.0 - is_painted);
-		// Layer 1: hazy scuffed clearcoat; Layer 2: light grey primer; Layer 3: bright brushed bare steel + dark groove edge
-		vec3 clear_col = mix(col, vec3(0.86, 0.88, 0.90), clearcoat_scuff * 0.22 * is_painted);
-		vec3 prim_col = mix(clear_col, vec3(0.46, 0.48, 0.50), primer_mask * 0.78);
-		float groove_hi = clamp(0.65 + max(s_main.b, s_detail.b) * 0.42, 0.54, 1.04);
-		vec3 metal_col = mix(prim_col, vec3(0.78, 0.81, 0.85) * groove_hi, bare_metal_mask * 0.95);
-		col = mix(metal_col, vec3(0.32, 0.33, 0.35), plastic_scuff * 0.68);
-		scr_metal = bare_metal_mask * 0.86;
-		scr_rough_add = clearcoat_scuff * 0.34 + primer_mask * 0.28 + plastic_scuff * 0.30 - bare_metal_mask * 0.20;
+		float cov = clamp(scr_strength * 2.10 * streak_v, 0.0, 1.0);
+		// Distinguish glossy painted panels (including BLACK/CHARCOAL/DARK-RED paint!) from dead-matte rubber trim
+		float is_painted = smoothstep(0.015, 0.065, max(luma_srgb, spec_val * 0.42));
+		float clearcoat_scuff = smoothstep(0.04, 0.34, max(cov, scuff_halo * 0.65));
+		float primer_mask = smoothstep(0.16, 0.44, cov) * is_painted;
+		float bare_metal_mask = smoothstep(0.32, 0.68, cov) * is_painted;
+		float plastic_scuff = smoothstep(0.10, 0.58, max(cov, scuff_halo * 0.50)) * (1.0 - is_painted);
+		// Renderer-matched colors (linear in Vulkan Mobile, sRGB in OpenGL3 Compatibility)
+		vec3 clear_tint = OUTPUT_IS_SRGB ? vec3(0.84, 0.86, 0.88) : vec3(0.65, 0.68, 0.72);
+		vec3 primer_tint = OUTPUT_IS_SRGB ? vec3(0.56, 0.58, 0.60) : vec3(0.28, 0.30, 0.32);
+		vec3 steel_tint = OUTPUT_IS_SRGB ? vec3(0.82, 0.85, 0.89) : vec3(0.62, 0.66, 0.72);
+		vec3 plastic_tint = OUTPUT_IS_SRGB ? vec3(0.38, 0.39, 0.41) : vec3(0.12, 0.13, 0.14);
+		// Layer 1: hazy scuffed clearcoat; Layer 2: light grey primer; Layer 3: bright brushed bare steel + groove highlight
+		vec3 clear_col = mix(col, clear_tint, clearcoat_scuff * 0.34 * is_painted);
+		vec3 prim_col = mix(clear_col, primer_tint, primer_mask * 0.82);
+		float groove_hi = clamp(0.68 + max(s_main.b, s_detail.b) * 0.44, 0.56, 1.08);
+		vec3 metal_col = mix(prim_col, steel_tint * groove_hi, bare_metal_mask * 0.96);
+		col = mix(metal_col, plastic_tint, plastic_scuff * 0.74);
+		scr_metal = bare_metal_mask * 0.88;
+		scr_rough_add = clearcoat_scuff * 0.36 + primer_mask * 0.28 + plastic_scuff * 0.32 - bare_metal_mask * 0.22;
 	}
 
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
 	if (lamp_count > 0) {
-		// Real surface emission on lamp lenses/reflectors (tight falloff so white bumpers never glow, while dark projector lenses light up crisply!)
-		float warm_lens = smoothstep(0.12, 0.26, col.r) * smoothstep(0.04, 0.15, col.r - col.b);
-		float bright_ref = smoothstep(0.14, 0.36, luma);
-		float lens_mask = clamp(max(warm_lens, bright_ref), 0.0, 1.0);
-		if (lens_mask > 0.02) {
+		// Real surface emission in perceptual sRGB space so dark/silver projector lenses (e.g. MV4) light up identically
+		// on Vulkan Mobile (linear) & OpenGL3 (sRGB) while colored bumpers & black housings NEVER glow!
+		float warm_lens = smoothstep(0.22, 0.42, col_srgb.r) * smoothstep(0.08, 0.22, col_srgb.r - col_srgb.b);
+		float neutral_ref = smoothstep(0.16, 0.28, luma_srgb) * (1.0 - smoothstep(0.10, 0.26, col_sat_srgb));
+		float bright_any = smoothstep(0.18, 0.34, luma_srgb);
+		if (max(warm_lens, max(neutral_ref, bright_any)) > 0.02) {
 			for (int li = 0; li < lamp_count; li++) {
 				float rad = lamp_pos_rad[li].w;
 				float d = distance(v_world_pos, lamp_pos_rad[li].xyz);
 				if (d < rad) {
-					float w = smoothstep(rad, rad * 0.14, d) * lens_mask;
-					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 1.65) * w;
+					float is_white_lamp = smoothstep(0.60, 0.85, lamp_col[li].b);
+					float lm = mix(max(warm_lens, bright_any), neutral_ref, is_white_lamp);
+					float w = smoothstep(rad, rad * 0.16, d) * lm;
+					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 1.85) * w;
 					lamp_glow = max(lamp_glow, w);
 				}
 			}
 		}
 	}
-	float spec_val = has_spec ? texture(spec_tex, UV).r : clamp(0.22 + luma * 0.36, 0.18, 0.58);
 	// Single-lobe Mobile-optimized Automotive PBR: crisp glossy metallic paint WITHOUT heavy dual-lobe CLEARCOAT IBL pass!
 	float scuff = clamp(deform_w * (has_damage ? 0.18 : 0.06) + scr_rough_add, 0.0, 0.92);
-	float paint_gloss = smoothstep(0.11, 0.34, luma) * smoothstep(0.18, 0.52, spec_val) * (1.0 - scuff * 0.55);
+	float paint_gloss = smoothstep(0.11, 0.34, luma_srgb) * smoothstep(0.18, 0.52, spec_val) * (1.0 - scuff * 0.55);
 	float om = 1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
 	float om2 = om * om;
 	float fresnel = om2 * om2;
@@ -215,19 +227,20 @@ void fragment() {
 	}
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
 	float fresnel = pow(1.0 - ndv, 3.0);
-	// Preserve tinted red/amber taillight glass lenses while keeping windshields dark smoked glass!
-	float base_sat = max(base_c.r, max(base_c.g, base_c.b)) - min(base_c.r, min(base_c.g, base_c.b));
-	vec3 glass_base = mix(vec3(0.06, 0.09, 0.12), base_c.rgb * 0.90, clamp(0.28 + base_sat * 1.6, 0.28, 0.96));
+	// Preserve tinted red/amber taillight glass lenses while keeping clear headlight lenses & windshields crystal clear!
+	vec3 base_srgb = OUTPUT_IS_SRGB ? base_c.rgb : pow(max(base_c.rgb, vec3(0.0)), vec3(0.454545));
+	float base_sat = max(base_srgb.r, max(base_srgb.g, base_srgb.b)) - min(base_srgb.r, min(base_srgb.g, base_srgb.b));
+	vec3 glass_base = mix(vec3(0.04, 0.06, 0.09), base_c.rgb * 0.90, clamp(0.24 + base_sat * 1.6, 0.24, 0.96));
 	vec3 sky_ref = vec3(0.58, 0.74, 0.92);
-	vec3 tint_clean = mix(glass_base, sky_ref, fresnel * mix(0.42, 0.10, probe_reflect_boost));
-	float alpha_clean = clamp(base_c.a * 0.36 + fresnel * 0.34 + base_sat * 0.28 + glass_scuff * 0.28, 0.22, 0.80);
+	vec3 tint_clean = mix(glass_base, sky_ref, fresnel * mix(0.36, 0.08, probe_reflect_boost));
+	float alpha_clean = clamp(base_c.a * 0.24 + fresnel * 0.30 + base_sat * 0.34 + glass_scuff * 0.28, 0.12, 0.78);
 	vec4 dmg_c = has_damage ? texture(damage_tex, UV) : base_c;
 	vec3 lamp_emit = vec3(0.0);
-	float lamp_glow = 0.0;
+	float tinted_glow = 0.0;
 	float clear_hl_scatter = 0.0;
 	// Tinted red/amber taillight/blinker glass glows across the plastic cover;
-	// Clear headlight covers right in front of white headlight projectors (d < rad) scatter clean white optical halo!
-	float tinted_lens = smoothstep(0.06, 0.20, base_sat);
+	// Clear headlight covers turn crystal-transparent right over active projectors so twin white rings shine razor-sharp!
+	float tinted_lens = smoothstep(0.08, 0.24, base_sat);
 	if (lamp_count > 0) {
 		for (int li = 0; li < lamp_count; li++) {
 			float rad = lamp_pos_rad[li].w;
@@ -238,26 +251,26 @@ void fragment() {
 				if (tinted_lens > 0.01) {
 					float wt = fall * tinted_lens;
 					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.58) * wt;
-					lamp_glow = max(lamp_glow, wt);
+					tinted_glow = max(tinted_glow, wt);
 				}
 				if (is_white_hl > 0.01) {
 					float wh = fall * is_white_hl * (1.0 - tinted_lens * 0.7);
-					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.20) * wh;
+					lamp_emit += lamp_col[li].rgb * (lamp_col[li].a * 0.05) * wh;
 					clear_hl_scatter = max(clear_hl_scatter, wh);
-					lamp_glow = max(lamp_glow, wh * 0.55);
 				}
 			}
 		}
 	}
 	vec3 clean_albedo = mix(mix(tint_clean, vec3(0.76, 0.80, 0.84), glass_scuff * 0.55), dmg_c.rgb, dmg_w);
-	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.55 + clean_albedo * 0.45, 0.0, 1.0), lamp_glow * 0.22);
+	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.55 + clean_albedo * 0.45, 0.0, 1.0), tinted_glow * 0.22);
 	EMISSION = lamp_emit;
-	float lit_alpha = alpha_clean * (1.0 - clear_hl_scatter * 0.65);
-	ALPHA = clamp(mix(lit_alpha, clamp(max(dmg_c.a, 0.80), 0.74, 0.95), dmg_w) + lamp_glow * 0.14, 0.0, 0.84);
+	float lit_alpha = alpha_clean * (1.0 - clear_hl_scatter * 0.85);
+	ALPHA = clamp(mix(lit_alpha, clamp(max(dmg_c.a, 0.80), 0.74, 0.95), dmg_w) + tinted_glow * 0.14, 0.04, 0.84);
 	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42, 0.58, dmg_w);
-	METALLIC = mix(mix(0.18, 0.42, probe_reflect_boost), 0.04, dmg_w);
+	// Dielectric automotive glass (NEVER 0.42 metallic, which makes clear headlamp covers look cloudy grey in daytime!)
+	METALLIC = mix(mix(0.04, 0.10, probe_reflect_boost), 0.02, dmg_w);
 	SPECULAR = 0.95;
-	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6), 0.0, dmg_w);
+	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6) * (1.0 - clear_hl_scatter * 0.65), 0.0, dmg_w);
 	CLEARCOAT_ROUGHNESS = 0.03 + glass_scuff * 0.25;
 }
 """
@@ -2503,22 +2516,22 @@ func _get_procedural_scratch_texture() -> ImageTexture:
 			var p := 0.48 + 0.18 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.15 * cos(fy * 2.0 - sin(fx * 3.0)) + 0.12 * sin(fx * 5.0 - fy * 4.0) + 0.08 * cos(fx * 7.0 + fy * 6.0)
 			patch_buf[y * SZ + x] = clampf(p, 0.0, 1.0)
 			hi_buf[y * SZ + x] = 0.50
-	# Draw clustered realistic scrape bands (groups of 3-7 parallel micro-scratches + individual key/gravel hairlines!)
+	# Draw clustered realistic scrape bands (groups of 4-8 crisp parallel micro-scratches + deep gouge hairlines!)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261201
-	for _cl in range(36):
+	for _cl in range(56):
 		var cy0 := rng.randi_range(0, SZ - 1)
 		var cx0 := rng.randi_range(0, SZ - 1)
 		var c_slope := rng.randf_range(-0.07, 0.07)
-		var c_len := rng.randi_range(95, 290)
-		var sub_cnt := rng.randi_range(3, 7)
+		var c_len := rng.randi_range(110, 310)
+		var sub_cnt := rng.randi_range(4, 8)
 		for _sub in range(sub_cnt):
-			var y0 := posmod(cy0 + rng.randi_range(-10, 10), SZ)
-			var x0 := posmod(cx0 + rng.randi_range(-28, 28), SZ)
-			var slen := clampi(c_len + rng.randi_range(-45, 45), 35, 340)
+			var y0 := posmod(cy0 + rng.randi_range(-12, 12), SZ)
+			var x0 := posmod(cx0 + rng.randi_range(-30, 30), SZ)
+			var slen := clampi(c_len + rng.randi_range(-45, 45), 40, 350)
 			var slope := c_slope + rng.randf_range(-0.025, 0.025)
-			var thick := 1 if rng.randf() < 0.70 else (2 if rng.randf() < 0.80 else 3)
-			var inten := rng.randf_range(0.38, 1.00)
+			var thick := 1 if rng.randf() < 0.45 else (2 if rng.randf() < 0.72 else 3)
+			var inten := rng.randf_range(0.50, 1.00)
 			for k in range(slen):
 				var u := float(k) / float(slen)
 				# Irregular jagged pressure modulation along the scratch (authentic metal-on-concrete chatter!)

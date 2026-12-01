@@ -4535,6 +4535,19 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     if (!skipStatic && oripos.y <= staticMaxY)
                         mContact = collisions->nodeCollision(&n, m_step_dt);
                     n.nd_has_ground_contact = (gContact || mContact);
+                    if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
+                    {
+                        const float vSqC = n.Velocity.squaredLength();
+                        if (vSqC > 0.64f)
+                        {
+                            const float spd = approx_sqrt(vSqC);
+                            const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * m_step_dt;
+                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
+                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
+                            if (scrAdd > 1e-5f)
+                                n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                        }
+                    }
                     if (n.nd_has_ground_contact || n.nd_has_mesh_contact)
                         n.RelPosition += n.AbsPosition - oripos;
                 }
@@ -4621,6 +4634,19 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     if (!skipStatic && oripos.y <= staticMaxY)
                         mContact = collisions->nodeCollision(&n, m_step_dt);
                     n.nd_has_ground_contact = (gContact || mContact);
+                    if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
+                    {
+                        const float vSqC = n.Velocity.squaredLength();
+                        if (vSqC > 0.64f)
+                        {
+                            const float spd = approx_sqrt(vSqC);
+                            const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * m_step_dt;
+                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
+                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
+                            if (scrAdd > 1e-5f)
+                                n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                        }
+                    }
                 }
                 if (hasWater)
                 {
@@ -4754,11 +4780,14 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
             {
                 const float vSqC = n.Velocity.squaredLength();
-                if (vSqC > 1.44f)
+                if (vSqC > 0.64f)
                 {
                     const float spd = approx_sqrt(vSqC);
-                    // Accumulate physically-driven surface abrasion at 2000 Hz so even brief glancing barrier/guardrail brushes leave directional paint scuffs & deep bare-metal scratches!
-                    const float scrAdd = Math::Clamp((spd - 1.0f) * (mContact ? 0.55f : 0.34f) * dt, 0.0f, 0.25f);
+                    // Accumulate physically-driven surface abrasion at 2000 Hz: wall/barrier contacts bounce away within
+                    // a few substeps, so combine sliding rate with immediate contact abrasion so real wall brushes always scratch!
+                    const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * dt;
+                    const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
+                    const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
                     if (scrAdd > 1e-5f)
                         n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
                     if (vSqC > 28.0f && ar_spark_events.size() < 16)
@@ -8830,7 +8859,8 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
                     const float su = slip.dotProduct(up);
                     const float sr = slip.dotProduct(right);
                     float dx = (std::fabs(sf) >= std::fabs(sr)) ? sf : sr;
-                    float dy = su;
+                    float dy = su * 0.35f;
+                    if (std::fabs(dx) < 0.20f) dx = (dx >= 0.0f ? 0.35f : -0.35f);
                     const float dl = std::sqrt(dx * dx + dy * dy);
                     if (dl > 0.05f)
                     {
@@ -8844,10 +8874,10 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
                 }
             }
         }
-        // 2. Structural crumple folds naturally flake/scuff paint slightly around creased metal
-        if (n.nd_damaged && n.nd_scrape < 0.24f)
+        // 2. Structural crumple folds naturally flake/scuff paint around creased metal
+        if (n.nd_damaged && n.nd_scrape < 0.38f)
         {
-            n.nd_scrape = std::min(0.24f, n.nd_scrape + 0.14f * dtUpdate);
+            n.nd_scrape = std::min(0.38f, n.nd_scrape + 0.24f * dtUpdate);
         }
     }
 }
