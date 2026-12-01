@@ -1046,22 +1046,45 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
         }
         if (Freaction > 0.0f)
         {
-            Vector3 slipf = node->Forces - Fnormal * normal;
-            Vector3 slip = velocity - Vnormal * normal;
-            float slipv = slip.normalise();
-            float Greaction = Freaction * gm->strength * node->friction_coef;
-            float msGreaction = gm->ms * Greaction;
+            const Vector3 slipf = node->Forces - Fnormal * normal;
+            const Vector3 vt = velocity - Vnormal * normal;
+            Vector3 slip = vt;
+            const float slipv = slip.normalise();
+            const float Greaction = Freaction * gm->strength * node->friction_coef;
+            const float msGreaction = gm->ms * Greaction;
 
-            if (slipv < gm->va && Greaction > 0.0f && slipf.squaredLength() <= msGreaction * msGreaction)
+            if (dt > 1e-6f && Greaction > 0.0f)
             {
-                float ff = -msGreaction * (1.0f - approx_exp(-slipv / std::max(1e-6f, gm->va)));
-                force += Freaction * normal + ff * slip - slipf;
+                // Exact single-step implicit Coulomb/Stribeck friction:
+                // compute predicted tangential velocity without friction and oppose it up to friction limit,
+                // guaranteeing maximum dissipation without ever overshooting zero velocity (zero roof-spin chatter).
+                const Vector3 vPred = vt + slipf * (dt / mass);
+                const float vPredLen = vPred.length();
+                const float maxStopF = (mass / dt) * vPredLen;
+
+                float fricLimit = msGreaction;
+                if (slipv >= gm->va || maxStopF > msGreaction)
+                {
+                    const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
+                    fricLimit = (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
+                }
+
+                if (maxStopF <= fricLimit)
+                {
+                    force += Freaction * normal - vPred * (mass / dt);
+                }
+                else if (vPredLen > 1e-7f)
+                {
+                    force += Freaction * normal - vPred * (fricLimit / vPredLen);
+                }
+                else
+                {
+                    force += Freaction * normal;
+                }
             }
             else
             {
-                float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
-                float ff = -(g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
-                force += Freaction * normal + ff * slip;
+                force += Freaction * normal;
             }
             node->nd_avg_collision_slip = node->nd_avg_collision_slip * 0.995f + slipv * 0.005f;
             node->nd_last_collision_slip = slipv * slip;

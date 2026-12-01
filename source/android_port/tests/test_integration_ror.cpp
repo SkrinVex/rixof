@@ -499,6 +499,7 @@ int main()
         const float liftDy = car->ar_nodes[grabNode].AbsPosition.y - p0.y;
         assert(liftDy > 0.25f && liftDy < 3.0f);
         world.ClearNodeGrab();
+        world.StepExactSubsteps(1200); // let lifted chassis rail settle back onto wheels cleanly
 
         // 2. Tyre Pressure adjustment (15..95 PSI) stays stable
         car->SetTyrePressure(20.0f);
@@ -510,6 +511,8 @@ int main()
         car->SetTyrePressure(50.0f);
 
         // 3. Cruise Control accelerates & maintains target speed
+        world.ResetVehicle();
+        world.StepExactSubsteps(400);
         car->SetParkingBrake(false);
         car->SetCruiseControl(true, 12.0f); // 43.2 km/h
         assert(car->IsCruiseControlActive());
@@ -676,6 +679,51 @@ int main()
                 fleetFailures++;
         }
         assert(fleetFailures == 0);
+    }
+
+    // 8. Upside-down roof stability regression (implicit Coulomb friction prevents self-spinning on asphalt)
+    {
+        world.SetPhysicsDetail(0);
+        const std::string mv4sText = readFileStr(assetsDir + "/vehicles/gavril_mv4/gavrilmv4s.truck");
+        assert(world.LoadVehicleFromText(mv4sText, "gavrilmv4s.truck", Vector3(55.0f, 0.0f, 30.0f)));
+        Actor* a = world.GetActorAt(0);
+        assert(a != nullptr);
+        a->SetParkingBrake(false);
+        a->SetThrottle(0.0f);
+        a->SetBrake(0.0f);
+        a->SetSteering(0.0f);
+        world.StepExactSubsteps(400);
+
+        // Flip 180 deg around forward axis and rest gently on roof
+        const Vector3 ctr = a->GetOrbitCenter();
+        const Vector3 fwd = a->GetDirection().normalisedCopy();
+        Quaternion qFlip(Radian(Math::PI), fwd);
+        float minY = 1e9f;
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+        {
+            a->ar_nodes[i].AbsPosition = ctr + qFlip * (a->ar_nodes[i].AbsPosition - ctr);
+            minY = std::min(minY, a->ar_nodes[i].AbsPosition.y);
+        }
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+        {
+            a->ar_nodes[i].AbsPosition.y += (-minY + 0.02f);
+            a->ar_nodes[i].RelPosition = a->ar_nodes[i].AbsPosition - a->ar_origin;
+            a->ar_nodes[i].Velocity = Vector3::ZERO;
+            a->ar_nodes[i].Forces = Vector3::ZERO;
+        }
+        world.StepExactSubsteps(4000); // 2s settle on roof
+        const Vector3 d0 = a->GetDirection();
+        const float yaw0 = std::atan2(d0.z, d0.x);
+        world.StepExactSubsteps(16000); // 8s resting upside down with zero inputs
+        const Vector3 d1 = a->GetDirection();
+        const float yaw1 = std::atan2(d1.z, d1.x);
+        float dyaw = std::fabs(yaw1 - yaw0);
+        if (dyaw > Math::PI) dyaw = 2.0f * Math::PI - dyaw;
+        std::cout << "  Upside-down MV4S roof stability (8s): upY=" << a->GetUp().y
+                  << ", dyaw=" << (dyaw * 57.2958f) << "deg, speed=" << a->GetSpeedKmh() << " km/h\n";
+        assert(a->GetUp().y < -0.8f);
+        assert(dyaw < 0.12f); // < ~7 deg over 8s (was spinning 250+ deg before fix!)
+        assert(a->GetSpeedKmh() < 0.35f);
     }
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
