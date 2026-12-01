@@ -1,0 +1,76 @@
+{
+  "vehicles": [
+    {
+      "id": "accord",
+      "dir": "res://assets/vehicles/accord",
+      "manifest": "res://assets/vehicles/accord/vehicle.json"
+    },
+    {
+      "id": "cone_pack",
+      "dir": "res://assets/vehicles/cone_pack",
+      "manifest": "res://assets/vehicles/cone_pack/vehicle.json"
+    },
+    {
+      "id": "construction_signage",
+      "dir": "res://assets/vehicles/construction_signage",
+      "manifest": "res://assets/vehicles/construction_signage/vehicle.json"
+    },
+    {
+      "id": "ekeri",
+      "dir": "res://assets/vehicles/ekeri",
+      "manifest": "res://assets/vehicles/ekeri/vehicle.json"
+    },
+    {
+      "id": "gavril_mv4",
+      "dir": "res://assets/vehicles/gavril_mv4",
+      "manifest": "res://assets/vehicles/gavril_mv4/vehicle.json"
+    },
+    {
+      "id": "industrial_loads",
+      "dir": "res://assets/vehicles/industrial_loads",
+      "manifest": "res://assets/vehicles/industrial_loads/vehicle.json"
+    },
+    {
+      "id": "rock_pack",
+      "dir": "res://assets/vehicles/rock_pack",
+      "manifest": "res://assets/vehicles/rock_pack/vehicle.json"
+    },
+    {
+      "id": "scania_r560",
+      "dir": "res://assets/vehicles/scania_r560",
+      "manifest": "res://assets/vehicles/scania_r560/vehicle.json"
+    },
+    {
+      "id": "skid_pack",
+      "dir": "res://assets/vehicles/skid_pack",
+      "manifest": "res://assets/vehicles/skid_pack/vehicle.json"
+    }
+  ],
+  "terrains": [
+    {
+      "id": "nlabs_cm05",
+      "dir": "res://assets/terrains/nlabs_cm05",
+      "manifest": "res://assets/terrains/nlabs_cm05/terrain.json"
+    },
+    {
+      "id": "proving_ground",
+      "dir": "res://assets/terrains/proving_ground",
+      "manifest": "res://assets/terrains/proving_ground/terrain.json"
+    },
+    {
+      "id": "auriga",
+      "dir": "res://assets/terrains/auriga",
+      "manifest": "res://assets/terrains/auriga/terrain.json"
+    },
+    {
+      "id": "neo_queretaro",
+      "dir": "res://assets/terrains/neo_queretaro",
+      "manifest": "res://assets/terrains/neo_queretaro/terrain.json"
+    },
+    {
+      "id": "rock_crawl_heaven",
+      "dir": "res://assets/terrains/rock_crawl_heaven",
+      "manifest": "res://assets/terrains/rock_crawl_heaven/terrain.json"
+    }
+  ]
+}

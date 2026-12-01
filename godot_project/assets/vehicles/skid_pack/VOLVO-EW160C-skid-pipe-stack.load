@@ -1,0 +1,388 @@
+VOLVO EW160C skid pipe stack
+
+globals
+2106.0, 0.0, tracks/trans
+
+minimass
+4.0
+
+fileinfo  adabUID, 151,  3
+fileformatversion 3
+guid 21b4ada1-97c2-4044-8cec-61eccb1fa492
+
+author N/B    -1 NEG
+author meshes -1 NEG
+
+managedmaterials
+Material.097/TEXFACE/pipe-stack.png	 mesh_standard	pipe-stack.png		pipe-stack-shiny.dds
+
+
+nodes
+0, -0.542719, -0.000000, 0.291541, n
+1, -0.542719, -0.000000, -0.291541, n
+2, 0.542720, -0.000000, -0.291541, n
+3, 0.542720, -0.000000, 0.291541, n
+4, 0.592154, 1.110621, 0.641610, n
+5, 0.592154, 1.110621, -0.641610, n
+6, -0.592153, 1.110621, -0.641610, n
+7, -0.592153, 1.110621, 0.641610, n
+8, -0.592153, 1.110734, 3.266877, h
+9, 0.592154, 1.110734, 3.266877, h
+10, 0.592154, -0.009910, 3.266877, h
+11, -0.592153, -0.009910, 3.266877, h
+12, -0.592153, 1.110621, -3.277324, h
+13, 0.592154, 1.110621, -3.277324, h
+14, 0.592154, 0.000000, -3.277324, h
+15, -0.592153, 0.000000, -3.277324, n
+16, -0.010434, 0.945310, -0.002408, n
+17, -0.473752, 0.000000, 0.291541, n
+18, -0.592153, 0.085447, 0.641610, n
+19, -0.592153, 0.085447, -0.641610, n
+20, 0.592154, 0.085447, -0.641610, n
+21, 0.592154, 0.085447, 0.641610, n
+beams
+set_beam_defaults 10000000,1000 9990000, 9990000, 0.02, tracks/trans
+1, 3, i
+0, 2, i
+1, 2, i
+0, 3, i
+0, 1, i
+2, 3, i
+4, 5, i
+6, 7, i
+4, 7, i
+5, 6, i
+5, 7, i
+4, 6, i
+1, 6, i
+0, 7, i
+3, 4, i
+2, 5, i
+3, 5, i
+2, 4, i
+0, 4, i
+3, 7, i
+2, 6, i
+1, 5, i
+1, 4, i
+0, 5, i
+2, 7, i
+3, 6, i
+1, 7, i
+0, 6, i
+8, 10, i
+9, 11, i
+9, 10, i
+8, 11, i
+8, 9, i
+10, 11, i
+0, 11, i
+3, 10, i
+0, 10, i
+7, 8, i
+4, 9, i
+4, 8, i
+7, 9, i
+3, 9, i
+0, 8, i
+0, 9, i
+3, 8, i
+4, 10, i
+4, 11, i
+7, 10, i
+13, 15, i
+12, 14, i
+13, 14, i
+12, 15, i
+12, 13, i
+14, 15, i
+2, 14, i
+1, 15, i
+2, 15, i
+1, 14, i
+6, 12, i
+5, 13, i
+6, 13, i
+5, 12, i
+6, 15, i
+5, 14, i
+6, 14, i
+5, 15, i
+1, 12, i
+2, 13, i
+1, 13, i
+2, 12, i
+7, 16, i
+6, 16, i
+5, 16, i
+4, 16, i
+0, 16, i
+1, 16, i
+3, 16, i
+2, 16, i
+11, 16, i
+10, 16, i
+8, 16, i
+9, 16, i
+12, 16, i
+13, 16, i
+15, 16, i
+14, 16, i
+11, 15, i
+10, 14, i
+11, 14, i
+10, 15, i
+8, 12, i
+9, 13, i
+19, 21, i
+18, 20, i
+19, 20, i
+18, 21, i
+18, 19, i
+20, 21, i
+4, 21, i
+7, 18, i
+4, 18, i
+7, 21, i
+16, 18, i
+16, 21, i
+16, 20, i
+16, 19, i
+5, 20, i
+6, 19, i
+6, 20, i
+5, 19, i
+5, 21, i
+6, 18, i
+6, 21, i
+5, 18, i
+4, 20, i
+7, 19, i
+7, 20, i
+4, 19, i
+11, 21, i
+10, 18, i
+11, 18, i
+10, 21, i
+14, 20, i
+15, 19, i
+14, 19, i
+15, 20, i
+13, 20, i
+12, 19, i
+13, 19, i
+12, 20, i
+
+flexbodies
+3,0,1,0.0,0.0,0.0,0,90,0, pipe-stack.mesh
+forset 0-16,18-21
+
+
+lockgroups
+-8,17
+-8,1
+-8,2
+-8,3
+contacters
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+0
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+ropables
+0
+1
+2
+3
+4
+5
+6
+7
+
+shocks
+17,0, 5000,   1000,        1.0,       1.0,      1.5 i
+
+slidenodes
+17,0,3
+
+triggers
+17,0, 0.5, 0.7, -13, -1, hi
+17,0, 0.1, 0.5, -1, -13, Hi
+
+hooks
+15, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+14, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+11, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+10, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+;top
+12,  speedcoef: 0.8, hookrange:3,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+13,  speedcoef: 0.8, hookrange:3,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+8, speedcoef: 0.8, hookrange:3,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+9, speedcoef: 0.8, hookrange:3,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5	
+submesh
+texcoords
+cab
+13, 20, 14, cu
+
+submesh
+texcoords
+cab
+6, 18, 19, cu
+
+submesh
+texcoords
+cab
+13, 14, 15, cu
+
+submesh
+texcoords
+cab
+12, 14, 13, cu
+
+submesh
+texcoords
+cab
+12, 15, 19, cu
+
+submesh
+texcoords
+cab
+5, 21, 20, cu
+
+submesh
+texcoords
+cab
+5, 13, 14, cu
+
+submesh
+texcoords
+cab
+12, 15, 14, cu
+
+submesh
+texcoords
+cab
+12, 15, 13, cu
+
+submesh
+texcoords
+cab
+13, 9, 8, cu
+
+submesh
+texcoords
+cab
+7, 19, 18, cu
+
+submesh
+texcoords
+cab
+4, 21, 5, cu
+
+submesh
+texcoords
+cab
+6, 19, 15, cu
+
+submesh
+texcoords
+cab
+8, 11, 18, cu
+
+submesh
+texcoords
+cab
+8, 10, 11, cu
+
+submesh
+texcoords
+cab
+8, 12, 13, cu
+
+submesh
+texcoords
+cab
+4, 20, 21, cu
+
+submesh
+texcoords
+cab
+8, 9, 10, cu
+
+submesh
+texcoords
+cab
+8, 9, 11, cu
+
+submesh
+texcoords
+cab
+5, 14, 20, cu
+
+submesh
+texcoords
+cab
+5, 20, 13, cu
+
+submesh
+texcoords
+cab
+6, 15, 12, cu
+
+submesh
+texcoords
+cab
+6, 12, 19, cu
+
+submesh
+texcoords
+cab
+4, 9, 10, cu
+
+submesh
+texcoords
+cab
+9, 11, 10, cu
+
+submesh
+texcoords
+cab
+6, 19, 7, cu
+
+submesh
+texcoords
+cab
+4, 5, 20, cu
+
+submesh
+texcoords
+cab
+4, 10, 21, cu
+
+submesh
+texcoords
+cab
+18, 7, 8, cu
+
+submesh
+texcoords
+cab
+6, 7, 18, cu
+end

@@ -46,3 +46,13 @@ Install onto a physical ARM64 Android device via ADB:
 ```bash
 adb install -r build/ror-android-debug.apk
 ```
+
+## Telegram Build Delivery (APK + Windows ZIP)
+
+To send the latest encrypted release builds (`build/rixof-release.apk` and `build/Rixof-Windows-x86_64.zip`) directly to `@SkrinVex` via the local Telegram Bot API Server (up to 2 GB per file):
+
+```bash
+python3 scripts/send_builds_tg.py all --caption "Release summary"
+```
+
+Full setup, security rules (`@SkrinVex`-only lock), and troubleshooting are documented in `doc/TELEGRAM_DELIVERY.md`.

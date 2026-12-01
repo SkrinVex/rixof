@@ -1,0 +1,118 @@
+Type II Barricade With light
+
+author chassis 34322 DarthCain
+author support 40199 Creak   
+
+fileformatversion 3
+
+fileinfo      -1,          118,             1
+
+
+globals
+0, 50.0, tracks/semi
+
+minimass
+1
+
+;guid <GUID>
+guid 220579d0-2505-41e8-9959-b6862fdf7cf5
+
+enable_advanced_deformation
+
+managedmaterials
+;new_material    effect               parameters...
+Type2-tex mesh_standard  type2-tex.dds type2-spec.dds
+Barricade_light mesh_standard  type2-tex.dds type2-spec.dds
+
+nodes
+0, 0.2, 0, 0.25, l10
+1, 0.2, 0, -0.25, l10
+2, -0.2, 0, 0.25, l10
+3, -0.2, 0, -0.25, l10
+4, 0, 1.05, 0.25, l2.5
+5, 0, 1.05, -0.25, l2.5
+6, 0, 0, 0.25, cl2.5
+7, 0, 0, -0.25, cl2.5
+
+beams
+set_beam_defaults 250000, 250, 10000000, 100000000, 0.02 tracks/beamblack, 0.75
+0, 1, i
+1, 5, i
+5, 4, i
+4, 0, i
+4, 2, i
+3, 2, i
+3, 5, i
+
+5, 2, i
+3, 4, i
+0, 5, i
+4, 1, i
+6, 4, i
+6, 7, i
+7, 5, i
+7, 4, i
+6, 5, i
+
+set_beam_defaults 150000, 250, 15000, 20000, 0.02, tracks/beamblack, 0.75
+detacher_group 1
+7, 3, i
+6, 2, i
+6, 0, i
+1, 7, i
+detacher_group 0
+contacters
+0
+1
+2
+3
+4
+5
+
+
+
+ropables
+0
+1
+2
+3
+4
+5
+
+flares
+set_beam_defaults 250000, 250, 10000000, 100000000, 0.02 tracks/beamblack, 0.75
+cameras
+;center,back,left
+6,7,2
+
+cinecam
+;x,y,z, 8 bindings, spring, damping
+0., 0.5,.0., 4, 4, 5, 5, 6, 6, 7, 7,  8000.0, 800.0
+
+props
+7, 6, 5, 0.75, 0.96, 0, 0, 0, 0, beacon-Barricade_light.mesh
+
+flexbodies
+;ref,x,y,offsetx,offsety,offsetz,rotx,roty,rotz,mesh
+1, 0, 5,  0.5, 0, 0, 0, 0, 0, Type2_side1.mesh
+forset 0, 1, 4, 5
+2, 3, 4, 0.5, 0, 0, 0, 0, 0, Type2_side1.mesh
+forset 2, 3, 4, 5
+
+submesh
+cab
+0, 1, 5, cu
+0, 5, 4, cu
+3, 2, 4, cu
+3, 4, 5, cu
+end
+
+
+
+
+
+
+
+
+
+

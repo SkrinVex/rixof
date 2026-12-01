@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SDK_ROOT="${ANDROID_SDK_ROOT:-/home/agy2/.gemini/antigravity-cli/scratch/android-sdk}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-/home/komari/Android/Sdk}"
 NDK_TOOLCHAIN="${SDK_ROOT}/ndk/26.1.10909125/build/cmake/android.toolchain.cmake"
 GODOT_BIN="${GODOT_BIN:-/usr/local/bin/godot4}"
 
@@ -41,7 +41,7 @@ cmake -S "${REPO_ROOT}/source/android_port" -B "${REPO_ROOT}/build/android-arm64
 cmake --build "${REPO_ROOT}/build/android-arm64-release" -j"$(nproc)"
 
 echo "=== [4/4] Exporting Android arm64-v8a APK via Godot 4.7.2 ==="
-APK_OUT="${REPO_ROOT}/build/ror-android-debug.apk"
+APK_OUT="${REPO_ROOT}/build/rixof-debug.apk"
 rm -f "${APK_OUT}"
 "${GODOT_BIN}" --headless --path "${REPO_ROOT}/godot_project" --export-debug "Android" "${APK_OUT}"
 ls -lh "${APK_OUT}"

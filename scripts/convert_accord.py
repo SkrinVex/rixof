@@ -9,8 +9,8 @@ import struct
 import subprocess
 import sys
 
-SRC_DIR = "/home/agy2/.gemini/antigravity-cli/scratch/accord23"
-DST_DIR = "/home/agy2/.gemini/antigravity-cli/scratch/rigs-of-rods/godot_project/assets/vehicles/accord"
+SRC_DIR = "/home/komari/projects/rixof/accord23"
+DST_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "godot_project", "assets", "vehicles", "accord"))
 MESH_DST = os.path.join(DST_DIR, "meshes")
 TEX_DST = os.path.join(DST_DIR, "textures")
 

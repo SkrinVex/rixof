@@ -1,0 +1,506 @@
+{
+  "id": "nlabs_cm05",
+  "name": "N-Labs Testing Facility 0.5",
+  "author": "Nadeox1",
+  "description": "512x512m RoR terrain with 16 static objects",
+  "type": "terrn2",
+  "world_size": [
+    512.0,
+    1.0,
+    512.0
+  ],
+  "start_pos": [
+    256.0,
+    10.0,
+    256.0
+  ],
+  "gravity": -9.81,
+  "heightmap": "heightmap.png",
+  "preview": "preview.png",
+  "materials": {
+    "CMWall/TEXFACE/CMWall_TEXT.png": {
+      "albedo": "CMWall_TEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "Floor": {
+      "albedo": "defaultnouvs.png",
+      "ao": "CMFloor_TEXT_AO.png",
+      "double_sided": false
+    },
+    "Floor/TEXFACE/defaultnouvs.dds": {
+      "albedo": "defaultnouvs.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMGarage/TEXFACE/CMGarage.png": {
+      "albedo": "CMGarage.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMGarage/TEXFACE/CMRamp_TEXT.png": {
+      "albedo": "CMRamp_TEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMRing/TEXFACE/CMRing_TEXT.png": {
+      "albedo": "CMRing_TEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMBox/TEXFACE/CMBox_TEXT.png": {
+      "albedo": "CMBox_TEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMTower/TEXFACE/CMTowerTEXT.png": {
+      "albedo": "CMTowerTEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "CMIce/TEXFACE/CMBox_TEXT.png": {
+      "albedo": "CMBox_TEXT.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "boxsquishcrashobjects": {
+      "albedo": "boxsquishcrashobjects.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "Material": {
+      "albedo": "",
+      "ao": "",
+      "double_sided": false
+    }
+  },
+  "objects": [
+    {
+      "name": "CMWall",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMWall.rormesh",
+      "material": "CMWall/TEXFACE/CMWall_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMWall.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CMFloor",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMFloor.rormesh",
+      "material": "Floor",
+      "collision_meshes": [
+        {
+          "file": "CMFloorCOL.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMGarage",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMGarage.rormesh",
+      "material": "CMGarage/TEXFACE/CMGarage.png",
+      "collision_meshes": [
+        {
+          "file": "CMGarage.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CMRamp1",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMRamp1.rormesh",
+      "material": "CMGarage/TEXFACE/CMRamp_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMRamp1.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMRamp2",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMRamp2.rormesh",
+      "material": "CMGarage/TEXFACE/CMRamp_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMRamp2.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMRamp3",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMRamp3.rormesh",
+      "material": "CMGarage/TEXFACE/CMRamp_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMRamp3.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMRing",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMRing.rormesh",
+      "material": "CMRing/TEXFACE/CMRing_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMRing.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMBox",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMBox.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMBox.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMBox2",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMBox.2.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMBox.2.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMBox3",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMBox.3.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMBox.3.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMTower",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMTower.rormesh",
+      "material": "CMTower/TEXFACE/CMTowerTEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMTower.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMRuler",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMRuler.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": []
+    },
+    {
+      "name": "CMIce",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMIce.rormesh",
+      "material": "CMIce/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMIce.rormesh",
+          "ground_model": "ice"
+        }
+      ]
+    },
+    {
+      "name": "CMUpDown",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMUpDown.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMUpDown.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "CMPole",
+      "pos": [
+        0.0,
+        0.1,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "CMPole.rormesh",
+      "material": "CMBox/TEXFACE/CMBox_TEXT.png",
+      "collision_meshes": [
+        {
+          "file": "CMPole.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "BoxSquishCrashwalls",
+      "pos": [
+        207.876,
+        0.1,
+        486.163
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "boxsquishcrashwalls.rormesh",
+      "material": "boxsquishcrashobjects",
+      "collision_meshes": [
+        {
+          "file": "boxsquishwallcontact.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    }
+  ]
+}

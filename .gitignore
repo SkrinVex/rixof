@@ -46,3 +46,6 @@ Stamp
 external/godot-cpp/
 godot_project/.godot/
 godot_project/bin/*.so
+godot_project/bin/*.dll
+scripts/__pycache__/
+godot_project/assets/terrains/*.old_bak/

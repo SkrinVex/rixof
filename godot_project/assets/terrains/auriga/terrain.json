@@ -1,0 +1,1323 @@
+{
+  "id": "auriga",
+  "name": "Auriga Proving Grounds",
+  "author": "Miura",
+  "description": "1024x1024m terrain with 42 static objects",
+  "type": "terrn2",
+  "world_size": [
+    1024.0,
+    73.0,
+    1024.0
+  ],
+  "start_pos": [
+    910.0,
+    10.0,
+    575.0
+  ],
+  "gravity": -9.81,
+  "has_water": true,
+  "water_line": 6.0,
+  "heightmap": "",
+  "heightmap_r16": "heightmap.r16",
+  "heightmap_size": [
+    513,
+    513
+  ],
+  "ground_map": "groundmap.raw",
+  "ground_map_size": [
+    256,
+    256
+  ],
+  "ground_palette": [
+    "mud",
+    "asphalt",
+    "grass",
+    "gravel",
+    "sand",
+    "rock"
+  ],
+  "terrain_splat": {
+    "mask": "terrain_splat_mask.png",
+    "desert_tint": false,
+    "layer_r": "terrain_layer_r.png",
+    "tile_r": 3.0,
+    "layer_g": "terrain_layer_g.png",
+    "tile_g": 4.0,
+    "layer_b": "terrain_layer_b.png",
+    "tile_b": 3.3,
+    "macro": "terrain_macro.png"
+  },
+  "preview": "preview.png",
+  "materials": {
+    "ALPHA/TEX/Branches02branchonly.dds/TWOSIDE": {
+      "albedo": "Branches02branchonly.png",
+      "ao": "",
+      "double_sided": true,
+      "alpha_cutout": true,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "ALPHA/TEX/Branches01b.dds/TWOSIDE": {
+      "albedo": "Branches01b.png",
+      "ao": "",
+      "double_sided": true,
+      "alpha_cutout": true,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "ALPHA/TEX/Branches01a.dds/TWOSIDE": {
+      "albedo": "Branches01a.png",
+      "ao": "",
+      "double_sided": true,
+      "alpha_cutout": true,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "SOLID/TEX/Branches02trunk.dds": {
+      "albedo": "Branches02trunk.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "31-scenery": {
+      "albedo": "31-scenery-texture.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "547/SOLID/TEX/CHAINS": {
+      "albedo": "pits-chains.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": true,
+      "depth_write_off": true
+    },
+    "408/SOLID/TEX/roller_doors": {
+      "albedo": "pits-roller_doors.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "411/SOLID/TEX/BRICKS": {
+      "albedo": "pits-bricks.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "410/SOLID/TEX/BITS": {
+      "albedo": "pits-bits.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "413/SOLID/TEX/SHADOW": {
+      "albedo": "pits-shadow.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": true,
+      "depth_write_off": true
+    },
+    "412/SOLID/TEX/ROOF": {
+      "albedo": "pits-roof.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "413/SOLID/TEX/BRICKS": {
+      "albedo": "",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "AurigaTestTrack": {
+      "albedo": "31-asphalt_diffusespecular.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "AurigaTestTrack2": {
+      "albedo": "31-mud_diffusespecular.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "AurigaTestTrackCobblestone": {
+      "albedo": "31-cobblestone.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "AurigaCrashTest1": {
+      "albedo": "31-sand_diffusespecular.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "31WhiteLine": {
+      "albedo": "31-decalwhite.png",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": false,
+      "depth_write_off": false
+    },
+    "AurigaTestTrackIce": {
+      "albedo": "",
+      "ao": "",
+      "double_sided": false,
+      "alpha_cutout": false,
+      "alpha_blend": true,
+      "depth_write_off": false
+    }
+  },
+  "objects": [
+    {
+      "name": "31-scenery",
+      "pos": [
+        256.0,
+        -10.0,
+        256.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "31-scenery.rormesh",
+      "material": "31-scenery",
+      "collision_meshes": []
+    },
+    {
+      "name": "pits",
+      "pos": [
+        990.0,
+        8.95,
+        540.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "pits.rormesh",
+      "material": "547/SOLID/TEX/CHAINS",
+      "collision_meshes": [
+        {
+          "file": "pits_coll.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack02",
+      "pos": [
+        980.0,
+        8.9,
+        490.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack02.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack02.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack03",
+      "pos": [
+        990.0,
+        8.95,
+        480.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack03.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack03.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack07",
+      "pos": [
+        995.0,
+        9.0,
+        470.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack07.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack07.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack05",
+      "pos": [
+        990.0,
+        9.0,
+        430.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack05.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack05.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack06",
+      "pos": [
+        980.0,
+        9.0,
+        450.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack06.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack06.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        500.0,
+        8.8,
+        543.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        500.0,
+        8.8,
+        537.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        500.0,
+        8.75,
+        534.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack10",
+      "pos": [
+        780.0,
+        8.9,
+        530.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        0.7,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack10.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack10.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack10",
+      "pos": [
+        760.0,
+        8.93,
+        530.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        0.7,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack10.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack10.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack10",
+      "pos": [
+        740.0,
+        8.96,
+        530.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        0.7,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack10.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack10.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack10",
+      "pos": [
+        720.0,
+        9.0,
+        530.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        0.7,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack10.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack10.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack10",
+      "pos": [
+        700.0,
+        8.96,
+        530.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        0.7,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack10.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack10.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack0191",
+      "pos": [
+        760.0,
+        8.85,
+        543.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.2,
+        0.5,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack019.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack019.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack0192",
+      "pos": [
+        760.0,
+        8.8,
+        548.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.2,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack019.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack019.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack0193",
+      "pos": [
+        760.0,
+        8.8,
+        553.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.2,
+        2.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack019.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack019.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack016",
+      "pos": [
+        760.0,
+        8.8,
+        563.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack016.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack016.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack0211",
+      "pos": [
+        660.0,
+        8.8,
+        543.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.2,
+        0.6,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack021.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack021.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack0212",
+      "pos": [
+        660.0,
+        8.8,
+        548.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.2,
+        1.2,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack021.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack021.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack015",
+      "pos": [
+        660.0,
+        8.8,
+        553.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack015.rormesh",
+      "material": "AurigaTestTrackCobblestone",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack015.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        400.0,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        402.0,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        404.1,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        406.3,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        408.6,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        411.0,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        413.5,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        416.1,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        418.8,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        421.6,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        424.5,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        427.5,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        430.6,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        433.7,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaTestTrack09",
+      "pos": [
+        437.0,
+        8.75,
+        532.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        90.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaTestTrack09.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaTestTrack09.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaCrashTest01",
+      "pos": [
+        1000.0,
+        9.0,
+        580.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        2.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaCrashTest01.rormesh",
+      "material": "AurigaCrashTest1",
+      "collision_meshes": [
+        {
+          "file": "AurigaCrashTest01.rormesh",
+          "ground_model": "haybale"
+        }
+      ]
+    },
+    {
+      "name": "AurigaCrashTest02",
+      "pos": [
+        1000.0,
+        9.0,
+        570.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        2.0,
+        1.0,
+        2.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaCrashTest02.rormesh",
+      "material": "AurigaTestTrack",
+      "collision_meshes": [
+        {
+          "file": "AurigaCrashTest02.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AurigaCrashTest03",
+      "pos": [
+        1000.0,
+        9.0,
+        560.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        2.0,
+        1.0,
+        2.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "AurigaCrashTest03.rormesh",
+      "material": "AurigaTestTrack2",
+      "collision_meshes": [
+        {
+          "file": "AurigaCrashTest03.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "31BrakingDistance",
+      "pos": [
+        400.0,
+        9.0,
+        505.0
+      ],
+      "rot": [
+        90.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "31BrakingDistance.rormesh",
+      "material": "31WhiteLine",
+      "collision_meshes": []
+    },
+    {
+      "name": "31FlatSurfaceIce",
+      "pos": [
+        310.0,
+        9.0,
+        492.0
+      ],
+      "rot": [
+        270.0,
+        0.0,
+        270.0
+      ],
+      "scale": [
+        3.0,
+        0.1,
+        3.0
+      ],
+      "mode_standard": false,
+      "visual_mesh": "31FlatSurface.rormesh",
+      "material": "AurigaTestTrackIce",
+      "collision_meshes": [
+        {
+          "file": "31FlatSurface.rormesh",
+          "ground_model": "ice"
+        }
+      ]
+    }
+  ]
+}

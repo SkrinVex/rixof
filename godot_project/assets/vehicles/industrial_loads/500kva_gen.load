@@ -1,0 +1,99 @@
+500kva_gen
+globals
+5217, 0, tracks/trans
+guid ke56z6U6-N1W5-472S-a2b2-8a33a60f60c
+fileinfo     p7W0UID,          117,             3
+importcommands
+author N/B    -1 NEG
+author meshes -1 FIDOJ
+
+managedmaterials
+Material__26/SOLID/TEX/500kva_gen.png		mesh_standard	500kva_gen.png		500kva_gen-shiny.dds
+
+
+nodes
+0, -4.299736, 0.000000, 1.599862, h
+1, 0.000264, 0.000000, 1.599862, h
+2, -4.299736, 2.400000, 1.599862, h
+3, 0.000264, 2.400000, 1.599862, h
+4, 0.000264, 2.400000, -0.004462, h
+5, -4.299736, 2.400000, -0.004462, h
+6, 0.000264, 0.000000, -0.004462, h
+7, -4.299736, 0.000000, -0.004462, h
+8, -4.300045, 2.244703, 1.599862, n
+beams
+set_beam_defaults 5000000,4000, 9000000, 9900000, 0.02, tracks/trans
+0, 1, i
+2, 3, i
+1, 3, i
+0, 2, i
+5, 7, i
+4, 6, i
+4, 5, i
+6, 7, i
+3, 4, i
+2, 5, i
+2, 4, i
+3, 5, i
+0, 7, i
+1, 6, i
+0, 6, i
+1, 7, i
+2, 7, i
+0, 5, i
+5, 6, i
+4, 7, i
+0, 3, i
+1, 2, i
+1, 4, i
+3, 6, i
+3, 7, i
+0, 4, i
+1, 5, i
+2, 6, i
+
+contacters
+0
+1
+6
+7
+ropables
+0
+1
+8
+3
+4
+5
+6
+7
+
+
+
+shocks
+8,2,10000,   3000,        1.0,       1.0,      1.5,i
+
+
+slidenodes
+8,2,0
+
+triggers
+8,2, 0.5, 0.7, -13, -1, hi
+8,2, 0.1, 0.5, -1, -13, Hi
+
+hooks
+0, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+1, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+6, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+7, speedcoef: 0.8, hookrange:2.0,  maxforce:10000, lockgroup: -401, hookgroup: -13, nodisable, norope, timer:0.5
+;top
+2,   speedcoef: 0.8, hookrange:3.0,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+3,   speedcoef: 0.8, hookrange:3.0,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+4,  speedcoef: 0.8, hookrange:3.0,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+5,  speedcoef: 0.8, hookrange:3.0,  maxforce:10000, lockgroup: -400, hookgroup: -13, nodisable, norope, timer:0.5
+
+flexbodies
+1,0,7,0.0,0.0,0.0,0,90,0, 500kva_gen.mesh
+forset 0-7
+
+
+end

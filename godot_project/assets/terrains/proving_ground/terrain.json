@@ -1,0 +1,12 @@
+{
+  "id": "proving_ground",
+  "name": "RoR Proving Ground",
+  "author": "Rigs of Rods Mobile",
+  "description": "Asphalt test pad with crash barrier, jump ramp, washboard strip, and rolling gravel hills.",
+  "type": "proving_ground",
+  "world_size": [1024.0, 256.0, 1024.0],
+  "start_pos": [512.0, 0.55, 512.0],
+  "gravity": -9.807,
+  "preview": "preview.png",
+  "objects": []
+}
