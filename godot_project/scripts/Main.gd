@@ -724,6 +724,8 @@ var _headlight_spots: Array[SpotLight3D] = []
 var _tether_mesh_inst: MeshInstance3D = null
 var _tether_imm: ImmediateMesh = null
 var node_grab_mode: bool = false
+var node_grab_mesh_visible: bool = true
+var btn_node_grab_mesh: Button = null
 var _grab_active: bool = false
 var _grab_actor_idx: int = -1
 var _grab_node_idx: int = -1
@@ -2653,7 +2655,8 @@ func _update_all_vehicle_visuals() -> void:
 		var beam_mi: MeshInstance3D = s["beam_mesh_inst"]
 		if sim_node.has_flexbodies_for(i):
 			sim_node.update_flexbody_visuals_for(i, s["flex_instances"], s["tire_instances"], s["rim_instances"], s["prop_instances"])
-		beam_mi.visible = (overlay_mode != 2 and i == active_idx)
+		var show_grab_wire := node_grab_mode and node_grab_mesh_visible and (app_state == AppState.PLAYING) and (not photo_mode_active)
+		beam_mi.visible = (overlay_mode != 2 and i == active_idx) or show_grab_wire
 		if body_mi.visible or wheel_mi.visible or beam_mi.visible:
 			sim_node.update_vehicle_meshes_for(i, body_mi if body_mi.visible else null, wheel_mi if wheel_mi.visible else null, beam_mi if beam_mi.visible else null)
 		_update_vehicle_lamp_emission_for(i, s)
@@ -3105,6 +3108,7 @@ func _load_persistent_settings() -> void:
 		camera_static = true
 		cam_auto_return = bool(cfg.get_value("gameplay", "cam_auto_return", true))
 		cam_reverse_look = bool(cfg.get_value("gameplay", "cam_reverse_look", true))
+		node_grab_mesh_visible = bool(cfg.get_value("gameplay", "node_grab_mesh_visible", true))
 		live_repair_enabled = bool(cfg.get_value("gameplay", "live_repair_enabled", false))
 		fire_enabled = bool(cfg.get_value("gameplay", "fire_enabled", true))
 		show_cockpit_hud_gauges = bool(cfg.get_value("gameplay", "show_cockpit_hud_gauges", true))
@@ -3168,6 +3172,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "camera_static", camera_static)
 	cfg.set_value("gameplay", "cam_auto_return", cam_auto_return)
 	cfg.set_value("gameplay", "cam_reverse_look", cam_reverse_look)
+	cfg.set_value("gameplay", "node_grab_mesh_visible", node_grab_mesh_visible)
 	cfg.set_value("gameplay", "live_repair_enabled", live_repair_enabled)
 	cfg.set_value("gameplay", "fire_enabled", fire_enabled)
 	cfg.set_value("gameplay", "show_cockpit_hud_gauges", show_cockpit_hud_gauges)
@@ -4671,9 +4676,12 @@ func _build_pc_controls_tab() -> void:
 	guide_card.add_child(guide)
 	_binding_rows(guide, "Driving", [
 		["↑ / ↓ or W / S", "Accelerate / brake"], ["← / → or A / D", "Steer"],
+		["B or Z (Auto)", "Toggle reverse in automatic"],
 		["Shift", "Clutch"], ["X / Z", "Shift up / down in manual"], ["Q", "Change gearbox mode"],
 		["Space", "Hold parking brake"], ["P", "Toggle parking brake"], ["V", "Ignition / starter"],
-		["N", "Headlights"], [", / .", "Left / right indicator"], ["/", "Hazard lights"]])
+		["N", "Headlights"], ["H", "Horn"], ["K", "Cruise control"],
+		["T", "Tow rope / cargo ties"], ["L", "Live repair (hold)"],
+		[", / .", "Left / right indicator"], ["/", "Hazard lights"]])
 	_binding_rows(guide, "Time and cameras", [
 		["J", "Freeze / resume physics"], ["Alt + ↑ / ↓", "Toggle slow motion"],
 		["Alt + ← / →", "Slower / faster"], ["C", "Orbit / cockpit / vehicle cameras"],
@@ -6874,6 +6882,19 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_gameplay.add_child(btn_cam_reverse_look)
+	if btn_node_grab_mesh == null and tab_gameplay != null:
+		btn_node_grab_mesh = Button.new()
+		btn_node_grab_mesh.name = "BtnNodeGrabMesh"
+		btn_node_grab_mesh.custom_minimum_size = Vector2(0, 44)
+		btn_node_grab_mesh.add_theme_font_size_override("font_size", 14)
+		btn_node_grab_mesh.text = "NODE GRABBER MESH: " + ("ON" if node_grab_mesh_visible else "OFF")
+		_style_button(btn_node_grab_mesh, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_node_grab_mesh.pressed.connect(func():
+			node_grab_mesh_visible = not node_grab_mesh_visible
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_gameplay.add_child(btn_node_grab_mesh)
 	if btn_language == null and tab_gameplay != null:
 		btn_language = Button.new()
 		btn_language.name = "BtnLanguage"
@@ -7112,6 +7133,8 @@ func _refresh_settings_labels() -> void:
 		btn_cam_auto_return.text = "CAMERA AUTO-RETURN: " + ("ON" if cam_auto_return else "OFF")
 	if btn_cam_reverse_look != null:
 		btn_cam_reverse_look.text = "REVERSE LOOK CAMERA: " + ("ON" if cam_reverse_look else "OFF")
+	if btn_node_grab_mesh != null:
+		btn_node_grab_mesh.text = "NODE GRABBER MESH: " + ("ON" if node_grab_mesh_visible else "OFF")
 	if btn_live_repair != null:
 		btn_live_repair.text = "LIVE REPAIR: " + ("ON" if live_repair_enabled else "OFF")
 	if btn_steering_mode != null:
@@ -7827,6 +7850,10 @@ func _input(event: InputEvent) -> void:
 				_refresh_signals_ui()
 			elif ke.keycode == KEY_Q and not move_vehicle_mode and camera_mode != View.FREE:
 				btn_gearbox_mode.pressed.emit()
+			elif gearbox_mode != 2 and camera_mode != View.FREE and not move_vehicle_mode and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
+				is_reverse_engaged = !is_reverse_engaged
+				sim_node.set_reverse(is_reverse_engaged)
+				_show_hud_toast("REVERSE GEAR (R)" if is_reverse_engaged else "DRIVE GEAR (D)", 1.1)
 			elif gearbox_mode == 2 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_X:
 				sim_node.shift_up()
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
@@ -8667,7 +8694,8 @@ func _update_tether_and_grab_visuals() -> void:
 	var tethers: Array = sim_node.get_active_tethers()
 	var grab_info: Dictionary = sim_node.get_node_grab_info()
 	var has_grab := bool(grab_info.get("active", false))
-	if tethers.is_empty() and not has_grab:
+	var show_grab_nodes := node_grab_mode and node_grab_mesh_visible and (app_state == AppState.PLAYING) and (not photo_mode_active)
+	if tethers.is_empty() and not has_grab and not show_grab_nodes:
 		if _tether_mesh_inst != null:
 			_tether_mesh_inst.visible = false
 		return
@@ -8688,6 +8716,23 @@ func _update_tether_and_grab_visuals() -> void:
 	_tether_imm.clear_surfaces()
 	_tether_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cam_pos := camera.global_position if camera != null else Vector3.ZERO
+	var cam_right := camera.global_basis.x if camera != null else Vector3.RIGHT
+	var cam_up := camera.global_basis.y if camera != null else Vector3.UP
+	var add_node_dot := func(p: Vector3, col: Color, rad: float) -> void:
+		var rx := cam_right * rad
+		var ry := cam_up * rad
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p - rx - ry)
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p + rx - ry)
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p + rx + ry)
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p - rx - ry)
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p + rx + ry)
+		_tether_imm.surface_set_color(col)
+		_tether_imm.surface_add_vertex(p - rx + ry)
 	var add_ribbon := func(pa: Vector3, pb: Vector3, col: Color, half_w: float) -> void:
 		var seg := pb - pa
 		if seg.length_squared() < 1e-6:
@@ -8713,6 +8758,20 @@ func _update_tether_and_grab_visuals() -> void:
 		_tether_imm.surface_set_color(col)
 		_tether_imm.surface_add_vertex(pb - off)
 
+	if show_grab_nodes:
+		var n_actors: int = sim_node.get_vehicle_count()
+		for ai in range(n_actors):
+			if sim_node.is_actor_networked(ai):
+				continue
+			if cam_pos.distance_squared_to(sim_node.get_vehicle_position_for(ai)) > 1600.0:
+				continue
+			var pts: PackedVector3Array = sim_node.get_grabbable_nodes_for(ai)
+			var step := 1 if pts.size() <= 260 else 2
+			var idx_p := 0
+			while idx_p < pts.size():
+				add_node_dot.call(pts[idx_p], Color(0.28, 0.86, 1.0, 0.92), 0.032)
+				idx_p += step
+
 	for td in tethers:
 		var pa: Vector3 = td.get("pos_a", Vector3.ZERO)
 		var pb: Vector3 = td.get("pos_b", Vector3.ZERO)
@@ -8727,6 +8786,8 @@ func _update_tether_and_grab_visuals() -> void:
 		var np: Vector3 = grab_info.get("node_pos", Vector3.ZERO)
 		var tp: Vector3 = grab_info.get("target_pos", np)
 		add_ribbon.call(np, tp, Color(1.0, 0.52, 0.14), 0.022)
+		add_node_dot.call(np, Color(1.0, 0.72, 0.16, 1.0), 0.068)
+		add_node_dot.call(tp, Color(1.0, 0.36, 0.12, 0.95), 0.052)
 	_tether_imm.surface_end()
 
 # ----------------------------------------------------------------------------

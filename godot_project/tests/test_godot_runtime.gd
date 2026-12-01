@@ -3540,6 +3540,63 @@ end
 		main.saved_slowmo_scale = 0.50
 		main._save_persistent_settings()
 
+		# B25: Node Grabber Mesh Overlay toggle, PC Keyboard Reverse toggle (B/Z in Auto), and FlexBody Anti-Spike on Explode!
+		check(main.btn_node_grab_mesh != null and main.node_grab_mesh_visible,
+			"B25 Settings -> GAMEPLAY exposes NODE GRABBER MESH toggle (default ON)")
+		main.overlay_mode = 2 # Skeleton OFF
+		sim_node.set_beam_overlay_mode(2)
+		main.node_grab_mode = true
+		main._update_all_vehicle_visuals()
+		main._update_tether_and_grab_visuals()
+		var grab_beam_mi: MeshInstance3D = main.vehicle_slots[0]["beam_mesh_inst"]
+		check(grab_beam_mi.visible and main._tether_mesh_inst != null and main._tether_mesh_inst.visible,
+			"B25 Enabling Node Grabber shows wireframe skeleton & node dots when NODE GRABBER MESH is ON")
+		main.btn_node_grab_mesh.emit_signal("pressed")
+		main._update_all_vehicle_visuals()
+		main._update_tether_and_grab_visuals()
+		check(not main.node_grab_mesh_visible and not grab_beam_mi.visible,
+			"B25 Toggling NODE GRABBER MESH OFF hides the grabber skeleton cleanly")
+		main.btn_node_grab_mesh.emit_signal("pressed") # restore ON
+		main.node_grab_mode = false
+		main._update_all_vehicle_visuals()
+		main._update_tether_and_grab_visuals()
+
+		# PC Keyboard Reverse toggle (KEY_B in Automatic gearbox mode)
+		main.gearbox_mode = 0
+		sim_node.set_gearbox_mode(0)
+		main.is_reverse_engaged = false
+		var ev_rev := InputEventKey.new()
+		ev_rev.keycode = KEY_B
+		ev_rev.pressed = true
+		main._input(ev_rev)
+		check(main.is_reverse_engaged, "B25 Pressing KEY_B in Automatic gearbox toggles Reverse ON")
+		main._input(ev_rev)
+		check(not main.is_reverse_engaged, "B25 Pressing KEY_B again toggles Reverse OFF cleanly")
+
+		# FlexBody Anti-Spike verification: explode White Gavril MV4S and confirm ZERO stretched polygons (> 3.0m) after 3s!
+		if mv4_idx >= 0:
+			main._replace_active_vehicle(mv4_idx, 2) # MV4S
+			sim_node.step_exact_substeps(400)
+			sim_node.explode_vehicle()
+			for _ef in range(180):
+				sim_node.step_simulation(1.0 / 60.0)
+			main._update_all_vehicle_visuals()
+			var max_e := 0.0
+			for mi in main.vehicle_slots[0].get("flex_instances", []):
+				if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+					var arrs: Array = mi.mesh.surface_get_arrays(0)
+					var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+					var idxs: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+					var k := 0
+					while k + 2 < idxs.size():
+						var a := verts[idxs[k]]
+						var b := verts[idxs[k + 1]]
+						var c := verts[idxs[k + 2]]
+						max_e = maxf(max_e, maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a))))
+						k += 3
+			check(max_e < 3.0, "B25 Exploded White Gavril MV4S has ZERO stretched FlexBody polygon spikes (max_edge=%.2fm < 3.0m)" % max_e)
+			main._reset_active_vehicle()
+
 	main.queue_free()
 	await process_frame
 	await create_timer(0.15).timeout

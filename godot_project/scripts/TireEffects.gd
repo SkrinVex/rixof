@@ -512,9 +512,11 @@ func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, ca
 		var dz := g_pos.z - prev_pos.z
 		if (dx * dx + dz * dz) < 0.22 * 0.22:
 			var idx: int = int(cur["idx"])
-			# Grow organic pooled puddle up to ~2.4-3.1m diameter so fluid visibly oozes out from under the chassis!
-			var max_rad := 2.35 + rate * 0.85
-			var sz: float = minf(max_rad, float(cur["size"]) + (0.095 + rate * 0.135))
+			# Realistic automotive puddle spread on asphalt:
+			# Oil (kind 0, 4-5 L viscous sump) ~0.8-1.1m visible, Coolant (kind 1, 6-8 L) ~1.0-1.35m, Fuel (kind 2, 45-60 L thin) ~1.3-1.75m
+			var max_rad := (1.35 + rate * 0.40) if kind == 0 else ((1.65 + rate * 0.50) if kind == 1 else (2.15 + rate * 0.65))
+			var grow := (0.028 + rate * 0.045) if kind == 0 else ((0.042 + rate * 0.065) if kind == 1 else (0.058 + rate * 0.085))
+			var sz: float = minf(max_rad, float(cur["size"]) + grow)
 			cur["size"] = sz
 			var ang: float = float(cur["ang"])
 			var seed_v: float = float(cur["seed"])
@@ -525,7 +527,9 @@ func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, ca
 
 	# Spawn a new organic puddle (or moving drip trail patch)
 	var idx := _puddle_write
-	var sz0 := randf_range(0.55, 0.78) * (0.90 + rate * 0.30)
+	var base_min := 0.36 if kind == 0 else (0.42 if kind == 1 else 0.48)
+	var base_max := 0.50 if kind == 0 else (0.58 if kind == 1 else 0.66)
+	var sz0 := randf_range(base_min, base_max) * (0.90 + rate * 0.25)
 	var aspect := randf_range(0.75, 1.32)
 	var ang := randf_range(0.0, TAU)
 	var seed_v := randf()
