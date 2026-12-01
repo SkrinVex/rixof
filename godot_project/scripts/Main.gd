@@ -824,7 +824,6 @@ var tyres_panel: PanelContainer = null
 var tyres_psi_lbl: Label = null
 var tyres_psi_slider: HSlider = null
 var tyres_wheels_box: VBoxContainer = null
-var _gas_stations_root: Node3D = null
 var _gas_station_positions: Array[Vector3] = []
 var _at_gas_station: bool = false
 var _gas_prompt_panel: PanelContainer = null
@@ -1402,122 +1401,39 @@ func _clear_gas_stations() -> void:
 	_at_gas_station = false
 	if _gas_prompt_panel != null and is_instance_valid(_gas_prompt_panel):
 		_gas_prompt_panel.visible = false
-	if _gas_stations_root != null and is_instance_valid(_gas_stations_root):
-		if _gas_stations_root.get_parent() != null:
-			_gas_stations_root.get_parent().remove_child(_gas_stations_root)
-		_gas_stations_root.queue_free()
-		_gas_stations_root = null
 
-func _build_gas_station_3d(world_pos: Vector3, yaw_deg: float, is_desert_style: bool) -> Node3D:
-	var root := Node3D.new()
-	root.name = "RixofGasStation"
-	root.position = world_pos
-	root.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
-
-	var make_mat := func(col: Color, rough: float = 0.85, met: float = 0.0, emis: Color = Color(0, 0, 0), emis_e: float = 0.0) -> StandardMaterial3D:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = col
-		m.roughness = rough
-		m.metallic = met
-		if emis_e > 0.01:
-			m.emission_enabled = true
-			m.emission = emis
-			m.emission_energy_multiplier = emis_e
-		return m
-
-	var mat_pad: StandardMaterial3D = make_mat.call(Color(0.36, 0.37, 0.39) if not is_desert_style else Color(0.46, 0.42, 0.36), 0.96, 0.0)
-	var mat_island: StandardMaterial3D = make_mat.call(Color(0.56, 0.58, 0.60), 0.92, 0.0)
-	var mat_steel: StandardMaterial3D = make_mat.call(Color(0.16, 0.18, 0.22), 0.52, 0.55)
-	var mat_roof: StandardMaterial3D = make_mat.call(Color(0.90, 0.92, 0.94), 0.48, 0.10)
-	var mat_orange: StandardMaterial3D = make_mat.call(Color(0.96, 0.42, 0.10), 0.40, 0.12, Color(0.96, 0.38, 0.08), 0.28)
-	var mat_pump: StandardMaterial3D = make_mat.call(Color(0.84, 0.86, 0.89), 0.35, 0.30)
-	var mat_screen: StandardMaterial3D = make_mat.call(Color(0.06, 0.12, 0.10), 0.20, 0.10, Color(0.16, 0.92, 0.52), 1.35)
-	var mat_led: StandardMaterial3D = make_mat.call(Color(1.0, 0.97, 0.90), 0.20, 0.0, Color(1.0, 0.96, 0.84), 2.1)
-	var mat_bollard: StandardMaterial3D = make_mat.call(Color(0.95, 0.74, 0.10), 0.45, 0.15)
-	var mat_nozzle_r: StandardMaterial3D = make_mat.call(Color(0.86, 0.16, 0.14), 0.35, 0.20)
-	var mat_nozzle_g: StandardMaterial3D = make_mat.call(Color(0.14, 0.72, 0.30), 0.35, 0.20)
-
-	var add_box := func(sz: Vector3, p: Vector3, mat: Material, sh: bool = true) -> void:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		mi.mesh = bm
-		mi.position = p
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mi)
-
-	# Concrete apron slab & central fuel island (wide enough for semi-trucks on BOTH lanes!)
-	add_box.call(Vector3(11.5, 0.14, 17.0), Vector3(0.0, -0.02, 0.0), mat_pad, false)
-	add_box.call(Vector3(1.65, 0.20, 10.6), Vector3(0.0, 0.12, 0.0), mat_island, true)
-
-	# 4 structural columns + 5.5m high-clearance canopy roof + Rixof orange fascia + glowing light strips
-	for cz in [-4.4, 4.4]:
-		for cx in [-0.42, 0.42]:
-			add_box.call(Vector3(0.28, 5.5, 0.28), Vector3(cx, 2.85, cz), mat_steel, true)
-	add_box.call(Vector3(10.6, 0.62, 14.6), Vector3(0.0, 5.82, 0.0), mat_roof, true)
-	# Orange accent fascia trim around all 4 canopy edges
-	add_box.call(Vector3(10.72, 0.24, 14.72), Vector3(0.0, 5.66, 0.0), mat_orange, false)
-	# Glowing under-canopy LED fixtures (visible even in day, bright at sunset/night)
-	for lx in [-3.0, 0.0, 3.0]:
-		add_box.call(Vector3(0.55, 0.06, 10.8), Vector3(lx, 5.49, 0.0), mat_led, false)
-
-	# 2 Dual-sided fuel dispensers on the island + protective yellow bollards
-	for pz in [-2.4, 2.4]:
-		add_box.call(Vector3(0.86, 1.85, 0.62), Vector3(0.0, 1.14, pz), mat_pump, true)
-		add_box.call(Vector3(0.92, 0.24, 0.68), Vector3(0.0, 2.12, pz), mat_orange, true)
-		add_box.call(Vector3(0.90, 0.42, 0.44), Vector3(0.0, 1.56, pz), mat_screen, false)
-		add_box.call(Vector3(0.92, 0.36, 0.12), Vector3(0.0, 1.02, pz - 0.22), mat_nozzle_r, false)
-		add_box.call(Vector3(0.92, 0.36, 0.12), Vector3(0.0, 1.02, pz + 0.22), mat_nozzle_g, false)
-	for bz in [-5.1, 5.1]:
-		for bx in [-0.62, 0.62]:
-			add_box.call(Vector3(0.16, 0.86, 0.16), Vector3(bx, 0.56, bz), mat_bollard, true)
-
-	# Roadside Rixof Fuel Totem Sign (6.2m tall landmark easily spotted from the road!)
-	var tx := 6.8
-	var tz := -6.6
-	add_box.call(Vector3(0.32, 6.2, 0.32), Vector3(tx, 3.1, tz), mat_steel, true)
-	add_box.call(Vector3(1.9, 3.2, 0.36), Vector3(tx, 4.55, tz), mat_steel, true)
-	add_box.call(Vector3(1.96, 0.85, 0.40), Vector3(tx, 5.65, tz), mat_orange, false)
-	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 4.62, tz), mat_screen, false)
-	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 4.02, tz), mat_screen, false)
-	add_box.call(Vector3(1.55, 0.34, 0.42), Vector3(tx, 3.42, tz), mat_led, false)
-	return root
-
-func _spawn_map_gas_stations(t_entry: Dictionary) -> void:
-	_clear_gas_stations()
-	var tid: String = str(t_entry.get("id", "")).to_lower()
-	_gas_stations_root = Node3D.new()
-	_gas_stations_root.name = "GasStationsRoot"
-	add_child(_gas_stations_root)
-
-	# 1. Auto-register any built-in map gas stations (e.g. NeoQueretaro Pemex stations) as working refuel zones!
-	for obj in t_entry.get("objects", []):
-		var oname: String = str(obj.get("name", "")).to_lower()
-		if oname.find("gasolin") != -1 or oname.find("pemex") != -1 or oname.find("fuel_station") != -1:
-			var pa: Array = obj.get("pos", [0.0, 0.0, 0.0])
-			if pa.size() >= 3:
-				_gas_station_positions.append(Vector3(float(pa[0]), float(pa[1]), float(pa[2])))
-
-	# 2. Place accessible drive-through 3D Rixof Fuel Stations near spawn on each major map!
-	var placements: Array = [] # [{x, z, yaw, desert}]
-	if tid == "neo_queretaro":
-		placements.append({"x": 2418.0, "z": 1055.0, "yaw": 0.0, "desert": false})
-	elif tid == "rock_crawl_heaven":
-		placements.append({"x": 1922.0, "z": 2160.0, "yaw": 0.0, "desert": true})
-	elif tid == "auriga":
-		placements.append({"x": 890.0, "z": 560.0, "yaw": 90.0, "desert": false})
-	elif tid == "proving_ground":
-		placements.append({"x": 512.0, "z": 536.0, "yaw": 90.0, "desert": false})
-
-	for pl in placements:
-		var gx: float = float(pl["x"])
-		var gz: float = float(pl["z"])
-		var gy: float = float(sim_node.get_surface_height_at(gx, gz)) if sim_node != null else 0.0
-		var wpos := Vector3(gx, gy, gz)
-		var st_node := _build_gas_station_3d(wpos, float(pl["yaw"]), bool(pl["desert"]))
-		_gas_stations_root.add_child(st_node)
-		_gas_station_positions.append(wpos)
+func _extract_local_fuel_pump_positions(am: ArrayMesh, smats: PackedStringArray) -> Array[Vector3]:
+	var pumps: Array[Vector3] = []
+	if am == null:
+		return pumps
+	var clusters: Array = [] # [{sum: Vector3, cnt: int}]
+	for si in range(am.get_surface_count()):
+		var sm_low := (smats[si] if si < smats.size() else "").to_lower()
+		if sm_low.find("bombadegasolinera") == -1 and sm_low.find("gaspump") == -1 and sm_low.find("fuelpump") == -1 and sm_low.find("dispenser") == -1:
+			continue
+		var arr := am.surface_get_arrays(si)
+		if arr.is_empty() or not (arr[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+			continue
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		# Sample vertices cleanly to cluster each physical pump island (~8m cluster radius)
+		var step := maxi(1, vs.size() / 2400)
+		var vi := 0
+		while vi < vs.size():
+			var v: Vector3 = vs[vi]
+			var merged := false
+			for c in clusters:
+				var ctr: Vector3 = c["sum"] / float(c["cnt"])
+				if Vector2(v.x - ctr.x, v.z - ctr.z).length() < 8.0:
+					c["sum"] += v
+					c["cnt"] += 1
+					merged = true
+					break
+			if not merged:
+				clusters.append({"sum": v, "cnt": 1})
+			vi += step
+	for c in clusters:
+		pumps.append(c["sum"] / float(c["cnt"]))
+	return pumps
 
 func _ensure_gas_prompt_ui() -> void:
 	if _gas_prompt_panel != null or hud_root == null:
@@ -1533,7 +1449,8 @@ func _ensure_gas_prompt_ui() -> void:
 	_gas_prompt_panel.offset_right = 205.0
 	_gas_prompt_panel.offset_top = -232.0
 	_gas_prompt_panel.offset_bottom = -178.0
-	_style_panel(_gas_prompt_panel, Color(0.07, 0.11, 0.10, 0.94), Color(0.20, 0.78, 0.42, 0.88), 12, 14, 8, 2)
+	# Strictly unified Rixof graphite panel with neutral 1px border (zero colored borders!)
+	_style_panel(_gas_prompt_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 14, 8, 1)
 	hud_root.add_child(_gas_prompt_panel)
 
 	var hb := HBoxContainer.new()
@@ -1545,16 +1462,16 @@ func _ensure_gas_prompt_ui() -> void:
 	_gas_prompt_lbl.text = "FUEL STATION • 100%"
 	_gas_prompt_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gas_prompt_lbl.add_theme_font_size_override("font_size", 13)
-	_gas_prompt_lbl.add_theme_color_override("font_color", Color(0.86, 0.98, 0.90))
+	_gas_prompt_lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99))
 	hb.add_child(_gas_prompt_lbl)
 
 	var btn_ref := Button.new()
 	btn_ref.name = "BtnGasStationRefuel"
 	btn_ref.text = "REFUEL 100% [G]"
 	btn_ref.focus_mode = Control.FOCUS_NONE
-	btn_ref.custom_minimum_size = Vector2(138, 36)
+	btn_ref.custom_minimum_size = Vector2(142, 36)
 	btn_ref.add_theme_font_size_override("font_size", 12)
-	_style_button(btn_ref, Color(0.14, 0.54, 0.28, 0.98), Color(0.20, 0.68, 0.36, 1.0), 8, 10, 4)
+	_style_button(btn_ref, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 10, 4)
 	btn_ref.pressed.connect(func(): _refuel_active_vehicle(1.0))
 	hb.add_child(btn_ref)
 	Loc.apply_tree(_gas_prompt_panel)
@@ -1570,7 +1487,7 @@ func _update_gas_station_proximity() -> void:
 	for sp in _gas_station_positions:
 		var dx := vpos.x - sp.x
 		var dz := vpos.z - sp.z
-		if (dx * dx + dz * dz) <= 256.0: # 16m forecourt radius
+		if (dx * dx + dz * dz) <= 81.0: # 9m pump bay trigger radius
 			near = true
 			break
 	_at_gas_station = near
@@ -1750,7 +1667,6 @@ func _load_selected_terrain() -> void:
 		terrain_mesh_inst.material_override = pg_mat
 		terrain_mesh_inst.mesh = sim_node.build_terrain_mesh()
 		_build_obstacles()
-		_spawn_map_gas_stations(t_entry)
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
@@ -1922,6 +1838,7 @@ func _load_selected_terrain() -> void:
 	var mesh_bytes_cache: Dictionary = {}
 	var static_mesh_cache: Dictionary = {}
 	var static_mesh_multi: Dictionary = {}
+	var static_fuel_pumps_local: Dictionary = {}
 	var fallback_terrain_mat := StandardMaterial3D.new()
 	fallback_terrain_mat.albedo_color = Color(0.55, 0.48, 0.40)
 	fallback_terrain_mat.roughness = 0.96
@@ -1971,6 +1888,9 @@ func _load_selected_terrain() -> void:
 							built_m.surface_set_material(si, resolve_tmat.call(sm_name))
 					static_mesh_cache[vis_file] = built_m
 					static_mesh_multi[vis_file] = is_multi
+					var local_pumps := _extract_local_fuel_pump_positions(built_m, smats)
+					if not local_pumps.is_empty():
+						static_fuel_pumps_local[vis_file] = local_pumps
 			var am: Mesh = static_mesh_cache.get(vis_file, null)
 			var am_is_multi: bool = bool(static_mesh_multi.get(vis_file, false))
 			if am != null:
@@ -1980,6 +1900,14 @@ func _load_selected_terrain() -> void:
 				var mat_res: Material = null if am_is_multi else resolve_tmat.call(mat_name)
 				var basis := _make_ror_object_basis(rot_deg, mode_std).scaled_local(scl)
 				var xform := Transform3D(basis, pos)
+
+				# Register authentic map-authored fuel pump trigger zones directly on the real pump geometry!
+				if static_fuel_pumps_local.has(vis_file):
+					for lp in static_fuel_pumps_local[vis_file]:
+						_gas_station_positions.append(xform * (lp as Vector3))
+				elif low_obj == "rockcrawlshop":
+					# Wild West authored gas-pump awning on the side of RockCrawlShop
+					_gas_station_positions.append(xform * Vector3(-2.5, -6.0, 1.2))
 
 				var cast_sh := true
 				if (
@@ -2245,7 +2173,6 @@ func _load_selected_terrain() -> void:
 		_build_terrain_water_surface(float(ws[0]), float(ws[2]), water_y)
 
 	_build_obstacles()
-	_spawn_map_gas_stations(t_entry)
 	_apply_graphics_settings()
 
 func _update_terrain_chunk_lod(force: bool = false) -> void:
@@ -5463,6 +5390,14 @@ func _ensure_vehicle_refuel_ui() -> void:
 	_veh_fuel_bar.max_value = 100.0
 	_veh_fuel_bar.value = 100.0
 	_veh_fuel_bar.show_percentage = false
+	var fbg := StyleBoxFlat.new()
+	fbg.bg_color = Color(0.13, 0.16, 0.22, 0.96)
+	fbg.set_corner_radius_all(5)
+	var ffill := StyleBoxFlat.new()
+	ffill.bg_color = Color(0.92, 0.40, 0.12, 0.98)
+	ffill.set_corner_radius_all(5)
+	_veh_fuel_bar.add_theme_stylebox_override("background", fbg)
+	_veh_fuel_bar.add_theme_stylebox_override("fill", ffill)
 	_veh_refuel_box.add_child(_veh_fuel_bar)
 
 	var r_hb := HBoxContainer.new()
@@ -5477,7 +5412,10 @@ func _ensure_vehicle_refuel_ui() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 32)
 		b.add_theme_font_size_override("font_size", 12)
-		_style_button(b, Color(0.14, 0.42, 0.26, 0.96) if amt >= 0.99 else Color(0.16, 0.22, 0.30, 0.96), Color(0.20, 0.56, 0.34, 1.0), 6, 6, 3)
+		if amt >= 0.99:
+			_style_button(b, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 6, 3)
+		else:
+			_style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 3)
 		b.pressed.connect(func():
 			_refuel_active_vehicle(amt)
 		)
@@ -5506,7 +5444,7 @@ func _ensure_tyres_panel() -> void:
 	tyres_panel.offset_right = -14.0
 	tyres_panel.offset_top = 66.0
 	tyres_panel.offset_bottom = 350.0
-	_style_panel(tyres_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.78), 12, 12, 10, 1)
+	_style_panel(tyres_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
 	hud_root.add_child(tyres_panel)
 
 	var vb := VBoxContainer.new()
@@ -5518,14 +5456,14 @@ func _ensure_tyres_panel() -> void:
 	tyres_psi_lbl = Label.new()
 	tyres_psi_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tyres_psi_lbl.text = "TYRES  •  34 PSI"
-	tyres_psi_lbl.add_theme_font_size_override("font_size", 13)
-	tyres_psi_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+	tyres_psi_lbl.add_theme_font_size_override("font_size", 14)
+	tyres_psi_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
 	hdr_hb.add_child(tyres_psi_lbl)
 
 	var btn_x := Button.new()
 	btn_x.text = "X"
-	btn_x.custom_minimum_size = Vector2(30, 26)
-	_style_button(btn_x, Color(0.18, 0.21, 0.28, 0.95), Color(0.28, 0.32, 0.40, 1.0), 6, 4, 2)
+	btn_x.custom_minimum_size = Vector2(32, 28)
+	_style_button(btn_x, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
 	btn_x.pressed.connect(func(): tyres_panel.visible = false)
 	hdr_hb.add_child(btn_x)
 
@@ -5550,7 +5488,7 @@ func _ensure_tyres_panel() -> void:
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.custom_minimum_size = Vector2(0, 28)
 		pb.add_theme_font_size_override("font_size", 11)
-		_style_button(pb, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 6, 4, 2)
+		_style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
 		pb.pressed.connect(func():
 			sim_node.set_tyre_pressure(pv)
 			_refresh_tyres_panel()
@@ -5558,7 +5496,7 @@ func _ensure_tyres_panel() -> void:
 		p_hb.add_child(pb)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 124)
+	scroll.custom_minimum_size = Vector2(0, 128)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
@@ -5571,9 +5509,9 @@ func _ensure_tyres_panel() -> void:
 	var btn_rep := Button.new()
 	btn_rep.name = "BtnRepairTyres"
 	btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if language_code == "ru" else "REPAIR ALL TYRES"
-	btn_rep.custom_minimum_size = Vector2(0, 34)
+	btn_rep.custom_minimum_size = Vector2(0, 36)
 	btn_rep.add_theme_font_size_override("font_size", 12)
-	_style_button(btn_rep, Color(0.14, 0.44, 0.26, 0.96), Color(0.20, 0.56, 0.34, 1.0), 7, 8, 4)
+	_style_button(btn_rep, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 7, 8, 4)
 	btn_rep.pressed.connect(func():
 		sim_node.repair_tyres()
 		_show_hud_toast("ШИНЫ ВОССТАНОВЛЕНЫ" if language_code == "ru" else "TYRES REPAIRED", 1.8)
@@ -5601,24 +5539,30 @@ func _refresh_tyres_panel() -> void:
 		var wlbl: String = str(w.get("label", "W%d" % (wi + 1)))
 		var wpsi: float = float(w.get("pressure", cur_psi))
 		var wflat: bool = bool(w.get("punctured", false))
+		var row_card := PanelContainer.new()
+		_style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
+		row_card.add_child(row)
 		var l := Label.new()
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.add_theme_font_size_override("font_size", 11)
 		if wflat:
 			l.text = "%s  •  %s" % [wlbl, "ПРОБИТО (0 PSI)" if language_code == "ru" else "FLAT (0 PSI)"]
-			l.add_theme_color_override("font_color", Color(0.98, 0.32, 0.24))
+			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
 		else:
 			l.text = "%s  •  %d PSI" % [wlbl, int(round(wpsi))]
-			l.add_theme_color_override("font_color", Color(0.42, 0.90, 0.58))
+			l.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
 		row.add_child(l)
 		var pb := Button.new()
 		pb.custom_minimum_size = Vector2(92, 26)
 		pb.add_theme_font_size_override("font_size", 11)
 		pb.disabled = wflat
 		pb.text = ("ПРОБИТО" if wflat else "ПРОКОЛОТЬ") if language_code == "ru" else ("FLAT" if wflat else "PUNCTURE")
-		_style_button(pb, Color(0.45, 0.16, 0.14, 0.92) if wflat else Color(0.24, 0.18, 0.18, 0.95), Color(0.68, 0.22, 0.18, 1.0), 5, 6, 2)
+		if wflat:
+			_style_button(pb, Color(0.12, 0.14, 0.18, 0.80), Color(0.12, 0.14, 0.18, 0.80), 6, 6, 2)
+		else:
+			_style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 2)
 		var cap_wi := wi
 		pb.pressed.connect(func():
 			if sim_node.puncture_wheel(cap_wi):
@@ -5626,7 +5570,7 @@ func _refresh_tyres_panel() -> void:
 				_refresh_tyres_panel()
 		)
 		row.add_child(pb)
-		tyres_wheels_box.add_child(row)
+		tyres_wheels_box.add_child(row_card)
 
 func _refresh_vehicle_panel() -> void:
 	_ensure_vehicle_refuel_ui()
@@ -5684,7 +5628,7 @@ func _refresh_vehicle_panel() -> void:
 		var fpct := clampf(float(td.get("fuel_level", 1.0)) * 100.0, 0.0, 100.0)
 		var station_tag := ("  •  АЗС" if language_code == "ru" else "  •  GAS STATION") if _at_gas_station else ""
 		_veh_fuel_lbl.text = ("%s: %d%%%s" % ["ТОПЛИВО / ЗАПРАВИТЬ" if language_code == "ru" else "FUEL / REFUEL", int(round(fpct)), station_tag])
-		_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.32, 0.92, 0.56) if _at_gas_station else (Color(0.98, 0.36, 0.24) if fpct < 18.0 else Color(0.88, 0.92, 0.98)))
+		_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24) if (_at_gas_station or fpct < 18.0) else Color(0.88, 0.92, 0.98))
 		_veh_fuel_bar.value = fpct
 	if vehicle_panel != null:
 		Loc.apply_tree(vehicle_panel)
@@ -6575,12 +6519,15 @@ func _rebuild_couplers_panel() -> void:
 
 		if bool(info.get("has_landing_legs", false)):
 			var legs_btn := Button.new()
-			legs_btn.custom_minimum_size = Vector2(68, 30)
+			legs_btn.custom_minimum_size = Vector2(72, 30)
 			legs_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 			legs_btn.add_theme_font_size_override("font_size", 11)
 			var ext_now: bool = bool(info.get("legs_extended", false))
 			legs_btn.text = ("ОПОРЫ ▲" if ext_now else "ОПОРЫ ▼") if language_code == "ru" else ("LEGS UP" if ext_now else "LEGS DN")
-			_style_button(legs_btn, Color(0.20, 0.34, 0.46, 0.95) if ext_now else Color(0.16, 0.20, 0.26, 0.95), Color(0.28, 0.44, 0.58, 1.0), 6, 6, 3)
+			if ext_now:
+				_style_button(legs_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 6, 3)
+			else:
+				_style_button(legs_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 3)
 			legs_btn.pressed.connect(func():
 				if _ui_scroll_accum >= 14.0:
 					return
@@ -6599,39 +6546,39 @@ func _apply_coupler_row_state(rec: Dictionary, info: Dictionary) -> void:
 	var sub_l: Label = rec["sub"]
 	var btn: Button = rec["btn"]
 	var ndist: float = float(info.get("nearest_dist", -1.0))
-	var locked_txt := Color(0.24, 0.92, 0.50)
-	var ready_txt := Color(0.98, 0.82, 0.22)
-	var armed_txt := Color(0.98, 0.56, 0.20)
-	var open_txt := Color(0.32, 0.82, 0.98)
-	var locked_bg := Color(0.12, 0.44, 0.26, 0.96)
-	var locked_h := Color(0.16, 0.56, 0.34, 1.0)
+	# Strictly unified Rixof graphite + orange accent palette
+	var orange_txt := Color(0.98, 0.56, 0.24)
+	var bright_txt := Color(0.90, 0.93, 0.98)
+	var muted_txt := Color(0.68, 0.74, 0.82)
 	var accent_bg := Color(0.92, 0.40, 0.12, 0.96)
 	var accent_h := Color(1.0, 0.49, 0.19, 1.0)
-	var slate_bg := Color(0.16, 0.20, 0.26, 0.95)
-	var slate_h := Color(0.24, 0.30, 0.38, 1.0)
+	var active_slate_bg := Color(0.24, 0.30, 0.39, 0.98)
+	var active_slate_h := Color(0.30, 0.37, 0.47, 1.0)
+	var slate_bg := Color(0.16, 0.19, 0.25, 0.95)
+	var slate_h := Color(0.23, 0.28, 0.36, 1.0)
 	if st == "locked":
 		var tgt_name: String = str(info.get("locked_name", "Trailer"))
 		sub_l.text = "LOCKED  ->  %s" % tgt_name
-		sub_l.add_theme_color_override("font_color", locked_txt)
+		sub_l.add_theme_color_override("font_color", orange_txt)
 		btn.text = "UNLOCK"
 		if rec["last_state"] != st:
-			_style_button(btn, locked_bg, locked_h, 6, 8, 3)
+			_style_button(btn, active_slate_bg, active_slate_h, 6, 8, 3)
 	elif st == "armed":
 		sub_l.text = ("ARMED  •  %.1fm to lock" % ndist) if ndist >= 0.0 else "ARMED  •  Waiting for hitch"
-		sub_l.add_theme_color_override("font_color", armed_txt)
+		sub_l.add_theme_color_override("font_color", orange_txt)
 		btn.text = "DISARM"
 		if rec["last_state"] != st:
-			_style_button(btn, Color(0.46, 0.24, 0.10, 0.96), accent_h, 6, 8, 3)
+			_style_button(btn, active_slate_bg, active_slate_h, 6, 8, 3)
 	elif st == "ready":
 		var nname: String = str(info.get("nearest_name", "Target"))
 		sub_l.text = "IN RANGE (%.1fm)  •  %s" % [ndist, nname]
-		sub_l.add_theme_color_override("font_color", ready_txt)
+		sub_l.add_theme_color_override("font_color", bright_txt)
 		btn.text = "LOCK"
 		if rec["last_state"] != st:
 			_style_button(btn, accent_bg, accent_h, 6, 8, 3)
 	else:
 		sub_l.text = ("UNLOCKED  •  Nearest %.1fm" % ndist) if ndist >= 0.0 else "UNLOCKED  •  Open hitch"
-		sub_l.add_theme_color_override("font_color", open_txt)
+		sub_l.add_theme_color_override("font_color", muted_txt)
 		btn.text = "ARM LOCK"
 		if rec["last_state"] != st:
 			_style_button(btn, slate_bg, slate_h, 6, 8, 3)

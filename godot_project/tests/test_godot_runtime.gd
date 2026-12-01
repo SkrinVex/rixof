@@ -3650,25 +3650,33 @@ end
 		check(absf(float(sim_node.get_fuel_level()) - 1.0) < 0.02 and main._veh_refuel_box != null,
 			"B26 VehiclePanel Refuel UI and sim_node.refuel_vehicle() restore tank to 100%")
 
-		# Gas Stations on Wild West (desert) & NeoQueretaro (city)
+		# Authentic map-authored Fuel Pump trigger zones ONLY on maps with creator-built gas stations (zero fake 3D stations!)
 		var b26_ww_idx := -1
 		var b26_nq_idx := -1
+		var b26_nl_idx := -1
 		for ti in range(main.TERRAIN_CATALOG.size()):
 			var tid_str := str(main.TERRAIN_CATALOG[ti].get("id", ""))
 			if tid_str == "rock_crawl_heaven":
 				b26_ww_idx = ti
 			elif tid_str == "neo_queretaro":
 				b26_nq_idx = ti
+			elif tid_str == "nlabs_cm05":
+				b26_nl_idx = ti
+		if b26_nl_idx >= 0:
+			main.selected_terrain_idx = b26_nl_idx
+			main._load_selected_terrain()
+			check(main._gas_station_positions.is_empty(),
+				"B26 N-Labs has 0 fuel triggers (no fake gas stations on maps without author-built stations)")
 		if b26_ww_idx >= 0:
 			main.selected_terrain_idx = b26_ww_idx
 			main._load_selected_terrain()
-			check(main._gas_station_positions.size() >= 1 and main._gas_stations_root != null and main._gas_stations_root.get_child_count() >= 1,
-				"B26 Wild West desert spawns drive-through 3D Rixof Gas Station (%d stations)" % main._gas_station_positions.size())
+			check(main._gas_station_positions.size() == 1,
+				"B26 Wild West registers exact trigger zone on authentic RockCrawlShop gas pumps (%d)" % main._gas_station_positions.size())
 		if b26_nq_idx >= 0:
 			main.selected_terrain_idx = b26_nq_idx
 			main._load_selected_terrain()
-			check(main._gas_station_positions.size() >= 4,
-				"B26 NeoQueretaro registers 3 Pemex + 1 Rixof Plaza Fuel Station (%d total)" % main._gas_station_positions.size())
+			check(main._gas_station_positions.size() >= 30,
+				"B26 NeoQueretaro registers trigger zones on all authentic Pemex fuel pumps (%d pumps)" % main._gas_station_positions.size())
 
 		# Loaded Ekeri Trailer config + Landing Legs API
 		if ekeri_idx >= 0:
