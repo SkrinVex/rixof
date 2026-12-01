@@ -441,12 +441,11 @@ void Engine::UpdateEngine(float dt, int doUpdate)
             m_accs.push_front(acc);
             m_brakes.push_front(m_actor->ar_brake);
 
-            float avgRPM50 = 0, avgRPM200 = 0, avgAcc50 = 0, avgAcc200 = 0, avgBrake50 = 0, avgBrake200 = 0;
+            float avgRPM200 = 0, avgAcc50 = 0, avgAcc200 = 0, avgBrake50 = 0, avgBrake200 = 0;
             for (unsigned int i = 0; i < m_accs.size(); i++)
             {
                 if (i < 50)
                 {
-                    avgRPM50 += m_rpms[i];
                     avgAcc50 += m_accs[i];
                     avgBrake50 += m_brakes[i];
                 }
@@ -455,7 +454,6 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                 avgBrake200 += m_brakes[i];
             }
 
-            avgRPM50 /= static_cast<float>(std::min<size_t>(m_rpms.size(), 50));
             avgAcc50 /= static_cast<float>(std::min<size_t>(m_accs.size(), 50));
             avgBrake50 /= static_cast<float>(std::min<size_t>(m_brakes.size(), 50));
             avgRPM200 /= static_cast<float>(m_rpms.size());

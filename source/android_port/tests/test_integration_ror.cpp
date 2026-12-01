@@ -599,6 +599,85 @@ int main()
                   << "m, LiveRepair healed=" << brokenBefore << " beams in-place, ExtSections parsed OK\n";
     }
 
+    // 7. Full-Fleet 2000 Hz Stability Audit (every catalog vehicle, trailer, and representative load)
+    {
+        struct FleetEntry {
+            const char* relPath;
+            const char* label;
+            bool drivable;
+            int maxAllowedDeformed;
+        };
+        const FleetEntry fleet[] = {
+            {"/vehicles/accord/accord.truck", "Accord A", true, 2},
+            {"/vehicles/accord/accordb.truck", "Accord B", true, 2},
+            {"/vehicles/accord/accordc.truck", "Accord C", true, 2},
+            {"/vehicles/accord/accordd.truck", "Accord D", true, 0},
+            {"/vehicles/gavril_mv4/gavrilmv4.truck", "Gavril MV4", true, 0},
+            {"/vehicles/gavril_mv4/gavrilmv4r.truck", "Gavril MV4R", true, 0},
+            {"/vehicles/gavril_mv4/gavrilmv4s.truck", "Gavril MV4S", true, 0},
+            {"/vehicles/scania_r560/a234UID-ScaniaR560sidepipe.truck", "Scania R560 Semi", true, 0},
+            {"/vehicles/scania_r560/a234UID-ScaniaR560rigid.truck", "Scania R560 Rigid", true, 0},
+            {"/vehicles/skid_pack/Pump-Lift.truck", "Pump-Lift", true, 0},
+            {"/vehicles/ekeri/korppi-201012111600-ekeri.trailer", "Ekeri Semi-Trailer", false, 0},
+            {"/vehicles/ekeri/korppi-201012111600-ekerigid.trailer", "Ekeri Drawbar", false, 0},
+            {"/vehicles/cone_pack/LargeCone.load", "LargeCone", false, 0},
+            {"/vehicles/industrial_loads/500kva_gen.load", "500kVA Generator", false, 0},
+            {"/vehicles/rock_pack/4-ton-rock.load", "4-Ton Rock", false, 0},
+            {"/vehicles/skid_pack/CAT-262D-skid1.load", "CAT 262D Skid", false, 0},
+        };
+
+        std::cout << "  [Full-Fleet 2000 Hz Stability Audit]\n";
+        world.SetPhysicsDetail(0); // strict FULL 2000 Hz!
+        int fleetFailures = 0;
+        for (const auto& entry : fleet)
+        {
+            const std::string text = readFileStr(assetsDir + entry.relPath);
+            assert(!text.empty());
+            assert(world.LoadVehicleFromText(text, entry.label, Vector3(55.0f, 0.0f, 30.0f)));
+            Actor* a = world.GetActorAt(0);
+            assert(a != nullptr);
+            assert(world.GetPhysicsDetail() == 0);
+
+            a->SetParkingBrake(false);
+            a->SetThrottle(0.0f);
+            a->SetBrake(0.0f);
+            a->SetSteering(0.0f);
+            world.StepExactSubsteps(2400); // 1.2s settle at strict 2000 Hz
+            const int defSettle = a->GetDeformedBeamCount();
+
+            int defSteerL = defSettle, defSteerR = defSettle;
+            if (entry.drivable)
+            {
+                a->SetSteering(1.0f);
+                world.StepExactSubsteps(1200); // 0.6s full-lock left
+                defSteerL = a->GetDeformedBeamCount();
+                a->SetSteering(-1.0f);
+                world.StepExactSubsteps(1200); // 0.6s full-lock right
+                defSteerR = a->GetDeformedBeamCount();
+                a->SetSteering(0.0f);
+                if (a->HasEngine())
+                {
+                    a->SetThrottle(0.35f);
+                    world.StepExactSubsteps(1600); // 0.8s smooth drive
+                    a->SetThrottle(0.0f);
+                }
+            }
+
+            const Vector3 pos = a->GetPosition();
+            assert(std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z));
+            const int defB = a->GetDeformedBeamCount();
+            const int brkB = a->GetBrokenBeamCount();
+            std::cout << "    - " << entry.label << ": nodes=" << a->ar_num_nodes
+                      << " beams=" << a->ar_num_beams
+                      << " def=" << defB << " (settle=" << defSettle << ",L=" << defSteerL << ",R=" << defSteerR << ")"
+                      << " brk=" << brkB
+                      << " spd=" << a->GetSpeedKmh() << " km/h" << std::endl;
+            if (defSettle != 0 || brkB != 0 || defB > entry.maxAllowedDeformed)
+                fleetFailures++;
+        }
+        assert(fleetFailures == 0);
+    }
+
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
     return 0;
 }

@@ -8801,7 +8801,6 @@ bool Actor::RepairInPlaceStep(float dtSec)
     // 2. Smoothly pull badly displaced chassis nodes back toward the current chassis orientation
     if (ar_initial_node_positions.size() >= static_cast<size_t>(ar_num_nodes))
     {
-        const Vector3 ctr = GetOrbitCenter();
         const Vector3 fwd = GetDirection();
         const Vector3 up = GetUp();
         Vector3 right = fwd.crossProduct(up);
@@ -10538,7 +10537,6 @@ void Actor::UpdateLiteFlexBodies(float /*dtVis*/)
 
     int reskinned = 0;
     const Matrix3 R = LiteQuatToMat(m_lite.rot);
-    const Vector3 up = R.GetColumn(1);
     const Vector3 right = R.GetColumn(2);
 
     // Track FlexBodies affected by open/animating LITE commands2 doors (0 CPU cost when closed!)
