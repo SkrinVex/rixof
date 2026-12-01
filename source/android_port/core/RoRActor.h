@@ -601,10 +601,14 @@ public:
     bool                            ar_import_commands = false;
     bool                            ar_lockgroup_default_nolock = false;
     float                           ar_tyre_pressure = 50.0f;
+    float                           ar_speedo_max_kph = 140.0f;
     std::vector<float>              ar_wheel_pressure;
     std::vector<bool>               ar_wheel_punctured;
-    std::vector<float>              ar_wheel_deflation; // 0.0 = inflated, 1.0 = completely flat on rim
+    std::vector<bool>               ar_wheel_shredded;       // true = rubber blown/shredded off, rolling on bare metal rim!
+    std::vector<float>              ar_wheel_deflation;      // 0.0 = inflated, 1.0 = completely flat on rim
     std::vector<float>              ar_wheel_heat_timer;
+    std::vector<float>              ar_wheel_flat_run_timer; // Driving fast on a flat tyre shreds the rubber off the rim
+    std::vector<float>              ar_wheel_base_friction;
     int                             ar_puncture_event_count = 0;
     int                             ar_last_punctured_wheel = -1;
     bool                            ar_cc_enabled = false;
@@ -755,6 +759,9 @@ public:
     void                       UpdateSurfaceScratches(float dtUpdate = 1.0f / 60.0f);
     void                       UpdateTyrePressureAndPunctures(float dtUpdate = 1.0f / 60.0f);
     bool                       PunctureWheel(int wheelIdx = -1);
+    bool                       ShredWheel(int wheelIdx = -1);
+    bool                       IsWheelShredded(int wheelIdx) const;
+    int                        GetShreddedWheelCount() const;
     void                       RepairTyres();
     void                       Refuel(float amountFrac = 1.0f);
     int                        GetPuncturedWheelCount() const;
@@ -998,7 +1005,8 @@ private:
         float baseK = 0.0f;
         float baseD = 0.0f;
         float baseL = 0.0f;
-        bool isRadial = false; // Connects tyre tread node to axis/rim node (controls tyre height!)
+        float rimTargetL = 0.0f; // Exact geometric length when outer tyre nodes collapse onto wh_rim_radius!
+        bool isRadial = false;   // Connects tyre tread node to axis/rim node (controls tyre height!)
     };
     std::vector<std::pair<int, float>> m_wheel_beam_base_k;
     std::vector<WheelTyreBeamRef> m_wheel_tyre_beams;

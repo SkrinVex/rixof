@@ -106,6 +106,9 @@ public:
     uint64_t GetMeshRevision() const { return m_mesh_revision; }
     uint64_t GetIndexRevision() const { return m_index_revision; }
     bool IsAnchored() const { return m_has_anchor; }
+    int GetWheelIndex() const { return m_wheel_index; }
+    void SetWheelIndex(int wi) { m_wheel_index = wi; }
+    const std::vector<NodeNum_t>& GetUsedNodes() const { return m_used_nodes; }
 
     void SetFrameTransform(const Ogre::Vector3& origin, const Ogre::Matrix3& basis)
     {
@@ -160,6 +163,7 @@ private:
     bool m_mesh_baked = false;
     uint64_t m_mesh_revision = 0;
     uint64_t m_index_revision = 0;
+    int m_wheel_index = -1;
 };
 
 class FlexWheelVisual

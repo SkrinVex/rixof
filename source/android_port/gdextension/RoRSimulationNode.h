@@ -256,6 +256,7 @@ public:
     void adjust_cruise_speed(double delta_kmh);
     Dictionary get_cruise_control_state() const;
     bool puncture_wheel(int wheel_idx = -1);
+    bool shred_wheel(int wheel_idx = -1);
     void repair_tyres();
     Array get_wheel_states() const;
     void refuel_vehicle(double amount_frac = 1.0);

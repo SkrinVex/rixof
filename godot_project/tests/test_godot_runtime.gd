@@ -3633,18 +3633,32 @@ end
 		check(not main.photo_mode_active and not main.physics_frozen and not sim_node.is_paused(),
 			"B26 Exiting Photo Mode cleanly restores prior unpaused physics state")
 
-		# Tyre Pressure, Puncture & Repair + VehiclePanel Refuel
+		# Tyre Pressure, Puncture (real physical rim drop!), Shredding (exposed bare rim!) & Repair + VehiclePanel Refuel
 		sim_node.set_tyre_pressure(55.0)
 		check(absf(sim_node.get_tyre_pressure() - 55.0) < 1.0, "B26 Tyre pressure updates live via GDExtension (55 PSI)")
+		main._update_all_vehicle_visuals()
+		var b26_rim0: MeshInstance3D = main.vehicle_slots[0]["rim_instances"][0] if not (main.vehicle_slots[0]["rim_instances"] as Array).is_empty() else null
+		var y_before_flat: float = b26_rim0.global_position.y if b26_rim0 != null else 0.0
 		sim_node.puncture_wheel(0)
-		for _pf in range(30):
+		for _pf in range(45):
 			sim_node.step_simulation(1.0 / 60.0)
+		main._update_all_vehicle_visuals()
 		var td_p: Dictionary = sim_node.get_telemetry_dict()
-		check(int(td_p.get("punctured_count", 0)) >= 1,
-			"B26 Manual wheel puncture deflates tyre physically (punctured=%d)" % int(td_p.get("punctured_count", 0)))
+		var drop_cm: float = (y_before_flat - b26_rim0.global_position.y) * 100.0 if b26_rim0 != null else 10.0
+		check(int(td_p.get("punctured_count", 0)) >= 1 and drop_cm >= 3.5,
+			"B26 Manual wheel puncture physically collapses tyre onto rim (punctured=%d, drop=%.1fcm)" % [int(td_p.get("punctured_count", 0)), drop_cm])
+		sim_node.shred_wheel(0)
+		main._update_all_vehicle_visuals()
+		var td_sh: Dictionary = sim_node.get_telemetry_dict()
+		check(int(td_sh.get("shredded_count", 0)) >= 1,
+			"B26 Shredded wheel exposes bare rim (shredded=%d)" % int(td_sh.get("shredded_count", 0)))
 		sim_node.repair_tyres()
+		for _pf2 in range(30):
+			sim_node.step_simulation(1.0 / 60.0)
+		main._update_all_vehicle_visuals()
 		var td_pr: Dictionary = sim_node.get_telemetry_dict()
-		check(int(td_pr.get("punctured_count", 0)) == 0, "B26 Repair Tyres restores all punctured tyres")
+		check(int(td_pr.get("punctured_count", 0)) == 0 and int(td_pr.get("shredded_count", 0)) == 0,
+			"B26 Repair Tyres restores all punctured & shredded tyres cleanly")
 
 		main._refuel_active_vehicle(1.0)
 		check(absf(float(sim_node.get_fuel_level()) - 1.0) < 0.02 and main._veh_refuel_box != null,

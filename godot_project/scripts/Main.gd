@@ -2743,6 +2743,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var band_is_glass: bool = (band_mat is ShaderMaterial and (band_mat as ShaderMaterial).shader == flex_glass_shader)
 			if bool(band_mat.get_meta("ror_invisible", false)) or _is_ror_transparent_material_name(band_mat_name) or band_is_alpha or band_is_glass:
 				tire_mi.visible = false
+				tire_mi.set_meta("ror_hidden_band", true)
 				tire_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root_n.add_child(tire_mi)
 			slot["tire_instances"].append(tire_mi)
@@ -5565,6 +5566,7 @@ func _refresh_tyres_panel() -> void:
 		var wlbl: String = str(w.get("label", "W%d" % (wi + 1)))
 		var wpsi: float = float(w.get("pressure", cur_psi))
 		var wflat: bool = bool(w.get("punctured", false))
+		var wshred: bool = bool(w.get("shredded", false))
 		var row_card := PanelContainer.new()
 		_style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
 		var row := HBoxContainer.new()
@@ -5573,25 +5575,34 @@ func _refresh_tyres_panel() -> void:
 		var l := Label.new()
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.add_theme_font_size_override("font_size", 11)
-		if wflat:
-			l.text = "%s  •  %s" % [wlbl, "ПРОБИТО (0 PSI)" if language_code == "ru" else "FLAT (0 PSI)"]
+		if wshred:
+			l.text = "%s  •  %s" % [wlbl, "ГОЛЫЙ ДИСК" if language_code == "ru" else "BARE RIM"]
+			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+		elif wflat:
+			l.text = "%s  •  %s" % [wlbl, "СПУЩЕНО (0 PSI)" if language_code == "ru" else "FLAT (0 PSI)"]
 			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
 		else:
 			l.text = "%s  •  %d PSI" % [wlbl, int(round(wpsi))]
 			l.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
 		row.add_child(l)
 		var pb := Button.new()
-		pb.custom_minimum_size = Vector2(92, 26)
+		pb.custom_minimum_size = Vector2(96, 26)
 		pb.add_theme_font_size_override("font_size", 11)
-		pb.disabled = wflat
-		pb.text = ("ПРОБИТО" if wflat else "ПРОКОЛОТЬ") if language_code == "ru" else ("FLAT" if wflat else "PUNCTURE")
-		if wflat:
+		pb.disabled = wshred
+		if wshred:
+			pb.text = "РАЗОРВАНО" if language_code == "ru" else "BLOWN"
 			_style_button(pb, Color(0.12, 0.14, 0.18, 0.80), Color(0.12, 0.14, 0.18, 0.80), 6, 6, 2)
+		elif wflat:
+			pb.text = "СОРВАТЬ" if language_code == "ru" else "SHRED"
+			_style_button(pb, Color(0.26, 0.18, 0.14, 0.95), Color(0.36, 0.24, 0.16, 1.0), 6, 6, 2)
 		else:
+			pb.text = "ПРОКОЛОТЬ" if language_code == "ru" else "PUNCTURE"
 			_style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 2)
 		var cap_wi := wi
+		var cap_flat := wflat
 		pb.pressed.connect(func():
-			if sim_node.puncture_wheel(cap_wi):
+			var ok: bool = sim_node.shred_wheel(cap_wi) if cap_flat else sim_node.puncture_wheel(cap_wi)
+			if ok:
 				vehicle_audio.play_tyre_puncture()
 				_refresh_tyres_panel()
 		)
@@ -9113,6 +9124,7 @@ func _update_camera(delta: float) -> void:
 		look_dir = look_dir.rotated(look_right, -look_pitch)
 
 		camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
+		eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
 		camera.global_position = eye_pos
 		camera.look_at(eye_pos + look_dir * 10.0, up_vec)
 		return

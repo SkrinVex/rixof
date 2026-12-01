@@ -285,6 +285,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("adjust_cruise_speed", "delta_kmh"), &RoRSimulationNode::adjust_cruise_speed);
     ClassDB::bind_method(D_METHOD("get_cruise_control_state"), &RoRSimulationNode::get_cruise_control_state);
     ClassDB::bind_method(D_METHOD("puncture_wheel", "wheel_idx"), &RoRSimulationNode::puncture_wheel, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("shred_wheel", "wheel_idx"), &RoRSimulationNode::shred_wheel, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("repair_tyres"), &RoRSimulationNode::repair_tyres);
     ClassDB::bind_method(D_METHOD("get_wheel_states"), &RoRSimulationNode::get_wheel_states);
     ClassDB::bind_method(D_METHOD("refuel_vehicle", "amount_frac"), &RoRSimulationNode::refuel_vehicle, DEFVAL(1.0));
@@ -1793,6 +1794,25 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         MeshInstance3D* mi = Object::cast_to<MeshInstance3D>(flex_instances[static_cast<int>(i)]);
         if (!mi) continue;
         const auto& fb = a->ar_flexbodies[i];
+        const int fbWheelIdx = fb.GetWheelIndex();
+        if (fbWheelIdx >= 0)
+        {
+            const bool shredded = a->IsWheelShredded(fbWheelIdx);
+            const bool wasHiddenByShred = mi->has_meta("ror_shred_hidden") && static_cast<bool>(mi->get_meta("ror_shred_hidden"));
+            if (shredded)
+            {
+                if (mi->is_visible())
+                    mi->set_visible(false);
+                mi->set_meta("ror_shred_hidden", true);
+                continue;
+            }
+            else if (wasHiddenByShred)
+            {
+                mi->set_meta("ror_shred_hidden", false);
+                if (!(mi->has_meta("configurator_hidden") && static_cast<bool>(mi->get_meta("configurator_hidden"))))
+                    mi->set_visible(true);
+            }
+        }
         auto& slot = cache.flex_meshes[i];
         const bool was_init = slot.initialized;
         const uint64_t rev = fb.GetMeshRevision();
@@ -1831,6 +1851,21 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         if (static_cast<int>(i) < tire_instances.size())
         {
             MeshInstance3D* tmi = Object::cast_to<MeshInstance3D>(tire_instances[static_cast<int>(i)]);
+            if (tmi)
+            {
+                const bool wShred = a->IsWheelShredded(static_cast<int>(i));
+                const bool isInvisBand = tmi->has_meta("ror_hidden_band") && static_cast<bool>(tmi->get_meta("ror_hidden_band"));
+                if (wShred)
+                {
+                    if (tmi->is_visible()) tmi->set_visible(false);
+                    tmi->set_meta("ror_shred_hidden", true);
+                }
+                else if (tmi->has_meta("ror_shred_hidden") && static_cast<bool>(tmi->get_meta("ror_shred_hidden")))
+                {
+                    tmi->set_meta("ror_shred_hidden", false);
+                    if (!isInvisBand) tmi->set_visible(true);
+                }
+            }
             if (tmi && tmi->is_visible())
             {
                 const bool was_init = cache.tire_meshes[i].initialized;
@@ -1878,20 +1913,28 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         {
             for (const auto& anim : a->ar_prop_anims[pi])
             {
+                // Exact upstream Rigs of Rods GfxActor::CalcPropAnimation (GfxActor.cpp:2701-2755) signs & scales!
+                // Note: permanent & steeringwheel are POSITIVE, while speedo/tacho/accel/brakes/parking/clutch are NEGATIVE
+                // so negative .truck factors (e.g. MV4 speedo -252, tacho -178) sweep CLOCKWISE across the dial!
                 float srcVal = 0.0f;
                 if (anim.source == "permanent") srcVal = 1.0f;
                 else if (anim.source == "steeringwheel" || anim.source == "steering") srcVal = a->ar_hydro_dir_state;
-                else if (anim.source == "speedo") srcVal = std::clamp(a->GetSpeedKmh() / 240.0f, 0.0f, 1.0f);
+                else if (anim.source == "speedo")
+                {
+                    const float speedoMax = std::max(10.0f, a->ar_speedo_max_kph);
+                    const float wheelSpdMs = std::fabs(a->ar_wheel_speed);
+                    srcVal = -((wheelSpdMs / speedoMax) * 3.0f);
+                }
                 else if (anim.source == "tacho")
                 {
-                    float maxRpm = a->ar_engine ? std::max(1000.0f, a->ar_engine->getShiftUpRPM() * 1.25f) : 7000.0f;
-                    float curRpm = a->ar_engine ? a->ar_engine->getRPM() : 0.0f;
-                    srcVal = std::clamp(curRpm / maxRpm, 0.0f, 1.0f);
+                    const float maxRpm = a->ar_engine ? std::max(1000.0f, a->ar_engine->getShiftUpRPM()) : 3500.0f;
+                    const float curRpm = a->ar_engine ? a->ar_engine->getRPM() : 0.0f;
+                    srcVal = -(curRpm / maxRpm);
                 }
-                else if (anim.source == "accel" || anim.source == "throttle") srcVal = a->ar_engine ? a->ar_engine->getAcc() : 0.0f;
-                else if (anim.source == "brakes" || anim.source == "brake") srcVal = a->ar_brake;
-                else if (anim.source == "parking") srcVal = a->ar_parking_brake ? 1.0f : 0.0f;
-                else if (anim.source == "clutch") srcVal = a->ar_engine ? (1.0f - a->ar_engine->getClutch()) : 0.0f;
+                else if (anim.source == "accel" || anim.source == "throttle") srcVal = a->ar_engine ? -(a->ar_engine->getAcc() + 0.06f) : 0.0f;
+                else if (anim.source == "brakes" || anim.source == "brake") srcVal = -a->ar_brake;
+                else if (anim.source == "parking") srcVal = a->ar_parking_brake ? -1.0f : 0.0f;
+                else if (anim.source == "clutch") srcVal = a->ar_engine ? -std::fabs(1.0f - a->ar_engine->getClutch()) : 0.0f;
 
                 float val = srcVal * anim.factor;
                 if (anim.lowerLimit != 0.0f || anim.upperLimit != 0.0f)
@@ -2563,6 +2606,10 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
         const auto bestNode = a->ar_cinecam_nodes[slot];
         const int frame = slot < a->ar_num_cameras ? slot : 0;
         const int p = a->ar_camera_node_pos[frame], back = a->ar_camera_node_dir[frame], side = a->ar_camera_node_roll[frame];
+        Ogre::Vector3 fallbackEye = a->GetOrbitCenter() + up * 0.65f;
+        float restDistFromFrame = 2.0f;
+        bool hasFrameRef = false;
+        Ogre::Vector3 frameOrigin = a->GetOrbitCenter();
         if (a->ar_num_cameras && p >= 0 && back >= 0 && side >= 0 && p < a->ar_num_nodes && back < a->ar_num_nodes && side < a->ar_num_nodes)
         {
             const auto& rest = a->ar_initial_node_positions;
@@ -2573,13 +2620,57 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
                 if ((rest[p] - rest[back]).crossProduct(rest[p] - rest[side]).y < 0) normal = -normal;
                 fwd = forward;
                 up = normal.normalisedCopy();
+                // Compute rest-pose local eye offset in the cabin frame so even if a cinecam node detaches or clips in a violent crash,
+                // we reconstruct the exact driver's seat position cleanly (never dropping under the map!).
+                Ogre::Vector3 rFwd = (rest[p] - rest[back]).normalisedCopy();
+                Ogre::Vector3 rUp = rFwd.crossProduct(rest[p] - rest[side]);
+                if (rUp.y < 0) rUp = -rUp;
+                if (rUp.normalise() > 1e-5f && bestNode < static_cast<int>(rest.size()))
+                {
+                    Ogre::Vector3 rRight = rFwd.crossProduct(rUp).normalisedCopy();
+                    Ogre::Vector3 curRight = fwd.crossProduct(up).normalisedCopy();
+                    Ogre::Vector3 dRest = rest[bestNode] - rest[p];
+                    restDistFromFrame = dRest.length();
+                    fallbackEye = a->ar_nodes[p].AbsPosition
+                        + fwd * dRest.dotProduct(rFwd)
+                        + up * dRest.dotProduct(rUp)
+                        + curRight * dRest.dotProduct(rRight);
+                    frameOrigin = a->ar_nodes[p].AbsPosition;
+                    hasFrameRef = true;
+                }
             }
         }
         eyePos = a->ar_nodes[bestNode].AbsPosition;
+        // If ANY cinecam mount beam broke in a crash (dropping the no-ground-contact cinecam node toward -inf!),
+        // seamlessly anchor eyePos to the cabin frame rest-seat pose so FPV NEVER falls under the map!
+        bool cineDetached = false;
+        const auto* cinePtr = &a->ar_nodes[bestNode];
+        for (int bi = 0; bi < a->ar_num_beams; ++bi)
+        {
+            const auto& bm = a->ar_beams[bi];
+            if ((bm.p1 == cinePtr || bm.p2 == cinePtr) && bm.bm_broken)
+            {
+                cineDetached = true;
+                break;
+            }
+        }
+        const bool nonFinite = !std::isfinite(eyePos.x) || !std::isfinite(eyePos.y) || !std::isfinite(eyePos.z);
+        const float groundY = m_world.GetTerrainHeightAt(
+            nonFinite ? fallbackEye.x : eyePos.x,
+            nonFinite ? fallbackEye.z : eyePos.z);
+        const bool drifted = hasFrameRef && (eyePos.distance(frameOrigin) > restDistFromFrame + 0.45f);
+        if (cineDetached || nonFinite || drifted || eyePos.y < groundY + 0.14f)
+            eyePos = fallbackEye;
+        const float safeGroundY = m_world.GetTerrainHeightAt(eyePos.x, eyePos.z);
+        if (eyePos.y < safeGroundY + 0.16f)
+            eyePos.y = safeGroundY + 0.16f;
     }
     else
     {
         eyePos = a->ar_nodes[a->ar_main_camera_node_pos].AbsPosition + up * 0.85f;
+        const float safeGroundY = m_world.GetTerrainHeightAt(eyePos.x, eyePos.z);
+        if (eyePos.y < safeGroundY + 0.16f)
+            eyePos.y = safeGroundY + 0.16f;
     }
 
     d["valid"] = true;
@@ -3244,6 +3335,7 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["exploded"] = a ? a->ar_exploded : false;
     d["tyre_pressure"] = a ? static_cast<double>(a->GetTyrePressure()) : 34.0;
     d["punctured_count"] = a ? a->GetPuncturedWheelCount() : 0;
+    d["shredded_count"] = a ? a->GetShreddedWheelCount() : 0;
     d["puncture_event_count"] = a ? a->ar_puncture_event_count : 0;
     d["last_punctured_wheel"] = a ? a->ar_last_punctured_wheel : -1;
     float maxScrape = 0.0f;
@@ -4351,6 +4443,12 @@ bool RoRSimulationNode::puncture_wheel(int wheel_idx)
     return a ? a->PunctureWheel(wheel_idx) : false;
 }
 
+bool RoRSimulationNode::shred_wheel(int wheel_idx)
+{
+    auto* a = m_world.GetActor();
+    return a ? a->ShredWheel(wheel_idx) : false;
+}
+
 void RoRSimulationNode::repair_tyres()
 {
     if (auto* a = m_world.GetActor()) a->RepairTyres();
@@ -4383,6 +4481,7 @@ Array RoRSimulationNode::get_wheel_states() const
         d["label"] = lbl;
         d["pressure"] = (w < static_cast<int>(a->ar_wheel_pressure.size())) ? static_cast<double>(a->ar_wheel_pressure[static_cast<size_t>(w)]) : static_cast<double>(a->GetTyrePressure());
         d["punctured"] = (w < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(w)]) : false;
+        d["shredded"] = a->IsWheelShredded(w);
         d["deflation"] = (w < static_cast<int>(a->ar_wheel_deflation.size())) ? static_cast<double>(a->ar_wheel_deflation[static_cast<size_t>(w)]) : 0.0;
         out.append(d);
     }

@@ -430,6 +430,7 @@ bool Actor::LoadFromTruckText(
     ar_blinker_phase = false;
     ar_trailer_has_power = false;
     ar_trailer_reverse_light = false;
+    ar_speedo_max_kph = 140.0f;
     ar_flexbodies.clear();
     ar_wheel_visuals.clear();
     ar_loaded_meshes.clear();
@@ -937,6 +938,18 @@ bool Actor::LoadFromTruckText(
             {
                 float r = ParseFloat(args[0], DEFAULT_COLLISION_RANGE);
                 if (r > 0.0f) ar_collision_range = r;
+            }
+            continue;
+        }
+
+        if (firstTok == "speedomax")
+        {
+            auto spToks = SplitRoRTokens(line);
+            if (spToks.size() >= 2)
+            {
+                float smax = ParseFloat(spToks[1], 140.0f);
+                if (smax >= 10.0f && smax <= 32000.0f)
+                    ar_speedo_max_kph = smax;
             }
             continue;
         }
@@ -2545,13 +2558,16 @@ bool Actor::LoadFromTruckText(
             ar_nodes_storage[nid].nd_immovable = true;
     }
 
-    // Record baseline tyre beam stiffnesses & per-wheel radial spoke refs for live TyrePressure + Punctures
+    // Record baseline tyre beam stiffnesses & exact rim-collapsed target lengths for live TyrePressure, Punctures & Shredding
     m_wheel_beam_base_k.clear();
     m_wheel_tyre_beams.clear();
+    ar_wheel_base_friction.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 1.0f);
     std::vector<int> nodeToWheel(static_cast<size_t>(std::max(0, ar_num_nodes)), -1);
     for (int w = 0; w < ar_num_wheels; ++w)
     {
         const wheel_t& wh = ar_wheels[w];
+        if (wh.wh_num_nodes > 0 && wh.wh_nodes[0])
+            ar_wheel_base_friction[static_cast<size_t>(w)] = wh.wh_nodes[0]->friction_coef;
         for (int k = 0; k < wh.wh_num_nodes; ++k)
             if (wh.wh_nodes[k] && wh.wh_nodes[k]->pos >= 0 && wh.wh_nodes[k]->pos < ar_num_nodes)
                 nodeToWheel[static_cast<size_t>(wh.wh_nodes[k]->pos)] = w;
@@ -2559,6 +2575,28 @@ bool Actor::LoadFromTruckText(
             if (wh.wh_rim_nodes[k] && wh.wh_rim_nodes[k]->pos >= 0 && wh.wh_rim_nodes[k]->pos < ar_num_nodes)
                 nodeToWheel[static_cast<size_t>(wh.wh_rim_nodes[k]->pos)] = w;
     }
+    auto projectToRimPos = [&](const node_t* nd, int wi) -> Vector3
+    {
+        if (!nd || !nd->nd_tyre_node || wi < 0 || wi >= ar_num_wheels)
+            return nd ? nd->RelPosition : Vector3::ZERO;
+        const wheel_t& wh = ar_wheels[wi];
+        if (!wh.wh_axis_node_0 || !wh.wh_axis_node_1 || wh.wh_radius <= 0.05f)
+            return nd->RelPosition;
+        const Vector3 a0 = wh.wh_axis_node_0->RelPosition;
+        Vector3 ax = wh.wh_axis_node_1->RelPosition - a0;
+        if (ax.normalise() < 1e-4f)
+            return nd->RelPosition;
+        const Vector3 rel = nd->RelPosition - a0;
+        const float along = rel.dotProduct(ax);
+        const Vector3 radVec = rel - ax * along;
+        const float curR = radVec.length();
+        if (curR < 1e-4f)
+            return nd->RelPosition;
+        const float rawRimR = (wh.wh_rim_radius > 0.04f && wh.wh_rim_radius < wh.wh_radius * 0.94f)
+            ? wh.wh_rim_radius : (wh.wh_radius * 0.66f);
+        const float targetR = Math::Clamp(rawRimR, 0.08f, wh.wh_radius * 0.86f);
+        return a0 + ax * along + radVec * (targetR / curR);
+    };
     for (int bi = 0; bi < ar_num_beams; ++bi)
     {
         const beam_t& b = ar_beams_storage[bi];
@@ -2570,9 +2608,10 @@ bool Actor::LoadFromTruckText(
                 : ((b.p2->pos >= 0 && b.p2->pos < ar_num_nodes) ? nodeToWheel[static_cast<size_t>(b.p2->pos)] : -1);
             if (wi >= 0)
             {
-                // Radial spoke connects a tyre tread node to a non-tyre axis/rim node (directly sets rolling height)
+                // Radial spoke connects a tyre tread node to a non-tyre axis/rim node
                 const bool radial = (b.p1->nd_tyre_node != b.p2->nd_tyre_node);
-                m_wheel_tyre_beams.push_back({bi, wi, b.k, b.d, b.L, radial});
+                const float rimL = std::max(0.01f, projectToRimPos(b.p1, wi).distance(projectToRimPos(b.p2, wi)));
+                m_wheel_tyre_beams.push_back({bi, wi, b.k, b.d, b.L, rimL, radial});
             }
         }
     }
@@ -2580,8 +2619,10 @@ bool Actor::LoadFromTruckText(
     ar_tyre_pressure = isHeavyTruckInit ? 75.0f : 34.0f;
     ar_wheel_pressure.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), ar_tyre_pressure);
     ar_wheel_punctured.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
+    ar_wheel_shredded.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
     ar_wheel_deflation.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_wheel_heat_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_wheel_flat_run_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_puncture_event_count = 0;
     ar_last_punctured_wheel = -1;
     ar_cc_integral = 0.0f;
@@ -7345,6 +7386,15 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
         }
     }
 
+    std::vector<int> tyreNodeToWheel(static_cast<size_t>(std::max(0, ar_num_nodes)), -1);
+    for (int wi = 0; wi < ar_num_wheels; ++wi)
+    {
+        const wheel_t& wh = ar_wheels[wi];
+        for (int k = 0; k < wh.wh_num_nodes; ++k)
+            if (wh.wh_nodes[k] && wh.wh_nodes[k]->pos >= 0 && wh.wh_nodes[k]->pos < ar_num_nodes)
+                tyreNodeToWheel[static_cast<size_t>(wh.wh_nodes[k]->pos)] = wi;
+    }
+
     for (const auto& def : ar_flexbody_defs)
     {
         auto it = ar_loaded_submeshes.find(def.meshName);
@@ -7353,7 +7403,30 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
         {
             FlexBodyInstance inst;
             if (inst.Init(*this, def, sub))
+            {
+                // Auto-detect tyre FlexBodies (works universally for flexbodywheels & manual flextires like mv4tireF.mesh!)
+                const auto& used = inst.GetUsedNodes();
+                if (!used.empty() && ar_num_wheels > 0)
+                {
+                    std::vector<int> counts(static_cast<size_t>(ar_num_wheels), 0);
+                    int bestW = -1, bestCnt = 0;
+                    for (NodeNum_t nid : used)
+                    {
+                        if (nid >= 0 && nid < ar_num_nodes && ar_nodes[nid].nd_tyre_node)
+                        {
+                            int w = tyreNodeToWheel[static_cast<size_t>(nid)];
+                            if (w >= 0 && ++counts[static_cast<size_t>(w)] > bestCnt)
+                            {
+                                bestCnt = counts[static_cast<size_t>(w)];
+                                bestW = w;
+                            }
+                        }
+                    }
+                    if (bestW >= 0 && bestCnt * 2 >= static_cast<int>(used.size()))
+                        inst.SetWheelIndex(bestW);
+                }
                 ar_flexbodies.push_back(std::move(inst));
+            }
         }
     }
 
@@ -8903,23 +8976,44 @@ void Actor::SetTyrePressure(float psi)
             const int wi = ref.wheelIdx;
             const float wPsi = (wi >= 0 && wi < static_cast<int>(ar_wheel_pressure.size())) ? ar_wheel_pressure[static_cast<size_t>(wi)] : ar_tyre_pressure;
             const float defl = (wi >= 0 && wi < static_cast<int>(ar_wheel_deflation.size())) ? ar_wheel_deflation[static_cast<size_t>(wi)] : 0.0f;
+            const bool shredded = (wi >= 0 && wi < static_cast<int>(ar_wheel_shredded.size())) ? ar_wheel_shredded[static_cast<size_t>(wi)] : false;
+            const bool dualRing = (wi >= 0 && wi < ar_num_wheels && ar_wheels[wi].wh_num_rim_nodes > 0);
             const float ratio = Math::Clamp(wPsi / refPsi, 0.25f, 2.2f);
             float kScale = Math::Clamp(0.38f + 0.62f * ratio, 0.32f, 1.60f);
             float dScale = 1.0f;
-            float lScale = ref.isRadial ? Math::Clamp(0.955f + 0.045f * ratio, 0.945f, 1.028f) : 1.0f;
-            if (defl > 0.001f)
+            // Intact wheel pressure gently expands/compresses ALL tyre beams consistently around nominal radius
+            float targetL = ref.baseL * (ref.isRadial ? Math::Clamp(0.955f + 0.045f * ratio, 0.945f, 1.028f) : 1.0f);
+            if (defl > 0.001f || shredded)
             {
-                // Punctured / flat tyre collapses cleanly onto the steel rim (~20% drop) while remaining rollable so the player can limp on the flat rim!
-                kScale = kScale * (1.0f - defl) + 0.36f * defl;
-                dScale = 1.0f * (1.0f - defl) + 0.52f * defl;
-                if (ref.isRadial)
-                    lScale = lScale * (1.0f - defl) + 0.80f * defl;
+                const float effDefl = shredded ? 1.0f : defl;
+                // Geometrically consistent collapse of BOTH radial spokes AND circumferential/diagonal tread beams
+                // right onto exact rim radius (zero hoop fighting, immediate unmistakable visual & physical rim drop!)
+                const float geomTarget = (ref.rimTargetL > 0.005f) ? ref.rimTargetL : (ref.baseL * 0.72f);
+                targetL = targetL * (1.0f - effDefl) + geomTarget * effDefl;
+                if (shredded)
+                {
+                    // Bare metal rim rolling directly on concrete: stiff metallic response on single-ring, limp detached carcass on dual-ring
+                    kScale = dualRing ? 0.08f : 0.92f;
+                    dScale = dualRing ? 0.35f : 0.72f;
+                }
+                else if (dualRing)
+                {
+                    // Dual-ring flat tyre: soft sidewall & limp tread collapse cleanly onto inner steel rim
+                    kScale = kScale * (1.0f - effDefl) + (ref.isRadial ? 0.08f : 0.14f) * effDefl;
+                    dScale = 1.0f * (1.0f - effDefl) + 0.38f * effDefl;
+                }
+                else
+                {
+                    // Single-ring flat tyre: drops full sidewall height onto rim_radius with soft squishy flat-rubber compliance
+                    kScale = kScale * (1.0f - effDefl) + (ref.isRadial ? 0.34f : 0.48f) * effDefl;
+                    dScale = 1.0f * (1.0f - effDefl) + 0.45f * effDefl;
+                }
             }
             const float minMass = std::max(1.0f, std::min(b.p1->mass, b.p2->mass));
             const float maxSafeK = std::max(ref.baseK, 0.085f * minMass / (PHYSICS_DT * PHYSICS_DT));
             b.k = std::min(ref.baseK * kScale, maxSafeK);
             b.d = ref.baseD * dScale;
-            b.L = ref.baseL * lScale;
+            b.L = std::max(0.01f, targetL);
             b.refL = b.L;
         }
         return;
@@ -8949,12 +9043,13 @@ bool Actor::PunctureWheel(int wheelIdx)
     {
         ar_wheel_pressure.assign(static_cast<size_t>(ar_num_wheels), ar_tyre_pressure);
         ar_wheel_punctured.assign(static_cast<size_t>(ar_num_wheels), false);
+        ar_wheel_shredded.assign(static_cast<size_t>(ar_num_wheels), false);
         ar_wheel_deflation.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
         ar_wheel_heat_timer.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+        ar_wheel_flat_run_timer.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
     }
     if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
     {
-        // Pick first intact wheel when called with -1
         for (int w = 0; w < ar_num_wheels; ++w)
         {
             if (!ar_wheel_punctured[static_cast<size_t>(w)]) { wheelIdx = w; break; }
@@ -8965,11 +9060,81 @@ bool Actor::PunctureWheel(int wheelIdx)
     if (ar_wheel_punctured[wi]) return false;
     ar_wheel_punctured[wi] = true;
     ar_wheel_pressure[wi] = 0.0f;
-    ar_wheel_deflation[wi] = std::max(ar_wheel_deflation[wi], 0.25f);
+    ar_wheel_deflation[wi] = std::max(ar_wheel_deflation[wi], 0.50f);
     ar_puncture_event_count++;
     ar_last_punctured_wheel = wheelIdx;
+    // Lower flat tyre grip slightly so the vehicle pulls & squirms noticeably toward the flat side
+    const wheel_t& wh = ar_wheels[wheelIdx];
+    const float baseFric = (wi < ar_wheel_base_friction.size()) ? ar_wheel_base_friction[wi] : 1.0f;
+    for (int k = 0; k < wh.wh_num_nodes; ++k)
+        if (wh.wh_nodes[k]) wh.wh_nodes[k]->friction_coef = baseFric * 0.72f;
     SetTyrePressure(ar_tyre_pressure);
     return true;
+}
+
+bool Actor::ShredWheel(int wheelIdx)
+{
+    if (ar_num_wheels <= 0) return false;
+    if (static_cast<int>(ar_wheel_shredded.size()) < ar_num_wheels)
+    {
+        ar_wheel_pressure.assign(static_cast<size_t>(ar_num_wheels), ar_tyre_pressure);
+        ar_wheel_punctured.assign(static_cast<size_t>(ar_num_wheels), false);
+        ar_wheel_shredded.assign(static_cast<size_t>(ar_num_wheels), false);
+        ar_wheel_deflation.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+        ar_wheel_heat_timer.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+        ar_wheel_flat_run_timer.assign(static_cast<size_t>(ar_num_wheels), 0.0f);
+    }
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
+    {
+        for (int w = 0; w < ar_num_wheels; ++w)
+        {
+            if (!ar_wheel_shredded[static_cast<size_t>(w)]) { wheelIdx = w; break; }
+        }
+        if (wheelIdx < 0 || wheelIdx >= ar_num_wheels) return false;
+    }
+    const size_t wi = static_cast<size_t>(wheelIdx);
+    if (ar_wheel_shredded[wi]) return false;
+    if (!ar_wheel_punctured[wi])
+    {
+        ar_wheel_punctured[wi] = true;
+        ar_puncture_event_count++;
+    }
+    ar_wheel_shredded[wi] = true;
+    ar_wheel_pressure[wi] = 0.0f;
+    ar_wheel_deflation[wi] = 1.0f;
+    ar_last_punctured_wheel = wheelIdx;
+
+    // Expose bare metal rim physically: drop grip to steel-on-asphalt (0.42); on dual-ring wheels disable outer rubber ground contact so inner steel rim rolls directly!
+    const wheel_t& wh = ar_wheels[wheelIdx];
+    const bool dualRing = (wh.wh_num_rim_nodes > 0);
+    for (int k = 0; k < wh.wh_num_nodes; ++k)
+    {
+        if (!wh.wh_nodes[k]) continue;
+        wh.wh_nodes[k]->friction_coef = 0.42f;
+        if (dualRing)
+            wh.wh_nodes[k]->nd_no_ground_contact = true;
+    }
+    for (int k = 0; k < wh.wh_num_rim_nodes; ++k)
+    {
+        if (wh.wh_rim_nodes[k])
+            wh.wh_rim_nodes[k]->friction_coef = 0.42f;
+    }
+    SetTyrePressure(ar_tyre_pressure);
+    return true;
+}
+
+bool Actor::IsWheelShredded(int wheelIdx) const
+{
+    if (wheelIdx < 0 || wheelIdx >= static_cast<int>(ar_wheel_shredded.size())) return false;
+    return ar_wheel_shredded[static_cast<size_t>(wheelIdx)];
+}
+
+int Actor::GetShreddedWheelCount() const
+{
+    int cnt = 0;
+    for (bool s : ar_wheel_shredded)
+        if (s) ++cnt;
+    return cnt;
 }
 
 void Actor::RepairTyres()
@@ -8979,9 +9144,35 @@ void Actor::RepairTyres()
     if (ar_tyre_pressure < 15.0f) ar_tyre_pressure = defPsi;
     ar_wheel_pressure.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), ar_tyre_pressure);
     ar_wheel_punctured.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
+    ar_wheel_shredded.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), false);
     ar_wheel_deflation.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_wheel_heat_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_wheel_flat_run_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_last_punctured_wheel = -1;
+    // Restore original rubber grip, re-enable tyre node ground contact & repair broken tyre beams
+    for (int w = 0; w < ar_num_wheels; ++w)
+    {
+        const wheel_t& wh = ar_wheels[w];
+        const float baseFric = (static_cast<size_t>(w) < ar_wheel_base_friction.size()) ? ar_wheel_base_friction[static_cast<size_t>(w)] : 1.0f;
+        for (int k = 0; k < wh.wh_num_nodes; ++k)
+        {
+            if (!wh.wh_nodes[k]) continue;
+            wh.wh_nodes[k]->friction_coef = baseFric;
+            wh.wh_nodes[k]->nd_no_ground_contact = false;
+        }
+    }
+    for (const auto& ref : m_wheel_tyre_beams)
+    {
+        if (ref.beamIdx >= 0 && ref.beamIdx < ar_num_beams)
+        {
+            beam_t& b = ar_beams[ref.beamIdx];
+            if (b.bm_broken)
+            {
+                b.bm_broken = false;
+                b.bm_disabled = false;
+            }
+        }
+    }
     SetTyrePressure(ar_tyre_pressure);
 }
 
@@ -8998,13 +9189,13 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
     if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || m_wheel_tyre_beams.empty())
         return;
     dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
-    if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels)
+    if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels || static_cast<int>(ar_wheel_shredded.size()) < ar_num_wheels)
         RepairTyres();
 
     const float speedMs = GetSpeedMs();
     bool needsBeamRefresh = false;
 
-    // 1. Detect physical curb/impact pinch-flats, broken tyre beams, overinflation blowouts & fire blowouts
+    // 1. Detect physical curb/bump/hill pinch-flats, broken tyre beams, overinflation blowouts & fire blowouts
     std::vector<float> maxComp(static_cast<size_t>(ar_num_wheels), 0.0f);
     std::vector<bool> hasBroken(static_cast<size_t>(ar_num_wheels), false);
     for (const auto& ref : m_wheel_tyre_beams)
@@ -9024,20 +9215,26 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
     for (int w = 0; w < ar_num_wheels; ++w)
     {
         const size_t wi = static_cast<size_t>(w);
+        const wheel_t& wh = ar_wheels[w];
         if (!ar_wheel_punctured[wi])
         {
             const float psi = ar_wheel_pressure[wi];
-            // Overinflated tyres (>88 PSI) blow out more easily on sharp curb impacts; normal tyres require severe rim-pinching impact (>64% sidewall collapse), never normal driving/cornering flex!
-            const float compThresh = (psi > 88.0f) ? 0.50f : ((psi > 75.0f) ? 0.58f : 0.64f);
-            bool blew = hasBroken[wi] || (speedMs > 12.0f && maxComp[wi] > compThresh);
+            // Sidewall pinch-flat threshold calibrated to real tyre-to-rim ratio (e.g. MV4 sidewall is 26.5% of radius -> hard curb/hill slam bursts & shreds tyre exposing the rim!)
+            const float sidewallFrac = (wh.wh_radius > 0.05f && wh.wh_rim_radius > 0.02f && wh.wh_rim_radius < wh.wh_radius)
+                ? Math::Clamp((wh.wh_radius - wh.wh_rim_radius) / wh.wh_radius, 0.18f, 0.55f)
+                : 0.30f;
+            const float baseThresh = std::max(0.24f, sidewallFrac * 0.95f);
+            const float compThresh = (psi > 88.0f) ? (baseThresh * 0.78f) : ((psi > 75.0f) ? (baseThresh * 0.88f) : baseThresh);
+            bool blew = hasBroken[wi] || (speedMs > 9.0f && maxComp[wi] > compThresh);
             if (!blew && ar_fire_intensity > 0.50f)
             {
                 ar_wheel_heat_timer[wi] += dtUpdate * ar_fire_intensity;
-                if (ar_wheel_heat_timer[wi] > 3.2f) blew = true;
+                if (ar_wheel_heat_timer[wi] > 3.0f) blew = true;
             }
             if (blew)
             {
-                PunctureWheel(w);
+                // Violent impact / fire / broken-tyre blowout immediately bursts AND shreds the rubber off, exposing the bare rim!
+                ShredWheel(w);
                 needsBeamRefresh = true;
             }
         }
@@ -9045,21 +9242,30 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
         {
             if (ar_wheel_deflation[wi] < 1.0f)
             {
-                ar_wheel_deflation[wi] = std::min(1.0f, ar_wheel_deflation[wi] + dtUpdate * 1.9f);
+                ar_wheel_deflation[wi] = std::min(1.0f, ar_wheel_deflation[wi] + dtUpdate * 2.4f);
                 needsBeamRefresh = true;
             }
-            // Rolling fast on a flat rim throws realistic rim-scrape sparks!
-            if (ar_wheel_deflation[wi] > 0.80f && speedMs > 7.5f && ar_spark_events.size() < 16)
+            // Driving fast (>30 km/h) on a flat tyre tears the carcass off the rim after ~2s!
+            if (!ar_wheel_shredded[wi] && (hasBroken[wi] || speedMs > 8.5f))
             {
-                const wheel_t& wh = ar_wheels[w];
+                ar_wheel_flat_run_timer[wi] += hasBroken[wi] ? 3.0f : (dtUpdate * (speedMs / 10.0f));
+                if (ar_wheel_flat_run_timer[wi] > 2.2f)
+                {
+                    ShredWheel(w);
+                    needsBeamRefresh = true;
+                }
+            }
+            // Rolling fast on a flat/bare rim throws realistic rim-scrape sparks!
+            if ((ar_wheel_shredded[wi] || ar_wheel_deflation[wi] > 0.80f) && speedMs > 6.5f && ar_spark_events.size() < 16)
+            {
                 if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
                 {
                     Vector3 rimPos = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
-                    rimPos.y -= std::max(0.12f, wh.wh_rim_radius * 0.85f);
+                    rimPos.y -= std::max(0.12f, wh.wh_rim_radius * 0.90f);
                     SparkEvent sev;
                     sev.pos = rimPos;
                     sev.vel = -GetDirection() * speedMs * 0.4f + Vector3(0.0f, 1.5f, 0.0f);
-                    sev.intensity = Math::Clamp(speedMs / 25.0f, 0.25f, 1.0f);
+                    sev.intensity = Math::Clamp(speedMs / (ar_wheel_shredded[wi] ? 18.0f : 25.0f), 0.30f, 1.0f);
                     ar_spark_events.push_back(sev);
                 }
             }
