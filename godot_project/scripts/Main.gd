@@ -610,7 +610,12 @@ var orbit_velocity := Vector3.ZERO
 var smoothed_cam_target: Vector3 = Vector3.ZERO
 var camera_static: bool = true # Static Orbit only (dynamic drift-sway camera permanently removed!)
 var btn_camera_style: Button = null
+var cam_auto_return: bool = true
+var cam_reverse_look: bool = true
+var btn_cam_auto_return: Button = null
+var btn_cam_reverse_look: Button = null
 var _cam_manual_hold: float = 0.0
+var _cam_reverse_active: bool = false
 
 
 # Per-actor visual slots (supports up to 5 simultaneous vehicles!)
@@ -2500,6 +2505,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	var forward := sim_node.get_vehicle_direction()
 	orbit_heading = atan2(-forward.x, -forward.z)
 	_cam_manual_hold = 0.0
+	_cam_reverse_active = false
 	var has_eng: bool = sim_node.has_engine()
 	if not has_eng:
 		vehicle_audio.load_vehicle_sounds(entry, false)
@@ -3097,6 +3103,8 @@ func _load_persistent_settings() -> void:
 		physics_detail = (1 if int(saved) > 0 else 0) if typeof(saved) == TYPE_INT else 0
 		lite_prompt_dismissed = bool(cfg.get_value("gameplay", "lite_prompt_dismissed", false))
 		camera_static = true
+		cam_auto_return = bool(cfg.get_value("gameplay", "cam_auto_return", true))
+		cam_reverse_look = bool(cfg.get_value("gameplay", "cam_reverse_look", true))
 		live_repair_enabled = bool(cfg.get_value("gameplay", "live_repair_enabled", false))
 		fire_enabled = bool(cfg.get_value("gameplay", "fire_enabled", true))
 		show_cockpit_hud_gauges = bool(cfg.get_value("gameplay", "show_cockpit_hud_gauges", true))
@@ -3158,6 +3166,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "physics_detail", physics_detail)
 	cfg.set_value("gameplay", "lite_prompt_dismissed", lite_prompt_dismissed)
 	cfg.set_value("gameplay", "camera_static", camera_static)
+	cfg.set_value("gameplay", "cam_auto_return", cam_auto_return)
+	cfg.set_value("gameplay", "cam_reverse_look", cam_reverse_look)
 	cfg.set_value("gameplay", "live_repair_enabled", live_repair_enabled)
 	cfg.set_value("gameplay", "fire_enabled", fire_enabled)
 	cfg.set_value("gameplay", "show_cockpit_hud_gauges", show_cockpit_hud_gauges)
@@ -5106,6 +5116,7 @@ func _reset_active_vehicle() -> void:
 			orbit_heading = atan2(-fwd_r.x, -fwd_r.z)
 		cam_orbit_yaw = 0.0
 		_cam_manual_hold = 0.0
+		_cam_reverse_active = false
 	sim_node.set_blinker_mode(0)
 	sim_node.set_gearbox_mode(gearbox_mode)
 	is_reverse_engaged = false
@@ -6835,6 +6846,34 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_gameplay.add_child(btn_live_repair)
+	if btn_cam_auto_return == null and tab_gameplay != null:
+		btn_cam_auto_return = Button.new()
+		btn_cam_auto_return.name = "BtnCamAutoReturn"
+		btn_cam_auto_return.custom_minimum_size = Vector2(0, 44)
+		btn_cam_auto_return.add_theme_font_size_override("font_size", 14)
+		btn_cam_auto_return.text = "CAMERA AUTO-RETURN: " + ("ON" if cam_auto_return else "OFF")
+		_style_button(btn_cam_auto_return, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_cam_auto_return.pressed.connect(func():
+			cam_auto_return = not cam_auto_return
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_gameplay.add_child(btn_cam_auto_return)
+	if btn_cam_reverse_look == null and tab_gameplay != null:
+		btn_cam_reverse_look = Button.new()
+		btn_cam_reverse_look.name = "BtnCamReverseLook"
+		btn_cam_reverse_look.custom_minimum_size = Vector2(0, 44)
+		btn_cam_reverse_look.add_theme_font_size_override("font_size", 14)
+		btn_cam_reverse_look.text = "REVERSE LOOK CAMERA: " + ("ON" if cam_reverse_look else "OFF")
+		_style_button(btn_cam_reverse_look, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_cam_reverse_look.pressed.connect(func():
+			cam_reverse_look = not cam_reverse_look
+			if not cam_reverse_look:
+				_cam_reverse_active = false
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_gameplay.add_child(btn_cam_reverse_look)
 	if btn_language == null and tab_gameplay != null:
 		btn_language = Button.new()
 		btn_language.name = "BtnLanguage"
@@ -7069,6 +7108,10 @@ func _refresh_settings_labels() -> void:
 		btn_analog_pedals.text = "ANALOG GAS & BRAKE: " + ("ON" if analog_pedals else "OFF")
 	if btn_camera_style != null:
 		btn_camera_style.text = "CAMERA: " + ("STATIC" if camera_static else "DYNAMIC")
+	if btn_cam_auto_return != null:
+		btn_cam_auto_return.text = "CAMERA AUTO-RETURN: " + ("ON" if cam_auto_return else "OFF")
+	if btn_cam_reverse_look != null:
+		btn_cam_reverse_look.text = "REVERSE LOOK CAMERA: " + ("ON" if cam_reverse_look else "OFF")
 	if btn_live_repair != null:
 		btn_live_repair.text = "LIVE REPAIR: " + ("ON" if live_repair_enabled else "OFF")
 	if btn_steering_mode != null:
@@ -8109,6 +8152,7 @@ func _cycle_camera() -> void:
 	cam_orbit_yaw = 0.0
 	cam_orbit_pitch = 0.04 if camera_mode == View.COCKPIT else 0.22
 	_cam_manual_hold = 0.0
+	_cam_reverse_active = false
 	_refresh_settings_labels()
 
 func _update_camera(delta: float) -> void:
@@ -8194,19 +8238,33 @@ func _update_camera(delta: float) -> void:
 		var fwd_2d := Vector2(dir.x, dir.z)
 		if app_state == AppState.PLAYING and sim_dt > 0.0 and fwd_2d.length_squared() > 0.04:
 			var nose_heading := atan2(-fwd_2d.x, -fwd_2d.y)
+			var up_y := sim_node.get_vehicle_up().y
+			var horiz_spd := Vector2(orbit_velocity.x, orbit_velocity.z).length()
+			var fwd_speed := orbit_velocity.dot(dir)
+			var in_reverse_gear := (sim_node.get_current_gear() < 0) or is_reverse_engaged
+			if not cam_reverse_look or up_y <= 0.5:
+				_cam_reverse_active = false
+			elif _cam_reverse_active:
+				if fwd_speed > 0.35 or (not in_reverse_gear and fwd_speed > -0.35):
+					_cam_reverse_active = false
+			else:
+				# Only engage reverse-look when reverse gear is actually engaged (never during a forward-gear spinout!)
+				if in_reverse_gear and fwd_speed < -0.9:
+					_cam_reverse_active = true
+			var desired_heading := wrapf(nose_heading + PI, -PI, PI) if _cam_reverse_active else nose_heading
 			if _cam_manual_hold > 0.0:
 				# Preserve the exact world yaw while the player drags/holds the camera so turning the car
 				# during manual look never causes a delayed jump sideways when the hold expires.
 				var prev_world_yaw := orbit_heading + cam_orbit_yaw
-				orbit_heading = nose_heading
+				orbit_heading = desired_heading
 				cam_orbit_yaw = wrapf(prev_world_yaw - orbit_heading, -PI, PI)
 			else:
-				# Smoothly follow the chassis heading through turns, reversing, and sideways motion.
-				orbit_heading = lerp_angle(orbit_heading, nose_heading, 1.0 - exp(-6.0 * sim_dt))
-				# When driving upright, smoothly recenter any manual orbit offset back behind the trunk.
-				var horiz_spd := Vector2(orbit_velocity.x, orbit_velocity.z).length()
-				var up_y := sim_node.get_vehicle_up().y
-				if horiz_spd > 0.8 and up_y > 0.5 and absf(cam_orbit_yaw) > 0.0005:
+				# Smoothly follow the chassis heading (and gently swing around for reverse look when enabled).
+				var heading_diff := absf(angle_difference(orbit_heading, desired_heading))
+				var heading_rate := 4.2 if (_cam_reverse_active or heading_diff > 2.0) else 6.0
+				orbit_heading = lerp_angle(orbit_heading, desired_heading, 1.0 - exp(-heading_rate * sim_dt))
+				# When driving upright with auto-return enabled, smoothly recenter manual orbit offset to 0.
+				if cam_auto_return and horiz_spd > 0.8 and up_y > 0.5 and absf(cam_orbit_yaw) > 0.0005:
 					var recenter_rate := clampf(2.4 + horiz_spd * 0.25, 2.4, 5.5)
 					cam_orbit_yaw = lerp_angle(cam_orbit_yaw, 0.0, 1.0 - exp(-recenter_rate * sim_dt))
 	target = smoothed_cam_target

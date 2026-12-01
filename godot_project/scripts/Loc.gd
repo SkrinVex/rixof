@@ -563,6 +563,8 @@ const KEY_PREFIX_EN_TO_RU := {
 	"AUTO-START ENGINE": "АВТОЗАПУСК МОТОРА",
 	"ANALOG GAS & BRAKE": "АНАЛОГОВЫЕ ПЕДАЛИ",
 	"CAMERA": "КАМЕРА",
+	"CAMERA AUTO-RETURN": "АВТО-ВОЗВРАТ КАМЕРЫ",
+	"REVERSE LOOK CAMERA": "ОБЗОР ПРИ ЗАДНЕМ ХОДЕ",
 	"LIVE REPAIR": "ЖИВОЙ РЕМОНТ",
 	"STEERING": "РУЛЕНИЕ",
 	"VEHICLE FIRE & EXPLOSIONS": "ПОЖАР И ВЗРЫВЫ АВТО",

@@ -2195,8 +2195,41 @@ end
 	var final_cam_yaw: float = wrapf(main.orbit_heading + main.cam_orbit_yaw, -PI, PI)
 	check(absf(main.cam_orbit_yaw) < 0.05 and absf(angle_difference(final_cam_yaw, drive_nose_h)) < 0.06,
 		"Driving forward smoothly recenters manual orbit camera strictly behind trunk (offset=%.4f, err=%.4f)" % [main.cam_orbit_yaw, absf(angle_difference(final_cam_yaw, drive_nose_h))])
+
+	# Settings toggle: CAMERA AUTO-RETURN OFF preserves manual orbit offset even while driving
+	check(main.btn_cam_auto_return != null and main.cam_auto_return and main.btn_cam_reverse_look != null and main.cam_reverse_look,
+		"Settings -> GAMEPLAY exposes CAMERA AUTO-RETURN and REVERSE LOOK CAMERA toggles (default ON)")
+	main.btn_cam_auto_return.emit_signal("pressed")
+	check(not main.cam_auto_return, "Toggling CAMERA AUTO-RETURN turns auto-return OFF")
+	main._apply_camera_drag(Vector2(-200.0, 0.0))
+	main._cam_manual_hold = 0.0
+	var no_ret_yaw_before: float = main.cam_orbit_yaw
+	for _nrf in range(45):
+		sim_node.move_active_vehicle(drive_dir_c * 0.16, 0.0, false)
+		main._update_camera(1.0 / 60.0)
+	check(absf(angle_difference(main.cam_orbit_yaw, no_ret_yaw_before)) < 0.03,
+		"CAMERA AUTO-RETURN OFF keeps manual orbit angle while driving (before=%.3f, after=%.3f)" % [no_ret_yaw_before, main.cam_orbit_yaw])
+	main.btn_cam_auto_return.emit_signal("pressed") # restore ON
 	main.cam_orbit_yaw = 0.0
 	main._cam_manual_hold = 0.0
+
+	# Settings toggle: REVERSE LOOK CAMERA smoothly swings camera around when reversing and back when driving forward
+	main.is_reverse_engaged = true
+	for _rvf in range(110):
+		sim_node.move_active_vehicle(-drive_dir_c * 0.12, 0.0, false) # ~7.2 m/s reverse
+		main._update_camera(1.0 / 60.0)
+	var rev_target_h: float = wrapf(drive_nose_h + PI, -PI, PI)
+	check(main._cam_reverse_active and absf(angle_difference(main.orbit_heading, rev_target_h)) < 0.12,
+		"REVERSE LOOK CAMERA swings orbit camera smoothly rearward when reversing (active=%s, err=%.4f)" % [str(main._cam_reverse_active), absf(angle_difference(main.orbit_heading, rev_target_h))])
+	main.is_reverse_engaged = false
+	for _fwf in range(110):
+		sim_node.move_active_vehicle(drive_dir_c * 0.14, 0.0, false) # ~8.4 m/s forward
+		main._update_camera(1.0 / 60.0)
+	check(not main._cam_reverse_active and absf(angle_difference(main.orbit_heading, drive_nose_h)) < 0.12,
+		"Driving forward disengages REVERSE LOOK and swings camera smoothly back behind trunk (err=%.4f)" % absf(angle_difference(main.orbit_heading, drive_nose_h)))
+	main.cam_orbit_yaw = 0.0
+	main._cam_manual_hold = 0.0
+	main._cam_reverse_active = false
 
 	# 22. Build 11 Full Roadmap Verification:
 	#     Live Repair (OFF by default!), Time of Day + Road SpotLight3D Headlights, Exhaust/Sparks FX,
