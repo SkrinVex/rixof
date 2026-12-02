@@ -736,9 +736,15 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 			var k2 := int(float(parts[12]))
 			if k1 > 0 and k2 > 0:
 				cmd_pairs["%d_%d" % [mini(k1, k2), maxi(k1, k2)]] = true
-		elif (sec == "soundsources" or sec == "soundsources2") and parts.size() >= 2:
-			if not sound_sources.has(parts[1]):
-				sound_sources.append(parts[1])
+		elif sec == "soundsources" and parts.size() >= 2:
+			var ss_nm := parts[1].strip_edges()
+			if not ss_nm.is_empty() and not sound_sources.has(ss_nm):
+				sound_sources.append(ss_nm)
+		elif sec == "soundsources2" and parts.size() >= 2:
+			# RoR soundsources2 format: node_idx, mode (-2=all, -1=ext, 1=int), soundscript_name
+			var ss_nm := parts[2].strip_edges() if parts.size() >= 3 else parts[1].strip_edges()
+			if not ss_nm.is_empty() and not sound_sources.has(ss_nm):
+				sound_sources.append(ss_nm)
 		elif sec == "managedmaterials":
 			var toks := _split_ws(line)
 			for ti in range(2, toks.size()):
@@ -1188,11 +1194,13 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 				role = "skid"
 			elif trig == "turbo" or trig == "turbo_bov" or psrc.find("turbo") != -1:
 				role = "turbo"
-			elif trig == "air_purge" or trig == "brake" or ss_key.find("airbrake") != -1 or ss_key.find("air_purge") != -1:
+			elif trig == "air_purge" or trig == "parking_brake" or ss_key.find("airbrake") != -1 or ss_key.find("air_purge") != -1 or ss_key.find("pbrake") != -1:
 				role = "airbrake"
-			elif trig == "reverse_beep" or ss_key.find("reverse") != -1 or ss_key.find("beep") != -1:
+			elif trig == "brake":
+				role = "skid" if (ss_key.find("squeal") != -1) else "airbrake"
+			elif trig == "reverse_beep" or trig == "reverse_gear" or ss_key.find("reverse") != -1 or ss_key.find("beep") != -1:
 				role = "reverse_beep"
-			elif trig == "hydraulics" or trig.begins_with("command") or ss_key.find("hydro") != -1 or ss_key.find("pump") != -1:
+			elif trig == "hydraulics" or trig == "pump" or trig.begins_with("command") or ss_key.find("hydro") != -1 or ss_key.find("pump") != -1:
 				role = "hydraulics"
 			elif trig == "horn" or ss_key.find("horn") != -1:
 				role = "horn"

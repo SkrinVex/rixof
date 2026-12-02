@@ -3822,6 +3822,23 @@ end
 			check(mh_client.mirror_mode == "primary", "B27 Clicking BtnModsMirrorMode cycles yandex_kz -> primary")
 			mh_ui.btn_mirror_mode.emit_signal("pressed")
 			check(mh_client.mirror_mode == "auto", "B27 Clicking BtnModsMirrorMode cycles primary -> auto")
+
+		# B28: Opaque RGB scene_blend material alpha analysis & RoR soundsources2 3-column parser
+		var rgb_img := Image.create(8, 8, false, Image.FORMAT_RGB8)
+		rgb_img.fill(Color(0.8, 0.2, 0.1, 1.0))
+		var rgb_tex := ImageTexture.create_from_image(rgb_img)
+		check(main._analyze_texture_alpha(rgb_tex) == "opaque",
+			"B28 _analyze_texture_alpha classifies RGB8 NiceMetal textures as opaque (prevents crane/truck parts disappearing)")
+		var glass_img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		glass_img.fill(Color(0.3, 0.4, 0.5, 0.45))
+		var glass_tex := ImageTexture.create_from_image(glass_img)
+		check(main._analyze_texture_alpha(glass_tex) == "translucent",
+			"B28 _analyze_texture_alpha preserves genuine semi-transparent RGBA glass as translucent")
+		var ss2_meta: Dictionary = preload("res://scripts/ModImporter.gd")._parse_truck_meta(
+			"Crane Test\nsoundsources2\n30, -2, terex-rt-130-engine\n30, 1, terex-rt-130-horn\nend\n", "crane.truck")
+		var ss2_list: Array = ss2_meta.get("sound_sources", [])
+		check(ss2_list.has("terex-rt-130-engine") and ss2_list.has("terex-rt-130-horn") and not ss2_list.has("-2"),
+			"B28 ModImporter parses 3-column RoR soundsources2 script names (got=%s)" % str(ss2_list))
 		Loc.set_lang("en")
 
 	main.queue_free()

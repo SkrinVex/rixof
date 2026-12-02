@@ -2393,11 +2393,14 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			std.alpha_scissor_threshold = 0.45
 		elif is_blend:
-			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			if (tex_off == null and std.albedo_color.a <= 0.02) or _is_ror_transparent_material_name(em_str) or _is_texture_fully_transparent(tex_off):
+			var is_glass_name := (low_n.find("window") != -1 or low_n.find("glass") != -1)
+			var tex_alpha_kind := _analyze_texture_alpha(tex_off) if tex_off != null else "none"
+			if (tex_off == null and std.albedo_color.a <= 0.02) or _is_ror_transparent_material_name(em_str) or tex_alpha_kind == "empty":
+				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				std.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
 				std.set_meta("ror_invisible", true)
-			elif low_n.find("window") != -1 or low_n.find("glass") != -1:
+			elif is_glass_name:
+				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				if tex_off != null:
 					std.albedo_color = Color(0.28, 0.34, 0.40, 0.44)
 				else:
@@ -2405,6 +2408,19 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				std.roughness = 0.08
 				std.metallic = 0.25
 				std.metallic_specular = 0.85
+			elif std.albedo_color.a >= 0.98 and tex_alpha_kind == "opaque":
+				# Legacy RoR Ogre shaders (e.g. NiceMetal_VS / SimpleMetal_PS on cranes & trucks) put
+				# `scene_blend alpha_blend` on solid RGB metal parts while keeping depth_write ON in Ogre.
+				# Rendering them opaque in Godot preserves hardware Z-buffering and prevents parts from
+				# popping/disappearing behind each other when orbiting the camera!
+				is_blend = false
+				std.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			elif std.albedo_color.a >= 0.98 and tex_alpha_kind == "cutout":
+				is_blend = false
+				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				std.alpha_scissor_threshold = 0.45
+			else:
+				std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 		if not is_blend:
 			if low_n.find("wheel") != -1 or low_n.find("band") != -1 or low_n.find("parlok") != -1 or low_n.find("black") != -1:
@@ -2663,6 +2679,48 @@ func _get_procedural_scratch_texture() -> ImageTexture:
 	img.generate_mipmaps()
 	_procedural_scratch_tex = ImageTexture.create_from_image(img)
 	return _procedural_scratch_tex
+
+func _analyze_texture_alpha(tex: Texture2D) -> String:
+	if tex == null:
+		return "none"
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return "opaque"
+	var fmt := img.get_format()
+	if fmt in [Image.FORMAT_L8, Image.FORMAT_RGB8, Image.FORMAT_R8, Image.FORMAT_RG8, Image.FORMAT_RGBF, Image.FORMAT_RGBH, Image.FORMAT_RGBE9995, Image.FORMAT_DXT1, Image.FORMAT_RGTC_R, Image.FORMAT_RGTC_RG, Image.FORMAT_ETC, Image.FORMAT_ETC2_RGB8]:
+		return "opaque"
+	if img.is_compressed():
+		img = img.duplicate()
+		img.decompress()
+	var w := img.get_width()
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return "opaque"
+	var step_x := maxi(1, w / 24)
+	var step_y := maxi(1, h / 24)
+	var has_opaque := false
+	var has_zero := false
+	var has_semi := false
+	var y := 0
+	while y < h:
+		var x := 0
+		while x < w:
+			var a := img.get_pixel(x, y).a
+			if a >= 0.96:
+				has_opaque = true
+			elif a <= 0.04:
+				has_zero = true
+			else:
+				has_semi = true
+			x += step_x
+		y += step_y
+	if not has_opaque and not has_semi:
+		return "empty"
+	if has_semi:
+		return "translucent"
+	if has_zero:
+		return "cutout"
+	return "opaque"
 
 func _is_texture_fully_transparent(tex: Texture2D) -> bool:
 	if tex == null:

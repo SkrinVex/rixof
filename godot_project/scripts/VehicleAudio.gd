@@ -349,13 +349,71 @@ func _ensure_fallback_break_player() -> void:
 		if fb_st != null:
 			_break_player = _make_player(fb_st, -4.0)
 
+func _load_default_motorized_fallback(entry: Dictionary) -> void:
+	var cat := str(entry.get("category", "")).to_lower()
+	var dt := str(entry.get("drivetrain", "")).to_upper()
+	if cat == "prop" or cat == "trailer" or dt == "PROP" or dt == "TRAILER":
+		return
+	var title_low := str(entry.get("name", entry.get("label", ""))).to_lower()
+	var mass_kg := int(entry.get("mass_kg", 0))
+	var is_heavy := (
+		mass_kg >= 4500 or
+		title_low.find("crane") != -1 or title_low.find("terex") != -1 or title_low.find("volvo") != -1 or
+		title_low.find("komatsu") != -1 or title_low.find("scania") != -1 or title_low.find("truck") != -1 or
+		title_low.find("loader") != -1 or title_low.find("grader") != -1 or title_low.find("bus") != -1 or
+		title_low.find("stacker") != -1 or title_low.find("excavator") != -1
+	)
+	var base_dir := "res://assets/vehicles/scania_r560/sounds" if is_heavy else "res://assets/vehicles/accord/sounds"
+	var layer_specs: Array = (
+		[[650.0, "a234UID-ScaniaRidle.wav"], [1500.0, "a234UID-ScaniaRlow.wav"]]
+		if is_heavy else
+		[[850.0, "accordb_idle.wav"], [2300.0, "accordlowb_acc.wav"], [4600.0, "accordmed_acc.wav"]]
+	)
+	var entries: Array = []
+	for ls in layer_specs:
+		var st := _load_wav(base_dir.path_join(str(ls[1])), true)
+		if st != null:
+			var p := _make_player(st, -40.0)
+			var rec := {"player": p, "ref_pitch": float(ls[0]), "is_silence": false}
+			entries.append(rec)
+			_engine_players.append(rec)
+	if not entries.is_empty():
+		var fb_cfg := {"pitch_source": "engine_rpm", "pitch_factors": [0.0, 1.0], "gain_source": "", "gain_factors": [0.35, 0.45]}
+		if _engine_cfg.is_empty():
+			_engine_cfg = fb_cfg
+		_engine_groups.append({"cfg": fb_cfg, "entries": entries})
+	if _starter_player == null:
+		var st_s := _load_wav(base_dir.path_join("a234UID-ScaniaRstart.wav" if is_heavy else "accordstart.wav"), false)
+		if st_s != null:
+			_starter_player = _make_player(st_s, -7.0)
+	if _horn_player == null:
+		var st_h := _load_wav(base_dir.path_join("a234UID-ScaniaRhorn.wav" if is_heavy else "accordhorn.wav"), true)
+		if st_h != null:
+			_horn_player = _make_player(st_h, -8.0)
+	if _rollin_player == null:
+		var st_r := _load_wav(base_dir.path_join("a234UID-ScaniaRroll.wav" if is_heavy else "accordrollin.wav"), true)
+		if st_r != null:
+			_rollin_player = _make_player(st_r, -80.0)
+	if _skid_player == null:
+		var st_sk := _load_wav("res://assets/vehicles/accord/sounds/accordskid.wav", true)
+		if st_sk != null:
+			_skid_player = _make_player(st_sk, -80.0)
+	if _wind_player == null:
+		var st_w := _load_wav("res://assets/vehicles/accord/sounds/accordwind.wav", true)
+		if st_w != null:
+			_wind_player = _make_player(st_w, -80.0)
+
 func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> void:
 	clear_sounds()
 	var snd_dir := str(entry.get("dir", "")).path_join("sounds")
 	var sounds: Dictionary = entry.get("sounds", {})
 	if sounds.is_empty():
-		# Silent props / rocks / trailers still play world-wide metal crash & impact audio immediately!
+		# Motorized mods without custom soundscripts (or installed prior to soundsources2 fix)
+		# automatically receive RoR's built-in diesel/petrol default engine sound; props/trailers stay silent!
+		_load_default_motorized_fallback(entry)
 		_ensure_fallback_break_player()
+		if play_starter_now and not _engine_groups.is_empty():
+			play_starter()
 		return
 
 	# 1. Engine soundscripts (supports BOTH single-script vehicles AND multi-script V8 diesel trucks!)
@@ -485,6 +543,8 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 		var st := _load_wav(snd_dir.path_join(wf), false)
 		if st != null:
 			_break_player = _make_player(st, -4.0)
+	if _engine_groups.is_empty():
+		_load_default_motorized_fallback(entry)
 	if _break_player == null:
 		# Always keep a universal metal crash/impact player even when controlling a silent prop/rock/trailer!
 		var fb_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
