@@ -24,6 +24,10 @@ func _initialize() -> void:
 	root.add_child(main)
 	await process_frame
 	await process_frame
+	# Start runtime suite deterministically in EN (B23 explicitly verifies live EN <-> RU switching)
+	if main.language_code != "en" and main.btn_language != null:
+		main.btn_language.emit_signal("pressed")
+		await process_frame
 
 	var sim_node: Node = main.get_node_or_null("RoRSimulationNode")
 	check(sim_node != null, "RoRSimulationNode present in Main scene")
@@ -3660,6 +3664,48 @@ end
 		check(int(td_pr.get("punctured_count", 0)) == 0 and int(td_pr.get("shredded_count", 0)) == 0,
 			"B26 Repair Tyres restores all punctured & shredded tyres cleanly")
 
+		# B26b: TyresPanel UI buttons MUST persist across repeated refreshes (never queue_free mid-click!) and drive puncture -> shred -> repair
+		main._refresh_tyres_panel()
+		var tyre_btn0_a: Button = main._tyre_row_widgets[0]["btn"] if not main._tyre_row_widgets.is_empty() else null
+		var tyre_btn0_id_a: int = tyre_btn0_a.get_instance_id() if tyre_btn0_a != null else 0
+		main._refresh_tyres_panel()
+		var tyre_btn0_b: Button = main._tyre_row_widgets[0]["btn"] if not main._tyre_row_widgets.is_empty() else null
+		check(tyre_btn0_a != null and tyre_btn0_b != null and tyre_btn0_b.get_instance_id() == tyre_btn0_id_a,
+			"B26b TyresPanel row buttons persist in-place across refreshes (no mid-click queue_free)")
+		if tyre_btn0_b != null:
+			tyre_btn0_b.emit_signal("pressed")
+			for _pf3 in range(25):
+				sim_node.step_simulation(1.0 / 60.0)
+			var td_ui_p: Dictionary = sim_node.get_telemetry_dict()
+			check(int(td_ui_p.get("punctured_count", 0)) >= 1,
+				"B26b Clicking TyresPanel PUNCTURE button punctures wheel 0 (punctured=%d)" % int(td_ui_p.get("punctured_count", 0)))
+			tyre_btn0_b.emit_signal("pressed")
+			var td_ui_s: Dictionary = sim_node.get_telemetry_dict()
+			check(int(td_ui_s.get("shredded_count", 0)) >= 1,
+				"B26b Clicking TyresPanel SHRED button exposes bare rim (shredded=%d)" % int(td_ui_s.get("shredded_count", 0)))
+			var btn_rep_ui := main.tyres_panel.find_child("BtnRepairTyres", true, false) as Button
+			check(btn_rep_ui != null, "B26b TyresPanel exposes BtnRepairTyres")
+			if btn_rep_ui != null:
+				btn_rep_ui.emit_signal("pressed")
+			var td_ui_r: Dictionary = sim_node.get_telemetry_dict()
+			check(int(td_ui_r.get("punctured_count", 0)) == 0 and int(td_ui_r.get("shredded_count", 0)) == 0,
+				"B26b Clicking TyresPanel REPAIR ALL TYRES restores wheels cleanly")
+
+		# B26c: Universal Procedural Scratches Settings toggle with BETA badge + live shader uniform + real CC0 engine_seize.wav
+		check(main.btn_gfx_scratches != null and main.btn_gfx_scratches.get_node_or_null("BetaBadge") != null,
+			"B26c Settings -> Graphics includes UNIVERSAL SCRATCHES toggle with BETA badge")
+		if main.btn_gfx_scratches != null:
+			var sc_was: bool = main.scratches_enabled
+			main.btn_gfx_scratches.emit_signal("pressed")
+			var slot0_mats: Array = main.vehicle_slots[0].get("shader_mats", [])
+			var u_off: float = float((slot0_mats[0] as ShaderMaterial).get_shader_parameter("scratches_enabled")) if not slot0_mats.is_empty() else -1.0
+			check(main.scratches_enabled != sc_was and absf(u_off - (1.0 if main.scratches_enabled else 0.0)) < 0.01,
+				"B26c Toggling Universal Scratches updates shader uniform live (enabled=%s, uniform=%.1f)" % [str(main.scratches_enabled), u_off])
+			main.btn_gfx_scratches.emit_signal("pressed")
+			check(main.scratches_enabled == sc_was, "B26c Universal Scratches toggles back cleanly")
+		check(main.vehicle_audio._seize_wav != null and main.vehicle_audio._seize_wav.get_length() > 1.0,
+			"B26c Real CC0 engine_seize.wav loaded cleanly (len=%.2fs)" % (main.vehicle_audio._seize_wav.get_length() if main.vehicle_audio._seize_wav != null else 0.0))
+
 		main._refuel_active_vehicle(1.0)
 		check(absf(float(sim_node.get_fuel_level()) - 1.0) < 0.02 and main._veh_refuel_box != null,
 			"B26 VehiclePanel Refuel UI and sim_node.refuel_vehicle() restore tank to 100%")
@@ -3709,8 +3755,8 @@ end
 
 		# Russian Localization spot check for 1.2 strings
 		Loc.set_lang("ru")
-		check(Loc.tr_text("CAMERA") == "КАМЕРА" and Loc.tr_text("PAUSE PHYSICS") == "ПАУЗА ФИЗИКИ" and Loc.tr_text("EXTERIOR FOV: 65°") == "ВНЕШНИЙ FOV: 65°",
-			"B26 Russian localization covers 1.2 Camera, FOV, and Pause Physics strings")
+		check(Loc.tr_text("CAMERA") == "КАМЕРА" and Loc.tr_text("PAUSE PHYSICS") == "ПАУЗА ФИЗИКИ" and Loc.tr_text("EXTERIOR FOV: 65°") == "ВНЕШНИЙ FOV: 65°" and Loc.tr_text("UNIVERSAL SCRATCHES: ON") == "УНИВЕРСАЛЬНЫЕ ЦАРАПИНЫ: ВКЛ",
+			"B26 Russian localization covers 1.2 Camera, FOV, Pause Physics, and Universal Scratches strings")
 		Loc.set_lang("en")
 
 	main.queue_free()

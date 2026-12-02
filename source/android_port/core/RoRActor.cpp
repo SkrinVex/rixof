@@ -4582,11 +4582,15 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                         if (vSqC > 0.64f)
                         {
                             const float spd = approx_sqrt(vSqC);
-                            const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * m_step_dt;
-                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
-                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
+                            const float slideAdd = (spd - 0.7f) * (mContact ? 1.8f : 0.95f) * m_step_dt;
+                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0045f, 0.002f, 0.022f) : 0.0f;
+                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.22f);
                             if (scrAdd > 1e-5f)
+                            {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                                const float stampRad = Math::Clamp(0.16f + (spd - 1.2f) * 0.014f, 0.16f, 0.32f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.55f, stampRad);
+                            }
                         }
                     }
                     if (n.nd_has_ground_contact || n.nd_has_mesh_contact)
@@ -4681,11 +4685,15 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                         if (vSqC > 0.64f)
                         {
                             const float spd = approx_sqrt(vSqC);
-                            const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * m_step_dt;
-                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
-                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
+                            const float slideAdd = (spd - 0.7f) * (mContact ? 1.8f : 0.95f) * m_step_dt;
+                            const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0045f, 0.002f, 0.022f) : 0.0f;
+                            const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.22f);
                             if (scrAdd > 1e-5f)
+                            {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                                const float stampRad = Math::Clamp(0.16f + (spd - 1.2f) * 0.014f, 0.16f, 0.32f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.55f, stampRad);
+                            }
                         }
                     }
                 }
@@ -4824,13 +4832,17 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 if (vSqC > 0.64f)
                 {
                     const float spd = approx_sqrt(vSqC);
-                    // Accumulate physically-driven surface abrasion at 2000 Hz: wall/barrier contacts bounce away within
-                    // a few substeps, so combine sliding rate with immediate contact abrasion so real wall brushes always scratch!
-                    const float slideAdd = (spd - 0.7f) * (mContact ? 3.8f : 1.6f) * dt;
-                    const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0085f, 0.004f, 0.045f) : 0.0f;
-                    const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.35f);
+                    // Accumulate proportional localized surface abrasion at 2000 Hz so a brief door brush leaves a small
+                    // subtle scuff while a hard wall scrape carves a realistic localized streak right along the contact line!
+                    const float slideAdd = (spd - 0.7f) * (mContact ? 1.8f : 0.95f) * dt;
+                    const float contactBurst = (mContact && spd > 1.8f) ? Math::Clamp((spd - 1.5f) * 0.0045f, 0.002f, 0.022f) : 0.0f;
+                    const float scrAdd = Math::Clamp(slideAdd + contactBurst, 0.0f, 0.22f);
                     if (scrAdd > 1e-5f)
+                    {
                         n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                        const float stampRad = Math::Clamp(0.16f + (spd - 1.2f) * 0.014f, 0.16f, 0.32f);
+                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.55f, stampRad);
+                    }
                     if (vSqC > 28.0f && ar_spark_events.size() < 16)
                         ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 5.0f) * 0.08f, 0.15f, 1.0f)});
                 }
@@ -6264,6 +6276,7 @@ void Actor::SoftReset()
         ar_nodes[i].nd_scrape_dir_x = 1.0f;
         ar_nodes[i].nd_scrape_dir_y = 0.0f;
     }
+    m_pending_scrapes.clear();
     RepairTyres();
     ar_spark_events.clear();
     m_rigid_dirty = true;
@@ -7459,6 +7472,15 @@ void Actor::UpdateFlexBodies()
     {
         if (fb.ComputeAdaptive(*this, deformThresh))
             ++reskinned;
+    }
+    if (!m_pending_scrapes.empty())
+    {
+        for (auto& fb : ar_flexbodies)
+        {
+            if (fb.ApplyLocalizedScrapes(*this, m_pending_scrapes))
+                ++reskinned;
+        }
+        m_pending_scrapes.clear();
     }
     m_last_flex_reskin_count = reskinned;
     if (m_panel_open_mask != 0)
@@ -8898,6 +8920,36 @@ void Actor::CalcTriggersAndAnimators()
     }
 }
 
+void Actor::RecordLocalScrape(NodeNum_t nodeIdx, const Vector3& worldPos, const Vector3& worldVel, float intensity, float radius)
+{
+    if (intensity <= 1e-4f)
+        return;
+    // Coalesce stamps by nodeIdx (or within 10cm fallback) so 2000 Hz contacts stay O(1) and NEVER miss due to motion!
+    constexpr float MERGE_SQ = 0.10f * 0.10f;
+    for (auto& st : m_pending_scrapes)
+    {
+        const bool sameNode = (nodeIdx != NODENUM_INVALID && st.nodeIdx == nodeIdx);
+        if (sameNode || (nodeIdx == NODENUM_INVALID && st.worldPos.squaredDistance(worldPos) < MERGE_SQ))
+        {
+            st.intensity = std::min(1.0f, st.intensity + intensity);
+            st.radius = std::max(st.radius, radius);
+            st.worldPos = worldPos;
+            st.worldVel = st.worldVel * 0.65f + worldVel * 0.35f;
+            return;
+        }
+    }
+    if (m_pending_scrapes.size() < 128)
+    {
+        ScrapeStamp st;
+        st.nodeIdx = nodeIdx;
+        st.worldPos = worldPos;
+        st.worldVel = worldVel;
+        st.radius = Math::Clamp(radius, 0.14f, 0.36f);
+        st.intensity = Math::Clamp(intensity, 0.0f, 1.0f);
+        m_pending_scrapes.push_back(st);
+    }
+}
+
 void Actor::UpdateSurfaceScratches(float dtUpdate)
 {
     if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || !ar_nodes || ar_num_nodes <= 0)
@@ -8921,13 +8973,13 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
             if (slipLen > 0.65f)
             {
                 const float forceMag = n.nd_last_collision_force.length();
-                // Light brushing (1-3 m/s) -> clearcoat scuffs; fast grinding -> deep bare-metal gouges
-                const float rate = (slipLen - 0.55f) * (0.095f + std::min(0.24f, forceMag * 0.000022f));
-                const float add = Math::Clamp(rate * dtUpdate, 0.0f, 0.34f);
+                const float rate = (slipLen - 0.55f) * (0.085f + std::min(0.20f, forceMag * 0.000018f));
+                const float add = Math::Clamp(rate * dtUpdate, 0.0f, 0.26f);
                 if (add > 0.0008f)
                 {
                     n.nd_scrape = std::min(1.0f, n.nd_scrape + add);
-                    // Project world slip vector into chassis local (fwd, up/right) for aligned scratch streaks
+                    const float stampRad = Math::Clamp(0.16f + (slipLen - 0.7f) * 0.013f, 0.16f, 0.32f);
+                    RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, slip, add * 1.45f, stampRad);
                     const float sf = slip.dotProduct(fwd);
                     const float su = slip.dotProduct(up);
                     const float sr = slip.dotProduct(right);
@@ -8947,10 +8999,13 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
                 }
             }
         }
-        // 2. Structural crumple folds naturally flake/scuff paint around creased metal
-        if (n.nd_damaged && n.nd_scrape < 0.38f)
+        // 2. Structural crumple folds flake/scuff paint ONLY in a tight 15cm radius right at the creased node!
+        if (n.nd_damaged && n.nd_scrape < 0.24f)
         {
-            n.nd_scrape = std::min(0.38f, n.nd_scrape + 0.24f * dtUpdate);
+            const float creaseAdd = std::min(0.24f - n.nd_scrape, 0.18f * dtUpdate);
+            n.nd_scrape += creaseAdd;
+            if (creaseAdd > 0.002f)
+                RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, fwd, creaseAdd * 0.90f, 0.16f);
         }
     }
 }
@@ -9509,11 +9564,20 @@ bool Actor::RepairInPlaceStep(float dtSec)
     for (auto& sn : ar_slidenodes)
         sn.broken = false;
 
+    for (auto& fb : ar_flexbodies)
+    {
+        if (fb.DecayLocalizedScrapes(alpha * 1.6f))
+            stillDamaged = true;
+    }
+
     if (!stillDamaged)
     {
         RepairTyres();
+        m_pending_scrapes.clear();
         for (int i = 0; i < ar_num_nodes; ++i)
             ar_nodes[i].nd_scrape = 0.0f;
+        for (auto& fb : ar_flexbodies)
+            fb.DecayLocalizedScrapes(1.0f);
         ar_engine_damage = 0.0f;
         ar_radiator_damage = 0.0f;
         ar_fuel_tank_damage = 0.0f;

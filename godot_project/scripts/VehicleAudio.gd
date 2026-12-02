@@ -28,7 +28,7 @@ var _seize_player: AudioStreamPlayer = null
 var _fire_loop_player: AudioStreamPlayer = null
 var _puncture_player: AudioStreamPlayer = null
 var _explosion_wav: AudioStreamWAV = null
-var _seize_wav: AudioStreamWAV = null
+var _seize_wav: AudioStream = null
 var _fire_wav: AudioStreamWAV = null
 var _puncture_wav: AudioStreamWAV = null
 
@@ -159,26 +159,8 @@ func _build_procedural_fx_wavs() -> void:
 		exp_s[i] = clampf((sub + lp2 * 1.65) * env * 1.15, -0.98, 0.98)
 	_explosion_wav = _make_pcm16_wav(exp_s, sr, false)
 
-	# 2. Mechanical engine seizure (sharp metallic clank + piston lock crunch + winding groan, ~0.68s)
-	var sz_n := int(sr * 0.68)
-	var sz_s := PackedFloat32Array()
-	sz_s.resize(sz_n)
-	var ph_m := 0.0
-	var ph_g := 0.0
-	var lp_s := 0.0
-	for i in range(sz_n):
-		var t := float(i) / float(sr)
-		var clank_env := exp(-t * 14.0)
-		var grind_env := exp(-t * 4.8) * clampf(t / 0.015, 0.0, 1.0)
-		var f_g := lerpf(420.0, 95.0, clampf(t / 0.55, 0.0, 1.0))
-		ph_g += TAU * f_g / float(sr)
-		ph_m += TAU * 860.0 / float(sr)
-		var metallic := (sin(ph_m) * 0.5 + sin(ph_m * 2.37) * 0.35) * clank_env
-		var raw_n := rng.randf_range(-1.0, 1.0)
-		lp_s += (raw_n - lp_s) * 0.28
-		var grind := (sin(ph_g) * 0.45 + lp_s * 0.85) * grind_env
-		sz_s[i] = clampf((metallic * 0.95 + grind * 0.75), -0.95, 0.95)
-	_seize_wav = _make_pcm16_wav(sz_s, sr, false)
+	# 2. Authentic real-world mechanical engine seizure recording (CC0 rod-knock deceleration + hard metal lockup)
+	_seize_wav = _load_wav("res://assets/sounds/engine_seize.wav", false)
 
 	# 3. Vehicle fire roar + dry crackles (looped 1.4s)
 	var fr_n := int(sr * 1.4)
@@ -243,10 +225,12 @@ func play_explosion(intensity: float = 1.0) -> void:
 func play_engine_seize() -> void:
 	if _is_paused:
 		return
+	if _seize_wav == null:
+		_seize_wav = _load_wav("res://assets/sounds/engine_seize.wav", false)
 	_ensure_fx_players()
 	if is_instance_valid(_seize_player):
-		_seize_player.volume_db = -2.0
-		_seize_player.pitch_scale = randf_range(0.94, 1.06)
+		_seize_player.volume_db = -1.0
+		_seize_player.pitch_scale = randf_range(0.95, 1.05)
 		_seize_player.play(0.0)
 
 func update_fire_audio(intensity: float) -> void:

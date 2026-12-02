@@ -757,6 +757,8 @@ public:
     void                       InitEngineBayDamageZones();
     void                       UpdateEngineAndRadiatorDamage(float dtUpdate = 1.0f / 60.0f);
     void                       UpdateSurfaceScratches(float dtUpdate = 1.0f / 60.0f);
+    void                       RecordLocalScrape(NodeNum_t nodeIdx, const Ogre::Vector3& worldPos, const Ogre::Vector3& worldVel, float intensity, float radius = 0.20f);
+    std::vector<ScrapeStamp>   m_pending_scrapes;
     void                       UpdateTyrePressureAndPunctures(float dtUpdate = 1.0f / 60.0f);
     bool                       PunctureWheel(int wheelIdx = -1);
     bool                       ShredWheel(int wheelIdx = -1);

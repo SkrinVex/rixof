@@ -623,6 +623,7 @@ const KEY_PREFIX_EN_TO_RU := {
 	"SHADOW DISTANCE": "ДАЛЬНОСТЬ ТЕНЕЙ",
 	"DYNAMIC HEADLIGHTS": "ДИНАМИЧЕСКИЕ ФАРЫ",
 	"BLOOM / GLOW": "СВЕЧЕНИЕ (BLOOM)",
+	"UNIVERSAL SCRATCHES": "УНИВЕРСАЛЬНЫЕ ЦАРАПИНЫ",
 	"EXPOSURE / BRIGHTNESS": "ЯРКОСТЬ / ЭКСПОЗИЦИЯ",
 	"3D CABIN & DISTANCE ACOUSTICS": "3D АКУСТИКА (САЛОН / ДИСТАНЦИЯ)",
 	"FUEL": "ТОПЛИВО",

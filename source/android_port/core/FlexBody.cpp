@@ -187,6 +187,9 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_damage_alphas.assign(vcount, 0.0f);
     m_scrape_alphas.assign(vcount, 0.0f);
     m_scrape_dirs.assign(vcount, Ogre::Vector2(1.0f, 0.0f));
+    m_vertex_scrape.assign(vcount, 0.0f);
+    m_vertex_scrape_dir.assign(vcount, Ogre::Vector2(1.0f, 0.0f));
+    m_scrape_dirty = false;
 
     static constexpr float ORTHO_COS_LIMIT = 0.70710678f; // sqrt(2)/2 (45 degrees)
 
@@ -414,6 +417,8 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
     const Vector3 bz = basis.GetColumn(2);
 
     const size_t vcount = m_locators.size();
+    Vector3 aMin(1e9f, 1e9f, 1e9f);
+    Vector3 aMax(-1e9f, -1e9f, -1e9f);
     for (size_t i = 0; i < vcount; ++i)
     {
         const FlexLocator& loc = m_locators[i];
@@ -434,7 +439,14 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
             (pRef.x - origin.x) + diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z,
             (pRef.y - origin.y) + diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * loc.coords.z,
             (pRef.z - origin.z) + diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * loc.coords.z);
-        m_dst_positions[i] = Vector3(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
+        const Vector3 lp(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
+        m_dst_positions[i] = lp;
+        if (lp.x < aMin.x) aMin.x = lp.x;
+        if (lp.y < aMin.y) aMin.y = lp.y;
+        if (lp.z < aMin.z) aMin.z = lp.z;
+        if (lp.x > aMax.x) aMax.x = lp.x;
+        if (lp.y > aMax.y) aMax.y = lp.y;
+        if (lp.z > aMax.z) aMax.z = lp.z;
 
         const Vector3& sn = m_src_normals[i];
         const Vector3 wn = fast_normalise(Vector3(
@@ -445,13 +457,12 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
 
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
-        const float sRef = nodes[loc.ref].nd_scrape;
-        const float sX = nodes[loc.nx].nd_scrape;
-        const float sY = nodes[loc.ny].nd_scrape;
-        m_scrape_alphas[i] = std::min(1.0f, std::max(sRef, 0.68f * std::max(sX, sY)));
-        const node_t& domNd = (sRef >= sX && sRef >= sY) ? nodes[loc.ref] : ((sX >= sY) ? nodes[loc.nx] : nodes[loc.ny]);
-        m_scrape_dirs[i] = Ogre::Vector2(domNd.nd_scrape_dir_x, domNd.nd_scrape_dir_y);
+        // True localized per-vertex scratch map (zero whole-door smearing from sparse structural nodes!)
+        m_scrape_alphas[i] = (i < m_vertex_scrape.size()) ? m_vertex_scrape[i] : 0.0f;
+        m_scrape_dirs[i] = (i < m_vertex_scrape_dir.size()) ? m_vertex_scrape_dir[i] : Ogre::Vector2(1.0f, 0.0f);
     }
+    m_local_aabb_min = aMin;
+    m_local_aabb_max = aMax;
     UpdateTornTriangles();
 }
 
@@ -538,7 +549,7 @@ bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold
     const Vector3 by = basis.GetColumn(1);
     const Vector3 bz = basis.GetColumn(2);
 
-    bool needsReskin = !m_mesh_baked || deformThreshold <= 0.0f;
+    bool needsReskin = !m_mesh_baked || m_scrape_dirty || deformThreshold <= 0.0f;
     if (!needsReskin)
     {
         const float threshSq = deformThreshold * deformThreshold;
@@ -547,8 +558,7 @@ bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold
         {
             const node_t& nd = nodes[m_used_nodes[k]];
             const uint8_t dmg = nd.nd_damaged ? 1u : 0u;
-            const uint8_t scr = static_cast<uint8_t>(std::clamp(nd.nd_scrape, 0.0f, 1.0f) * 32.0f + 0.5f);
-            if (dmg != m_cached_damaged[k] || scr != m_cached_scrape[k])
+            if (dmg != m_cached_damaged[k])
             {
                 needsReskin = true;
                 break;
@@ -567,6 +577,7 @@ bool FlexBodyInstance::ComputeAdaptive(const Actor& actor, float deformThreshold
         return false;
 
     ComputeLocal(actor, origin, basis);
+    m_scrape_dirty = false;
     const size_t nUsed = m_used_nodes.size();
     for (size_t k = 0; k < nUsed; ++k)
     {
@@ -616,12 +627,8 @@ void FlexBodyInstance::Compute(const Actor& actor)
 
         m_damage_alphas[i] =
             (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
-        const float sRef = nodes[loc.ref].nd_scrape;
-        const float sX = nodes[loc.nx].nd_scrape;
-        const float sY = nodes[loc.ny].nd_scrape;
-        m_scrape_alphas[i] = std::min(1.0f, std::max(sRef, 0.68f * std::max(sX, sY)));
-        const node_t& domNd = (sRef >= sX && sRef >= sY) ? nodes[loc.ref] : ((sX >= sY) ? nodes[loc.nx] : nodes[loc.ny]);
-        m_scrape_dirs[i] = Ogre::Vector2(domNd.nd_scrape_dir_x, domNd.nd_scrape_dir_y);
+        m_scrape_alphas[i] = (i < m_vertex_scrape.size()) ? m_vertex_scrape[i] : 0.0f;
+        m_scrape_dirs[i] = (i < m_vertex_scrape_dir.size()) ? m_vertex_scrape_dir[i] : Ogre::Vector2(1.0f, 0.0f);
     }
     UpdateTornTriangles();
 }
@@ -631,7 +638,10 @@ void FlexBodyInstance::Reset(const Actor& actor)
     std::fill(m_damage_alphas.begin(), m_damage_alphas.end(), 0.0f);
     std::fill(m_scrape_alphas.begin(), m_scrape_alphas.end(), 0.0f);
     std::fill(m_scrape_dirs.begin(), m_scrape_dirs.end(), Ogre::Vector2(1.0f, 0.0f));
+    std::fill(m_vertex_scrape.begin(), m_vertex_scrape.end(), 0.0f);
+    std::fill(m_vertex_scrape_dir.begin(), m_vertex_scrape_dir.end(), Ogre::Vector2(1.0f, 0.0f));
     std::fill(m_cached_scrape.begin(), m_cached_scrape.end(), 0);
+    m_scrape_dirty = false;
     if (m_active_indices.size() != m_indices.size())
     {
         m_active_indices = m_indices;
@@ -715,11 +725,15 @@ bool FlexBodyInstance::ApplyLiteImpactDent(
         {
             const float newScr = std::min(1.0f, m_scrape_alphas[i] + w * intensity * 1.05f);
             m_scrape_alphas[i] = newScr;
+            if (i < m_vertex_scrape.size())
+                m_vertex_scrape[i] = newScr;
             if (i < m_scrape_dirs.size())
             {
                 Ogre::Vector2 sd(dirLoc.z, dirLoc.y);
                 float sl = std::sqrt(sd.x * sd.x + sd.y * sd.y);
                 m_scrape_dirs[i] = (sl > 0.05f) ? Ogre::Vector2(sd.x / sl, sd.y / sl) : Ogre::Vector2(1.0f, 0.0f);
+                if (i < m_vertex_scrape_dir.size())
+                    m_vertex_scrape_dir[i] = m_scrape_dirs[i];
             }
         }
         modified = true;
@@ -727,6 +741,110 @@ bool FlexBodyInstance::ApplyLiteImpactDent(
     if (modified)
         ++m_mesh_revision;
     return modified;
+}
+
+bool FlexBodyInstance::ApplyLocalizedScrapes(const Actor& actor, const std::vector<ScrapeStamp>& stamps)
+{
+    if (stamps.empty() || m_dst_positions.empty() || m_wheel_index >= 0)
+        return false;
+    if (m_vertex_scrape.size() != m_dst_positions.size())
+    {
+        m_vertex_scrape.assign(m_dst_positions.size(), 0.0f);
+        m_vertex_scrape_dir.assign(m_dst_positions.size(), Ogre::Vector2(1.0f, 0.0f));
+    }
+
+    const Vector3 bx = m_frame_basis.GetColumn(0);
+    const Vector3 by = m_frame_basis.GetColumn(1);
+    const Vector3 bz = m_frame_basis.GetColumn(2);
+    const size_t n = m_dst_positions.size();
+    bool modified = false;
+
+    for (const auto& st : stamps)
+    {
+        if (st.intensity <= 1e-4f || st.radius <= 0.02f)
+            continue;
+        // Anchor contact position to the exact current physics node so high-speed scrapes & multi-step frames NEVER miss!
+        const Vector3 contactWorld = (st.nodeIdx >= 0 && st.nodeIdx < actor.ar_num_nodes && actor.ar_nodes)
+            ? actor.ar_nodes[st.nodeIdx].AbsPosition
+            : st.worldPos;
+        const Vector3 hitRel = contactWorld - m_frame_origin;
+        const Vector3 hitLoc(bx.dotProduct(hitRel), by.dotProduct(hitRel), bz.dotProduct(hitRel));
+        const float r = st.radius;
+        // Fast AABB reject: untouched panels skip in nanoseconds!
+        if (hitLoc.x < m_local_aabb_min.x - r || hitLoc.x > m_local_aabb_max.x + r ||
+            hitLoc.y < m_local_aabb_min.y - r || hitLoc.y > m_local_aabb_max.y + r ||
+            hitLoc.z < m_local_aabb_min.z - r || hitLoc.z > m_local_aabb_max.z + r)
+        {
+            continue;
+        }
+
+        // Project sliding velocity into FlexBody local plane (mild vertical tilt so wall swipes streak horizontally!)
+        const Vector3 velLoc(bx.dotProduct(st.worldVel), by.dotProduct(st.worldVel), bz.dotProduct(st.worldVel));
+        float dx = (std::fabs(velLoc.x) >= std::fabs(velLoc.z)) ? velLoc.x : velLoc.z;
+        float dy = velLoc.y * 0.30f;
+        if (std::fabs(dx) < 0.25f) dx = (dx >= 0.0f ? 0.45f : -0.45f);
+        const float dl = std::sqrt(dx * dx + dy * dy);
+        if (dl > 1e-4f) { dx /= dl; dy /= dl; }
+        else { dx = 1.0f; dy = 0.0f; }
+
+        const float radSq = r * r;
+        const float invR = 1.0f / r;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const float dSq = m_dst_positions[i].squaredDistance(hitLoc);
+            if (dSq >= radSq)
+                continue;
+            const float t = 1.0f - std::sqrt(dSq) * invR;
+            const float w = t * t * (3.0f - 2.0f * t);
+            const float add = st.intensity * w;
+            if (add <= 0.002f)
+                continue;
+            const float prev = m_vertex_scrape[i];
+            const float next = std::min(1.0f, prev + add);
+            if (next > prev + 0.001f)
+            {
+                m_vertex_scrape[i] = next;
+                m_scrape_alphas[i] = next;
+                const float blend = std::clamp(add * 2.5f, 0.20f, 0.85f);
+                float nx = m_vertex_scrape_dir[i].x * (1.0f - blend) + dx * blend;
+                float ny = m_vertex_scrape_dir[i].y * (1.0f - blend) + dy * blend;
+                const float nl = std::sqrt(nx * nx + ny * ny);
+                if (nl > 0.05f)
+                {
+                    m_vertex_scrape_dir[i] = Ogre::Vector2(nx / nl, ny / nl);
+                    m_scrape_dirs[i] = m_vertex_scrape_dir[i];
+                }
+                modified = true;
+            }
+        }
+    }
+
+    if (modified)
+    {
+        m_scrape_dirty = false;
+        ++m_mesh_revision;
+    }
+    return modified;
+}
+
+bool FlexBodyInstance::DecayLocalizedScrapes(float delta)
+{
+    if (delta <= 0.0f || m_vertex_scrape.empty())
+        return false;
+    bool changed = false;
+    for (size_t i = 0; i < m_vertex_scrape.size(); ++i)
+    {
+        if (m_vertex_scrape[i] > 0.0f)
+        {
+            m_vertex_scrape[i] = std::max(0.0f, m_vertex_scrape[i] - delta);
+            if (i < m_scrape_alphas.size())
+                m_scrape_alphas[i] = m_vertex_scrape[i];
+            changed = true;
+        }
+    }
+    if (changed)
+        ++m_mesh_revision;
+    return changed;
 }
 
 // ----------------------------------------------------------------------------

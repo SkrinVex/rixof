@@ -49,6 +49,7 @@ uniform bool has_spec = false;
 uniform bool has_emission = false;
 uniform float emission_strength = 0.0;
 uniform float probe_reflect_boost = 0.0;
+uniform float scratches_enabled = 1.0;
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float paint_metallic_add = 0.0;
 uniform float paint_roughness_override = -1.0;
@@ -102,37 +103,39 @@ void fragment() {
 	float scr_metal = 0.0;
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
-	if (scr_strength > 0.015) {
-		// Triplanar projection in FlexBody local space so scratches never stretch on bad UVs & stay locked to panels
-		vec3 an = abs(v_local_norm);
-		vec2 tri_uv;
-		if (an.y > an.x && an.y > an.z) {
-			tri_uv = v_local_pos.xz;
-		} else if (an.x > an.z) {
-			tri_uv = v_local_pos.zy;
-		} else {
-			tri_uv = v_local_pos.xy;
-		}
-		// Rotate triplanar UVs along real physical sliding collision direction
-		vec2 sd = length(v_scrape_dir) > 0.15 ? normalize(v_scrape_dir) : vec2(1.0, 0.0);
-		vec2 rot_uv = vec2(tri_uv.x * sd.x + tri_uv.y * sd.y, -tri_uv.x * sd.y + tri_uv.y * sd.x);
-		// Slightly cross-angled 2nd octave breaks all tiling repetition across large hoods & doors
-		vec2 rot_uv2 = vec2(rot_uv.x * 0.992 - rot_uv.y * 0.125, rot_uv.x * 0.125 + rot_uv.y * 0.992);
-		vec3 s_main = texture(scratch_tex, rot_uv * vec2(0.75, 1.22)).rgb;
-		vec3 s_detail = texture(scratch_tex, rot_uv2 * vec2(1.68, 2.75) + vec2(0.37, 0.61)).rgb;
-		// Organic non-repeating patch mask so scratches cluster naturally at real contact points (zero uniform stripes!)
-		float organic_patch = texture(scratch_tex, tri_uv * 0.31 + vec2(s_main.g * 0.19, s_detail.g * 0.14)).g;
-		float patch_mask = smoothstep(0.08, 0.68, organic_patch * 0.46 + scr_strength * 0.94);
-		float streak_v = clamp(max(s_main.r * 1.05, s_detail.r * 0.90) * patch_mask, 0.0, 1.0);
-		// Broad scuff halo around deep scratches so glancing hits dull the clearcoat naturally
-		float scuff_halo = clamp((s_main.g * 0.5 + s_detail.g * 0.5) * scr_strength * patch_mask, 0.0, 1.0);
-		float cov = clamp(scr_strength * 2.10 * streak_v, 0.0, 1.0);
+	if (scratches_enabled > 0.5 && scr_strength > 0.015) {
+		// Smooth triplanar projection in FlexBody local space (zero hard normal seams on curved/crumpled fenders,
+		// and zero UV swirl distortion across adjacent vertices!)
+		vec3 tw = pow(abs(v_local_norm), vec3(4.0));
+		tw /= (tw.x + tw.y + tw.z + 0.0001);
+		vec2 uv_x = v_local_pos.zy;
+		vec2 uv_y = v_local_pos.xz;
+		vec2 uv_z = v_local_pos.xy;
+		// Crisp real-world automotive scratch scale (~1-4mm streaks) with 2 slightly cross-angled octaves (zero tiling!)
+		vec2 uv_x2 = vec2(uv_x.x * 0.988 - uv_x.y * 0.156, uv_x.x * 0.156 + uv_x.y * 0.988);
+		vec2 uv_y2 = vec2(uv_y.x * 0.988 - uv_y.y * 0.156, uv_y.x * 0.156 + uv_y.y * 0.988);
+		vec2 uv_z2 = vec2(uv_z.x * 0.988 - uv_z.y * 0.156, uv_z.x * 0.156 + uv_z.y * 0.988);
+		vec3 s_main = texture(scratch_tex, uv_x * vec2(1.35, 2.20)).rgb * tw.x
+		            + texture(scratch_tex, uv_y * vec2(1.35, 2.20)).rgb * tw.y
+		            + texture(scratch_tex, uv_z * vec2(1.35, 2.20)).rgb * tw.z;
+		vec3 s_detail = texture(scratch_tex, uv_x2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.x
+		              + texture(scratch_tex, uv_y2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.y
+		              + texture(scratch_tex, uv_z2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.z;
+		// Organic non-repeating patch mask so scratches feather naturally at the edge of each localized contact zone
+		float organic_patch = texture(scratch_tex, uv_x * 0.48 + vec2(0.19, 0.41)).g * tw.x
+		                    + texture(scratch_tex, uv_y * 0.48 + vec2(0.19, 0.41)).g * tw.y
+		                    + texture(scratch_tex, uv_z * 0.48 + vec2(0.19, 0.41)).g * tw.z;
+		float patch_mask = smoothstep(0.06, 0.64, organic_patch * 0.48 + scr_strength * 0.95);
+		float streak_v = clamp(max(s_main.r * 1.12, s_detail.r * 0.96) * patch_mask, 0.0, 1.0);
+		// Broad scuff halo around deep scratches so light grazes leave a realistic hazy clearcoat scuff
+		float scuff_halo = clamp((s_main.g * 0.55 + s_detail.g * 0.45) * scr_strength * patch_mask, 0.0, 1.0);
+		float cov = clamp(scr_strength * 2.25 * streak_v, 0.0, 1.0);
 		// Distinguish glossy painted panels (including BLACK/CHARCOAL/DARK-RED paint!) from dead-matte rubber trim
 		float is_painted = smoothstep(0.015, 0.065, max(luma_srgb, spec_val * 0.42));
-		float clearcoat_scuff = smoothstep(0.04, 0.34, max(cov, scuff_halo * 0.65));
-		float primer_mask = smoothstep(0.16, 0.44, cov) * is_painted;
-		float bare_metal_mask = smoothstep(0.32, 0.68, cov) * is_painted;
-		float plastic_scuff = smoothstep(0.10, 0.58, max(cov, scuff_halo * 0.50)) * (1.0 - is_painted);
+		float clearcoat_scuff = smoothstep(0.03, 0.30, max(cov, scuff_halo * 0.72));
+		float primer_mask = smoothstep(0.14, 0.42, cov) * is_painted;
+		float bare_metal_mask = smoothstep(0.30, 0.65, cov) * is_painted;
+		float plastic_scuff = smoothstep(0.08, 0.55, max(cov, scuff_halo * 0.50)) * (1.0 - is_painted);
 		// Renderer-matched colors (linear in Vulkan Mobile, sRGB in OpenGL3 Compatibility)
 		vec3 clear_tint = OUTPUT_IS_SRGB ? vec3(0.84, 0.86, 0.88) : vec3(0.65, 0.68, 0.72);
 		vec3 primer_tint = OUTPUT_IS_SRGB ? vec3(0.56, 0.58, 0.60) : vec3(0.28, 0.30, 0.32);
@@ -201,6 +204,7 @@ uniform sampler2D damage_tex : source_color;
 uniform sampler2D scratch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform bool has_damage = false;
 uniform float probe_reflect_boost = 0.0;
+uniform float scratches_enabled = 1.0;
 uniform int lamp_count = 0;
 uniform vec4 lamp_pos_rad[16];
 uniform vec4 lamp_col[16];
@@ -221,7 +225,7 @@ void fragment() {
 	vec4 base_c = texture(albedo_tex, UV);
 	float dmg_w = has_damage ? clamp(v_damage, 0.0, 1.0) : 0.0;
 	float glass_scuff = 0.0;
-	if (v_scrape > 0.08) {
+	if (scratches_enabled > 0.5 && v_scrape > 0.08) {
 		float st = texture(scratch_tex, v_local_pos.xz * 2.2 + v_local_pos.xy * 1.4).r;
 		glass_scuff = clamp((v_scrape - 0.08) * st * 0.72, 0.0, 0.65);
 	}
@@ -820,6 +824,7 @@ var light_exposure_scale: float = 1.0 # 0.70..1.35
 var light_shadow_dist_idx: int = 1 # 0=NEAR (40m), 1=MEDIUM (75m), 2=FAR (130m)
 var light_dynamic_headlights: bool = true
 var light_bloom_enabled: bool = true
+var scratches_enabled: bool = true
 var audio_acoustics_enabled: bool = true
 var _last_fpv_window_open: float = 0.0
 var _last_cam_dist: float = 5.0
@@ -837,6 +842,7 @@ var slider_fov_fpv: HSlider = null
 var btn_light_shadow_dist: Button = null
 var btn_light_headlights: Button = null
 var btn_light_bloom: Button = null
+var btn_gfx_scratches: Button = null
 var lbl_light_exposure: Label = null
 var slider_light_exposure: HSlider = null
 var btn_audio_acoustics: Button = null
@@ -850,6 +856,7 @@ var tyres_panel: PanelContainer = null
 var tyres_psi_lbl: Label = null
 var tyres_psi_slider: HSlider = null
 var tyres_wheels_box: VBoxContainer = null
+var _tyre_row_widgets: Array[Dictionary] = []
 var _gas_station_positions: Array[Vector3] = []
 var _at_gas_station: bool = false
 var _gas_prompt_panel: PanelContainer = null
@@ -2428,6 +2435,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				sm.shader = flex_glass_shader
 				if tex1 != null: sm.set_shader_parameter("albedo_tex", tex1)
 				if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
+				sm.set_shader_parameter("scratches_enabled", 1.0 if scratches_enabled else 0.0)
 				if tex2 != null:
 					sm.set_shader_parameter("damage_tex", tex2)
 					sm.set_shader_parameter("has_damage", true)
@@ -2439,6 +2447,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			sm.shader = flex_std_shader
 			if tex1 != null: sm.set_shader_parameter("albedo_tex", tex1)
 			if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
+			sm.set_shader_parameter("scratches_enabled", 1.0 if scratches_enabled else 0.0)
 			if tex2 != null:
 				sm.set_shader_parameter("damage_tex", tex2)
 				sm.set_shader_parameter("has_damage", true)
@@ -2471,6 +2480,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				sm.shader = flex_std_shader
 				sm.set_shader_parameter("albedo_tex", tex1)
 				if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
+				sm.set_shader_parameter("scratches_enabled", 1.0 if scratches_enabled else 0.0)
 				sm.set_shader_parameter("has_damage", false)
 				if tex2 != null:
 					sm.set_shader_parameter("spec_tex", tex2)
@@ -3469,6 +3479,7 @@ func _load_persistent_settings() -> void:
 		light_shadow_dist_idx = clampi(int(cfg.get_value("graphics", "light_shadow_dist_idx", 1)), 0, 2)
 		light_dynamic_headlights = bool(cfg.get_value("graphics", "light_dynamic_headlights", true))
 		light_bloom_enabled = bool(cfg.get_value("graphics", "light_bloom_enabled", OS.get_name() != "Android"))
+		scratches_enabled = bool(cfg.get_value("graphics", "scratches_enabled", true))
 		if not FRAME_LIMITS.has(frame_limit):
 			frame_limit = 60
 		if cfg.has_section_key("graphics", "gfx_preset"):
@@ -3538,6 +3549,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("graphics", "light_shadow_dist_idx", light_shadow_dist_idx)
 	cfg.set_value("graphics", "light_dynamic_headlights", light_dynamic_headlights)
 	cfg.set_value("graphics", "light_bloom_enabled", light_bloom_enabled)
+	cfg.set_value("graphics", "scratches_enabled", scratches_enabled)
 	if cfg.has_section_key("gameplay", "simplified_physics"):
 		cfg.erase_section_key("gameplay", "simplified_physics")
 	cfg.set_value("graphics", "frame_limit", frame_limit)
@@ -5558,23 +5570,58 @@ func _refresh_tyres_panel() -> void:
 	var btn_rep := tyres_panel.find_child("BtnRepairTyres", true, false) as Button
 	if btn_rep != null:
 		btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if language_code == "ru" else "REPAIR ALL TYRES"
-	for c in tyres_wheels_box.get_children():
-		c.queue_free()
 	var ws: Array = sim_node.get_wheel_states()
-	for w in ws:
-		var wi: int = int(w.get("index", 0))
+	# Rebuild row widgets ONLY when wheel count changes (NEVER queue_free buttons every 8 frames, which kills clicks mid-press!)
+	if _tyre_row_widgets.size() != ws.size():
+		_tyre_row_widgets.clear()
+		for c in tyres_wheels_box.get_children():
+			c.queue_free()
+		for idx in range(ws.size()):
+			var row_card := PanelContainer.new()
+			_style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			row_card.add_child(row)
+			var l := Label.new()
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.add_theme_font_size_override("font_size", 11)
+			row.add_child(l)
+			var pb := Button.new()
+			pb.custom_minimum_size = Vector2(96, 26)
+			pb.add_theme_font_size_override("font_size", 11)
+			var cap_slot := idx
+			pb.pressed.connect(func():
+				if sim_node == null:
+					return
+				var cur_ws: Array = sim_node.get_wheel_states()
+				if cap_slot < 0 or cap_slot >= cur_ws.size():
+					return
+				var wdict: Dictionary = cur_ws[cap_slot]
+				var wid: int = int(wdict.get("index", cap_slot))
+				var is_flat: bool = bool(wdict.get("punctured", false))
+				var ok: bool = sim_node.shred_wheel(wid) if is_flat else sim_node.puncture_wheel(wid)
+				if ok:
+					vehicle_audio.play_tyre_puncture()
+					_refresh_tyres_panel()
+			)
+			row.add_child(pb)
+			tyres_wheels_box.add_child(row_card)
+			_tyre_row_widgets.append({"card": row_card, "label": l, "btn": pb, "sig": ""})
+
+	for idx in range(ws.size()):
+		var w: Dictionary = ws[idx]
+		var wi: int = int(w.get("index", idx))
 		var wlbl: String = str(w.get("label", "W%d" % (wi + 1)))
-		var wpsi: float = float(w.get("pressure", cur_psi))
+		var wpsi: int = int(round(float(w.get("pressure", cur_psi))))
 		var wflat: bool = bool(w.get("punctured", false))
 		var wshred: bool = bool(w.get("shredded", false))
-		var row_card := PanelContainer.new()
-		_style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		row_card.add_child(row)
-		var l := Label.new()
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.add_theme_font_size_override("font_size", 11)
+		var sig := "%s|%d|%d|%d|%s" % [wlbl, wpsi, 1 if wflat else 0, 1 if wshred else 0, language_code]
+		var wd: Dictionary = _tyre_row_widgets[idx]
+		if str(wd.get("sig", "")) == sig:
+			continue
+		wd["sig"] = sig
+		var l: Label = wd["label"]
+		var pb: Button = wd["btn"]
 		if wshred:
 			l.text = "%s  •  %s" % [wlbl, "ГОЛЫЙ ДИСК" if language_code == "ru" else "BARE RIM"]
 			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
@@ -5582,12 +5629,8 @@ func _refresh_tyres_panel() -> void:
 			l.text = "%s  •  %s" % [wlbl, "СПУЩЕНО (0 PSI)" if language_code == "ru" else "FLAT (0 PSI)"]
 			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
 		else:
-			l.text = "%s  •  %d PSI" % [wlbl, int(round(wpsi))]
+			l.text = "%s  •  %d PSI" % [wlbl, wpsi]
 			l.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
-		row.add_child(l)
-		var pb := Button.new()
-		pb.custom_minimum_size = Vector2(96, 26)
-		pb.add_theme_font_size_override("font_size", 11)
 		pb.disabled = wshred
 		if wshred:
 			pb.text = "РАЗОРВАНО" if language_code == "ru" else "BLOWN"
@@ -5598,16 +5641,6 @@ func _refresh_tyres_panel() -> void:
 		else:
 			pb.text = "ПРОКОЛОТЬ" if language_code == "ru" else "PUNCTURE"
 			_style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 2)
-		var cap_wi := wi
-		var cap_flat := wflat
-		pb.pressed.connect(func():
-			var ok: bool = sim_node.shred_wheel(cap_wi) if cap_flat else sim_node.puncture_wheel(cap_wi)
-			if ok:
-				vehicle_audio.play_tyre_puncture()
-				_refresh_tyres_panel()
-		)
-		row.add_child(pb)
-		tyres_wheels_box.add_child(row_card)
 
 func _refresh_vehicle_panel() -> void:
 	_ensure_vehicle_refuel_ui()
@@ -7408,6 +7441,11 @@ func _apply_graphics_settings() -> void:
 		world_env.environment.fog_enabled = (gfx_preset >= 1)
 		world_env.environment.adjustment_enabled = true
 		world_env.environment.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
+	var scr_f := 1.0 if scratches_enabled else 0.0
+	for s in vehicle_slots:
+		for sm in s.get("shader_mats", []):
+			if sm is ShaderMaterial:
+				(sm as ShaderMaterial).set_shader_parameter("scratches_enabled", scr_f)
 	var use_fast_t: bool = (gfx_preset <= 2)
 	var use_mac_t: bool = (gfx_preset >= 2)
 	if terrain_mesh_inst != null and terrain_mesh_inst.material_override is ShaderMaterial:
@@ -7877,6 +7915,20 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		tab_graphics.add_child(btn_light_bloom)
 
+		btn_gfx_scratches = Button.new()
+		btn_gfx_scratches.name = "BtnGfxScratches"
+		btn_gfx_scratches.custom_minimum_size = Vector2(0, 44)
+		btn_gfx_scratches.add_theme_font_size_override("font_size", 14)
+		_style_button(btn_gfx_scratches, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		_attach_beta_badge(btn_gfx_scratches, "BETA")
+		btn_gfx_scratches.pressed.connect(func():
+			scratches_enabled = not scratches_enabled
+			_apply_graphics_settings()
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tab_graphics.add_child(btn_gfx_scratches)
+
 		var exp_card := PanelContainer.new()
 		_style_panel(exp_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
 		tab_graphics.add_child(exp_card)
@@ -8014,6 +8066,8 @@ func _refresh_settings_labels() -> void:
 		btn_light_headlights.text = "DYNAMIC HEADLIGHTS: " + ("ON" if light_dynamic_headlights else "OFF")
 	if btn_light_bloom != null:
 		btn_light_bloom.text = "BLOOM / GLOW: " + ("ON" if light_bloom_enabled else "OFF")
+	if btn_gfx_scratches != null:
+		btn_gfx_scratches.text = "UNIVERSAL SCRATCHES: " + ("ON" if scratches_enabled else "OFF")
 	if lbl_light_exposure != null:
 		lbl_light_exposure.text = "EXPOSURE / BRIGHTNESS: %d%%" % int(round(light_exposure_scale * 100.0))
 	if slider_light_exposure != null and absf(slider_light_exposure.value - light_exposure_scale) > 0.01:

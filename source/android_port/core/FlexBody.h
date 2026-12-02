@@ -82,6 +82,15 @@ struct FlexLocator
     float restLenY = 0.0f;
 };
 
+struct ScrapeStamp
+{
+    NodeNum_t nodeIdx = NODENUM_INVALID;
+    Ogre::Vector3 worldPos = Ogre::Vector3::ZERO;
+    Ogre::Vector3 worldVel = Ogre::Vector3::ZERO;
+    float radius = 0.20f;
+    float intensity = 0.0f;
+};
+
 class FlexBodyInstance
 {
 public:
@@ -128,6 +137,8 @@ public:
         float radius,
         float maxDepth,
         float intensity);
+    bool ApplyLocalizedScrapes(const Actor& actor, const std::vector<ScrapeStamp>& stamps);
+    bool DecayLocalizedScrapes(float delta);
 
 private:
     bool ComputeAnchorFrame(const Actor& actor, Ogre::Vector3& outOrigin, Ogre::Matrix3& outBasis) const;
@@ -149,6 +160,11 @@ private:
     std::vector<float> m_damage_alphas;
     std::vector<float> m_scrape_alphas;
     std::vector<Ogre::Vector2> m_scrape_dirs;
+    std::vector<float> m_vertex_scrape;
+    std::vector<Ogre::Vector2> m_vertex_scrape_dir;
+    Ogre::Vector3 m_local_aabb_min = Ogre::Vector3(1e9f, 1e9f, 1e9f);
+    Ogre::Vector3 m_local_aabb_max = Ogre::Vector3(-1e9f, -1e9f, -1e9f);
+    bool m_scrape_dirty = false;
 
     bool m_has_anchor = false;
     NodeNum_t m_anchor_ref = 0;

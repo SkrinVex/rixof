@@ -408,14 +408,18 @@ void RoR::ResolveInterActorCollisions(
                 const float rvSq = relVel.squaredLength();
                 if (rvSq > 2.25f)
                 {
-                    const float scrAdd = std::min(0.28f, (std::sqrt(rvSq) - 1.2f) * 0.045f);
+                    const float rv = std::sqrt(rvSq);
+                    const float scrAdd = std::min(0.24f, (rv - 1.2f) * 0.038f);
                     if (applyToHit && !hitnode.nd_tyre_node && !hitnode.nd_rim_node)
+                    {
                         hitnode.nd_scrape = std::min(1.0f, hitnode.nd_scrape + scrAdd);
+                        hitnode.nd_last_collision_slip = relVel;
+                    }
                     if (applyToOther)
                     {
-                        if (!no.nd_tyre_node && !no.nd_rim_node) no.nd_scrape = std::min(1.0f, no.nd_scrape + scrAdd * 0.85f);
-                        if (!na.nd_tyre_node && !na.nd_rim_node) na.nd_scrape = std::min(1.0f, na.nd_scrape + scrAdd * 0.85f);
-                        if (!nb.nd_tyre_node && !nb.nd_rim_node) nb.nd_scrape = std::min(1.0f, nb.nd_scrape + scrAdd * 0.85f);
+                        if (!no.nd_tyre_node && !no.nd_rim_node) { no.nd_scrape = std::min(1.0f, no.nd_scrape + scrAdd * 0.85f); no.nd_last_collision_slip = -relVel; }
+                        if (!na.nd_tyre_node && !na.nd_rim_node) { na.nd_scrape = std::min(1.0f, na.nd_scrape + scrAdd * 0.85f); na.nd_last_collision_slip = -relVel; }
+                        if (!nb.nd_tyre_node && !nb.nd_rim_node) { nb.nd_scrape = std::min(1.0f, nb.nd_scrape + scrAdd * 0.85f); nb.nd_last_collision_slip = -relVel; }
                     }
                 }
                 if (rvSq > 9.0f)
