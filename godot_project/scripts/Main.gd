@@ -915,6 +915,7 @@ var _veh_fuel_lbl: Label = null
 var _veh_fuel_bar: ProgressBar = null
 var _veh_refuel_box: VBoxContainer = null
 var tyres_panel: PanelContainer = null
+var tyres_scroll: ScrollContainer = null
 var tyres_psi_lbl: Label = null
 var tyres_psi_slider: HSlider = null
 var tyres_wheels_box: VBoxContainer = null
@@ -2380,6 +2381,21 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 		if not alb_on_file.is_empty():
 			tex_on = _load_texture(tex_dir.path_join(alb_on_file))
 
+		if tex_off == null and (bool(em.get("is_renderdash", false)) or low_n.find("guage") != -1 or low_n.find("gauge") != -1 or low_n.find("renderdash") != -1):
+			# RoR `texture dashtexture` / gauge materials without an embedded image file:
+			# bind live Rixof cockpit dashboard SubViewport (or sibling <mat>.png if shipped) so dash is NEVER solid white!
+			var sib_tex := _load_texture(tex_dir.path_join(em_str + ".png"))
+			if sib_tex != null:
+				tex_off = sib_tex
+				std.albedo_texture = sib_tex
+				std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				std.cull_mode = BaseMaterial3D.CULL_DISABLED
+			elif dash_viewport != null:
+				std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				std.cull_mode = BaseMaterial3D.CULL_DISABLED
+				std.albedo_texture = dash_viewport.get_texture()
+				std.set_meta("is_renderdash", true)
+
 		if em.has("diffuse") and em["diffuse"] is Array and (em["diffuse"] as Array).size() >= 4:
 			var dv: Array = em["diffuse"]
 			std.albedo_color = Color(float(dv[0]), float(dv[1]), float(dv[2]), float(dv[3]))
@@ -2543,15 +2559,26 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			mats[m_name] = sm
 		elif effect == "mesh_transparent":
 			var std := StandardMaterial3D.new()
+			var low_tm := m_name.to_lower()
+			var is_glass_m := (low_tm.find("window") != -1 or low_tm.find("glass") != -1 or low_tm.find("windshield") != -1)
 			std.cull_mode = BaseMaterial3D.CULL_DISABLED
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			if tex1 != null and not _is_ror_transparent_material_name(m_name) and not _is_texture_fully_transparent(tex1):
 				std.albedo_texture = tex1
 				std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				if is_glass_m:
+					# Legacy RoR `mesh_transparent` glass textures (e.g. Terex-RT-130 windows) often carry 85-95% dark alpha
+					# designed for Ogre additive specular reflection; clamp opacity so FPV cabin visibility stays crystal clear!
+					std.albedo_color = Color(0.62, 0.70, 0.78, 0.30)
+					std.roughness = 0.08
+					std.metallic = 0.18
+					std.metallic_specular = 0.85
+				else:
+					std.roughness = 0.25
 			else:
 				std.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
 				std.set_meta("ror_invisible", true)
-			std.roughness = 0.25
+				std.roughness = 0.25
 			mats[m_name] = std
 		else:
 			var low_n := m_name.to_lower()
@@ -2979,7 +3006,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				if not pm_name.is_empty():
 					slot["mat_bindings"].append({"mi": prop_mi, "surf": -1, "mat_name": pm_name})
 			for material_name in prop_mats:
-				if material_name.to_lower() == "renderdash":
+				var m_low := material_name.to_lower()
+				if m_low == "renderdash" or m_low.find("guage") != -1 or m_low.find("gauge") != -1:
 					slot["has_dashboard"] = true
 			var low_p: String = p_stem.to_lower()
 			var is_prop_pack: bool = (str(entry.get("category", "")) == "prop")
@@ -5768,16 +5796,18 @@ func _ensure_tyres_panel() -> void:
 		)
 		p_hb.add_child(pb)
 
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 128)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(scroll)
+	tyres_scroll = ScrollContainer.new()
+	tyres_scroll.name = "TyresScroll"
+	tyres_scroll.custom_minimum_size = Vector2(0, 128)
+	tyres_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tyres_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(tyres_scroll)
 
 	tyres_wheels_box = VBoxContainer.new()
 	tyres_wheels_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tyres_wheels_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	tyres_wheels_box.add_theme_constant_override("separation", 5)
-	scroll.add_child(tyres_wheels_box)
+	tyres_scroll.add_child(tyres_wheels_box)
 
 	var btn_rep := Button.new()
 	btn_rep.name = "BtnRepairTyres"
@@ -5812,20 +5842,24 @@ func _refresh_tyres_panel() -> void:
 			c.queue_free()
 		for idx in range(ws.size()):
 			var row_card := PanelContainer.new()
+			row_card.mouse_filter = Control.MOUSE_FILTER_PASS
 			_style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
 			var row := HBoxContainer.new()
+			row.mouse_filter = Control.MOUSE_FILTER_PASS
 			row.add_theme_constant_override("separation", 6)
 			row_card.add_child(row)
 			var l := Label.new()
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.add_theme_font_size_override("font_size", 11)
 			row.add_child(l)
 			var pb := Button.new()
+			pb.mouse_filter = Control.MOUSE_FILTER_PASS
 			pb.custom_minimum_size = Vector2(96, 26)
 			pb.add_theme_font_size_override("font_size", 11)
 			var cap_slot := idx
 			pb.pressed.connect(func():
-				if sim_node == null:
+				if _ui_scroll_accum > 12.0 or sim_node == null:
 					return
 				var cur_ws: Array = sim_node.get_wheel_states()
 				if cap_slot < 0 or cap_slot >= cur_ws.size():
@@ -8555,6 +8589,8 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 			cands.append(commands_scroll)
 		if couplers_panel != null and couplers_panel.visible:
 			cands.append(couplers_scroll)
+		if tyres_panel != null and tyres_panel.visible and tyres_scroll != null:
+			cands.append(tyres_scroll)
 	for sc in cands:
 		if sc != null and is_instance_valid(sc) and (sc as ScrollContainer).is_visible_in_tree():
 			if (sc as ScrollContainer).get_global_rect().has_point(pos):

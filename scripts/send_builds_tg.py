@@ -53,7 +53,17 @@ DEFAULT_S3_ENV_CANDIDATES = [
 DEFAULT_APK = ROOT / "build" / "rixof-release.apk"
 DEFAULT_WIN = ROOT / "build" / "Rixof-Windows-x86_64.zip"
 DEFAULT_LINUX = ROOT / "build" / "Rixof-Linux-x86_64.zip"
+DEFAULT_SPLASH_PHOTO = ROOT / "godot_project" / "assets" / "ui" / "splash_rixof.png"
 CLOUD_API_LIMIT_BYTES = 50 * 1024 * 1024
+
+
+def read_app_version() -> str:
+    pg = ROOT / "godot_project" / "project.godot"
+    if pg.is_file():
+        m = re.search(r'^config/version="([^"]+)"', pg.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            return m.group(1).strip()
+    return "1.2"
 
 
 def load_env(path: Path, required: bool = True) -> dict:
@@ -155,9 +165,9 @@ def classify_artifact(file_path: Path) -> tuple[str, str, str, str]:
     if low.endswith(".apk"):
         return ("android", "Android (APK)", "Rixof-Android.apk", "application/vnd.android.package-archive")
     if "windows" in low or low.endswith(".exe"):
-        return ("windows", "Windows (x64 ZIP)", "Rixof-Windows-x86_64.zip", "application/zip")
+        return ("windows", "Windows (x64)", "Rixof-Windows-x86_64.zip", "application/zip")
     if "linux" in low:
-        return ("linux", "Linux (x64 ZIP)", "Rixof-Linux-x86_64.zip", "application/zip")
+        return ("linux", "Linux (x64)", "Rixof-Linux-x86_64.zip", "application/zip")
     return ("file", file_path.name, file_path.name, "application/octet-stream")
 
 
@@ -361,7 +371,7 @@ def send_file(
     token: str,
     chat_id: str,
     file_path: Path,
-    custom_caption: str = "",
+    app_version: str = "",
     api_key: str = "",
     s3_info: dict | None = None,
 ) -> None:
@@ -378,15 +388,9 @@ def send_file(
             f"  python3 scripts/send_builds_tg.py --set-api-url <YOUR_LOCAL_BOT_API_URL> --logout-cloud"
         )
 
-    mtime = datetime.datetime.fromtimestamp(file_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
-    digest = s3_info["sha256_short"] if s3_info else sha256_short(file_path)
-    meta_line = f"Rixof: {file_path.name}\nSize: {size_mb:.1f} MB | Built: {mtime} | SHA256: {digest}"
-    if s3_info and s3_info.get("public_url"):
-        meta_line += f"\nПрямая ссылка: {s3_info['public_url']}"
-    caption = f"{custom_caption}\n\n{meta_line}" if custom_caption else meta_line
-    # Telegram document caption hard limit is 1024 chars
-    if len(caption) > 1000:
-        caption = meta_line
+    _, display_label, _, _ = classify_artifact(file_path)
+    ver_s = f" {app_version}" if app_version else ""
+    caption = f"Rixof{ver_s} — {display_label}"
 
     url = f"{base_url.rstrip('/')}/bot{token}/sendDocument"
     cmd = [
@@ -414,26 +418,71 @@ def send_file(
     print(f"[TG] Sent {file_path.name} successfully (message_id={msg_id})!")
 
 
+def send_photo_post(
+    base_url: str,
+    token: str,
+    chat_id: str,
+    photo_path: Path,
+    caption: str,
+    api_key: str = "",
+) -> None:
+    is_cloud = "api.telegram.org" in base_url.lower()
+    url = f"{base_url.rstrip('/')}/bot{token}/sendPhoto"
+    cmd = [
+        "curl", "-sS", "--fail-with-body",
+        "--max-time", "120",
+        "-X", "POST", url,
+    ]
+    if api_key and not is_cloud:
+        cmd.extend(["-H", f"X-Rixof-Bot-Key: {api_key}"])
+    cmd.extend([
+        "-F", f"chat_id={chat_id}",
+        "-F", f"photo=@{photo_path}",
+    ])
+    if caption:
+        cmd.extend(["-F", f"caption={caption}"])
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    raw = proc.stdout.strip() or proc.stderr.strip()
+    try:
+        resp = json.loads(proc.stdout)
+    except Exception:
+        resp = {"ok": False, "description": raw}
+    if proc.returncode != 0 or not resp.get("ok"):
+        raise RuntimeError(f"sendPhoto failed: {resp.get('description', raw)}")
+    msg_id = (resp.get("result") or {}).get("message_id")
+    print(f"[TG] Sent release post with splash banner (message_id={msg_id})!")
+
+
 def send_release_summary_message(
     base_url: str,
     token: str,
     chat_id: str,
     notes_text: str,
     uploaded_infos: list[dict],
+    app_version: str = "",
+    photo_path: Path | None = None,
     api_key: str = "",
 ) -> None:
-    if not uploaded_infos:
-        return
     parts: list[str] = []
     if notes_text.strip():
         parts.append(notes_text.strip())
-    link_lines = ["Ссылки на скачивание (проверены в облаке):"]
-    for info in uploaded_infos:
-        link_lines.append(
-            f"• {info['label']} ({info['size_mb']:.1f} МБ): {info['public_url']}"
-        )
-    parts.append("\n".join(link_lines))
-    text = "\n\n".join(parts)
+    if uploaded_infos:
+        ver_s = f" {app_version}" if app_version else ""
+        link_lines = [f"Скачать Rixof{ver_s}:"]
+        for info in uploaded_infos:
+            link_lines.append(f"• {info['label']}: {info['public_url']}")
+        parts.append("\n".join(link_lines))
+    text = "\n\n".join(parts).strip()
+    if not text and (photo_path is None or not photo_path.is_file()):
+        return
+
+    # Attach stylish splash banner directly to the channel-ready release post!
+    if photo_path is not None and photo_path.is_file():
+        if len(text) <= 1024:
+            send_photo_post(base_url, token, chat_id, photo_path, text, api_key=api_key)
+            return
+        # Fallback if text exceeds Telegram's 1024-char photo caption limit
+        send_photo_post(base_url, token, chat_id, photo_path, "", api_key=api_key)
 
     resp = api_json(
         base_url,
@@ -450,7 +499,7 @@ def send_release_summary_message(
     if not resp.get("ok"):
         raise RuntimeError(f"sendMessage failed: {resp.get('description', resp)}")
     msg_id = (resp.get("result") or {}).get("message_id")
-    print(f"[TG] Sent formatted release post with verified download links (message_id={msg_id})!")
+    print(f"[TG] Sent clean release post (message_id={msg_id})!")
 
 
 def main() -> int:
@@ -458,6 +507,8 @@ def main() -> int:
     ap.add_argument("targets", nargs="*", help="Targets: all | apk | windows | linux | <file paths>")
     ap.add_argument("--caption", default="", help="Optional release notes text")
     ap.add_argument("--notes-file", default="", help="Optional path to UTF-8 text file with full release notes")
+    ap.add_argument("--photo", default="", help="Optional banner image path for release post (defaults to splash_rixof.png)")
+    ap.add_argument("--no-photo", action="store_true", help="Send release post without banner image")
     ap.add_argument("--no-s3", action="store_true", help="Skip uploading builds to Yandex Cloud KZ S3")
     ap.add_argument("--s3-only", action="store_true", help="Only upload & verify builds in Yandex Cloud KZ S3 (no Telegram)")
     ap.add_argument("--set-api-url", default="", help="Save local Dokploy Bot API URL into telegram.env")
@@ -544,14 +595,28 @@ def main() -> int:
     if args.s3_only:
         return 0
 
-    # 2. Send files to Telegram + final ready-to-forward release post with verified links
+    # 2. Send clean release post (with splash banner + verified download links) & build files to Telegram
+    app_ver = read_app_version()
+    banner_path: Path | None = None
+    if not args.no_photo:
+        cand_photo = Path(args.photo) if args.photo else DEFAULT_SPLASH_PHOTO
+        if cand_photo.is_file():
+            banner_path = cand_photo
+
     chat_id = resolve_and_verify_chat_id(cfg, env_path)
+    if uploaded_infos or notes_text.strip():
+        send_release_summary_message(
+            base_url,
+            token,
+            chat_id,
+            notes_text,
+            uploaded_infos,
+            app_version=app_ver,
+            photo_path=banner_path,
+            api_key=api_key,
+        )
     for fp in files:
-        send_file(base_url, token, chat_id, fp, "", api_key=api_key, s3_info=s3_results.get(fp))
-    if uploaded_infos:
-        send_release_summary_message(base_url, token, chat_id, notes_text, uploaded_infos, api_key=api_key)
-    elif notes_text.strip():
-        api_json(base_url, token, "sendMessage", {"chat_id": chat_id, "text": notes_text.strip()}, api_key=api_key)
+        send_file(base_url, token, chat_id, fp, app_version=app_ver, api_key=api_key, s3_info=s3_results.get(fp))
     return 0
 
 

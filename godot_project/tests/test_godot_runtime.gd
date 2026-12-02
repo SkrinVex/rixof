@@ -3839,6 +3839,18 @@ end
 		var ss2_list: Array = ss2_meta.get("sound_sources", [])
 		check(ss2_list.has("terex-rt-130-engine") and ss2_list.has("terex-rt-130-horn") and not ss2_list.has("-2"),
 			"B28 ModImporter parses 3-column RoR soundsources2 script names (got=%s)" % str(ss2_list))
+
+		# B29: TyresPanel ScrollContainer registered in universal mobile touch-drag scroll handler
+		main._set_app_state(main.AppState.PLAYING)
+		main._ensure_tyres_panel()
+		main.tyres_panel.visible = true
+		main._refresh_tyres_panel()
+		await process_frame
+		var ts_rect: Rect2 = main.tyres_scroll.get_global_rect() if main.tyres_scroll != null else Rect2()
+		var hit_sc: ScrollContainer = main._find_scroll_container_at(ts_rect.get_center())
+		check(main.tyres_scroll != null and hit_sc == main.tyres_scroll,
+			"B29 TyresPanel touch-drag scroll registers TyresScroll in _find_scroll_container_at")
+		main.tyres_panel.visible = false
 		Loc.set_lang("en")
 
 	main.queue_free()
