@@ -283,13 +283,24 @@ func enqueue_mod(mod_meta: Dictionary, is_update: bool = false) -> void:
 		if st in ["queued", "downloading", "verifying", "installing"]:
 			return
 
-	var dl_url := client.resolve_url(str(mod_meta.get("download_url", "/api/v1/mods/" + hub_id + "/download")))
+	var candidates: Array = []
+	if client != null:
+		candidates = client.build_download_candidates(mod_meta)
+	var dl_url := ""
+	if not candidates.is_empty():
+		dl_url = str((candidates[0] as Dictionary).get("url", ""))
+	else:
+		dl_url = client.resolve_url(str(mod_meta.get("download_url", "/api/v1/mods/" + hub_id + "/download"))) if client != null else str(mod_meta.get("download_url", ""))
+		candidates = [{"id": "primary", "name": "Основной (Европа)", "name_en": "Primary (Europe)", "region": "eu", "url": dl_url}]
 	var part_path := DOWNLOAD_DIR.path_join(hub_id + ".zip.part")
 	var t := {
 		"hub_id": hub_id,
 		"title": str(mod_meta.get("title", hub_id)),
 		"version": str(mod_meta.get("version", mod_meta.get("latest_version", "1.0.0"))),
 		"download_url": dl_url,
+		"download_candidates": candidates,
+		"active_server": "",
+		"failover_used": false,
 		"expected_size": int(mod_meta.get("archive_size", 0)),
 		"expected_sha256": str(mod_meta.get("archive_sha256", "")).to_lower(),
 		"part_path": part_path,
@@ -332,8 +343,15 @@ func retry_task(hub_id: String) -> void:
 	if not tasks.has(hub_id):
 		return
 	var t: Dictionary = tasks[hub_id]
+	if client != null and t.get("mod_meta") is Dictionary:
+		var cands := client.build_download_candidates(t["mod_meta"] as Dictionary)
+		if not cands.is_empty():
+			t["download_candidates"] = cands
+			t["download_url"] = str((cands[0] as Dictionary).get("url", t.get("download_url", "")))
 	t["state"] = "queued"
 	t["error"] = ""
+	t["active_server"] = ""
+	t["failover_used"] = false
 	t["speed_bps"] = 0.0
 	t["eta_seconds"] = -1.0
 	_mutex.lock()
@@ -393,12 +411,17 @@ func _start_download_worker(hub_id: String) -> void:
 
 	var th := Thread.new()
 	_active_threads[hub_id] = th
+	var cands: Array = t.get("download_candidates", [])
+	if cands.is_empty():
+		cands = [{"id": "primary", "name": "Основной (Европа)", "name_en": "Primary (Europe)", "region": "eu", "url": str(t["download_url"])}]
 	var cfg := {
 		"hub_id": hub_id,
 		"url": str(t["download_url"]),
+		"candidates": cands.duplicate(true),
 		"part_path": str(t["part_path"]),
 		"expected_size": int(t["expected_size"]),
 		"expected_sha256": str(t["expected_sha256"]),
+		"is_ru": Loc.is_ru(),
 	}
 	th.start(_download_thread_fn.bind(cfg))
 
@@ -422,10 +445,25 @@ func _parse_url(raw: String) -> Dictionary:
 		port = int(host_port.substr(colon + 1))
 	return {"tls": use_tls, "host": host, "port": port, "path": path}
 
-func _download_thread_fn(cfg: Dictionary) -> void:
-	var hub_id: String = cfg["hub_id"]
-	var part_path: String = cfg["part_path"]
-	var parsed := _parse_url(str(cfg["url"]))
+func _resolve_redirect_url(base_url: String, loc: String) -> String:
+	var l := loc.strip_edges()
+	if l.is_empty():
+		return ""
+	if l.begins_with("http://") or l.begins_with("https://"):
+		return l
+	var p := _parse_url(base_url)
+	var scheme := "https" if bool(p["tls"]) else "http"
+	var def_port := 443 if bool(p["tls"]) else 80
+	var port_part := (":%d" % int(p["port"])) if int(p["port"]) != def_port else ""
+	var origin := "%s://%s%s" % [scheme, str(p["host"]), port_part]
+	if l.begins_with("/"):
+		return origin + l
+	return origin + "/" + l
+
+func _download_single_attempt(hub_id: String, raw_url: String, part_path: String, exp_sz: int, redirects_left: int = 5) -> Dictionary:
+	var parsed := _parse_url(raw_url)
+	if str(parsed.get("host", "")).is_empty():
+		return {"ok": false, "retryable": false, "downloaded": 0, "progressed": false, "error": Loc.rf("Некорректный URL загрузки.")}
 
 	# Check existing partial file for HTTP Range resume
 	var existing_bytes: int = 0
@@ -434,7 +472,6 @@ func _download_thread_fn(cfg: Dictionary) -> void:
 		if ef != null:
 			existing_bytes = ef.get_length()
 			ef.close()
-	var exp_sz: int = int(cfg["expected_size"])
 	if exp_sz > 0 and existing_bytes > exp_sz:
 		DirAccess.remove_absolute(part_path)
 		existing_bytes = 0
@@ -443,26 +480,22 @@ func _download_thread_fn(cfg: Dictionary) -> void:
 	var tls_opts := TLSOptions.client() if bool(parsed["tls"]) else null
 	var cerr := hc.connect_to_host(str(parsed["host"]), int(parsed["port"]), tls_opts)
 	if cerr != OK:
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Не удалось подключиться к серверу загрузки."), 0)
-		return
+		return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Не удалось подключиться к серверу загрузки.")}
 
 	var start_ms := Time.get_ticks_msec()
 	while hc.get_status() == HTTPClient.STATUS_CONNECTING or hc.get_status() == HTTPClient.STATUS_RESOLVING:
 		if _is_cancelled(hub_id):
 			hc.close()
-			call_deferred("_on_download_finished", hub_id, false, "__cancelled__", 0)
-			return
+			return {"ok": false, "cancelled": true, "downloaded": existing_bytes}
 		hc.poll()
 		if Time.get_ticks_msec() - start_ms > 15000:
 			hc.close()
-			call_deferred("_on_download_finished", hub_id, false, Loc.rf("Таймаут подключения к серверу."), 0)
-			return
+			return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Таймаут подключения к серверу.")}
 		OS.delay_msec(15)
 
 	if hc.get_status() != HTTPClient.STATUS_CONNECTED:
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Соединение с сервером не установлено."), 0)
-		return
+		return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Соединение с сервером не установлено.")}
 
 	var headers := PackedStringArray(["User-Agent: Rixof-ModHub-Client/1.0"])
 	if existing_bytes > 0:
@@ -470,34 +503,46 @@ func _download_thread_fn(cfg: Dictionary) -> void:
 
 	if hc.request(HTTPClient.METHOD_GET, str(parsed["path"]), headers) != OK:
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Ошибка отправки запроса скачивания."), 0)
-		return
+		return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Ошибка отправки запроса скачивания.")}
 
+	var req_ms := Time.get_ticks_msec()
 	while hc.get_status() == HTTPClient.STATUS_REQUESTING:
 		if _is_cancelled(hub_id):
 			hc.close()
-			call_deferred("_on_download_finished", hub_id, false, "__cancelled__", 0)
-			return
+			return {"ok": false, "cancelled": true, "downloaded": existing_bytes}
 		hc.poll()
+		if Time.get_ticks_msec() - req_ms > 15000:
+			hc.close()
+			return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Превышено время ожидания ответа сервера.")}
 		OS.delay_msec(10)
 
 	if not hc.has_response():
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Сервер не вернул ответ."), 0)
-		return
+		return {"ok": false, "retryable": true, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Сервер не вернул ответ.")}
 
 	var code := hc.get_response_code()
+	if code in [301, 302, 303, 307, 308] and redirects_left > 0:
+		var hdrs := hc.get_response_headers_as_dictionary()
+		var loc := ""
+		for hk in hdrs.keys():
+			if str(hk).to_lower() == "location":
+				loc = str(hdrs[hk]).strip_edges()
+				break
+		hc.close()
+		var next_url := _resolve_redirect_url(raw_url, loc)
+		if not next_url.is_empty():
+			return _download_single_attempt(hub_id, next_url, part_path, exp_sz, redirects_left - 1)
+		return {"ok": false, "retryable": false, "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Сервер вернул некорректное перенаправление.")}
+
 	var resp_len := hc.get_response_body_length()
 	var resume_ok := (code == 206 and existing_bytes > 0)
 	if code == 416 and existing_bytes > 0 and exp_sz > 0 and existing_bytes == exp_sz:
 		# Already fully downloaded on disk — proceed directly to verification!
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, true, "", existing_bytes)
-		return
+		return {"ok": true, "downloaded": existing_bytes}
 	if code != 200 and code != 206:
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Сервер вернул ошибку загрузки (%d).") % code, 0)
-		return
+		return {"ok": false, "retryable": (code >= 500 or code == 429 or code == 408), "downloaded": existing_bytes, "progressed": false, "error": Loc.rf("Сервер вернул ошибку загрузки (%d).") % code}
 
 	var out_fa: FileAccess = null
 	var downloaded := 0
@@ -516,32 +561,36 @@ func _download_thread_fn(cfg: Dictionary) -> void:
 			total = resp_len
 	if out_fa == null:
 		hc.close()
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Недостаточно прав или места для записи файла."), 0)
-		return
+		return {"ok": false, "retryable": false, "downloaded": 0, "progressed": false, "error": Loc.rf("Недостаточно прав или места для записи файла.")}
 
 	var dl_start_ms := Time.get_ticks_msec()
 	var session_bytes := 0
 	var last_emit_ms := dl_start_ms
+	var last_data_ms := dl_start_ms
+	var stalled := false
 
 	while hc.get_status() == HTTPClient.STATUS_BODY:
 		if _is_cancelled(hub_id):
 			out_fa.close()
 			hc.close()
-			call_deferred("_on_download_finished", hub_id, false, "__cancelled__", downloaded)
-			return
+			return {"ok": false, "cancelled": true, "downloaded": downloaded}
 		hc.poll()
 		var chunk := hc.read_response_body_chunk()
+		var now_ms := Time.get_ticks_msec()
 		if chunk.size() > 0:
 			out_fa.store_buffer(chunk)
 			downloaded += chunk.size()
 			session_bytes += chunk.size()
-			var now_ms := Time.get_ticks_msec()
+			last_data_ms = now_ms
 			if now_ms - last_emit_ms >= 120:
 				last_emit_ms = now_ms
 				var elapsed := maxf(0.05, float(now_ms - dl_start_ms) / 1000.0)
 				var speed := float(session_bytes) / elapsed
 				call_deferred("_on_download_progress", hub_id, downloaded, total, speed)
 		else:
+			if now_ms - last_data_ms > 15000:
+				stalled = true
+				break
 			OS.delay_msec(8)
 
 	out_fa.flush()
@@ -549,14 +598,82 @@ func _download_thread_fn(cfg: Dictionary) -> void:
 	var end_status := hc.get_status()
 	hc.close()
 
+	if stalled:
+		return {"ok": false, "retryable": true, "downloaded": downloaded, "progressed": session_bytes > 0, "error": Loc.rf("Загрузка зависла (таймаут потока данных).")}
 	if end_status != HTTPClient.STATUS_CONNECTED and end_status != HTTPClient.STATUS_DISCONNECTED:
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Соединение прервано во время скачивания."), downloaded)
-		return
+		return {"ok": false, "retryable": true, "downloaded": downloaded, "progressed": session_bytes > 0, "error": Loc.rf("Соединение прервано во время скачивания.")}
 	if total > 0 and downloaded < total:
-		call_deferred("_on_download_finished", hub_id, false, Loc.rf("Загрузка прервалась (%d / %d байт). Нажмите «Повторить» для докачки.") % [downloaded, total], downloaded)
-		return
+		return {"ok": false, "retryable": true, "downloaded": downloaded, "progressed": session_bytes > 0, "error": Loc.rf("Загрузка прервалась (%d / %d байт). Нажмите «Повторить» для докачки.") % [downloaded, total]}
 
-	call_deferred("_on_download_finished", hub_id, true, "", downloaded)
+	return {"ok": true, "downloaded": downloaded}
+
+func _download_thread_fn(cfg: Dictionary) -> void:
+	var hub_id: String = cfg["hub_id"]
+	var part_path: String = cfg["part_path"]
+	var exp_sz: int = int(cfg["expected_size"])
+	var is_ru: bool = bool(cfg.get("is_ru", true))
+	var candidates: Array = cfg.get("candidates", [])
+	if candidates.is_empty():
+		candidates = [{"id": "primary", "name": "Основной (Европа)", "name_en": "Primary (Europe)", "url": str(cfg["url"])}]
+
+	var last_err := Loc.rf("Не удалось скачать модификацию.")
+	var last_downloaded := 0
+
+	for ci in range(candidates.size()):
+		var cand: Dictionary = candidates[ci] if candidates[ci] is Dictionary else {"url": str(candidates[ci])}
+		var cand_url := str(cand.get("url", "")).strip_edges()
+		if cand_url.is_empty():
+			continue
+		var srv_name := str(cand.get("name", "")) if is_ru else str(cand.get("name_en", cand.get("name", "")))
+		if srv_name.is_empty():
+			srv_name = str(cand.get("id", "mirror"))
+		call_deferred("_on_download_server_changed", hub_id, srv_name, ci > 0)
+
+		# Try up to 3 automatic attempts per mirror (seamless HTTP Range resume on mid-stream drops),
+		# then immediately failover to the next mirror preserving already downloaded bytes in .part!
+		var max_attempts := 3
+		for attempt in range(max_attempts):
+			if _is_cancelled(hub_id):
+				call_deferred("_on_download_finished", hub_id, false, "__cancelled__", last_downloaded)
+				return
+			if attempt > 0:
+				var wait_ms := 800 if attempt == 1 else 1600
+				var waited := 0
+				while waited < wait_ms:
+					if _is_cancelled(hub_id):
+						call_deferred("_on_download_finished", hub_id, false, "__cancelled__", last_downloaded)
+						return
+					OS.delay_msec(50)
+					waited += 50
+
+			var res := _download_single_attempt(hub_id, cand_url, part_path, exp_sz, 5)
+			last_downloaded = int(res.get("downloaded", last_downloaded))
+			if bool(res.get("cancelled", false)):
+				call_deferred("_on_download_finished", hub_id, false, "__cancelled__", last_downloaded)
+				return
+			if bool(res.get("ok", false)):
+				call_deferred("_on_download_finished", hub_id, true, "", last_downloaded)
+				return
+			last_err = str(res.get("error", last_err))
+			var retryable := bool(res.get("retryable", false))
+			var progressed := bool(res.get("progressed", false))
+			# If a secondary mirror exists and this mirror didn't make progress at all (connect fail / 404 / instant stall),
+			# failover immediately after 1 retry instead of stalling the user!
+			if not retryable:
+				break
+			if ci + 1 < candidates.size() and not progressed and attempt >= 1:
+				break
+
+	call_deferred("_on_download_finished", hub_id, false, last_err, last_downloaded)
+
+func _on_download_server_changed(hub_id: String, server_name: String, is_failover: bool) -> void:
+	if not tasks.has(hub_id):
+		return
+	var t: Dictionary = tasks[hub_id]
+	t["active_server"] = server_name
+	if is_failover:
+		t["failover_used"] = true
+	task_updated.emit(hub_id, t.duplicate())
 
 func _on_download_progress(hub_id: String, downloaded: int, total: int, speed_bps: float) -> void:
 	if not tasks.has(hub_id):
@@ -630,15 +747,21 @@ func _verify_and_install_thread(t_copy: Dictionary) -> void:
 	var cover_bytes := PackedByteArray()
 	if client != null:
 		var cover_urls: Array[String] = []
-		for raw_u in [str(mod_meta.get("primary_image_url", "")), str(mod_meta.get("thumbnail_url", ""))]:
-			if not raw_u.is_empty() and not cover_urls.has(raw_u):
-				cover_urls.append(raw_u)
+		for u in client.pick_image_urls(str(mod_meta.get("primary_image_url", "")), str(mod_meta.get("primary_image_mirror_url", ""))):
+			if not cover_urls.has(u):
+				cover_urls.append(u)
+		for u in client.pick_image_urls(str(mod_meta.get("thumbnail_url", "")), str(mod_meta.get("thumbnail_mirror_url", ""))):
+			if not cover_urls.has(u):
+				cover_urls.append(u)
 		for img_item in mod_meta.get("images", []):
 			if img_item is Dictionary:
-				for ik in ["url", "image_url", "thumb_url"]:
-					var iu := str((img_item as Dictionary).get(ik, ""))
-					if not iu.is_empty() and not cover_urls.has(iu):
-						cover_urls.append(iu)
+				var idict := img_item as Dictionary
+				for u in client.pick_image_urls(str(idict.get("url", idict.get("image_url", ""))), str(idict.get("mirror_url", ""))):
+					if not cover_urls.has(u):
+						cover_urls.append(u)
+				for u in client.pick_image_urls(str(idict.get("thumb_url", "")), str(idict.get("thumb_mirror_url", ""))):
+					if not cover_urls.has(u):
+						cover_urls.append(u)
 		for cu in cover_urls:
 			cover_bytes = client.get_cached_image_bytes(cu)
 			if cover_bytes.size() >= 16:
@@ -803,6 +926,9 @@ func _refresh_drawer_ui() -> void:
 			info.add_theme_color_override("font_color", Color(1.0, 0.56, 0.52))
 		else:
 			var parts: Array[String] = []
+			var srv_nm := str(t.get("active_server", "")).strip_edges()
+			if not srv_nm.is_empty():
+				parts.append(srv_nm)
 			if tot_mb > 0.0:
 				parts.append(Loc.rf("%.1f / %.1f МБ") % [dl_mb, tot_mb])
 			elif dl_mb > 0.0:

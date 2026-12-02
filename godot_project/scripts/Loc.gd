@@ -573,6 +573,22 @@ const RU_TO_EN := {
 	"СПЕЦТЕХНИКА": "HEAVY MACHINERY",
 	"ПРИЦЕПЫ": "TRAILERS",
 	"ПРОЧИЙ ТРАНСПОРТ": "OTHER VEHICLES",
+
+	# ModHub Mirror / Download Server Selector
+	"Настройки Mod Hub": "Mod Hub Settings",
+	"СЕРВЕР ЗАГРУЗКИ (РЕГИОН)": "DOWNLOAD SERVER (REGION)",
+	"АВТО (ПО РЕГИОНУ)": "AUTO (BY REGION)",
+	"YANDEX CLOUD (СНГ / KZ)": "YANDEX CLOUD (CIS / KZ)",
+	"ОСНОВНОЙ (ЕВРОПА)": "PRIMARY (EUROPE)",
+	"Основной (Европа)": "Primary (Europe)",
+	"Европа": "Europe",
+	"При обрыве связи клиент автоматически докачивает файл с резервного зеркала (Yandex Cloud KZ / Европа).": "If a download drops, the client automatically resumes from the backup mirror (Yandex Cloud KZ / Europe).",
+	"Доступно зеркало Yandex Cloud KZ. При обрыве связи скачивание автоматически продолжится с резервного сервера.": "Yandex Cloud KZ mirror is active. Interrupted downloads automatically resume from the backup server.",
+	"При обрыве связи клиент автоматически докачивает файл и переключается на резервное зеркало, как только оно активно на сервере.": "Interrupted downloads automatically resume and fail over to the backup mirror whenever it is active on the server.",
+	"Некорректный URL загрузки.": "Invalid download URL.",
+	"Сервер вернул некорректное перенаправление.": "Server returned an invalid redirect.",
+	"Загрузка зависла (таймаут потока данных).": "Download stalled (data stream timeout).",
+	"Не удалось скачать модификацию.": "Failed to download modification.",
 }
 
 const KEY_PREFIX_EN_TO_RU := {

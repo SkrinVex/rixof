@@ -6,17 +6,23 @@ class_name ModHubClient
 # strict offline handling (never presents stale online catalog as downloadable).
 
 signal connectivity_changed(online: bool, message: String)
+signal mirrors_updated(mirrors: Array)
+signal mirror_mode_changed(mode: String)
 
 const DEFAULT_API_BASE_URL := "https://repo-rixof.nyxora.top"
 const CACHE_ROOT := "user://modhub_cache"
 const CACHE_IMAGES_DIR := "user://modhub_cache/images"
 const CACHE_META_DIR := "user://modhub_cache/meta"
+const PREFS_PATH := "user://modhub_cache/prefs.cfg"
+const MIRROR_MODES := ["auto", "yandex_kz", "primary"]
 const MAX_MEM_TEXTURES := 48
 const REQUEST_TIMEOUT_SEC := 12.0
 
 var api_base_url: String = DEFAULT_API_BASE_URL
 var is_online: bool = false
 var last_error: String = ""
+var mirror_mode: String = "auto" # "auto", "yandex_kz", "primary"
+var available_mirrors: Array = []
 
 var _tex_cache: Dictionary = {} # url_key -> ImageTexture
 var _tex_lru: Array[String] = []
@@ -27,6 +33,152 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	DirAccess.make_dir_recursive_absolute(CACHE_IMAGES_DIR)
 	DirAccess.make_dir_recursive_absolute(CACHE_META_DIR)
+	_load_prefs()
+
+func _load_prefs() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PREFS_PATH) == OK:
+		var m := str(cfg.get_value("network", "mirror_mode", "auto")).strip_edges().to_lower()
+		if MIRROR_MODES.has(m):
+			mirror_mode = m
+
+func _save_prefs() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("network", "mirror_mode", mirror_mode)
+	cfg.save(PREFS_PATH)
+
+func set_mirror_mode(mode: String) -> void:
+	var m := mode.strip_edges().to_lower()
+	if not MIRROR_MODES.has(m):
+		m = "auto"
+	if mirror_mode == m:
+		return
+	mirror_mode = m
+	_save_prefs()
+	mirror_mode_changed.emit(mirror_mode)
+
+func cycle_mirror_mode() -> String:
+	var idx := MIRROR_MODES.find(mirror_mode)
+	var next_mode: String = MIRROR_MODES[(idx + 1) % MIRROR_MODES.size()]
+	set_mirror_mode(next_mode)
+	return mirror_mode
+
+func is_cis_region_preferred() -> bool:
+	if Loc.is_ru():
+		return true
+	var loc := OS.get_locale().to_lower()
+	for pref in ["ru", "kk", "be", "uk", "uz", "ky", "az", "hy", "tg"]:
+		if loc.begins_with(pref):
+			return true
+	return false
+
+func has_active_secondary_mirror() -> bool:
+	for m in available_mirrors:
+		if m is Dictionary and str((m as Dictionary).get("id", "")) != "primary" and bool((m as Dictionary).get("active", true)):
+			return true
+	return false
+
+func get_mirror_mode_label(mode_override: String = "") -> String:
+	var m := mode_override if not mode_override.is_empty() else mirror_mode
+	match m:
+		"yandex_kz":
+			return Loc.rf("YANDEX CLOUD (СНГ / KZ)")
+		"primary":
+			return Loc.rf("ОСНОВНОЙ (ЕВРОПА)")
+		_:
+			return Loc.rf("АВТО (ПО РЕГИОНУ)")
+
+func format_server_display_name(srv: Dictionary) -> String:
+	var nm := str(srv.get("name", "")) if Loc.is_ru() else str(srv.get("name_en", srv.get("name", "")))
+	if nm.is_empty():
+		var sid := str(srv.get("id", "primary"))
+		if sid == "primary":
+			return Loc.rf("Основной (Европа)")
+		return "Yandex Cloud (KZ)"
+	return nm
+
+func build_download_candidates(mod_meta: Dictionary) -> Array:
+	var hub_id := str(mod_meta.get("id", "")).strip_edges()
+	var primary_entry: Dictionary = {}
+	var secondary_entries: Array = []
+	var seen_urls: Dictionary = {}
+
+	var raw_mirrors = mod_meta.get("download_mirrors", [])
+	if raw_mirrors is Array:
+		for item in raw_mirrors:
+			if not (item is Dictionary):
+				continue
+			var d := item as Dictionary
+			var u := resolve_url(str(d.get("url", "")))
+			if u.is_empty() or seen_urls.has(u):
+				continue
+			seen_urls[u] = true
+			var entry := {
+				"id": str(d.get("id", "primary")),
+				"name": str(d.get("name", "")),
+				"name_en": str(d.get("name_en", d.get("name", ""))),
+				"region": str(d.get("region", "")),
+				"url": u,
+			}
+			if str(entry["id"]) == "primary":
+				primary_entry = entry
+			else:
+				secondary_entries.append(entry)
+
+	if primary_entry.is_empty():
+		var fallback_path := str(mod_meta.get("download_url", ""))
+		if fallback_path.is_empty() and not hub_id.is_empty():
+			fallback_path = "/api/v1/mods/" + hub_id + "/download"
+		var pu := resolve_url(fallback_path)
+		if not pu.is_empty() and not seen_urls.has(pu):
+			seen_urls[pu] = true
+			primary_entry = {
+				"id": "primary",
+				"name": "Основной (Европа)",
+				"name_en": "Primary (Europe)",
+				"region": "eu",
+				"url": pu,
+			}
+
+	var prefer_secondary := false
+	if mirror_mode == "yandex_kz":
+		prefer_secondary = true
+	elif mirror_mode == "primary":
+		prefer_secondary = false
+	else:
+		# Auto: RU/CIS locale prefers CIS/KZ mirror first, EU/Global prefers Primary first;
+		# both always keep the other server as automatic failover!
+		prefer_secondary = is_cis_region_preferred()
+
+	var ordered: Array = []
+	if prefer_secondary:
+		for s in secondary_entries:
+			ordered.append(s)
+		if not primary_entry.is_empty():
+			ordered.append(primary_entry)
+	else:
+		if not primary_entry.is_empty():
+			ordered.append(primary_entry)
+		for s in secondary_entries:
+			ordered.append(s)
+	return ordered
+
+func pick_image_urls(primary_url: String, mirror_url: String = "") -> Array[String]:
+	var p := resolve_url(primary_url)
+	var m := resolve_url(mirror_url)
+	var out: Array[String] = []
+	var prefer_mirror := (mirror_mode == "yandex_kz") or (mirror_mode == "auto" and is_cis_region_preferred())
+	if prefer_mirror:
+		if not m.is_empty():
+			out.append(m)
+		if not p.is_empty() and not out.has(p):
+			out.append(p)
+	else:
+		if not p.is_empty():
+			out.append(p)
+		if not m.is_empty() and not out.has(m):
+			out.append(m)
+	return out
 
 func set_base_url(url: String) -> void:
 	var u := url.strip_edges().trim_suffix("/")
@@ -122,7 +274,26 @@ func _json_request(method: int, endpoint: String, body_dict: Variant = null, cal
 			callback.call({"ok": false, "status": 0, "offline": true, "error": last_error})
 
 func check_health(callback: Callable) -> void:
-	_json_request(HTTPClient.METHOD_GET, "/api/v1/health", null, callback)
+	_json_request(HTTPClient.METHOD_GET, "/api/v1/health", null, func(res: Dictionary):
+		if bool(res.get("ok", false)) and res.get("data") is Dictionary:
+			var d := res["data"] as Dictionary
+			if d.get("mirrors") is Array:
+				available_mirrors = d["mirrors"]
+				mirrors_updated.emit(available_mirrors)
+		if callback.is_valid():
+			callback.call(res)
+	)
+
+func fetch_mirrors(callback: Callable = Callable()) -> void:
+	_json_request(HTTPClient.METHOD_GET, "/api/v1/mirrors", null, func(res: Dictionary):
+		if bool(res.get("ok", false)) and res.get("data") is Dictionary:
+			var d := res["data"] as Dictionary
+			if d.get("mirrors") is Array:
+				available_mirrors = d["mirrors"]
+				mirrors_updated.emit(available_mirrors)
+		if callback.is_valid():
+			callback.call(res)
+	)
 
 func fetch_categories(callback: Callable) -> void:
 	_json_request(HTTPClient.METHOD_GET, "/api/v1/categories", null, callback)
@@ -203,9 +374,15 @@ func load_local_texture(path: String) -> Texture2D:
 		_put_lru(path, tex)
 	return tex
 
-func fetch_image_async(url_or_path: String, callback: Callable) -> void:
+func fetch_image_async(url_or_path: String, callback: Callable, fallback_url_or_path: String = "") -> void:
 	var full_url := resolve_url(url_or_path)
+	var fallback_url := resolve_url(fallback_url_or_path)
+	if fallback_url == full_url:
+		fallback_url = ""
 	if full_url.is_empty():
+		if not fallback_url.is_empty():
+			fetch_image_async(fallback_url, callback, "")
+			return
 		if callback.is_valid():
 			callback.call(get_placeholder_texture())
 		return
@@ -213,6 +390,11 @@ func fetch_image_async(url_or_path: String, callback: Callable) -> void:
 		_touch_lru(full_url)
 		if callback.is_valid():
 			callback.call(_tex_cache[full_url])
+		return
+	if not fallback_url.is_empty() and _tex_cache.has(fallback_url):
+		_touch_lru(fallback_url)
+		if callback.is_valid():
+			callback.call(_tex_cache[fallback_url])
 		return
 
 	# Disk cache hit
@@ -228,9 +410,9 @@ func fetch_image_async(url_or_path: String, callback: Callable) -> void:
 
 	# Coalesce duplicate concurrent fetches for the same URL
 	if _inflight_imgs.has(full_url):
-		(_inflight_imgs[full_url] as Array).append(callback)
+		(_inflight_imgs[full_url] as Array).append({"cb": callback, "fb": fallback_url})
 		return
-	_inflight_imgs[full_url] = [callback]
+	_inflight_imgs[full_url] = [{"cb": callback, "fb": fallback_url}]
 
 	var req := HTTPRequest.new()
 	req.timeout = 10.0
@@ -240,27 +422,37 @@ func fetch_image_async(url_or_path: String, callback: Callable) -> void:
 		req.queue_free()
 		var waiters: Array = _inflight_imgs.get(full_url, [])
 		_inflight_imgs.erase(full_url)
-		var out_tex: Texture2D = get_placeholder_texture()
+		var dec: ImageTexture = null
 		if result == HTTPRequest.RESULT_SUCCESS and code == 200 and body.size() > 32 and body.size() < 8 * 1024 * 1024:
-			var dec := _decode_bytes_to_texture(body)
+			dec = _decode_bytes_to_texture(body)
 			if dec != null:
-				out_tex = dec
 				_put_lru(full_url, dec)
 				var fa := FileAccess.open(cache_file, FileAccess.WRITE)
 				if fa != null:
 					fa.store_buffer(body)
 					fa.close()
-		for cb in waiters:
-			if cb is Callable and (cb as Callable).is_valid():
-				(cb as Callable).call(out_tex)
+		for w in waiters:
+			var cb: Callable = w.get("cb", Callable()) if w is Dictionary else Callable()
+			var fb: String = str(w.get("fb", "")) if w is Dictionary else ""
+			if dec != null:
+				if cb.is_valid():
+					cb.call(dec)
+			elif not fb.is_empty():
+				fetch_image_async(fb, cb, "")
+			elif cb.is_valid():
+				cb.call(get_placeholder_texture())
 	)
 	if req.request(full_url, PackedStringArray(["User-Agent: Rixof-ModHub-Client/1.0"])) != OK:
 		req.queue_free()
 		var waiters: Array = _inflight_imgs.get(full_url, [])
 		_inflight_imgs.erase(full_url)
-		for cb in waiters:
-			if cb is Callable and (cb as Callable).is_valid():
-				(cb as Callable).call(get_placeholder_texture())
+		for w in waiters:
+			var cb: Callable = w.get("cb", Callable()) if w is Dictionary else Callable()
+			var fb: String = str(w.get("fb", "")) if w is Dictionary else ""
+			if not fb.is_empty():
+				fetch_image_async(fb, cb, "")
+			elif cb.is_valid():
+				cb.call(get_placeholder_texture())
 
 func get_cached_image_bytes(url_or_path: String) -> PackedByteArray:
 	var full_url := resolve_url(url_or_path)

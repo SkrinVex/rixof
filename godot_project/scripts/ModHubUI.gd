@@ -75,6 +75,8 @@ var btn_downloads_hdr: Button = null
 var btn_more_menu: Button = null
 var dev_popup: PanelContainer = null
 var btn_dev_toggle: Button = null
+var btn_mirror_mode: Button = null
+var mirror_hint_lbl: Label = null
 var dev_mode_enabled: bool = false
 var import_lock_lbl: Label = null
 
@@ -101,10 +103,16 @@ func setup(p_client: ModHubClient, p_dl_mgr: ModDownloadManager, p_scroll_accum_
 		dl_mgr.mod_installed.connect(_on_download_mod_installed)
 	if client != null:
 		client.connectivity_changed.connect(_on_connectivity_changed)
+		client.mirrors_updated.connect(func(_m: Array): _refresh_mirror_selector_ui())
+		client.mirror_mode_changed.connect(func(_mode: String): _refresh_mirror_selector_ui())
+	_refresh_mirror_selector_ui()
 
 func on_opened() -> void:
 	_show_list_view()
 	_refresh_downloads_badge()
+	_refresh_mirror_selector_ui()
+	if client != null:
+		client.fetch_mirrors()
 	if current_tab == "catalog":
 		load_catalog(true)
 	elif current_tab == "installed":
@@ -184,6 +192,18 @@ func set_developer_mode(enabled: bool) -> void:
 		import_lock_lbl.visible = not enabled
 	if not enabled and current_tab == "import":
 		switch_tab("catalog")
+
+func _refresh_mirror_selector_ui() -> void:
+	if btn_mirror_mode != null and client != null:
+		btn_mirror_mode.text = client.get_mirror_mode_label()
+		var is_auto := (client.mirror_mode == "auto")
+		_style_btn(btn_mirror_mode, COL_ACCENT if is_auto else COL_NEUTRAL, COL_ACCENT_H if is_auto else COL_NEUTRAL_H, 9)
+	if mirror_hint_lbl != null and client != null:
+		var has_kz := client.has_active_secondary_mirror()
+		if has_kz:
+			mirror_hint_lbl.text = Loc.rf("Доступно зеркало Yandex Cloud KZ. При обрыве связи скачивание автоматически продолжится с резервного сервера.")
+		else:
+			mirror_hint_lbl.text = Loc.rf("При обрыве связи клиент автоматически докачивает файл и переключается на резервное зеркало, как только оно активно на сервере.")
 
 func _apply_safe_area_margins() -> void:
 	var left := 24.0
@@ -270,13 +290,15 @@ func _build_ui() -> void:
 	btn_more_menu = Button.new()
 	btn_more_menu.name = "BtnModsMore"
 	btn_more_menu.text = "⋮"
-	btn_more_menu.tooltip_text = Loc.rf("Режим разработчика")
+	btn_more_menu.tooltip_text = Loc.rf("Настройки Mod Hub")
 	btn_more_menu.custom_minimum_size = Vector2(44, 42)
 	btn_more_menu.add_theme_font_size_override("font_size", 20)
 	_style_btn(btn_more_menu, COL_NEUTRAL, COL_NEUTRAL_H, 9)
 	btn_more_menu.pressed.connect(func():
 		if dev_popup != null:
 			dev_popup.visible = not dev_popup.visible
+			if dev_popup.visible:
+				_refresh_mirror_selector_ui()
 	)
 	hdr.add_child(btn_more_menu)
 
@@ -296,16 +318,63 @@ func _build_ui() -> void:
 	)
 	hdr.add_child(btn_back)
 
-	# --- Developer Mode Popup (opened via ⋮ in header) ---
+	# --- Mod Hub Settings Popup (Download Server / Region + Developer Mode, opened via ⋮ in header) ---
 	dev_popup = PanelContainer.new()
 	dev_popup.name = "ModsDevPopup"
 	dev_popup.visible = false
 	_apply_panel_style(dev_popup, Color(0.09, 0.12, 0.17, 0.98), COL_BORDER, 12, 16, 12, 1)
 	root_vb.add_child(dev_popup)
 
+	var popup_vb := VBoxContainer.new()
+	popup_vb.add_theme_constant_override("separation", 12)
+	dev_popup.add_child(popup_vb)
+
+	# Row 1: Download Server / Region Selector (manual override + automatic failover)
+	var srv_hb := HBoxContainer.new()
+	srv_hb.add_theme_constant_override("separation", 14)
+	popup_vb.add_child(srv_hb)
+
+	var srv_info_vb := VBoxContainer.new()
+	srv_info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srv_info_vb.add_theme_constant_override("separation", 3)
+	srv_hb.add_child(srv_info_vb)
+
+	var srv_title := Label.new()
+	srv_title.text = Loc.rf("СЕРВЕР ЗАГРУЗКИ (РЕГИОН)")
+	srv_title.add_theme_font_size_override("font_size", 13)
+	srv_title.add_theme_color_override("font_color", COL_TEXT)
+	srv_info_vb.add_child(srv_title)
+
+	mirror_hint_lbl = Label.new()
+	mirror_hint_lbl.name = "LblModsMirrorHint"
+	mirror_hint_lbl.text = Loc.rf("При обрыве связи клиент автоматически докачивает файл с резервного зеркала (Yandex Cloud KZ / Европа).")
+	mirror_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mirror_hint_lbl.add_theme_font_size_override("font_size", 12)
+	mirror_hint_lbl.add_theme_color_override("font_color", COL_MUTED)
+	srv_info_vb.add_child(mirror_hint_lbl)
+
+	btn_mirror_mode = Button.new()
+	btn_mirror_mode.name = "BtnModsMirrorMode"
+	btn_mirror_mode.text = Loc.rf("АВТО (ПО РЕГИОНУ)")
+	btn_mirror_mode.custom_minimum_size = Vector2(260, 42)
+	btn_mirror_mode.add_theme_font_size_override("font_size", 13)
+	_style_btn(btn_mirror_mode, COL_ACCENT, COL_ACCENT_H, 9)
+	btn_mirror_mode.pressed.connect(func():
+		if client != null:
+			client.cycle_mirror_mode()
+			_refresh_mirror_selector_ui()
+	)
+	srv_hb.add_child(btn_mirror_mode)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.color = Color(0.26, 0.32, 0.42, 0.45)
+	popup_vb.add_child(sep)
+
+	# Row 2: Developer Mode
 	var dev_hb := HBoxContainer.new()
 	dev_hb.add_theme_constant_override("separation", 14)
-	dev_popup.add_child(dev_hb)
+	popup_vb.add_child(dev_hb)
 
 	var dev_info := Label.new()
 	dev_info.text = Loc.rf("Режим разработчика включает панель нагрузки во время игры и открывает ручной импорт .ZIP модификаций.")
@@ -318,7 +387,7 @@ func _build_ui() -> void:
 	btn_dev_toggle = Button.new()
 	btn_dev_toggle.name = "BtnModsDevToggle"
 	btn_dev_toggle.text = Loc.rf("РЕЖИМ РАЗРАБОТЧИКА: ВЫКЛ")
-	btn_dev_toggle.custom_minimum_size = Vector2(240, 42)
+	btn_dev_toggle.custom_minimum_size = Vector2(260, 42)
 	btn_dev_toggle.add_theme_font_size_override("font_size", 13)
 	_style_btn(btn_dev_toggle, COL_NEUTRAL, COL_NEUTRAL_H, 9)
 	btn_dev_toggle.pressed.connect(func():
@@ -725,11 +794,14 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 			loaded_local = true
 	if not loaded_local and client != null:
 		var remote_img := str(mod_data.get("thumbnail_url", mod_data.get("primary_image_url", "")))
-		if not remote_img.is_empty():
-			client.fetch_image_async(remote_img, func(tex: Texture2D):
+		var mirror_img := str(mod_data.get("thumbnail_mirror_url", mod_data.get("primary_image_mirror_url", "")))
+		var img_urls := client.pick_image_urls(remote_img, mirror_img)
+		if not img_urls.is_empty():
+			var fb_img: String = img_urls[1] if img_urls.size() > 1 else ""
+			client.fetch_image_async(img_urls[0], func(tex: Texture2D):
 				if is_instance_valid(tex_rect) and tex != null:
 					tex_rect.texture = tex
-			)
+			, fb_img)
 
 	# Category + size + configs line
 	var meta_parts: Array[String] = []
@@ -840,7 +912,12 @@ func _apply_card_state(hub_id: String, mod_data: Dictionary, is_offline_installe
 			_style_btn(btn, COL_NEUTRAL, COL_NEUTRAL_H, 8)
 		"downloading":
 			var pct := int(round(float(ts.get("progress", 0.0)) * 100.0))
-			lbl.text = Loc.rf("Скачивание %d%%") % pct
+			var srv := str(ts.get("active_server", "")).strip_edges()
+			if not srv.is_empty():
+				var short_srv := "Yandex KZ" if srv.to_lower().find("yandex") != -1 else (Loc.rf("Европа") if srv.to_lower().find("европ") != -1 or srv.to_lower().find("europe") != -1 else srv)
+				lbl.text = (Loc.rf("Скачивание %d%%") % pct) + " • " + short_srv
+			else:
+				lbl.text = Loc.rf("Скачивание %d%%") % pct
 			lbl.add_theme_color_override("font_color", COL_ACCENT_H)
 			btn.text = Loc.rf("ОТМЕНА")
 			_style_btn(btn, COL_NEUTRAL, COL_NEUTRAL_H, 8)
@@ -1071,7 +1148,9 @@ func _render_updates_tab() -> void:
 			"archive_size": int(u.get("archive_size", 0)),
 			"archive_sha256": str(u.get("archive_sha256", "")),
 			"download_url": str(u.get("download_url", "")),
+			"download_mirrors": u.get("download_mirrors", []),
 			"primary_image_url": str(u.get("primary_image_url", "")),
+			"primary_image_mirror_url": str(u.get("primary_image_mirror_url", "")),
 		}
 		_append_mod_card(card_meta, false)
 
@@ -1182,11 +1261,14 @@ func _render_detail_content(m: Dictionary, is_offline_installed: bool, is_loadin
 			loaded_local = true
 	if not loaded_local and client != null:
 		var purl := str(m.get("primary_image_url", m.get("thumbnail_url", "")))
-		if not purl.is_empty():
-			client.fetch_image_async(purl, func(tex: Texture2D):
+		var pmurl := str(m.get("primary_image_mirror_url", m.get("thumbnail_mirror_url", "")))
+		var p_urls := client.pick_image_urls(purl, pmurl)
+		if not p_urls.is_empty():
+			var p_fb: String = p_urls[1] if p_urls.size() > 1 else ""
+			client.fetch_image_async(p_urls[0], func(tex: Texture2D):
 				if is_instance_valid(big_img) and tex != null:
 					big_img.texture = tex
-			)
+			, p_fb)
 
 	var imgs: Array = m.get("images", [])
 	if is_loading_detail:
@@ -1215,10 +1297,14 @@ func _render_detail_content(m: Dictionary, is_offline_installed: bool, is_loadin
 				th_btn.ignore_texture_size = true
 				th_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED
 				var u_full := str(im.get("url", ""))
+				var u_full_m := str(im.get("mirror_url", ""))
 				var u_th := str(im.get("thumb_url", u_full))
+				var u_th_m := str(im.get("thumb_mirror_url", u_full_m))
+				var th_urls := client.pick_image_urls(u_th, u_th_m)
+				var full_urls := client.pick_image_urls(u_full, u_full_m)
 				var cap := str(im.get("caption", ""))
 				th_btn.tooltip_text = cap
-				client.fetch_image_async(u_th, func(tex: Texture2D):
+				client.fetch_image_async(th_urls[0] if not th_urls.is_empty() else u_th, func(tex: Texture2D):
 					if is_instance_valid(th_btn) and tex != null:
 						th_btn.texture_normal = tex
 					loaded_state["done"] = int(loaded_state["done"]) + 1
@@ -1230,19 +1316,19 @@ func _render_detail_content(m: Dictionary, is_offline_installed: bool, is_loadin
 							gal_status_lbl.text = Loc.rf("Галерея (%d фото) — нажмите для просмотра") % total_imgs
 						else:
 							gal_status_lbl.text = Loc.rf("Загрузка изображений (%d / %d)...") % [dn, total_imgs]
-				)
+				, th_urls[1] if th_urls.size() > 1 else "")
 				th_btn.pressed.connect(func():
 					if is_instance_valid(gal_prog) and is_instance_valid(gal_status_lbl):
 						gal_prog.visible = true
 						gal_prog.value = 40.0
 						gal_status_lbl.text = Loc.rf("Загрузка фото...")
-					client.fetch_image_async(u_full, func(tex: Texture2D):
+					client.fetch_image_async(full_urls[0] if not full_urls.is_empty() else u_full, func(tex: Texture2D):
 						if is_instance_valid(big_img) and tex != null:
 							big_img.texture = tex
 						if is_instance_valid(gal_prog) and is_instance_valid(gal_status_lbl):
 							gal_prog.visible = false
 							gal_status_lbl.text = cap if not cap.is_empty() else (Loc.rf("Галерея (%d фото) — нажмите для просмотра") % total_imgs)
-					)
+					, full_urls[1] if full_urls.size() > 1 else "")
 				)
 				th_wrap.add_child(th_btn)
 				gal.add_child(th_wrap)

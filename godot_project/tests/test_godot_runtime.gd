@@ -3778,6 +3778,50 @@ end
 		Loc.set_lang("ru")
 		check(Loc.tr_text("CAMERA") == "КАМЕРА" and Loc.tr_text("PAUSE PHYSICS") == "ПАУЗА ФИЗИКИ" and Loc.tr_text("EXTERIOR FOV: 65°") == "ВНЕШНИЙ FOV: 65°" and Loc.tr_text("UNIVERSAL SCRATCHES: ON") == "УНИВЕРСАЛЬНЫЕ ЦАРАПИНЫ: ВКЛ",
 			"B26 Russian localization covers 1.2 Camera, FOV, Pause Physics, and Universal Scratches strings")
+
+		# B27: ModHub S3 Mirror / Region Selector & Automatic Failover Ordering
+		var mh_client: ModHubClient = main.mod_hub_client
+		var mh_ui: ModHubUI = main.mod_hub_ui
+		var mh_dl: ModDownloadManager = main.mod_download_manager
+		check(mh_client != null and mh_ui != null and mh_dl != null and mh_ui.btn_mirror_mode != null,
+			"B27 ModHub mirror selector widget & managers initialized cleanly")
+		if mh_client != null and mh_ui != null and mh_dl != null:
+			var sample_mod := {
+				"id": "mod_demo",
+				"download_url": "/api/v1/mods/mod_demo/download",
+				"download_mirrors": [
+					{"id": "primary", "name": "Основной (Европа)", "name_en": "Primary (Europe)", "region": "eu", "url": "https://repo-rixof.nyxora.top/api/v1/mods/mod_demo/download"},
+					{"id": "yandex_kz", "name": "Yandex Cloud (СНГ / KZ)", "name_en": "Yandex Cloud (CIS / KZ)", "region": "cis", "url": "https://storage.yandexcloud.kz/rixof-mods/modhub/archives/mod_demo/v1.zip"},
+				],
+			}
+			# Mode: auto in RU -> Yandex Cloud KZ first, Primary fallback
+			mh_client.set_mirror_mode("auto")
+			var c_auto_ru := mh_client.build_download_candidates(sample_mod)
+			check(c_auto_ru.size() == 2 and str(c_auto_ru[0].get("id", "")) == "yandex_kz" and str(c_auto_ru[1].get("id", "")) == "primary",
+				"B27 Auto mode in RU prefers Yandex Cloud KZ first with Primary fallback")
+			# Mode: primary -> Primary first, Yandex Cloud KZ fallback
+			mh_client.set_mirror_mode("primary")
+			var c_prim := mh_client.build_download_candidates(sample_mod)
+			check(c_prim.size() == 2 and str(c_prim[0].get("id", "")) == "primary" and str(c_prim[1].get("id", "")) == "yandex_kz",
+				"B27 Primary mode prefers Europe first with Yandex Cloud KZ fallback")
+			# Mode: yandex_kz -> Yandex Cloud KZ first, Primary fallback + UI button cycling
+			mh_client.set_mirror_mode("yandex_kz")
+			var c_kz := mh_client.build_download_candidates(sample_mod)
+			check(c_kz.size() == 2 and str(c_kz[0].get("id", "")) == "yandex_kz" and str(c_kz[1].get("id", "")) == "primary",
+				"B27 Yandex KZ mode prefers Yandex Cloud KZ first with Primary fallback")
+			var img_ord := mh_client.pick_image_urls("/api/v1/images/a.png", "https://storage.yandexcloud.kz/rixof-mods/modhub/images/a.png")
+			check(img_ord.size() == 2 and img_ord[0].begins_with("https://storage.yandexcloud.kz/"),
+				"B27 Image mirror URL preference & fallback ordered cleanly")
+			check(mh_dl._resolve_redirect_url("https://repo-rixof.nyxora.top/api/v1/mods/x/download", "/cdn/x.zip") == "https://repo-rixof.nyxora.top/cdn/x.zip",
+				"B27 ModDownloadManager resolves relative HTTP redirects cleanly")
+			mh_client.set_mirror_mode("auto")
+			mh_ui._refresh_mirror_selector_ui()
+			mh_ui.btn_mirror_mode.emit_signal("pressed")
+			check(mh_client.mirror_mode == "yandex_kz", "B27 Clicking BtnModsMirrorMode cycles auto -> yandex_kz")
+			mh_ui.btn_mirror_mode.emit_signal("pressed")
+			check(mh_client.mirror_mode == "primary", "B27 Clicking BtnModsMirrorMode cycles yandex_kz -> primary")
+			mh_ui.btn_mirror_mode.emit_signal("pressed")
+			check(mh_client.mirror_mode == "auto", "B27 Clicking BtnModsMirrorMode cycles primary -> auto")
 		Loc.set_lang("en")
 
 	main.queue_free()
