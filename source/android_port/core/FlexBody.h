@@ -112,6 +112,7 @@ public:
     const std::vector<FlexLocator>& GetLocators() const { return m_locators; }
     const Ogre::Vector3& GetFrameOrigin() const { return m_frame_origin; }
     const Ogre::Matrix3& GetFrameBasis() const { return m_frame_basis; }
+    const Ogre::Vector3& GetRestUp() const { return m_rest_up; }
     uint64_t GetMeshRevision() const { return m_mesh_revision; }
     uint64_t GetIndexRevision() const { return m_index_revision; }
     bool IsAnchored() const { return m_has_anchor; }
@@ -176,6 +177,7 @@ private:
     std::vector<uint8_t> m_cached_scrape;
     Ogre::Vector3 m_frame_origin = Ogre::Vector3::ZERO;
     Ogre::Matrix3 m_frame_basis{};
+    Ogre::Vector3 m_rest_up = Ogre::Vector3::UNIT_Y;
     bool m_mesh_baked = false;
     uint64_t m_mesh_revision = 0;
     uint64_t m_index_revision = 0;

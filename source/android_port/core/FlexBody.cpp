@@ -381,6 +381,15 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_mesh_revision = 0;
 
     ComputeAdaptive(actor, 0.0f);
+    {
+        // Store world +Y expressed in this FlexBody's rest anchor frame so procedural scratches ALWAYS align
+        // horizontally along doors/fenders/bumpers regardless of arbitrary .truck ref/x/y node orientation!
+        Vector3 upLoc(
+            m_frame_basis.GetColumn(0).y,
+            m_frame_basis.GetColumn(1).y,
+            m_frame_basis.GetColumn(2).y);
+        m_rest_up = (upLoc.squaredLength() > 1e-4f) ? upLoc.normalisedCopy() : Vector3::UNIT_Y;
+    }
     return true;
 }
 

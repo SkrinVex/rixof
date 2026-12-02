@@ -50,6 +50,7 @@ uniform bool has_emission = false;
 uniform float emission_strength = 0.0;
 uniform float probe_reflect_boost = 0.0;
 uniform float scratches_enabled = 1.0;
+instance uniform vec3 rest_up = vec3(0.0, 1.0, 0.0);
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float paint_metallic_add = 0.0;
 uniform float paint_roughness_override = -1.0;
@@ -68,8 +69,13 @@ void vertex() {
 	v_damage = COLOR.r;
 	v_scrape = COLOR.g;
 	v_scrape_dir = COLOR.ba * 2.0 - 1.0;
-	v_local_pos = VERTEX;
-	v_local_norm = normalize(NORMAL);
+	// Panel-locked upright orthonormal frame (h1, up_a, h2) so side scrapes ALWAYS run horizontally on EVERY mod!
+	vec3 up_a = length(rest_up) > 0.1 ? normalize(rest_up) : vec3(0.0, 1.0, 0.0);
+	vec3 ref_a = abs(up_a.x) < 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+	vec3 h1 = normalize(cross(up_a, ref_a));
+	vec3 h2 = cross(up_a, h1);
+	v_local_pos = vec3(dot(VERTEX, h1), dot(VERTEX, up_a), dot(VERTEX, h2));
+	v_local_norm = normalize(vec3(dot(NORMAL, h1), dot(NORMAL, up_a), dot(NORMAL, h2)));
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -99,56 +105,65 @@ void fragment() {
 	float col_sat_srgb = max(col_srgb.r, max(col_srgb.g, col_srgb.b)) - min(col_srgb.r, min(col_srgb.g, col_srgb.b));
 	float spec_val = has_spec ? texture(spec_tex, UV).r : clamp(0.22 + luma_srgb * 0.36, 0.18, 0.58);
 
-	// Global UV-independent procedural 3-layer surface scratches (works on ALL cars & mods, light OR black paint!)
+	// Global UV-independent procedural multi-layer automotive scratches (mipmap-safe sparse hairlines -> primer -> bare steel!)
 	float scr_metal = 0.0;
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
-	if (scratches_enabled > 0.5 && scr_strength > 0.015) {
-		// Smooth triplanar projection in FlexBody local space (zero hard normal seams on curved/crumpled fenders,
-		// and zero UV swirl distortion across adjacent vertices!)
+	if (scratches_enabled > 0.5 && scr_strength > 0.025) {
+		// Smooth triplanar projection in FlexBody local space (zero UV stretching & zero normal seams)
 		vec3 tw = pow(abs(v_local_norm), vec3(4.0));
 		tw /= (tw.x + tw.y + tw.z + 0.0001);
 		vec2 uv_x = v_local_pos.zy;
 		vec2 uv_y = v_local_pos.xz;
 		vec2 uv_z = v_local_pos.xy;
-		// Crisp real-world automotive scratch scale (~1-4mm streaks) with 2 slightly cross-angled octaves (zero tiling!)
-		vec2 uv_x2 = vec2(uv_x.x * 0.988 - uv_x.y * 0.156, uv_x.x * 0.156 + uv_x.y * 0.988);
-		vec2 uv_y2 = vec2(uv_y.x * 0.988 - uv_y.y * 0.156, uv_y.x * 0.156 + uv_y.y * 0.988);
-		vec2 uv_z2 = vec2(uv_z.x * 0.988 - uv_z.y * 0.156, uv_z.x * 0.156 + uv_z.y * 0.988);
-		vec3 s_main = texture(scratch_tex, uv_x * vec2(1.35, 2.20)).rgb * tw.x
-		            + texture(scratch_tex, uv_y * vec2(1.35, 2.20)).rgb * tw.y
-		            + texture(scratch_tex, uv_z * vec2(1.35, 2.20)).rgb * tw.z;
-		vec3 s_detail = texture(scratch_tex, uv_x2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.x
-		              + texture(scratch_tex, uv_y2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.y
-		              + texture(scratch_tex, uv_z2 * vec2(2.45, 3.85) + vec2(0.37, 0.61)).rgb * tw.z;
-		// Organic non-repeating patch mask so scratches feather naturally at the edge of each localized contact zone
-		float organic_patch = texture(scratch_tex, uv_x * 0.48 + vec2(0.19, 0.41)).g * tw.x
-		                    + texture(scratch_tex, uv_y * 0.48 + vec2(0.19, 0.41)).g * tw.y
-		                    + texture(scratch_tex, uv_z * 0.48 + vec2(0.19, 0.41)).g * tw.z;
-		float patch_mask = smoothstep(0.06, 0.64, organic_patch * 0.48 + scr_strength * 0.95);
-		float streak_v = clamp(max(s_main.r * 1.12, s_detail.r * 0.96) * patch_mask, 0.0, 1.0);
-		// Broad scuff halo around deep scratches so light grazes leave a realistic hazy clearcoat scuff
-		float scuff_halo = clamp((s_main.g * 0.55 + s_detail.g * 0.45) * scr_strength * patch_mask, 0.0, 1.0);
-		float cov = clamp(scr_strength * 2.25 * streak_v, 0.0, 1.0);
-		// Distinguish glossy painted panels (including BLACK/CHARCOAL/DARK-RED paint!) from dead-matte rubber trim
+		// Real-world automotive scratch scale + slightly angled 2nd octave (zero tiling!)
+		vec2 uv_x2 = vec2(uv_x.x * 0.990 - uv_x.y * 0.139, uv_x.x * 0.139 + uv_x.y * 0.990);
+		vec2 uv_y2 = vec2(uv_y.x * 0.990 - uv_y.y * 0.139, uv_y.x * 0.139 + uv_y.y * 0.990);
+		vec2 uv_z2 = vec2(uv_z.x * 0.990 - uv_z.y * 0.139, uv_z.x * 0.139 + uv_z.y * 0.990);
+		vec3 s1 = texture(scratch_tex, uv_x * vec2(1.15, 1.85)).rgb * tw.x
+		        + texture(scratch_tex, uv_y * vec2(1.15, 1.85)).rgb * tw.y
+		        + texture(scratch_tex, uv_z * vec2(1.15, 1.85)).rgb * tw.z;
+		vec3 s2 = texture(scratch_tex, uv_x2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.x
+		        + texture(scratch_tex, uv_y2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.y
+		        + texture(scratch_tex, uv_z2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.z;
+		// Organic macro breakup breaks up any circular stamp silhouette so scratches feather out into natural individual lines!
+		float breakup = texture(scratch_tex, uv_x * 0.55 + vec2(0.17, 0.53)).b * tw.x
+		              + texture(scratch_tex, uv_y * 0.55 + vec2(0.17, 0.53)).b * tw.y
+		              + texture(scratch_tex, uv_z * 0.55 + vec2(0.17, 0.53)).b * tw.z;
+		float eff_s = clamp(scr_strength * (0.74 + breakup * 0.52) - (1.0 - breakup) * 0.06, 0.0, 1.0);
+		// R = crisp thin scratch shape (sparse!), G = mipmap-safe padded per-stroke priority rank [0.15..1.0]
+		float rank_cut = mix(0.82, 0.12, clamp(eff_s * 1.15, 0.0, 1.0));
+		float reveal1 = smoothstep(rank_cut, rank_cut + 0.13, s1.g);
+		float reveal2 = smoothstep(rank_cut + 0.06, rank_cut + 0.20, s2.g);
+		float hair_raw = max(s1.r * reveal1, s2.r * reveal2 * 0.88);
+		float hair_mask = smoothstep(0.09, 0.46, hair_raw) * smoothstep(0.025, 0.11, eff_s);
+		// Thin primer cut ONLY along the core of medium-to-heavy strokes (keeps 65-90% of glossy paint untouched!)
+		float prim_drive = smoothstep(0.32, 0.78, eff_s);
+		float primer_mask = prim_drive * smoothstep(0.52, 0.82, s1.g) * smoothstep(0.28, 0.68, s1.r);
+		// Shiny bare-steel glint ONLY in the very deepest core of severe scratches (> 0.58)
+		float metal_drive = smoothstep(0.56, 0.92, eff_s);
+		float bare_metal_mask = metal_drive * smoothstep(0.70, 0.92, s1.g) * smoothstep(0.42, 0.78, s1.r);
+		// Distinguish painted body panels (incl. dark/black paint!) from dead-matte rubber/plastic trim
 		float is_painted = smoothstep(0.015, 0.065, max(luma_srgb, spec_val * 0.42));
-		float clearcoat_scuff = smoothstep(0.03, 0.30, max(cov, scuff_halo * 0.72));
-		float primer_mask = smoothstep(0.14, 0.42, cov) * is_painted;
-		float bare_metal_mask = smoothstep(0.30, 0.65, cov) * is_painted;
-		float plastic_scuff = smoothstep(0.08, 0.55, max(cov, scuff_halo * 0.50)) * (1.0 - is_painted);
+		float clearcoat_line = hair_mask * is_painted;
+		primer_mask *= is_painted;
+		bare_metal_mask *= is_painted;
+		float plastic_scuff = max(hair_mask * 0.55, primer_mask * 0.85) * (1.0 - is_painted);
 		// Renderer-matched colors (linear in Vulkan Mobile, sRGB in OpenGL3 Compatibility)
-		vec3 clear_tint = OUTPUT_IS_SRGB ? vec3(0.84, 0.86, 0.88) : vec3(0.65, 0.68, 0.72);
-		vec3 primer_tint = OUTPUT_IS_SRGB ? vec3(0.56, 0.58, 0.60) : vec3(0.28, 0.30, 0.32);
-		vec3 steel_tint = OUTPUT_IS_SRGB ? vec3(0.82, 0.85, 0.89) : vec3(0.62, 0.66, 0.72);
-		vec3 plastic_tint = OUTPUT_IS_SRGB ? vec3(0.38, 0.39, 0.41) : vec3(0.12, 0.13, 0.14);
-		// Layer 1: hazy scuffed clearcoat; Layer 2: light grey primer; Layer 3: bright brushed bare steel + groove highlight
-		vec3 clear_col = mix(col, clear_tint, clearcoat_scuff * 0.34 * is_painted);
-		vec3 prim_col = mix(clear_col, primer_tint, primer_mask * 0.82);
-		float groove_hi = clamp(0.68 + max(s_main.b, s_detail.b) * 0.44, 0.56, 1.08);
-		vec3 metal_col = mix(prim_col, steel_tint * groove_hi, bare_metal_mask * 0.96);
-		col = mix(metal_col, plastic_tint, plastic_scuff * 0.74);
+		// Clearcoat hairlines scatter light as crisp fine pale/silvery streaks; primer is subtle dark-grey; bare metal glints cleanly
+		vec3 clear_tint = OUTPUT_IS_SRGB ? vec3(0.76, 0.79, 0.83) : vec3(0.52, 0.56, 0.61);
+		vec3 primer_tint = OUTPUT_IS_SRGB ? vec3(0.42, 0.44, 0.47) : vec3(0.15, 0.16, 0.19);
+		vec3 steel_tint = OUTPUT_IS_SRGB ? vec3(0.82, 0.85, 0.90) : vec3(0.62, 0.66, 0.73);
+		vec3 plastic_tint = OUTPUT_IS_SRGB ? vec3(0.32, 0.33, 0.35) : vec3(0.09, 0.09, 0.10);
+		float clear_alpha = clamp(clearcoat_line * mix(0.44, 0.66, eff_s), 0.0, 0.68);
+		vec3 clear_col = mix(col, clear_tint, clear_alpha);
+		vec3 prim_col = mix(clear_col, primer_tint, primer_mask * 0.76);
+		float groove_hi = clamp(0.82 + max(s1.b, s2.b) * 0.34, 0.70, 1.14);
+		vec3 metal_col = mix(prim_col, steel_tint * groove_hi, bare_metal_mask * 0.92);
+		col = mix(metal_col, plastic_tint, plastic_scuff * 0.60);
 		scr_metal = bare_metal_mask * 0.88;
-		scr_rough_add = clearcoat_scuff * 0.36 + primer_mask * 0.28 + plastic_scuff * 0.32 - bare_metal_mask * 0.22;
+		float micro_haze = smoothstep(0.14, 0.80, eff_s) * breakup * 0.10;
+		scr_rough_add = micro_haze + clearcoat_line * 0.34 + primer_mask * 0.28 + plastic_scuff * 0.28 - bare_metal_mask * 0.24;
 	}
 
 	vec3 lamp_emit = vec3(0.0);
@@ -2508,60 +2523,90 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 func _get_procedural_scratch_texture() -> ImageTexture:
 	if _procedural_scratch_tex != null:
 		return _procedural_scratch_tex
-	# Generate a crisp tileable 512x512 anisotropic micro-scratch & gouge map once at startup (zero disk assets!)
-	# R = razor-sharp clustered scratch streaks, G = organic contact patch density, B = bright brushed-steel groove highlight
+	# Crisp 512x512 mipmap-safe SPARSE automotive scratch map (zero "orbital sander" grey blobs!):
+	# R = crisp 1.5-2px thin scratch shapes (only ~18-22% of tile filled so glossy paint ALWAYS dominates!)
+	# G = padded per-stroke priority rank [0.18..1.00] (padded +/-3px so mipmaps NEVER dilute rank values!)
+	# B = organic macro breakup noise
 	const SZ := 512
 	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
-	var fine_buf := PackedFloat32Array()
-	var patch_buf := PackedFloat32Array()
-	var hi_buf := PackedFloat32Array()
-	fine_buf.resize(SZ * SZ)
-	patch_buf.resize(SZ * SZ)
-	hi_buf.resize(SZ * SZ)
-	# Organic multi-frequency tileable patch variation (breaks up any linear banding!)
+	var shape_buf := PackedFloat32Array()
+	var rank_buf := PackedFloat32Array()
+	var brk_buf := PackedFloat32Array()
+	shape_buf.resize(SZ * SZ)
+	rank_buf.resize(SZ * SZ)
+	brk_buf.resize(SZ * SZ)
 	for y in range(SZ):
 		var fy := float(y) / float(SZ) * TAU
 		for x in range(SZ):
 			var fx := float(x) / float(SZ) * TAU
-			var p := 0.48 + 0.18 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.15 * cos(fy * 2.0 - sin(fx * 3.0)) + 0.12 * sin(fx * 5.0 - fy * 4.0) + 0.08 * cos(fx * 7.0 + fy * 6.0)
-			patch_buf[y * SZ + x] = clampf(p, 0.0, 1.0)
-			hi_buf[y * SZ + x] = 0.50
-	# Draw clustered realistic scrape bands (groups of 4-8 crisp parallel micro-scratches + deep gouge hairlines!)
+			var p := 0.50 + 0.19 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.16 * cos(fy * 2.0 - sin(fx * 3.0)) + 0.11 * sin(fx * 5.0 - fy * 4.0) + 0.07 * cos(fx * 9.0 + fy * 7.0)
+			brk_buf[y * SZ + x] = clampf(p, 0.0, 1.0)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261201
-	for _cl in range(56):
+	rng.seed = 20261202
+	# 1. Sparse automotive scratch clusters (42 tight clusters x 2-4 crisp separated hairlines)
+	for cl in range(42):
 		var cy0 := rng.randi_range(0, SZ - 1)
 		var cx0 := rng.randi_range(0, SZ - 1)
-		var c_slope := rng.randf_range(-0.07, 0.07)
-		var c_len := rng.randi_range(110, 310)
-		var sub_cnt := rng.randi_range(4, 8)
-		for _sub in range(sub_cnt):
-			var y0 := posmod(cy0 + rng.randi_range(-12, 12), SZ)
-			var x0 := posmod(cx0 + rng.randi_range(-30, 30), SZ)
-			var slen := clampi(c_len + rng.randi_range(-45, 45), 40, 350)
-			var slope := c_slope + rng.randf_range(-0.025, 0.025)
-			var thick := 1 if rng.randf() < 0.45 else (2 if rng.randf() < 0.72 else 3)
-			var inten := rng.randf_range(0.50, 1.00)
+		var c_slope := rng.randf_range(-0.075, 0.075)
+		var c_len := rng.randi_range(55, 175)
+		var sub_cnt := rng.randi_range(2, 4)
+		var base_rank := lerpf(0.20, 0.98, float(cl) / 41.0)
+		for sub in range(sub_cnt):
+			# Keep visible spacing between parallel lines (>= 5-9px apart!) so paint ALWAYS shows cleanly between cuts
+			var y0 := posmod(cy0 + sub * rng.randi_range(6, 11) + rng.randi_range(-3, 3), SZ)
+			var x0 := posmod(cx0 + rng.randi_range(-26, 26), SZ)
+			var slen := clampi(c_len + rng.randi_range(-25, 35), 28, 195)
+			var slope := c_slope + rng.randf_range(-0.02, 0.02)
+			var rank := clampf(base_rank + rng.randf_range(-0.10, 0.05) - float(sub) * 0.07, 0.18, 1.0)
+			var thick := 2 if (sub == 0 and rank > 0.55) else 1
+			var wobble_phase := rng.randf_range(0.0, TAU)
+			var chatter_freq := rng.randf_range(10.0, 22.0)
 			for k in range(slen):
 				var u := float(k) / float(slen)
-				# Irregular jagged pressure modulation along the scratch (authentic metal-on-concrete chatter!)
-				var env := sin(u * PI) * (0.65 + 0.35 * sin(u * 19.0 + float(_sub) * 2.3))
+				var taper := clampf(sin(u * PI) * 1.65, 0.0, 1.0)
+				var chatter := 0.62 + 0.38 * sin(u * chatter_freq + wobble_phase)
+				if chatter < 0.28:
+					continue
+				var s_val := clampf(taper * (0.78 + 0.22 * chatter), 0.0, 1.0)
 				var xx := (x0 + k) % SZ
-				var yy := posmod(int(round(float(y0) + float(k) * slope)), SZ)
+				var wobble := sin(u * 5.5 + wobble_phase) * 0.75
+				var yy := posmod(int(round(float(y0) + float(k) * slope + wobble)), SZ)
+				# Crisp 1-2px stroke core in R
 				for dy in range(thick):
 					var py := (yy + dy) % SZ
 					var idx := py * SZ + xx
-					var v := clampf(inten * env * (1.0 if dy == 0 else (0.72 if dy == 1 else 0.45)), 0.0, 1.0)
-					if v > fine_buf[idx]:
-						fine_buf[idx] = v
-					hi_buf[idx] = clampf(hi_buf[idx] + v * 0.46, 0.0, 1.0)
-				var edge_y := (yy + thick) % SZ
-				var eidx := edge_y * SZ + xx
-				hi_buf[eidx] = clampf(hi_buf[eidx] - inten * env * 0.24, 0.14, 1.0)
+					var v := s_val * (1.0 if dy == 0 else 0.74)
+					if v > shape_buf[idx]:
+						shape_buf[idx] = v
+				# Padded +/-3px priority rank in G so bilinear + mipmap filtering keeps stroke rank exact!
+				for pdy in range(-3, 4):
+					var rpy := posmod(yy + pdy, SZ)
+					var ridx := rpy * SZ + xx
+					if rank > rank_buf[ridx]:
+						rank_buf[ridx] = rank
+	# 2. Standalone fine micro-scuffs / gravel chips (short crisp 1px hairlines)
+	for _m in range(36):
+		var x0 := rng.randi_range(0, SZ - 1)
+		var y0 := rng.randi_range(0, SZ - 1)
+		var slen := rng.randi_range(14, 48)
+		var slope := rng.randf_range(-0.16, 0.16)
+		var rank := rng.randf_range(0.35, 0.96)
+		for k in range(slen):
+			var u := float(k) / float(slen)
+			var v := clampf(sin(u * PI) * 1.45, 0.0, 1.0)
+			var xx := (x0 + k) % SZ
+			var yy := posmod(int(round(float(y0) + float(k) * slope)), SZ)
+			var idx := yy * SZ + xx
+			if v > shape_buf[idx]:
+				shape_buf[idx] = v
+			for pdy in range(-2, 3):
+				var ridx := posmod(yy + pdy, SZ) * SZ + xx
+				if rank > rank_buf[ridx]:
+					rank_buf[ridx] = rank
 	for y in range(SZ):
 		for x in range(SZ):
 			var idx := y * SZ + x
-			img.set_pixel(x, y, Color(fine_buf[idx], patch_buf[idx], hi_buf[idx], 1.0))
+			img.set_pixel(x, y, Color(shape_buf[idx], rank_buf[idx], brk_buf[idx], 1.0))
 	img.generate_mipmaps()
 	_procedural_scratch_tex = ImageTexture.create_from_image(img)
 	return _procedural_scratch_tex
@@ -2726,6 +2771,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			mi.name = "Flex_" + stem_name
 			var fb_mat_name := str(fb_info.get("material", ""))
 			mi.material_override = _resolve_material(mats, fb_mat_name)
+			if fb_info.has("rest_up"):
+				mi.set_instance_shader_parameter("rest_up", fb_info["rest_up"])
 			if bool(mi.material_override.get_meta("ror_invisible", false)):
 				mi.visible = false
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

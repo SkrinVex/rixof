@@ -1654,6 +1654,8 @@ Array RoRSimulationNode::get_flexbody_infos_for(int actor_idx) const
         d["mesh"] = String(fb.GetMeshName().c_str());
         d["material"] = String(fb.GetMaterialName().c_str());
         d["vertex_count"] = static_cast<int>(fb.GetPositions().size());
+        const auto& ru = fb.GetRestUp();
+        d["rest_up"] = Vector3(ru.x, ru.y, ru.z);
         d["index_count"] = static_cast<int>(fb.GetIndices().size());
         out.append(d);
     }
