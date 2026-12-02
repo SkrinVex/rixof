@@ -3706,6 +3706,27 @@ end
 		check(main.vehicle_audio._seize_wav != null and main.vehicle_audio._seize_wav.get_length() > 1.0,
 			"B26c Real CC0 engine_seize.wav loaded cleanly (len=%.2fs)" % (main.vehicle_audio._seize_wav.get_length() if main.vehicle_audio._seize_wav != null else 0.0))
 
+		# B26d: Dynamic MeshInstance3D custom_aabb MUST track vehicle movement (prevents parts/tires vanishing on large cranes/trucks!)
+		var slot0_tires: Array = main.vehicle_slots[0].get("tire_instances", [])
+		var slot0_flex: Array = main.vehicle_slots[0].get("flex_instances", [])
+		if not slot0_tires.is_empty():
+			var t0: MeshInstance3D = slot0_tires[0]
+			var p_before_mv: Vector3 = sim_node.get_vehicle_position()
+			sim_node.move_active_vehicle(Vector3(35.0, 0.0, 0.0), 0.0, true)
+			sim_node.step_simulation(1.0 / 60.0)
+			main._update_all_vehicle_visuals()
+			var p_after_mv: Vector3 = sim_node.get_vehicle_position()
+			var t0_center: Vector3 = t0.custom_aabb.get_center()
+			check(t0.extra_cull_margin >= 1.5 and (not t0.visible or t0_center.distance_to(p_after_mv) < 6.0),
+				"B26d Dynamic Tire MeshInstance3D custom_aabb tracks live vehicle position (dist=%.2fm)" % t0_center.distance_to(p_after_mv))
+			sim_node.move_active_vehicle(p_before_mv - p_after_mv, 0.0, true)
+			sim_node.step_simulation(1.0 / 60.0)
+			main._update_all_vehicle_visuals()
+		if not slot0_flex.is_empty():
+			var f0: MeshInstance3D = slot0_flex[0]
+			check(f0.extra_cull_margin >= 1.5 and f0.ignore_occlusion_culling and f0.custom_aabb.size.length() > 0.2,
+				"B26d FlexBody MeshInstance3D keeps synced custom_aabb & cull margin (size=%.2fm)" % f0.custom_aabb.size.length())
+
 		main._refuel_active_vehicle(1.0)
 		check(absf(float(sim_node.get_fuel_level()) - 1.0) < 0.02 and main._veh_refuel_box != null,
 			"B26 VehiclePanel Refuel UI and sim_node.refuel_vehicle() restore tank to 100%")

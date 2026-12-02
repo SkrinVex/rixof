@@ -1301,12 +1301,16 @@ void RoRSimulationNode::update_vehicle_meshes_for(int actor_idx, MeshInstance3D*
         m_world.BuildDeformableBodyTriangles(m_scratch_body_verts, actor_idx, has_flexbodies_for(actor_idx));
         cache.body_mesh = build_triangle_mesh_from_vertices(m_scratch_body_verts, cache.body_mesh);
         body_mesh_inst->set_mesh(cache.body_mesh);
+        if (cache.body_mesh.is_valid())
+            body_mesh_inst->set_custom_aabb(cache.body_mesh->get_aabb().grow(0.5f));
     }
     if (wheel_mesh_inst)
     {
         m_world.BuildDeformableWheelTriangles(m_scratch_wheel_verts, actor_idx, true);
         cache.wheel_mesh = build_triangle_mesh_from_vertices(m_scratch_wheel_verts, cache.wheel_mesh);
         wheel_mesh_inst->set_mesh(cache.wheel_mesh);
+        if (cache.wheel_mesh.is_valid())
+            wheel_mesh_inst->set_custom_aabb(cache.wheel_mesh->get_aabb().grow(0.5f));
     }
     if (beam_mesh_inst)
     {
@@ -1465,7 +1469,8 @@ void RoRSimulationNode::update_dynamic_mesh(
     const std::vector<uint32_t>& indices,
     const std::vector<Ogre::Vector2>* uvs2,
     const std::vector<float>* scrape_alphas,
-    const std::vector<Ogre::Vector2>* scrape_dirs)
+    const std::vector<Ogre::Vector2>* scrape_dirs,
+    MeshInstance3D* target_mi)
 {
     const int64_t vcount = static_cast<int64_t>(positions.size());
     const int64_t icount = static_cast<int64_t>(indices.size());
@@ -1481,6 +1486,23 @@ void RoRSimulationNode::update_dynamic_mesh(
         slot.vertex_count = vcount;
         slot.index_count = icount;
         slot.initialized = false;
+
+        float minX = positions[0].x, minY = positions[0].y, minZ = positions[0].z;
+        float maxX = minX, maxY = minY, maxZ = minZ;
+        for (int64_t i = 1; i < vcount; ++i)
+        {
+            const Ogre::Vector3& p = positions[static_cast<size_t>(i)];
+            if (p.x < minX) minX = p.x; else if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y; else if (p.y > maxY) maxY = p.y;
+            if (p.z < minZ) minZ = p.z; else if (p.z > maxZ) maxZ = p.z;
+        }
+        const AABB initAabb(
+            Vector3(minX - 0.35f, minY - 0.35f, minZ - 0.35f),
+            Vector3((maxX - minX) + 0.70f, (maxY - minY) + 0.70f, (maxZ - minZ) + 0.70f));
+        if (slot.mesh.is_valid())
+            slot.mesh->set_custom_aabb(initAabb);
+        if (target_mi)
+            target_mi->set_custom_aabb(initAabb);
 
         if (rs && slot.mesh.is_valid() && slot.mesh->get_surface_count() > 0)
         {
@@ -1564,10 +1586,14 @@ void RoRSimulationNode::update_dynamic_mesh(
             rs->mesh_surface_update_attribute_region(rid, 0, 0, slot.attr_buf);
     }
 
-    // Keep frustum-culling AABB synchronized with live deformed world coordinates
-    slot.mesh->set_custom_aabb(AABB(
-        Vector3(minX - 0.1f, minY - 0.1f, minZ - 0.1f),
-        Vector3((maxX - minX) + 0.2f, (maxY - minY) + 0.2f, (maxZ - minZ) + 0.2f)));
+    // Keep BOTH ArrayMesh AND MeshInstance3D BVH frustum-culling AABBs synchronized with live vertices!
+    // Without target_mi->set_custom_aabb(), world-space Tire_N and extending crane booms keep a stale BVH box at spawn!
+    const AABB liveAabb(
+        Vector3(minX - 0.35f, minY - 0.35f, minZ - 0.35f),
+        Vector3((maxX - minX) + 0.70f, (maxY - minY) + 0.70f, (maxZ - minZ) + 0.70f));
+    slot.mesh->set_custom_aabb(liveAabb);
+    if (target_mi)
+        target_mi->set_custom_aabb(liveAabb);
 }
 
 void RoRSimulationNode::load_flexbody_meshes(const Dictionary& mesh_buffers)
@@ -1828,7 +1854,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 slot.initialized = false;
             update_dynamic_mesh(
                 slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s(),
-                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs());
+                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs(), mi);
             slot.last_revision = rev;
             slot.last_index_revision = idx_rev;
             if (!was_init || idx_changed || mi->get_mesh() != slot.mesh)
@@ -1877,7 +1903,8 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 if (!was_init || isActive || wheelMoving)
                 {
                     update_dynamic_mesh(
-                        cache.tire_meshes[i], wv.GetTirePositions(), wv.GetTireNormals(), wv.GetTireUVs(), nullptr, wv.GetTireIndices());
+                        cache.tire_meshes[i], wv.GetTirePositions(), wv.GetTireNormals(), wv.GetTireUVs(), nullptr, wv.GetTireIndices(),
+                        nullptr, nullptr, nullptr, tmi);
                     if (!was_init || tmi->get_mesh() != cache.tire_meshes[i].mesh)
                         tmi->set_mesh(cache.tire_meshes[i].mesh);
                 }

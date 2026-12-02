@@ -156,13 +156,17 @@ void fragment() {
 			        + texture(scratch_tex, uv_z * 0.55 + vec2(0.17, 0.53)).b * tw.z;
 		}
 		float eff_s = clamp(scr_strength * (0.74 + breakup * 0.52) - (1.0 - breakup) * 0.06, 0.0, 1.0);
-		// R = crisp thin scratch shape (sparse!), G = mipmap-safe padded per-stroke priority rank [0.15..1.0]
+		// R = crisp thin scratch shape (sparse!), G = mipmap-safe padded per-stroke priority rank, B = streaky horizontal scuff cloud
 		float rank_cut = mix(0.82, 0.12, clamp(eff_s * 1.15, 0.0, 1.0));
 		float reveal1 = smoothstep(rank_cut, rank_cut + 0.13, s1.g);
 		float reveal2 = smoothstep(rank_cut + 0.06, rank_cut + 0.20, s2.g);
 		float hair_raw = max(s1.r * reveal1, s2.r * reveal2 * 0.88);
 		float hair_mask = smoothstep(0.09, 0.46, hair_raw) * smoothstep(0.025, 0.11, eff_s);
-		// Thin primer cut ONLY along the core of medium-to-heavy strokes (keeps 65-90% of glossy paint untouched!)
+		// Realistic horizontal paint scuffs / rubbed clearcoat («потёртости») clustering organically around scratches:
+		// dulls mirror gloss sharply + adds subtle hazy/chalky abrasion sheen (14-30% max — NEVER solid grey primer!)
+		float scuff_tex = clamp(s1.b * 0.62 + breakup * 0.48, 0.0, 1.0);
+		float scuff_patch = smoothstep(0.40, 0.86, scuff_tex * (0.55 + eff_s * 0.65)) * smoothstep(0.05, 0.28, eff_s);
+		// Thin primer cut ONLY along the core of medium-to-heavy strokes (keeps 60-90% of paint clearly visible!)
 		float prim_drive = smoothstep(0.32, 0.78, eff_s);
 		float primer_mask = prim_drive * smoothstep(0.52, 0.82, s1.g) * smoothstep(0.28, 0.68, s1.r);
 		// Shiny bare-steel glint ONLY in the very deepest core of severe scratches (> 0.58)
@@ -170,25 +174,29 @@ void fragment() {
 		float bare_metal_mask = metal_drive * smoothstep(0.70, 0.92, s1.g) * smoothstep(0.42, 0.78, s1.r);
 		// Distinguish painted body panels (incl. dark/black paint!) from dead-matte rubber/plastic trim
 		float is_painted = smoothstep(0.015, 0.065, max(luma_srgb, spec_val * 0.42));
+		float scuff_paint = scuff_patch * is_painted;
 		float clearcoat_line = hair_mask * is_painted;
 		primer_mask *= is_painted;
 		bare_metal_mask *= is_painted;
-		float plastic_scuff = max(hair_mask * 0.55, primer_mask * 0.85) * (1.0 - is_painted);
+		float plastic_scuff = max(max(hair_mask * 0.55, scuff_patch * 0.42), primer_mask * 0.85) * (1.0 - is_painted);
 		// Renderer-matched colors (linear in Vulkan Mobile, sRGB in OpenGL3 Compatibility)
-		// Clearcoat hairlines scatter light as crisp fine pale/silvery streaks; primer is subtle dark-grey; bare metal glints cleanly
+		vec3 scuff_tint = OUTPUT_IS_SRGB ? vec3(0.62, 0.65, 0.69) : vec3(0.32, 0.35, 0.39);
 		vec3 clear_tint = OUTPUT_IS_SRGB ? vec3(0.76, 0.79, 0.83) : vec3(0.52, 0.56, 0.61);
 		vec3 primer_tint = OUTPUT_IS_SRGB ? vec3(0.42, 0.44, 0.47) : vec3(0.15, 0.16, 0.19);
 		vec3 steel_tint = OUTPUT_IS_SRGB ? vec3(0.82, 0.85, 0.90) : vec3(0.62, 0.66, 0.73);
 		vec3 plastic_tint = OUTPUT_IS_SRGB ? vec3(0.32, 0.33, 0.35) : vec3(0.09, 0.09, 0.10);
-		float clear_alpha = clamp(clearcoat_line * mix(0.44, 0.66, eff_s), 0.0, 0.68);
-		vec3 clear_col = mix(col, clear_tint, clear_alpha);
+		// Layer 0: subtle hazy matted paint scuffs («потёртости»); Layer 1: crisp clearcoat hairlines; Layer 2-3: primer & steel
+		float scuff_alpha = clamp(scuff_paint * mix(0.14, 0.30, eff_s), 0.0, 0.32);
+		vec3 scuff_col = mix(col, mix(col, scuff_tint, 0.85), scuff_alpha);
+		float clear_alpha = clamp(clearcoat_line * mix(0.46, 0.68, eff_s), 0.0, 0.70);
+		vec3 clear_col = mix(scuff_col, clear_tint, clear_alpha);
 		vec3 prim_col = mix(clear_col, primer_tint, primer_mask * 0.76);
 		float groove_hi = clamp(0.82 + max(s1.b, s2.b) * 0.34, 0.70, 1.14);
 		vec3 metal_col = mix(prim_col, steel_tint * groove_hi, bare_metal_mask * 0.92);
 		col = mix(metal_col, plastic_tint, plastic_scuff * 0.60);
 		scr_metal = bare_metal_mask * 0.88;
-		float micro_haze = smoothstep(0.14, 0.80, eff_s) * breakup * 0.10;
-		scr_rough_add = micro_haze + clearcoat_line * 0.34 + primer_mask * 0.28 + plastic_scuff * 0.28 - bare_metal_mask * 0.24;
+		// Scuffs kill clearcoat gloss realistically (sharp roughness rise -> matte rubbed look in sunlight!)
+		scr_rough_add = scuff_paint * mix(0.32, 0.48, eff_s) + clearcoat_line * 0.34 + primer_mask * 0.28 + plastic_scuff * 0.28 - bare_metal_mask * 0.24;
 	}
 
 	vec3 lamp_emit = vec3(0.0);
@@ -2582,8 +2590,10 @@ func _get_procedural_scratch_texture() -> ImageTexture:
 		var fy := float(y) / float(SZ) * TAU
 		for x in range(SZ):
 			var fx := float(x) / float(SZ) * TAU
-			var p := 0.50 + 0.19 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.16 * cos(fy * 2.0 - sin(fx * 3.0)) + 0.11 * sin(fx * 5.0 - fy * 4.0) + 0.07 * cos(fx * 9.0 + fy * 7.0)
-			brk_buf[y * SZ + x] = clampf(p, 0.0, 1.0)
+			# Horizontally-stretched cloudy scuff-brush pattern in B (drives natural streaky paint scuffs & breakup!)
+			var cloud := 0.42 + 0.18 * sin(fx * 2.0 + sin(fy * 3.0)) + 0.14 * cos(fy * 3.0 - sin(fx * 2.0)) + 0.10 * sin(fx * 5.0 - fy * 6.0)
+			var h_brush := 0.14 * sin(fy * 19.0 + sin(fx * 3.0) * 2.1) + 0.09 * cos(fy * 37.0 - fx * 2.0)
+			brk_buf[y * SZ + x] = clampf(cloud + h_brush, 0.0, 1.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261202
 	# 1. Sparse automotive scratch clusters (42 tight clusters x 2-4 crisp separated hairlines)
@@ -2722,11 +2732,15 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 
 	var body_mi := MeshInstance3D.new()
 	body_mi.name = "BodyMesh"
+	body_mi.extra_cull_margin = 2.5
+	body_mi.ignore_occlusion_culling = true
 	body_mi.material_override = fallback_body_mat
 	root_n.add_child(body_mi)
 
 	var wheel_mi := MeshInstance3D.new()
 	wheel_mi.name = "WheelMesh"
+	wheel_mi.extra_cull_margin = 2.5
+	wheel_mi.ignore_occlusion_culling = true
 	wheel_mi.material_override = fallback_wheel_mat
 	root_n.add_child(wheel_mi)
 
@@ -2812,6 +2826,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var mi := MeshInstance3D.new()
 			var stem_name := str(fb_info.get("mesh", "part")).get_basename()
 			mi.name = "Flex_" + stem_name
+			# Prevent frustum/occlusion pop-in on large articulated vehicles (crane booms, trailers, flexing cabs!)
+			mi.extra_cull_margin = 2.0
+			mi.ignore_occlusion_culling = true
 			var fb_mat_name := str(fb_info.get("material", ""))
 			mi.material_override = _resolve_material(mats, fb_mat_name)
 			if fb_info.has("rest_up"):
@@ -2850,6 +2867,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var band_mat := _resolve_material(mats, band_mat_name)
 			var tire_mi := MeshInstance3D.new()
 			tire_mi.name = "Tire_%d" % widx
+			tire_mi.extra_cull_margin = 2.0
+			tire_mi.ignore_occlusion_culling = true
 			tire_mi.material_override = band_mat
 			# A rubber tire band is NEVER transparent glass: hide procedural Tire_N whenever its band material
 			# is invisible, alpha-blended, or uses flex_glass_shader (prevents ghost specular shell around 3D tires!)
@@ -2864,6 +2883,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 
 			var rim_mi := MeshInstance3D.new()
 			rim_mi.name = "Rim_%d" % widx
+			rim_mi.extra_cull_margin = 2.0
+			rim_mi.ignore_occlusion_culling = true
 			# Tire_N already casts the full wheel silhouette shadow; skipping inner Rim shadow saves 4 shadow draws/car!
 			rim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var static_rim: Mesh = wr_info.get("static_mesh", null)
@@ -2882,6 +2903,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var prop_mi := MeshInstance3D.new()
 			var p_stem: String = str(p_info.get("mesh", "prop")).get_basename()
 			prop_mi.name = "Prop_" + p_stem
+			prop_mi.extra_cull_margin = 2.5
+			prop_mi.ignore_occlusion_culling = true
 			var static_prop: Mesh = p_info.get("static_mesh", null)
 			if static_prop != null:
 				prop_mi.mesh = static_prop
@@ -2911,26 +2934,23 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			)
 			if not is_structural_prop:
 				prop_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			# Tag tiny interior-only dashboard needles/pedals/stalks so exterior cameras skip ~10-15 invisible draw calls/car!
-			# (NEVER hides steering wheel, doors, mirrors, beacons or structural exterior props!)
+			# Tag strictly unmistakable interior-only dashboard needles/pedals/shifters so exterior cameras skip wasted draws
+			# WITHOUT ever matching exterior crane/truck parts (turntable, fuel_tank, boom_arm, outrigger_arm, etc.)!
 			var is_cabin_detail: bool = (
 				not is_structural_prop and low_p.find("steer") == -1 and low_p.find("mirror") == -1 and
-				low_p.find("beacon") == -1 and low_p.find("light") == -1 and low_p.find("flag") == -1 and (
+				low_p.find("beacon") == -1 and low_p.find("light") == -1 and low_p.find("flag") == -1 and
+				low_p.find("tank") == -1 and low_p.find("table") == -1 and low_p.find("boom") == -1 and (
 					low_p.find("speedo") != -1 or low_p.find("tacho") != -1 or low_p.find("needle") != -1 or
-					low_p.find("gauge") != -1 or low_p.find("fuel") != -1 or low_p.find("temp") != -1 or
-					low_p.find("boost") != -1 or low_p.find("oil") != -1 or low_p.find("clock") != -1 or
-					low_p.find("pedal") != -1 or low_p.find("pbrake") != -1 or low_p.find("gas") != -1 or
-					low_p.find("accel") != -1 or low_p.find("clutch") != -1 or low_p.find("shift") != -1 or
-					low_p.find("turn") != -1 or low_p.find("wiper") != -1 or low_p.find("stalk") != -1 or
-					low_p.find("lever") != -1 or low_p.find("switch") != -1 or low_p.find("key") != -1 or
-					low_p.find("handbrake") != -1 or low_p.find("dash") != -1
+					low_p.find("gauge") != -1 or low_p.find("pedal") != -1 or low_p.find("pbrake") != -1 or
+					low_p.find("handbrake") != -1 or low_p.find("clutch") != -1 or low_p.find("shifter") != -1 or
+					low_p.find("turnsignal") != -1 or low_p.find("stalk") != -1 or low_p.find("ignition") != -1
 				)
 			)
 			if is_cabin_detail:
 				prop_mi.set_meta("is_cabin_detail", true)
-			elif not is_structural_prop and (
-				low_p.find("caliper") != -1 or low_p.find("arm") != -1 or low_p.find("brake") != -1 or
-				low_p.find("rotor") != -1 or low_p.find("disc") != -1
+			elif not is_structural_prop and low_p.find("boom") == -1 and low_p.find("crane") == -1 and low_p.find("outrigger") == -1 and (
+				low_p.find("caliper") != -1 or low_p.find("mv4arm") != -1 or low_p.find("mv4brake") != -1 or
+				low_p.find("rotor") != -1 or low_p.find("brakedisc") != -1
 			):
 				prop_mi.set_meta("is_low_lod_part", true)
 			root_n.add_child(prop_mi)

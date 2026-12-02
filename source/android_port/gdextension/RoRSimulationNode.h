@@ -350,7 +350,8 @@ private:
         const std::vector<uint32_t>& indices,
         const std::vector<Ogre::Vector2>* uvs2 = nullptr,
         const std::vector<float>* scrape_alphas = nullptr,
-        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr);
+        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr,
+        MeshInstance3D* target_mi = nullptr);
 
     struct ActorVisualCache
     {
