@@ -1815,6 +1815,8 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                     mi->set_visible(true);
             }
         }
+        if (!mi->is_visible() && cache.flex_meshes[i].initialized)
+            continue;
         auto& slot = cache.flex_meshes[i];
         const bool was_init = slot.initialized;
         const uint64_t rev = fb.GetMeshRevision();
@@ -1903,7 +1905,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         if (a->ar_loaded_submeshes.find(mname) == a->ar_loaded_submeshes.end()) return;
         if (propSlot >= prop_instances.size()) return;
         MeshInstance3D* pmi = Object::cast_to<MeshInstance3D>(prop_instances[propSlot++]);
-        if (!pmi) return;
+        if (!pmi || !pmi->is_visible()) return;
 
         // Exact upstream Rigs of Rods GfxActor::UpdatePropAnimations (GfxActor.cpp:3045-3173):
         // Stack add_animation Euler angles (rx, ry, rz) onto pd.rotDeg BEFORE building Rz * Ry * Rx,

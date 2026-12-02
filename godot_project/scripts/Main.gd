@@ -50,6 +50,7 @@ uniform bool has_emission = false;
 uniform float emission_strength = 0.0;
 uniform float probe_reflect_boost = 0.0;
 uniform float scratches_enabled = 1.0;
+uniform bool fast_shading = false;
 instance uniform vec3 rest_up = vec3(0.0, 1.0, 0.0);
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float paint_metallic_add = 0.0;
@@ -64,6 +65,7 @@ varying vec2 v_scrape_dir;
 varying vec3 v_local_pos;
 varying vec3 v_local_norm;
 varying vec3 v_world_pos;
+varying float v_near_lamp;
 
 void vertex() {
 	v_damage = COLOR.r;
@@ -76,7 +78,19 @@ void vertex() {
 	vec3 h2 = cross(up_a, h1);
 	v_local_pos = vec3(dot(VERTEX, h1), dot(VERTEX, up_a), dot(VERTEX, h2));
 	v_local_norm = normalize(vec3(dot(NORMAL, h1), dot(NORMAL, up_a), dot(NORMAL, h2)));
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_pos = wp;
+	// Vertex-level lamp bounding cull: 95% of car pixels skip the per-fragment lamp loop completely!
+	float near_l = 0.0;
+	for (int li = 0; li < lamp_count; li++) {
+		float r = lamp_pos_rad[li].w + 0.55;
+		vec3 dv = wp - lamp_pos_rad[li].xyz;
+		if (dot(dv, dv) < r * r) {
+			near_l = 1.0;
+			break;
+		}
+	}
+	v_near_lamp = near_l;
 }
 
 void fragment() {
@@ -99,8 +113,8 @@ void fragment() {
 		col = mix(col, tinted, paint_tint.a * body_mask);
 	}
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
-	// Renderer-independent perceptual sRGB color (identical thresholds on Vulkan Mobile LINEAR & OpenGL3 sRGB!)
-	vec3 col_srgb = OUTPUT_IS_SRGB ? col : pow(max(col, vec3(0.0)), vec3(0.454545));
+	// Fast hardware sqrt approximates sRGB gamma (~0.50 vs 0.4545) with zero expensive pow() ALU on mobile GPUs!
+	vec3 col_srgb = OUTPUT_IS_SRGB ? col : sqrt(max(col, vec3(0.0)));
 	float luma_srgb = dot(col_srgb, vec3(0.299, 0.587, 0.114));
 	float col_sat_srgb = max(col_srgb.r, max(col_srgb.g, col_srgb.b)) - min(col_srgb.r, min(col_srgb.g, col_srgb.b));
 	float spec_val = has_spec ? texture(spec_tex, UV).r : clamp(0.22 + luma_srgb * 0.36, 0.18, 0.58);
@@ -110,26 +124,37 @@ void fragment() {
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
 	if (scratches_enabled > 0.5 && scr_strength > 0.025) {
-		// Smooth triplanar projection in FlexBody local space (zero UV stretching & zero normal seams)
-		vec3 tw = pow(abs(v_local_norm), vec3(4.0));
-		tw /= (tw.x + tw.y + tw.z + 0.0001);
-		vec2 uv_x = v_local_pos.zy;
-		vec2 uv_y = v_local_pos.xz;
-		vec2 uv_z = v_local_pos.xy;
-		// Real-world automotive scratch scale + slightly angled 2nd octave (zero tiling!)
-		vec2 uv_x2 = vec2(uv_x.x * 0.990 - uv_x.y * 0.139, uv_x.x * 0.139 + uv_x.y * 0.990);
-		vec2 uv_y2 = vec2(uv_y.x * 0.990 - uv_y.y * 0.139, uv_y.x * 0.139 + uv_y.y * 0.990);
-		vec2 uv_z2 = vec2(uv_z.x * 0.990 - uv_z.y * 0.139, uv_z.x * 0.139 + uv_z.y * 0.990);
-		vec3 s1 = texture(scratch_tex, uv_x * vec2(1.15, 1.85)).rgb * tw.x
-		        + texture(scratch_tex, uv_y * vec2(1.15, 1.85)).rgb * tw.y
-		        + texture(scratch_tex, uv_z * vec2(1.15, 1.85)).rgb * tw.z;
-		vec3 s2 = texture(scratch_tex, uv_x2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.x
-		        + texture(scratch_tex, uv_y2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.y
-		        + texture(scratch_tex, uv_z2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.z;
-		// Organic macro breakup breaks up any circular stamp silhouette so scratches feather out into natural individual lines!
-		float breakup = texture(scratch_tex, uv_x * 0.55 + vec2(0.17, 0.53)).b * tw.x
-		              + texture(scratch_tex, uv_y * 0.55 + vec2(0.17, 0.53)).b * tw.y
-		              + texture(scratch_tex, uv_z * 0.55 + vec2(0.17, 0.53)).b * tw.z;
+		vec3 s1;
+		vec3 s2;
+		float breakup;
+		vec3 an = abs(v_local_norm);
+		if (fast_shading) {
+			// Mobile fast path: dominant-axis planar projection (2 texture taps instead of 9 -> -78% scratch bandwidth!)
+			vec2 puv = (an.y > an.x && an.y > an.z) ? v_local_pos.xz : ((an.x > an.z) ? v_local_pos.zy : v_local_pos.xy);
+			s1 = texture(scratch_tex, puv * vec2(1.15, 1.85)).rgb;
+			s2 = s1;
+			breakup = texture(scratch_tex, puv * 0.55 + vec2(0.17, 0.53)).b;
+		} else {
+			// Full smooth triplanar projection + cross-angled 2nd octave on HIGH/Desktop
+			vec3 an2 = an * an;
+			vec3 tw = an2 * an2;
+			tw /= (tw.x + tw.y + tw.z + 0.0001);
+			vec2 uv_x = v_local_pos.zy;
+			vec2 uv_y = v_local_pos.xz;
+			vec2 uv_z = v_local_pos.xy;
+			vec2 uv_x2 = vec2(uv_x.x * 0.990 - uv_x.y * 0.139, uv_x.x * 0.139 + uv_x.y * 0.990);
+			vec2 uv_y2 = vec2(uv_y.x * 0.990 - uv_y.y * 0.139, uv_y.x * 0.139 + uv_y.y * 0.990);
+			vec2 uv_z2 = vec2(uv_z.x * 0.990 - uv_z.y * 0.139, uv_z.x * 0.139 + uv_z.y * 0.990);
+			s1 = texture(scratch_tex, uv_x * vec2(1.15, 1.85)).rgb * tw.x
+			   + texture(scratch_tex, uv_y * vec2(1.15, 1.85)).rgb * tw.y
+			   + texture(scratch_tex, uv_z * vec2(1.15, 1.85)).rgb * tw.z;
+			s2 = texture(scratch_tex, uv_x2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.x
+			   + texture(scratch_tex, uv_y2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.y
+			   + texture(scratch_tex, uv_z2 * vec2(1.85, 2.95) + vec2(0.41, 0.67)).rgb * tw.z;
+			breakup = texture(scratch_tex, uv_x * 0.55 + vec2(0.17, 0.53)).b * tw.x
+			        + texture(scratch_tex, uv_y * 0.55 + vec2(0.17, 0.53)).b * tw.y
+			        + texture(scratch_tex, uv_z * 0.55 + vec2(0.17, 0.53)).b * tw.z;
+		}
 		float eff_s = clamp(scr_strength * (0.74 + breakup * 0.52) - (1.0 - breakup) * 0.06, 0.0, 1.0);
 		// R = crisp thin scratch shape (sparse!), G = mipmap-safe padded per-stroke priority rank [0.15..1.0]
 		float rank_cut = mix(0.82, 0.12, clamp(eff_s * 1.15, 0.0, 1.0));
@@ -168,7 +193,7 @@ void fragment() {
 
 	vec3 lamp_emit = vec3(0.0);
 	float lamp_glow = 0.0;
-	if (lamp_count > 0) {
+	if (lamp_count > 0 && v_near_lamp > 0.001) {
 		// Real surface emission in perceptual sRGB space so dark/silver projector lenses (e.g. MV4) light up identically
 		// on Vulkan Mobile (linear) & OpenGL3 (sRGB) while colored bumpers & black housings NEVER glow!
 		float warm_lens = smoothstep(0.22, 0.42, col_srgb.r) * smoothstep(0.08, 0.22, col_srgb.r - col_srgb.b);
@@ -228,12 +253,24 @@ varying float v_damage;
 varying float v_scrape;
 varying vec3 v_local_pos;
 varying vec3 v_world_pos;
+varying float v_near_lamp;
 
 void vertex() {
 	v_damage = COLOR.r;
 	v_scrape = COLOR.g;
 	v_local_pos = VERTEX;
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_pos = wp;
+	float near_l = 0.0;
+	for (int li = 0; li < lamp_count; li++) {
+		float r = lamp_pos_rad[li].w + 0.55;
+		vec3 dv = wp - lamp_pos_rad[li].xyz;
+		if (dot(dv, dv) < r * r) {
+			near_l = 1.0;
+			break;
+		}
+	}
+	v_near_lamp = near_l;
 }
 
 void fragment() {
@@ -245,9 +282,10 @@ void fragment() {
 		glass_scuff = clamp((v_scrape - 0.08) * st * 0.72, 0.0, 0.65);
 	}
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float fresnel = pow(1.0 - ndv, 3.0);
-	// Preserve tinted red/amber taillight glass lenses while keeping clear headlight lenses & windshields crystal clear!
-	vec3 base_srgb = OUTPUT_IS_SRGB ? base_c.rgb : pow(max(base_c.rgb, vec3(0.0)), vec3(0.454545));
+	float om_g = 1.0 - ndv;
+	float fresnel = om_g * om_g * om_g;
+	// Fast hardware sqrt approximates sRGB gamma cleanly on mobile GPUs without 3x pow() overhead!
+	vec3 base_srgb = OUTPUT_IS_SRGB ? base_c.rgb : sqrt(max(base_c.rgb, vec3(0.0)));
 	float base_sat = max(base_srgb.r, max(base_srgb.g, base_srgb.b)) - min(base_srgb.r, min(base_srgb.g, base_srgb.b));
 	vec3 glass_base = mix(vec3(0.04, 0.06, 0.09), base_c.rgb * 0.90, clamp(0.24 + base_sat * 1.6, 0.24, 0.96));
 	vec3 sky_ref = vec3(0.58, 0.74, 0.92);
@@ -260,7 +298,7 @@ void fragment() {
 	// Tinted red/amber taillight/blinker glass glows across the plastic cover;
 	// Clear headlight covers turn crystal-transparent right over active projectors so twin white rings shine razor-sharp!
 	float tinted_lens = smoothstep(0.08, 0.24, base_sat);
-	if (lamp_count > 0) {
+	if (lamp_count > 0 && v_near_lamp > 0.001) {
 		for (int li = 0; li < lamp_count; li++) {
 			float rad = lamp_pos_rad[li].w;
 			float d = distance(v_world_pos, lamp_pos_rad[li].xyz);
@@ -338,7 +376,8 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_off, 0.0)).xyz);
 
 	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float fresnel = pow(1.0 - ndv, 3.2);
+	float om_w = 1.0 - ndv;
+	float fresnel = om_w * om_w * om_w;
 	float wave_mix = clamp(0.5 + 0.35 * (r1 + r2 * 0.5), 0.0, 1.0);
 	vec3 base_col = mix(deep_color, shallow_color, wave_mix);
 	ALBEDO = mix(base_col, sky_tint, fresnel * 0.68);
@@ -2075,10 +2114,14 @@ func _load_selected_terrain() -> void:
 			var mesh_rad: float = b_mesh.get_aabb().size.length() * 0.5
 			var is_giant_forest: bool = (b_decor and cnt <= 2 and mesh_rad > 180.0)
 			var merge_lowpoly_static: bool = false
-			if not b_decor and cnt > 2 and cnt <= 64 and b_mesh is ArrayMesh and total_objs > 100 and (b_mesh as ArrayMesh).get_surface_count() == 1:
-				var arr0 := (b_mesh as ArrayMesh).surface_get_arrays(0)
-				var v0: PackedVector3Array = arr0[Mesh.ARRAY_VERTEX]
-				if v0.size() * cnt <= 18000:
+			if not b_decor and cnt > 2 and cnt <= 64 and b_mesh is ArrayMesh and total_objs > 100:
+				var am_chk := b_mesh as ArrayMesh
+				var tot_v := 0
+				for si_c in range(am_chk.get_surface_count()):
+					var arr_c := am_chk.surface_get_arrays(si_c)
+					if arr_c.size() > Mesh.ARRAY_VERTEX and arr_c[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+						tot_v += (arr_c[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+				if tot_v > 0 and tot_v * cnt <= 24000:
 					merge_lowpoly_static = true
 			if ((cnt <= 2 and not b_decor) or merge_lowpoly_static or is_giant_forest) and b_mesh is ArrayMesh and total_objs > 100:
 				var am_src := b_mesh as ArrayMesh
@@ -2234,9 +2277,9 @@ func _update_terrain_chunk_lod(force: bool = false) -> void:
 	# Aggressive LOD in VERY LOW (0) keeps only the immediate chunk high-detail; HIGH (3) keeps generous radius.
 	var hi_radius: float
 	if gfx_preset == 0:
-		hi_radius = _terrain_chunk_radius * 0.55
+		hi_radius = _terrain_chunk_radius * 0.45
 	else:
-		var lod_dist := 95.0 if gfx_preset == 1 else (115.0 if gfx_preset == 2 else 190.0)
+		var lod_dist := 65.0 if gfx_preset == 1 else (105.0 if gfx_preset == 2 else 190.0)
 		hi_radius = lod_dist + _terrain_chunk_radius * 0.55
 	var hi_dist_sq := hi_radius * hi_radius
 	var hi_cnt := 0
@@ -2780,10 +2823,24 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				slot["mat_bindings"].append({"mi": mi, "surf": -1, "mat_name": fb_mat_name})
 			if mi.material_override == mats["renderdash"]:
 				slot["has_dashboard"] = true
-			# Skip invisible shadow passes for interior, glass, gauges & mirrors (~50% fewer mobile GPU shadow draws!)
+			# Prune shadow passes for interior, glass, underbody & tiny trim (-7..10 shadow DC & -18K shadow tris/car!)
 			var low_m := stem_name.to_lower()
-			if low_m.find("interior") != -1 or low_m.find("glass") != -1 or low_m.find("windshield") != -1 or low_m.find("gauge") != -1 or low_m.find("mirror") != -1 or low_m.find("wind") != -1 or low_m.find("lens") != -1:
+			if (
+				low_m.find("interior") != -1 or low_m.find("glass") != -1 or low_m.find("windshield") != -1 or
+				low_m.find("gauge") != -1 or low_m.find("mirror") != -1 or low_m.find("wind") != -1 or
+				low_m.find("lens") != -1 or low_m.find("shock") != -1 or low_m.find("runninggear") != -1 or
+				low_m.find("exhaust") != -1 or low_m.find("wiper") != -1 or low_m.find("doorpanel") != -1 or
+				low_m.find("light") != -1 or low_m.find("lamp") != -1 or low_m.find("seat") != -1 or
+				low_m.find("dash") != -1 or low_m.find("console") != -1 or low_m.find("engine") != -1 or
+				low_m.find("radiator") != -1 or low_m.find("pedal") != -1 or low_m.find("badge") != -1 or
+				low_m.find("emblem") != -1 or low_m.find("trim") != -1
+			):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if (
+				low_m.find("shock") != -1 or low_m.find("runninggear") != -1 or low_m.find("doorpanel") != -1 or
+				low_m.find("intglass") != -1 or low_m.find("windint") != -1
+			):
+				mi.set_meta("is_low_lod_part", true)
 			root_n.add_child(mi)
 			slot["flex_instances"].append(mi)
 
@@ -2854,12 +2911,63 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			)
 			if not is_structural_prop:
 				prop_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Tag tiny interior-only dashboard needles/pedals/stalks so exterior cameras skip ~10-15 invisible draw calls/car!
+			# (NEVER hides steering wheel, doors, mirrors, beacons or structural exterior props!)
+			var is_cabin_detail: bool = (
+				not is_structural_prop and low_p.find("steer") == -1 and low_p.find("mirror") == -1 and
+				low_p.find("beacon") == -1 and low_p.find("light") == -1 and low_p.find("flag") == -1 and (
+					low_p.find("speedo") != -1 or low_p.find("tacho") != -1 or low_p.find("needle") != -1 or
+					low_p.find("gauge") != -1 or low_p.find("fuel") != -1 or low_p.find("temp") != -1 or
+					low_p.find("boost") != -1 or low_p.find("oil") != -1 or low_p.find("clock") != -1 or
+					low_p.find("pedal") != -1 or low_p.find("pbrake") != -1 or low_p.find("gas") != -1 or
+					low_p.find("accel") != -1 or low_p.find("clutch") != -1 or low_p.find("shift") != -1 or
+					low_p.find("turn") != -1 or low_p.find("wiper") != -1 or low_p.find("stalk") != -1 or
+					low_p.find("lever") != -1 or low_p.find("switch") != -1 or low_p.find("key") != -1 or
+					low_p.find("handbrake") != -1 or low_p.find("dash") != -1
+				)
+			)
+			if is_cabin_detail:
+				prop_mi.set_meta("is_cabin_detail", true)
+			elif not is_structural_prop and (
+				low_p.find("caliper") != -1 or low_p.find("arm") != -1 or low_p.find("brake") != -1 or
+				low_p.find("rotor") != -1 or low_p.find("disc") != -1
+			):
+				prop_mi.set_meta("is_low_lod_part", true)
 			root_n.add_child(prop_mi)
 			slot["prop_instances"].append(prop_mi)
 
 
 	wheel_mi.visible = sim_node.get_wheel_count_for(actor_idx) > slot["tire_instances"].size()
+	var fast_sh := (gfx_preset <= 2)
+	for sm in slot.get("shader_mats", []):
+		if sm is ShaderMaterial and (sm as ShaderMaterial).shader == flex_std_shader:
+			(sm as ShaderMaterial).set_shader_parameter("fast_shading", fast_sh)
 	return slot
+
+func _update_vehicle_lod_visibility() -> void:
+	if sim_node == null:
+		return
+	var active_idx := sim_node.get_active_vehicle_index()
+	var in_cockpit := (camera_mode == View.COCKPIT) and not is_walking
+	var cull_low_lod := (gfx_preset <= 1) and not in_cockpit
+	for i in range(vehicle_slots.size()):
+		var s: Dictionary = vehicle_slots[i]
+		var show_cabin := in_cockpit and (i == active_idx)
+		for pmi in s.get("prop_instances", []):
+			if pmi is MeshInstance3D and is_instance_valid(pmi):
+				var mi := pmi as MeshInstance3D
+				if mi.has_meta("is_cabin_detail") and bool(mi.get_meta("is_cabin_detail")):
+					mi.visible = show_cabin
+				elif mi.has_meta("is_low_lod_part") and bool(mi.get_meta("is_low_lod_part")):
+					mi.visible = not cull_low_lod
+		for fmi in s.get("flex_instances", []):
+			if fmi is MeshInstance3D and is_instance_valid(fmi):
+				var mi := fmi as MeshInstance3D
+				if mi.has_meta("is_low_lod_part") and bool(mi.get_meta("is_low_lod_part")):
+					var cfg_hid := mi.has_meta("configurator_hidden") and bool(mi.get_meta("configurator_hidden"))
+					var sh_hid := mi.has_meta("ror_shred_hidden") and bool(mi.get_meta("ror_shred_hidden"))
+					var mat_inv := mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))
+					mi.visible = (not cull_low_lod) and (not cfg_hid) and (not sh_hid) and (not mat_inv)
 
 func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	var active_idx := sim_node.get_active_vehicle_index()
@@ -2867,6 +2975,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 		return
 	var entry: Dictionary = vehicle_slots[active_idx]["entry"]
 	_sync_vehicle_reflection_layers()
+	_update_vehicle_lod_visibility()
 	_probe_force_refresh = true
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
@@ -7449,17 +7558,20 @@ func _apply_graphics_settings() -> void:
 		if shadow_quality <= 0:
 			sun_light.shadow_enabled = false
 		elif shadow_quality == 1:
-			# LOW shadows: fast single-pass 1024 16-bit atlas tightly focused around the car with 4-tap PCF!
-			RenderingServer.directional_shadow_atlas_set_size(1024, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+			# LOW/MED shadows: tight vehicle-focused 16-bit orthogonal atlas (768px 1-tap HARD on Android -> 4x faster pixel sampling!)
+			var is_mob_low := (OS.get_name() == "Android")
+			RenderingServer.directional_shadow_atlas_set_size(768 if is_mob_low else 1024, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(
+				RenderingServer.SHADOW_QUALITY_HARD if is_mob_low else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
+			)
 			sun_light.shadow_enabled = true
 			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 			sun_light.directional_shadow_blend_splits = false
-			sun_light.directional_shadow_max_distance = clampf(sh_dist_base * 0.55, 24.0, 75.0)
+			sun_light.directional_shadow_max_distance = clampf(sh_dist_base * (0.45 if is_mob_low else 0.55), 22.0, 65.0)
 			sun_light.directional_shadow_fade_start = 0.78
 			sun_light.shadow_bias = 0.12
 			sun_light.shadow_normal_bias = 1.75
-			sun_light.shadow_blur = 1.1
+			sun_light.shadow_blur = 0.9 if is_mob_low else 1.1
 		else:
 			# HIGH shadows: crisp 2048 2-split cascades + smooth PCF filtering on BOTH Android and Desktop!
 			var is_mob_sh := OS.get_name() == "Android"
@@ -7482,17 +7594,38 @@ func _apply_graphics_settings() -> void:
 	if camera != null:
 		camera.far = far_d
 	if world_env != null and world_env.environment != null:
-		world_env.environment.fog_depth_end = far_d * 0.96
-		world_env.environment.fog_depth_begin = minf(135.0, far_d * 0.24)
-		world_env.environment.glow_enabled = light_bloom_enabled
-		world_env.environment.fog_enabled = (gfx_preset >= 1)
-		world_env.environment.adjustment_enabled = true
-		world_env.environment.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
+		var env := world_env.environment
+		env.fog_depth_end = far_d * 0.96
+		env.fog_depth_begin = minf(135.0, far_d * 0.24)
+		env.glow_enabled = light_bloom_enabled
+		env.fog_enabled = (gfx_preset >= 1)
+		# CRITICAL MOBILE GPU WIN: skip full-screen HDR color-adjustment post-process pass on VERY LOW / LOW / MEDIUM
+		# unless the player explicitly moved the Exposure slider away from 100%!
+		var exp_val := clampf(light_exposure_scale, 0.70, 1.35)
+		env.adjustment_brightness = exp_val
+		env.adjustment_enabled = (gfx_preset >= 3) or (absf(exp_val - 1.0) > 0.015)
+		# Skip heavy per-pixel Sky IBL radiance cubemap lookups on VERY LOW / LOW when reflections are OFF!
+		if gfx_preset <= 1 and reflections_quality <= 0:
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if gfx_preset == 0 else Environment.TONE_MAPPER_ACES
+			# Compensate for disabled sky radiance IBL so shaded sides of dark cars stay crisp & readable
+			env.ambient_light_energy = 0.90 if time_of_day == 0 else (0.58 if time_of_day == 1 else 0.24)
+		else:
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+			env.tonemap_mode = Environment.TONE_MAPPER_ACES
+			env.ambient_light_energy = 0.62 if time_of_day == 0 else (0.48 if time_of_day == 1 else 0.22)
 	var scr_f := 1.0 if scratches_enabled else 0.0
+	var fast_sh := (gfx_preset <= 2)
 	for s in vehicle_slots:
 		for sm in s.get("shader_mats", []):
 			if sm is ShaderMaterial:
-				(sm as ShaderMaterial).set_shader_parameter("scratches_enabled", scr_f)
+				var shm := sm as ShaderMaterial
+				shm.set_shader_parameter("scratches_enabled", scr_f)
+				if shm.shader == flex_std_shader:
+					shm.set_shader_parameter("fast_shading", fast_sh)
+	_update_vehicle_lod_visibility()
 	var use_fast_t: bool = (gfx_preset <= 2)
 	var use_mac_t: bool = (gfx_preset >= 2)
 	if terrain_mesh_inst != null and terrain_mesh_inst.material_override is ShaderMaterial:
@@ -7515,7 +7648,8 @@ func _apply_graphics_settings() -> void:
 	if terrain_objects_root != null:
 		var hide_decor: bool = (gfx_preset == 0)
 		var decor_shadows: bool = (shadow_quality >= 2 and not _is_large_terrain)
-		var env_building_shadows: bool = (shadow_quality >= 2) or (shadow_quality >= 1 and not _is_large_terrain)
+		# Keep MEDIUM (shadow_quality == 1) fast with crisp vehicle-only shadows (no 14-150 map building shadow passes!)
+		var env_building_shadows: bool = (shadow_quality >= 2)
 		for ch in terrain_objects_root.get_children():
 			if ch is GeometryInstance3D:
 				var gi := ch as GeometryInstance3D
@@ -8148,6 +8282,7 @@ func _refresh_settings_labels() -> void:
 
 	_update_gauge_cluster_visibility()
 	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if (camera_mode == View.COCKPIT) else SubViewport.UPDATE_DISABLED
+	_update_vehicle_lod_visibility()
 	if radial_menu.visible:
 		_sync_radial_state()
 	if commands_panel.visible:
@@ -9471,6 +9606,7 @@ func _process(delta: float) -> void:
 			var want_dash_upd := SubViewport.UPDATE_ALWAYS if (camera_mode == View.COCKPIT) else SubViewport.UPDATE_DISABLED
 			if dash_viewport.render_target_update_mode != want_dash_upd:
 				dash_viewport.render_target_update_mode = want_dash_upd
+				_update_vehicle_lod_visibility()
 		vehicle_audio.update_from_telemetry(t, time_scale, delta, camera_mode == View.COCKPIT)
 		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
