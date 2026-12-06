@@ -289,13 +289,13 @@ assert not any("gdextension" in f.lower() for f in files), f"Unexpected GDExtens
 
 p = os.path.join(win_dir, "Rixof.exe")
 raw = open(p, "rb").read()
-# Verify PE VERSIONINFO metadata (UTF-16LE strings inside .rsrc)
-for expected in ("SkrinVex", "Rixof", "Rixof.exe"):
-    assert expected.encode("utf-16le") in raw[:len(raw)//2], f"Missing PE metadata: {expected}"
 # Godot embedded PCK footer ends with magic 'GDPC' and 8-byte pck size before it
 assert raw[-4:] == b"GDPC", "Missing embedded GDPC footer"
 pck_size = struct.unpack("<Q", raw[-12:-4])[0]
 pck_start = len(raw) - pck_size - 12
+# Verify PE VERSIONINFO metadata (UTF-16LE strings inside PE .rsrc before embedded PCK)
+for expected in ("SkrinVex", "Rixof", "Rixof.exe"):
+    assert expected.encode("utf-16le") in raw[:pck_start], f"Missing PE metadata: {expected}"
 hdr = raw[pck_start:pck_start+24]
 magic, ver, maj, min_, pat, flags = struct.unpack("<4sIIIII", hdr)
 print(f"PCK magic={magic} fmt={ver} godot={maj}.{min_}.{pat} flags=0x{flags:x} (PACK_DIR_ENCRYPTED={bool(flags & 1)})")
