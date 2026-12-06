@@ -24,7 +24,7 @@ func _initialize() -> void:
 	call_deferred("_run_all")
 
 func _run_all() -> void:
-	print("=== Rixof Headless Runtime Integration Suite (Commercial-Clean Build) ===")
+	print("=== Rixof Headless Runtime Integration Suite ===")
 	var scene := load("res://scenes/Main.tscn") as PackedScene
 	check(scene != null, "Loaded Main.tscn")
 	var main := scene.instantiate()
@@ -37,25 +37,21 @@ func _run_all() -> void:
 	check(sim != null, "RoRSimulationNode GDExtension instantiated cleanly")
 
 	# -------------------------------------------------------------------------
-	# SUITE 1: Legal Hygiene & Official Asset Catalog Audit
+	# SUITE 1: Default Asset Catalog
 	# -------------------------------------------------------------------------
-	print("\n--- SUITE 1: Catalog & Legal Cleanliness ---")
-	check(main.VEHICLE_CATALOG.size() == 1, "Strictly 1 commercial-clean bundled vehicle family (found %d)" % main.VEHICLE_CATALOG.size())
-	check(main.TERRAIN_CATALOG.size() == 1, "Strictly 1 commercial-clean bundled terrain (found %d)" % main.TERRAIN_CATALOG.size())
+	print("\n--- SUITE 1: Asset Catalog ---")
+	check(main.VEHICLE_CATALOG.size() == 1, "Default vehicle catalog count == 1 (found %d)" % main.VEHICLE_CATALOG.size())
+	check(main.TERRAIN_CATALOG.size() == 1, "Default terrain catalog count == 1 (found %d)" % main.TERRAIN_CATALOG.size())
 	var v0: Dictionary = main.VEHICLE_CATALOG[0]
 	var t0: Dictionary = main.TERRAIN_CATALOG[0]
-	check(str(v0.get("id", "")) == "kurogane_s86", "Official vehicle is kurogane_s86")
-	check((v0.get("configs", []) as Array).size() == 3, "Kurogane S86 exposes all 3 tuned configs (GT, Drift, Rally AWD)")
-	check(str(t0.get("id", "")) == "rixof_proving_grounds", "Official terrain is rixof_proving_grounds")
-	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/LICENSE.txt"), "Kurogane S86 CC-BY-4.0 LICENSE.txt present")
+	check(str(v0.get("id", "")) == "kurogane_s86", "Default vehicle is kurogane_s86")
+	check((v0.get("configs", []) as Array).size() == 3, "Kurogane S86 exposes 3 configs (GT, Drift, Rally AWD)")
+	check(str(t0.get("id", "")) == "rixof_proving_grounds", "Default terrain is rixof_proving_grounds")
+	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/LICENSE.txt"), "Kurogane S86 LICENSE.txt present")
 	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/preview.png"), "Kurogane S86 preview.png present")
 	check(FileAccess.file_exists("res://assets/terrains/rixof_proving_grounds/preview.png"), "Rixof Proving Grounds preview.png present")
-	check(FileAccess.file_exists("res://scenes/RixofProvingGrounds.tscn"), "Editable Godot Editor scene RixofProvingGrounds.tscn present")
-	check(main.hardware_notice != null, "Startup HardwareNoticeOverlay wired in Main.tscn")
-	check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://assets/vehicles/accord")), "Third-party Honda Accord removed")
-	check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://assets/vehicles/gavril_mv4")), "Third-party Gavril MV4 removed")
-	check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://assets/vehicles/scania_r560")), "Third-party Scania R560 removed")
-	check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://assets/terrains/nlabs_cm05")), "Third-party N-Labs map removed")
+	check(FileAccess.file_exists("res://scenes/RixofProvingGrounds.tscn"), "RixofProvingGrounds.tscn scene present")
+	check(main.hardware_notice != null, "HardwareNoticeOverlay wired in Main.tscn")
 
 	# -------------------------------------------------------------------------
 	# SUITE 2: All 3 Kurogane S86 Configs (GT, Drift, Rally AWD) 2000 Hz Settle

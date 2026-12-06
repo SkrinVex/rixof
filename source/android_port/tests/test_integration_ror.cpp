@@ -599,7 +599,7 @@ int main()
                   << "m, LiveRepair healed=" << brokenBefore << " beams in-place, ExtSections parsed OK\n";
     }
 
-    // 7. Full-Fleet 2000 Hz Stability Audit (all official commercial-clean Kurogane S86 configs)
+    // 7. Kurogane S86 2000 Hz Stability (all configs)
     {
         struct FleetEntry {
             const char* relPath;
@@ -613,7 +613,7 @@ int main()
             {"/vehicles/kurogane_s86/kurogane_s86_rally.truck", "Kurogane S86 Rally AWD", true, 4},
         };
 
-        std::cout << "  [Full-Fleet 2000 Hz Stability Audit]\n";
+        std::cout << "  [Kurogane S86 2000 Hz Stability]\n";
         world.SetPhysicsDetail(0);
         int fleetFailures = 0;
         for (const auto& entry : fleet)

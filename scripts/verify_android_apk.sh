@@ -86,81 +86,20 @@ PY
 else
     for required in \
         "assets/assets/catalog_index.json" \
-        "assets/assets/terrains/nlabs_cm05/terrain.json" \
-        "assets/assets/terrains/nlabs_cm05/meshes/CMFloor.rormesh" \
-        "assets/assets/terrains/nlabs_cm05/meshes/CMFloorCOL.rormesh" \
-        "assets/assets/terrains/nlabs_cm05/preview.png.import" \
-        "assets/assets/terrains/proving_ground/terrain.json" \
-        "assets/assets/terrains/proving_ground/preview.png.import" \
-        "assets/assets/terrains/rock_crawl_heaven/terrain.json" \
-        "assets/assets/terrains/rock_crawl_heaven/heightmap.r16" \
-        "assets/assets/terrains/rock_crawl_heaven/groundmap.raw" \
-        "assets/assets/terrains/rock_crawl_heaven/preview.png.import" \
-        "assets/assets/terrains/rock_crawl_heaven/textures/terrain_splat_mask.png.import" \
-        "assets/assets/terrains/auriga/terrain.json" \
-        "assets/assets/terrains/auriga/heightmap.r16" \
-        "assets/assets/terrains/auriga/groundmap.raw" \
-        "assets/assets/terrains/auriga/meshes/AurigaCrashTest01.rormesh" \
-        "assets/assets/terrains/auriga/textures/terrain_splat_mask.png.import" \
-        "assets/assets/vehicles/accord/vehicle.json" \
-        "assets/assets/vehicles/accord/accord.truck" \
-        "assets/assets/vehicles/accord/accordb.truck" \
-        "assets/assets/vehicles/accord/accordc.truck" \
-        "assets/assets/vehicles/accord/accordd.truck" \
-        "assets/assets/vehicles/accord/meshes/accord.rormesh" \
-        "assets/assets/vehicles/accord/meshes/accordwheel.rormesh" \
-        "assets/assets/vehicles/accord/meshes/accordwindshield.rormesh" \
-        "assets/assets/vehicles/accord/textures/accord.png.import" \
-        "assets/assets/vehicles/accord/textures/accord_dmg.png.import" \
-        "assets/assets/vehicles/accord/textures/accordglass.png.import" \
-        "assets/assets/vehicles/accord/textures/accordglass_dmg.png.import" \
-        "assets/assets/vehicles/accord/sounds/accordmed_acc.wav.import" \
-        "assets/assets/vehicles/gavril_mv4/vehicle.json" \
-        "assets/assets/vehicles/gavril_mv4/gavrilmv4.truck" \
-        "assets/assets/vehicles/gavril_mv4/gavrilmv4r.truck" \
-        "assets/assets/vehicles/gavril_mv4/gavrilmv4s.truck" \
-        "assets/assets/vehicles/gavril_mv4/meshes/mv4.rormesh" \
-        "assets/assets/vehicles/gavril_mv4/meshes/mv4interior.rormesh" \
-        "assets/assets/vehicles/gavril_mv4/meshes/mv4tireF.rormesh" \
-        "assets/assets/vehicles/gavril_mv4/textures/mv4.png.import" \
-        "assets/assets/vehicles/gavril_mv4/textures/mv4interior.png.import" \
-        "assets/assets/vehicles/gavril_mv4/textures/mv4wheelband.png.import" \
-        "assets/assets/vehicles/gavril_mv4/sounds/mv4med_acc.wav.import" \
-        "assets/assets/vehicles/gavril_mv4/sounds/mv4rmed.wav.import" \
-        "assets/assets/vehicles/scania_r560/vehicle.json" \
-        "assets/assets/vehicles/scania_r560/a234UID-ScaniaR560sidepipe.truck" \
-        "assets/assets/vehicles/scania_r560/a234UID-ScaniaR560rigid.truck" \
-        "assets/assets/vehicles/scania_r560/meshes/a234UIDscaniacab.rormesh" \
-        "assets/assets/vehicles/scania_r560/meshes/a234UIDscania6x2frame1.rormesh" \
-        "assets/assets/vehicles/scania_r560/meshes/a234UIDscania6x2framerigid.rormesh" \
-        "assets/assets/vehicles/scania_r560/meshes/dashboarda234UIDscani.rormesh" \
-        "assets/assets/vehicles/scania_r560/textures/a234UIDscaniaTLcabtex.png.import" \
-        "assets/assets/vehicles/scania_r560/textures/a234UIDscaniawindows.png.import" \
-        "assets/assets/vehicles/scania_r560/sounds/a234UID-ScaniaRidle.wav.import" \
-        "assets/assets/vehicles/scania_r560/sounds/a234UID-ScaniaRforce.wav.import" \
-        "assets/assets/vehicles/ekeri/vehicle.json" \
-        "assets/assets/vehicles/ekeri/korppi-201012111600-ekeri.trailer" \
-        "assets/assets/vehicles/ekeri/korppi-201012111600-ekerigid.trailer" \
-        "assets/assets/vehicles/ekeri/meshes/korppi-201012111600-ekeri.rormesh" \
-        "assets/assets/vehicles/ekeri/meshes/korppi-201012111600-ekeridolly.rormesh" \
-        "assets/assets/vehicles/ekeri/textures/korppi-201012111600-ekeri.png.import" \
-        "assets/assets/vehicles/cone_pack/vehicle.json" \
-        "assets/assets/vehicles/cone_pack/LargeCone.load" \
-        "assets/assets/vehicles/construction_signage/vehicle.json" \
-        "assets/assets/vehicles/industrial_loads/vehicle.json" \
-        "assets/assets/vehicles/skid_pack/vehicle.json" \
-        "assets/assets/vehicles/rock_pack/vehicle.json" \
+        "assets/assets/terrains/rixof_proving_grounds/terrain.json" \
+        "assets/assets/terrains/rixof_proving_grounds/heightmap.png.import" \
+        "assets/assets/terrains/rixof_proving_grounds/ground_map.bin" \
+        "assets/assets/terrains/rixof_proving_grounds/preview.png.import" \
+        "assets/assets/terrains/rixof_proving_grounds/meshes/fuel_station.rormesh" \
+        "assets/assets/vehicles/kurogane_s86/vehicle.json" \
+        "assets/assets/vehicles/kurogane_s86/kurogane_s86_gt.truck" \
+        "assets/assets/vehicles/kurogane_s86/kurogane_s86_drift.truck" \
+        "assets/assets/vehicles/kurogane_s86/kurogane_s86_rally.truck" \
+        "assets/assets/vehicles/kurogane_s86/preview.png.import" \
+        "assets/assets/ror_shared/materials_index.json" \
         "assets/assets/sounds/default_turn_signal.wav.import" \
         "assets/assets/ui/splash_rixof.png.import" \
-        "assets/.godot/imported/accord.png-" \
-        "assets/.godot/imported/accord_dmg.png-" \
-        "assets/.godot/imported/accordglass.png-" \
-        "assets/.godot/imported/mv4.png-" \
-        "assets/.godot/imported/mv4interior.png-" \
-        "assets/assets/vehicles/ror_offroad.truck" \
-        "assets/assets/vehicles/b6b0UID-semi.truck" \
-        "assets/assets/vehicles/95bbUID-agoras.truck" \
-        "assets/assets/config/simple2_groundmodel.cfg" \
+        "assets/assets/config/ground_models.cfg" \
         "assets/assets/config/torque_models.cfg" \
         "assets/assets/config/inertia_models.cfg" \
         "assets/ror_gdextension.gdextension"; do
