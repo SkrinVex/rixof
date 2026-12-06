@@ -5030,6 +5030,39 @@ end
 			check(doors_opened39 >= 2 and brk39d == 0,
 				"B39d Entering car & driving with %d doors left wide open stays 100%% intact with ZERO shattering (broken_beams=%d)" % [doors_opened39, brk39d])
 
+			# B39e: Free Camera cleanly hides Gas Station prompt, Walk Mode "Enter Car" overlay, 3D door triggers & status/damage HUD!
+			var vpos39e: Vector3 = sim_node.get_vehicle_position()
+			main._gas_station_positions.clear()
+			main._gas_station_positions.append(vpos39e)
+			main.app_state = main.AppState.PLAYING
+			main.camera_mode = main.View.ORBIT
+			main.is_walking = false
+			main._update_gas_station_proximity()
+			var gas_vis_before: bool = (main._gas_prompt_panel != null and bool(main._gas_prompt_panel.visible))
+			# Enter Free Cam while parked right at a gas station -> Gas prompt, status_pill, damage_diagram must ALL hide!
+			main._enter_freecam()
+			main._update_gas_station_proximity()
+			main._update_walk_interactive_handles()
+			var gas_vis_fc: bool = (main._gas_prompt_panel != null and bool(main._gas_prompt_panel.visible))
+			var status_vis_fc: bool = (main.status_pill != null and bool(main.status_pill.visible))
+			var walk_vis_fc: bool = (main.walk_overlay != null and bool(main.walk_overlay.visible))
+			var fc_vis: bool = (main.freecam_overlay != null and bool(main.freecam_overlay.visible))
+			main._exit_freecam()
+			# Now enter Walk Mode -> then enter Free Cam directly from Walk Mode -> Walk overlay ("ENTER CAR") & handles MUST hide!
+			main.enter_walk_mode()
+			main._update_walk_interactive_handles()
+			main._enter_freecam()
+			main._update_gas_station_proximity()
+			main._update_walk_interactive_handles()
+			var walk_vis_after_wk: bool = (main.walk_overlay != null and bool(main.walk_overlay.visible))
+			var handles_after_wk: Array = main.get_visible_walk_handles()
+			var gas_vis_after_wk: bool = (main._gas_prompt_panel != null and bool(main._gas_prompt_panel.visible))
+			main._exit_freecam()
+			main._gas_station_positions.clear()
+			main._update_gas_station_proximity()
+			check(gas_vis_before and not gas_vis_fc and not status_vis_fc and not walk_vis_fc and fc_vis and not walk_vis_after_wk and handles_after_wk.is_empty() and not gas_vis_after_wk,
+				"B39e Free Camera hides Gas Station prompt (%s->%s), Walk 'Enter Car' overlay (%s), 3D handles (%d) & status HUD (%s) cleanly" % [str(gas_vis_before), str(gas_vis_fc), str(walk_vis_after_wk), handles_after_wk.size(), str(status_vis_fc)])
+
 	main.queue_free()
 	await process_frame
 	await create_timer(0.15).timeout

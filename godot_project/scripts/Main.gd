@@ -1723,7 +1723,7 @@ func _ensure_gas_prompt_ui() -> void:
 	Loc.apply_tree(_gas_prompt_panel)
 
 func _update_gas_station_proximity() -> void:
-	if sim_node == null or sim_node.get_vehicle_count() <= 0 or _gas_station_positions.is_empty() or app_state != AppState.PLAYING or photo_mode_active or is_walking:
+	if sim_node == null or sim_node.get_vehicle_count() <= 0 or _gas_station_positions.is_empty() or app_state != AppState.PLAYING or photo_mode_active or is_walking or camera_mode == View.FREE or move_vehicle_mode:
 		_at_gas_station = false
 		if _gas_prompt_panel != null:
 			_gas_prompt_panel.visible = false
@@ -6216,11 +6216,19 @@ func _update_touch_controls_visibility() -> void:
 		if mv_right_grid != null:
 			mv_right_grid.visible = not hide_for_pc
 	if walk_overlay != null:
-		walk_overlay.visible = is_walking and not photo_mode_active
+		walk_overlay.visible = is_walking and camera_mode != View.FREE and not move_vehicle_mode and not photo_mode_active
 		if walk_joystick != null:
 			walk_joystick.visible = not hide_for_pc
 		if walk_right_pad != null:
 			walk_right_pad.visible = not hide_for_pc
+	if _gas_prompt_panel != null and (camera_mode == View.FREE or move_vehicle_mode or is_walking or photo_mode_active):
+		_gas_prompt_panel.visible = false
+	if _status_feed_box != null:
+		_status_feed_box.visible = (camera_mode != View.FREE and not photo_mode_active)
+	if camera_mode == View.FREE or photo_mode_active:
+		for hb in _walk_handle_buttons:
+			if is_instance_valid(hb):
+				hb.visible = false
 	if damage_diagram != null:
 		var dmg_parent := damage_diagram.get_parent()
 		if dmg_parent is Control:
@@ -6232,7 +6240,7 @@ func _update_touch_controls_visibility() -> void:
 	if action_pill != null:
 		action_pill.visible = not photo_mode_active
 	if profiler_panel != null:
-		profiler_panel.visible = (profiler_overlay_enabled or developer_mode) and (app_state == AppState.PLAYING) and (not photo_mode_active)
+		profiler_panel.visible = (profiler_overlay_enabled or developer_mode) and (app_state == AppState.PLAYING) and (not photo_mode_active) and (camera_mode != View.FREE)
 	if mp_ui != null:
 		if mp_ui.ingame_bar != null:
 			mp_ui.ingame_bar.visible = (mp_client != null and mp_client.in_room) and (not photo_mode_active)
@@ -6243,7 +6251,7 @@ func _update_touch_controls_visibility() -> void:
 				mp_ui.players_panel.visible = false
 	if photo_overlay != null:
 		photo_overlay.visible = photo_mode_active
-	if photo_mode_active and dummies_panel != null:
+	if (photo_mode_active or camera_mode == View.FREE) and dummies_panel != null:
 		dummies_panel.visible = false
 
 func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int = -1, brk_b: int = -1) -> void:
@@ -6286,7 +6294,7 @@ func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int =
 	var accent := status_pill.get_node_or_null("HBox/AccentBar") as ColorRect
 	if accent != null:
 		accent.color = dmg_col if (show_dmg and not has_telemetry) else Color(1.0, 0.44, 0.12, 1.0)
-	status_pill.visible = (not photo_mode_active) and (has_telemetry or show_dmg)
+	status_pill.visible = (not photo_mode_active) and (camera_mode != View.FREE) and (has_telemetry or show_dmg)
 
 func _refresh_gamepad_labels() -> void:
 	lbl_gp_device.text = "CONNECTED: " + _get_gamepad_name()
@@ -8309,23 +8317,44 @@ func _show_hud_toast(msg: String, duration: float = 2.6) -> void:
 	_hud_toast_timer = duration
 
 func _enter_freecam() -> void:
+	var start_pos: Vector3 = camera.global_position
+	var start_fwd: Vector3 = -camera.global_transform.basis.z
 	if is_walking:
-		exit_walk_mode()
+		is_walking = false
+		walk_sprint = false
+		_walk_jump_queued = false
+		if walk_joystick != null:
+			walk_joystick.release()
+		if walk_overlay != null:
+			walk_overlay.visible = false
+		for it in radial_menu.driving_items:
+			if str(it.get("id", "")) == "walk_mode":
+				it["label"] = "WALK / EXIT"
+		if mp_client != null and mp_client.in_room:
+			mp_client.send_walk_state(false, walk_pos, walk_yaw, Vector3.ZERO, true, true)
 	if move_vehicle_mode:
 		_exit_move_vehicle_mode(false)
+	close_configurator()
+	_toggle_radial_menu(false)
+	for panel_to_hide in [vehicle_panel, commands_panel, couplers_panel, dummies_panel, slowmo_dropdown, signals_dropdown, _gas_prompt_panel]:
+		if panel_to_hide != null and is_instance_valid(panel_to_hide):
+			panel_to_hide.visible = false
+	for hb in _walk_handle_buttons:
+		if is_instance_valid(hb):
+			hb.visible = false
 	active_touches.clear()
 	_joystick_touch_id = -999
 	if fc_joystick != null:
 		fc_joystick.release()
-	freecam_pos = camera.global_position
-	var fwd: Vector3 = -camera.global_transform.basis.z
-	freecam_yaw = atan2(-fwd.x, -fwd.z)
-	freecam_pitch = clampf(asin(clampf(fwd.y, -0.99, 0.99)), -1.45, 1.45)
+	freecam_pos = start_pos
+	freecam_yaw = atan2(-start_fwd.x, -start_fwd.z)
+	freecam_pitch = clampf(asin(clampf(start_fwd.y, -0.99, 0.99)), -1.45, 1.45)
 	camera_mode = View.FREE
 	# Stop throttle/steer while flying Free Cam
 	sim_node.set_throttle(0.0)
 	sim_node.set_brake(0.0)
 	sim_node.set_steering(0.0)
+	_update_touch_controls_visibility()
 	_refresh_settings_labels()
 	_show_hud_toast("FREE CAM  •  Radial Menu: Move / Spawn / Set Spawn")
 
@@ -8337,6 +8366,8 @@ func _exit_freecam() -> void:
 	camera_mode = View.ORBIT
 	cam_orbit_yaw = 0.0
 	cam_orbit_pitch = 0.22
+	_update_touch_controls_visibility()
+	_update_gas_station_proximity()
 	_refresh_settings_labels()
 
 func _get_freecam_target() -> Dictionary:
@@ -12296,15 +12327,30 @@ func _update_walk_interactive_handles() -> void:
 			if fpv_mode and not _is_fpv_cabin_door_part(pid, plbl):
 				continue
 			var ppos: Vector3 = pt.get("world_pos", pt.get("pos", Vector3.ZERO))
+			if fpv_mode:
+				# In First-Person cabin view, RoR's exterior door latch/hinge node often sits low or behind the B-pillar;
+				# project the interior door handle ergonomically onto the door panel at armrest/window-sill height!
+				var car_fwd := sim_node.get_vehicle_direction().normalized()
+				var rel_eye := ppos - eye_pos
+				var fwd_proj := rel_eye.dot(car_fwd)
+				if fwd_proj < 0.18 and rel_eye.length() < 1.55:
+					ppos += car_fwd * clampf(0.24 - fwd_proj, 0.0, 0.52)
+				ppos.y = maxf(ppos.y, eye_pos.y - 0.14)
 			var dist := eye_pos.distance_to(ppos)
-			var max_dist := 2.25 if fpv_mode else 2.95
+			var max_dist := 2.35 if fpv_mode else 2.95
 			if dist > max_dist or camera.is_position_behind(ppos):
 				continue
-			# Require player to actually face the door/hood/trunk (BeamNG look-cone; tighter in FPV so driving straight stays 100% clean!)
+			# Require player to actually face the door/hood/trunk (BeamNG look-cone; stays 100% hidden when looking straight ahead driving!)
 			var to_part_dir := (ppos - eye_pos) / maxf(dist, 0.001)
-			var min_cone := 0.44 if fpv_mode else 0.38
-			if cam_fwd.dot(to_part_dir) < min_cone:
-				continue
+			if fpv_mode:
+				var cf_xz := Vector2(cam_fwd.x, cam_fwd.z)
+				var tp_xz := Vector2(to_part_dir.x, to_part_dir.z)
+				var h_dot := cf_xz.normalized().dot(tp_xz.normalized()) if (cf_xz.length_squared() > 1e-4 and tp_xz.length_squared() > 1e-4) else 0.0
+				if h_dot < 0.52 or cam_fwd.dot(to_part_dir) < 0.30:
+					continue
+			else:
+				if cam_fwd.dot(to_part_dir) < 0.38:
+					continue
 			# Side-aware occlusion in Walk Mode only (in FPV player sits INSIDE the cabin looking outward at the inner door!)
 			if is_walking:
 				var to_part_xz := Vector2(ppos.x - car_c.x, ppos.z - car_c.z)
