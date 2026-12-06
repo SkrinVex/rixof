@@ -1,12 +1,10 @@
-Kurogane S86 — Official Rixof Vehicle Pack
-==========================================
+Kurogane S86 — Rixof Vehicle Pack
+=================================
 License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
-Commercial Distribution: Permitted under CC-BY-4.0 with attribution.
 
 Attribution:
 - Base 3D Coupe Mesh: Martin Trafas (CC-BY-4.0) — modified by Rixof Team
-  (badges removed, re-UV'd fictional license plate, column-aligned steering wheel,
-  separated optical lamp & live mirror surfaces).
-- Base 4A-GE Inline-4 Engine Audio: qopsinonstudios (CC0 / CC-BY).
-- Node-and-Beam Soft-Body Chassis, Suspension (shocks2), Steering (hydros),
-  Live 3D Mirrors, Optical PBR Lighting, and GT/Drift/Rally Configs: Rixof Team.
+  (debadged, custom license plates, aligned steering wheel, separated door cards,
+  separated optical lamps, engine/trunk bay & underbody).
+- 4A-GE Inline-4 Engine Audio: qopsinonstudios (CC0 / CC-BY).
+- Node-and-Beam Chassis, Suspension, Lighting, and Configs: Rixof Team.

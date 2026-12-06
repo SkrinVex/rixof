@@ -3271,17 +3271,18 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 					var is_excluded := (
 						ml.find("light") != -1 or ml.find("lamp") != -1 or ml.find("lens") != -1 or
 						ml.find("chrome") != -1 or ml.find("frame") != -1 or ml.find("bullbar") != -1 or
-						ml.find("deck") != -1 or ml.find("rim") != -1 or ml.find("wheel") != -1 or
+						ml.find("deck") != -1 or (ml.find("rim") != -1 and ml.find("primary") == -1 and ml.find("trim") == -1) or ml.find("wheel") != -1 or
 						ml.find("tire") != -1 or ml.find("tyre") != -1 or ml.find("band") != -1 or
 						ml.find("interior") != -1 or ml.find("inside") != -1 or ml.find("glass") != -1 or
 						ml.find("window") != -1 or ml.find("mirror") != -1 or ml.find("dash") != -1 or
 						ml.find("black") != -1 or ml.find("rubber") != -1 or ml.find("grill") != -1 or
-						ml.find("engine") != -1 or ml.find("exhaust") != -1 or ml.find("plate") != -1
+						ml.find("engine") != -1 or ml.find("exhaust") != -1 or ml.find("plate") != -1 or
+						ml.find("chassis_bay") != -1 or ml.find("underbody") != -1 or ml.find("secondary") != -1
 					)
 					var is_body_paint := (
 						ml.find("paint") != -1 or ml.find("body") != -1 or ml.find("cab") != -1 or
 						ml.find("skin") != -1 or ml.find("livery") != -1 or ml.find("scaniared") != -1 or
-						ml.find("color") != -1 or ml.find("colour") != -1
+						ml.find("color") != -1 or ml.find("colour") != -1 or ml.find("primary") != -1
 					)
 					if is_body_paint and not is_excluded:
 						slot["paintable_mats"].append(mval)
@@ -3299,14 +3300,16 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var fb_widx: int = int(fb_info.get("wheel_index", -1))
 			var low_m_pre := stem_name.to_lower()
 			var low_mat_pre := fb_mat_name.to_lower()
+			var is_rim_name := (low_m_pre.find("rim") != -1 and low_m_pre.find("primary") == -1 and low_m_pre.find("trim") == -1)
+			var is_rim_mat := (low_mat_pre.find("rim") != -1 and low_mat_pre.find("primary") == -1 and low_mat_pre.find("trim") == -1)
 			var disable_mesh_scratches: bool = (
 				fb_widx >= 0 or
 				low_m_pre.find("tire") != -1 or low_m_pre.find("tyre") != -1 or low_m_pre.find("wheel") != -1 or
-				low_m_pre.find("rim") != -1 or low_m_pre.find("rubber") != -1 or low_m_pre.find("tread") != -1 or
-				low_m_pre.find("interior") != -1 or low_m_pre.find("seat") != -1 or low_m_pre.find("dash") != -1 or
+				is_rim_name or low_m_pre.find("rubber") != -1 or low_m_pre.find("tread") != -1 or
+				low_m_pre.find("interior") != -1 or low_m_pre.find("inner_") != -1 or low_m_pre.find("seat") != -1 or low_m_pre.find("dash") != -1 or
 				low_m_pre.find("steer") != -1 or low_m_pre.find("pedal") != -1 or low_m_pre.find("gauge") != -1 or
 				low_mat_pre.find("tire") != -1 or low_mat_pre.find("tyre") != -1 or low_mat_pre.find("wheel") != -1 or
-				low_mat_pre.find("rim") != -1 or low_mat_pre.find("band") != -1 or low_mat_pre.find("rubber") != -1
+				is_rim_mat or low_mat_pre.find("band") != -1 or low_mat_pre.find("rubber") != -1
 			)
 			mi.set_instance_shader_parameter("allow_scratches", 0.0 if disable_mesh_scratches else 1.0)
 			if disable_mesh_scratches:
@@ -3882,14 +3885,18 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 				want_on = head_on or fog_on
 			var want_energy := 0.0
 			if want_on:
-				if role in ["left", "right", "brake", "beacon"]:
-					want_energy = 2.4
+				if role in ["left", "right", "beacon"]:
+					want_energy = 3.2
+				elif role == "brake":
+					want_energy = 3.0
 				elif role == "highbeam":
 					want_energy = 2.6
 				elif role == "headlight":
-					want_energy = 2.35 if high_on else 1.65
+					want_energy = 2.35 if high_on else 1.75
+				elif role == "reverse":
+					want_energy = 2.4
 				else:
-					want_energy = 1.50
+					want_energy = 1.85
 			if want_on != bool(al.get("last_on", false)) or absf(want_energy - float(al.get("last_energy", -1.0))) > 0.05:
 				al["last_on"] = want_on
 				al["last_energy"] = want_energy

@@ -256,8 +256,8 @@ int main()
 
     {
         std::string rallyDefaultDiff = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_rally.truck");
-        for (size_t pos = rallyDefaultDiff.find(", d(s)"); pos != std::string::npos; pos = rallyDefaultDiff.find(", d(s)"))
-            rallyDefaultDiff.replace(pos, 6, ", d(ov)");
+        for (size_t pos = rallyDefaultDiff.find(", d(so)"); pos != std::string::npos; pos = rallyDefaultDiff.find(", d(so)"))
+            rallyDefaultDiff.replace(pos, 7, ", d(ov)");
         verifyTransferCases(world, rallyDefaultDiff);
     }
 

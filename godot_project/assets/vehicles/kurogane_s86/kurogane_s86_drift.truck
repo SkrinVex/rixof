@@ -14,17 +14,17 @@ set_default_minimass 3.5
 
 engine
 ; min_rpm, max_rpm, torque, diff_ratio, rev, neutral, g1..g5, -1
-1850.0, 8200.0, 268.0, 4.550, 3.40, 5.00, 3.180, 1.880, 1.290, 0.980, 0.760, -1.0
+1850.0, 8200.0, 295.0, 4.650, 3.40, 5.00, 3.050, 1.820, 1.310, 1.000, 0.780, -1.0
 
 engoption
 ; inertia, type, clutch_force, shift_time, clutch_time, post_shift_time, idle_rpm, stall_rpm
-0.042, c, 540.0, 0.14, 0.28, 0.12, 980.0, 300.0
+0.040, c, 580.0, 0.13, 0.26, 0.11, 980.0, 300.0
 
 torquecurve
 gas
 
 brakes
-2250.0, 3850.0
+2250.0, 4400.0
 AntiLockBrakes 3.0, 15, 1500, mode: OFF & NODASH
 ; TractionControl disabled for Drift Spec
 
@@ -34,12 +34,21 @@ kurogane_s86_interiorplastic2 mesh_standard kurogane_s86_interiorplastic2.png -
 kurogane_s86_interiorplastic mesh_standard kurogane_s86_interiorplastic.png -
 kurogane_s86_interior mesh_standard kurogane_s86_interior.png -
 kurogane_s86_steeringwheel mesh_standard kurogane_s86_steeringwheel.png -
+kurogane_s86_chassis_bay flexmesh_standard kurogane_s86_chassis_bay.png kurogane_s86_secondary_dmg.png -
 kurogane_s86_trim2 flexmesh_standard kurogane_s86_trim2.png kurogane_s86_trim2_dmg.png -
 kurogane_s86_lampcovers_glass flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
 kurogane_s86_headlight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
 kurogane_s86_headlight_reflector flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
 kurogane_s86_taillight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_taillight_reflector flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_taillight_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_brakelight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
+kurogane_s86_brakelight_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_blinker_l_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
+kurogane_s86_blinker_l_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_blinker_r_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
+kurogane_s86_blinker_r_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_reverse_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
+kurogane_s86_reverse_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
 kurogane_s86_tailightframe flexmesh_standard kurogane_s86_tailightframe.png kurogane_s86_tailightframe_dmg.png -
 kurogane_s86_reflector flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
 kurogane_s86_windows_glass flexmesh_transparent kurogane_s86_windows_glass.png kurogane_s86_windows_glass_dmg.png -
@@ -166,12 +175,12 @@ set_node_defaults -1, 0.65, 0.72, 0.85
 93, 1.1411, 0.6025, 0.0000, cl 6.09 ; arb_R [chassis_core]
 94, -0.7862, 0.8782, 0.6213, cl 3.58 ; hood_hL [hood_panel]
 95, -0.7862, 0.8782, -0.6213, cl 3.58 ; hood_hR [hood_panel]
-96, -1.3697, 0.8359, 0.5716, l 3.58 ; hood_mL [hood_panel]
-97, -1.3697, 0.8559, 0.0000, l 3.58 ; hood_mC [hood_panel]
-98, -1.3697, 0.8359, -0.5716, l 3.58 ; hood_mR [hood_panel]
+96, -1.3697, 0.8579, 0.5716, l 3.58 ; hood_mL [hood_panel]
+97, -1.3697, 0.8879, 0.0000, l 3.58 ; hood_mC [hood_panel]
+98, -1.3697, 0.8579, -0.5716, l 3.58 ; hood_mR [hood_panel]
 99, -1.9532, 0.7635, 0.5281, l 3.58 ; hood_fL [hood_panel]
 100, -1.9532, 0.7635, -0.5281, l 3.58 ; hood_fR [hood_panel]
-101, -1.3697, 1.0982, 0.0000, cl 3.58 ; hood_st [hood_panel]
+101, -1.0780, 1.0650, 0.0000, cl 3.58 ; hood_st_r [hood_panel]
 102, -0.6673, 0.3225, 0.9277, cl 3.58 ; door_L_hb [door_left]
 103, -0.6673, 1.1932, 0.8077, cl 3.58 ; door_L_ht [door_left]
 104, 0.5835, 0.3225, 0.9277, l 3.58 ; door_L_lb [door_left]
@@ -208,10 +217,18 @@ set_node_defaults -1, 0.65, 0.72, 0.85
 135, -2.0330, 0.5971, -0.5184, l 3.58 ; hl_R_f [detachable_part]
 136, -2.0030, 0.8501, -0.5184, l 3.58 ; hl_R_top [detachable_part]
 
+137, -1.9532, 0.7720,  0.0000, l 3.50 ; hood_fC [hood_panel]
+138, -1.6620, 1.0150,  0.0000, cl 3.50 ; hood_st_f [hood_panel]
+139, -0.7862, 0.8860,  0.0000, cl 3.50 ; hood_hC [hood_panel]
+140,  1.6200, 0.2250,  0.4750, cl 3.50 ; exh_in [exhaust]
+141,  2.0450, 0.2250,  0.4750, cl 3.50 ; exh_tip [exhaust]
+142, -0.0419, 0.6800,  0.8650, l 3.50 ; door_L_mid [door_left]
+143, -0.0419, 0.6800, -0.8650, l 3.50 ; door_R_mid [door_right]
+144,  1.8325, 0.2250, -0.4750, cl 7.00 ; fuel_tank_bal [exhaust]
 
 beams
 ; --- Zone: crumple_front (44 beams) ---
-set_beam_defaults 1450000, 560, 11500, 25000000, 0.02, tracks/beamblack, 0.88
+set_beam_defaults 1450000, 560, 8200, 25000000, 0.02, tracks/beamblack, 0.92
 0, 2, i
 2, 3, i
 3, 1, i
@@ -284,7 +301,7 @@ set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
 36, 23, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: chassis_core (30 beams) ---
-set_beam_defaults 2400000, 740, 62000, 25000000, 0.02, tracks/beamblack, 0.78
+set_beam_defaults 2400000, 740, 64000, 25000000, 0.02, tracks/beamblack, 0.78
 2, 4, i
 4, 5, i
 5, 3, i
@@ -324,7 +341,7 @@ set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
 19, 11, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: crumple_rear (36 beams) ---
-set_beam_defaults 1450000, 540, 12500, 25000000, 0.02, tracks/beamblack, 0.86
+set_beam_defaults 1450000, 540, 9200, 25000000, 0.02, tracks/beamblack, 0.9
 set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
 10, 12, i
 set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
@@ -385,7 +402,7 @@ set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
 38, 31, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: cabin_cell (75 beams) ---
-set_beam_defaults 2100000, 680, 48000, 25000000, 0.02, tracks/beamblack, 0.8
+set_beam_defaults 2150000, 680, 48000, 25000000, 0.02, tracks/beamblack, 0.8
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
 4, 24, i
 24, 22, i
@@ -511,7 +528,7 @@ set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
 36, 5, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: body_skin (12 beams) ---
-set_beam_defaults 1150000, 420, 12000, 25000000, 0.02, tracks/beamblack, 0.9
+set_beam_defaults 1150000, 420, 10500, 25000000, 0.02, tracks/beamblack, 0.92
 set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
 14, 26, i
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
@@ -538,7 +555,7 @@ set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
 19, 31, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: roof_cage (66 beams) ---
-set_beam_defaults 1750000, 580, 36000, 25000000, 0.02, tracks/beamblack, 0.82
+set_beam_defaults 1750000, 580, 34000, 25000000, 0.02, tracks/beamblack, 0.84
 set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
 39, 41, i
 40, 41, i
@@ -901,7 +918,7 @@ set_beam_defaults 2900000, 740, 320000, 420000, 0.02, tracks/beamblack, 0.18
 89, 91, i
 90, 91, i
 ; --- Zone: suspension_arm (36 beams) ---
-set_beam_defaults 2800000, 760, 280000, 380000, 0.02, tracks/beamblack, 0.2
+set_beam_defaults 2800000, 760, 260000, 360000, 0.02, tracks/beamblack, 0.22
 detacher_group 11
 69, 48, i
 69, 2, i
@@ -973,35 +990,11 @@ set_beam_defaults_scale 0.358, 1.000, 1.000, 1.000
 93, 9, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: door_panel (54 beams) ---
-set_beam_defaults 1450000, 480, 32000, 25000000, 0.02, tracks/beamblack, 0.85
+set_beam_defaults 1450000, 480, 22000, 25000000, 0.02, tracks/beamblack, 0.88
 set_beam_defaults_scale 1.000, 1.000, 0.750, 1.000
-94, 96, i
-96, 97, i
-97, 95, i
-95, 94, i
-94, 97, i
-96, 95, i
-95, 98, i
-98, 97, i
-98, 94, i
 set_beam_defaults_scale 1.000, 1.000, 0.650, 1.000
-96, 99, i
-99, 100, i
-100, 97, i
-96, 100, i
-99, 97, i
-98, 100, i
-98, 99, i
 set_beam_defaults_scale 1.000, 1.000, 0.700, 1.000
-96, 98, i
 set_beam_defaults_scale 0.750, 1.000, 0.600, 1.000
-101, 94, i
-101, 95, i
-101, 96, i
-101, 97, i
-101, 98, i
-101, 99, i
-101, 100, i
 set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 102, 103, i
 102, 104, i
@@ -1034,7 +1027,7 @@ set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 114, 116, i
 115, 116, i
 ; --- Zone: hinge_mount (42 beams) ---
-set_beam_defaults 1750000, 540, 62000, 125000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults 1750000, 540, 58000, 120000, 0.02, tracks/beamblack, 0.65
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.100
 detacher_group 3
 94, 24, i
@@ -1116,7 +1109,7 @@ set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
 detacher_group 0
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: detachable_part (40 beams) ---
-set_beam_defaults 1050000, 360, 18000, 25000000, 0.02, tracks/beamblack, 0.88
+set_beam_defaults 1050000, 360, 9200, 25000000, 0.02, tracks/beamblack, 0.92
 117, 118, i
 set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
 118, 119, i
@@ -1159,21 +1152,9 @@ set_beam_defaults_scale 0.600, 1.000, 0.650, 1.000
 123, 128, i
 126, 127, i
 set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
-129, 130, i
-129, 131, i
-129, 132, i
-130, 131, i
-130, 132, i
-131, 132, i
-133, 134, i
-133, 135, i
-133, 136, i
-134, 135, i
-134, 136, i
-135, 136, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: detachable_mount (28 beams) ---
-set_beam_defaults 950000, 320, 16000, 32000, 0.02, tracks/beamblack, 0.8
+set_beam_defaults 950000, 320, 14000, 38000, 0.02, tracks/beamblack, 0.82
 detacher_group 1
 117, 0, i
 117, 20, i
@@ -1218,35 +1199,140 @@ set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 128, 38, i
 detacher_group 0
 
-set_beam_defaults 950000, 320, 16000, 32000, 0.02, tracks/beamblack, 0.8
+set_beam_defaults 950000, 320, 14000, 38000, 0.02, tracks/beamblack, 0.82
+
+; --- Zone: hood_articulated_vbuckle ---
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+set_beam_defaults 1250000, 420, 13500, 25000000, 0.02, tracks/beamblack, 0.92
+; Rear hood panel lattice (94, 139, 95 <-> 96, 97, 98)
+94, 139, i
+139, 95, i
+94, 95, i
+96, 97, i
+97, 98, i
+96, 98, i
+94, 96, i
+139, 97, i
+95, 98, i
+94, 97, i
+139, 96, i
+139, 98, i
+95, 97, i
+; Rear hood pyramid apex (101)
+101, 94, i
+101, 139, i
+101, 95, i
+101, 96, i
+101, 97, i
+101, 98, i
+; Front hood panel lattice (96, 97, 98 <-> 99, 137, 100) — softer front lip for crisp folding
+set_beam_defaults 1150000, 400, 8800, 25000000, 0.02, tracks/beamblack, 0.94
+99, 137, i
+137, 100, i
+99, 100, i
+96, 99, i
+97, 137, i
+98, 100, i
+96, 137, i
+97, 99, i
+97, 100, i
+98, 137, i
+; Front hood pyramid apex (138)
+138, 96, i
+138, 97, i
+138, 98, i
+138, 99, i
+138, 137, i
+138, 100, i
+; Controlled V-buckling crease hinge between rear (101) & front (138) hood halves!
+set_beam_defaults 620000, 260, 4600, 25000000, 0.02, tracks/beamblack, 0.96
+101, 138, i
+94, 99, i
+139, 137, i
+95, 100, i
+101, 137, i
+138, 139, i
+; Extra center hinge mount (139 -> cowl 36)
+set_beam_defaults 1650000, 480, 58000, 120000, 0.02, tracks/beamblack, 0.65
+detacher_group 3
+139, 36, i
+139, 24, i
+139, 25, i
+detacher_group 0
+
+; --- Zone: headlight_rigid_pods (ZERO stretching spikes on crash!) ---
+set_beam_defaults 1850000, 560, 240000, 25000000, 0.02, tracks/beamblack, 0.05
+129, 130, i
+129, 131, i
+129, 132, i
+130, 131, i
+130, 132, i
+131, 132, i
+133, 134, i
+133, 135, i
+133, 136, i
+134, 135, i
+134, 136, i
+135, 136, i
+
+; --- Zone: side_door_impact_nodes (142 left, 143 right) ---
+set_beam_defaults 1200000, 420, 12500, 25000000, 0.02, tracks/beamblack, 0.90
+142, 102, i
+142, 103, i
+142, 104, i
+142, 105, i
+142, 106, i
+143, 107, i
+143, 108, i
+143, 109, i
+143, 110, i
+143, 111, i
+
+; --- Zone: exhaust_tailpipe (140, 141 rear-left + 144 symmetrical rear-right ballast) ---
+set_beam_defaults 1400000, 460, 95000, 25000000, 0.02, tracks/beamblack, 0.25
+140, 141, i
+140, 10, i
+140, 12, i
+140, 30, i
+140, 11, i
+141, 12, i
+141, 32, i
+141, 13, i
+141, 10, i
+144, 11, i
+144, 13, i
+144, 31, i
+144, 33, i
+144, 10, i
 
 set_beam_defaults 2400000, 620, 145000, 220000, 0.02, tracks/beamblack, 0.15
 shocks2
 ; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
 detacher_group -11
-69, 50, 38000.0, 1950.0, 0.45, 0.25, 38000.0, 2350.0, 0.40, 0.25, 0.300, 0.160, 1.035, i
+69, 50, 42000.0, 2150.0, 0.45, 0.25, 42000.0, 2550.0, 0.40, 0.25, 0.300, 0.160, 1.032, i
 detacher_group -12
-75, 55, 38000.0, 1950.0, 0.45, 0.25, 38000.0, 2350.0, 0.40, 0.25, 0.300, 0.160, 1.035, i
+75, 55, 42000.0, 2150.0, 0.45, 0.25, 42000.0, 2550.0, 0.40, 0.25, 0.300, 0.160, 1.032, i
 detacher_group -13
-81, 60, 33000.0, 1750.0, 0.45, 0.25, 33000.0, 2150.0, 0.40, 0.25, 0.300, 0.160, 1.030, i
+81, 60, 28500.0, 1750.0, 0.45, 0.25, 28500.0, 2150.0, 0.40, 0.25, 0.300, 0.160, 1.028, i
 detacher_group -14
-87, 65, 33000.0, 1750.0, 0.45, 0.25, 33000.0, 2150.0, 0.40, 0.25, 0.300, 0.160, 1.030, i
+87, 65, 28500.0, 1750.0, 0.45, 0.25, 28500.0, 2150.0, 0.40, 0.25, 0.300, 0.160, 1.028, i
 detacher_group 0
 
 shocks
 ; Steering & panel motion dampers
 detacher_group -11
-48, 71, 1.0, 260.0, 0.450, 0.450, 1.000, i
-49, 72, 1.0, 260.0, 0.450, 0.450, 1.000, i
+48, 71, 1.0, 300.0, 0.450, 0.450, 1.000, i
+49, 72, 1.0, 300.0, 0.450, 0.450, 1.000, i
 detacher_group -12
-53, 77, 1.0, 260.0, 0.450, 0.450, 1.000, i
-54, 78, 1.0, 260.0, 0.450, 0.450, 1.000, i
+53, 77, 1.0, 300.0, 0.450, 0.450, 1.000, i
+54, 78, 1.0, 300.0, 0.450, 0.450, 1.000, i
 detacher_group -13
 80, 8, 1.0, 420.0, 0.450, 0.450, 1.000, i
 detacher_group -14
 86, 9, 1.0, 420.0, 0.450, 0.450, 1.000, i
 detacher_group -3
 101, 35, 14.0, 320.0, 0.600, 3.200, 1.000, i
+138, 34, 12.0, 260.0, 0.600, 3.200, 1.000, i
 detacher_group -4
 105, 16, 20.0, 620.0, 0.500, 3.500, 1.000, i
 detacher_group -5
@@ -1260,14 +1346,14 @@ detacher_group 0
 set_beam_defaults 3200000, 720, 180000, 280000, 0.02, tracks/beamblack, 0.15
 hydros
 detacher_group -11
-48, 71, 0.3450, i
-49, 72, -0.3450, i
+48, 71, 0.3650, i
+49, 72, -0.3650, i
 detacher_group -12
-53, 77, -0.3450, i
-54, 78, 0.3450, i
+53, 77, -0.3650, i
+54, 78, 0.3650, i
 detacher_group 0
 
-set_beam_defaults 1850000, 480, 42000, 68000, 0.02, tracks/beamblack, 0.25
+set_beam_defaults 1850000, 480, 38000, 56000, 0.02, tracks/beamblack, 0.25
 commands2
 ; n1, n2, rateShort, rateLong, shortLim, longLim, keyShort, keyLong, options Description
 detacher_group -3
@@ -1291,10 +1377,10 @@ detacher_group 0
 set_beam_defaults 3200000, 240, 2800000, 25000000, 0.02, tracks/beamblack, 0.0
 meshwheels2
 ; radius, rim_radius, width, numrays, n1, n2, snode, braked, propulsed, arm, mass, tyre_spring, tyre_damp, side, rim_mesh band_mat
-set_node_defaults -1, 1.06, 0.9, 0.9
+set_node_defaults -1, 1.18, 0.9, 0.9
 0.3080, 0.2320, 0.2150, 14, 68, 70, 9999, 4, 0, 0, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 0.3080, 0.2320, 0.2150, 14, 76, 74, 9999, 4, 0, 1, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
-set_node_defaults -1, 0.91, 0.9, 0.9
+set_node_defaults -1, 0.83, 0.9, 0.9
 0.3080, 0.2320, 0.2150, 14, 80, 82, 9999, 1, 1, 12, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 0.3080, 0.2320, 0.2150, 14, 88, 86, 9999, 1, 1, 13, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 set_node_defaults -1, -1, -1, -1
@@ -1306,7 +1392,8 @@ fusedrag
 34, 38, autocalc, 0.295
 
 exhausts
-10, 12, 1.0, kurogane_s86_exhaust
+; emitterNode (141 = exact rear-left tailpipe exit), directionNode (140 = muffler inlet -> sprays backward along +X!)
+141, 140, 1.0, kurogane_s86_exhaust
 
 cameras
 5, 9, 4
@@ -1409,9 +1496,12 @@ contacters
 125
 126
 
+137
+142
+143
 
 props
-; Real rotating steering wheel aligned to exact 18.0 deg steering column axis
+; Real rotating steering wheel aligned to exact steering column axis
 5, 9, 4, 0.198344, 0.085450, 0.491768, 0.00, 0.00, 17.99, kurogane_s86_steeringwheel_steeringwheel_0.mesh
 add_animation -450.0, 0.0, 0.0, mode: x-rotation, source: steeringwheel
 
@@ -1441,13 +1531,7 @@ forset 0-47
 forset 112-116
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__carbody_trim2_0.mesh
-forset 107-111
-
-5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_lights_lampcovers.mesh
-forset 0-47
-
-5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_front_bumper__lights_lampcovers.mesh
-forset 117-122
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_headlight_left__lights_lampcovers.mesh
 forset 129-132
@@ -1458,9 +1542,6 @@ forset 133-136
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_carbody_tailightframe_0.mesh
 forset 0-47
 
-5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_carbody_reflector_0.mesh
-forset 0-47
-
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_trunk_glass__carbody_windows_0.mesh
 forset 112-116
 
@@ -1468,10 +1549,10 @@ forset 112-116
 forset 0-47
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left_glass__carbody_windows_0.mesh
-forset 102-106
+forset 102-106, 142
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right_glass__carbody_windows_0.mesh
-forset 107-111
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_trunk__carbody_primary_0.mesh
 forset 112-116
@@ -1483,13 +1564,13 @@ forset 0-47
 forset 117-122
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_hood__carbody_primary_0.mesh
-forset 94-101
+forset 94-101, 137-139
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__carbody_primary_0.mesh
-forset 102-106
+forset 102-106, 142
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__carbody_primary_0.mesh
-forset 107-111
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_bumper__carbody_primary_0.mesh
 forset 123-128
@@ -1498,19 +1579,19 @@ forset 123-128
 forset 0-47
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__carbody_secondary_0.mesh
-forset 102-106
+forset 102-106, 142
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__carbody_secondary_0.mesh
-forset 107-111
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_bumper__carbody_trim1_0.mesh
 forset 123-128
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__carbody_trim1_0.mesh
-forset 102-106
+forset 102-106, 142
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__carbody_trim1_0.mesh
-forset 107-111
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_carbody_trim1_0.mesh
 forset 0-47
@@ -1522,10 +1603,10 @@ forset 117-122
 forset 112-116
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__carbody_mirror_0.mesh
-forset 102-106
+forset 102-106, 142
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__carbody_mirror_0.mesh
-forset 107-111
+forset 107-111, 143
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_carbody_shadow_0.mesh
 forset 0-47
@@ -1551,35 +1632,99 @@ forset 129-132
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_headlight_right__headlights_primary_0.mesh
 forset 133-136
 
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_brakelight_ref.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_taillight_ref.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_reverse_ref.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_blinker_l_ref.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_blinker_r_ref.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_front_bumper__blinker_left.mesh
+forset 117-122
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_front_bumper__blinker_right.mesh
+forset 117-122
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__inner_interior.mesh
+forset 102-106, 142
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__inner_interior.mesh
+forset 107-111, 143
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__inner_interiorplastic2.mesh
+forset 102-106, 142
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__inner_interiorplastic2.mesh
+forset 107-111, 143
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_left__inner_interiorplastic.mesh
+forset 102-106, 142
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_door_right__inner_interiorplastic.mesh
+forset 107-111, 143
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_brakelight_lens.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_taillight_lens.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_reverse_lens.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_blinker_l_lens.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_blinker_r_lens.mesh
+forset 0-47
+
+5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_chassis_bay.mesh
+forset 0-47
+
 flares2
 ; 0-1: Pop-up Headlights (Low/High beam)
-129, 131, 132, 0.5876, 0.4020, -0.0070, f, -1, 0, 0.44 default
-133, 135, 136, 0.5869, 0.4035, 0.0068, f, -1, 0, 0.44 default
-; 2-3: Front Turn Signals
-5, 9, 4, -0.9513, 1.2014, 0.2855, l, -1, 300, 0.24 tracks/blinkflare
-5, 9, 4, -0.9513, -0.2014, 0.2855, r, -1, 300, 0.24 tracks/blinkflare
+129, 131, 132, 0.5876, 0.4020, -0.0070, f, -1, 0, 0.46 default
+133, 135, 136, 0.5869, 0.4035, 0.0068, f, -1, 0, 0.46 default
+; 2-3: Front Turn Signals (Left / Right + Hazard)
+5, 9, 4, -0.9581, 1.1957, 0.2825, l, -1, 300, 0.28 tracks/blinkflare
+5, 9, 4, -0.9581, -0.1957, 0.2825, r, -1, 300, 0.28 tracks/blinkflare
 ; 4-5: Front Parking / Running Lamps
-5, 9, 4, -0.9581, 0.9751, 0.2855, f, -1, 0, 0.20 tracks/amberflare
-5, 9, 4, -0.9581, 0.0249, 0.2855, f, -1, 0, 0.20 tracks/amberflare
-; 6-7: Rear Taillights
-5, 9, 4, 1.8231, 1.1335, 0.4375, t, -1, 0, 0.28 tracks/redflare
-5, 9, 4, 1.8231, -0.1335, 0.4375, t, -1, 0, 0.28 tracks/redflare
-; 8-9: Brake Lights
-5, 9, 4, 1.8231, 1.1335, 0.4375, b, -1, 0, 0.34 tracks/brakeflare
-5, 9, 4, 1.8231, -0.1335, 0.4375, b, -1, 0, 0.34 tracks/brakeflare
-; 10-11: Rear Turn Signals
-5, 9, 4, 1.8231, 1.2805, 0.4375, l, -1, 300, 0.24 tracks/blinkflare
-5, 9, 4, 1.8231, -0.2805, 0.4375, r, -1, 300, 0.24 tracks/blinkflare
-; 12-13: Reverse Lights
-5, 9, 4, 1.8231, 0.8846, 0.4375, R, -1, 0, 0.22 tracks/whiteflare
-5, 9, 4, 1.8231, 0.1154, 0.4375, R, -1, 0, 0.22 tracks/whiteflare
+5, 9, 4, -0.9615, 1.0204, 0.2825, f, -1, 0, 0.18 tracks/amberflare
+5, 9, 4, -0.9615, -0.0204, 0.2825, f, -1, 0, 0.18 tracks/amberflare
+; 6-7: Rear Taillights (upper red bar)
+5, 9, 4, 1.8244, 1.0317, 0.4725, t, -1, 0, 0.28 tracks/redflare
+5, 9, 4, 1.8244, -0.0317, 0.4725, t, -1, 0, 0.28 tracks/redflare
+; 8-9: Rear Brake Lights (lower wide red bar)
+5, 9, 4, 1.8271, 1.1335, 0.4075, b, -1, 0, 0.36 tracks/brakeflare
+5, 9, 4, 1.8271, -0.1335, 0.4075, b, -1, 0, 0.36 tracks/brakeflare
+; 10-11: Rear Turn Signals (outer amber corners + Hazard)
+5, 9, 4, 1.8108, 1.2783, 0.4375, l, -1, 300, 0.28 tracks/blinkflare
+5, 9, 4, 1.8108, -0.2783, 0.4375, r, -1, 300, 0.28 tracks/blinkflare
+; 12-13: Reverse Lights (white inner lenses)
+5, 9, 4, 1.8244, 1.0339, 0.4095, R, -1, 0, 0.24 tracks/whiteflare
+5, 9, 4, 1.8244, -0.0339, 0.4095, R, -1, 0, 0.24 tracks/whiteflare
 
 materialflarebindings
 0, kurogane_s86_headlight_lens
 0, kurogane_s86_headlight_reflector
+2, kurogane_s86_blinker_l_lens
+2, kurogane_s86_blinker_l_ref
+3, kurogane_s86_blinker_r_lens
+3, kurogane_s86_blinker_r_ref
 6, kurogane_s86_taillight_lens
-6, kurogane_s86_taillight_reflector
-8, kurogane_s86_taillight_lens
+6, kurogane_s86_taillight_ref
+8, kurogane_s86_brakelight_lens
+8, kurogane_s86_brakelight_ref
+12, kurogane_s86_reverse_lens
+12, kurogane_s86_reverse_ref
 
 position_nodes
 include 0-47

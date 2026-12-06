@@ -4,7 +4,8 @@
   "category": "vehicle",
   "author": "Rixof Team (3D Base: Martin Trafas, CC-BY-4.0)",
   "license": "CC-BY-4.0",
-  "description": "Lightweight 1.6L twin-cam hatchback coupe with progressive shocks2 suspension, rotating steering wheel, live 3D side mirrors, pop-up headlights, opening doors/hood/hatch, and staged soft-body crumple zones.",
+  "description": "Lightweight 1.6L twin-cam hatchback coupe with progressive shocks2 suspension, rotating steering wheel, live 3D side mirrors, pop-up headlights, opening doors/hood/hatch, full optical lighting, and staged soft-body crumple zones.",
+  "description_ru": "Лёгкое спорткупе 1.6 л Twin-Cam с прогрессивной подвеской, вращающимся рулём, живыми зеркалами, выдвижными фарами, полной оптикой, открываемыми дверьми/капотом/багажником и зонами деформации.",
   "truck_file": "kurogane_s86_gt.truck",
   "preview": "preview.png",
   "has_flexbodies": true,
@@ -12,27 +13,34 @@
     "kurogane_s86_carbody_licenseplate_0.mesh",
     "kurogane_s86_carbody_mirror_0.mesh",
     "kurogane_s86_carbody_primary_0.mesh",
-    "kurogane_s86_carbody_reflector_0.mesh",
     "kurogane_s86_carbody_secondary_0.mesh",
     "kurogane_s86_carbody_shadow_0.mesh",
     "kurogane_s86_carbody_tailightframe_0.mesh",
     "kurogane_s86_carbody_trim1_0.mesh",
     "kurogane_s86_carbody_trim2_0.mesh",
     "kurogane_s86_carbody_windows_0.mesh",
+    "kurogane_s86_chassis_bay.mesh",
     "kurogane_s86_door_left__carbody_mirror_0.mesh",
     "kurogane_s86_door_left__carbody_primary_0.mesh",
     "kurogane_s86_door_left__carbody_secondary_0.mesh",
     "kurogane_s86_door_left__carbody_trim1_0.mesh",
+    "kurogane_s86_door_left__inner_interior.mesh",
+    "kurogane_s86_door_left__inner_interiorplastic.mesh",
+    "kurogane_s86_door_left__inner_interiorplastic2.mesh",
     "kurogane_s86_door_left_glass__carbody_windows_0.mesh",
     "kurogane_s86_door_right__carbody_mirror_0.mesh",
     "kurogane_s86_door_right__carbody_primary_0.mesh",
     "kurogane_s86_door_right__carbody_secondary_0.mesh",
     "kurogane_s86_door_right__carbody_trim1_0.mesh",
     "kurogane_s86_door_right__carbody_trim2_0.mesh",
+    "kurogane_s86_door_right__inner_interior.mesh",
+    "kurogane_s86_door_right__inner_interiorplastic.mesh",
+    "kurogane_s86_door_right__inner_interiorplastic2.mesh",
     "kurogane_s86_door_right_glass__carbody_windows_0.mesh",
+    "kurogane_s86_front_bumper__blinker_left.mesh",
+    "kurogane_s86_front_bumper__blinker_right.mesh",
     "kurogane_s86_front_bumper__carbody_primary_0.mesh",
     "kurogane_s86_front_bumper__carbody_trim1_0.mesh",
-    "kurogane_s86_front_bumper__lights_lampcovers.mesh",
     "kurogane_s86_headlight_left__headlights_primary_0.mesh",
     "kurogane_s86_headlight_left__headlights_reflector_0.mesh",
     "kurogane_s86_headlight_left__headlights_trim2_0.mesh",
@@ -46,9 +54,18 @@
     "kurogane_s86_interior_interiorplastic2_0.mesh",
     "kurogane_s86_interior_interiorplastic_0.mesh",
     "kurogane_s86_interior_seatbelt_0.mesh",
-    "kurogane_s86_lights_lampcovers.mesh",
+    "kurogane_s86_rear_blinker_l_lens.mesh",
+    "kurogane_s86_rear_blinker_l_ref.mesh",
+    "kurogane_s86_rear_blinker_r_lens.mesh",
+    "kurogane_s86_rear_blinker_r_ref.mesh",
+    "kurogane_s86_rear_brakelight_lens.mesh",
+    "kurogane_s86_rear_brakelight_ref.mesh",
     "kurogane_s86_rear_bumper__carbody_primary_0.mesh",
     "kurogane_s86_rear_bumper__carbody_trim1_0.mesh",
+    "kurogane_s86_rear_reverse_lens.mesh",
+    "kurogane_s86_rear_reverse_ref.mesh",
+    "kurogane_s86_rear_taillight_lens.mesh",
+    "kurogane_s86_rear_taillight_ref.mesh",
     "kurogane_s86_steeringwheel_steeringwheel_0.mesh",
     "kurogane_s86_trunk__carbody_primary_0.mesh",
     "kurogane_s86_trunk__carbody_trim1_0.mesh",
@@ -57,15 +74,16 @@
     "kurogane_s86_wheel.mesh"
   ],
   "engine_type": "Gasoline 1.6L Twin-Cam",
+  "engine_type_ru": "Бензин 1.6 л Twin-Cam",
   "drivetrain": "RWD",
-  "torque_nm": 188.0,
+  "torque_nm": 192.0,
   "idle_rpm": 920,
   "max_rpm": 7800,
   "gears": 5,
   "est_top_speed_kmh": 215,
-  "approx_mass_kg": 1030,
-  "node_count": 137,
-  "beam_count": 1020,
+  "approx_mass_kg": 1050,
+  "node_count": 144,
+  "beam_count": 1075,
   "command_count": 5,
   "cam_dist": 5.0,
   "cam_height": 1.55,
@@ -126,6 +144,17 @@
       "transparent": false,
       "double_sided": true
     },
+    "kurogane_s86_chassis_bay": {
+      "texture": "kurogane_s86_chassis_bay.png",
+      "diffuse": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "transparent": false,
+      "double_sided": true
+    },
     "kurogane_s86_trim2": {
       "texture": "kurogane_s86_trim2.png",
       "diffuse": [
@@ -143,7 +172,7 @@
         1,
         1,
         1,
-        0.28
+        0.3
       ],
       "transparent": true,
       "double_sided": true
@@ -162,9 +191,9 @@
     "kurogane_s86_headlight_reflector": {
       "texture": "kurogane_s86_reflector.png",
       "diffuse": [
-        0.78,
         0.8,
-        0.84,
+        0.82,
+        0.86,
         1.0
       ],
       "transparent": false,
@@ -173,20 +202,108 @@
     "kurogane_s86_taillight_lens": {
       "texture": "kurogane_s86_lampcovers_glass.png",
       "diffuse": [
-        0.85,
+        0.88,
         0.14,
         0.12,
-        0.55
+        0.58
       ],
       "transparent": true,
       "double_sided": true
     },
-    "kurogane_s86_taillight_reflector": {
+    "kurogane_s86_taillight_ref": {
       "texture": "kurogane_s86_reflector.png",
       "diffuse": [
-        0.65,
+        0.72,
         0.16,
         0.14,
+        1.0
+      ],
+      "transparent": false,
+      "double_sided": true
+    },
+    "kurogane_s86_brakelight_lens": {
+      "texture": "kurogane_s86_lampcovers_glass.png",
+      "diffuse": [
+        0.92,
+        0.12,
+        0.1,
+        0.6
+      ],
+      "transparent": true,
+      "double_sided": true
+    },
+    "kurogane_s86_brakelight_ref": {
+      "texture": "kurogane_s86_reflector.png",
+      "diffuse": [
+        0.78,
+        0.14,
+        0.12,
+        1.0
+      ],
+      "transparent": false,
+      "double_sided": true
+    },
+    "kurogane_s86_blinker_l_lens": {
+      "texture": "kurogane_s86_lampcovers_glass.png",
+      "diffuse": [
+        0.95,
+        0.52,
+        0.08,
+        0.62
+      ],
+      "transparent": true,
+      "double_sided": true
+    },
+    "kurogane_s86_blinker_l_ref": {
+      "texture": "kurogane_s86_reflector.png",
+      "diffuse": [
+        0.86,
+        0.48,
+        0.1,
+        1.0
+      ],
+      "transparent": false,
+      "double_sided": true
+    },
+    "kurogane_s86_blinker_r_lens": {
+      "texture": "kurogane_s86_lampcovers_glass.png",
+      "diffuse": [
+        0.95,
+        0.52,
+        0.08,
+        0.62
+      ],
+      "transparent": true,
+      "double_sided": true
+    },
+    "kurogane_s86_blinker_r_ref": {
+      "texture": "kurogane_s86_reflector.png",
+      "diffuse": [
+        0.86,
+        0.48,
+        0.1,
+        1.0
+      ],
+      "transparent": false,
+      "double_sided": true
+    },
+    "kurogane_s86_reverse_lens": {
+      "texture": "kurogane_s86_lampcovers_glass.png",
+      "diffuse": [
+        0.92,
+        0.94,
+        0.96,
+        0.45
+      ],
+      "transparent": true,
+      "double_sided": true
+    },
+    "kurogane_s86_reverse_ref": {
+      "texture": "kurogane_s86_reflector.png",
+      "diffuse": [
+        0.86,
+        0.88,
+        0.9,
         1.0
       ],
       "transparent": false,
@@ -511,7 +628,9 @@
     {
       "id": "kurogane_s86_gt",
       "name": "Kurogane S86 GT",
-      "description": "Balanced 188 Nm RWD sport coupe • 7800 RPM • Progressive shocks2 • ABS & Sport TC",
+      "category": "vehicle",
+      "description": "Balanced 192 Nm RWD sport coupe • 7800 RPM • Progressive shocks2 • ABS & Sport TC",
+      "description_ru": "Сбалансированное спорткупе 192 Н·м RWD • 7800 об/мин • Прогрессивная подвеска • ABS и Sport TC",
       "truck_file": "kurogane_s86_gt.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -519,27 +638,34 @@
         "kurogane_s86_carbody_licenseplate_0.mesh",
         "kurogane_s86_carbody_mirror_0.mesh",
         "kurogane_s86_carbody_primary_0.mesh",
-        "kurogane_s86_carbody_reflector_0.mesh",
         "kurogane_s86_carbody_secondary_0.mesh",
         "kurogane_s86_carbody_shadow_0.mesh",
         "kurogane_s86_carbody_tailightframe_0.mesh",
         "kurogane_s86_carbody_trim1_0.mesh",
         "kurogane_s86_carbody_trim2_0.mesh",
         "kurogane_s86_carbody_windows_0.mesh",
+        "kurogane_s86_chassis_bay.mesh",
         "kurogane_s86_door_left__carbody_mirror_0.mesh",
         "kurogane_s86_door_left__carbody_primary_0.mesh",
         "kurogane_s86_door_left__carbody_secondary_0.mesh",
         "kurogane_s86_door_left__carbody_trim1_0.mesh",
+        "kurogane_s86_door_left__inner_interior.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic2.mesh",
         "kurogane_s86_door_left_glass__carbody_windows_0.mesh",
         "kurogane_s86_door_right__carbody_mirror_0.mesh",
         "kurogane_s86_door_right__carbody_primary_0.mesh",
         "kurogane_s86_door_right__carbody_secondary_0.mesh",
         "kurogane_s86_door_right__carbody_trim1_0.mesh",
         "kurogane_s86_door_right__carbody_trim2_0.mesh",
+        "kurogane_s86_door_right__inner_interior.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic2.mesh",
         "kurogane_s86_door_right_glass__carbody_windows_0.mesh",
+        "kurogane_s86_front_bumper__blinker_left.mesh",
+        "kurogane_s86_front_bumper__blinker_right.mesh",
         "kurogane_s86_front_bumper__carbody_primary_0.mesh",
         "kurogane_s86_front_bumper__carbody_trim1_0.mesh",
-        "kurogane_s86_front_bumper__lights_lampcovers.mesh",
         "kurogane_s86_headlight_left__headlights_primary_0.mesh",
         "kurogane_s86_headlight_left__headlights_reflector_0.mesh",
         "kurogane_s86_headlight_left__headlights_trim2_0.mesh",
@@ -553,9 +679,18 @@
         "kurogane_s86_interior_interiorplastic2_0.mesh",
         "kurogane_s86_interior_interiorplastic_0.mesh",
         "kurogane_s86_interior_seatbelt_0.mesh",
-        "kurogane_s86_lights_lampcovers.mesh",
+        "kurogane_s86_rear_blinker_l_lens.mesh",
+        "kurogane_s86_rear_blinker_l_ref.mesh",
+        "kurogane_s86_rear_blinker_r_lens.mesh",
+        "kurogane_s86_rear_blinker_r_ref.mesh",
+        "kurogane_s86_rear_brakelight_lens.mesh",
+        "kurogane_s86_rear_brakelight_ref.mesh",
         "kurogane_s86_rear_bumper__carbody_primary_0.mesh",
         "kurogane_s86_rear_bumper__carbody_trim1_0.mesh",
+        "kurogane_s86_rear_reverse_lens.mesh",
+        "kurogane_s86_rear_reverse_ref.mesh",
+        "kurogane_s86_rear_taillight_lens.mesh",
+        "kurogane_s86_rear_taillight_ref.mesh",
         "kurogane_s86_steeringwheel_steeringwheel_0.mesh",
         "kurogane_s86_trunk__carbody_primary_0.mesh",
         "kurogane_s86_trunk__carbody_trim1_0.mesh",
@@ -564,15 +699,16 @@
         "kurogane_s86_wheel.mesh"
       ],
       "engine_type": "Gasoline 1.6L Twin-Cam",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam",
       "drivetrain": "RWD",
-      "torque_nm": 188.0,
+      "torque_nm": 192.0,
       "idle_rpm": 920,
       "max_rpm": 7800,
       "gears": 5,
       "est_top_speed_kmh": 215,
-      "approx_mass_kg": 1030,
-      "node_count": 137,
-      "beam_count": 1020,
+      "approx_mass_kg": 1050,
+      "node_count": 144,
+      "beam_count": 1075,
       "command_count": 5,
       "cam_dist": 5.0,
       "cam_height": 1.55,
@@ -633,6 +769,17 @@
           "transparent": false,
           "double_sided": true
         },
+        "kurogane_s86_chassis_bay": {
+          "texture": "kurogane_s86_chassis_bay.png",
+          "diffuse": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
         "kurogane_s86_trim2": {
           "texture": "kurogane_s86_trim2.png",
           "diffuse": [
@@ -650,7 +797,7 @@
             1,
             1,
             1,
-            0.28
+            0.3
           ],
           "transparent": true,
           "double_sided": true
@@ -669,9 +816,9 @@
         "kurogane_s86_headlight_reflector": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.78,
             0.8,
-            0.84,
+            0.82,
+            0.86,
             1.0
           ],
           "transparent": false,
@@ -680,20 +827,108 @@
         "kurogane_s86_taillight_lens": {
           "texture": "kurogane_s86_lampcovers_glass.png",
           "diffuse": [
-            0.85,
+            0.88,
             0.14,
             0.12,
-            0.55
+            0.58
           ],
           "transparent": true,
           "double_sided": true
         },
-        "kurogane_s86_taillight_reflector": {
+        "kurogane_s86_taillight_ref": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.65,
+            0.72,
             0.16,
             0.14,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.12,
+            0.1,
+            0.6
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.78,
+            0.14,
+            0.12,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.94,
+            0.96,
+            0.45
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.88,
+            0.9,
             1.0
           ],
           "transparent": false,
@@ -1013,15 +1248,14 @@
           ],
           "start_sound": null
         }
-      },
-      "category": "vehicle",
-      "description_ru": "Сбалансированное спорткупе 188 Н·м RWD • 7800 об/мин • Прогрессивная подвеска • ABS и Sport TC",
-      "engine_type_ru": "Бензин 1.6 л Twin-Cam"
+      }
     },
     {
       "id": "kurogane_s86_drift",
       "name": "Kurogane S86 Drift",
-      "description": "268 Nm RWD • Locked Diff • High-Angle Steering • Lowered Stiff Coilovers",
+      "category": "vehicle",
+      "description": "295 Nm RWD • 50/50 Drift Diff • Deep High-Angle Steering • Drift Tire Balance",
+      "description_ru": "295 Н·м RWD • Дрифт-дифференциал 50/50 • Увеличенный выворот • Дрифт-настройка шин",
       "truck_file": "kurogane_s86_drift.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -1029,27 +1263,34 @@
         "kurogane_s86_carbody_licenseplate_0.mesh",
         "kurogane_s86_carbody_mirror_0.mesh",
         "kurogane_s86_carbody_primary_0.mesh",
-        "kurogane_s86_carbody_reflector_0.mesh",
         "kurogane_s86_carbody_secondary_0.mesh",
         "kurogane_s86_carbody_shadow_0.mesh",
         "kurogane_s86_carbody_tailightframe_0.mesh",
         "kurogane_s86_carbody_trim1_0.mesh",
         "kurogane_s86_carbody_trim2_0.mesh",
         "kurogane_s86_carbody_windows_0.mesh",
+        "kurogane_s86_chassis_bay.mesh",
         "kurogane_s86_door_left__carbody_mirror_0.mesh",
         "kurogane_s86_door_left__carbody_primary_0.mesh",
         "kurogane_s86_door_left__carbody_secondary_0.mesh",
         "kurogane_s86_door_left__carbody_trim1_0.mesh",
+        "kurogane_s86_door_left__inner_interior.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic2.mesh",
         "kurogane_s86_door_left_glass__carbody_windows_0.mesh",
         "kurogane_s86_door_right__carbody_mirror_0.mesh",
         "kurogane_s86_door_right__carbody_primary_0.mesh",
         "kurogane_s86_door_right__carbody_secondary_0.mesh",
         "kurogane_s86_door_right__carbody_trim1_0.mesh",
         "kurogane_s86_door_right__carbody_trim2_0.mesh",
+        "kurogane_s86_door_right__inner_interior.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic2.mesh",
         "kurogane_s86_door_right_glass__carbody_windows_0.mesh",
+        "kurogane_s86_front_bumper__blinker_left.mesh",
+        "kurogane_s86_front_bumper__blinker_right.mesh",
         "kurogane_s86_front_bumper__carbody_primary_0.mesh",
         "kurogane_s86_front_bumper__carbody_trim1_0.mesh",
-        "kurogane_s86_front_bumper__lights_lampcovers.mesh",
         "kurogane_s86_headlight_left__headlights_primary_0.mesh",
         "kurogane_s86_headlight_left__headlights_reflector_0.mesh",
         "kurogane_s86_headlight_left__headlights_trim2_0.mesh",
@@ -1063,9 +1304,18 @@
         "kurogane_s86_interior_interiorplastic2_0.mesh",
         "kurogane_s86_interior_interiorplastic_0.mesh",
         "kurogane_s86_interior_seatbelt_0.mesh",
-        "kurogane_s86_lights_lampcovers.mesh",
+        "kurogane_s86_rear_blinker_l_lens.mesh",
+        "kurogane_s86_rear_blinker_l_ref.mesh",
+        "kurogane_s86_rear_blinker_r_lens.mesh",
+        "kurogane_s86_rear_blinker_r_ref.mesh",
+        "kurogane_s86_rear_brakelight_lens.mesh",
+        "kurogane_s86_rear_brakelight_ref.mesh",
         "kurogane_s86_rear_bumper__carbody_primary_0.mesh",
         "kurogane_s86_rear_bumper__carbody_trim1_0.mesh",
+        "kurogane_s86_rear_reverse_lens.mesh",
+        "kurogane_s86_rear_reverse_ref.mesh",
+        "kurogane_s86_rear_taillight_lens.mesh",
+        "kurogane_s86_rear_taillight_ref.mesh",
         "kurogane_s86_steeringwheel_steeringwheel_0.mesh",
         "kurogane_s86_trunk__carbody_primary_0.mesh",
         "kurogane_s86_trunk__carbody_trim1_0.mesh",
@@ -1074,15 +1324,16 @@
         "kurogane_s86_wheel.mesh"
       ],
       "engine_type": "Gasoline 1.6L Twin-Cam",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Тюнинг)",
       "drivetrain": "RWD",
-      "torque_nm": 268.0,
+      "torque_nm": 295.0,
       "idle_rpm": 920,
       "max_rpm": 8200,
       "gears": 5,
       "est_top_speed_kmh": 232,
-      "approx_mass_kg": 1030,
-      "node_count": 137,
-      "beam_count": 1020,
+      "approx_mass_kg": 1050,
+      "node_count": 144,
+      "beam_count": 1075,
       "command_count": 5,
       "cam_dist": 5.0,
       "cam_height": 1.55,
@@ -1143,6 +1394,17 @@
           "transparent": false,
           "double_sided": true
         },
+        "kurogane_s86_chassis_bay": {
+          "texture": "kurogane_s86_chassis_bay.png",
+          "diffuse": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
         "kurogane_s86_trim2": {
           "texture": "kurogane_s86_trim2.png",
           "diffuse": [
@@ -1160,7 +1422,7 @@
             1,
             1,
             1,
-            0.28
+            0.3
           ],
           "transparent": true,
           "double_sided": true
@@ -1179,9 +1441,9 @@
         "kurogane_s86_headlight_reflector": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.78,
             0.8,
-            0.84,
+            0.82,
+            0.86,
             1.0
           ],
           "transparent": false,
@@ -1190,20 +1452,108 @@
         "kurogane_s86_taillight_lens": {
           "texture": "kurogane_s86_lampcovers_glass.png",
           "diffuse": [
-            0.85,
+            0.88,
             0.14,
             0.12,
-            0.55
+            0.58
           ],
           "transparent": true,
           "double_sided": true
         },
-        "kurogane_s86_taillight_reflector": {
+        "kurogane_s86_taillight_ref": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.65,
+            0.72,
             0.16,
             0.14,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.12,
+            0.1,
+            0.6
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.78,
+            0.14,
+            0.12,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.94,
+            0.96,
+            0.45
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.88,
+            0.9,
             1.0
           ],
           "transparent": false,
@@ -1523,15 +1873,14 @@
           ],
           "start_sound": null
         }
-      },
-      "category": "vehicle",
-      "description_ru": "268 Н·м RWD • Увеличенный выворот • Заниженные жёсткие койловеры • Дрифт-настройка",
-      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Тюнинг)"
+      }
     },
     {
       "id": "kurogane_s86_rally",
       "name": "Kurogane S86 Rally AWD",
-      "description": "224 Nm Full AWD • +45mm Lifted Long-Travel Suspension • Gravel Tires",
+      "category": "vehicle",
+      "description": "235 Nm Full AWD • +45mm Lifted Long-Travel Suspension • Gravel Tires",
+      "description_ru": "235 Н·м полный привод AWD • Лифт +45 мм, длинноходная подвеска • Гравийные шины",
       "truck_file": "kurogane_s86_rally.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -1539,27 +1888,34 @@
         "kurogane_s86_carbody_licenseplate_0.mesh",
         "kurogane_s86_carbody_mirror_0.mesh",
         "kurogane_s86_carbody_primary_0.mesh",
-        "kurogane_s86_carbody_reflector_0.mesh",
         "kurogane_s86_carbody_secondary_0.mesh",
         "kurogane_s86_carbody_shadow_0.mesh",
         "kurogane_s86_carbody_tailightframe_0.mesh",
         "kurogane_s86_carbody_trim1_0.mesh",
         "kurogane_s86_carbody_trim2_0.mesh",
         "kurogane_s86_carbody_windows_0.mesh",
+        "kurogane_s86_chassis_bay.mesh",
         "kurogane_s86_door_left__carbody_mirror_0.mesh",
         "kurogane_s86_door_left__carbody_primary_0.mesh",
         "kurogane_s86_door_left__carbody_secondary_0.mesh",
         "kurogane_s86_door_left__carbody_trim1_0.mesh",
+        "kurogane_s86_door_left__inner_interior.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic.mesh",
+        "kurogane_s86_door_left__inner_interiorplastic2.mesh",
         "kurogane_s86_door_left_glass__carbody_windows_0.mesh",
         "kurogane_s86_door_right__carbody_mirror_0.mesh",
         "kurogane_s86_door_right__carbody_primary_0.mesh",
         "kurogane_s86_door_right__carbody_secondary_0.mesh",
         "kurogane_s86_door_right__carbody_trim1_0.mesh",
         "kurogane_s86_door_right__carbody_trim2_0.mesh",
+        "kurogane_s86_door_right__inner_interior.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic.mesh",
+        "kurogane_s86_door_right__inner_interiorplastic2.mesh",
         "kurogane_s86_door_right_glass__carbody_windows_0.mesh",
+        "kurogane_s86_front_bumper__blinker_left.mesh",
+        "kurogane_s86_front_bumper__blinker_right.mesh",
         "kurogane_s86_front_bumper__carbody_primary_0.mesh",
         "kurogane_s86_front_bumper__carbody_trim1_0.mesh",
-        "kurogane_s86_front_bumper__lights_lampcovers.mesh",
         "kurogane_s86_headlight_left__headlights_primary_0.mesh",
         "kurogane_s86_headlight_left__headlights_reflector_0.mesh",
         "kurogane_s86_headlight_left__headlights_trim2_0.mesh",
@@ -1573,9 +1929,18 @@
         "kurogane_s86_interior_interiorplastic2_0.mesh",
         "kurogane_s86_interior_interiorplastic_0.mesh",
         "kurogane_s86_interior_seatbelt_0.mesh",
-        "kurogane_s86_lights_lampcovers.mesh",
+        "kurogane_s86_rear_blinker_l_lens.mesh",
+        "kurogane_s86_rear_blinker_l_ref.mesh",
+        "kurogane_s86_rear_blinker_r_lens.mesh",
+        "kurogane_s86_rear_blinker_r_ref.mesh",
+        "kurogane_s86_rear_brakelight_lens.mesh",
+        "kurogane_s86_rear_brakelight_ref.mesh",
         "kurogane_s86_rear_bumper__carbody_primary_0.mesh",
         "kurogane_s86_rear_bumper__carbody_trim1_0.mesh",
+        "kurogane_s86_rear_reverse_lens.mesh",
+        "kurogane_s86_rear_reverse_ref.mesh",
+        "kurogane_s86_rear_taillight_lens.mesh",
+        "kurogane_s86_rear_taillight_ref.mesh",
         "kurogane_s86_steeringwheel_steeringwheel_0.mesh",
         "kurogane_s86_trunk__carbody_primary_0.mesh",
         "kurogane_s86_trunk__carbody_trim1_0.mesh",
@@ -1584,15 +1949,16 @@
         "kurogane_s86_wheel.mesh"
       ],
       "engine_type": "Gasoline 1.6L Twin-Cam",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Ралли)",
       "drivetrain": "AWD",
-      "torque_nm": 224.0,
+      "torque_nm": 235.0,
       "idle_rpm": 920,
       "max_rpm": 7600,
       "gears": 5,
-      "est_top_speed_kmh": 198,
-      "approx_mass_kg": 1030,
-      "node_count": 137,
-      "beam_count": 1020,
+      "est_top_speed_kmh": 200,
+      "approx_mass_kg": 1050,
+      "node_count": 144,
+      "beam_count": 1075,
       "command_count": 5,
       "cam_dist": 5.0,
       "cam_height": 1.55,
@@ -1653,6 +2019,17 @@
           "transparent": false,
           "double_sided": true
         },
+        "kurogane_s86_chassis_bay": {
+          "texture": "kurogane_s86_chassis_bay.png",
+          "diffuse": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
         "kurogane_s86_trim2": {
           "texture": "kurogane_s86_trim2.png",
           "diffuse": [
@@ -1670,7 +2047,7 @@
             1,
             1,
             1,
-            0.28
+            0.3
           ],
           "transparent": true,
           "double_sided": true
@@ -1689,9 +2066,9 @@
         "kurogane_s86_headlight_reflector": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.78,
             0.8,
-            0.84,
+            0.82,
+            0.86,
             1.0
           ],
           "transparent": false,
@@ -1700,20 +2077,108 @@
         "kurogane_s86_taillight_lens": {
           "texture": "kurogane_s86_lampcovers_glass.png",
           "diffuse": [
-            0.85,
+            0.88,
             0.14,
             0.12,
-            0.55
+            0.58
           ],
           "transparent": true,
           "double_sided": true
         },
-        "kurogane_s86_taillight_reflector": {
+        "kurogane_s86_taillight_ref": {
           "texture": "kurogane_s86_reflector.png",
           "diffuse": [
-            0.65,
+            0.72,
             0.16,
             0.14,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.12,
+            0.1,
+            0.6
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_brakelight_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.78,
+            0.14,
+            0.12,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_l_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.95,
+            0.52,
+            0.08,
+            0.62
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_blinker_r_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.48,
+            0.1,
+            1.0
+          ],
+          "transparent": false,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_lens": {
+          "texture": "kurogane_s86_lampcovers_glass.png",
+          "diffuse": [
+            0.92,
+            0.94,
+            0.96,
+            0.45
+          ],
+          "transparent": true,
+          "double_sided": true
+        },
+        "kurogane_s86_reverse_ref": {
+          "texture": "kurogane_s86_reflector.png",
+          "diffuse": [
+            0.86,
+            0.88,
+            0.9,
             1.0
           ],
           "transparent": false,
@@ -2033,12 +2498,7 @@
           ],
           "start_sound": null
         }
-      },
-      "category": "vehicle",
-      "description_ru": "224 Н·м полный привод AWD • Лифт +45 мм, длинноходная подвеска • Гравийные шины",
-      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Ралли)"
+      }
     }
-  ],
-  "description_ru": "Лёгкое заднеприводное спорткупе 1.6 л Twin-Cam с прогрессивной подвеской, вращающимся рулём, живыми боковыми зеркалами, выдвижными фарами, открываемыми дверьми/капотом/багажником и зонами деформации.",
-  "engine_type_ru": "Бензин 1.6 л Twin-Cam"
+  ]
 }

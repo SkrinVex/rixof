@@ -83,6 +83,23 @@ material kurogane_s86_steeringwheel
 	}
 }
 
+material kurogane_s86_chassis_bay
+{
+	technique
+	{
+		pass
+		{
+			diffuse 1.000 1.000 1.000 1.000
+			cull_hardware none
+			cull_software none
+			texture_unit
+			{
+				texture kurogane_s86_chassis_bay.png
+			}
+		}
+	}
+}
+
 material kurogane_s86_trim2
 {
 	technique
@@ -106,7 +123,7 @@ material kurogane_s86_lampcovers_glass
 	{
 		pass
 		{
-			diffuse 1.000 1.000 1.000 0.280
+			diffuse 1.000 1.000 1.000 0.300
 			cull_hardware none
 			cull_software none
 			scene_blend alpha_blend
@@ -144,7 +161,7 @@ material kurogane_s86_headlight_reflector
 	{
 		pass
 		{
-			diffuse 0.780 0.800 0.840 1.000
+			diffuse 0.800 0.820 0.860 1.000
 			cull_hardware none
 			cull_software none
 			texture_unit
@@ -161,7 +178,7 @@ material kurogane_s86_taillight_lens
 	{
 		pass
 		{
-			diffuse 0.850 0.140 0.120 0.550
+			diffuse 0.880 0.140 0.120 0.580
 			cull_hardware none
 			cull_software none
 			scene_blend alpha_blend
@@ -174,13 +191,157 @@ material kurogane_s86_taillight_lens
 	}
 }
 
-material kurogane_s86_taillight_reflector
+material kurogane_s86_taillight_ref
 {
 	technique
 	{
 		pass
 		{
-			diffuse 0.650 0.160 0.140 1.000
+			diffuse 0.720 0.160 0.140 1.000
+			cull_hardware none
+			cull_software none
+			texture_unit
+			{
+				texture kurogane_s86_reflector.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_brakelight_lens
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.920 0.120 0.100 0.600
+			cull_hardware none
+			cull_software none
+			scene_blend alpha_blend
+			depth_write off
+			texture_unit
+			{
+				texture kurogane_s86_lampcovers_glass.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_brakelight_ref
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.780 0.140 0.120 1.000
+			cull_hardware none
+			cull_software none
+			texture_unit
+			{
+				texture kurogane_s86_reflector.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_blinker_l_lens
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.950 0.520 0.080 0.620
+			cull_hardware none
+			cull_software none
+			scene_blend alpha_blend
+			depth_write off
+			texture_unit
+			{
+				texture kurogane_s86_lampcovers_glass.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_blinker_l_ref
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.860 0.480 0.100 1.000
+			cull_hardware none
+			cull_software none
+			texture_unit
+			{
+				texture kurogane_s86_reflector.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_blinker_r_lens
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.950 0.520 0.080 0.620
+			cull_hardware none
+			cull_software none
+			scene_blend alpha_blend
+			depth_write off
+			texture_unit
+			{
+				texture kurogane_s86_lampcovers_glass.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_blinker_r_ref
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.860 0.480 0.100 1.000
+			cull_hardware none
+			cull_software none
+			texture_unit
+			{
+				texture kurogane_s86_reflector.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_reverse_lens
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.920 0.940 0.960 0.450
+			cull_hardware none
+			cull_software none
+			scene_blend alpha_blend
+			depth_write off
+			texture_unit
+			{
+				texture kurogane_s86_lampcovers_glass.png
+			}
+		}
+	}
+}
+
+material kurogane_s86_reverse_ref
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.860 0.880 0.900 1.000
 			cull_hardware none
 			cull_software none
 			texture_unit
