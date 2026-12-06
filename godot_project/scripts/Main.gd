@@ -1209,12 +1209,17 @@ func _discover_catalogs() -> void:
 			if prev_rel.is_empty() or not (FileAccess.file_exists(vdir.path_join(prev_rel)) or ResourceLoader.exists(vdir.path_join(prev_rel))):
 				prev_rel = str(m.get("preview", ""))
 			var dt_s: String = str(cfg.get("drivetrain", m.get("drivetrain", "2WD")))
-			var cfg_cat: String = str(cfg.get("category", m.get("category", "")))
-			if cfg_cat.is_empty():
-				cfg_cat = "prop" if dt_s == "PROP" else ("trailer" if dt_s == "TRAILER" else "vehicle")
+			var cfg_cat_raw: String = str(cfg.get("category", m.get("category", ""))).to_lower()
+			var cfg_cat: String = "vehicle"
+			if cfg_cat_raw == "prop" or dt_s == "PROP":
+				cfg_cat = "prop"
+			elif cfg_cat_raw == "trailer" or dt_s == "TRAILER":
+				cfg_cat = "trailer"
 			configs_list.append({
 				"id": str(cfg.get("id", m.get("id", "cfg"))),
 				"label": str(cfg.get("name", m.get("name", "RoR Vehicle"))),
+				"description": str(cfg.get("description", m.get("description", ""))),
+				"description_ru": str(cfg.get("description_ru", m.get("description_ru", ""))),
 				"category": cfg_cat,
 				"dir": vdir,
 				"path": vdir.path_join(str(cfg.get("truck_file", m.get("truck_file", "")))),
@@ -1226,6 +1231,7 @@ func _discover_catalogs() -> void:
 				"preview": vdir.path_join(prev_rel) if not prev_rel.is_empty() else "",
 				"has_flexbodies": bool(cfg.get("has_flexbodies", m.get("has_flexbodies", false))),
 				"engine_type": str(cfg.get("engine_type", m.get("engine_type", "Gasoline"))),
+				"engine_type_ru": str(cfg.get("engine_type_ru", m.get("engine_type_ru", ""))),
 				"drivetrain": dt_s,
 				"torque_nm": float(cfg.get("torque_nm", m.get("torque_nm", 200.0))),
 				"idle_rpm": int(cfg.get("idle_rpm", m.get("idle_rpm", 800))),
@@ -1242,9 +1248,14 @@ func _discover_catalogs() -> void:
 				"default_overlay": int(cfg.get("default_overlay", m.get("default_overlay", 2))),
 			})
 		var fam_prev: String = str(m.get("preview", ""))
-		var fam_cat: String = str(m.get("category", ""))
-		if fam_cat.is_empty():
-			fam_cat = str(configs_list[0].get("category", "vehicle"))
+		var fam_cat_raw: String = str(m.get("category", "")).to_lower()
+		var fam_cat: String = str(configs_list[0].get("category", "vehicle"))
+		if fam_cat_raw == "prop":
+			fam_cat = "prop"
+		elif fam_cat_raw == "trailer":
+			fam_cat = "trailer"
+		elif fam_cat_raw == "vehicle":
+			fam_cat = "vehicle"
 		var fam_label: String = str(m.get("name", "RoR Vehicle"))
 		if is_user:
 			# Auto-clean legacy '.zip.part' download names from older installs using modhub_meta title or first config name!
@@ -1311,8 +1322,10 @@ func _discover_catalogs() -> void:
 		TERRAIN_CATALOG.append({
 			"id": str(m.get("id", tref.get("id", "terrain"))),
 			"name": str(m.get("name", "RoR Terrain")),
+			"name_ru": str(m.get("name_ru", "")),
 			"author": str(m.get("author", "Rigs of Rods")),
 			"description": str(m.get("description", "")),
+			"description_ru": str(m.get("description_ru", "")),
 			"type": str(m.get("type", "proving_ground")),
 			"dir": tdir,
 			"world_size": m.get("world_size", [512.0, 1.0, 512.0]),
@@ -1354,7 +1367,7 @@ func _ready() -> void:
 	_apply_hud_scale()
 	Loc.apply_tree(self)
 	if boot_splash != null and hardware_notice != null:
-		boot_splash.finished.connect(func(): hardware_notice.show_notice())
+		boot_splash.finished.connect(func(): hardware_notice.show_notice(), CONNECT_ONE_SHOT)
 	_set_app_state(AppState.MENU)
 
 	# On headless test runs, finish startup synchronously so scene tests can query sim_node immediately.
@@ -4022,7 +4035,29 @@ func _update_explosion_fx(delta: float) -> void:
 # ----------------------------------------------------------------------------
 # BeamNG-Style Map & Vehicle Selectors + Full Specs Inspector
 # ----------------------------------------------------------------------------
+func _terrain_display_name(t: Dictionary) -> String:
+	if Loc.is_ru():
+		var nr := str(t.get("name_ru", "")).strip_edges()
+		if not nr.is_empty():
+			return nr
+	return str(t.get("name", "Map"))
+
+func _terrain_display_desc(t: Dictionary) -> String:
+	if Loc.is_ru():
+		var dr := str(t.get("description_ru", "")).strip_edges()
+		if not dr.is_empty():
+			return dr
+	return str(t.get("description", ""))
+
 func _build_selector_cards() -> void:
+	if map_selected_info != null:
+		map_selected_info.custom_minimum_size = Vector2(120, 40)
+		map_selected_info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		map_selected_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		map_selected_info.clip_text = false
+		map_selected_info.max_lines_visible = 2
+		map_selected_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
 	for c in map_grid.get_children():
 		c.queue_free()
 	map_card_panels.clear()
@@ -4031,17 +4066,21 @@ func _build_selector_cards() -> void:
 		var t: Dictionary = TERRAIN_CATALOG[i]
 		var ws_arr: Array = t.get("world_size", [512, 1, 512])
 		var map_sub := ""
+		var author_lbl := str(t.get("author", "Rixof"))
+		if Loc.is_ru() and author_lbl == "Rixof Team":
+			author_lbl = "Команда Rixof"
 		if str(t.get("type", "")) == "proving_ground":
-			map_sub = "%s  |  %dx%dm  |  Test Track & Barrier" % [
-				str(t.get("author", "RoR")), int(ws_arr[0]), int(ws_arr[2])
-			]
+			map_sub = Loc.t(
+				"%s  |  %dx%dm  |  Test Track & Barrier",
+				"%s  |  %dx%d м  |  Полигон и краш-тест"
+			) % [author_lbl, int(ws_arr[0]), int(ws_arr[2])]
 		else:
-			map_sub = "%s  |  %dx%dm  |  %d objects" % [
-				str(t.get("author", "RoR")), int(ws_arr[0]), int(ws_arr[2]),
-				(t.get("objects", []) as Array).size()
-			]
+			map_sub = Loc.t(
+				"%s  |  %dx%dm  |  %d objects",
+				"%s  |  %dx%d м  |  %d объектов"
+			) % [author_lbl, int(ws_arr[0]), int(ws_arr[2]), (t.get("objects", []) as Array).size()]
 		var card := _create_preview_card(
-			str(t.get("name", "Map")),
+			_terrain_display_name(t),
 			map_sub,
 			str(t.get("preview", "")),
 			Vector2(360, 190),
@@ -4065,8 +4104,8 @@ func _rebuild_vehicle_grid() -> void:
 
 	if not garage_showing_configs:
 		# BeamNG Step 1: Select Vehicle / Trailer / Prop Model (filtered by category tab!)
-		vehicle_heading.text = "VEHICLES  |  SELECT MODEL"
-		btn_vehicle_back.text = "CLOSE"
+		vehicle_heading.text = Loc.t("VEHICLES  |  SELECT MODEL", "ТРАНСПОРТ  |  ВЫБОР МОДЕЛИ")
+		btn_vehicle_back.text = Loc.t("CLOSE", "ЗАКРЫТЬ")
 		specs_panel.visible = false
 		if garage_filter_bar != null:
 			garage_filter_bar.visible = true
@@ -4087,11 +4126,11 @@ func _rebuild_vehicle_grid() -> void:
 				var dt := str(cfg.get("drivetrain", ""))
 				if not dt.is_empty() and not dts.has(dt):
 					dts.append(dt)
-			var sub := Loc.rf("Локальный ZIP  |  Недоступно в комнате") if is_blocked else ("%d CONFIG%s  |  %s" % [
-				cfgs.size(),
-				"S" if cfgs.size() != 1 else "",
-				"/".join(dts) if not dts.is_empty() else "2WD"
-			])
+			var dt_joined := "/".join(dts) if not dts.is_empty() else "2WD"
+			var sub := Loc.rf("Локальный ZIP  |  Недоступно в комнате") if is_blocked else (
+				("%d КОНФИГ.  |  %s" % [cfgs.size(), dt_joined]) if Loc.is_ru()
+				else ("%d CONFIG%s  |  %s" % [cfgs.size(), "S" if cfgs.size() != 1 else "", dt_joined])
+			)
 			var card := _create_preview_card(
 				str(fam.get("label", "Vehicle")),
 				sub,
@@ -4110,8 +4149,8 @@ func _rebuild_vehicle_grid() -> void:
 		var fam: Dictionary = VEHICLE_CATALOG[pending_vehicle_idx]
 		var cfgs: Array = fam.get("configs", [])
 		pending_config_idx = clampi(pending_config_idx, 0, max(0, cfgs.size() - 1))
-		vehicle_heading.text = "%s  |  %d CONFIGS" % [str(fam.get("label", "VEHICLE")).to_upper(), cfgs.size()]
-		btn_vehicle_back.text = "MODELS"
+		vehicle_heading.text = Loc.t("%s  |  %d CONFIGS", "%s  |  %d КОНФИГ.") % [str(fam.get("label", "VEHICLE")).to_upper(), cfgs.size()]
+		btn_vehicle_back.text = Loc.t("MODELS", "МОДЕЛИ")
 		specs_panel.visible = true
 		if garage_filter_bar != null:
 			garage_filter_bar.visible = false
@@ -4120,11 +4159,16 @@ func _rebuild_vehicle_grid() -> void:
 			var v: Dictionary = cfgs[ci]
 			var dt_v: String = str(v.get("drivetrain", "2WD"))
 			var is_non_eng: bool = (dt_v == "TRAILER" or dt_v == "PROP")
-			var cfg_sub: String = ("%s  |  %d kg" % [dt_v, int(v.get("approx_mass_kg", 500))]) if is_non_eng else ("%s  |  %.0f Nm  |  %d-Spd" % [
-				dt_v,
-				float(v.get("torque_nm", 200.0)),
-				int(v.get("gears", 5)),
-			])
+			var dt_disp: String = ("ПРИЦЕП" if dt_v == "TRAILER" else ("ОБЪЕКТ" if dt_v == "PROP" else dt_v)) if Loc.is_ru() else dt_v
+			var cfg_sub: String = (
+				Loc.t("%s  |  %d kg", "%s  |  %d кг") % [dt_disp, int(v.get("approx_mass_kg", 500))]
+			) if is_non_eng else (
+				Loc.t("%s  |  %.0f Nm  |  %d-Spd", "%s  |  %.0f Н·м  |  %d-ст.") % [
+					dt_disp,
+					float(v.get("torque_nm", 200.0)),
+					int(v.get("gears", 5)),
+				]
+			)
 			var card := _create_preview_card(
 				str(v.get("label", "Config")),
 				cfg_sub,
@@ -4189,6 +4233,8 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 
 	var lbl_title := Label.new()
 	lbl_title.text = title
+	lbl_title.custom_minimum_size = Vector2(10, 0)
+	lbl_title.clip_text = true
 	lbl_title.add_theme_font_size_override("font_size", 14)
 	lbl_title.add_theme_color_override("font_color", Color(0.46, 0.49, 0.54, 0.85) if is_disabled else Color(0.96, 0.98, 1.0))
 	lbl_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -4197,6 +4243,8 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 
 	var lbl_sub := Label.new()
 	lbl_sub.text = subtitle
+	lbl_sub.custom_minimum_size = Vector2(10, 0)
+	lbl_sub.clip_text = true
 	lbl_sub.add_theme_font_size_override("font_size", 11)
 	lbl_sub.add_theme_color_override("font_color", Color(0.38, 0.41, 0.46, 0.80) if is_disabled else Color(0.65, 0.72, 0.80))
 	lbl_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -4240,10 +4288,10 @@ func _refresh_vehicle_specs_panel() -> void:
 	var v_cnt := sim_node.get_vehicle_count()
 	var in_mp_room := (mp_client != null and mp_client.in_room)
 	var cur_blocked := _is_vehicle_blocked_in_current_room(pending_vehicle_idx)
-	vehicle_slot_count_label.text = "ACTIVE VEHICLES: %d / %d" % [v_cnt, MAX_VEHICLES]
-	btn_vehicle_spawn_new.text = Loc.rf("1 АВТО В MP") if in_mp_room else ("SPAWN NEW (%d/%d)" % [v_cnt, MAX_VEHICLES])
+	vehicle_slot_count_label.text = Loc.t("ACTIVE VEHICLES: %d / %d", "АКТИВНЫЙ ТРАНСПОРТ: %d / %d") % [v_cnt, MAX_VEHICLES]
+	btn_vehicle_spawn_new.text = Loc.rf("1 АВТО В MP") if in_mp_room else (Loc.t("SPAWN NEW (%d/%d)", "ДОБАВИТЬ (%d/%d)") % [v_cnt, MAX_VEHICLES])
 	btn_vehicle_spawn_new.disabled = (v_cnt >= MAX_VEHICLES) or in_mp_room or cur_blocked
-	btn_vehicle_replace.text = Loc.rf("ZIP ЗАПРЕЩЁН") if cur_blocked else "REPLACE"
+	btn_vehicle_replace.text = Loc.rf("ZIP ЗАПРЕЩЁН") if cur_blocked else Loc.t("REPLACE", "ЗАМЕНИТЬ")
 	btn_vehicle_replace.disabled = cur_blocked
 
 	if not garage_showing_configs:
@@ -4260,24 +4308,45 @@ func _refresh_vehicle_specs_panel() -> void:
 
 	var dt_spec: String = str(v.get("drivetrain", "2WD"))
 	var is_non_eng_spec: bool = (dt_spec == "TRAILER" or dt_spec == "PROP")
-	_add_spec_row("TYPE" if is_non_eng_spec else "DRIVETRAIN", dt_spec)
+	var dt_val_lbl: String = ("ПРИЦЕП" if dt_spec == "TRAILER" else ("ОБЪЕКТ" if dt_spec == "PROP" else dt_spec)) if Loc.is_ru() else dt_spec
+	_add_spec_row(
+		Loc.t("TYPE", "ТИП") if is_non_eng_spec else Loc.t("DRIVETRAIN", "ПРИВОД"),
+		dt_val_lbl
+	)
 	if not is_non_eng_spec:
-		_add_spec_row("ENGINE", "%s  |  %.0f Nm" % [str(v.get("engine_type", "Gasoline")), float(v.get("torque_nm", 0.0))])
-		_add_spec_row("RPM RANGE", "%d - %d RPM" % [int(v.get("idle_rpm", 800)), int(v.get("max_rpm", 5500))])
-		_add_spec_row("TRANSMISSION", "%d-Speed Auto / Manual" % int(v.get("gears", 5)))
-		_add_spec_row("TOP SPEED (EST.)", "~%d km/h" % int(v.get("est_top_speed_kmh", 180)))
+		var eng_name := str(v.get("engine_type", "Gasoline"))
+		if Loc.is_ru():
+			var eng_ru := str(v.get("engine_type_ru", "")).strip_edges()
+			if not eng_ru.is_empty():
+				eng_name = eng_ru
+		_add_spec_row(
+			Loc.t("ENGINE", "ДВИГАТЕЛЬ"),
+			Loc.t("%s  |  %.0f Nm", "%s  |  %.0f Н·м") % [eng_name, float(v.get("torque_nm", 0.0))]
+		)
+		_add_spec_row(
+			Loc.t("RPM RANGE", "ОБОРОТЫ"),
+			Loc.t("%d - %d RPM", "%d - %d об/мин") % [int(v.get("idle_rpm", 800)), int(v.get("max_rpm", 5500))]
+		)
+		_add_spec_row(
+			Loc.t("TRANSMISSION", "КПП"),
+			Loc.t("%d-Speed Auto / Manual", "%d-ст. Автомат / Механика") % int(v.get("gears", 5))
+		)
+		_add_spec_row(
+			Loc.t("TOP SPEED (EST.)", "МАКС. СКОРОСТЬ"),
+			Loc.t("~%d km/h", "~%d км/ч") % int(v.get("est_top_speed_kmh", 180))
+		)
 	elif dt_spec == "TRAILER":
-		_add_spec_row("COUPLING", "5th Wheel / Drawbar / Road-Train")
+		_add_spec_row(Loc.t("COUPLING", "СЦЕПКА"), Loc.t("5th Wheel / Drawbar / Road-Train", "Седло / Дышло / Автопоезд"))
 	else:
-		_add_spec_row("PHYSICS", "Deformable Soft-Body Prop")
-	_add_spec_row("WEIGHT", "%d kg" % int(v.get("approx_mass_kg", 1000)))
+		_add_spec_row(Loc.t("PHYSICS", "ФИЗИКА"), Loc.t("Deformable Soft-Body Prop", "Деформируемый объект"))
+	_add_spec_row(Loc.t("WEIGHT", "МАССА"), Loc.t("%d kg", "%d кг") % int(v.get("approx_mass_kg", 1000)))
 	var cmd_cnt := int(v.get("command_count", 0))
 	if cmd_cnt > 0:
-		_add_spec_row("COMMANDS", "%d Interactive Controls" % cmd_cnt)
-	var struct_str := "FlexBody" if bool(v.get("has_flexbodies", false)) else "Node-Beam"
+		_add_spec_row(Loc.t("COMMANDS", "КОМАНДЫ"), Loc.t("%d Interactive Controls", "%d интеракт. элементов") % cmd_cnt)
+	var struct_str := ("FlexBody" if bool(v.get("has_flexbodies", false)) else Loc.t("Node-Beam", "Узлы-балки"))
 	if int(v.get("node_count", 0)) > 0:
-		struct_str += " (%d n / %d b)" % [int(v.get("node_count", 0)), int(v.get("beam_count", 0))]
-	_add_spec_row("STRUCTURE", struct_str)
+		struct_str += Loc.t(" (%d n / %d b)", " (%d узл. / %d бал.)") % [int(v.get("node_count", 0)), int(v.get("beam_count", 0))]
+	_add_spec_row(Loc.t("STRUCTURE", "СТРУКТУРА"), struct_str)
 
 func _refresh_selector_highlights() -> void:
 	for i in range(map_card_panels.size()):
@@ -4290,7 +4359,7 @@ func _refresh_selector_highlights() -> void:
 		)
 	if not TERRAIN_CATALOG.is_empty():
 		var t: Dictionary = TERRAIN_CATALOG[clampi(pending_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)]
-		map_selected_info.text = "%s — %s" % [str(t.get("name", "")), str(t.get("description", ""))]
+		map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]
 
 	for i in range(vehicle_card_panels.size()):
 		var card: PanelContainer = vehicle_card_panels[i]
@@ -4521,7 +4590,7 @@ func _build_garage_filters_and_mods_ui() -> void:
 		garage_filter_bar.add_theme_constant_override("separation", 10)
 		veh_vbox.add_child(garage_filter_bar)
 		veh_vbox.move_child(garage_filter_bar, 1)
-		for pair in [["all", "ALL"], ["vehicle", "VEHICLES"], ["trailer", "TRAILERS"], ["prop", "PROPS"]]:
+		for pair in [["all", "ALL"], ["vehicle", "CARS"], ["trailer", "TRAILERS"], ["prop", "PROPS"]]:
 			var cid: String = pair[0]
 			var clbl: String = pair[1]
 			var fb := Button.new()
@@ -9798,6 +9867,8 @@ func set_language(code: String) -> void:
 func apply_language_live() -> void:
 	Loc.set_lang(language_code)
 	_refresh_settings_labels()
+	if not TERRAIN_CATALOG.is_empty() or not VEHICLE_CATALOG.is_empty():
+		_build_selector_cards()
 	if has_method("_refresh_vehicle_panel"):
 		_refresh_vehicle_panel()
 	if has_method("_refresh_signals_ui"):

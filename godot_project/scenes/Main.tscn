@@ -238,11 +238,16 @@ layout_mode = 2
 theme_override_constants/separation = 12
 
 [node name="SelectedInfo" type="Label" parent="UILayer/MapSelectorPanel/VBox/Footer"]
+custom_minimum_size = Vector2(120, 40)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.72, 0.78, 0.85, 1)
 theme_override_font_sizes/font_size = 13
 text = "Select a map to load"
+vertical_alignment = 1
+autowrap_mode = 3
+text_overrun_behavior = 3
+max_lines_visible = 2
 
 [node name="BtnMapLoad" type="Button" parent="UILayer/MapSelectorPanel/VBox/Footer"]
 custom_minimum_size = Vector2(180, 44)
@@ -324,10 +329,13 @@ expand_mode = 1
 stretch_mode = 6
 
 [node name="TitleLabel" type="Label" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
+custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.99, 1, 1)
 theme_override_font_sizes/font_size = 17
-text = "Honda Accord Hatchback"
+text = "Kurogane S86"
+clip_text = true
+text_overrun_behavior = 3
 
 [node name="SpecsList" type="VBoxContainer" parent="UILayer/VehicleSelectorPanel/VBox/BodySplit/SpecsPanel/VBox"]
 layout_mode = 2

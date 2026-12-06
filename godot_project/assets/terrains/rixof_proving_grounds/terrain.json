@@ -1,9 +1,11 @@
 {
   "id": "rixof_proving_grounds",
   "name": "Rixof Proving Grounds",
+  "name_ru": "Полигон Rixof",
   "author": "Rixof Team",
   "license": "Original Work (Rixof)",
   "description": "1024x1024m crash-test & vehicle dynamics proving ground with impact walls, Euro NCAP pole, jump & barrel-roll ramps, overpass bridge, suspension curb/washboard/mogul lanes, 8-surface traction pads, 90m skidpad, 600m runway, off-road grade hills, and working fuel station.",
+  "description_ru": "Полигон 1024×1024 м для краш-тестов и тестов динамики: ударные барьеры, столб Euro NCAP, трамплины, мост, полосы подвески, 8 типов покрытий, скидпад, взлётка, холмы и АЗС.",
   "type": "terrn2",
   "world_size": [
     1024.0,

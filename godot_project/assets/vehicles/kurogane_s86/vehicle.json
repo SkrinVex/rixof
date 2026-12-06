@@ -1,7 +1,7 @@
 {
   "id": "kurogane_s86",
   "name": "Kurogane S86",
-  "category": "Sports Coupe",
+  "category": "vehicle",
   "author": "Rixof Team (3D Base: Martin Trafas, CC-BY-4.0)",
   "license": "CC-BY-4.0",
   "description": "Lightweight 1.6L twin-cam hatchback coupe with progressive shocks2 suspension, rotating steering wheel, live 3D side mirrors, pop-up headlights, opening doors/hood/hatch, and staged soft-body crumple zones.",
@@ -511,7 +511,7 @@
     {
       "id": "kurogane_s86_gt",
       "name": "Kurogane S86 GT",
-      "description": "Balanced 188 Nm RWD sport coupe \u2022 7800 RPM \u2022 Progressive shocks2 \u2022 ABS & Sport TC",
+      "description": "Balanced 188 Nm RWD sport coupe • 7800 RPM • Progressive shocks2 • ABS & Sport TC",
       "truck_file": "kurogane_s86_gt.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -1013,12 +1013,15 @@
           ],
           "start_sound": null
         }
-      }
+      },
+      "category": "vehicle",
+      "description_ru": "Сбалансированное спорткупе 188 Н·м RWD • 7800 об/мин • Прогрессивная подвеска • ABS и Sport TC",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam"
     },
     {
       "id": "kurogane_s86_drift",
       "name": "Kurogane S86 Drift",
-      "description": "268 Nm RWD \u2022 Locked Diff \u2022 High-Angle Steering \u2022 Lowered Stiff Coilovers",
+      "description": "268 Nm RWD • Locked Diff • High-Angle Steering • Lowered Stiff Coilovers",
       "truck_file": "kurogane_s86_drift.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -1520,12 +1523,15 @@
           ],
           "start_sound": null
         }
-      }
+      },
+      "category": "vehicle",
+      "description_ru": "268 Н·м RWD • Увеличенный выворот • Заниженные жёсткие койловеры • Дрифт-настройка",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Тюнинг)"
     },
     {
       "id": "kurogane_s86_rally",
       "name": "Kurogane S86 Rally AWD",
-      "description": "224 Nm Full AWD \u2022 +45mm Lifted Long-Travel Suspension \u2022 Gravel Tires",
+      "description": "224 Nm Full AWD • +45mm Lifted Long-Travel Suspension • Gravel Tires",
       "truck_file": "kurogane_s86_rally.truck",
       "preview": "preview.png",
       "has_flexbodies": true,
@@ -2027,7 +2033,12 @@
           ],
           "start_sound": null
         }
-      }
+      },
+      "category": "vehicle",
+      "description_ru": "224 Н·м полный привод AWD • Лифт +45 мм, длинноходная подвеска • Гравийные шины",
+      "engine_type_ru": "Бензин 1.6 л Twin-Cam (Ралли)"
     }
-  ]
+  ],
+  "description_ru": "Лёгкое заднеприводное спорткупе 1.6 л Twin-Cam с прогрессивной подвеской, вращающимся рулём, живыми боковыми зеркалами, выдвижными фарами, открываемыми дверьми/капотом/багажником и зонами деформации.",
+  "engine_type_ru": "Бензин 1.6 л Twin-Cam"
 }
