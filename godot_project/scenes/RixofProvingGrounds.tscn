@@ -1,0 +1,160 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/terrains/rixof_proving_grounds/textures/layer_concrete_grid.png" id="1_q5j1k"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/terrain_ground.res" id="2_emvv3"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/crash_wall_full.res" id="3_1llec"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/crash_wall_offset.res" id="4_ijhbm"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/crash_pole_ncap.res" id="5_d3nsr"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/crash_wall_angled.res" id="6_gwgjl"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/test_gantry.res" id="7_nlaei"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/control_tower.res" id="8_ffjjy"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/test_garage.res" id="9_0wxy4"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/fuel_station.res" id="10_qf5n2"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/ramp_low.res" id="11_neydk"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/ramp_big_air.res" id="12_l8q36"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/ramp_landing.res" id="13_dpcu3"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/ramp_barrel_roll.res" id="14_hijhe"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/overpass_bridge.res" id="15_2kjh6"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/curb_track.res" id="16_vxfsp"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/washboard_track.res" id="17_445my"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/mogul_track.res" id="18_8wxli"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_asphalt.res" id="19_10hlh"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_concrete.res" id="20_0r1yh"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_gravel.res" id="21_eu3vh"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_sand.res" id="22_ys1cu"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_dirt.res" id="23_qv62d"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_grass.res" id="24_onfjd"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_ice.res" id="25_3o5ww"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/traction_mud.res" id="26_3jv51"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/skidpad_circle.res" id="27_8vm2u"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/runway_strip.res" id="28_1smnq"]
+[ext_resource type="ArrayMesh" path="res://assets/terrains/rixof_proving_grounds/scene_meshes/perimeter_walls.res" id="29_6dret"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gnhrj"]
+albedo_texture = ExtResource("1_q5j1k")
+roughness = 0.96
+uv1_scale = Vector3(102.4, 102.4, 1)
+
+[node name="RixofProvingGrounds" type="Node3D" unique_id=2092519373]
+
+[node name="TerrainGround" type="MeshInstance3D" parent="." unique_id=1922504642]
+material_override = SubResource("StandardMaterial3D_gnhrj")
+cast_shadow = 0
+mesh = ExtResource("2_emvv3")
+
+[node name="CrashWallFull" type="MeshInstance3D" parent="." unique_id=2064058274]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 408, 0, 512)
+mesh = ExtResource("3_1llec")
+
+[node name="CrashWallOffset" type="MeshInstance3D" parent="." unique_id=1004018943]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 408, 0, 532)
+mesh = ExtResource("4_ijhbm")
+
+[node name="CrashPoleNCAP" type="MeshInstance3D" parent="." unique_id=1487653711]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 408, 0, 492)
+mesh = ExtResource("5_d3nsr")
+
+[node name="CrashWallAngled" type="MeshInstance3D" parent="." unique_id=1251246736]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 408, 0, 472)
+mesh = ExtResource("6_gwgjl")
+
+[node name="SpawnGantry" type="MeshInstance3D" parent="." unique_id=1236487017]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 492, 0, 512)
+mesh = ExtResource("7_nlaei")
+
+[node name="CrashGantry50m" type="MeshInstance3D" parent="." unique_id=1990535421]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 450, 0, 512)
+mesh = ExtResource("7_nlaei")
+
+[node name="ControlTower" type="MeshInstance3D" parent="." unique_id=243255737]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 476, 0, 474)
+mesh = ExtResource("8_ffjjy")
+
+[node name="TestGarage" type="MeshInstance3D" parent="." unique_id=189066659]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 556, 0, 490)
+mesh = ExtResource("9_0wxy4")
+
+[node name="RixofFuelStation" type="MeshInstance3D" parent="." unique_id=1274625767]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 552, 0, 536)
+mesh = ExtResource("10_qf5n2")
+
+[node name="RampLow14" type="MeshInstance3D" parent="." unique_id=596408919]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 450, 0, 405)
+mesh = ExtResource("11_neydk")
+
+[node name="RampBigAir" type="MeshInstance3D" parent="." unique_id=1551238937]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 428, 0, 405)
+mesh = ExtResource("12_l8q36")
+
+[node name="RampLanding" type="MeshInstance3D" parent="." unique_id=222899550]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 428, 0, 360)
+mesh = ExtResource("13_dpcu3")
+
+[node name="RampBarrelRoll" type="MeshInstance3D" parent="." unique_id=457530575]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 406, 0, 405)
+mesh = ExtResource("14_hijhe")
+
+[node name="OverpassBridge" type="MeshInstance3D" parent="." unique_id=1564957672]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 485, 0, 590)
+mesh = ExtResource("15_2kjh6")
+
+[node name="CurbDurabilityTrack" type="MeshInstance3D" parent="." unique_id=1966797981]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 588, 0, 490)
+mesh = ExtResource("16_vxfsp")
+
+[node name="WashboardTrack" type="MeshInstance3D" parent="." unique_id=1593477089]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 608, 0, 496)
+mesh = ExtResource("17_445my")
+
+[node name="MogulTrack" type="MeshInstance3D" parent="." unique_id=511342225]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 628, 0, 496)
+mesh = ExtResource("18_8wxli")
+
+[node name="AsphaltPad" type="MeshInstance3D" parent="." unique_id=1770383746]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 328, 0, 668)
+mesh = ExtResource("19_10hlh")
+
+[node name="ConcretePad" type="MeshInstance3D" parent="." unique_id=4037263]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 345.5, 0, 668)
+mesh = ExtResource("20_0r1yh")
+
+[node name="GravelPad" type="MeshInstance3D" parent="." unique_id=188384628]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 363, 0, 668)
+mesh = ExtResource("21_eu3vh")
+
+[node name="SandPad" type="MeshInstance3D" parent="." unique_id=198416227]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 380.5, 0, 668)
+mesh = ExtResource("22_ys1cu")
+
+[node name="DirtPad" type="MeshInstance3D" parent="." unique_id=818275302]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 398, 0, 668)
+mesh = ExtResource("23_qv62d")
+
+[node name="GrassPad" type="MeshInstance3D" parent="." unique_id=1730858519]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 415.5, 0, 668)
+mesh = ExtResource("24_onfjd")
+
+[node name="IceSkidPad" type="MeshInstance3D" parent="." unique_id=1338327888]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 433, 0, 668)
+mesh = ExtResource("25_3o5ww")
+
+[node name="MudPitPad" type="MeshInstance3D" parent="." unique_id=1970354872]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 450.5, 0, 668)
+mesh = ExtResource("26_3jv51")
+
+[node name="SkidpadCircle" type="MeshInstance3D" parent="." unique_id=1328463408]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 640, 0, 620)
+mesh = ExtResource("27_8vm2u")
+
+[node name="HighSpeedRunway" type="MeshInstance3D" parent="." unique_id=116213341]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 512, 0, 260)
+mesh = ExtResource("28_1smnq")
+
+[node name="PerimeterWalls" type="MeshInstance3D" parent="." unique_id=1974977056]
+mesh = ExtResource("29_6dret")
+
+[node name="VehicleSpawnPoint" type="Marker3D" parent="." unique_id=609237609]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 512, 0.45, 512)
+
+[node name="FuelStationZone" type="Marker3D" parent="." unique_id=1413307458]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 552, 1.05, 536)

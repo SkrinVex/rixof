@@ -1,0 +1,72 @@
+kurogane_s86_Engine
+{
+	trigger_source engine
+	pitch_source engine_rpm
+	pitch_factors 0.0 0.95
+	gain_source injector_ratio
+	gain_factors 0.22 0.30
+	sound 2350.0 kurogane_s86_4age_low.ogg
+	sound 4150.0 kurogane_s86_4age_high.ogg
+}
+
+kurogane_s86_Starter
+{
+	trigger_source starter
+	start_sound 0.0 kurogane_s86_starter.ogg
+}
+
+kurogane_s86_Skid
+{
+	trigger_source screetch
+	pitch_source screetch
+	pitch_factors 1.0 0.15
+	gain_source screetch
+	gain_factors 0.0 0.18
+	start_sound 1.0 kurogane_s86_skid.wav
+}
+
+kurogane_s86_Wind
+{
+	trigger_source always_on
+	pitch_source air_speed_knots
+	pitch_factors 0.02 0.6
+	gain_source air_speed_knots
+	gain_factors 0.0 0.003
+	sound 60.0 kurogane_s86_wind.wav
+}
+
+kurogane_s86_Rollin
+{
+	trigger_source always_on
+	pitch_source wheel_speed_kmph
+	pitch_factors 30.0 0.2
+	gain_source wheel_speed_kmph
+	gain_factors 0.0 0.003
+	sound 60.0 kurogane_s86_rollin.wav
+}
+
+kurogane_s86_Break
+{
+	trigger_source break
+	gain_source break
+	gain_factors 0.15 0.015
+	sound 0.0 kurogane_s86_break.wav
+}
+
+kurogane_s86_Shift
+{
+	trigger_source shift
+	start_sound 0.0 kurogane_s86_shift.wav
+}
+
+kurogane_s86_Horn
+{
+	trigger_source horn
+	sound 0.0 kurogane_s86_horn.wav
+}
+
+kurogane_s86_Hydraulics
+{
+	trigger_source hydraulics
+	sound 0.0 kurogane_s86_headlights.ogg
+}

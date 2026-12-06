@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/GaugeCluster.gd" id="2_gauges"]
@@ -9,6 +9,8 @@
 [ext_resource type="Script" path="res://scripts/TireEffects.gd" id="7_tirefx"]
 [ext_resource type="Script" path="res://scripts/AnalogClutchPedal.gd" id="8_clutch"]
 [ext_resource type="Script" path="res://scripts/BootSplashOverlay.gd" id="9_splash"]
+[ext_resource type="PackedScene" path="res://scenes/RixofProvingGrounds.tscn" id="10_proving"]
+[ext_resource type="Script" path="res://scripts/HardwareNoticeOverlay.gd" id="11_hw_notice"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
 sky_top_color = Color(0.14, 0.36, 0.72, 1)
@@ -74,7 +76,7 @@ directional_shadow_fade_start = 0.78
 directional_shadow_max_distance = 75.0
 
 [node name="Camera3D" type="Camera3D" parent="."]
-position = Vector3(264, 4, 264)
+position = Vector3(522, 6, 522)
 fov = 60.0
 near = 0.15
 far = 900.0
@@ -84,6 +86,8 @@ far = 900.0
 [node name="TerrainMesh" type="MeshInstance3D" parent="."]
 
 [node name="TerrainObjectsRoot" type="Node3D" parent="."]
+
+[node name="RixofProvingGrounds" parent="TerrainObjectsRoot" instance=ExtResource("10_proving")]
 
 [node name="ObstaclesRoot" type="Node3D" parent="."]
 
@@ -1454,6 +1458,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("4_radial")
+
+[node name="HardwareNoticeOverlay" type="Control" parent="UILayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("11_hw_notice")
 
 [node name="BootSplashOverlay" type="Control" parent="UILayer"]
 layout_mode = 3

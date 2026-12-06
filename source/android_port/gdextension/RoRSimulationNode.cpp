@@ -242,6 +242,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_substep_time_us"), &RoRSimulationNode::get_substep_time_us);
     ClassDB::bind_method(D_METHOD("get_last_substep_count"), &RoRSimulationNode::get_last_substep_count);
     ClassDB::bind_method(D_METHOD("get_telemetry_dict"), &RoRSimulationNode::get_telemetry_dict);
+    ClassDB::bind_method(D_METHOD("get_chassis_telemetry_for", "actor_idx"), &RoRSimulationNode::get_chassis_telemetry_for);
     ClassDB::bind_method(D_METHOD("get_damage_zones"), &RoRSimulationNode::get_damage_zones);
 
     ClassDB::bind_method(D_METHOD("pick_nearest_node", "ray_origin", "ray_dir", "max_dist"), &RoRSimulationNode::pick_nearest_node, DEFVAL(45.0));
@@ -3748,6 +3749,219 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["wheel_slip"] = maxSlip;
     d["wheel_speed_kmh"] = a ? static_cast<double>(std::fabs(a->ar_wheel_speed) * 3.6f) : 0.0;
     d["grounded_wheels"] = groundedWheels;
+    return d;
+}
+
+Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
+{
+    Dictionary d;
+    const auto* a = (actor_idx < 0) ? m_world.GetActor() : m_world.GetActorAt(actor_idx);
+    if (!a || !a->ar_nodes || a->ar_num_nodes <= 0) return d;
+
+    const Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
+    const Ogre::Vector3 up = a->GetUp().normalisedCopy();
+    const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
+    const Ogre::Vector3 ctr = a->GetOrbitCenter();
+
+    // Exact mass, Center of Mass, and min chassis ground clearance
+    Ogre::Vector3 com = Ogre::Vector3::ZERO;
+    Ogre::Vector3 avgVel = Ogre::Vector3::ZERO;
+    float totalMass = 0.0f;
+    float minChassisY = 1e9f;
+    for (int ni = 0; ni < a->ar_num_nodes; ++ni)
+    {
+        const auto& nd = a->ar_nodes[ni];
+        const float m = std::max(0.0f, nd.mass);
+        com += nd.AbsPosition * m;
+        avgVel += nd.Velocity * m;
+        totalMass += m;
+        if (!nd.nd_tyre_node && !nd.nd_rim_node && nd.AbsPosition.y < minChassisY)
+            minChassisY = nd.AbsPosition.y;
+    }
+    if (totalMass > 1e-3f)
+    {
+        com /= totalMass;
+        avgVel /= totalMass;
+    }
+
+    // Beam stress, deformation, and breakage breakdown
+    float maxStressRatio = 0.0f;
+    int deformedCount = 0;
+    int brokenCount = 0;
+    for (int bi = 0; bi < a->ar_num_beams; ++bi)
+    {
+        const auto& b = a->ar_beams[bi];
+        if (b.bm_broken) { brokenCount++; continue; }
+        if (b.bm_disabled || b.bm_type == RoR::BEAM_VIRTUAL) continue;
+        if (std::fabs(b.L - b.refL) > 0.002f) deformedCount++;
+        if (b.minmaxposnegstress > 1.0f)
+        {
+            const float sr = std::fabs(b.stress) / b.minmaxposnegstress;
+            if (sr > maxStressRatio) maxStressRatio = sr;
+        }
+    }
+
+    // Per-wheel live loads, steering angles, slip, and ground surface
+    Array wheelsArr;
+    float frontLoadN = 0.0f;
+    float rearLoadN = 0.0f;
+    float lowestWheelBottomY = 1e9f;
+    std::string activeGm = "air";
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
+        const auto& wh = a->ar_wheels[wi];
+        Dictionary wd;
+        wd["index"] = wi;
+        Ogre::Vector3 wpos = ctr;
+        Ogre::Vector3 wAxis = right;
+        bool isFront = false;
+        bool isRight = false;
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+        {
+            wpos = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+            Ogre::Vector3 rel = wpos - ctr;
+            isFront = rel.dotProduct(fwd) >= 0.0f;
+            isRight = rel.dotProduct(right) >= 0.0f;
+            wAxis = (wh.wh_axis_node_1->AbsPosition - wh.wh_axis_node_0->AbsPosition).normalisedCopy();
+            if (wAxis.dotProduct(right) < 0.0f) wAxis = -wAxis;
+        }
+        String lbl = (a->ar_num_wheels == 4)
+            ? (String(isFront ? "F" : "R") + String(isRight ? "R" : "L"))
+            : (String(isFront ? "F" : "R") + String(isRight ? "R" : "L") + String::num_int64(wi + 1));
+
+        // Steering angle in degrees relative to chassis right axis (positive = right turn)
+        float steerSin = Ogre::Math::Clamp(wAxis.dotProduct(fwd), -1.0f, 1.0f);
+        float steerDeg = -Ogre::Radian(std::asin(steerSin)).valueDegrees();
+
+        float normalLoadN = 0.0f;
+        float slipMax = 0.0f;
+        bool grounded = false;
+        std::string whGm = "air";
+        for (int j = 0; j < wh.wh_num_nodes; ++j)
+        {
+            const RoR::node_t* wn = wh.wh_nodes[j];
+            if (!wn) continue;
+            if (wn->AbsPosition.y < lowestWheelBottomY)
+                lowestWheelBottomY = wn->AbsPosition.y;
+            if (wn->nd_has_ground_contact || wn->nd_has_mesh_contact)
+            {
+                grounded = true;
+                float fy = std::max(0.0f, wn->nd_last_collision_force.y);
+                if (fy <= 1e-3f) fy = wn->nd_last_collision_force.length();
+                normalLoadN += fy;
+                float sl = wn->nd_last_collision_slip.length();
+                if (sl > slipMax) slipMax = sl;
+                if (wn->nd_last_collision_gm && wn->nd_last_collision_gm->name[0] != '\0')
+                {
+                    whGm = wn->nd_last_collision_gm->name;
+                    if (activeGm == "air") activeGm = whGm;
+                }
+            }
+        }
+        if (isFront) frontLoadN += normalLoadN;
+        else rearLoadN += normalLoadN;
+
+        wd["label"] = lbl;
+        wd["is_front"] = isFront;
+        wd["is_right"] = isRight;
+        wd["radius"] = static_cast<double>(wh.wh_radius);
+        wd["width"] = static_cast<double>(wh.wh_width);
+        wd["pos"] = Vector3(wpos.x, wpos.y, wpos.z);
+        wd["steer_deg"] = static_cast<double>(steerDeg);
+        wd["speed_ms"] = static_cast<double>(wh.wh_avg_speed);
+        wd["slip"] = static_cast<double>(slipMax);
+        wd["normal_load_n"] = static_cast<double>(normalLoadN);
+        wd["pressure_psi"] = (wi < static_cast<int>(a->ar_wheel_pressure.size()))
+            ? static_cast<double>(a->ar_wheel_pressure[static_cast<size_t>(wi)])
+            : static_cast<double>(a->GetTyrePressure());
+        wd["detached"] = wh.wh_is_detached;
+        wd["punctured"] = (wi < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(wi)]) : false;
+        wd["shredded"] = a->IsWheelShredded(wi);
+        wd["grounded"] = grounded;
+        wd["ground_model"] = String(whGm.c_str());
+        wheelsArr.append(wd);
+    }
+
+    // Per-shock suspension travel telemetry
+    Array shocksArr;
+    for (int si = 0; si < a->ar_num_shocks; ++si)
+    {
+        const int bid = a->ar_shocks[si].beamid;
+        if (bid < 0 || bid >= a->ar_num_beams) continue;
+        const auto& b = a->ar_beams[bid];
+        if (!b.p1 || !b.p2 || b.bm_broken) continue;
+        const float curLen = (b.p1->AbsPosition - b.p2->AbsPosition).length();
+        Dictionary sd;
+        sd["beam_id"] = bid;
+        sd["n1"] = static_cast<int>(b.p1->pos);
+        sd["n2"] = static_cast<int>(b.p2->pos);
+        sd["cur_len"] = static_cast<double>(curLen);
+        sd["ref_len"] = static_cast<double>(b.refL);
+        sd["compression_mm"] = static_cast<double>((b.refL - curLen) * 1000.0f);
+        sd["stress_n"] = static_cast<double>(b.stress);
+        shocksArr.append(sd);
+    }
+
+    // Static F/R weight distribution (from wheel normal loads if grounded, else CoM projection)
+    float frontPct = 50.0f;
+    if (frontLoadN + rearLoadN > 100.0f)
+    {
+        frontPct = (frontLoadN / (frontLoadN + rearLoadN)) * 100.0f;
+    }
+    else if (a->ar_num_wheels >= 2)
+    {
+        float fSum = 0.0f, rSum = 0.0f;
+        int fCnt = 0, rCnt = 0;
+        for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+        {
+            const auto& wh = a->ar_wheels[wi];
+            if (!wh.wh_axis_node_0 || !wh.wh_axis_node_1) continue;
+            float proj = (0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - ctr).dotProduct(fwd);
+            if (proj >= 0.0f) { fSum += proj; fCnt++; }
+            else { rSum += proj; rCnt++; }
+        }
+        if (fCnt > 0 && rCnt > 0)
+        {
+            float xf = fSum / float(fCnt);
+            float xr = rSum / float(rCnt);
+            float xcom = (com - ctr).dotProduct(fwd);
+            if (std::fabs(xf - xr) > 0.1f)
+                frontPct = Ogre::Math::Clamp(((xcom - xr) / (xf - xr)) * 100.0f, 5.0f, 95.0f);
+        }
+    }
+
+    const float pitchDeg = Ogre::Radian(std::asin(Ogre::Math::Clamp(fwd.y, -1.0f, 1.0f))).valueDegrees();
+    const float rollDeg = Ogre::Radian(std::asin(Ogre::Math::Clamp(right.y, -1.0f, 1.0f))).valueDegrees();
+    const float rideHeightM = (minChassisY < 1e8f && lowestWheelBottomY < 1e8f)
+        ? std::max(0.0f, minChassisY - lowestWheelBottomY)
+        : 0.0f;
+
+    d["mass_kg"] = static_cast<double>(totalMass);
+    d["com_world"] = Vector3(com.x, com.y, com.z);
+    d["velocity_world"] = Vector3(avgVel.x, avgVel.y, avgVel.z);
+    d["speed_kmh"] = static_cast<double>(a->GetSpeedMs() * 3.6f);
+    d["rpm"] = a->ar_engine ? static_cast<double>(a->ar_engine->getRPM()) : 0.0;
+    d["redline_rpm"] = a->ar_engine ? static_cast<double>(a->ar_engine->getShiftUpRPM()) : 6500.0;
+    const int gearVal = a->ar_engine ? a->ar_engine->getGear() : 0;
+    d["gear"] = gearVal;
+    d["gear_str"] = (gearVal < 0) ? String("R") : (gearVal == 0 ? String("N") : String::num_int64(gearVal));
+    d["torque_nm"] = a->ar_engine ? static_cast<double>(a->ar_engine->getEngineTorque()) : 0.0;
+    d["throttle"] = a->ar_engine ? static_cast<double>(a->ar_engine->getAcc()) : 0.0;
+    d["brake"] = static_cast<double>(a->ar_brake);
+    d["steer_input"] = static_cast<double>(a->ar_hydro_dir_state);
+    d["front_weight_pct"] = static_cast<double>(frontPct);
+    d["rear_weight_pct"] = static_cast<double>(100.0f - frontPct);
+    d["ride_height_m"] = static_cast<double>(rideHeightM);
+    d["pitch_deg"] = static_cast<double>(pitchDeg);
+    d["roll_deg"] = static_cast<double>(rollDeg);
+    d["num_nodes"] = a->ar_num_nodes;
+    d["num_beams"] = a->ar_num_beams;
+    d["deformed_beams"] = deformedCount;
+    d["broken_beams"] = brokenCount;
+    d["max_stress_ratio"] = static_cast<double>(maxStressRatio);
+    d["active_ground_model"] = String(activeGm.c_str());
+    d["wheels"] = wheelsArr;
+    d["shocks"] = shocksArr;
     return d;
 }
 

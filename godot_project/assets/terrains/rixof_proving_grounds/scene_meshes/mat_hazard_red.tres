@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/terrains/rixof_proving_grounds/textures/tex_hazard_red.png" id="1_hxm5e"]
+
+[resource]
+albedo_texture = ExtResource("1_hxm5e")
+roughness = 0.94

@@ -332,6 +332,15 @@ public:
             return m_dummykey;
         }
     }
+    const command_t& operator[](int index) const
+    {
+        if (index >= 0 && index <= MAX_COMMANDS)
+            return m_commandkey[index];
+        auto it = m_virtualkey.find(index);
+        if (it != m_virtualkey.end())
+            return it->second;
+        return m_dummykey;
+    }
 private:
     std::array<command_t, MAX_COMMANDS + 1> m_commandkey;
     std::unordered_map<int, command_t> m_virtualkey;

@@ -1,24 +1,39 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Rixof by SkrinVex" width="100%">
+</p>
+
 # Rixof
 
 An open-source cross-platform port of [Rigs of Rods](https://www.rigsofrods.org/) built with a native C++ GDExtension physics core and Godot 4 frontend for **Android (ARM64)**, **Linux (x86_64)**, and **Windows (x86_64)**.
 
-Rixof runs Rigs of Rods' soft-body node-and-beam vehicle simulation at 2000 Hz directly on mobile and desktop hardware while adding touch controls, a mobile HUD layout editor, on-device `.zip` mod importing, first-person cockpit interaction, and multiplayer.
+Rixof runs Rigs of Rods' soft-body node-and-beam vehicle simulation at 2000 Hz directly on mobile and desktop hardware while adding touch controls, a mobile HUD layout editor, on-device `.zip` mod importing, first-person cockpit interaction, an interactive X-Ray skeleton & telemetry debugger, and multiplayer.
 
 ---
 
 ## Screenshots
 
-| Mobile Touch HUD | Soft-Body Deformation |
+| Kurogane S86 & Rixof Proving Grounds | X-Ray Skeleton & Live Telemetry (`F4`) |
 | :---: | :---: |
-| ![Mobile driving HUD](docs/screenshots/01_mobile_hud_driving.jpg) | ![Soft-body barrier crash](docs/screenshots/03_softbody_crash_deformation.jpg) |
+| ![Kurogane S86 on Rixof Proving Grounds](docs/screenshots/01_kurogane_s86_proving_grounds.jpg) | ![97 km/h wall impact with X-Ray skeleton and live telemetry](docs/screenshots/02_xray_skeleton_telemetry.jpg) |
 
-| First-Person Cockpit & Doors | Night Optical Headlights |
+| First-Person Cockpit, Rotating Wheel & Live Mirrors | Night Pop-Up Headlights |
 | :---: | :---: |
-| ![First-person cockpit view](docs/screenshots/02_fpv_interactive_door.jpg) | ![Night headlights emission](docs/screenshots/04_night_headlights_emission.jpg) |
+| ![First-person driver cockpit with live side mirror](docs/screenshots/03_fpv_cockpit_mirrors.jpg) | ![Night mode with pop-up headlights](docs/screenshots/04_night_popup_headlights.jpg) |
 
-| Heavy Trucks & Trailers |
-| :---: |
-| ![Scania R560 heavy truck](docs/screenshots/05_scania_heavy_truck.jpg) |
+| Rixof Proving Grounds (1024×1024m) | Interactive Doors, Hood & Hatch |
+| :---: | :---: |
+| ![Aerial overview of Rixof Proving Grounds](docs/screenshots/05_proving_grounds_aerial.jpg) | ![Opening doors, hood, hatch and pop-up headlights](docs/screenshots/06_interactive_panels_open.jpg) |
+
+---
+
+## Bundled Official Content (100% Commercial-Clean)
+
+- **Vehicle — Kurogane S86 (`godot_project/assets/vehicles/kurogane_s86/`)**:
+  - Three tuned configs: **GT (Street RWD)**, **Drift Spec (268 Nm RWD, high-angle steering)**, and **Rally AWD (+45 mm lifted long-travel suspension)**.
+  - Progressive `shocks2` suspension, staged front/rear soft-body crumple zones, rigid passenger safety cell, real column-aligned rotating steering wheel, live 3D `videocamera` side mirrors, pop-up headlights, opening doors/hood/hatch, and 4A-GE engine audio.
+  - Base 3D mesh by Martin Trafas (**CC-BY-4.0**), audio by qopsinonstudios (**CC0/CC-BY**), chassis & engineering by Rixof Team — see [CREDITS.md](CREDITS.md).
+- **Map — Rixof Proving Grounds (`godot_project/assets/terrains/rixof_proving_grounds/`)**:
+  - 100% original 1024×1024m crash-test and vehicle dynamics proving ground featuring Crash-Test Alley (full-width wall, 40% offset barrier, Euro NCAP steel pole, angled deflection barrier), 14°/24°/barrel-roll ramps, overpass bridge, progressive curbs, washboard & mogul suspension tracks, 8-surface traction test pads (`asphalt`, `concrete`, `gravel`, `sand`, `dirt`, `grass`, `ice`, `mud`), 90m skidpad drift circle, 600m runway, off-road grade hills, telemetry control tower, and a working fuel station.
 
 ---
 
@@ -28,18 +43,16 @@ Rixof runs Rigs of Rods' soft-body node-and-beam vehicle simulation at 2000 Hz d
   - 2000 Hz node/beam simulation (`RoRActor`, `Collisions`, `DynamicCollisions`, `FlexBody`, `Engine`, `PointColDetector`) ported from upstream Rigs of Rods, plus an optional 120 Hz `LITE` mode for low-end devices.
   - Upstream ground surface table (`godot_project/assets/config/ground_models.cfg`) covering concrete, asphalt, gravel, rock, sand, dirt, grass, ice, snow, metal, and mud.
   - Pressure-dependent tire durability, thermal engine/radiator damage, fuel consumption, differentials/transfer cases, couplers, winches, and node-grabbing.
+- **X-Ray Skeleton & Live Chassis Telemetry (`F4`)**:
+  - Real-time see-through beam skeleton (color-coded by structure, stress, plastic deformation, suspension shocks, steering hydros, command actuators, and gold Center-of-Mass crosshair) plus skeleton-only view.
+  - Live per-wheel normal load (N), steering angle, slip, tire pressure, active ground surface, shock compression (mm), mass, and F/R weight distribution.
 - **RoR Mod Compatibility (`godot_project/scripts/ModImporter.gd`, `godot_project/assets/ror_shared/`)**:
   - Imports raw Rigs of Rods `.zip` vehicle/trailer/machine/prop archives on-device (no PC pre-conversion needed): converts Ogre `.mesh` binaries in C++, decodes DDS/PNG/JPG/TGA/BMP/WebP textures, parses `.material` and `.soundscript` files.
-  - Ships 224 shared upstream RoR material definitions (`tracks/*`, `managed/*`, `RoR/*`, wheel faces/bands, flares, props), 124 shared textures, and 17 common prop meshes (`dashboard.mesh`, `dirwheel.mesh`, `seat.mesh`, `beacon.mesh`, mirrors, etc.) so community mods that rely on base RoR assets load cleanly without missing textures.
-  - Geometry-based PBR emission lighting for `anim_texture` and `materialflarebindings` headlights, brake lights, and turn signals.
-- **Walk Mode & First-Person Interaction**:
-  - Exit any vehicle to walk around it with real-geometry collision (no inflated bounding box blocking open doors or rotated corners).
-  - Interactive 3D door, hood, and tailgate triggers work in both Walk Mode and First-Person (`COCKPIT` / `DUMMY`) cameras.
-- **Controls & Mobile UI**:
-  - Touch steering (buttons, virtual wheel, progressive pedals), screen edge dead-zone margin, and a full drag-and-resize HUD layout editor.
-  - Full keyboard/mouse and gamepad support on desktop and Android.
-- **Extra Systems**:
-  - Multi-vehicle spawning, vehicle configurator (configs, paint, part stripping, tuning), crash-test dummies with head-cam, live 3D side/rearview mirrors (`videocamera`), photo mode, and WebSocket multiplayer.
+  - Ships 224 shared upstream RoR material definitions (`tracks/*`, `managed/*`, `RoR/*`, wheel faces/bands, flares, props), 124 shared textures, and 17 common prop meshes so community mods load cleanly without missing textures.
+- **Walk Mode, First-Person Interaction & Controls**:
+  - Real-geometry Walk Mode collision around vehicles and open doors; interactive 3D triggers in both Walk Mode and First-Person (`COCKPIT` / `DUMMY`) cameras.
+  - Touch steering (buttons, virtual wheel, progressive pedals), screen edge dead-zone margin, drag-and-resize HUD layout editor, plus full keyboard/mouse and gamepad support.
+  - Multi-vehicle spawning, vehicle configurator, crash-test dummies with head-cam, live 3D mirrors, photo mode, and WebSocket multiplayer.
 
 ---
 
@@ -51,15 +64,15 @@ source/
   android_port/
     core/                Standalone C++ physics, Ogre mesh converter, collisions, flexbodies, dummies
     gdextension/         Godot 4 GDExtension bridge (RoRSimulationNode)
-    tests/               Level A unit tests & Level B multi-vehicle physics integration tests
+    tests/               Level A unit tests & Level B physics integration tests
 resources/               Upstream RoR materials, textures, meshes, and config files
 godot_project/
-  assets/                Bundled vehicles, terrains, shared RoR assets (ror_shared/), configs, UI
-  scenes/                Godot 4 main scene
+  assets/                Official Kurogane S86 vehicle, Rixof Proving Grounds map, shared RoR assets (ror_shared/), UI
+  scenes/                Godot 4 scenes (Main.tscn, RixofProvingGrounds.tscn)
   scripts/               GDScript gameplay, ModImporter, HUD, audio, tire effects, multiplayer
-  tests/                 Headless runtime integration test suite & 3D preview renderer
-scripts/                 Build, asset packing, and verification helper scripts
-docs/screenshots/        Showcase captures
+  tests/                 Headless runtime integration test suite
+scripts/                 Build and verification scripts
+docs/                    Banner artwork & showcase screenshots
 ```
 
 ---
@@ -118,32 +131,11 @@ cmake -S source/android_port -B build/windows-x86_64-release -G Ninja \
 cmake --build build/windows-x86_64-release -j$(nproc)
 ```
 
-Outputs `godot_project/bin/rixof_physics.dll`.
-
-### 5. Rebuilding Shared RoR Assets (Optional)
-
-If upstream files in `resources/` are updated, regenerate `godot_project/assets/ror_shared/`:
-
-```bash
-cd godot_project
-godot4 --headless --path . --script ../scripts/build_ror_shared_assets.gd
-```
+Outputs `godot_project/bin/libRoRGDExtension.windows.template_release.x86_64.dll`.
 
 ---
 
-## Exporting Releases
+## License & Attribution
 
-`godot_project/export_presets.cfg` intentionally contains **no signing keys, keystore paths, or passwords**. When exporting signed Android APKs locally, supply your own keystore via Godot's Export dialog or environment-backed local config outside the repository.
-
----
-
-## Upstream Attribution & License
-
-Rixof is a derivative work based on **Rigs of Rods**.
-
-- Original Rigs of Rods authors:
-  - Copyright (c) 2005-2013 Pierre-Michel Ricordel
-  - Copyright (c) 2007-2013 Thomas Fischer
-  - Copyright (c) 2009-2025 Petr Ohlidal and Rigs of Rods contributors
-- Licensed under the **GNU General Public License v3.0 or later (GPLv3+)**. See [COPYING](COPYING) and [DEPENDENCIES.md](DEPENDENCIES.md) for details.
-- Community vehicle and terrain mods are separate works governed by their respective authors' licenses.
+- Engine & physics code: **GNU General Public License v3.0** — see [COPYING](COPYING).
+- Official content & Creative Commons credits: see [CREDITS.md](CREDITS.md).

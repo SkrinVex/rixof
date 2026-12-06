@@ -1,7 +1,7 @@
 extends Node3D
 
 enum View { ORBIT, COCKPIT, RAIL, FREE, DUMMY }
-const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden"]
+const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden", "X-Ray + Telemetry", "Skeleton + Telemetry"]
 const MAX_VEHICLES := 5
 const TOUCH_JOYSTICK_SCRIPT := preload("res://scripts/TouchJoystick.gd")
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
@@ -560,6 +560,7 @@ enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, P
 @onready var hud_root: Control = $UILayer/HUDRoot
 @onready var radial_menu: Control = $UILayer/RadialMenu
 @onready var boot_splash: Control = $UILayer/BootSplashOverlay
+@onready var hardware_notice: Control = $UILayer/HardwareNoticeOverlay
 @onready var btn_menu_garage: Button = $UILayer/MainMenuPanel/VBox/BtnGarage
 
 # Map selector
@@ -844,6 +845,9 @@ var flex_glass_shader: Shader
 var fallback_body_mat: StandardMaterial3D
 var fallback_wheel_mat: StandardMaterial3D
 var fallback_beam_mat: StandardMaterial3D
+var xray_beam_mat: StandardMaterial3D
+var xray_telemetry_panel: PanelContainer = null
+var xray_telemetry_label: Label = null
 
 # Lightweight explosion flash effects (zero Light3D light sources!)
 var active_blasts: Array = []
@@ -1349,6 +1353,8 @@ func _ready() -> void:
 	_refresh_gamepad_presence()
 	_apply_hud_scale()
 	Loc.apply_tree(self)
+	if boot_splash != null and hardware_notice != null:
+		boot_splash.finished.connect(func(): hardware_notice.show_notice())
 	_set_app_state(AppState.MENU)
 
 	# On headless test runs, finish startup synchronously so scene tests can query sim_node immediately.
@@ -1608,6 +1614,12 @@ func _setup_base_materials() -> void:
 	fallback_beam_mat = StandardMaterial3D.new()
 	fallback_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fallback_beam_mat.vertex_color_use_as_albedo = true
+
+	xray_beam_mat = StandardMaterial3D.new()
+	xray_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	xray_beam_mat.vertex_color_use_as_albedo = true
+	xray_beam_mat.no_depth_test = true
+	xray_beam_mat.render_priority = 50
 
 func _build_obstacles() -> void:
 	for c in obstacles_root.get_children():
@@ -3470,7 +3482,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
 	sim_node.set_gearbox_mode(gearbox_mode)
-	sim_node.set_beam_overlay_mode(overlay_mode)
+	_apply_overlay_mode()
 	is_reverse_engaged = (sim_node.get_current_gear() < 0)
 
 	var redline := float(sim_node.get_engine_redline_rpm())
@@ -3631,11 +3643,122 @@ func _switch_next_vehicle() -> void:
 	sim_node.switch_next_vehicle()
 	_sync_active_vehicle_settings()
 
+func _apply_overlay_mode() -> void:
+	var cpp_mode: int = 2
+	if overlay_mode == 0 or overlay_mode == 3 or overlay_mode == 4:
+		cpp_mode = 0
+	elif overlay_mode == 1:
+		cpp_mode = 1
+	if sim_node != null:
+		sim_node.set_beam_overlay_mode(cpp_mode)
+	var active_idx := sim_node.get_active_vehicle_index() if sim_node != null else -1
+	var is_xray := (overlay_mode == 3 or overlay_mode == 4)
+	var skeleton_only := (overlay_mode == 4)
+	for i in range(vehicle_slots.size()):
+		var s: Dictionary = vehicle_slots[i]
+		var beam_mi: MeshInstance3D = s["beam_mesh_inst"]
+		if beam_mi != null:
+			beam_mi.material_override = xray_beam_mat if (is_xray and i == active_idx) else fallback_beam_mat
+		var hide_skin := skeleton_only and (i == active_idx)
+		for fi in (s["flex_instances"] as Array):
+			if fi is MeshInstance3D:
+				var mi := fi as MeshInstance3D
+				var cfg_hid := mi.has_meta("ror_cfg_hidden") and bool(mi.get_meta("ror_cfg_hidden"))
+				var sh_hid := mi.has_meta("ror_shred_hidden") and bool(mi.get_meta("ror_shred_hidden"))
+				var mat_inv := mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))
+				mi.visible = (not hide_skin) and (not cfg_hid) and (not sh_hid) and (not mat_inv)
+		for pi in (s["prop_instances"] as Array):
+			if pi is MeshInstance3D:
+				(pi as MeshInstance3D).visible = not hide_skin
+	if xray_telemetry_panel != null:
+		xray_telemetry_panel.visible = is_xray and (app_state == AppState.PLAYING) and (not photo_mode_active)
+
+func set_xray_mode(mode: int) -> void:
+	# 0 = Off (Hidden), 1 = X-Ray + Live Telemetry, 2 = Skeleton Only + Live Telemetry
+	if mode <= 0:
+		overlay_mode = 2
+	elif mode == 1:
+		overlay_mode = 3
+	else:
+		overlay_mode = 4
+	_apply_overlay_mode()
+	_update_all_vehicle_visuals()
+	_update_xray_telemetry_hud()
+	_refresh_settings_labels()
+
+func get_xray_mode() -> int:
+	if overlay_mode == 3:
+		return 1
+	elif overlay_mode == 4:
+		return 2
+	return 0
+
+func _update_xray_telemetry_hud() -> void:
+	if xray_telemetry_panel == null or xray_telemetry_label == null or sim_node == null:
+		return
+	var is_xray := (overlay_mode == 3 or overlay_mode == 4) and (app_state == AppState.PLAYING) and (not photo_mode_active)
+	xray_telemetry_panel.visible = is_xray
+	if not is_xray or sim_node.get_vehicle_count() <= 0:
+		return
+	var aidx := sim_node.get_active_vehicle_index()
+	var ct: Dictionary = sim_node.get_chassis_telemetry_for(aidx)
+	if ct.is_empty():
+		return
+	var mode_tag := "X-RAY + TELEMETRY" if overlay_mode == 3 else "SKELETON + TELEMETRY"
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("%s   [F4]" % mode_tag)
+	lines.append("MASS: %.0f kg | F/R: %.0f%% / %.0f%% | RIDE: %.0f mm" % [
+		float(ct.get("mass_kg", 0.0)),
+		float(ct.get("front_weight_pct", 50.0)),
+		float(ct.get("rear_weight_pct", 50.0)),
+		float(ct.get("ride_height_m", 0.0)) * 1000.0,
+	])
+	lines.append("SPD: %.1f km/h | RPM: %.0f | GEAR: %s | TRQ: %.0f Nm" % [
+		float(ct.get("speed_kmh", 0.0)),
+		float(ct.get("rpm", 0.0)),
+		str(ct.get("gear_str", "N")),
+		float(ct.get("torque_nm", 0.0)),
+	])
+	lines.append("PITCH: %+.1f° | ROLL: %+.1f° | SURF: %s" % [
+		float(ct.get("pitch_deg", 0.0)),
+		float(ct.get("roll_deg", 0.0)),
+		str(ct.get("active_ground_model", "air")),
+	])
+	lines.append("BEAMS: %d | DEF: %d | BRK: %d | MAX STRESS: %.0f%%" % [
+		int(ct.get("num_beams", 0)),
+		int(ct.get("deformed_beams", 0)),
+		int(ct.get("broken_beams", 0)),
+		minf(999.0, float(ct.get("max_stress_ratio", 0.0)) * 100.0),
+	])
+	var whs: Array = ct.get("wheels", [])
+	for wi in range(mini(whs.size(), 6)):
+		var w: Dictionary = whs[wi]
+		var st_tag := "DET" if bool(w.get("detached", false)) else ("SHR" if bool(w.get("shredded", false)) else ("FLT" if bool(w.get("punctured", false)) else "OK"))
+		lines.append("%-3s %5.0fN | str %+5.1f° | slp %.2f | %.0fpsi | %s (%s)" % [
+			str(w.get("label", "W")),
+			float(w.get("normal_load_n", 0.0)),
+			float(w.get("steer_deg", 0.0)),
+			float(w.get("slip", 0.0)),
+			float(w.get("pressure_psi", 34.0)),
+			str(w.get("ground_model", "air")),
+			st_tag,
+		])
+	var shks: Array = ct.get("shocks", [])
+	if not shks.is_empty():
+		var sh_parts: PackedStringArray = PackedStringArray()
+		for si in range(mini(shks.size(), 4)):
+			var sh: Dictionary = shks[si]
+			sh_parts.append("S%d:%+.0fmm" % [si + 1, float(sh.get("compression_mm", 0.0))])
+		lines.append("SHOCKS: " + "  ".join(sh_parts))
+	lines.append("LEGEND: BLUE=Struct  GREEN=Shock  CYAN=Hydro  ORG=Cmd  RED=Deform  GOLD=CoM")
+	xray_telemetry_label.text = "\n".join(lines)
+
 func _update_all_vehicle_visuals() -> void:
 	var n_actors := sim_node.get_vehicle_count()
 	var active_idx := sim_node.get_active_vehicle_index()
 	if n_actors > 1:
 		sim_node.prepare_all_flexbodies_parallel()
+	var is_xray := (overlay_mode == 3 or overlay_mode == 4)
 	for i in range(mini(n_actors, vehicle_slots.size())):
 		var s: Dictionary = vehicle_slots[i]
 		var body_mi: MeshInstance3D = s["body_mesh_inst"]
@@ -3645,6 +3768,8 @@ func _update_all_vehicle_visuals() -> void:
 			sim_node.update_flexbody_visuals_for(i, s["flex_instances"], s["tire_instances"], s["rim_instances"], s["prop_instances"])
 		var show_grab_wire := node_grab_mode and node_grab_mesh_visible and (app_state == AppState.PLAYING) and (not photo_mode_active)
 		beam_mi.visible = (overlay_mode != 2 and i == active_idx) or show_grab_wire
+		if beam_mi.visible:
+			beam_mi.material_override = xray_beam_mat if (is_xray and i == active_idx) else fallback_beam_mat
 		if body_mi.visible or wheel_mi.visible or beam_mi.visible:
 			sim_node.update_vehicle_meshes_for(i, body_mi if body_mi.visible else null, wheel_mi if wheel_mi.visible else null, beam_mi if beam_mi.visible else null)
 		_update_vehicle_lamp_emission_for(i, s)
@@ -6174,6 +6299,28 @@ func _build_profiler_overlay() -> void:
 	profiler_label.text = "PROF"
 	profiler_panel.add_child(profiler_label)
 
+	xray_telemetry_panel = PanelContainer.new()
+	xray_telemetry_panel.name = "XRayTelemetryPanel"
+	xray_telemetry_panel.visible = false
+	xray_telemetry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xray_telemetry_panel.anchor_left = 0.0
+	xray_telemetry_panel.anchor_top = 0.0
+	xray_telemetry_panel.anchor_right = 0.0
+	xray_telemetry_panel.anchor_bottom = 0.0
+	xray_telemetry_panel.offset_left = 108.0
+	xray_telemetry_panel.offset_top = 62.0
+	xray_telemetry_panel.offset_right = 576.0
+	xray_telemetry_panel.offset_bottom = 286.0
+	_style_panel(xray_telemetry_panel, Color(0.05, 0.07, 0.11, 0.88), Color(0.22, 0.56, 0.82, 0.78), 10, 12, 8, 1)
+	hud_root.add_child(xray_telemetry_panel)
+
+	xray_telemetry_label = Label.new()
+	xray_telemetry_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xray_telemetry_label.add_theme_font_size_override("font_size", 11)
+	xray_telemetry_label.add_theme_color_override("font_color", Color(0.90, 0.96, 1.0))
+	xray_telemetry_label.text = "X-RAY + TELEMETRY"
+	xray_telemetry_panel.add_child(xray_telemetry_label)
+
 func _update_gauge_cluster_visibility() -> void:
 	if gauge_cluster == null:
 		return
@@ -6241,6 +6388,8 @@ func _update_touch_controls_visibility() -> void:
 		action_pill.visible = not photo_mode_active
 	if profiler_panel != null:
 		profiler_panel.visible = (profiler_overlay_enabled or developer_mode) and (app_state == AppState.PLAYING) and (not photo_mode_active) and (camera_mode != View.FREE)
+	if xray_telemetry_panel != null:
+		xray_telemetry_panel.visible = (overlay_mode == 3 or overlay_mode == 4) and (app_state == AppState.PLAYING) and (not photo_mode_active)
 	if mp_ui != null:
 		if mp_ui.ingame_bar != null:
 			mp_ui.ingame_bar.visible = (mp_client != null and mp_client.in_room) and (not photo_mode_active)
@@ -8800,8 +8949,9 @@ func _connect_ui_signals() -> void:
 	)
 	btn_beam_mode.pressed.connect(func():
 		overlay_mode = (overlay_mode + 1) % OVERLAY_MODES.size()
-		sim_node.set_beam_overlay_mode(overlay_mode)
+		_apply_overlay_mode()
 		_update_all_vehicle_visuals()
+		_update_xray_telemetry_hud()
 		_refresh_settings_labels()
 	)
 	btn_tire_smoke.pressed.connect(func():
@@ -10074,7 +10224,7 @@ func _input(event: InputEvent) -> void:
 				vehicle_audio.set_horn_active(false)
 		elif event.keycode == KEY_L:
 			_live_repair_holding = false
-	if boot_splash != null and boot_splash.visible:
+	if (boot_splash != null and boot_splash.visible) or (hardware_notice != null and hardware_notice.visible):
 		return
 	if _menu_input(event):
 		get_viewport().set_input_as_handled()
@@ -10374,6 +10524,9 @@ func _input(event: InputEvent) -> void:
 				profiler_overlay_enabled = not profiler_overlay_enabled
 				if profiler_panel != null:
 					profiler_panel.visible = profiler_overlay_enabled or developer_mode
+			elif ke.keycode == KEY_F4:
+				set_xray_mode((get_xray_mode() + 1) % 3)
+				_show_hud_toast("DEBUG VIEW: " + OVERLAY_MODES[overlay_mode])
 			elif ke.keycode == KEY_EQUAL or ke.keycode == KEY_KP_ADD:
 				adjust_camera_zoom(0.86)
 			elif ke.keycode == KEY_MINUS or ke.keycode == KEY_KP_SUBTRACT:
@@ -11238,6 +11391,7 @@ func _process(delta: float) -> void:
 			_damage_poll_counter = 0
 			damage_diagram.set_damage_zones(sim_node.get_damage_zones())
 			_update_status_pill_display(vname, fps, def_b, brk_b)
+			_update_xray_telemetry_hud()
 			if profiler_panel != null:
 				var show_prof := (profiler_overlay_enabled or developer_mode) and (not photo_mode_active)
 				profiler_panel.visible = show_prof

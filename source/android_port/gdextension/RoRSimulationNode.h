@@ -320,6 +320,7 @@ public:
     double  get_substep_time_us() const;
     int     get_last_substep_count() const;
     Dictionary get_telemetry_dict() const;
+    Dictionary get_chassis_telemetry_for(int actor_idx) const;
     Dictionary get_damage_zones() const;
 
 private:

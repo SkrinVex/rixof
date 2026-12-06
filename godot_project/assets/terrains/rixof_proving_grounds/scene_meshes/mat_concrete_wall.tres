@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/terrains/rixof_proving_grounds/textures/tex_concrete_wall.png" id="1_g1sis"]
+
+[resource]
+albedo_texture = ExtResource("1_g1sis")
+roughness = 0.94

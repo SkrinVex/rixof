@@ -85,3 +85,6 @@ Thumbs.db
 *.swp
 *.swo
 *.log
+
+# Local asset tooling (not tracked in public repo)
+.local_tools/

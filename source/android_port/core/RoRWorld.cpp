@@ -3182,40 +3182,116 @@ void RoRWorld::BuildBeamSkeletonLines(std::vector<RenderLineVertex>& outLines, B
     const Actor* actor = (actorIdx < 0) ? GetActor() : GetActorAt(actorIdx);
     if (!actor || mode == BeamOverlayMode::HIDDEN) return;
 
-    outLines.reserve(static_cast<size_t>(actor->ar_num_beams) * 2);
+    std::vector<uint8_t> isCmdBeam(static_cast<size_t>(std::max(0, actor->ar_num_beams)), 0);
+    for (int k = 1; k <= MAX_COMMANDS; ++k)
+    {
+        const auto& cmd = actor->ar_command_key[k];
+        for (const auto& cb : cmd.beams)
+        {
+            if (cb.cmb_beam_index < static_cast<size_t>(actor->ar_num_beams))
+                isCmdBeam[cb.cmb_beam_index] = 1;
+        }
+    }
+
+    auto pushCross = [&](const Vector3& c, float rad, float r, float g, float b)
+    {
+        outLines.push_back({c.x - rad, c.y, c.z, r, g, b, 1.0f});
+        outLines.push_back({c.x + rad, c.y, c.z, r, g, b, 1.0f});
+        outLines.push_back({c.x, c.y - rad, c.z, r, g, b, 1.0f});
+        outLines.push_back({c.x, c.y + rad, c.z, r, g, b, 1.0f});
+        outLines.push_back({c.x, c.y, c.z - rad, r, g, b, 1.0f});
+        outLines.push_back({c.x, c.y, c.z + rad, r, g, b, 1.0f});
+    };
+
+    outLines.reserve(static_cast<size_t>(actor->ar_num_beams) * 2 + 128);
     for (int i = 0; i < actor->ar_num_beams; ++i)
     {
         const beam_t& b = actor->ar_beams[i];
         if (b.bm_broken || b.bm_disabled || !b.p1 || !b.p2) continue;
         if (b.bm_type == BEAM_VIRTUAL) continue;
 
-        bool isShockOrHydro = (b.bounded == SHOCK1 || b.bounded == SHOCK2 || b.bounded == SHOCK3 || b.bm_type == BEAM_HYDRO);
-        if (mode == BeamOverlayMode::SHOCKS_AND_HYDROS && !isShockOrHydro)
+        const bool isShock = (b.bounded == SHOCK1 || b.bounded == SHOCK2 || b.bounded == SHOCK3);
+        const bool isHydro = (b.bm_type == BEAM_HYDRO);
+        const bool isCmd = (isCmdBeam[static_cast<size_t>(i)] != 0);
+        const bool isWheel = (b.p1->nd_tyre_node || b.p2->nd_tyre_node || b.p1->nd_rim_node || b.p2->nd_rim_node);
+
+        if (mode == BeamOverlayMode::SHOCKS_AND_HYDROS && !(isShock || isHydro || isCmd))
             continue;
 
-        float r = 0.42f, g = 0.46f, bl = 0.52f;
-        if (b.bounded == SHOCK1 || b.bounded == SHOCK2 || b.bounded == SHOCK3)
+        float r = 0.26f, g = 0.62f, bl = 0.96f;
+        if (isShock)
         {
-            r = 0.25f; g = 0.85f; bl = 0.35f; // Green suspension shocks
+            r = 0.14f; g = 0.96f; bl = 0.36f; // Emerald green suspension shocks
         }
-        else if (b.bm_type == BEAM_HYDRO)
+        else if (isHydro)
         {
-            r = 0.25f; g = 0.78f; bl = 0.92f; // Cyan steering hydros
+            r = 0.12f; g = 0.88f; bl = 1.0f;  // Bright cyan steering hydros
+        }
+        else if (isCmd)
+        {
+            r = 1.0f; g = 0.60f; bl = 0.14f;  // Vivid orange command actuators (doors/hood/trunk/popups)
+        }
+        else if (isWheel)
+        {
+            r = 0.56f; g = 0.66f; bl = 0.98f; // Soft sky-violet wheel rim/tire rays
         }
         else
         {
-            // Stress + plastic deformation colormap
+            // Stress + plastic deformation colormap: cool steel-blue -> yellow yield -> vivid crimson deform
             float ratio = (b.minmaxposnegstress > 1.0f) ? Math::Clamp(std::abs(b.stress) / b.minmaxposnegstress, 0.0f, 1.0f) : 0.0f;
-            float deformed = std::fabs(b.L - b.refL) > 0.002f ? 1.0f : 0.0f;
-            r = Math::Clamp(0.35f + 0.65f * std::max(ratio, deformed), 0.0f, 1.0f);
-            g = Math::Clamp(0.55f - 0.35f * ratio - 0.25f * deformed, 0.0f, 1.0f);
-            bl = Math::Clamp(0.65f - 0.55f * std::max(ratio, deformed), 0.0f, 1.0f);
+            float defAmt = Math::Clamp(std::fabs(b.L - b.refL) / 0.015f, 0.0f, 1.0f);
+            if (defAmt > 0.15f)
+            {
+                r = 1.0f;
+                g = Math::Clamp(0.45f * (1.0f - defAmt), 0.10f, 0.45f);
+                bl = 0.12f;
+            }
+            else if (ratio > 0.25f)
+            {
+                float t = Math::Clamp((ratio - 0.25f) / 0.75f, 0.0f, 1.0f);
+                r = Math::Clamp(0.28f + 0.72f * t, 0.0f, 1.0f);
+                g = Math::Clamp(0.68f + 0.24f * t, 0.0f, 1.0f);
+                bl = Math::Clamp(0.95f * (1.0f - t), 0.10f, 1.0f);
+            }
         }
 
         const Vector3& p1 = b.p1->AbsPosition;
         const Vector3& p2 = b.p2->AbsPosition;
         outLines.push_back({p1.x, p1.y, p1.z, r, g, bl, 1.0f});
         outLines.push_back({p2.x, p2.y, p2.z, r, g, bl, 1.0f});
+    }
+
+    // Center of Mass crosshair (bright gold)
+    if (actor->ar_nodes && actor->ar_num_nodes > 0)
+    {
+        Vector3 com = Vector3::ZERO;
+        float totalM = 0.0f;
+        for (int ni = 0; ni < actor->ar_num_nodes; ++ni)
+        {
+            const float m = std::max(0.0f, actor->ar_nodes[ni].mass);
+            com += actor->ar_nodes[ni].AbsPosition * m;
+            totalM += m;
+        }
+        if (totalM > 1e-3f)
+            pushCross(com / totalM, 0.24f, 1.0f, 0.86f, 0.12f);
+    }
+
+    // Wheel axis center markers (bright cyan)
+    for (int wi = 0; wi < actor->ar_num_wheels; ++wi)
+    {
+        const auto& wh = actor->ar_wheels[wi];
+        if (!wh.wh_is_detached && wh.wh_axis_node_0 && wh.wh_axis_node_1)
+        {
+            const Vector3 wc = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+            pushCross(wc, 0.12f, 0.10f, 0.96f, 1.0f);
+        }
+    }
+
+    // Cinecam eye markers (bright lime)
+    for (NodeNum_t cn : actor->ar_cinecam_nodes)
+    {
+        if (actor->ar_nodes && cn < actor->ar_num_nodes)
+            pushCross(actor->ar_nodes[cn].AbsPosition, 0.10f, 0.35f, 1.0f, 0.45f);
     }
 }
 

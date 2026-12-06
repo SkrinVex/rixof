@@ -1,0 +1,896 @@
+{
+  "id": "rixof_proving_grounds",
+  "name": "Rixof Proving Grounds",
+  "author": "Rixof Team",
+  "license": "Original Work (Rixof)",
+  "description": "1024x1024m crash-test & vehicle dynamics proving ground with impact walls, Euro NCAP pole, jump & barrel-roll ramps, overpass bridge, suspension curb/washboard/mogul lanes, 8-surface traction pads, 90m skidpad, 600m runway, off-road grade hills, and working fuel station.",
+  "type": "terrn2",
+  "world_size": [
+    1024.0,
+    48.0,
+    1024.0
+  ],
+  "start_pos": [
+    512.0,
+    0.45,
+    512.0
+  ],
+  "gravity": -9.807,
+  "heightmap": "heightmap.png",
+  "ground_map": "ground_map.bin",
+  "ground_map_size": [
+    512,
+    512
+  ],
+  "ground_palette": [
+    "concrete",
+    "asphalt",
+    "grass",
+    "gravel",
+    "dirt",
+    "sand",
+    "ice",
+    "mud"
+  ],
+  "terrain_splat": {
+    "mask": "splat_mask.png",
+    "layer_r": "layer_concrete_grid.png",
+    "layer_g": "layer_asphalt.png",
+    "layer_b": "layer_meadow.png",
+    "tile_r": 10.0,
+    "tile_g": 6.0,
+    "tile_b": 14.0,
+    "desert_tint": false
+  },
+  "preview": "preview.png",
+  "materials": {
+    "concrete_wall": {
+      "albedo": "tex_concrete_wall.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "hazard_yellow": {
+      "albedo": "tex_hazard_yellow.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "hazard_red": {
+      "albedo": "tex_hazard_red.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "steel_dark": {
+      "albedo": "tex_steel_dark.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "rixof_orange": {
+      "albedo": "tex_rixof_orange.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "glass_tower": {
+      "albedo": "tex_glass_tower.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "ramp_surface": {
+      "albedo": "tex_ramp_surface.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "runway_lane": {
+      "albedo": "tex_runway_lane.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "rixof_fuelpump": {
+      "albedo": "tex_fuelpump.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "skidpad_mat": {
+      "albedo": "tex_skidpad.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_asphalt": {
+      "albedo": "tex_surf_asphalt.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_concrete": {
+      "albedo": "tex_surf_concrete.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_gravel": {
+      "albedo": "tex_surf_gravel.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_sand": {
+      "albedo": "tex_surf_sand.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_dirt": {
+      "albedo": "tex_surf_dirt.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_grass": {
+      "albedo": "tex_surf_grass.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_ice": {
+      "albedo": "tex_surf_ice.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_mud": {
+      "albedo": "tex_surf_mud.png",
+      "ao": "",
+      "double_sided": false
+    }
+  },
+  "objects": [
+    {
+      "name": "CrashWallFull",
+      "pos": [
+        408.0,
+        0.0,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "crash_wall_full.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "crash_wall_full.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CrashWallOffset",
+      "pos": [
+        408.0,
+        0.0,
+        532.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "crash_wall_offset.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "crash_wall_offset.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CrashPoleNCAP",
+      "pos": [
+        408.0,
+        0.0,
+        492.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "crash_pole_ncap.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "crash_pole_ncap.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CrashWallAngled",
+      "pos": [
+        408.0,
+        0.0,
+        472.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "crash_wall_angled.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "crash_wall_angled.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "SpawnGantry",
+      "pos": [
+        492.0,
+        0.0,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "test_gantry.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "test_gantry.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CrashGantry50m",
+      "pos": [
+        450.0,
+        0.0,
+        512.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "test_gantry.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "test_gantry.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "ControlTower",
+      "pos": [
+        476.0,
+        0.0,
+        474.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "control_tower.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "control_tower.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "TestGarage",
+      "pos": [
+        556.0,
+        0.0,
+        490.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "test_garage.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "test_garage.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "RixofFuelStation",
+      "pos": [
+        552.0,
+        0.0,
+        536.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "fuel_station.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "fuel_station.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "RampLow14",
+      "pos": [
+        450.0,
+        0.0,
+        405.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "ramp_low.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "ramp_low.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "RampBigAir",
+      "pos": [
+        428.0,
+        0.0,
+        405.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "ramp_big_air.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "ramp_big_air.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "RampLanding",
+      "pos": [
+        428.0,
+        0.0,
+        360.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "ramp_landing.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "ramp_landing.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "RampBarrelRoll",
+      "pos": [
+        406.0,
+        0.0,
+        405.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "ramp_barrel_roll.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "ramp_barrel_roll.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "OverpassBridge",
+      "pos": [
+        485.0,
+        0.0,
+        590.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "overpass_bridge.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "overpass_bridge.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "CurbDurabilityTrack",
+      "pos": [
+        588.0,
+        0.0,
+        490.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "curb_track.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "curb_track.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "WashboardTrack",
+      "pos": [
+        608.0,
+        0.0,
+        496.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "washboard_track.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "washboard_track.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "MogulTrack",
+      "pos": [
+        628.0,
+        0.0,
+        496.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "mogul_track.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "mogul_track.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "AsphaltPad",
+      "pos": [
+        328.0,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_asphalt.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_asphalt.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "ConcretePad",
+      "pos": [
+        345.5,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_concrete.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_concrete.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    },
+    {
+      "name": "GravelPad",
+      "pos": [
+        363.0,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_gravel.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_gravel.rormesh",
+          "ground_model": "gravel"
+        }
+      ]
+    },
+    {
+      "name": "SandPad",
+      "pos": [
+        380.5,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_sand.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_sand.rormesh",
+          "ground_model": "sand"
+        }
+      ]
+    },
+    {
+      "name": "DirtPad",
+      "pos": [
+        398.0,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_dirt.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_dirt.rormesh",
+          "ground_model": "dirt"
+        }
+      ]
+    },
+    {
+      "name": "GrassPad",
+      "pos": [
+        415.5,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_grass.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_grass.rormesh",
+          "ground_model": "grass"
+        }
+      ]
+    },
+    {
+      "name": "IceSkidPad",
+      "pos": [
+        433.0,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_ice.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_ice.rormesh",
+          "ground_model": "ice"
+        }
+      ]
+    },
+    {
+      "name": "MudPitPad",
+      "pos": [
+        450.5,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_mud.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "traction_mud.rormesh",
+          "ground_model": "mud"
+        }
+      ]
+    },
+    {
+      "name": "SkidpadCircle",
+      "pos": [
+        640.0,
+        0.0,
+        620.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "skidpad_circle.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "skidpad_circle.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "HighSpeedRunway",
+      "pos": [
+        512.0,
+        0.0,
+        260.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "runway_strip.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "runway_strip.rormesh",
+          "ground_model": "asphalt"
+        }
+      ]
+    },
+    {
+      "name": "PerimeterWalls",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "perimeter_walls.rormesh",
+      "material": "",
+      "collision_meshes": [
+        {
+          "file": "perimeter_walls.rormesh",
+          "ground_model": "concrete"
+        }
+      ]
+    }
+  ]
+}
