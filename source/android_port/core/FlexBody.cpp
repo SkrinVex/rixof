@@ -189,6 +189,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_scrape_dirs.assign(vcount, Ogre::Vector2(1.0f, 0.0f));
     m_vertex_scrape.assign(vcount, 0.0f);
     m_vertex_scrape_dir.assign(vcount, Ogre::Vector2(1.0f, 0.0f));
+    m_vert_torn.assign(vcount, 0);
     m_scrape_dirty = false;
 
     static constexpr float ORTHO_COS_LIMIT = 0.70710678f; // sqrt(2)/2 (45 degrees)
@@ -275,6 +276,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         Matrix3 invMat = mat.Inverse();
 
         loc.coords = invMat * (worldVert - nodes[loc.ref].AbsPosition);
+        loc.restOffsetLen = (worldVert - nodes[loc.ref].AbsPosition).length();
         m_src_normals[i] = invMat * (orientation * mesh.normals[i]);
     }
 
@@ -426,28 +428,102 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
     const Vector3 bz = basis.GetColumn(2);
 
     const size_t vcount = m_locators.size();
+    if (m_vert_torn.size() != vcount) m_vert_torn.assign(vcount, 0);
     Vector3 aMin(1e9f, 1e9f, 1e9f);
     Vector3 aMax(-1e9f, -1e9f, -1e9f);
     for (size_t i = 0; i < vcount; ++i)
     {
         const FlexLocator& loc = m_locators[i];
         const Vector3& pRef = nodes[loc.ref].AbsPosition;
-        Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
-        Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
-        const float maxX = std::max(loc.restLenX * 2.35f, loc.restLenX + 0.35f);
+        const Vector3& pNx = nodes[loc.nx].AbsPosition;
+        const Vector3& pNy = nodes[loc.ny].AbsPosition;
+        const bool finiteNodes =
+            std::isfinite(pRef.x) && std::isfinite(pRef.y) && std::isfinite(pRef.z) &&
+            std::isfinite(pNx.x) && std::isfinite(pNx.y) && std::isfinite(pNx.z) &&
+            std::isfinite(pNy.x) && std::isfinite(pNy.y) && std::isfinite(pNy.z);
+        if (!finiteNodes)
+        {
+            m_vert_torn[i] = 1;
+            m_dst_positions[i] = Vector3::ZERO;
+            m_dst_normals[i] = Vector3::UNIT_Y;
+            continue;
+        }
+        Vector3 diffX = pNx - pRef;
+        Vector3 diffY = pNy - pRef;
         const float lenXSq = diffX.squaredLength();
+        const float lenYSq = diffY.squaredLength();
+        const float tornX = std::max(loc.restLenX * 2.10f, loc.restLenX + 0.34f);
+        const float tornY = std::max(loc.restLenY * 2.10f, loc.restLenY + 0.34f);
+        m_vert_torn[i] = (lenXSq > tornX * tornX || lenYSq > tornY * tornY) ? 1u : 0u;
+
+        const bool isWheelTire = (m_wheel_index >= 0 && m_wheel_index < actor.ar_num_wheels &&
+            actor.ar_wheels[m_wheel_index].wh_axis_node_0 && actor.ar_wheels[m_wheel_index].wh_axis_node_1);
+        const float maxX = isWheelTire
+            ? std::min(loc.restLenX * 1.45f, loc.restLenX + 0.10f)
+            : std::max(loc.restLenX * 1.75f, loc.restLenX + 0.24f);
         if (lenXSq > maxX * maxX)
             diffX *= (maxX / std::sqrt(lenXSq));
-        const float maxY = std::max(loc.restLenY * 2.35f, loc.restLenY + 0.35f);
-        const float lenYSq = diffY.squaredLength();
+        const float maxY = isWheelTire
+            ? std::min(loc.restLenY * 1.45f, loc.restLenY + 0.10f)
+            : std::max(loc.restLenY * 1.75f, loc.restLenY + 0.24f);
         if (lenYSq > maxY * maxY)
             diffY *= (maxY / std::sqrt(lenYSq));
-        const Vector3 nCross = fast_normalise(diffX.crossProduct(diffY));
+        const Vector3 rawCross = diffX.crossProduct(diffY);
+        const float rawCrossSq = rawCross.squaredLength();
+        Vector3 nCross = fast_normalise(rawCross);
+        // On deformed tire FlexBodies, prevent collapsed/inverted locator triangles from firing normal spikes!
+        float zCoord = loc.coords.z;
+        if (isWheelTire)
+        {
+            const float restArea = std::max(1e-5f, loc.restLenX * loc.restLenY);
+            if (rawCrossSq < restArea * restArea * 0.04f)
+                zCoord = 0.0f;
+        }
 
+        // Clamp extrapolated locator offset so sparse mod forset vertices (large |loc.coords|) NEVER spike!
+        Vector3 vOff(
+            diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * zCoord,
+            diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * zCoord,
+            diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * zCoord);
+        const float maxOff = isWheelTire
+            ? std::min(loc.restOffsetLen * 1.35f, loc.restOffsetLen + 0.08f)
+            : std::max(loc.restOffsetLen * 1.80f, loc.restOffsetLen + 0.24f);
+        const float offSq = vOff.squaredLength();
+        if (offSq > maxOff * maxOff)
+            vOff *= (maxOff / std::sqrt(offSq));
+
+        Vector3 wPos(pRef.x + vOff.x, pRef.y + vOff.y, pRef.z + vOff.z);
+        // Hard cylindrical envelope clamp for tire FlexBody vertices: guarantees ZERO stretched spikes sticking out of tires!
+        if (isWheelTire)
+        {
+            const wheel_t& wh = actor.ar_wheels[m_wheel_index];
+            if (wh.wh_radius > 0.12f)
+            {
+                const Vector3& wa0 = wh.wh_axis_node_0->AbsPosition;
+                const Vector3& wa1 = wh.wh_axis_node_1->AbsPosition;
+                Vector3 wax = wa1 - wa0;
+                const float waxLen = wax.normalise();
+                if (waxLen > 0.04f)
+                {
+                    const Vector3 wRel = wPos - wa0;
+                    const float wAlong = wRel.dotProduct(wax);
+                    const Vector3 wRad = wRel - wax * wAlong;
+                    const float wRLen = wRad.length();
+                    const float maxTireVisR = wh.wh_radius * 1.16f;
+                    const float clampedAlong = Math::Clamp(wAlong, -0.18f, waxLen + 0.18f);
+                    if (wRLen > maxTireVisR || clampedAlong != wAlong)
+                    {
+                        const Vector3 rClamped = (wRLen > maxTireVisR && wRLen > 1e-5f)
+                            ? (wRad * (maxTireVisR / wRLen)) : wRad;
+                        wPos = wa0 + wax * clampedAlong + rClamped;
+                    }
+                }
+            }
+        }
         const Vector3 rel(
-            (pRef.x - origin.x) + diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z,
-            (pRef.y - origin.y) + diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * loc.coords.z,
-            (pRef.z - origin.z) + diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * loc.coords.z);
+            wPos.x - origin.x,
+            wPos.y - origin.y,
+            wPos.z - origin.z);
         const Vector3 lp(bx.dotProduct(rel), by.dotProduct(rel), bz.dotProduct(rel));
         m_dst_positions[i] = lp;
         if (lp.x < aMin.x) aMin.x = lp.x;
@@ -481,6 +557,7 @@ void FlexBodyInstance::UpdateTornTriangles()
     if (nTris == 0 || m_dst_positions.empty())
         return;
 
+    const bool hasVertTorn = (m_vert_torn.size() == m_dst_positions.size());
     bool changed = false;
     size_t intactCount = 0;
     for (size_t t = 0; t < nTris; ++t)
@@ -491,9 +568,11 @@ void FlexBodyInstance::UpdateTornTriangles()
         const Vector3& p0 = m_dst_positions[i0];
         const Vector3& p1 = m_dst_positions[i1];
         const Vector3& p2 = m_dst_positions[i2];
-        const float lim = std::max(m_tri_rest_max_edge[t] * 2.65f, m_tri_rest_max_edge[t] + 0.45f);
+        const float lim = std::max(m_tri_rest_max_edge[t] * 2.05f, m_tri_rest_max_edge[t] + 0.30f);
         const float limSq = lim * lim;
-        const bool torn = (p0.squaredDistance(p1) > limSq) ||
+        const bool vTorn = hasVertTorn && (m_vert_torn[i0] || m_vert_torn[i1] || m_vert_torn[i2]);
+        const bool torn = vTorn ||
+                          (p0.squaredDistance(p1) > limSq) ||
                           (p1.squaredDistance(p2) > limSq) ||
                           (p2.squaredDistance(p0) > limSq);
         const uint8_t newFlag = torn ? 1u : 0u;
@@ -607,25 +686,52 @@ void FlexBodyInstance::Compute(const Actor& actor)
     if (!nodes) return;
 
     const size_t vcount = m_locators.size();
+    if (m_vert_torn.size() != vcount) m_vert_torn.assign(vcount, 0);
     for (size_t i = 0; i < vcount; ++i)
     {
         const FlexLocator& loc = m_locators[i];
         const Vector3& pRef = nodes[loc.ref].AbsPosition;
-        Vector3 diffX = nodes[loc.nx].AbsPosition - pRef;
-        Vector3 diffY = nodes[loc.ny].AbsPosition - pRef;
-        const float maxX = std::max(loc.restLenX * 2.35f, loc.restLenX + 0.35f);
+        const Vector3& pNx = nodes[loc.nx].AbsPosition;
+        const Vector3& pNy = nodes[loc.ny].AbsPosition;
+        const bool finiteNodes =
+            std::isfinite(pRef.x) && std::isfinite(pRef.y) && std::isfinite(pRef.z) &&
+            std::isfinite(pNx.x) && std::isfinite(pNx.y) && std::isfinite(pNx.z) &&
+            std::isfinite(pNy.x) && std::isfinite(pNy.y) && std::isfinite(pNy.z);
+        if (!finiteNodes)
+        {
+            m_vert_torn[i] = 1;
+            m_dst_positions[i] = Vector3::ZERO;
+            m_dst_normals[i] = Vector3::UNIT_Y;
+            continue;
+        }
+        Vector3 diffX = pNx - pRef;
+        Vector3 diffY = pNy - pRef;
         const float lenXSq = diffX.squaredLength();
+        const float lenYSq = diffY.squaredLength();
+        const float tornX = std::max(loc.restLenX * 2.10f, loc.restLenX + 0.34f);
+        const float tornY = std::max(loc.restLenY * 2.10f, loc.restLenY + 0.34f);
+        m_vert_torn[i] = (lenXSq > tornX * tornX || lenYSq > tornY * tornY) ? 1u : 0u;
+
+        const float maxX = std::max(loc.restLenX * 1.75f, loc.restLenX + 0.24f);
         if (lenXSq > maxX * maxX)
             diffX *= (maxX / std::sqrt(lenXSq));
-        const float maxY = std::max(loc.restLenY * 2.35f, loc.restLenY + 0.35f);
-        const float lenYSq = diffY.squaredLength();
+        const float maxY = std::max(loc.restLenY * 1.75f, loc.restLenY + 0.24f);
         if (lenYSq > maxY * maxY)
             diffY *= (maxY / std::sqrt(lenYSq));
         Vector3 nCross = fast_normalise(diffX.crossProduct(diffY));
 
-        m_dst_positions[i].x = pRef.x + diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z;
-        m_dst_positions[i].y = pRef.y + diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * loc.coords.z;
-        m_dst_positions[i].z = pRef.z + diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * loc.coords.z;
+        Vector3 vOff(
+            diffX.x * loc.coords.x + diffY.x * loc.coords.y + nCross.x * loc.coords.z,
+            diffX.y * loc.coords.x + diffY.y * loc.coords.y + nCross.y * loc.coords.z,
+            diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * loc.coords.z);
+        const float maxOff = std::max(loc.restOffsetLen * 1.80f, loc.restOffsetLen + 0.24f);
+        const float offSq = vOff.squaredLength();
+        if (offSq > maxOff * maxOff)
+            vOff *= (maxOff / std::sqrt(offSq));
+
+        m_dst_positions[i].x = pRef.x + vOff.x;
+        m_dst_positions[i].y = pRef.y + vOff.y;
+        m_dst_positions[i].z = pRef.z + vOff.z;
 
         const Vector3& sn = m_src_normals[i];
         Vector3 dn(
@@ -650,6 +756,7 @@ void FlexBodyInstance::Reset(const Actor& actor)
     std::fill(m_vertex_scrape.begin(), m_vertex_scrape.end(), 0.0f);
     std::fill(m_vertex_scrape_dir.begin(), m_vertex_scrape_dir.end(), Ogre::Vector2(1.0f, 0.0f));
     std::fill(m_cached_scrape.begin(), m_cached_scrape.end(), 0);
+    std::fill(m_vert_torn.begin(), m_vert_torn.end(), 0);
     m_scrape_dirty = false;
     if (m_active_indices.size() != m_indices.size())
     {
@@ -932,7 +1039,7 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
     const Vector3& a1 = wh.wh_axis_node_1->AbsPosition;
     Vector3 axis = (a0 - a1).normalisedCopy();
 
-    const float maxTireSpan = std::max(wh.wh_radius * 2.2f, 0.65f);
+    const float maxTireSpan = std::max(wh.wh_radius * 1.16f, m_rim_radius + 0.06f);
     for (int i = 0; i < m_num_rays; ++i)
     {
         const node_t* nOut = (i * 2 < wh.wh_num_nodes && wh.wh_nodes[i * 2]) ? wh.wh_nodes[i * 2] : &nodes[m_base_node_idx + i * 2];
@@ -940,11 +1047,20 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
         Vector3 pOut = nOut->AbsPosition;
         Vector3 pIn = nIn->AbsPosition;
         Vector3 dOut = pOut - a0;
-        if (dOut.squaredLength() > maxTireSpan * maxTireSpan)
-            pOut = a0 + dOut.normalisedCopy() * maxTireSpan;
+        const float outAx = dOut.dotProduct(axis);
+        Vector3 outRad = dOut - axis * outAx;
+        const float outRLen = outRad.length();
+        if (outRLen > maxTireSpan && outRLen > 1e-5f)
+            outRad *= (maxTireSpan / outRLen);
+        pOut = a0 + axis * Math::Clamp(outAx, -0.14f, 0.14f) + outRad;
+
         Vector3 dIn = pIn - a1;
-        if (dIn.squaredLength() > maxTireSpan * maxTireSpan)
-            pIn = a1 + dIn.normalisedCopy() * maxTireSpan;
+        const float inAx = dIn.dotProduct(axis);
+        Vector3 inRad = dIn - axis * inAx;
+        const float inRLen = inRad.length();
+        if (inRLen > maxTireSpan && inRLen > 1e-5f)
+            inRad *= (maxTireSpan / inRLen);
+        pIn = a1 + axis * Math::Clamp(inAx, -0.14f, 0.14f) + inRad;
 
         Plane pl0(axis, a0);
         Vector3 ray0 = pl0.projectVector(pOut - a0).normalisedCopy();

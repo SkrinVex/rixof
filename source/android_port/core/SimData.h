@@ -75,6 +75,7 @@ struct node_t
         nd_scrape = 0.0f;
         nd_scrape_dir_x = 1.0f;
         nd_scrape_dir_y = 0.0f;
+        nd_lockgroup = -1;
     }
 
     // Hot 64-byte cache line (accessed every 2000 Hz substep in CalcBeams & CalcNodes)
@@ -220,6 +221,7 @@ struct wheel_t
     Ogre::Real  wh_last_retorque = 0.f;
     float       wh_net_rp = 0.f;
     float       wh_width = 0.f;
+    float       wh_phys_width = 0.f;
     bool        wh_is_detached = false;
     int         wh_base_node_idx = -1;
     bool        wh_rim_reverse = false;
@@ -246,6 +248,10 @@ struct commandbeam_state_t
     int8_t auto_moving_mode;
     bool   pressed_center_mode:1;
     bool   auto_move_lock:1;
+    bool   has_rest_err:1;
+    float  swing_vel;       // Free-swinging momentum (m/s along actuator) for open doors/panels
+    float  snag_accum;      // Accumulated obstacle-snag/pry impulse -> rips open door cleanly off hinges!
+    float  rest_err_smooth; // Settled static preload baseline so stiff RoR hinges never false-close when parked
 };
 
 struct commandbeam_t
@@ -393,6 +399,7 @@ struct SubmeshCabTri
     NodeNum_t nodes[3] = {NODENUM_INVALID, NODENUM_INVALID, NODENUM_INVALID};
     float u[3] = {0.f, 0.f, 0.f};
     float v[3] = {0.f, 0.f, 0.f};
+    float rest_max_edge = 0.f;
     bool has_texcoords = false;
     bool backmesh = false;
     bool contact = false;

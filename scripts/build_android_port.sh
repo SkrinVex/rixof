@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SDK_ROOT="${ANDROID_SDK_ROOT:-/home/komari/Android/Sdk}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${HOME}/Android/Sdk}"
 NDK_TOOLCHAIN="${SDK_ROOT}/ndk/26.1.10909125/build/cmake/android.toolchain.cmake"
 GODOT_BIN="${GODOT_BIN:-/usr/local/bin/godot4}"
 

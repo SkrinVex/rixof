@@ -600,11 +600,15 @@ end
             assert(std::fabs(Actor::s_thermal_cfg.ambient_temp_c - 25.0f) < 0.01f);
             Actor::LoadThermalConfig(""); // restore defaults
 
-            // 2. Mild vs severe radiator damage, RPM pump pressure boost, residual pressure decay, & complete drain
+            // 2. Sub-threshold tap (no leak) vs mild/severe radiator damage, RPM pump pressure boost, residual pressure decay, & complete drain
             mv4.SoftReset();
-            mv4.ar_radiator_damage = 0.16f; // mild damage -> light drip
+            mv4.ar_radiator_damage = 0.12f; // light tap below 0.16 puncture threshold -> zero coolant leak!
             mv4.ar_engine->setRPM(900.0f);
             mv4.ar_engine->setAcc(0.0f);
+            for (int k = 0; k < 10; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
+            assert(mv4.ar_coolant_leak_flow == 0.0f);
+
+            mv4.ar_radiator_damage = 0.24f; // mild puncture above 0.16 -> light drip
             for (int k = 0; k < 15; ++k) mv4.UpdateEngineAndRadiatorDamage(0.1f);
             const float flowMildIdle = mv4.ar_coolant_leak_flow;
             assert(flowMildIdle > 0.01f && flowMildIdle < 0.25f);

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SDK_ROOT="${ANDROID_SDK_ROOT:-/home/komari/Android/Sdk}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${HOME}/Android/Sdk}"
 APK_PATH="${1:-${REPO_ROOT}/build/rixof-debug.apk}"
 APKSIGNER="$(find "${SDK_ROOT}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
 AAPT2="$(find "${SDK_ROOT}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1)"
@@ -30,6 +30,15 @@ grep -q "native-code: 'arm64-v8a'" "${TMP_DIR}/badging.txt" || { echo "[FAIL] Mi
 grep -q "uses-gl-es: '0x30000'" "${TMP_DIR}/badging.txt" || { echo "[FAIL] Missing GLES 3.0 requirement" >&2; exit 1; }
 grep -q "com.godot.game.GodotApp" "${TMP_DIR}/manifest.txt" || { echo "[FAIL] Missing GodotApp activity" >&2; exit 1; }
 grep -q "android.intent.category.LAUNCHER" "${TMP_DIR}/manifest.txt" || { echo "[FAIL] Missing LAUNCHER intent-filter" >&2; exit 1; }
+python3 - "${TMP_DIR}/manifest.txt" <<'PY'
+import re, sys
+txt = open(sys.argv[1], encoding="utf-8").read()
+auths = re.findall(r'android:authorities\([^)]*\)=["\']([^"\']+)["\']', txt)
+print(f"  [OK] Provider authorities: {auths}")
+assert len(auths) == len(set(auths)), f"DUPLICATE provider authorities in AndroidManifest.xml: {auths}"
+assert "com.SkrinVex.Rixof.fileprovider" in auths, f"Missing FileProvider authority: {auths}"
+assert "com.SkrinVex.Rixof.androidx-startup" in auths, f"Missing androidx-startup authority: {auths}"
+PY
 
 echo "[3/5] Checking native arm64-v8a libraries & packaged Godot assets in APK..."
 unzip -l "${APK_PATH}" > "${TMP_DIR}/apk_list.txt"

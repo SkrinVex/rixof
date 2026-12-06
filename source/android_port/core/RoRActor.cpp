@@ -42,6 +42,7 @@ struct ParserBeamDefaults
     bool user_defined = false;
     bool enable_advanced_deformation = false;
     bool plastic_user_defined = false;
+    bool is_transparent = false;
 
     float GetScaledSpring() const { return spring * scale_spring; }
     float GetScaledDamp() const { return damp * scale_damp; }
@@ -309,6 +310,9 @@ bool Actor::LoadFromTruckText(
     ar_minimass.clear();
     ar_beams_invisible.clear();
     ar_beams_user_defined.clear();
+    ar_beams_diameter.clear();
+    ar_beams_visual_cable.clear();
+    ar_has_visual_cables = false;
     ar_num_nodes = 0;
     ar_num_beams = 0;
     ar_num_shocks = 0;
@@ -393,6 +397,9 @@ bool Actor::LoadFromTruckText(
     ar_exhaust_dir_node = NODENUM_INVALID;
     ar_ties.clear();
     ar_ropes.clear();
+    ar_hooks.clear();
+    ar_ropables.clear();
+    ar_has_rope_beams = false;
     ar_lockgroups.clear();
     ar_triggers.clear();
     ar_animators.clear();
@@ -454,7 +461,7 @@ bool Actor::LoadFromTruckText(
         NONE, GLOBALS, ENGINE, ENGOPTION, ENGTURBO, TORQUECURVE, BRAKES, MINIMASS,
         MANAGEDMATERIALS, FLEXBODIES, PROPS,
         NODES, NODES2, BEAMS, SHOCKS, SHOCKS2, SHOCKS3, HYDROS,
-        COMMANDS, COMMANDS2, ROTATORS, ROTATORS2, SLIDENODES, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS, WHEELDETACHERS,
+        COMMANDS, COMMANDS2, ROTATORS, ROTATORS2, SLIDENODES, RAILGROUPS, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS, WHEELDETACHERS,
         AXLES, INTERAXLES, TRANSFERCASE, CAMERAS, CAMERA_RAIL, CINECAM, CONTACTERS, FIXES, ROPABLES, HOOKS, FUSEDRAG, FLARES, FLARES2, FLARE_BINDINGS,
         EXHAUSTS, TIES, ROPES, LOCKGROUPS, TRIGGERS, ANIMATORS, SOUNDSOURCES, SOUNDSOURCES2, VIDEOCAMERA,
         SUBMESH_TEXCOORDS, SUBMESH_CAB, IGNORED
@@ -523,6 +530,7 @@ bool Actor::LoadFromTruckText(
     std::vector<InterAxleDef> interAxles;
     std::vector<TransferCase> transferCases;
     std::vector<NodeNum_t> hookNodes;
+    std::unordered_map<int, std::vector<NodeNum_t>> railGroups;
 
     auto resolveNode = [&](const std::string& token) -> NodeNum_t
     {
@@ -622,6 +630,8 @@ bool Actor::LoadFromTruckText(
 
         ar_beams_invisible.push_back(false);
         ar_beams_user_defined.push_back(false);
+        ar_beams_diameter.push_back(std::max(0.006f, bd.diameter));
+        ar_beams_visual_cable.push_back(false);
         ar_num_beams = static_cast<int>(ar_beams_storage.size());
         ar_beams = ar_beams_storage.data();
         return idx;
@@ -703,6 +713,12 @@ bool Actor::LoadFromTruckText(
             if (args.size() >= 3) { float v = ParseFloat(args[2], -1.f); beamDef.deform = (v < 0.f) ? BEAM_DEFORM : v; }
             if (args.size() >= 4) { float v = ParseFloat(args[3], -1.f); beamDef.breaking = (v < 0.f) ? BEAM_BREAK : v; }
             if (args.size() >= 5) { float v = ParseFloat(args[4], -1.f); beamDef.diameter = (v < 0.f) ? DEFAULT_BEAM_DIAMETER : v; }
+            if (args.size() >= 6)
+            {
+                std::string matLow = args[5];
+                StringUtil::toLowerCase(matLow);
+                beamDef.is_transparent = (matLow.find("trans") != std::string::npos);
+            }
             if (args.size() >= 7)
             {
                 float v = ParseFloat(args[6], -1.f);
@@ -782,6 +798,7 @@ bool Actor::LoadFromTruckText(
         if (firstTok == "rotators") { section = Section::ROTATORS; continue; }
         if (firstTok == "rotators2") { section = Section::ROTATORS2; continue; }
         if (firstTok == "slidenodes") { section = Section::SLIDENODES; continue; }
+        if (firstTok == "railgroups") { section = Section::RAILGROUPS; continue; }
         if (firstTok == "wheels") { section = Section::WHEELS; continue; }
         if (firstTok == "wheels2") { section = Section::WHEELS2; continue; }
         if (firstTok == "meshwheels") { section = Section::MESHWHEELS; continue; }
@@ -1201,12 +1218,90 @@ bool Actor::LoadFromTruckText(
         }
         case Section::HOOKS:
         {
-            auto args = SplitRoRTokens(line);
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
             if (!args.empty())
             {
                 NodeNum_t hn = resolveNode(args[0]);
-                if (hn != NODENUM_INVALID && std::find(hookNodes.begin(), hookNodes.end(), hn) == hookNodes.end())
-                    hookNodes.push_back(hn);
+                if (hn != NODENUM_INVALID)
+                {
+                    if (std::find(hookNodes.begin(), hookNodes.end(), hn) == hookNodes.end())
+                        hookNodes.push_back(hn);
+
+                    HookDef hd;
+                    hd.node = hn;
+                    hd.fromHooksSection = true;
+                    for (size_t ai = 1; ai < args.size(); ++ai)
+                    {
+                        std::string tok = args[ai];
+                        StringUtil::trim(tok);
+                        if (tok.empty()) continue;
+                        std::string low = tok;
+                        StringUtil::toLowerCase(low);
+                        auto parseKV = [&](const char* key, float& outVal) -> bool {
+                            size_t kl = std::strlen(key);
+                            if (low.rfind(key, 0) == 0 && low.size() > kl && (low[kl] == ':' || low[kl] == '='))
+                            {
+                                std::string val = tok.substr(kl + 1);
+                                StringUtil::trim(val);
+                                if (!val.empty()) outVal = ParseFloat(val, outVal);
+                                return true;
+                            }
+                            return false;
+                        };
+                        auto parseKVI = [&](const char* key, int& outVal) -> bool {
+                            size_t kl = std::strlen(key);
+                            if (low.rfind(key, 0) == 0 && low.size() > kl && (low[kl] == ':' || low[kl] == '='))
+                            {
+                                std::string val = tok.substr(kl + 1);
+                                StringUtil::trim(val);
+                                if (!val.empty()) outVal = ParseInt(val, outVal);
+                                return true;
+                            }
+                            return false;
+                        };
+                        if (parseKV("hookrange", hd.lockRange)) continue;
+                        if (parseKV("speedcoef", hd.speedCoef)) continue;
+                        if (parseKV("maxforce", hd.maxForce)) continue;
+                        if (parseKV("shortlimit", hd.minLength)) continue;
+                        if (parseKV("timer", hd.timerPreset)) continue;
+                        if (parseKVI("group", hd.hookGroup)) continue;
+                        if (parseKVI("hgroup", hd.hookGroup)) continue;
+                        if (parseKVI("lockgroup", hd.lockGroup)) continue;
+                        if (low == "self-lock" || low == "selflock") { hd.selfLock = true; continue; }
+                        if (low == "auto-lock" || low == "autolock") { hd.autoLock = true; continue; }
+                        if (low == "nodisable") { hd.noDisable = true; continue; }
+                        if (low == "norope") { hd.noRope = true; continue; }
+                        if (low == "visible") { hd.visible = true; continue; }
+                        if (low == "invisible") { hd.visible = false; continue; }
+                    }
+                    hd.lockRange = std::max(0.15f, hd.lockRange);
+                    hd.speedCoef = std::max(0.05f, hd.speedCoef);
+                    hd.minLength = std::max(0.0f, hd.minLength);
+                    ar_hooks.push_back(hd);
+                }
+            }
+            break;
+        }
+        case Section::ROPABLES:
+        {
+            auto args = SplitRoRTokens(line);
+            if (!args.empty())
+            {
+                NodeNum_t rn = resolveNode(args[0]);
+                if (rn != NODENUM_INVALID)
+                {
+                    RopableDef rd;
+                    rd.node = rn;
+                    if (args.size() >= 2 && !args[1].empty())
+                        rd.group = ParseInt(args[1], -1);
+                    if (args.size() >= 3 && !args[2].empty())
+                    {
+                        std::string ml = args[2];
+                        StringUtil::toLowerCase(ml);
+                        rd.multilock = (ml == "1" || ml == "true" || ml == "yes");
+                    }
+                    ar_ropables.push_back(rd);
+                }
             }
             break;
         }
@@ -1225,7 +1320,16 @@ bool Actor::LoadFromTruckText(
                     ar_beams_user_defined[bi] = true;
                     std::string opts = (args.size() >= 3) ? args[2] : "";
                     if (opts.find('i') != std::string::npos) ar_beams_invisible[bi] = true;
-                    if (opts.find('r') != std::string::npos) b.bounded = ROPE;
+                    if (opts.find('r') != std::string::npos)
+                    {
+                        b.bounded = ROPE;
+                        ar_has_rope_beams = true;
+                        if (!ar_beams_invisible[bi])
+                        {
+                            ar_beams_visual_cable[bi] = true;
+                            ar_has_visual_cables = true;
+                        }
+                    }
                     if (opts.find('s') != std::string::npos)
                     {
                         b.bounded = SUPPORTBEAM;
@@ -1263,6 +1367,7 @@ bool Actor::LoadFromTruckText(
                     b.bm_type = BEAM_HYDRO;
                     b.strength = beamDef.breaking * 4.0f;
                     if (opts.find('i') != std::string::npos) ar_beams_invisible[bi] = true;
+                    else { ar_beams_visual_cable[bi] = true; ar_has_visual_cables = true; }
 
                     shock_t sh;
                     sh.beamid = bi;
@@ -1322,6 +1427,7 @@ bool Actor::LoadFromTruckText(
                     b.d = dampin;
                     b.strength = beamDef.breaking * 4.0f;
                     if (opts.find('i') != std::string::npos) ar_beams_invisible[bi] = true;
+                    else { ar_beams_visual_cable[bi] = true; ar_has_visual_cables = true; }
 
                     shock_t sh;
                     sh.beamid = bi;
@@ -1381,6 +1487,7 @@ bool Actor::LoadFromTruckText(
                     b.d = dampin;
                     b.strength = beamDef.breaking * 4.0f;
                     if (opts.find('i') != std::string::npos) ar_beams_invisible[bi] = true;
+                    else { ar_beams_visual_cable[bi] = true; ar_has_visual_cables = true; }
 
                     shock_t sh;
                     sh.beamid = bi;
@@ -1431,8 +1538,26 @@ bool Actor::LoadFromTruckText(
         case Section::COMMANDS2:
         {
             const bool isCmd2 = (section == Section::COMMANDS2);
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto rawArgs = SplitCommaOrSpaceKeepEmpty(line);
             const size_t minArgs = isCmd2 ? 8 : 7;
+            // Handle real-world RoR mod typos with a missing comma between numeric fields
+            // (e.g. Terex-RT-130.truck line 1716: "181,185, 0.12, 0.12   1.0, 9000000000, 5, 6, i").
+            std::vector<std::string> args;
+            args.reserve(rawArgs.size() + 2);
+            for (size_t ri = 0; ri < rawArgs.size(); ++ri)
+            {
+                if (args.size() < minArgs && !rawArgs[ri].empty() &&
+                    rawArgs[ri].find_first_of(" \t") != std::string::npos)
+                {
+                    auto sub = SplitArgs(rawArgs[ri]);
+                    for (auto& st : sub)
+                        args.push_back(std::move(st));
+                }
+                else
+                {
+                    args.push_back(rawArgs[ri]);
+                }
+            }
             if (args.size() >= 2)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1455,22 +1580,11 @@ bool Actor::LoadFromTruckText(
 
                         std::string opts;
                         std::string desc;
-                        if (args.size() > off + 4)
+                        if (args.size() > off + 4 && !args[off + 4].empty())
                         {
-                            // RoR allows either "ifp Front_Left_Door" in one comma field or separated by comma
-                            std::string tail = args[off + 4];
-                            for (size_t ti = off + 5; ti < args.size(); ++ti)
-                            {
-                                if (!args[ti].empty())
-                                {
-                                    // Stop before inertia floats (e.g. "0.2, 0.2, constant, constant")
-                                    char c0 = args[ti][0];
-                                    if ((c0 >= '0' && c0 <= '9') || c0 == '-' || c0 == '.')
-                                        break;
-                                    tail += " " + args[ti];
-                                }
-                            }
-                            auto otoks = SplitArgs(tail);
+                            // RoR allows either "ifp Front_Left_Door" in one comma field or separated by comma.
+                            // NEVER swallow args[off + 5] (description) into opts when args[off + 4] is empty!
+                            auto otoks = SplitArgs(args[off + 4]);
                             if (!otoks.empty()) opts = otoks[0];
                             for (size_t di = 1; di < otoks.size(); ++di)
                             {
@@ -1478,27 +1592,61 @@ bool Actor::LoadFromTruckText(
                                 desc += otoks[di];
                             }
                         }
+                        if (args.size() > off + 5 && !args[off + 5].empty())
+                        {
+                            const std::string& dfield = args[off + 5];
+                            char c0 = dfield[0];
+                            if (!((c0 >= '0' && c0 <= '9') || c0 == '-' || c0 == '.'))
+                            {
+                                if (!desc.empty()) desc += " ";
+                                desc += dfield;
+                            }
+                        }
                         if (opts.find('i') == std::string::npos)
                             ar_beams_invisible[bi] = false;
 
-                        if (keyShort >= 1 && keyShort <= MAX_COMMANDS && keyLong >= 1 && keyLong <= MAX_COMMANDS)
+                        if (opts.find('r') != std::string::npos)
+                        {
+                            ar_beams_storage[bi].bounded = ROPE;
+                            ar_has_rope_beams = true;
+                        }
+                        if (!ar_beams_invisible[bi] && (!beamDef.is_transparent || ar_beams_storage[bi].bounded == ROPE))
+                        {
+                            ar_beams_visual_cable[bi] = true;
+                            ar_has_visual_cables = true;
+                        }
+
+                        const bool validShort = (keyShort >= 1 && keyShort <= MAX_COMMANDS);
+                        const bool validLong = (keyLong >= 1 && keyLong <= MAX_COMMANDS);
+                        if (validShort || validLong)
                         {
                             auto state = std::make_shared<commandbeam_state_t>();
                             const bool is1p = (opts.find('p') != std::string::npos);
                             const bool is1pc = (opts.find('o') != std::string::npos);
                             const bool isAuto = (opts.find('c') != std::string::npos);
                             const bool isForceRest = (opts.find('f') != std::string::npos);
-                            const bool needsEng = (opts.find('n') != std::string::npos);
-
-                            if (opts.find('r') != std::string::npos)
-                                ar_beams_storage[bi].bounded = ROPE;
+                            // In upstream RoR, 'n' in command options means "normal / no special flags" (NOT needsEngine!).
+                            // Real needsEngine in commands2 is the separate boolean field at args[off + 11].
+                            float engCoupling = 1.0f;
+                            bool needsEng = false;
+                            if (isCmd2)
+                            {
+                                if (args.size() > off + 10 && !args[off + 10].empty())
+                                    engCoupling = ParseFloat(args[off + 10], 1.0f);
+                                if (args.size() > off + 11 && !args[off + 11].empty())
+                                {
+                                    std::string nb = args[off + 11];
+                                    StringUtil::toLowerCase(nb);
+                                    needsEng = (nb == "true" || nb == "1" || nb == "yes");
+                                }
+                            }
 
                             commandbeam_t cbShort;
                             cbShort.cmb_beam_index = static_cast<uint16_t>(bi);
                             cbShort.cmb_speed = std::fabs(rateShort);
                             cbShort.cmb_boundary_length = shortLim;
                             cbShort.cmb_center_length = 1.0f;
-                            cbShort.cmb_engine_coupling = needsEng ? 1.0f : 0.0f;
+                            cbShort.cmb_engine_coupling = needsEng ? engCoupling : 0.0f;
                             cbShort.cmb_is_contraction = true;
                             cbShort.cmb_is_force_restricted = isForceRest;
                             cbShort.cmb_needs_engine = needsEng;
@@ -1513,54 +1661,59 @@ bool Actor::LoadFromTruckText(
                             cbLong.cmb_boundary_length = longLim;
                             cbLong.cmb_is_contraction = false;
 
-                            ar_command_key[keyShort].beams.push_back(cbShort);
-                            ar_command_key[keyLong].beams.push_back(cbLong);
+                            if (validShort)
+                                ar_command_key[keyShort].beams.push_back(cbShort);
+                            if (validLong)
+                                ar_command_key[keyLong].beams.push_back(cbLong);
                             if (!desc.empty())
                             {
-                                if (ar_command_key[keyShort].description.empty()) ar_command_key[keyShort].description = desc;
-                                if (ar_command_key[keyLong].description.empty()) ar_command_key[keyLong].description = desc;
+                                if (validShort && ar_command_key[keyShort].description.empty()) ar_command_key[keyShort].description = desc;
+                                if (validLong && ar_command_key[keyLong].description.empty()) ar_command_key[keyLong].description = desc;
                             }
                             m_has_command_beams = true;
 
                             // Group beams sharing the same key pair (in either direction: (k1,k2) or (k2,k1)!)
-                            CommandPairInfo* existing = nullptr;
-                            bool swapped = false;
-                            for (auto& cp : ar_command_pairs)
+                            if (validShort && validLong)
                             {
-                                if (cp.shortKey == keyShort && cp.longKey == keyLong)
+                                CommandPairInfo* existing = nullptr;
+                                bool swapped = false;
+                                for (auto& cp : ar_command_pairs)
                                 {
-                                    existing = &cp;
-                                    swapped = false;
-                                    break;
+                                    if (cp.shortKey == keyShort && cp.longKey == keyLong)
+                                    {
+                                        existing = &cp;
+                                        swapped = false;
+                                        break;
+                                    }
+                                    if (cp.shortKey == keyLong && cp.longKey == keyShort)
+                                    {
+                                        existing = &cp;
+                                        swapped = true;
+                                        break;
+                                    }
                                 }
-                                if (cp.shortKey == keyLong && cp.longKey == keyShort)
+                                if (existing)
                                 {
-                                    existing = &cp;
-                                    swapped = true;
-                                    break;
+                                    existing->beamIndices.push_back(bi);
+                                    existing->beamRefs.push_back({bi, shortLim, longLim, swapped});
+                                    if (existing->description.empty() && !desc.empty())
+                                        existing->description = desc;
+                                    if (is1p || is1pc)
+                                        existing->is1Press = true;
                                 }
-                            }
-                            if (existing)
-                            {
-                                existing->beamIndices.push_back(bi);
-                                existing->beamRefs.push_back({bi, shortLim, longLim, swapped});
-                                if (existing->description.empty() && !desc.empty())
-                                    existing->description = desc;
-                                if (is1p || is1pc)
-                                    existing->is1Press = true;
-                            }
-                            else
-                            {
-                                CommandPairInfo cp;
-                                cp.shortKey = keyShort;
-                                cp.longKey = keyLong;
-                                cp.description = desc;
-                                cp.is1Press = (is1p || is1pc);
-                                cp.shortBound = shortLim;
-                                cp.longBound = longLim;
-                                cp.beamIndices.push_back(bi);
-                                cp.beamRefs.push_back({bi, shortLim, longLim, false});
-                                ar_command_pairs.push_back(std::move(cp));
+                                else
+                                {
+                                    CommandPairInfo cp;
+                                    cp.shortKey = keyShort;
+                                    cp.longKey = keyLong;
+                                    cp.description = desc;
+                                    cp.is1Press = (is1p || is1pc);
+                                    cp.shortBound = shortLim;
+                                    cp.longBound = longLim;
+                                    cp.beamIndices.push_back(bi);
+                                    cp.beamRefs.push_back({bi, shortLim, longLim, false});
+                                    ar_command_pairs.push_back(std::move(cp));
+                                }
                             }
                         }
                     }
@@ -1608,10 +1761,46 @@ bool Actor::LoadFromTruckText(
             }
             break;
         }
-        case Section::SLIDENODES:
+        case Section::RAILGROUPS:
         {
             auto args = SplitRoRTokens(line);
             if (args.size() >= 3)
+            {
+                int gid = ParseInt(args[0], -1);
+                if (gid >= 0)
+                {
+                    auto& vec = railGroups[gid];
+                    for (size_t ai = 1; ai < args.size(); ++ai)
+                    {
+                        const std::string& tok = args[ai];
+                        auto dash = tok.find('-');
+                        if (dash != std::string::npos && dash > 0 && dash + 1 < tok.size())
+                        {
+                            int a = ParseInt(tok.substr(0, dash), -1);
+                            int b = ParseInt(tok.substr(dash + 1), -1);
+                            if (a >= 0 && b >= a)
+                            {
+                                for (int id = a; id <= b; ++id)
+                                {
+                                    NodeNum_t rn = resolveNode(std::to_string(id));
+                                    if (rn != NODENUM_INVALID) vec.push_back(rn);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            NodeNum_t rn = resolveNode(tok);
+                            if (rn != NODENUM_INVALID) vec.push_back(rn);
+                        }
+                    }
+                }
+            }
+            break;
+        }
+        case Section::SLIDENODES:
+        {
+            auto args = SplitRoRTokens(line);
+            if (args.size() >= 2)
             {
                 NodeNum_t sn = resolveNode(args[0]);
                 if (sn != NODENUM_INVALID)
@@ -1626,6 +1815,16 @@ bool Actor::LoadFromTruckText(
                             def.spring = std::max(1000.0f, ParseFloat(args[ai].substr(1), def.spring));
                         else if (c0 == 'b' && args[ai].size() > 1)
                             def.breakForce = std::max(0.0f, ParseFloat(args[ai].substr(1), 0.0f));
+                        else if (c0 == 'g' && args[ai].size() > 1)
+                        {
+                            int gid = ParseInt(args[ai].substr(1), -1);
+                            auto it = railGroups.find(gid);
+                            if (it != railGroups.end())
+                            {
+                                for (NodeNum_t rn : it->second)
+                                    def.railNodes.push_back(rn);
+                            }
+                        }
                         else if (c0 == 't' || c0 == 'r' || c0 == 'd' || c0 == 'c' || c0 == 'q')
                             continue;
                         else
@@ -2006,6 +2205,14 @@ bool Actor::LoadFromTruckText(
                 {
                     SubmeshCabTri tri;
                     tri.nodes[0] = n0; tri.nodes[1] = n1; tri.nodes[2] = n2;
+                    {
+                        const Vector3& rp0 = ar_nodes_storage[n0].AbsPosition;
+                        const Vector3& rp1 = ar_nodes_storage[n1].AbsPosition;
+                        const Vector3& rp2 = ar_nodes_storage[n2].AbsPosition;
+                        tri.rest_max_edge = std::max(
+                            rp0.distance(rp1),
+                            std::max(rp1.distance(rp2), rp2.distance(rp0)));
+                    }
                     auto t0 = currentSubmeshTexcoords.find(n0);
                     auto t1 = currentSubmeshTexcoords.find(n1);
                     auto t2 = currentSubmeshTexcoords.find(n2);
@@ -2088,8 +2295,8 @@ bool Actor::LoadFromTruckText(
                     td.rootNode = root;
                     td.maxReachLength = std::max(0.5f, ParseFloat(args[1], 3.0f));
                     td.autoShrinkRate = ParseFloat(args[2], 0.0f);
-                    td.minLength = std::max(0.05f, ParseFloat(args[3], 0.1f));
-                    td.maxLength = std::max(td.minLength, ParseFloat(args[4], 1.0f));
+                    td.minLength = std::max(0.0f, ParseFloat(args[3], 0.1f));
+                    td.maxLength = std::max(0.0f, ParseFloat(args[4], 1.0f));
                     if (args.size() >= 6)
                     {
                         td.invisible = (args[5].find('i') != std::string::npos);
@@ -2118,6 +2325,7 @@ bool Actor::LoadFromTruckText(
                     if (args.size() >= 3)
                         rd.invisible = (args[2].find('i') != std::string::npos);
                     ar_ropes.push_back(rd);
+                    ar_has_rope_beams = true;
                     int bi = addBeam(n1, n2, beamDef, currentDetacherGroup);
                     if (bi >= 0 && bi < ar_num_beams)
                     {
@@ -2125,6 +2333,11 @@ bool Actor::LoadFromTruckText(
                         ar_beams_storage[bi].bounded = ROPE;
                         ar_beams_storage[bi].bm_type = BEAM_HYDRO;
                         ar_beams_invisible[bi] = rd.invisible;
+                        if (!rd.invisible)
+                        {
+                            ar_beams_visual_cable[bi] = true;
+                            ar_has_visual_cables = true;
+                        }
                     }
                 }
             }
@@ -2150,7 +2363,10 @@ bool Actor::LoadFromTruckText(
                             {
                                 NodeNum_t nid = resolveNode(std::to_string(id));
                                 if (nid != NODENUM_INVALID)
+                                {
                                     ar_lockgroups.push_back({grp, nid});
+                                    ar_nodes_storage[nid].nd_lockgroup = grp;
+                                }
                             }
                         }
                     }
@@ -2158,7 +2374,10 @@ bool Actor::LoadFromTruckText(
                     {
                         NodeNum_t nid = resolveNode(tok);
                         if (nid != NODENUM_INVALID)
+                        {
                             ar_lockgroups.push_back({grp, nid});
+                            ar_nodes_storage[nid].nd_lockgroup = grp;
+                        }
                     }
                 }
             }
@@ -2933,10 +3152,22 @@ bool Actor::LoadFromTruckText(
             }
         }
 
-        // 1. Explicit RoR `h` flag / `hooks` section nodes (e.g. Scania 5th wheel, Scania Rigid rear pintle hitch)
+        // 1. Explicit RoR `h` flag / `hooks` section nodes (e.g. cranes, Scania 5th wheel, Scania Rigid rear pintle hitch)
         for (NodeNum_t hn : hookNodes)
         {
             if (hn == NODENUM_INVALID || hn >= ar_num_nodes) continue;
+            bool hasHookDef = false;
+            for (const auto& hd : ar_hooks)
+            {
+                if (hd.node == hn) { hasHookDef = true; break; }
+            }
+            if (!hasHookDef)
+            {
+                HookDef hd;
+                hd.node = hn;
+                hd.fromHooksSection = false;
+                ar_hooks.push_back(hd);
+            }
             const Vector3& hp = ar_nodes_spawn_offsets[static_cast<size_t>(hn)];
             const float hAboveGround = hp.y - minY;
             CouplerDef cd;
@@ -3473,6 +3704,7 @@ void Actor::BuildWheelNodesAndBeams(
     wheel.wh_radius = radius;
     wheel.wh_rim_radius = rim_radius;
     wheel.wh_width = axis_length;
+    wheel.wh_phys_width = axis_length;
     wheel.wh_arm_node = arm_node;
     wheel.wh_rim_reverse = rim_reverse;
     wheel.wh_rim_mesh = rim_mesh;
@@ -3576,7 +3808,7 @@ void Actor::BuildWheelNodesAndBeams(
         b.maxposstress = deform_thresh;
         b.maxnegstress = -deform_thresh;
         b.plastic_coef = plastic_coef;
-        if (max_contraction > 0.f)
+        if (max_contraction > 0.f && max_extension > 0.001f)
         {
             b.shortbound = max_contraction;
             b.longbound = max_extension;
@@ -3587,6 +3819,8 @@ void Actor::BuildWheelNodesAndBeams(
         b.refL = b.L;
         ar_beams_invisible.push_back(true);
         ar_beams_user_defined.push_back(false);
+        ar_beams_diameter.push_back(DEFAULT_BEAM_DIAMETER);
+        ar_beams_visual_cable.push_back(false);
         ar_num_beams = static_cast<int>(ar_beams_storage.size());
         ar_beams = ar_beams_storage.data();
     };
@@ -3653,6 +3887,7 @@ void Actor::BuildDualRingWheelNodesAndBeams(
 
     wheel_t& wheel = ar_wheels[wheel_id];
     Vector3 axis_vector = axis_node_2->RelPosition - axis_node_1->RelPosition;
+    const float physAxisWidth = axis_vector.length();
     axis_vector.normalise();
 
     wheel.wh_braking = braking;
@@ -3663,9 +3898,10 @@ void Actor::BuildDualRingWheelNodesAndBeams(
     wheel.wh_axis_node_1 = axis_node_2;
     wheel.wh_radius = tyre_radius;
     wheel.wh_rim_radius = rim_radius;
-    // Match RoR ProcessWheel2: width is assigned after axis normalization
-    // (the .truck width field is ignored by the upstream implementation).
+    // Match RoR ProcessWheel2: wh_width is assigned after axis normalization (1.0f for tyre_fric compat),
+    // while wh_phys_width preserves the TRUE physical hub width in meters for hub-shear detection!
     wheel.wh_width = axis_vector.length();
+    wheel.wh_phys_width = physAxisWidth;
     wheel.wh_arm_node = arm_node;
     wheel.wh_rim_reverse = rim_reverse;
     wheel.wh_rim_mesh = rim_mesh;
@@ -3828,6 +4064,8 @@ void Actor::BuildDualRingWheelNodesAndBeams(
         b.refL = b.L;
         ar_beams_invisible.push_back(true);
         ar_beams_user_defined.push_back(false);
+        ar_beams_diameter.push_back(DEFAULT_BEAM_DIAMETER);
+        ar_beams_visual_cable.push_back(false);
         ar_num_beams = static_cast<int>(ar_beams_storage.size());
         ar_beams = ar_beams_storage.data();
         return bi;
@@ -4579,17 +4817,27 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
                     {
                         const float vSqC = n.Velocity.squaredLength();
-                        if (vSqC > 0.64f)
+                        const bool wasDmg = n.nd_damaged;
+                        if (mContact && vSqC > 14.0f)
+                            n.nd_damaged = true;
+                        if (vSqC > 0.14f)
                         {
                             const float spd = approx_sqrt(vSqC);
-                            // Strictly dt-scaled abrasion calibrated to real 20-80ms contact durations:
-                            // light graze -> 0.18..0.35 (sparse hairlines), heavy wall grind -> 0.70..1.00 (deep gouges)
-                            const float scrAdd = Math::Clamp((spd - 0.75f) * (mContact ? 5.5f : 1.8f) * m_step_dt, 0.0f, 0.08f);
+                            // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
+                            // heavy grind builds deep gouges & peeled paint!
+                            float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
+                            if (mContact && n.nd_scrape < 0.12f)
+                                scrAdd = std::max(scrAdd, 0.045f);
                             if (scrAdd > 1e-5f)
                             {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.15f + (spd - 1.5f) * 0.011f, 0.15f, 0.28f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.15f, stampRad);
+                                const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
+                            }
+                            if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
+                            {
+                                const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
+                                ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
                             }
                         }
                     }
@@ -4628,6 +4876,11 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     n.Forces += fusedrag;
                 else if (aeroDrag)
                     n.Forces -= (DEFAULT_DRAG * approx_speed) * n.Velocity;
+
+                // Detached wheels from an exploded vehicle experience natural rolling/tumble drag on ground
+                // so blown-off tyres come to a realistic stop instead of endlessly rolling & crashing into cars!
+                if (__builtin_expect(ar_exploded && n.nd_tyre_node && n.nd_has_ground_contact, 0))
+                    n.Forces -= n.Velocity * (n.mass * 3.8f);
 
                 if (hasWater)
                 {
@@ -4682,17 +4935,27 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
                     {
                         const float vSqC = n.Velocity.squaredLength();
-                        if (vSqC > 0.64f)
+                        const bool wasDmg = n.nd_damaged;
+                        if (mContact && vSqC > 14.0f)
+                            n.nd_damaged = true;
+                        if (vSqC > 0.14f)
                         {
                             const float spd = approx_sqrt(vSqC);
-                            // Strictly dt-scaled abrasion calibrated to real 20-80ms contact durations:
-                            // light graze -> 0.18..0.35 (sparse hairlines), heavy wall grind -> 0.70..1.00 (deep gouges)
-                            const float scrAdd = Math::Clamp((spd - 0.75f) * (mContact ? 5.5f : 1.8f) * m_step_dt, 0.0f, 0.08f);
+                            // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
+                            // heavy grind builds deep gouges & peeled paint!
+                            float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
+                            if (mContact && n.nd_scrape < 0.12f)
+                                scrAdd = std::max(scrAdd, 0.045f);
                             if (scrAdd > 1e-5f)
                             {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.15f + (spd - 1.5f) * 0.011f, 0.15f, 0.28f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.15f, stampRad);
+                                const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
+                            }
+                            if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
+                            {
+                                const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
+                                ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
                             }
                         }
                     }
@@ -4824,25 +5087,29 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             if (!skipStatic && oripos.y <= staticMaxY)
                 mContact = collisions->nodeCollision(&n, dt);
             n.nd_has_ground_contact = (gContact || mContact);
-            if (__builtin_expect(mContact, 0) && n.Velocity.squaredLength() > 16.0f)
+            const bool wasDmg = n.nd_damaged;
+            if (__builtin_expect(mContact, 0) && n.Velocity.squaredLength() > 14.0f)
                 n.nd_damaged = true;
             if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
             {
                 const float vSqC = n.Velocity.squaredLength();
-                if (vSqC > 0.64f)
+                if (vSqC > 0.14f)
                 {
                     const float spd = approx_sqrt(vSqC);
-                    // Strictly dt-scaled localized abrasion at 2000 Hz calibrated to 20-80ms real contact durations:
-                    // light brush -> 0.18..0.35 (sparse hairlines), heavy wall grind -> 0.70..1.00 (deep gouges)
-                    const float scrAdd = Math::Clamp((spd - 0.75f) * (mContact ? 5.5f : 1.8f) * dt, 0.0f, 0.08f);
+                    float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * dt, 0.0f, 0.10f);
+                    if (mContact && n.nd_scrape < 0.12f)
+                        scrAdd = std::max(scrAdd, 0.045f);
                     if (scrAdd > 1e-5f)
                     {
                         n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                        const float stampRad = Math::Clamp(0.15f + (spd - 1.5f) * 0.011f, 0.15f, 0.28f);
-                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.15f, stampRad);
+                        const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
+                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
                     }
-                    if (vSqC > 28.0f && ar_spark_events.size() < 16)
-                        ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 5.0f) * 0.08f, 0.15f, 1.0f)});
+                    if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
+                    {
+                        const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
+                        ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                    }
                 }
             }
             if (__builtin_expect(n.nd_has_ground_contact || n.nd_has_mesh_contact, 0))
@@ -4855,7 +5122,31 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
 
         if (__builtin_expect(!n.nd_immovable, 1))
         {
-            n.Velocity += n.Forces * (invMass * dt);
+            Vector3 dv = n.Forces * (invMass * dt);
+            if (__builtin_expect(!std::isfinite(dv.x) || !std::isfinite(dv.y) || !std::isfinite(dv.z), 0))
+            {
+                dv = Vector3::ZERO;
+            }
+            else
+            {
+                // Per-substep delta-v guard (45 m/s in 0.5ms = 9,000 G): invisible to normal driving and
+                // 300 km/h head-on crashes, while making mod-beam/contact runaway spikes mathematically impossible.
+                constexpr float MAX_DV_SQ = 45.0f * 45.0f;
+                const float dvSq = dv.squaredLength();
+                if (__builtin_expect(dvSq > MAX_DV_SQ, 0))
+                    dv *= 45.0f * fast_invSqrt(dvSq);
+            }
+            n.Velocity += dv;
+            // Bleed extreme super-sonic numerical spin velocities (> 165 m/s = 594 km/h) so a snagged/damaged
+            // mod vehicle can never gain infinite momentum and launch into orbit.
+            const float postVSq = n.Velocity.squaredLength();
+            if (__builtin_expect(postVSq > 165.0f * 165.0f, 0))
+            {
+                if (!std::isfinite(postVSq))
+                    n.Velocity = Vector3::ZERO;
+                else
+                    n.Velocity *= std::max(0.88f, 165.0f * fast_invSqrt(postVSq));
+            }
             n.RelPosition += n.Velocity * dt;
             n.AbsPosition = origin + n.RelPosition;
         }
@@ -4971,8 +5262,6 @@ void Actor::CalcFuseDrag()
     else
     {
         ar_fusedrag = Vector3::ZERO;
-    ar_underwater_nodes = 0;
-    ar_in_water = false;
     }
 }
 
@@ -5039,6 +5328,16 @@ void Actor::ToggleTransferRange()
 
 void Actor::CalcDifferentials()
 {
+    if (ar_exploded)
+    {
+        for (int i = 0; i < ar_num_wheels; i++)
+        {
+            ar_wheels[i].wh_torque = 0.0f;
+            ar_wheels[i].wh_speed = 0.0f;
+            ar_wheels[i].wh_avg_speed = 0.0f;
+        }
+        return;
+    }
     if (ar_engine && m_num_proped_wheels > 0)
     {
         float torque = (ar_engine->getTorque() * m_tune_power_mul) / static_cast<float>(m_num_proped_wheels);
@@ -5122,6 +5421,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
     m_tractioncontrol = false;
     ar_wheel_spin = 0.0f;
     ar_wheel_speed = 0.0f;
+    if (ar_exploded)
+        return;
 
     Vector3 dirVec = GetDirection();
 
@@ -5136,12 +5437,133 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             ar_wheels[i].debug_force = Vector3::ZERO;
             ar_wheels[i].debug_scaled_cforce = Vector3::ZERO;
         }
-        if (ar_wheels[i].wh_is_detached || ar_wheels[i].wh_num_nodes <= 0)
+        if (ar_wheels[i].wh_num_nodes <= 0 || !ar_wheels[i].wh_axis_node_0 || !ar_wheels[i].wh_axis_node_1)
             continue;
 
+        Vector3 axisRaw = ar_wheels[i].wh_axis_node_1->RelPosition - ar_wheels[i].wh_axis_node_0->RelPosition;
+        float axisLen = axisRaw.length();
+
+        // Detect physically sheared hub / torn axle half-shaft (mod vehicles without explicit detacher_group):
+        // Compare live axis length against TRUE physical hub width (wh_phys_width, NOT normalized wh_width=1.0!)
+        // so narrow flexbodywheels/wheels2 (< 0.42m wide) NEVER falsely detach!
+        bool hubSheared = (axisLen < 0.04f);
+        const float refHubWidth = (ar_wheels[i].wh_phys_width > 0.04f) ? ar_wheels[i].wh_phys_width : ar_wheels[i].wh_width;
+        if (!hubSheared && refHubWidth > 0.06f &&
+            (axisLen < refHubWidth * 0.42f || axisLen > refHubWidth * 1.85f))
+        {
+            hubSheared = true;
+        }
+        if (!hubSheared && !ar_wheels[i].wh_is_detached &&
+            GetNumActiveConnectedBeams(ar_wheels[i].wh_axis_node_0->pos) <= 2 &&
+            GetNumActiveConnectedBeams(ar_wheels[i].wh_axis_node_1->pos) <= 2)
+        {
+            hubSheared = true;
+        }
+        if (hubSheared)
+            ar_wheels[i].wh_is_detached = true;
+
+        if (ar_wheels[i].wh_is_detached || axisLen < 0.04f)
+        {
+            // Detached or sheared-hub wheel: cut engine torque & smoothly spin down rim nodes (Newton's 3rd Law)
+            ar_wheels[i].wh_torque = 0.0f;
+            ar_wheels[i].wh_last_torque = 0.0f;
+            ar_wheels[i].wh_last_retorque = 0.0f;
+            ar_wheels[i].wh_speed *= 0.988f;
+            ar_wheels[i].wh_avg_speed *= 0.988f;
+            if (axisLen >= 0.01f)
+            {
+                const Vector3 dAxis = axisRaw / axisLen;
+                for (int j = 0; j < ar_wheels[i].wh_num_nodes; j++)
+                {
+                    node_t* outer_node = ar_wheels[i].wh_nodes[j];
+                    node_t* inner_node = (j % 2) ? ar_wheels[i].wh_axis_node_1 : ar_wheels[i].wh_axis_node_0;
+                    Vector3 rad = outer_node->RelPosition - inner_node->RelPosition;
+                    float rl = rad.length();
+                    if (rl > 1e-4f)
+                    {
+                        Vector3 dDir = dAxis.crossProduct(rad) * (1.0f / rl);
+                        float vTan = (outer_node->Velocity - inner_node->Velocity).dotProduct(dDir);
+                        const Vector3 dampVec = dDir * (outer_node->mass * vTan * (3.2f / (1.0f + 3.2f * m_step_dt)));
+                        outer_node->Forces -= dampVec;
+                        inner_node->Forces += dampVec;
+                    }
+                }
+            }
+            continue;
+        }
+
+        const Vector3 axis = axisRaw / axisLen;
         float relspeed = ar_nodes[0].Velocity.dotProduct(dirVec);
         float curspeed = std::fabs(relspeed);
         float wheel_slip = std::fabs(ar_wheels[i].wh_speed - relspeed) / std::max(1.0f, curspeed);
+
+        // High-speed steering-knuckle yaw shimmy damper (pure Newton's 3rd Law force couple on wheel axis nodes):
+        // Eliminates violent FWD / high-speed wheel hop & steering wobble during 60+ km/h turns without slowing steering!
+        if (curspeed > 4.5f && m_step_dt > 1e-6f && ar_num_nodes > 2)
+        {
+            const Vector3 upVec = GetUp();
+            Vector3 yawDir = upVec.crossProduct(axis);
+            const float ydLen = yawDir.normalise();
+            if (ydLen > 0.25f)
+            {
+                float chassisYawRate = 0.0f;
+                const int nF = (ar_main_camera_node_pos >= 0 && ar_main_camera_node_pos < ar_num_nodes) ? ar_main_camera_node_pos : 0;
+                const int nB = (ar_main_camera_node_dir >= 0 && ar_main_camera_node_dir < ar_num_nodes && ar_main_camera_node_dir != nF) ? ar_main_camera_node_dir : 1;
+                const Vector3 dCh = ar_nodes[nF].RelPosition - ar_nodes[nB].RelPosition;
+                const float dChLen = dCh.length();
+                if (dChLen > 0.25f)
+                {
+                    Vector3 rCh = dCh.crossProduct(upVec);
+                    if (rCh.normalise() > 0.25f)
+                        chassisYawRate = -(ar_nodes[nF].Velocity - ar_nodes[nB].Velocity).dotProduct(rCh) / dChLen;
+                }
+                const Vector3 vAxRel = ar_wheels[i].wh_axis_node_1->Velocity - ar_wheels[i].wh_axis_node_0->Velocity;
+                const float vShimmy = vAxRel.dotProduct(yawDir) - chassisYawRate * axisLen;
+                const float speedBlend = Math::Clamp((curspeed - 4.5f) / 11.0f, 0.0f, 1.0f);
+                const float m0 = std::max(1.0f, ar_wheels[i].wh_axis_node_0->mass);
+                const float m1 = std::max(1.0f, ar_wheels[i].wh_axis_node_1->mass);
+                const float mEff = (m0 * m1) / (m0 + m1);
+                // Safe viscous couple rate (well below explicit Euler stability ceiling 0.5 * mEff / dt)
+                const float cShimmy = speedBlend * (0.14f * mEff / m_step_dt);
+                const float fShimmy = Math::Clamp(cShimmy * vShimmy, -0.22f * mEff * std::fabs(vShimmy) / m_step_dt, 0.22f * mEff * std::fabs(vShimmy) / m_step_dt);
+                const Vector3 fCouple = yawDir * fShimmy;
+                ar_wheels[i].wh_axis_node_0->Forces += fCouple;
+                ar_wheels[i].wh_axis_node_1->Forces -= fCouple;
+            }
+        }
+
+        const float curThrottle = ar_engine ? ar_engine->getAcc() : 0.0f;
+        const bool severelyWreckedIdle = (curThrottle < 0.02f) &&
+            (ar_radiator_damage > 0.45f || ar_engine_damage > 0.50f || IsWheelShredded(i) ||
+             (GetUp().y < 0.35f) || (curspeed < 2.2f && std::fabs(ar_wheels[i].wh_speed) > 2.6f));
+        // Detect perched / airborne wheel spinning freely on a stationary or damaged vehicle with no gas!
+        bool wheelHasTerrainGround = false;
+        for (int j = 0; j < ar_wheels[i].wh_num_nodes; ++j)
+        {
+            const node_t* wn = ar_wheels[i].wh_nodes[j];
+            if (wn && (wn->nd_has_ground_contact || (wn->nd_has_mesh_contact && wn->nd_last_collision_gm != &ar_submesh_ground_model)))
+            {
+                wheelHasTerrainGround = true;
+                break;
+            }
+        }
+        const bool perchedIdleSpin = (curThrottle < 0.02f) && (curspeed < 1.8f) &&
+            (!wheelHasTerrainGround || ar_wheels[i].debug_force.length() < 320.0f) &&
+            (std::fabs(ar_wheels[i].wh_speed) > 1.2f);
+        // Cut residual automatic idle creep torque when:
+        // 1) Foot brake is held with no throttle on a stopped/crawling car, OR
+        // 2) Vehicle suffered a heavy wreck / rollover / shredded tyre and driver is NOT pressing gas, OR
+        // 3) One wheel is perched/airborne on a bump/rock while stationary with no throttle (prevents endless free-spin + smoke!).
+        if ((ar_brake > 0.20f && curThrottle < 0.05f && curspeed < 2.0f) || severelyWreckedIdle || perchedIdleSpin)
+        {
+            ar_wheels[i].wh_torque = 0.0f;
+        }
+        // Guard against runaway high-RPM wheel spin (> 120 m/s ~ 432 km/h tangential)
+        if (std::fabs(ar_wheels[i].wh_speed) > 120.0f)
+        {
+            if (ar_wheels[i].wh_torque * ar_wheels[i].wh_speed > 0.0f)
+                ar_wheels[i].wh_torque = 0.0f;
+        }
 
         if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > curspeed && wheel_slip > tc_wheelslip_constant)
         {
@@ -5156,6 +5578,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             ar_wheels[i].wh_tc_coef = 1.0f;
         }
 
+        bool brakeApplied = false;
+        float totalBrakeCap = 0.0f;
         if (ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
             float abrake = ar_brake_force * ar_brake;
@@ -5170,6 +5594,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
             if (abrake != 0.0f || dbrake != 0.0f || hbrake != 0.0f)
             {
+                brakeApplied = true;
                 float adbrake = abrake + dbrake;
                 if (alb_mode && curspeed > alb_minspeed && curspeed > std::fabs(ar_wheels[i].wh_speed) && adbrake > 0.0f && wheel_slip > 0.25f)
                 {
@@ -5179,12 +5604,19 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                     m_antilockbrake = true;
                 }
 
-                float force = -ar_wheels[i].wh_avg_speed * ar_wheels[i].wh_radius * ar_wheels[i].wh_mass / m_step_dt;
-                force -= ar_wheels[i].wh_last_retorque;
+                totalBrakeCap = adbrake + hbrake;
+                // Avoid opposite-sign wh_speed vs wh_avg_speed canceling brake torque to zero after a crash kick!
+                const float effBrakeSpd = (ar_wheels[i].wh_speed * ar_wheels[i].wh_avg_speed >= 0.0f)
+                    ? ar_wheels[i].wh_avg_speed
+                    : ar_wheels[i].wh_speed;
+                const float maxRetorque = std::max(5000.0f, totalBrakeCap * 2.0f);
+                const float safeRetorque = Math::Clamp(ar_wheels[i].wh_last_retorque, -maxRetorque, maxRetorque);
+                float force = -effBrakeSpd * ar_wheels[i].wh_radius * ar_wheels[i].wh_mass / m_step_dt;
+                force -= safeRetorque;
                 if (ar_wheels[i].wh_speed > 0.0f)
-                    ar_wheels[i].wh_torque += Math::Clamp(force, -(adbrake + hbrake), 0.0f);
+                    ar_wheels[i].wh_torque += Math::Clamp(force, -totalBrakeCap, 0.0f);
                 else
-                    ar_wheels[i].wh_torque += Math::Clamp(force, 0.0f, +(adbrake + hbrake));
+                    ar_wheels[i].wh_torque += Math::Clamp(force, 0.0f, +totalBrakeCap);
             }
             else
             {
@@ -5195,14 +5627,18 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         if (num_steps > 0)
             ar_wheels[i].debug_torque += ar_wheels[i].wh_torque / static_cast<float>(num_steps);
 
-        Vector3 axis = (ar_wheels[i].wh_axis_node_1->RelPosition - ar_wheels[i].wh_axis_node_0->RelPosition).normalisedCopy();
-        float axis_precalc = ar_wheels[i].wh_torque / static_cast<Real>(ar_wheels[i].wh_num_nodes);
+        // Emergency viscous brake assist when firmly braking a stationary/crashed vehicle with a runaway wheel
+        // (also catches quirky mod wheels with wh_braking == NONE that got kicked into endless spin during a wreck).
+        const bool stationaryRunawayBrake = (ar_brake > 0.25f || ar_parking_brake) && (curspeed < 1.5f) && (std::fabs(ar_wheels[i].wh_speed) > 1.5f);
+        const float minSafeR = std::max(0.08f, ar_wheels[i].wh_radius * 0.35f);
+        const float axis_precalc = ar_wheels[i].wh_torque / static_cast<Real>(ar_wheels[i].wh_num_nodes);
         float expected_wheel_speed = ar_wheels[i].wh_speed;
         ar_wheels[i].wh_speed = 0.0f;
 
         Real contact_counter = 0.0f;
         Vector3 slip = Vector3::ZERO;
         Vector3 force = Vector3::ZERO;
+        float radiusSum = 0.0f;
 
         for (int j = 0; j < ar_wheels[i].wh_num_nodes; j++)
         {
@@ -5211,13 +5647,53 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
             Vector3 radius = outer_node->RelPosition - inner_node->RelPosition;
             float rlen = radius.length();
-            float inverted_rlen = (rlen > 1e-6f) ? (1.0f / rlen) : 1.0f;
+            radiusSum += rlen;
+            if (rlen < 1e-4f)
+                continue;
+            const float invDirLen = 1.0f / rlen;
+            const float safeTorqueInvR = 1.0f / std::max(rlen, minSafeR);
             if (ar_wheels[i].wh_propulsed == WheelPropulsion::BACKWARD)
                 radius = -radius;
 
-            Vector3 dir = axis.crossProduct(radius) * inverted_rlen;
-            outer_node->Forces += dir * axis_precalc * inverted_rlen;
-            ar_wheels[i].wh_speed += (outer_node->Velocity - inner_node->Velocity).dotProduct(dir);
+            Vector3 dir = axis.crossProduct(radius) * invDirLen;
+            outer_node->Forces += dir * (axis_precalc * safeTorqueInvR);
+            const float vTan = (outer_node->Velocity - inner_node->Velocity).dotProduct(dir);
+            ar_wheels[i].wh_speed += vTan;
+
+            // Zero drag during normal driving/idle; ONLY damp extreme runaway spin (> 125 m/s),
+            // actively braked stationary/crashed wheels, or a perched/wrecked wheel spinning hands-free!
+            float spinDampRate = 0.0f;
+            if (std::fabs(vTan) > 125.0f)
+                spinDampRate = 25.0f;
+            else if (stationaryRunawayBrake)
+                spinDampRate = (brakeApplied ? 14.0f : 8.0f);
+            else if ((severelyWreckedIdle && std::fabs(vTan) > 1.8f) || (perchedIdleSpin && std::fabs(vTan) > 0.8f))
+                spinDampRate = 9.0f;
+            if (spinDampRate > 0.0f && std::fabs(vTan) > 0.02f)
+            {
+                const Vector3 dampVec = dir * (outer_node->mass * vTan * (spinDampRate / (1.0f + spinDampRate * m_step_dt)));
+                outer_node->Forces -= dampVec;
+                inner_node->Forces += dampVec;
+            }
+
+            // Tire carcass envelope containment (prevents individual tread nodes from inverting inside the rim
+            // or jetting outward into stretched polygon spikes on hard ramp landings / blowouts!)
+            if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_radius > 0.14f)
+            {
+                const float maxAllowedR = ar_wheels[i].wh_radius * 1.24f;
+                const float minAllowedR = std::max(0.06f, (ar_wheels[i].wh_rim_radius > 0.05f ? ar_wheels[i].wh_rim_radius : ar_wheels[i].wh_radius * 0.55f) * 0.70f);
+                if (rlen > maxAllowedR || rlen < minAllowedR)
+                {
+                    const Vector3 radUnit = radius * invDirLen;
+                    const float targetR = Math::Clamp(rlen, minAllowedR, maxAllowedR);
+                    const Vector3 corr = radUnit * (targetR - rlen) * 0.35f;
+                    outer_node->RelPosition += corr;
+                    outer_node->AbsPosition += corr;
+                    const float vRad = (outer_node->Velocity - inner_node->Velocity).dotProduct(radUnit);
+                    if ((rlen > maxAllowedR && vRad > 0.0f) || (rlen < minAllowedR && vRad < 0.0f))
+                        outer_node->Velocity -= radUnit * (vRad * 0.55f);
+                }
+            }
 
             if (outer_node->nd_has_ground_contact || outer_node->nd_has_mesh_contact)
             {
@@ -5226,6 +5702,14 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 slip += outer_node->nd_last_collision_slip * force_ratio;
                 force += outer_node->nd_last_collision_force;
             }
+        }
+        // If wheel geometry collapsed catastrophically in a crash, disconnect half-shaft so it never spins up the car!
+        const float avgR = radiusSum / static_cast<float>(ar_wheels[i].wh_num_nodes);
+        if (ar_wheels[i].wh_radius > 0.12f && (avgR < ar_wheels[i].wh_radius * 0.62f || avgR > ar_wheels[i].wh_radius * 1.55f))
+        {
+            ar_wheels[i].wh_is_detached = true;
+            ar_wheels[i].wh_torque = 0.0f;
+            ar_wheels[i].wh_speed *= 0.90f;
         }
 
         if (contact_counter > 0.0f && !force.isZeroLength() && num_steps > 0)
@@ -5258,13 +5742,16 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         }
 
         expected_wheel_speed += ((ar_wheels[i].wh_last_torque / std::max(0.05f, ar_wheels[i].wh_radius)) / std::max(1.0f, ar_wheels[i].wh_mass)) * m_step_dt;
-        ar_wheels[i].wh_last_retorque = ar_wheels[i].wh_mass * (ar_wheels[i].wh_speed - expected_wheel_speed) / m_step_dt;
+        const float maxRetorqueStore = std::max(10000.0f, (ar_brake_force + m_handbrake_force) * 2.5f);
+        ar_wheels[i].wh_last_retorque = Math::Clamp(
+            ar_wheels[i].wh_mass * (ar_wheels[i].wh_speed - expected_wheel_speed) / m_step_dt,
+            -maxRetorqueStore, maxRetorqueStore);
 
         Vector3 rradius = ar_wheels[i].wh_arm_node->RelPosition - ar_wheels[i].wh_near_attach_node->RelPosition;
         Vector3 radius = Plane(axis, ar_wheels[i].wh_near_attach_node->RelPosition).projectVector(rradius);
         float offset = (rradius - radius).length();
         Real rlen = radius.normalise();
-        if (rlen > 0.01f && offset * 2.0f < rlen && std::fabs(ar_wheels[i].wh_torque) > 0.01f)
+        if (rlen > 0.08f && offset * 2.0f < rlen && std::fabs(ar_wheels[i].wh_torque) > 0.01f)
         {
             Vector3 cforce = axis.crossProduct(radius);
             cforce *= (0.5f * ar_wheels[i].wh_torque / rlen) * (1.0f - ((offset * 2.0f) / rlen));
@@ -5385,7 +5872,44 @@ void Actor::CalcHydros()
             if (!(hydrobeam.hb_flags & HYDRO_FLAG_SPEED) && !hydrobeam.hb_anim_flags)
                 ar_hydro_dir_wheel_display = cstate;
             float factor = 1.0f - cstate * hydrobeam.hb_speed;
-            ar_beams[hydrobeam.hb_beam_index].L = hydrobeam.hb_ref_length * factor;
+            beam_t& b = ar_beams[hydrobeam.hb_beam_index];
+            const float prevL = b.L;
+            const float newL = hydrobeam.hb_ref_length * factor;
+            b.L = newL;
+
+            // Physical hydraulic steering damper (Newton's 3rd Law) for steering hydros:
+            // Many classic RoR cars (e.g. Accord FWD: k=20M, d=750 -> zeta=0.024) are severely underdamped,
+            // causing violent front-wheel steering shimmy/oscillation when turning at 60+ km/h.
+            // Damping ONLY (vRel - vCmd) adds ZERO resistance to intentional steering while killing shimmy!
+            if ((hydrobeam.hb_flags & (HYDRO_FLAG_DIR | HYDRO_FLAG_SPEED)) &&
+                !b.bm_broken && !b.bm_disabled && b.p1 && b.p2 && m_step_dt > 1e-6f)
+            {
+                const Vector3 dv = b.p2->RelPosition - b.p1->RelPosition;
+                const float lenSq = dv.squaredLength();
+                if (lenSq > 1e-6f)
+                {
+                    const float invLen = 1.0f / std::sqrt(lenSq);
+                    const Vector3 uDir = dv * invLen;
+                    const float vRel = (b.p2->Velocity - b.p1->Velocity).dotProduct(uDir);
+                    const float vCmd = (newL - prevL) / m_step_dt;
+                    const float vErr = vRel - vCmd;
+                    const float m1 = std::max(0.5f, b.p1->mass);
+                    const float m2 = std::max(0.5f, b.p2->mass);
+                    const float mEff = (m1 * m2) / (m1 + m2);
+                    const float dCrit = 2.0f * std::sqrt(std::max(1.0f, b.k * mEff));
+                    const float dSafeCap = 0.24f * mEff / m_step_dt;
+                    const float dTarget = std::min(0.45f * dCrit, dSafeCap);
+                    const float extraD = std::max(0.0f, dTarget - b.d);
+                    if (extraD > 1.0f && std::fabs(vErr) > 1e-4f)
+                    {
+                        const float maxF = 0.28f * mEff * std::fabs(vErr) / m_step_dt;
+                        const float fDamp = Math::Clamp(extraD * vErr, -maxF, maxF);
+                        const Vector3 fVec = uDir * fDamp;
+                        b.p1->Forces += fVec;
+                        b.p2->Forces -= fVec;
+                    }
+                }
+            }
         }
     }
 }
@@ -5395,6 +5919,17 @@ void Actor::CalcCommands(bool /*doUpdate*/)
     if (!ar_triggers.empty() || !ar_animators.empty())
         CalcTriggersAndAnimators();
     if (!m_has_command_beams) return;
+
+    // Track smooth chassis forward velocity & acceleration for realistic open-door inertial & airflow closing!
+    const Vector3 chassisFwd = GetDirection();
+    const Vector3 chassisUp = GetUp();
+    const Vector3 chassisVel = (ar_nodes && ar_num_nodes > 0)
+        ? ar_nodes[ar_main_camera_node_pos < ar_num_nodes ? ar_main_camera_node_pos : 0].Velocity
+        : Vector3::ZERO;
+    const float curFwdVel = chassisVel.dotProduct(chassisFwd);
+    const float rawFwdAccel = (m_step_dt > 1e-6f) ? ((curFwdVel - m_prev_fwd_vel) / m_step_dt) : 0.0f;
+    m_prev_fwd_vel = curFwdVel;
+    m_smooth_fwd_accel += (Math::Clamp(rawFwdAccel, -35.0f, 35.0f) - m_smooth_fwd_accel) * std::min(1.0f, m_step_dt * 12.0f);
 
     if (ar_engine)
         ar_engine_hydraulics_ready = ar_engine->getRPM() > ar_engine->getIdleRPM() * 0.95f;
@@ -5527,6 +6062,155 @@ void Actor::CalcCommands(bool /*doUpdate*/)
                      bbeam_dir * cmd_beam.cmb_state->auto_moving_mode > 0)
             {
                 cmd_beam.cmb_state->auto_moving_mode = 0;
+            }
+
+            // Realistic soft-body physics for open automotive doors / panels (1press non-hydraulic panels):
+            // 1. Forward acceleration inertia + aerodynamic airflow + rollover tilt smoothly swing & slam open doors shut!
+            // 2. Direct impact forces exceeding resting preload push open doors closed.
+            // 3. Catching/wedging an open door against a wall, pillar, or car cleanly rips the door off its hinges
+            //    (with sparks & paint chips!) so the vehicle NEVER gets stuck!
+            if ((cmd_beam.cmb_is_1press || cmd_beam.cmb_is_1press_center) &&
+                !cmd_beam.cmb_needs_engine &&
+                ar_driveable != MACHINE &&
+                !cmd_beam.cmb_is_contraction)
+            {
+                beam_t& pb = ar_beams[bbeam];
+                auto& st = *cmd_beam.cmb_state;
+                const float openOffset = pb.L - pb.refL;
+                const bool isActivelyDriven = (st.auto_moving_mode != 0) || st.auto_move_lock || (ck.commandValue >= 0.05f);
+                if (isActivelyDriven || std::fabs(openOffset) <= 0.03f * pb.refL)
+                {
+                    st.swing_vel = 0.0f;
+                    st.snag_accum = 0.0f;
+                    if (pb.p1 && pb.p2)
+                    {
+                        st.rest_err_smooth = pb.p1->RelPosition.distance(pb.p2->RelPosition) - pb.L;
+                        st.has_rest_err = true;
+                    }
+                }
+                else if (pb.p1 && pb.p2)
+                {
+                    const Vector3 bVec = pb.p2->RelPosition - pb.p1->RelPosition;
+                    const float curL = bVec.length();
+                    const Vector3 bDir = (curL > 1e-4f) ? (bVec / curL) : Vector3::UNIT_X;
+                    const float relVelAlong = (pb.p2->Velocity - pb.p1->Velocity).dotProduct(bDir);
+                    const float err = curL - pb.L;
+                    if (!st.has_rest_err)
+                    {
+                        st.rest_err_smooth = err;
+                        st.has_rest_err = true;
+                    }
+                    // Only check genuine external mesh/wall contact on the smaller/movable door endpoint
+                    // (NEVER treat chassis ground contact or parked static preload as a door snag!).
+                    node_t* doorNode = pb.p2;
+                    if (pb.p1->pos >= 0 && pb.p2->pos >= 0 &&
+                        pb.p1->pos < static_cast<int>(ar_node_to_node_connections.size()) &&
+                        pb.p2->pos < static_cast<int>(ar_node_to_node_connections.size()))
+                    {
+                        const size_t deg1 = ar_node_to_node_connections[static_cast<size_t>(pb.p1->pos)].size();
+                        const size_t deg2 = ar_node_to_node_connections[static_cast<size_t>(pb.p2->pos)].size();
+                        if (deg1 < deg2 && !pb.p1->nd_tyre_node)
+                            doorNode = pb.p1;
+                    }
+                    bool doorWallHit = doorNode->nd_has_mesh_contact;
+                    if (!doorWallHit && doorNode->pos >= 0 && doorNode->pos < static_cast<int>(ar_node_to_node_connections.size()))
+                    {
+                        for (int nb : ar_node_to_node_connections[static_cast<size_t>(doorNode->pos)])
+                        {
+                            if (nb >= 0 && nb < ar_num_nodes && nb != pb.p1->pos && nb != pb.p2->pos && !ar_nodes[nb].nd_tyre_node)
+                            {
+                                if (ar_nodes[nb].nd_has_mesh_contact)
+                                {
+                                    doorWallHit = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!doorWallHit && std::fabs(curFwdVel) < 0.6f && std::fabs(m_smooth_fwd_accel) < 0.8f && std::fabs(relVelAlong) < 0.25f)
+                        st.rest_err_smooth += (err - st.rest_err_smooth) * std::min(1.0f, m_step_dt * 3.5f);
+
+                    const float dynErr = err - st.rest_err_smooth;
+                    const float dynForceN = std::fabs(dynErr) * pb.k;
+                    const float openSign = (openOffset > 0.0f) ? 1.0f : -1.0f;
+                    const float relCloseVel = -relVelAlong * openSign; // > 0 when door is moving toward closed
+                    const float relOpenVel  =  relVelAlong * openSign; // > 0 when door is forced further open
+                    const bool pushingClosed = (dynErr * openSign) < 0.0f;
+                    const bool pryingOpen = (dynErr * openSign) > 0.0f;
+                    const float minLimCheck = std::min(1.0f, cmd_beam.cmb_boundary_length) * pb.refL;
+                    const float maxLimCheck = std::max(1.0f, cmd_beam.cmb_boundary_length) * pb.refL;
+                    const bool hyperExtended = (openSign > 0.0f) ? (curL > maxLimCheck + 0.020f) : (curL < minLimCheck - 0.020f);
+
+                    // --- A. Genuine wall/pillar snag or violent outward pry past open stop -> rip ONLY isolated door off hinges ---
+                    // Never tear doors while parked, entering the vehicle, or under normal static beam preload!
+                    bool shouldTear = false;
+                    const float absCarSpd = std::fabs(curFwdVel);
+                    if (absCarSpd > 2.2f && doorWallHit && pryingOpen && dynForceN > 9500.0f && hyperExtended)
+                        st.snag_accum += (4.5f + dynForceN / 4000.0f) * m_step_dt;
+                    else if (relOpenVel > 2.6f || (pryingOpen && dynForceN > 9500.0f && (hyperExtended || relOpenVel > 1.2f)))
+                        st.snag_accum += 0.48f;
+                    else
+                        st.snag_accum = std::max(0.0f, st.snag_accum - 2.5f * m_step_dt);
+
+                    if (st.snag_accum >= 0.45f || pb.bm_broken)
+                        shouldTear = true;
+
+                    if (shouldTear)
+                    {
+                        TearOffPanelForBeam(bbeam);
+                        st.swing_vel = 0.0f;
+                        st.snag_accum = 0.0f;
+                    }
+                    else
+                    {
+                        // --- B. Forward acceleration inertia + aerodynamic airflow + rollover tilt + Newtonian impact slamming shut! ---
+                        // Direct Newtonian impact momentum transfer: hitting an open door inward transfers its real closing velocity!
+                        if (relCloseVel > 0.85f && (pushingClosed || dynForceN > 900.0f))
+                            st.swing_vel = std::max(st.swing_vel, std::min(relCloseVel * 0.72f, 1.85f));
+
+                        float closeAccel = 0.0f;
+                        // Brisk forward acceleration swings front-hinged open door backward = CLOSED!
+                        if (m_smooth_fwd_accel > 1.5f)
+                            closeAccel += (m_smooth_fwd_accel - 1.5f) * 0.55f;
+                        // Aerodynamic ram-air pressure past ~12 km/h (3.3 m/s) pushes open door closed!
+                        if (curFwdVel > 3.3f)
+                            closeAccel += (curFwdVel - 3.3f) * curFwdVel * 0.022f;
+                        // Rollover / strong side tilt gravity
+                        if (chassisUp.y < 0.84f)
+                            closeAccel += (0.84f - chassisUp.y) * 2.8f;
+                        // Sustained inward push exceeding check-strap detent
+                        const float impactThresh = (std::fabs(curFwdVel) >= 1.8f || chassisUp.y < 0.88f) ? 650.0f : 1550.0f;
+                        if (pushingClosed && dynForceN > impactThresh)
+                            closeAccel += std::min((dynForceN - impactThresh) / 420.0f, 10.0f);
+
+                        if (closeAccel > 0.30f)
+                        {
+                            st.swing_vel += (closeAccel - 0.25f) * m_step_dt;
+                        }
+                        else if (st.swing_vel > 0.0f)
+                        {
+                            st.swing_vel = std::max(0.0f, st.swing_vel - 1.45f * m_step_dt);
+                        }
+                        // Realistic actuator closing speed cap (<= 1.65 m/s) + smooth cushion near latch so
+                        // slamming open doors shut NEVER shock-loads or breaks hinge/pillar beams!
+                        st.swing_vel = Math::Clamp(st.swing_vel, 0.0f, 1.65f);
+
+                        if (st.swing_vel > 0.01f)
+                        {
+                            const float minLim = std::min(1.0f, cmd_beam.cmb_boundary_length) * pb.refL;
+                            const float maxLim = std::max(1.0f, cmd_beam.cmb_boundary_length) * pb.refL;
+                            const float distToLatch = std::fabs(pb.L - pb.refL);
+                            const float latchScale = (distToLatch < 0.08f * pb.refL) ? Math::Clamp(distToLatch / (0.08f * pb.refL), 0.25f, 1.0f) : 1.0f;
+                            pb.L = Math::Clamp(pb.L - openSign * st.swing_vel * latchScale * m_step_dt, minLim, maxLim);
+                            if (std::fabs(pb.L - pb.refL) <= 0.005f * pb.refL)
+                            {
+                                pb.L = pb.refL;
+                                st.swing_vel = 0.0f;
+                                st.snag_accum = 0.0f;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -5708,6 +6392,8 @@ void Actor::CalcBeams(bool trigger_hooks)
         node_t* p2 = b.p2;
         const Vector3 dis = p1->RelPosition - p2->RelPosition;
         Real dislen = dis.squaredLength();
+        if (__builtin_expect(dislen < 1e-10f, 0))
+            continue;
         const Real inverted_dislen = fast_invSqrt(dislen);
         dislen *= inverted_dislen;
 
@@ -5803,10 +6489,16 @@ void Actor::CalcBeams(bool trigger_hooks)
                 d *= m_beam_step_scale[i].y;
             }
         }
-        // Exact pairwise backward-Euler viscous damping: d_eff = d / (1 + d * dt * (1/m1 + 1/m2)).
-        // Prevents explicit-Euler damping overshoot on stiff/light hubs (e.g. Gavril MV4S/MV4R)
-        // at fixed 2000 Hz without altering authored spring/damping/mass or adding artificial forces.
+        // Exact pairwise Symplectic-Euler spring CFL ceiling + backward-Euler viscous damping:
+        // Prevents extreme mod beams (high k on tiny-mass nodes or compressed SHOCK hard-stops) from
+        // oscillating exponentially at 2000 Hz while leaving every normal vehicle beam 100% untouched.
         const float invMu = (p1->nd_immovable ? 0.0f : p1->inv_mass) + (p2->nd_immovable ? 0.0f : p2->inv_mass);
+        if (invMu > 1e-6f)
+        {
+            const float kCflMax = 0.85f / (invMu * m_step_dt * m_step_dt);
+            if (__builtin_expect(k > kCflMax, 0))
+                k = kCflMax;
+        }
         const float dEff = (d > 0.0f) ? (d / (1.0f + d * m_step_dt * invMu)) : d;
         float slen = -k * difftoBeamL - dEff * v;
         if (__builtin_expect(trigger_hooks, 0))
@@ -6568,8 +7260,8 @@ void Actor::InitEngineBayDamageZones()
         const float nr = std::fabs(mid.dotProduct(right) - midR) / halfW;
         const float nu = (mid.dotProduct(up) - minU) / spanU;
 
-        // A. Radiator core zone: front 22% of vehicle, central 55% width
-        if (nf >= 0.78f && nr <= 0.55f)
+        // A. Radiator core zone: recessed behind the outer bumper skin (nf 0.76..0.93, central 48% width, main chassis)
+        if (nf >= 0.76f && nf <= 0.93f && nr <= 0.48f && b.detacher_group == DEFAULT_DETACHER_GROUP)
         {
             m_radiator_beams.push_back(bi);
             if (!radMark[b.p1->pos]) { radMark[b.p1->pos] = 1; m_engine_bay_nodes.push_back(b.p1->pos); m_radiator_nodes.push_back(b.p1->pos); }
@@ -6626,6 +7318,26 @@ void Actor::InitEngineBayDamageZones()
     }
 
     // Fallbacks so every combustion rig has valid structural zones
+    if (m_radiator_beams.size() < 4)
+    {
+        for (int bi = 0; bi < ar_num_beams; ++bi)
+        {
+            const beam_t& b = ar_beams[bi];
+            if (!b.p1 || !b.p2 || b.bm_type != BEAM_NORMAL || b.bounded != NOSHOCK || b.refL < 1e-4f) continue;
+            if (b.p1->nd_tyre_node || b.p2->nd_tyre_node || b.p1->nd_rim_node || b.p2->nd_rim_node) continue;
+            if (b.p1->nd_cinecam_node || b.p2->nd_cinecam_node) continue;
+            const Vector3 mid = 0.5f * (ar_initial_node_positions[b.p1->pos] + ar_initial_node_positions[b.p2->pos]);
+            const float nf = (mid.dotProduct(fwd) - minF) / spanF;
+            const float nr = std::fabs(mid.dotProduct(right) - midR) / halfW;
+            if (nf >= 0.78f && nr <= 0.55f)
+            {
+                if (std::find(m_radiator_beams.begin(), m_radiator_beams.end(), bi) == m_radiator_beams.end())
+                    m_radiator_beams.push_back(bi);
+                if (!radMark[b.p1->pos]) { radMark[b.p1->pos] = 1; m_engine_bay_nodes.push_back(b.p1->pos); m_radiator_nodes.push_back(b.p1->pos); }
+                if (!radMark[b.p2->pos]) { radMark[b.p2->pos] = 1; m_engine_bay_nodes.push_back(b.p2->pos); m_radiator_nodes.push_back(b.p2->pos); }
+            }
+        }
+    }
     if (m_engine_beams.size() < 4)
         m_engine_beams = m_radiator_beams;
     if (m_oil_sump_nodes.empty())
@@ -6672,8 +7384,19 @@ void Actor::TriggerFuelExplosion()
     ar_engine_seized = true;
     if (ar_engine)
     {
+        ar_engine->setAcc(0.0f);
+        ar_engine->setRPM(0.0f);
         ar_engine->setDamagePowerScale(0.0f);
         ar_engine->setEngineDestroyed(true);
+    }
+    for (int w = 0; w < ar_num_wheels; ++w)
+    {
+        ar_wheels[w].wh_is_detached = true;
+        ar_wheels[w].wh_torque = 0.0f;
+        ar_wheels[w].wh_speed = 0.0f;
+        ar_wheels[w].wh_avg_speed = 0.0f;
+        ar_wheels[w].wh_last_torque = 0.0f;
+        ar_wheels[w].wh_last_retorque = 0.0f;
     }
 
     CalculateAveragePosition();
@@ -6735,12 +7458,17 @@ void Actor::TriggerFuelExplosion()
         const Vector3 gDelta = groupCenters[g] - blastOrigin;
         const float gDist = gDelta.length();
         const Vector3 gDir = (gDist > 0.05f) ? (gDelta / gDist) : Vector3(0.0f, 1.0f, 0.0f);
-        const float baseSpeed = Math::Clamp(11.0f / (gDist + 0.65f), 5.0f, 11.5f);
+        const bool isWheelGroup = (g >= 1000);
+        const float baseSpeed = isWheelGroup
+            ? Math::Clamp(6.8f / (gDist + 0.65f), 3.8f, 6.8f)
+            : Math::Clamp(11.0f / (gDist + 0.65f), 5.0f, 11.5f);
         const Vector3 relPanel = ar_nodes[i].AbsPosition - groupCenters[g];
         Vector3 spinAxis = gDir.crossProduct(Vector3::UNIT_Y);
         if (spinAxis.squaredLength() < 0.01f) spinAxis = Vector3::UNIT_X;
         else spinAxis.normalise();
-        ar_nodes[i].Velocity += gDir * baseSpeed + Vector3(0.0f, 4.4f, 0.0f) + spinAxis.crossProduct(relPanel) * 3.4f;
+        if (isWheelGroup)
+            ar_nodes[i].Velocity *= 0.25f;
+        ar_nodes[i].Velocity += gDir * baseSpeed + Vector3(0.0f, isWheelGroup ? 2.8f : 4.4f, 0.0f) + spinAxis.crossProduct(relPanel) * (isWheelGroup ? 0.65f : 3.4f);
     }
 
     ar_explosion_events.push_back(ExplosionEvent{blastOrigin, 6.0f});
@@ -6758,23 +7486,33 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     if (!m_radiator_beams.empty())
     {
         float radScore = 0.0f;
+        int radHitBeams = 0;
+        int radBroken = 0;
         for (int bi : m_radiator_beams)
         {
             const beam_t& b = ar_beams[bi];
             if (b.bm_broken)
             {
                 radScore += 1.0f;
+                radHitBeams++;
+                radBroken++;
             }
             else if (b.refL > 1e-4f)
             {
                 float strain = std::fabs(b.L - b.refL) / b.refL;
                 if (strain > cfg.rad_beam_strain_thresh)
+                {
                     radScore += std::min(1.0f, (strain - cfg.rad_beam_strain_thresh) * cfg.rad_beam_strain_scale);
+                    radHitBeams++;
+                }
             }
         }
-        float rad = Math::Clamp((radScore / static_cast<float>(m_radiator_beams.size())) * 2.6f, 0.0f, 1.0f);
-        if (rad > ar_radiator_damage)
-            ar_radiator_damage = rad;
+        if (radHitBeams >= 2 || radBroken >= 1)
+        {
+            float rad = Math::Clamp((radScore / static_cast<float>(m_radiator_beams.size())) * 2.0f, 0.0f, 1.0f);
+            if (rad > ar_radiator_damage)
+                ar_radiator_damage = rad;
+        }
     }
 
     if (!m_engine_beams.empty())
@@ -7805,6 +8543,83 @@ static bool IsPanelAttachment(const Actor& actor, const beam_t& beam, int firstG
 
 } // namespace
 
+void Actor::TearOffPanelForBeam(int cmdBeamIdx)
+{
+    if (!ar_nodes || !ar_beams || cmdBeamIdx < 0 || cmdBeamIdx >= ar_num_beams)
+        return;
+    beam_t& cb = ar_beams[cmdBeamIdx];
+    if (!cb.p1 || !cb.p2)
+        return;
+
+    const std::vector<int> panelGroup = BuildNodePanelGroups(*this);
+    const int n1 = cb.p1->pos;
+    const int n2 = cb.p2->pos;
+    int g1 = (n1 >= 0 && n1 < ar_num_nodes) ? panelGroup[static_cast<size_t>(n1)] : 1;
+    int g2 = (n2 >= 0 && n2 < ar_num_nodes) ? panelGroup[static_cast<size_t>(n2)] : 1;
+    // Pick the non-chassis detachable panel group (g != 1, not a wheel group < 1000)
+    int doorG = (g2 != 1 && g2 < 1000) ? g2 : ((g1 != 1 && g1 < 1000) ? g1 : -1);
+
+    // Break this command beam and mark endpoints damaged
+    cb.bm_broken = true;
+    cb.bm_disabled = true;
+    cb.p1->nd_damaged = true;
+    cb.p2->nd_damaged = true;
+
+    // Emit crisp hinge snap sparks + paint chips right at the torn door!
+    if (ar_spark_events.size() < 20)
+        ar_spark_events.push_back({cb.p2->AbsPosition, cb.p2->Velocity, 0.85f, 2u});
+
+    if (doorG > 1 && doorG < 1000)
+    {
+        // Strict safety guard: verify doorG is an actual small isolated door/hatch sub-panel
+        // (NEVER a shared cab/body flexbody, NEVER contains cinecam/wheel/chassis core nodes!).
+        int doorNodeCount = 0;
+        bool hasCriticalNode = false;
+        for (int i = 0; i < ar_num_nodes; ++i)
+        {
+            if (panelGroup[static_cast<size_t>(i)] == doorG)
+            {
+                ++doorNodeCount;
+                if (ar_nodes[i].nd_cinecam_node || ar_nodes[i].nd_tyre_node ||
+                    i == ar_main_camera_node_pos || i == ar_main_camera_node_dir || i == ar_main_camera_node_roll)
+                {
+                    hasCriticalNode = true;
+                    break;
+                }
+            }
+        }
+        const int maxIsolatedPanelNodes = std::min(36, std::max(12, ar_num_nodes / 5));
+        if (!hasCriticalNode && doorNodeCount >= 2 && doorNodeCount <= maxIsolatedPanelNodes)
+        {
+            // Only shear beams directly attaching this isolated door panel to the body
+            // (NEVER cascade-shear unrelated vehicle detacher_group beams!).
+            for (int i = 0; i < ar_num_beams; ++i)
+            {
+                beam_t& b = ar_beams[i];
+                if (b.bm_disabled || !b.p1 || !b.p2) continue;
+                const int bg1 = panelGroup[static_cast<size_t>(b.p1->pos)];
+                const int bg2 = panelGroup[static_cast<size_t>(b.p2->pos)];
+                if ((bg1 == doorG && bg2 != doorG) || (bg2 == doorG && bg1 != doorG))
+                {
+                    b.bm_broken = true;
+                    b.bm_disabled = true;
+                    b.p1->nd_damaged = true;
+                    b.p2->nd_damaged = true;
+                }
+            }
+            // Ensure every node of the torn-off door collides cleanly with the ground instead of falling through!
+            for (int i = 0; i < ar_num_nodes; ++i)
+            {
+                if (panelGroup[static_cast<size_t>(i)] == doorG)
+                {
+                    ar_nodes[i].nd_no_ground_contact = false;
+                    ar_nodes[i].nd_damaged = true;
+                }
+            }
+        }
+    }
+}
+
 void Actor::Disassemble()
 {
     if (!ar_nodes || !ar_beams || ar_num_nodes <= 0) return;
@@ -7876,9 +8691,16 @@ void Actor::Explode()
     const Vector3 blastOrigin = m_avg_node_position - Vector3(0.0f, 0.35f, 0.0f);
     const std::vector<int> panelGroup = BuildNodePanelGroups(*this);
 
-    // 1. Detach all wheels
+    // 1. Detach all wheels cleanly and kill residual drive torque/spin
     for (int w = 0; w < ar_num_wheels; ++w)
+    {
         ar_wheels[w].wh_is_detached = true;
+        ar_wheels[w].wh_torque = 0.0f;
+        ar_wheels[w].wh_speed = 0.0f;
+        ar_wheels[w].wh_avg_speed = 0.0f;
+        ar_wheels[w].wh_last_torque = 0.0f;
+        ar_wheels[w].wh_last_retorque = 0.0f;
+    }
 
     // Surviving beams deform under impact through the normal soft-body solver.
     for (int i = 0; i < ar_num_beams; ++i)
@@ -7941,15 +8763,21 @@ void Actor::Explode()
         float gDist = gDelta.length();
         Vector3 gDir = (gDist > 0.05f) ? (gDelta / gDist) : Vector3(0.0f, 1.0f, 0.0f);
 
-        float baseSpeed = Math::Clamp(12.5f / (gDist + 0.55f), 6.5f, 12.5f);
-        float upBoost = 4.6f;
+        const bool isWheelGroup = (g >= 1000);
+        float baseSpeed = isWheelGroup
+            ? Math::Clamp(7.2f / (gDist + 0.65f), 4.0f, 7.2f)
+            : Math::Clamp(12.5f / (gDist + 0.55f), 6.5f, 12.5f);
+        float upBoost = isWheelGroup ? 2.9f : 4.6f;
 
         Vector3 relPanel = ar_nodes[i].AbsPosition - groupCenters[g];
         Vector3 spinAxis = gDir.crossProduct(Vector3::UNIT_Y);
         if (spinAxis.squaredLength() < 0.01f) spinAxis = Vector3::UNIT_X;
         else spinAxis.normalise();
-        Vector3 spinVel = spinAxis.crossProduct(relPanel) * 3.8f;
+        // Low tumble spin on detached wheels so they settle naturally instead of driving away upright!
+        Vector3 spinVel = spinAxis.crossProduct(relPanel) * (isWheelGroup ? 0.65f : 3.8f);
 
+        if (isWheelGroup)
+            ar_nodes[i].Velocity *= 0.25f;
         ar_nodes[i].Velocity += gDir * baseSpeed + Vector3(0.0f, upBoost, 0.0f) + spinVel;
     }
 
@@ -7961,6 +8789,8 @@ void Actor::Explode()
     ar_engine_seized = true;
     if (ar_engine)
     {
+        ar_engine->setAcc(0.0f);
+        ar_engine->setRPM(0.0f);
         ar_engine->setDamagePowerScale(0.0f);
         ar_engine->setEngineDestroyed(true);
     }
@@ -8997,13 +9827,13 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
                 }
             }
         }
-        // 2. Structural crumple folds leave subtle hairline paint stress marks ONLY in a tight 15cm radius at creased nodes
-        if (n.nd_damaged && n.nd_scrape < 0.34f)
+        // 2. Structural crumple folds chip & flake paint along real sheet-metal creases (~22cm radius)
+        if (n.nd_damaged && n.nd_scrape < 0.56f)
         {
-            const float creaseAdd = std::min(0.34f - n.nd_scrape, 0.28f * dtUpdate);
+            const float creaseAdd = std::min(0.56f - n.nd_scrape, 0.42f * dtUpdate);
             n.nd_scrape += creaseAdd;
             if (creaseAdd > 0.002f)
-                RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, fwd, creaseAdd * 0.85f, 0.15f);
+                RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, fwd, creaseAdd * 1.05f, 0.22f);
         }
     }
 }
@@ -9038,16 +9868,17 @@ void Actor::SetTyrePressure(float psi)
             float targetL = ref.baseL * (ref.isRadial ? Math::Clamp(0.955f + 0.045f * ratio, 0.945f, 1.028f) : 1.0f);
             if (defl > 0.001f || shredded)
             {
-                const float effDefl = shredded ? 1.0f : defl;
-                // Geometrically consistent collapse of BOTH radial spokes AND circumferential/diagonal tread beams
-                // right onto exact rim radius (zero hoop fighting, immediate unmistakable visual & physical rim drop!)
+                // Always interpolate beam rest-length gradually via ar_wheel_deflation (never a 1-step explosive snap
+                // that can catapult the rear wheel into the truck bed and launch the vehicle airborne!)
+                const float effDefl = Math::Clamp(defl, 0.0f, 1.0f);
                 const float geomTarget = (ref.rimTargetL > 0.005f) ? ref.rimTargetL : (ref.baseL * 0.72f);
                 targetL = targetL * (1.0f - effDefl) + geomTarget * effDefl;
                 if (shredded)
                 {
-                    // Bare metal rim rolling directly on concrete: stiff metallic response on single-ring, limp detached carcass on dual-ring
-                    kScale = dualRing ? 0.08f : 0.92f;
-                    dScale = dualRing ? 0.35f : 0.72f;
+                    // Bare metal rim rolling directly on concrete: keep dual-ring carcass moderately taut (>=0.28)
+                    // so loose outer tyre nodes never flail/explode outward into stretched polygon spikes!
+                    kScale = dualRing ? 0.28f : 0.92f;
+                    dScale = dualRing ? 0.65f : 0.72f;
                 }
                 else if (dualRing)
                 {
@@ -9154,7 +9985,8 @@ bool Actor::ShredWheel(int wheelIdx)
     }
     ar_wheel_shredded[wi] = true;
     ar_wheel_pressure[wi] = 0.0f;
-    ar_wheel_deflation[wi] = 1.0f;
+    // Start at >= 0.42 deflation and collapse smoothly over ~0.14s (zero explosive 1-frame beam-snap launch!)
+    ar_wheel_deflation[wi] = std::max(ar_wheel_deflation[wi], 0.42f);
     ar_last_punctured_wheel = wheelIdx;
 
     // Expose bare metal rim physically: drop grip to steel-on-asphalt (0.42); on dual-ring wheels disable outer rubber ground contact so inner steel rim rolls directly!
@@ -9201,6 +10033,7 @@ void Actor::RepairTyres()
     ar_wheel_deflation.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_wheel_heat_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_wheel_flat_run_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
+    ar_puncture_event_count = 0;
     ar_last_punctured_wheel = -1;
     // Restore original rubber grip, re-enable tyre node ground contact & repair broken tyre beams
     for (int w = 0; w < ar_num_wheels; ++w)
@@ -9239,55 +10072,105 @@ int Actor::GetPuncturedWheelCount() const
 
 void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
 {
-    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || m_wheel_tyre_beams.empty())
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_exploded || ar_num_wheels <= 0 || m_wheel_tyre_beams.empty())
         return;
     dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
     if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels || static_cast<int>(ar_wheel_shredded.size()) < ar_num_wheels)
         RepairTyres();
 
     const float speedMs = GetSpeedMs();
+    const bool isHeavyTruck = (ar_engine && ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
+    const float refPsi = isHeavyTruck ? 75.0f : 34.0f;
     bool needsBeamRefresh = false;
 
-    // 1. Detect physical curb/bump/hill pinch-flats, broken tyre beams, overinflation blowouts & fire blowouts
-    std::vector<float> maxComp(static_cast<size_t>(ar_num_wheels), 0.0f);
-    std::vector<bool> hasBroken(static_cast<size_t>(ar_num_wheels), false);
+    // 1. Detect genuine severe sidewall pinch-flats, multi-beam tyre failure, overinflation blowouts & fire blowouts
+    //    (Calibrated so stock-pressure pickups & semi trucks easily survive curbs < half-wheel at 50-70 km/h and 1.5m+ ramp jumps!)
+    std::vector<int> brokenBeams(static_cast<size_t>(ar_num_wheels), 0);
     for (const auto& ref : m_wheel_tyre_beams)
     {
         if (ref.beamIdx < 0 || ref.beamIdx >= ar_num_beams || ref.wheelIdx < 0 || ref.wheelIdx >= ar_num_wheels) continue;
-        const beam_t& b = ar_beams[ref.beamIdx];
-        const size_t wi = static_cast<size_t>(ref.wheelIdx);
-        if (b.bm_broken) { hasBroken[wi] = true; continue; }
-        if (ref.isRadial && ref.baseL > 0.05f && b.p1 && b.p2)
-        {
-            const float curL = b.p1->RelPosition.distance(b.p2->RelPosition);
-            const float comp = (ref.baseL - curL) / ref.baseL;
-            if (comp > maxComp[wi]) maxComp[wi] = comp;
-        }
+        if (ar_beams[ref.beamIdx].bm_broken)
+            brokenBeams[static_cast<size_t>(ref.wheelIdx)]++;
     }
 
     for (int w = 0; w < ar_num_wheels; ++w)
     {
         const size_t wi = static_cast<size_t>(w);
         const wheel_t& wh = ar_wheels[w];
+        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+            continue;
+
+        // Measure true geometric sidewall crush directly from tread nodes to wheel axis (immune to dual-ring short sidewall beam length!)
+        // Require >= 2 tread nodes crushed simultaneously so a single glitching node NEVER blows a healthy tyre!
+        float top1Crush = 0.0f, top2Crush = 0.0f;
+        const Vector3 a0 = wh.wh_axis_node_0->RelPosition;
+        Vector3 ax = wh.wh_axis_node_1->RelPosition - a0;
+        const float axLen = ax.normalise();
+        const float rawRimR = (wh.wh_rim_radius > 0.04f && wh.wh_rim_radius < wh.wh_radius * 0.92f)
+            ? wh.wh_rim_radius : (wh.wh_radius * 0.62f);
+        const float sidewallH = std::max(0.08f, wh.wh_radius - rawRimR);
+        if (axLen > 0.04f && wh.wh_radius > 0.14f)
+        {
+            for (int k = 0; k < wh.wh_num_nodes; ++k)
+            {
+                const node_t* nd = wh.wh_nodes[k];
+                if (!nd) continue;
+                const Vector3 rel = nd->RelPosition - a0;
+                const Vector3 radVec = rel - ax * rel.dotProduct(ax);
+                const float rNow = radVec.length();
+                const float crush = (wh.wh_radius - rNow) / sidewallH; // 0.0 = round, 1.0 = crushed completely flat to rim metal!
+                if (crush > top1Crush)
+                {
+                    top2Crush = top1Crush;
+                    top1Crush = crush;
+                }
+                else if (crush > top2Crush)
+                {
+                    top2Crush = crush;
+                }
+            }
+        }
+        const float effSidewallCrush = top2Crush;
+
         if (!ar_wheel_punctured[wi])
         {
             const float psi = ar_wheel_pressure[wi];
-            // Sidewall pinch-flat threshold calibrated to real tyre-to-rim ratio (e.g. MV4 sidewall is 26.5% of radius -> hard curb/hill slam bursts & shreds tyre exposing the rim!)
-            const float sidewallFrac = (wh.wh_radius > 0.05f && wh.wh_rim_radius > 0.02f && wh.wh_rim_radius < wh.wh_radius)
-                ? Math::Clamp((wh.wh_radius - wh.wh_rim_radius) / wh.wh_radius, 0.18f, 0.55f)
-                : 0.30f;
-            const float baseThresh = std::max(0.24f, sidewallFrac * 0.95f);
-            const float compThresh = (psi > 88.0f) ? (baseThresh * 0.78f) : ((psi > 75.0f) ? (baseThresh * 0.88f) : baseThresh);
-            bool blew = hasBroken[wi] || (speedMs > 9.0f && maxComp[wi] > compThresh);
-            if (!blew && ar_fire_intensity > 0.50f)
+            const float psiRatio = Math::Clamp(psi / refPsi, 0.25f, 3.0f);
+            // Pressure-dependent durability curve (relative to each vehicle's nominal PSI — 34 PSI cars/pickups, 75 PSI semis!):
+            //  - Stock pressure (0.80..1.25x): highest resilience — survives 50-70 km/h curb hits & 1.5-2m ramp jumps cleanly!
+            //  - Underinflated (< 0.70x): softer compliance on small bumps, slightly easier rim pinch-flat on brutal high-speed slams
+            //  - Overinflated (> 1.35x, e.g. 65-100 PSI on a car/pickup): taut/brittle casing blows noticeably easier on hard impacts!
+            float crushThresh = 0.92f;
+            float minBurstSpeedMs = 18.5f; // ~67 km/h at stock pressure
+            if (psiRatio > 1.35f)
+            {
+                const float over = psiRatio - 1.35f;
+                crushThresh = Math::Clamp(0.92f - over * 0.24f, 0.56f, 0.92f);
+                minBurstSpeedMs = Math::Clamp(18.5f - over * 5.0f, 11.0f, 18.5f);
+            }
+            else if (psiRatio < 0.70f)
+            {
+                const float under = 0.70f - psiRatio;
+                crushThresh = Math::Clamp(0.92f - under * 0.18f, 0.80f, 0.92f);
+            }
+
+            const bool structuralRip = (brokenBeams[wi] >= 3);
+            const bool severePinch = (speedMs > minBurstSpeedMs && effSidewallCrush > crushThresh);
+            bool fireBlew = false;
+            if (ar_fire_intensity > 0.50f)
             {
                 ar_wheel_heat_timer[wi] += dtUpdate * ar_fire_intensity;
-                if (ar_wheel_heat_timer[wi] > 3.0f) blew = true;
+                if (ar_wheel_heat_timer[wi] > 3.0f) fireBlew = true;
             }
-            if (blew)
+
+            if (structuralRip || fireBlew || (severePinch && (effSidewallCrush > crushThresh + 0.18f || speedMs > 28.0f)))
             {
-                // Violent impact / fire / broken-tyre blowout immediately bursts AND shreds the rubber off, exposing the bare rim!
                 ShredWheel(w);
+                needsBeamRefresh = true;
+            }
+            else if (severePinch)
+            {
+                PunctureWheel(w);
                 needsBeamRefresh = true;
             }
         }
@@ -9295,13 +10178,14 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
         {
             if (ar_wheel_deflation[wi] < 1.0f)
             {
-                ar_wheel_deflation[wi] = std::min(1.0f, ar_wheel_deflation[wi] + dtUpdate * 2.4f);
+                const float rate = ar_wheel_shredded[wi] ? 4.5f : 2.2f;
+                ar_wheel_deflation[wi] = std::min(1.0f, ar_wheel_deflation[wi] + dtUpdate * rate);
                 needsBeamRefresh = true;
             }
-            // Driving fast (>30 km/h) on a flat tyre tears the carcass off the rim after ~2s!
-            if (!ar_wheel_shredded[wi] && (hasBroken[wi] || speedMs > 8.5f))
+            // Driving fast (>30 km/h) on a flat tyre tears the carcass off the rim after ~2.2s!
+            if (!ar_wheel_shredded[wi] && (brokenBeams[wi] >= 3 || speedMs > 8.5f))
             {
-                ar_wheel_flat_run_timer[wi] += hasBroken[wi] ? 3.0f : (dtUpdate * (speedMs / 10.0f));
+                ar_wheel_flat_run_timer[wi] += (brokenBeams[wi] >= 3) ? 3.0f : (dtUpdate * (speedMs / 10.0f));
                 if (ar_wheel_flat_run_timer[wi] > 2.2f)
                 {
                     ShredWheel(w);
@@ -11879,8 +12763,9 @@ void Actor::StepPanelHingesAndApply(float dtVis)
 
         if (targetOpen > 0.005f || ps.openAngle > 0.004f || std::fabs(ps.openAngVel) > 0.01f)
         {
-            const float stiffness = crashPopped ? 14.0f : (wantOpen ? 24.0f : 32.0f);
-            const float damping = crashPopped ? 3.2f : (wantOpen ? 5.2f : 7.0f);
+            // Smooth gas-strut / hydraulic damping (critically damped — zero snappy jump when opening hoods/trunks/doors in Walk Mode!)
+            const float stiffness = crashPopped ? 14.0f : (wantOpen ? 10.5f : 15.0f);
+            const float damping = crashPopped ? 3.2f : (wantOpen ? 6.4f : 7.8f);
             const float acc = (targetOpen - ps.openAngle) * stiffness - ps.openAngVel * damping + dynTorque;
             ps.openAngVel += acc * dt;
             ps.openAngle += ps.openAngVel * dt;
@@ -11989,6 +12874,10 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
     R.SetColumn(2, right);
 
     // 1. Existing commands2 interactive door/hatch/cab pairs (in FULL mode, with real 3D handle positions!)
+    //    Track which body zones are already controlled by real commands2 so section #2 NEVER spawns duplicate
+    //    synthetic panel_* triggers that tear inner panels apart or flip pickup tailgates upward!
+    bool cmdCoveredKind[7] = {};
+    std::vector<Vector3> cmdHandlePositions;
     for (size_t ci = 0; ci < ar_command_pairs.size(); ++ci)
     {
         const auto& cp = ar_command_pairs[ci];
@@ -11997,8 +12886,10 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         // Only show body access controls (doors, hood, trunk, tailgate, cab, hatch, ramp) as 3D walk handles!
         const bool isBodyAccess =
             lowDesc.find("door") != std::string::npos || lowDesc.find("hood") != std::string::npos ||
+            lowDesc.find("bonnet") != std::string::npos ||
             lowDesc.find("trunk") != std::string::npos || lowDesc.find("boot") != std::string::npos ||
-            lowDesc.find("tail") != std::string::npos || lowDesc.find("hatch") != std::string::npos ||
+            lowDesc.find("tail") != std::string::npos || lowDesc.find("gate") != std::string::npos ||
+            lowDesc.find("hatch") != std::string::npos || lowDesc.find("bed") != std::string::npos ||
             lowDesc.find("cab") != std::string::npos || lowDesc.find("ramp") != std::string::npos;
         if (!isBodyAccess) continue;
 
@@ -12027,9 +12918,42 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         handlePos /= static_cast<float>(cnt);
         // Push slightly outward toward nearest side so handle floats outside the door surface!
         Vector3 rel = handlePos - chassisPos;
+        const float fwdDot = rel.dotProduct(fwd);
         const float sideDot = rel.dotProduct(right);
         if (std::fabs(sideDot) > 0.15f)
             handlePos += right * ((sideDot > 0.0f ? 1.0f : -1.0f) * 0.28f);
+
+        // Classify which panel kind this authentic commands2 pair owns
+        if (lowDesc.find("hood") != std::string::npos || lowDesc.find("bonnet") != std::string::npos)
+            cmdCoveredKind[static_cast<int>(LitePartState::PART_HOOD)] = true;
+        if (lowDesc.find("trunk") != std::string::npos || lowDesc.find("boot") != std::string::npos ||
+            lowDesc.find("tail") != std::string::npos || lowDesc.find("gate") != std::string::npos ||
+            lowDesc.find("hatch") != std::string::npos || lowDesc.find("bed") != std::string::npos ||
+            lowDesc.find("ramp") != std::string::npos ||
+            (lowDesc.find("rear") != std::string::npos && lowDesc.find("door") == std::string::npos))
+            cmdCoveredKind[static_cast<int>(LitePartState::PART_TRUNK)] = true;
+        if (lowDesc.find("door") != std::string::npos)
+        {
+            const bool isLeftName = (lowDesc.find("left") != std::string::npos || lowDesc.find("driver") != std::string::npos || lowDesc.find("_l") != std::string::npos || lowDesc.find("fl") != std::string::npos || lowDesc.find("rl") != std::string::npos);
+            const bool isRightName = (lowDesc.find("right") != std::string::npos || lowDesc.find("pass") != std::string::npos || lowDesc.find("_r") != std::string::npos || lowDesc.find("fr") != std::string::npos || lowDesc.find("rr") != std::string::npos);
+            if (isLeftName && !isRightName)
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_LEFT)] = true;
+            else if (isRightName && !isLeftName)
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_RIGHT)] = true;
+            else if (sideDot < -0.10f)
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_LEFT)] = true;
+            else if (sideDot > 0.10f)
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_RIGHT)] = true;
+            else
+            {
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_LEFT)] = true;
+                cmdCoveredKind[static_cast<int>(LitePartState::PART_DOOR_RIGHT)] = true;
+            }
+        }
+        else if (fwdDot > 0.65f && std::fabs(sideDot) < 0.45f)
+            cmdCoveredKind[static_cast<int>(LitePartState::PART_HOOD)] = true;
+        else if (fwdDot < -0.65f && std::fabs(sideDot) < 0.45f)
+            cmdCoveredKind[static_cast<int>(LitePartState::PART_TRUNK)] = true;
 
         InteractivePartInfo info;
         info.id = "cmd_" + std::to_string(ci);
@@ -12051,10 +12975,11 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         info.isCommand = true;
         info.cmdShortKey = cp.shortKey;
         info.cmdLongKey = cp.longKey;
+        cmdHandlePositions.push_back(info.worldPos);
         out.push_back(info);
     }
 
-    // 2. Universal Hinged Panels (Hood, Trunk, Single-Sided Doors — works in BOTH FULL & LITE!)
+    // 2. Universal Hinged Panels fallback (ONLY for hoods/trunks/doors NOT already driven by real commands2!)
     bool addedKind[7] = {};
     for (size_t i = 0; i < m_lite.parts.size(); ++i)
     {
@@ -12062,7 +12987,19 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         if (ps.detached) continue;
         if ((i < 64) && ((m_hidden_flex_mask & (uint64_t(1) << i)) != 0)) continue;
         const int k = static_cast<int>(ps.kind);
-        if (k <= 0 || k >= 7 || addedKind[k]) continue;
+        if (k <= 0 || k >= 7 || addedKind[k] || cmdCoveredKind[k]) continue;
+
+        const Vector3 candPos = chassisPos + R * ps.handleLocal;
+        bool overlapsRealCmd = false;
+        for (const auto& cpPos : cmdHandlePositions)
+        {
+            if (cpPos.squaredDistance(candPos) < 0.85f * 0.85f)
+            {
+                overlapsRealCmd = true;
+                break;
+            }
+        }
+        if (overlapsRealCmd) continue;
 
         InteractivePartInfo info;
         if (ps.kind == LitePartState::PART_HOOD)
@@ -12094,7 +13031,7 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
             continue;
         }
         addedKind[k] = true;
-        info.worldPos = chassisPos + R * ps.handleLocal;
+        info.worldPos = candPos;
         info.isCommand = false;
         out.push_back(info);
     }
@@ -12146,7 +13083,7 @@ bool Actor::ToggleInteractivePart(const std::string& partId)
     for (auto& ps : m_lite.parts)
     {
         if (ps.kind == targetKind && !ps.detached)
-            ps.openAngVel = nowOpen ? 3.2f : -3.8f;
+            ps.openAngVel = nowOpen ? 0.65f : -0.85f;
     }
     return true;
 }

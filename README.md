@@ -1,98 +1,149 @@
-![release](https://flat.badgen.net/github/release/RigsOfRods/rigs-of-rods)
-![contributors](https://flat.badgen.net/github/contributors/RigsOfRods/rigs-of-rods)
-![last commit](https://flat.badgen.net/github/last-commit/RigsOfRods/rigs-of-rods)
-[![Translations](https://hosted.weblate.org/widgets/rigs-of-rods/-/game/svg-badge.svg)](https://hosted.weblate.org/projects/rigs-of-rods/)
-[![Coverity Scan Status](https://img.shields.io/coverity/scan/16646.svg?style=flat-square)](https://scan.coverity.com/projects/rigsofrods-rigs-of-rods)
-[![Build game](https://github.com/RigsOfRods/rigs-of-rods/workflows/Build%20game/badge.svg)](https://github.com/RigsOfRods/rigs-of-rods/actions?query=workflow%3A%22Build+game%22)
+# Rixof
 
+An open-source cross-platform port of [Rigs of Rods](https://www.rigsofrods.org/) built with a native C++ GDExtension physics core and Godot 4 frontend for **Android (ARM64)**, **Linux (x86_64)**, and **Windows (x86_64)**.
 
-![Rigs of Rods](doc/images/RoR_Banner.png)
+Rixof runs Rigs of Rods' soft-body node-and-beam vehicle simulation at 2000 Hz directly on mobile and desktop hardware while adding touch controls, a mobile HUD layout editor, on-device `.zip` mod importing, first-person cockpit interaction, and multiplayer.
 
-## Rigs of Rods - open-source, soft-body physics sandbox
+---
 
-**Rigs of Rods (also known as RoR)** is an open-source physics sandbox simulation game that can simulate the motion and deformation of vehicles in real time. Originally started in 2005, it has grown into a flexible and powerful simulation sandbox that supports a wide range of vehicles, physical objects, and environments.
+## Screenshots
 
-[Community Forums](https://forum.rigsofrods.org/) -
-[Documentation](https://docs.rigsofrods.org/) -
-[Developer Portal](https://developer.rigsofrods.org/) -
-[What's New?](https://forum.rigsofrods.org/forums/announcements.44/)
+| Mobile Touch HUD | Soft-Body Deformation |
+| :---: | :---: |
+| ![Mobile driving HUD](docs/screenshots/01_mobile_hud_driving.jpg) | ![Soft-body barrier crash](docs/screenshots/03_softbody_crash_deformation.jpg) |
 
-## Features
+| First-Person Cockpit & Doors | Night Optical Headlights |
+| :---: | :---: |
+| ![First-person cockpit view](docs/screenshots/02_fpv_interactive_door.jpg) | ![Night headlights emission](docs/screenshots/04_night_headlights_emission.jpg) |
 
-* **Vehicles of all kinds:** cars, trucks, trains, boats, airplanes, helicopters, and heavy machinery
-* **Intuitive  gameplay:** walk around, enter/exit vehicles, spawn multiple at once
-* **Flexible playstyles:** arcade-style keyboard driving to full gamepad, wheel, and pedal setups
-* **Community support:** built-in browser for mods, plus vehicle part swapping and scripting with [AngelScript](https://www.angelcode.com/angelscript/).
-* **Multiplayer support:** dedicated servers, in-game server browser
+| Heavy Trucks & Trailers |
+| :---: |
+| ![Scania R560 heavy truck](docs/screenshots/05_scania_heavy_truck.jpg) |
 
-## Getting started
+---
 
-### Get the game
+## What's Inside
 
-Ready to drive? Grab the latest version from the **[Rigs of Rods website](https://www.rigsofrods.org/download)**.
+- **Soft-Body Physics (`source/android_port/core/`)**:
+  - 2000 Hz node/beam simulation (`RoRActor`, `Collisions`, `DynamicCollisions`, `FlexBody`, `Engine`, `PointColDetector`) ported from upstream Rigs of Rods, plus an optional 120 Hz `LITE` mode for low-end devices.
+  - Upstream ground surface table (`godot_project/assets/config/ground_models.cfg`) covering concrete, asphalt, gravel, rock, sand, dirt, grass, ice, snow, metal, and mud.
+  - Pressure-dependent tire durability, thermal engine/radiator damage, fuel consumption, differentials/transfer cases, couplers, winches, and node-grabbing.
+- **RoR Mod Compatibility (`godot_project/scripts/ModImporter.gd`, `godot_project/assets/ror_shared/`)**:
+  - Imports raw Rigs of Rods `.zip` vehicle/trailer/machine/prop archives on-device (no PC pre-conversion needed): converts Ogre `.mesh` binaries in C++, decodes DDS/PNG/JPG/TGA/BMP/WebP textures, parses `.material` and `.soundscript` files.
+  - Ships 224 shared upstream RoR material definitions (`tracks/*`, `managed/*`, `RoR/*`, wheel faces/bands, flares, props), 124 shared textures, and 17 common prop meshes (`dashboard.mesh`, `dirwheel.mesh`, `seat.mesh`, `beacon.mesh`, mirrors, etc.) so community mods that rely on base RoR assets load cleanly without missing textures.
+  - Geometry-based PBR emission lighting for `anim_texture` and `materialflarebindings` headlights, brake lights, and turn signals.
+- **Walk Mode & First-Person Interaction**:
+  - Exit any vehicle to walk around it with real-geometry collision (no inflated bounding box blocking open doors or rotated corners).
+  - Interactive 3D door, hood, and tailgate triggers work in both Walk Mode and First-Person (`COCKPIT` / `DUMMY`) cameras.
+- **Controls & Mobile UI**:
+  - Touch steering (buttons, virtual wheel, progressive pedals), screen edge dead-zone margin, and a full drag-and-resize HUD layout editor.
+  - Full keyboard/mouse and gamepad support on desktop and Android.
+- **Extra Systems**:
+  - Multi-vehicle spawning, vehicle configurator (configs, paint, part stripping, tuning), crash-test dummies with head-cam, live 3D side/rearview mirrors (`videocamera`), photo mode, and WebSocket multiplayer.
 
-### Build from source
+---
 
-Read the official guide for compilation instructions on every supported platform.
+## Repository Structure
 
-For detailed instructions on compiling from source, see the **[Guide to building Rigs of Rods](https://github.com/RigsOfRods/rigs-of-rods/wiki)** for Windows and Linux.
-
-## Join the community
-
-Rigs of Rods is a community of creators, players, and developers who share a passion for physics simulation. Whether you’re here to play, build, or contribute, you are welcome to be a part of our community.
-
-* Join the discussion on the [community forums](https://forum.rigsofrods.org/).
-* Chat with other players and developers on the [official Discord server](https://discord.gg/rigsofrods).
-
-## Community Mods
-
-### Where to get mods (AKA "resources", "content," etc)
-
-Rigs of Rods, by default, includes only a small selection of built-in content. Most vehicles, terrains, and other additions are provided as user-generated mods available through the **[official Rigs of Rods repository](https://forum.rigsofrods.org/resources/)**. These community-created assets are separate from the core project and are not covered under the project's license, as they are contributed and licensed by their individual creators. As such, they will never be included with the game by default.
-
-As of version 2022.04, resources can be installed from within the game itself. **[Read the Guide to Installing Mods](https://docs.rigsofrods.org/gameplay/installing-content/)**.
-
-### How to create your own mods
-
-Creating mods for Rigs of Rods can be a challenging yet highly rewarding experience. While it may take time to learn the tools, formats, and techniques involved, the [official documentation](https://docs.rigsofrods.org) provides step-by-step guidance to help you get started. The community is also active and welcoming, through the community forums, community Discord server, and other resources where you can ask questions and share your progress.
-
-## Contributors
-
-<a href="https://github.com/rigsofrods/rigs-of-rods/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=rigsofrods/rigs-of-rods" />
-</a>
-
-For involved authors see [AUTHORS.md](AUTHORS.md).
-
-## Sponsors
-
-<a href="https://www.digitalocean.com/">
-    <img src="https://opensource.nyc3.cdn.digitaloceanspaces.com/attribution/assets/SVG/DO_Logo_horizontal_blue.svg" width="201px">
-</a>
-
-## License
-
-Copyright (c) 2005-2013 Pierre-Michel Ricordel  
-Copyright (c) 2007-2013 Thomas Fischer  
-Copyright (c) 2009-2025 Petr Ohlidal and Rigs of Rods contributors
-
-Rigs of Rods went open source under GPLv2 or later on the 8th of February, 2009.
-
-Rigs of Rods is now licensed under GPLv3 or later:
-```
-Rigs of Rods is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License version 3, as
-published by the Free Software Foundation.
-
-Rigs of Rods is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with Rigs of Rods. If not, see <http://www.gnu.org/licenses/>.
+```text
+source/
+  main/                  Upstream Rigs of Rods C++ reference source
+  android_port/
+    core/                Standalone C++ physics, Ogre mesh converter, collisions, flexbodies, dummies
+    gdextension/         Godot 4 GDExtension bridge (RoRSimulationNode)
+    tests/               Level A unit tests & Level B multi-vehicle physics integration tests
+resources/               Upstream RoR materials, textures, meshes, and config files
+godot_project/
+  assets/                Bundled vehicles, terrains, shared RoR assets (ror_shared/), configs, UI
+  scenes/                Godot 4 main scene
+  scripts/               GDScript gameplay, ModImporter, HUD, audio, tire effects, multiplayer
+  tests/                 Headless runtime integration test suite & 3D preview renderer
+scripts/                 Build, asset packing, and verification helper scripts
+docs/screenshots/        Showcase captures
 ```
 
-For the full license text see [COPYING](COPYING).
-For licenses of used libraries see [DEPENDENCIES.md](DEPENDENCIES.md).
+---
 
+## Building from Source
+
+### Prerequisites
+
+- **CMake** >= 3.22 and **Ninja** (or Make)
+- **C++17 compiler**: GCC/Clang (Linux), Android NDK r26+ (Android ARM64), MinGW-w64 `x86_64-w64-mingw32-g++` (Windows cross-compile)
+- **Godot 4.7.2** (`godot4` on `PATH`)
+- **`godot-cpp`** cloned at `external/godot-cpp` matching the Godot 4 version
+
+### 1. Build Linux Host Library & Run C++ Physics Tests
+
+```bash
+cmake -S source/android_port -B build/linux-x86_64 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DROR_BUILD_TESTS=ON
+cmake --build build/linux-x86_64 -j$(nproc)
+ctest --test-dir build/linux-x86_64 --output-on-failure
+```
+
+This compiles `godot_project/bin/libRoRGDExtension.linux.template_debug.x86_64.so` and runs both `LevelA_PhysicsUnitTests` and `LevelB_IntegrationTests`.
+
+### 2. Run the Godot Headless Runtime Test Suite
+
+```bash
+cd godot_project
+godot4 --headless --path . --script tests/test_godot_runtime.gd
+```
+
+### 3. Build Android (ARM64) Library
+
+```bash
+cmake -S source/android_port -B build/android-arm64-release -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}/ndk/26.1.10909125/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-24 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DROR_BUILD_TESTS=OFF
+cmake --build build/android-arm64-release -j$(nproc)
+```
+
+Outputs `godot_project/bin/libRoRGDExtension.android.template_release.arm64.so`.
+
+### 4. Cross-Compile Windows (x86_64) Library from Linux
+
+```bash
+cmake -S source/android_port -B build/windows-x86_64-release -G Ninja \
+  -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
+  -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DROR_BUILD_TESTS=OFF
+cmake --build build/windows-x86_64-release -j$(nproc)
+```
+
+Outputs `godot_project/bin/rixof_physics.dll`.
+
+### 5. Rebuilding Shared RoR Assets (Optional)
+
+If upstream files in `resources/` are updated, regenerate `godot_project/assets/ror_shared/`:
+
+```bash
+cd godot_project
+godot4 --headless --path . --script ../scripts/build_ror_shared_assets.gd
+```
+
+---
+
+## Exporting Releases
+
+`godot_project/export_presets.cfg` intentionally contains **no signing keys, keystore paths, or passwords**. When exporting signed Android APKs locally, supply your own keystore via Godot's Export dialog or environment-backed local config outside the repository.
+
+---
+
+## Upstream Attribution & License
+
+Rixof is a derivative work based on **Rigs of Rods**.
+
+- Original Rigs of Rods authors:
+  - Copyright (c) 2005-2013 Pierre-Michel Ricordel
+  - Copyright (c) 2007-2013 Thomas Fischer
+  - Copyright (c) 2009-2025 Petr Ohlidal and Rigs of Rods contributors
+- Licensed under the **GNU General Public License v3.0 or later (GPLv3+)**. See [COPYING](COPYING) and [DEPENDENCIES.md](DEPENDENCIES.md) for details.
+- Community vehicle and terrain mods are separate works governed by their respective authors' licenses.

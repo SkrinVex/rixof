@@ -225,8 +225,12 @@ public:
     bool adjust_tether_length(int tether_id, double delta_m);
     bool remove_tether(int tether_id);
     int toggle_ties(int group = -1);
+    Dictionary get_tie_status() const;
     int toggle_lockgroups(int group = -1);
     int toggle_quick_tow_rope();
+    int toggle_hooks(int group = -1);
+    Array get_hook_infos() const;
+    Array get_active_rope_cables() const;
     Array get_active_tethers() const;
     Array get_exhaust_emitters_for(int actor_idx) const;
     Dictionary get_radiator_steam_for(int actor_idx) const;
@@ -265,6 +269,17 @@ public:
     bool repair_active_vehicle_step(double dt_sec);
     Dictionary get_actor_audio_state_for(int actor_idx) const;
     Array get_videocameras_for(int actor_idx) const;
+
+    // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
+    Array get_vehicle_seats_for(int actor_idx) const;
+    int spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin = true);
+    bool remove_dummy(int dummy_id);
+    void clear_dummies_for(int actor_idx);
+    bool set_dummy_stay_in_cabin(int dummy_id, bool stay_in_cabin);
+    void set_vehicle_dummies_stay_in_cabin(int actor_idx, bool stay_in_cabin);
+    bool set_dummy_seat_offset(int dummy_id, const Vector3& local_offset);
+    void reset_dummies_for(int actor_idx);
+    Array get_dummy_states() const;
 
     // Telemetry getters
     String  get_vehicle_name() const;

@@ -254,8 +254,12 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("adjust_tether_length", "tether_id", "delta_m"), &RoRSimulationNode::adjust_tether_length);
     ClassDB::bind_method(D_METHOD("remove_tether", "tether_id"), &RoRSimulationNode::remove_tether);
     ClassDB::bind_method(D_METHOD("toggle_ties", "group"), &RoRSimulationNode::toggle_ties, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("get_tie_status"), &RoRSimulationNode::get_tie_status);
     ClassDB::bind_method(D_METHOD("toggle_lockgroups", "group"), &RoRSimulationNode::toggle_lockgroups, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("toggle_quick_tow_rope"), &RoRSimulationNode::toggle_quick_tow_rope);
+    ClassDB::bind_method(D_METHOD("toggle_hooks", "group"), &RoRSimulationNode::toggle_hooks, DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("get_hook_infos"), &RoRSimulationNode::get_hook_infos);
+    ClassDB::bind_method(D_METHOD("get_active_rope_cables"), &RoRSimulationNode::get_active_rope_cables);
     ClassDB::bind_method(D_METHOD("get_active_tethers"), &RoRSimulationNode::get_active_tethers);
     ClassDB::bind_method(D_METHOD("get_exhaust_emitters_for", "actor_idx"), &RoRSimulationNode::get_exhaust_emitters_for);
     ClassDB::bind_method(D_METHOD("get_radiator_steam_for", "actor_idx"), &RoRSimulationNode::get_radiator_steam_for);
@@ -279,6 +283,15 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_sound_sources_for", "actor_idx"), &RoRSimulationNode::get_sound_sources_for);
     ClassDB::bind_method(D_METHOD("set_tyre_pressure", "psi"), &RoRSimulationNode::set_tyre_pressure);
     ClassDB::bind_method(D_METHOD("adjust_tyre_pressure", "delta_psi"), &RoRSimulationNode::adjust_tyre_pressure);
+    ClassDB::bind_method(D_METHOD("get_vehicle_seats_for", "actor_idx"), &RoRSimulationNode::get_vehicle_seats_for);
+    ClassDB::bind_method(D_METHOD("spawn_dummy", "actor_idx", "seat_slot", "stay_in_cabin"), &RoRSimulationNode::spawn_dummy, DEFVAL(true));
+    ClassDB::bind_method(D_METHOD("remove_dummy", "dummy_id"), &RoRSimulationNode::remove_dummy);
+    ClassDB::bind_method(D_METHOD("clear_dummies_for", "actor_idx"), &RoRSimulationNode::clear_dummies_for);
+    ClassDB::bind_method(D_METHOD("set_dummy_stay_in_cabin", "dummy_id", "stay_in_cabin"), &RoRSimulationNode::set_dummy_stay_in_cabin);
+    ClassDB::bind_method(D_METHOD("set_vehicle_dummies_stay_in_cabin", "actor_idx", "stay_in_cabin"), &RoRSimulationNode::set_vehicle_dummies_stay_in_cabin);
+    ClassDB::bind_method(D_METHOD("set_dummy_seat_offset", "dummy_id", "local_offset"), &RoRSimulationNode::set_dummy_seat_offset);
+    ClassDB::bind_method(D_METHOD("reset_dummies_for", "actor_idx"), &RoRSimulationNode::reset_dummies_for);
+    ClassDB::bind_method(D_METHOD("get_dummy_states"), &RoRSimulationNode::get_dummy_states);
     ClassDB::bind_method(D_METHOD("get_tyre_pressure"), &RoRSimulationNode::get_tyre_pressure);
     ClassDB::bind_method(D_METHOD("toggle_cruise_control"), &RoRSimulationNode::toggle_cruise_control);
     ClassDB::bind_method(D_METHOD("set_cruise_control", "enabled", "target_kmh"), &RoRSimulationNode::set_cruise_control, DEFVAL(-1.0));
@@ -1683,6 +1696,7 @@ Array RoRSimulationNode::get_flexbody_infos_for(int actor_idx) const
         const auto& ru = fb.GetRestUp();
         d["rest_up"] = Vector3(ru.x, ru.y, ru.z);
         d["index_count"] = static_cast<int>(fb.GetIndices().size());
+        d["wheel_index"] = fb.GetWheelIndex();
         out.append(d);
     }
     return out;
@@ -2456,38 +2470,166 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
         }
     }
 
-    // Gentle push-out around parked/moving vehicles so player walks around cars instead of inside them
+    // Tight real-geometry collision against vehicles (actual live cab triangles + structural nodes!)
+    // Replaces inflated world-space AABB so player can walk right up against painted fenders/bumpers at ANY angle,
+    // step directly up to open doors (open door geometry moves physically with the door!), and climb onto hoods/beds!
+    auto closestPointOnTri = [](const Ogre::Vector3& pt, const Ogre::Vector3& a, const Ogre::Vector3& b, const Ogre::Vector3& c) -> Ogre::Vector3 {
+        const Ogre::Vector3 ab = b - a;
+        const Ogre::Vector3 ac = c - a;
+        const Ogre::Vector3 ap = pt - a;
+        const float d1 = ab.dotProduct(ap);
+        const float d2 = ac.dotProduct(ap);
+        if (d1 <= 0.0f && d2 <= 0.0f) return a;
+        const Ogre::Vector3 bp = pt - b;
+        const float d3 = ab.dotProduct(bp);
+        const float d4 = ac.dotProduct(bp);
+        if (d3 >= 0.0f && d4 <= d3) return b;
+        const float vc = d1 * d4 - d3 * d2;
+        if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+            return a + ab * (d1 / std::max(1e-8f, d1 - d3));
+        const Ogre::Vector3 cp = pt - c;
+        const float d5 = ab.dotProduct(cp);
+        const float d6 = ac.dotProduct(cp);
+        if (d6 >= 0.0f && d5 <= d6) return c;
+        const float vb = d5 * d2 - d1 * d6;
+        if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+            return a + ac * (d2 / std::max(1e-8f, d2 - d6));
+        const float va = d3 * d6 - d5 * d4;
+        if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+            return b + (c - b) * ((d4 - d3) / std::max(1e-8f, (d4 - d3) + (d5 - d6)));
+        const float denom = 1.0f / std::max(1e-8f, va + vb + vc);
+        const float v_bary = vb * denom;
+        const float w_bary = vc * denom;
+        return a + ab * v_bary + ac * w_bary;
+    };
+
+    float vehicleSurfaceY = -1e9f;
     const int nAct = m_world.GetActorCount();
+    const float walkerR = 0.21f;
+    const float nodeR = 0.19f;
     for (int ai = 0; ai < nAct; ++ai)
     {
         const auto* act = m_world.GetActorAt(ai);
-        if (!act) continue;
+        if (!act || !act->ar_nodes || act->ar_num_nodes <= 0) continue;
         const auto& ab = act->ar_bounding_box;
         const Ogre::Vector3 bmin = ab.getMinimum();
         const Ogre::Vector3 bmax = ab.getMaximum();
-        if (p.y + 1.65f < bmin.y || p.y > bmax.y + 0.1f) continue;
-        const float r = 0.32f;
-        if (p.x > bmin.x - r && p.x < bmax.x + r && p.z > bmin.z - r && p.z < bmax.z + r)
+        // Fast broadphase reject only (never used as a hard collision wall!)
+        const float bpPad = 0.55f;
+        if (p.x < bmin.x - bpPad || p.x > bmax.x + bpPad ||
+            p.z < bmin.z - bpPad || p.z > bmax.z + bpPad ||
+            p.y + 1.65f < bmin.y - 0.15f || p.y > bmax.y + 0.55f)
+            continue;
+
+        // 1. Live cab triangles: accurate sheet-metal collision + roof/hood/bed walking surface!
+        const int nCabs = act->ar_num_cabs;
+        const float probesY[2] = {p.y + 0.52f, p.y + 1.24f};
+        for (int ci = 0; ci < nCabs; ++ci)
         {
-            // Allow standing cleanly ON TOP of car roof/hood!
-            if (p.y >= bmax.y - 0.35f && v.y <= 0.5f)
+            const int i0 = act->ar_cabs[ci * 3 + 0];
+            const int i1 = act->ar_cabs[ci * 3 + 1];
+            const int i2 = act->ar_cabs[ci * 3 + 2];
+            if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= act->ar_num_nodes || i1 >= act->ar_num_nodes || i2 >= act->ar_num_nodes)
                 continue;
-            float dL = p.x - (bmin.x - r);
-            float dR = (bmax.x + r) - p.x;
-            float dB = p.z - (bmin.z - r);
-            float dF = (bmax.z + r) - p.z;
-            float minD = std::min(std::min(dL, dR), std::min(dB, dF));
-            if (minD == dL)      p.x = bmin.x - r;
-            else if (minD == dR) p.x = bmax.x + r;
-            else if (minD == dB) p.z = bmin.z - r;
-            else                 p.z = bmax.z + r;
+            const Ogre::Vector3& a = act->ar_nodes[i0].AbsPosition;
+            const Ogre::Vector3& b = act->ar_nodes[i1].AbsPosition;
+            const Ogre::Vector3& c = act->ar_nodes[i2].AbsPosition;
+            const float triMinX = std::min(a.x, std::min(b.x, c.x));
+            const float triMaxX = std::max(a.x, std::max(b.x, c.x));
+            const float triMinZ = std::min(a.z, std::min(b.z, c.z));
+            const float triMaxZ = std::max(a.z, std::max(b.z, c.z));
+            if (p.x < triMinX - walkerR - 0.05f || p.x > triMaxX + walkerR + 0.05f ||
+                p.z < triMinZ - walkerR - 0.05f || p.z > triMaxZ + walkerR + 0.05f)
+                continue;
+            const float triMinY = std::min(a.y, std::min(b.y, c.y));
+            const float triMaxY = std::max(a.y, std::max(b.y, c.y));
+
+            // Check if walker can stand ON TOP of this horizontal/gently-sloped hood/roof/bed triangle
+            Ogre::Vector3 triN = (b - a).crossProduct(c - a);
+            const float triAreaSq = triN.squaredLength();
+            if (triAreaSq > 1e-5f)
+            {
+                triN /= std::sqrt(triAreaSq);
+                if (std::fabs(triN.y) > 0.55f && p.y >= triMinY - 0.45f)
+                {
+                    const Ogre::Vector3 footProbe(p.x, p.y + 0.20f, p.z);
+                    const Ogre::Vector3 qf = closestPointOnTri(footProbe, a, b, c);
+                    const float hdx = p.x - qf.x;
+                    const float hdz = p.z - qf.z;
+                    if (hdx * hdx + hdz * hdz <= 0.04f && qf.y <= p.y + 0.45f && qf.y > vehicleSurfaceY)
+                        vehicleSurfaceY = qf.y;
+                }
+            }
+
+            if (triMaxY < p.y + 0.30f || triMinY > p.y + 1.56f)
+                continue;
+            // Allow standing cleanly above roof/hood without horizontal push-off
+            if (p.y >= triMaxY - 0.24f && v.y <= 0.5f)
+                continue;
+
+            for (float py : probesY)
+            {
+                const Ogre::Vector3 probe(p.x, py, p.z);
+                const Ogre::Vector3 q = closestPointOnTri(probe, a, b, c);
+                const float dy = probe.y - q.y;
+                if (std::fabs(dy) > 0.36f)
+                    continue;
+                const float dx = p.x - q.x;
+                const float dz = p.z - q.z;
+                const float dSq = dx * dx + dz * dz;
+                if (dSq > 1e-8f && dSq < walkerR * walkerR)
+                {
+                    const float dist = std::sqrt(dSq);
+                    const float push = std::min(walkerR - dist, 0.18f);
+                    const float nx = dx / dist;
+                    const float nz = dz / dist;
+                    p.x += nx * push;
+                    p.z += nz * push;
+                    const float vn = v.x * nx + v.z * nz;
+                    if (vn < 0.0f)
+                    {
+                        v.x -= nx * vn;
+                        v.z -= nz * vn;
+                    }
+                }
+            }
+        }
+
+        // 2. Live physical nodes (wheels, bumpers, open door frames, tubular chassis without cabs)
+        for (int ni = 0; ni < act->ar_num_nodes; ++ni)
+        {
+            const auto& nd = act->ar_nodes[ni];
+            if (nd.nd_cinecam_node) continue;
+            const Ogre::Vector3& np = nd.AbsPosition;
+            if (np.y < p.y + 0.26f || np.y > p.y + 1.56f) continue;
+            if (p.y >= np.y - 0.20f && v.y <= 0.5f) continue;
+            const float dx = p.x - np.x;
+            const float dz = p.z - np.z;
+            const float dSq = dx * dx + dz * dz;
+            if (dSq > 1e-8f && dSq < nodeR * nodeR)
+            {
+                const float dist = std::sqrt(dSq);
+                const float push = std::min(nodeR - dist, 0.16f);
+                const float nx = dx / dist;
+                const float nz = dz / dist;
+                p.x += nx * push;
+                p.z += nz * push;
+                const float vn = v.x * nx + v.z * nz;
+                if (vn < 0.0f)
+                {
+                    v.x -= nx * vn;
+                    v.z -= nz * vn;
+                }
+            }
         }
     }
 
-    // Advance vertically & raycast ground/ramps/bridges (supports stepping up curbs/stairs up to 0.48m!)
+    // Advance vertically & raycast ground/ramps/bridges (supports stepping up curbs/stairs/vehicle hoods up to 0.48m!)
     p.y += v.y * fdt;
     bool grounded = false;
     float groundY = m_world.GetTerrainHeightAt(p.x, p.z);
+    if (vehicleSurfaceY > groundY && vehicleSurfaceY <= p.y + 0.48f)
+        groundY = vehicleSurfaceY;
     if (cols)
     {
         float hitDist = 2.4f;
@@ -2668,6 +2810,27 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
                         + curRight * dRest.dotProduct(rRight);
                     frameOrigin = a->ar_nodes[p].AbsPosition;
                     hasFrameRef = true;
+
+                    // Calibrate rest-pose level forward & vertical UP through the live cabin frame so sloped
+                    // dashboard/floor `cameras` nodes (e.g. MV4 26->18 at +12.4 deg) NEVER tilt the driver horizon
+                    // upward or cause sideways roll when turning your head left/right!
+                    Ogre::Vector3 levelRestFwd(rFwd.x, 0.0f, rFwd.z);
+                    if (levelRestFwd.squaredLength() > 1e-4f)
+                    {
+                        levelRestFwd.normalise();
+                        const Ogre::Vector3 levelRestUp = Ogre::Vector3::UNIT_Y;
+                        Ogre::Vector3 calFwd = fwd * levelRestFwd.dotProduct(rFwd)
+                                             + up * levelRestFwd.dotProduct(rUp)
+                                             + curRight * levelRestFwd.dotProduct(rRight);
+                        Ogre::Vector3 calUp  = fwd * levelRestUp.dotProduct(rFwd)
+                                             + up * levelRestUp.dotProduct(rUp)
+                                             + curRight * levelRestUp.dotProduct(rRight);
+                        if (calFwd.squaredLength() > 1e-4f && calUp.squaredLength() > 1e-4f)
+                        {
+                            fwd = calFwd.normalisedCopy();
+                            up  = calUp.normalisedCopy();
+                        }
+                    }
                 }
             }
         }
@@ -2735,47 +2898,79 @@ Array RoRSimulationNode::get_headlight_transforms() const
 
     const Ogre::Vector3 center = a->GetPosition();
 
-    // 1. Prefer real forward-facing 'f' flares parsed from the .truck file (zero hardcode!)
-    std::vector<Ogre::Vector3> frontFlares;
+    // 1. Collect real forward-facing front light sources from .truck flares (both 'f' and user 'u' headlights/aux lights!)
+    //    Split into primary lower headlights (grille/bumper level) vs secondary/roof/aux lights so roof cab markers
+    //    never hijack primary road beams and multi-lamp vehicles illuminate cleanly with up to 4 SpotLights!
+    float minNodeUp = 1e9f, maxNodeUp = -1e9f;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        if (a->ar_nodes[i].nd_tyre_node) continue;
+        const float u = (a->ar_nodes[i].AbsPosition - center).dotProduct(up);
+        if (u < minNodeUp) minNodeUp = u;
+        if (u > maxNodeUp) maxNodeUp = u;
+    }
+    const float bodyH = std::max(0.6f, maxNodeUp - minNodeUp);
+    const float roofSplitUp = minNodeUp + bodyH * 0.62f;
+
+    std::vector<Ogre::Vector3> primaryFront;
+    std::vector<Ogre::Vector3> auxFront;
     for (const auto& fl : a->ar_flares)
     {
-        if (fl.type != 'f') continue;
+        const bool isMainType = (fl.type == 'f');
+        const bool isUserFront = (fl.type == 'u' && (fl.controlNumber == 1 || fl.controlNumber == 2 || fl.controlNumber == 3 || fl.controlNumber >= 6));
+        if (!isMainType && !isUserFront) continue;
         std::string lowMat = fl.material;
         Ogre::StringUtil::toLowerCase(lowMat);
-        if (lowMat.find("red") != std::string::npos) continue;
+        if (lowMat.find("red") != std::string::npos || lowMat.find("tail") != std::string::npos ||
+            lowMat.find("brake") != std::string::npos || lowMat.find("beacon") != std::string::npos ||
+            lowMat.find("strobe") != std::string::npos || lowMat.find("blink") != std::string::npos ||
+            lowMat.find("amber") != std::string::npos || lowMat.find("orange") != std::string::npos)
+            continue;
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
         Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
         Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
         Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
         Ogre::Vector3 nrm = dy.crossProduct(dx).normalisedCopy();
-        Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy + fl.offsetZ * nrm;
-        if ((pos - center).dotProduct(fwd) > 0.25f)
-            frontFlares.push_back(pos);
+        Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.05f * fl.offsetZ * nrm;
+        const Ogre::Vector3 rel = pos - center;
+        if (rel.dotProduct(fwd) <= 0.20f)
+            continue;
+        const float relUp = rel.dotProduct(up);
+        const bool isRoofOrAux = (relUp > roofSplitUp) || (fl.type == 'u' && fl.controlNumber >= 2);
+        if (isRoofOrAux)
+            auxFront.push_back(pos);
+        else
+            primaryFront.push_back(pos);
     }
 
-    if (!frontFlares.empty())
-    {
-        // Limit to 2 representative SpotLights (leftmost + rightmost) for mobile GPU performance
-        if (frontFlares.size() <= 2)
+    auto appendPair = [&](const std::vector<Ogre::Vector3>& pts) {
+        if (pts.empty()) return;
+        if (pts.size() <= 2)
         {
-            for (const auto& p : frontFlares)
+            for (const auto& p : pts)
                 out.append(Transform3D(basis, Vector3(p.x, p.y, p.z)));
+            return;
         }
-        else
+        Ogre::Vector3 leftP = pts[0], rightP = pts[0];
+        float minR = (pts[0] - center).dotProduct(right);
+        float maxR = minR;
+        for (const auto& p : pts)
         {
-            Ogre::Vector3 leftP = frontFlares[0], rightP = frontFlares[0];
-            float minR = (frontFlares[0] - center).dotProduct(right);
-            float maxR = minR;
-            for (const auto& p : frontFlares)
-            {
-                float r = (p - center).dotProduct(right);
-                if (r < minR) { minR = r; leftP = p; }
-                if (r > maxR) { maxR = r; rightP = p; }
-            }
-            out.append(Transform3D(basis, Vector3(leftP.x, leftP.y, leftP.z)));
-            out.append(Transform3D(basis, Vector3(rightP.x, rightP.y, rightP.z)));
+            const float r = (p - center).dotProduct(right);
+            if (r < minR) { minR = r; leftP = p; }
+            if (r > maxR) { maxR = r; rightP = p; }
         }
-        return out;
+        out.append(Transform3D(basis, Vector3(leftP.x, leftP.y, leftP.z)));
+        out.append(Transform3D(basis, Vector3(rightP.x, rightP.y, rightP.z)));
+    };
+
+    if (!primaryFront.empty() || !auxFront.empty())
+    {
+        appendPair(primaryFront);
+        if (primaryFront.empty() || a->ar_headlight_mode >= 2 || a->ar_fog_lights_on)
+            appendPair(auxFront);
+        if (!out.is_empty())
+            return out;
     }
 
     // 2. Generic fallback for vehicles without forward 'f' flares: derive symmetric front headlight positions from chassis bounds
@@ -2960,6 +3155,25 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
     const Ogre::Vector3 actorCtr = a->GetOrbitCenter();
     const Ogre::Vector3 actorFwd = a->GetDirection();
 
+    // Detect dual-projector front headlights (e.g. Gavril MV4 outer low-beam size=0.6 vs inner high-beam size=0.35)
+    // so LOW beam lights ONLY the outer low-beam projector and HIGH beam lights BOTH outer + inner projectors!
+    bool hasOuterMainBulb = false;
+    for (const auto& fl : a->ar_flares)
+    {
+        if (fl.type != 'f' || fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
+            continue;
+        if (fl.size < 0.45f) continue;
+        Ogre::Vector3 pR = a->ar_nodes[fl.refNode].AbsPosition;
+        Ogre::Vector3 dX = a->ar_nodes[fl.xNode].AbsPosition - pR;
+        Ogre::Vector3 dY = a->ar_nodes[fl.yNode].AbsPosition - pR;
+        Ogre::Vector3 pF = pR + fl.offsetX * dX + fl.offsetY * dY;
+        if ((pF - actorCtr).dotProduct(actorFwd) > 0.25f)
+        {
+            hasOuterMainBulb = true;
+            break;
+        }
+    }
+
     for (const auto& fl : a->ar_flares)
     {
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
@@ -2971,6 +3185,54 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
         Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
         Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
+
+        // Realistic crash lamp failure (like BeamNG): if the headlight/taillight housing crumpled
+        // (>12% strain, OR damaged housing node with >5.5% deformation, OR a broken beam right at refNode), the bulb breaks!
+        float lampHealth = 1.0f;
+        if (a->ar_exploded)
+        {
+            lampHealth = 0.0f;
+        }
+        else if (fl.refNode < static_cast<int>(a->ar_initial_node_positions.size()) &&
+                 fl.xNode < static_cast<int>(a->ar_initial_node_positions.size()) &&
+                 fl.yNode < static_cast<int>(a->ar_initial_node_positions.size()))
+        {
+            const Ogre::Vector3& r0 = a->ar_initial_node_positions[fl.refNode];
+            const float restLx = r0.distance(a->ar_initial_node_positions[fl.xNode]);
+            const float restLy = r0.distance(a->ar_initial_node_positions[fl.yNode]);
+            const float curLx = dx.length();
+            const float curLy = dy.length();
+            const float strainX = (restLx > 0.05f) ? std::fabs(curLx - restLx) / restLx : 0.0f;
+            const float strainY = (restLy > 0.05f) ? std::fabs(curLy - restLy) / restLy : 0.0f;
+            const float maxStrain = std::max(strainX, strainY);
+            const bool nodeDmg = a->ar_nodes[fl.refNode].nd_damaged || a->ar_nodes[fl.xNode].nd_damaged || a->ar_nodes[fl.yNode].nd_damaged;
+            bool brokenHousing = false;
+            if (nodeDmg && a->GetBrokenBeamCount() > 0)
+            {
+                const auto* refPtr = &a->ar_nodes[fl.refNode];
+                for (int bi = 0; bi < a->ar_num_beams; ++bi)
+                {
+                    if (a->ar_beams[bi].bm_broken && (a->ar_beams[bi].p1 == refPtr || a->ar_beams[bi].p2 == refPtr))
+                    {
+                        brokenHousing = true;
+                        break;
+                    }
+                }
+            }
+            if (brokenHousing || maxStrain > 0.095f || (nodeDmg && maxStrain > 0.035f))
+            {
+                lampHealth = 0.0f;
+            }
+            else if (maxStrain > 0.065f || (nodeDmg && maxStrain > 0.022f))
+            {
+                // Damaged housing flickers erratically before dying completely
+                const float flk = std::sin(a->ar_beacon_timer * 37.0f + static_cast<float>(fl.refNode) * 1.7f);
+                lampHealth = (flk > 0.15f) ? 0.55f : 0.0f;
+            }
+        }
+        if (lampHealth <= 0.01f)
+            continue;
+
         Ogre::Vector3 nrm = dy.crossProduct(dx).normalisedCopy();
         Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.05f * fl.offsetZ * nrm;
 
@@ -3005,18 +3267,24 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
             else
             {
                 effType = 'f';
-                // Distinguish dual-projector optics (e.g. Gavril MV4 outer low-beam size=0.6 vs inner high-beam size=0.35):
-                // Both rings glow crisply on LOW beam (like authentic RoR), while HIGH beam kicks the inner projector blazing cool-white!
+                // Dual-projector optics (e.g. Gavril MV4 outer low-beam size=0.6 vs inner high-beam size=0.35):
+                // LOW beam (mode == 1) lights ONLY the outer low-beam projector; HIGH beam (mode == 2) lights BOTH!
                 const bool isInnerAuxBulb = (fl.size > 0.01f && fl.size < 0.45f);
-                if (a->ar_headlight_mode >= 2)
+                if (isInnerAuxBulb && hasOuterMainBulb)
                 {
-                    col = isInnerAuxBulb ? Color(0.92f, 0.97f, 1.0f, 1.0f) : Color(1.0f, 0.99f, 0.96f, 1.0f);
-                    energy = isInnerAuxBulb ? 5.40f : 4.60f;
+                    active = hasPower && (a->ar_headlight_mode >= 2);
+                    col = Color(0.92f, 0.97f, 1.0f, 1.0f);
+                    energy = 4.60f;
+                }
+                else if (a->ar_headlight_mode >= 2)
+                {
+                    col = Color(0.98f, 0.99f, 1.0f, 1.0f);
+                    energy = 4.20f;
                 }
                 else
                 {
                     col = Color(1.0f, 0.97f, 0.92f, 1.0f);
-                    energy = isInnerAuxBulb ? 3.40f : 4.20f;
+                    energy = 3.80f;
                 }
             }
         }
@@ -3082,6 +3350,7 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
             energy = 2.0f;
         }
         if (!active) continue;
+        energy *= lampHealth;
 
         int merged = -1;
         // Keep front headlight bulbs SEPARATE (6cm merge threshold) so dual-projector optics (e.g. MV4 outer+inner rings)
@@ -3132,16 +3401,17 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         // - Inner projector (size 0.30..0.44, e.g. MV4 inner ring 0.35): 10.8 cm
         // - Small parking/marker corner (size < 0.30, e.g. MV4 u:1 0.26): 7.5 cm
         // Still capped <= 14.2 cm so huge Scania size=2 flares NEVER bleed onto adjacent white bumpers!
-        float rad = 0.11f;
+        float rad = 0.105f;
         if (cl.type == 'f')
         {
-            float baseBulbRad = (cl.maxSize >= 0.45f) ? 0.128f : ((cl.maxSize >= 0.30f) ? 0.104f : 0.045f);
-            rad = Ogre::Math::Clamp(halfDiag + baseBulbRad, 0.045f, 0.132f);
+            // Tight per-projector radius (reaches recessed MV4 projector ring ~10cm deep without overlapping adjacent bulb at 13.9cm!)
+            float baseBulbRad = (cl.maxSize >= 0.45f) ? 0.118f : ((cl.maxSize >= 0.30f) ? 0.106f : 0.042f);
+            rad = Ogre::Math::Clamp(halfDiag + baseBulbRad, 0.042f, 0.124f);
         }
         else
         {
-            float effSize = std::min(cl.maxSize, 0.24f);
-            rad = Ogre::Math::Clamp(halfDiag + std::max(0.07f, effSize * 0.45f), 0.09f, 0.24f);
+            float effSize = std::min(cl.maxSize, 0.22f);
+            rad = Ogre::Math::Clamp(halfDiag + std::max(0.06f, effSize * 0.40f), 0.08f, 0.22f);
         }
         Dictionary d;
         d["pos"] = Vector3(center.x, center.y, center.z);
@@ -3149,6 +3419,19 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         d["color"] = cl.col;
         d["energy"] = static_cast<double>(cl.energy);
         d["type"] = String::chr(cl.type);
+        // Outward optical direction so shader surface emission ONLY illuminates lenses facing the beam
+        // (prevents circular glow blobs bleeding onto hoods, roofs, fenders, or interior backsides!)
+        Ogre::Vector3 aimDir = Ogre::Vector3::ZERO;
+        const float fwdDot = (center - actorCtr).dotProduct(actorFwd);
+        if (cl.type == 'f')
+            aimDir = actorFwd;
+        else if (cl.type == 'b' || cl.type == 't' || cl.type == 'R')
+            aimDir = -actorFwd;
+        else if (fwdDot > 0.40f)
+            aimDir = actorFwd;
+        else if (fwdDot < -0.40f)
+            aimDir = -actorFwd;
+        d["dir"] = Vector3(aimDir.x, aimDir.y, aimDir.z);
         out.append(d);
     }
     return out;
@@ -3163,33 +3446,42 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
         const auto& wh = a->ar_wheels[wi];
-        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+        if (wh.wh_is_detached || a->IsWheelShredded(wi) || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+            continue;
+        Ogre::Vector3 axisCheck = wh.wh_axis_node_1->AbsPosition - wh.wh_axis_node_0->AbsPosition;
+        if (axisCheck.squaredLength() < 0.0016f) // collapsed hub (< 4cm)
             continue;
 
         float maxSlip = 0.0f;
         float maxAvgSlip = 0.0f;
+        float totalNormalForce = 0.0f;
         float minY = 1e9f;
         int groundedCnt = 0;
         const RoR::ground_model_t* lastGm = nullptr;
         for (int j = 0; j < wh.wh_num_nodes; ++j)
         {
             const RoR::node_t* n = wh.wh_nodes[j];
-            if (n && (n->nd_has_ground_contact || n->nd_has_mesh_contact))
+            if (!n || !(n->nd_has_ground_contact || n->nd_has_mesh_contact))
+                continue;
+            // Ignore self-contact against own bent fender/body submesh so a jammed wheel rubbing bodywork NEVER smokes!
+            const bool isRealSurface = n->nd_has_ground_contact ||
+                (n->nd_last_collision_gm != nullptr && n->nd_last_collision_gm != &a->ar_submesh_ground_model);
+            if (!isRealSurface)
+                continue;
+            if (n->AbsPosition.y < minY) minY = n->AbsPosition.y;
+            totalNormalForce += n->nd_last_collision_force.length();
+            // Authentic upstream RoR GfxActor.cpp:673 slip metric: min(last_slip_len, avg_collision_slip)
+            float slipv = n->nd_last_collision_slip.length();
+            float effSlip = std::min(slipv, n->nd_avg_collision_slip);
+            if (effSlip > maxSlip) maxSlip = effSlip;
+            if (n->nd_avg_collision_slip > maxAvgSlip) maxAvgSlip = n->nd_avg_collision_slip;
+            if (n->nd_last_collision_gm)
             {
-                if (n->AbsPosition.y < minY) minY = n->AbsPosition.y;
-                // Authentic upstream RoR GfxActor.cpp:673 slip metric: min(last_slip_len, avg_collision_slip)
-                float slipv = n->nd_last_collision_slip.length();
-                float effSlip = std::min(slipv, n->nd_avg_collision_slip);
-                if (effSlip > maxSlip) maxSlip = effSlip;
-                if (n->nd_avg_collision_slip > maxAvgSlip) maxAvgSlip = n->nd_avg_collision_slip;
-                if (n->nd_last_collision_gm)
-                {
-                    // Prefer HARD road/asphalt/concrete contact over underlying terrain sand when wheel rides road edges!
-                    if (!lastGm || (lastGm->fx_type != RoR::Collisions::FX_HARD && n->nd_last_collision_gm->fx_type == RoR::Collisions::FX_HARD))
-                        lastGm = n->nd_last_collision_gm;
-                }
-                groundedCnt++;
+                // Prefer HARD road/asphalt/concrete contact over underlying terrain sand when wheel rides road edges!
+                if (!lastGm || (lastGm->fx_type != RoR::Collisions::FX_HARD && n->nd_last_collision_gm->fx_type == RoR::Collisions::FX_HARD))
+                    lastGm = n->nd_last_collision_gm;
             }
+            groundedCnt++;
         }
         if (groundedCnt <= 0)
             continue;
@@ -3220,6 +3512,8 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
         d["avg_slip"] = static_cast<double>(maxAvgSlip);
         d["speed_ms"] = static_cast<double>(groundSpeed);
         d["wheel_speed_ms"] = static_cast<double>(wheelTangential);
+        d["normal_force"] = static_cast<double>(totalNormalForce);
+        d["throttle"] = static_cast<double>(a->ar_engine ? a->ar_engine->getAcc() : 0.0f);
         d["fx_type"] = lastGm ? static_cast<int>(lastGm->fx_type) : static_cast<int>(RoR::Collisions::FX_HARD);
         d["fx_color"] = lastGm
             ? Color(lastGm->fx_colour.r, lastGm->fx_colour.g, lastGm->fx_colour.b, 1.0f)
@@ -4315,6 +4609,16 @@ int RoRSimulationNode::toggle_ties(int group)
     return m_world.ToggleTiesForActor(m_world.GetActiveActorIndex(), group);
 }
 
+Dictionary RoRSimulationNode::get_tie_status() const
+{
+    auto st = m_world.GetTieStatusForActor(m_world.GetActiveActorIndex());
+    Dictionary d;
+    d["total"] = st.totalCount;
+    d["tied"] = st.tiedCount;
+    d["is_crane_ties"] = st.isCraneTies;
+    return d;
+}
+
 int RoRSimulationNode::toggle_lockgroups(int group)
 {
     return m_world.ToggleLockGroupsForActor(m_world.GetActiveActorIndex(), group);
@@ -4325,12 +4629,61 @@ int RoRSimulationNode::toggle_quick_tow_rope()
     return m_world.ToggleQuickTowRope(m_world.GetActiveActorIndex());
 }
 
+int RoRSimulationNode::toggle_hooks(int group)
+{
+    return m_world.ToggleHooksForActor(m_world.GetActiveActorIndex(), group);
+}
+
+Array RoRSimulationNode::get_hook_infos() const
+{
+    Array out;
+    const int activeIdx = m_world.GetActiveActorIndex();
+    const auto* a = m_world.GetActorAt(activeIdx);
+    auto infos = m_world.GetHookInfosForActor(activeIdx);
+    for (const auto& info : infos)
+    {
+        Dictionary d;
+        d["hook_idx"] = info.hookIdx;
+        d["group"] = info.hookGroup;
+        d["node"] = static_cast<int>(info.hookNode);
+        d["state"] = info.state;
+        d["locked"] = (info.state >= 1);
+        d["target_actor"] = info.targetActor;
+        d["target_node"] = static_cast<int>(info.targetNode);
+        d["auto_lock"] = info.autoLock;
+        d["visible"] = info.visible;
+        bool fromSec = false;
+        if (a && info.hookIdx >= 0 && info.hookIdx < static_cast<int>(a->ar_hooks.size()))
+            fromSec = a->ar_hooks[static_cast<size_t>(info.hookIdx)].fromHooksSection;
+        d["from_hooks_section"] = fromSec;
+        d["is_crane_hook"] = fromSec;
+        out.append(d);
+    }
+    return out;
+}
+
+Array RoRSimulationNode::get_active_rope_cables() const
+{
+    Array out;
+    auto cables = m_world.GetActiveRopeCables();
+    for (const auto& cv : cables)
+    {
+        Dictionary d;
+        d["pos_a"] = Vector3(cv.posA.x, cv.posA.y, cv.posA.z);
+        d["pos_b"] = Vector3(cv.posB.x, cv.posB.y, cv.posB.z);
+        d["kind"] = cv.kind;
+        d["radius"] = static_cast<double>(cv.radius);
+        out.append(d);
+    }
+    return out;
+}
+
 Array RoRSimulationNode::get_active_tethers() const
 {
     Array out;
     for (const auto& t : m_world.GetTethers())
     {
-        if (!t.active || t.broken) continue;
+        if (!t.active || t.broken || t.invisible) continue;
         const auto* a = m_world.GetActorAt(t.actorA);
         if (!a || t.nodeA < 0 || t.nodeA >= a->ar_num_nodes) continue;
         const Ogre::Vector3 pA = a->ar_nodes[t.nodeA].AbsPosition;
@@ -4404,6 +4757,8 @@ Array RoRSimulationNode::drain_spark_events()
             d["pos"] = Vector3(sp.pos.x, sp.pos.y, sp.pos.z);
             d["vel"] = Vector3(sp.vel.x, sp.vel.y, sp.vel.z);
             d["intensity"] = static_cast<double>(sp.intensity);
+            d["actor_idx"] = ai;
+            d["kind"] = static_cast<int>(sp.kind);
             out.append(d);
         }
         a->ar_spark_events.clear();
@@ -4636,6 +4991,89 @@ Array RoRSimulationNode::get_videocameras_for(int actor_idx) const
         d["mode"] = vc.mode;
         d["is_mirror"] = (vc.role == -1 || vc.role == 1);
         d["material"] = String(vc.materialName.c_str());
+        out.append(d);
+    }
+    return out;
+}
+
+Array RoRSimulationNode::get_vehicle_seats_for(int actor_idx) const
+{
+    Array out;
+    const auto seats = m_world.GetVehicleSeatsFor(actor_idx);
+    for (const auto& s : seats)
+    {
+        Dictionary d;
+        d["slot"] = s.slot;
+        d["label"] = String(s.label.c_str());
+        d["local_pos"] = Vector3(s.localPos.x, s.localPos.y, s.localPos.z);
+        d["is_single_seat"] = s.isSingleSeatCab;
+        d["has_steer"] = s.hasSteeringWheel;
+        out.append(d);
+    }
+    return out;
+}
+
+int RoRSimulationNode::spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin)
+{
+    return m_world.SpawnDummy(actor_idx, seat_slot, stay_in_cabin);
+}
+
+bool RoRSimulationNode::remove_dummy(int dummy_id)
+{
+    return m_world.RemoveDummy(dummy_id);
+}
+
+void RoRSimulationNode::clear_dummies_for(int actor_idx)
+{
+    m_world.ClearDummiesForActor(actor_idx, false);
+}
+
+bool RoRSimulationNode::set_dummy_stay_in_cabin(int dummy_id, bool stay_in_cabin)
+{
+    return m_world.SetDummyStayInCabin(dummy_id, stay_in_cabin);
+}
+
+void RoRSimulationNode::set_vehicle_dummies_stay_in_cabin(int actor_idx, bool stay_in_cabin)
+{
+    m_world.SetVehicleDummiesStayInCabin(actor_idx, stay_in_cabin);
+}
+
+bool RoRSimulationNode::set_dummy_seat_offset(int dummy_id, const Vector3& local_offset)
+{
+    return m_world.SetDummySeatOffset(dummy_id, Ogre::Vector3(local_offset.x, local_offset.y, local_offset.z));
+}
+
+void RoRSimulationNode::reset_dummies_for(int actor_idx)
+{
+    m_world.ResetDummiesForActor(actor_idx);
+}
+
+Array RoRSimulationNode::get_dummy_states() const
+{
+    Array out;
+    const auto& dummies = m_world.GetDummies();
+    for (const auto& dm : dummies)
+    {
+        Dictionary d;
+        d["id"] = dm.id;
+        d["actor_idx"] = dm.actorIdx;
+        d["seat_slot"] = dm.seatSlot;
+        d["seat_label"] = String(dm.seatLabel.c_str());
+        d["stay_in_cabin"] = dm.stayInCabin;
+        d["ragdoll_in_cabin"] = dm.ragdollInCabin;
+        d["ejected"] = dm.ejected;
+        d["peak_g"] = static_cast<double>(dm.peakImpactG);
+        d["head_pos"] = Vector3(dm.headPos.x, dm.headPos.y, dm.headPos.z);
+        d["head_fwd"] = Vector3(dm.headFwd.x, dm.headFwd.y, dm.headFwd.z);
+        d["head_up"] = Vector3(dm.headUp.x, dm.headUp.y, dm.headUp.z);
+        d["seat_pos"] = Vector3(dm.seatWorldPos.x, dm.seatWorldPos.y, dm.seatWorldPos.z);
+        d["manual_offset"] = Vector3(dm.manualOffset.x, dm.manualOffset.y, dm.manualOffset.z);
+
+        PackedVector3Array pts;
+        pts.resize(RoR::CrashDummy::NUM_NODES);
+        for (int i = 0; i < RoR::CrashDummy::NUM_NODES; ++i)
+            pts.set(i, Vector3(dm.pos[i].x, dm.pos[i].y, dm.pos[i].z));
+        d["nodes"] = pts;
         out.append(d);
     }
     return out;

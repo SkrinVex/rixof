@@ -1,0 +1,1221 @@
+/*
+    This source file is part of Rigs of Rods Android Port (Rixof)
+    Rotation-Invariant Car-Local Seated Hybrid III Dummy Physics +
+    120 Hz 12-Node In-Cabin Limp Ragdoll (crash & rollover!) +
+    120 Hz World-Space Ejection Ragdoll with 2-Box OBB Vehicle Collision +
+    Auto Seat Detector (including single-seat special equipment) & 6-DOF Head-Cam.
+*/
+
+#include "RoRDummy.h"
+#include "RoRActor.h"
+#include "Collisions.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace RoR {
+
+namespace {
+
+struct LiveActorFrame
+{
+    Ogre::Vector3 origin{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 fwd{-1.0f, 0.0f, 0.0f};
+    Ogre::Vector3 up{0.0f, 1.0f, 0.0f};
+    Ogre::Vector3 right{0.0f, 0.0f, -1.0f};
+};
+
+// Strictly SO(3) rotation-invariant & translation-invariant rigid chassis frame!
+LiveActorFrame ComputeLiveActorFrame(const Actor& actor)
+{
+    LiveActorFrame f;
+    if (actor.ar_num_nodes > 0 && actor.ar_nodes)
+    {
+        if (!actor.ar_orbit_nodes.empty())
+        {
+            Ogre::Vector3 sum = Ogre::Vector3::ZERO;
+            int cnt = 0;
+            for (NodeNum_t ni : actor.ar_orbit_nodes)
+            {
+                if (ni < actor.ar_num_nodes)
+                {
+                    sum += actor.ar_nodes[ni].AbsPosition;
+                    ++cnt;
+                }
+            }
+            if (cnt > 0) f.origin = sum / static_cast<float>(cnt);
+            else f.origin = actor.GetPosition();
+        }
+        else
+        {
+            f.origin = actor.GetPosition();
+        }
+    }
+
+    f.fwd = actor.GetDirection();
+    if (f.fwd.squaredLength() < 1e-5f) f.fwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
+    else f.fwd.normalise();
+
+    f.up = actor.GetUp();
+    if (f.up.squaredLength() < 1e-5f) f.up = Ogre::Vector3::UNIT_Y;
+    else f.up.normalise();
+
+    f.right = f.fwd.crossProduct(f.up);
+    if (f.right.squaredLength() < 1e-5f) f.right = Ogre::Vector3(0.0f, 0.0f, -1.0f);
+    else f.right.normalise();
+
+    f.up = f.right.crossProduct(f.fwd).normalisedCopy();
+    return f;
+}
+
+Ogre::Vector3 ComputeActorVelocity(const Actor& actor)
+{
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes)
+        return Ogre::Vector3::ZERO;
+    if (!actor.ar_orbit_nodes.empty())
+    {
+        Ogre::Vector3 sum = Ogre::Vector3::ZERO;
+        int cnt = 0;
+        for (NodeNum_t ni : actor.ar_orbit_nodes)
+        {
+            if (ni < actor.ar_num_nodes)
+            {
+                sum += actor.ar_nodes[ni].Velocity;
+                ++cnt;
+            }
+        }
+        if (cnt > 0) return sum / static_cast<float>(cnt);
+    }
+    return actor.ar_nodes[0].Velocity;
+}
+
+LiveActorFrame ComputeCanonicalInitFrame(const Actor& actor)
+{
+    LiveActorFrame f;
+    if (actor.ar_num_nodes <= 0 || actor.ar_initial_node_positions.size() < static_cast<size_t>(actor.ar_num_nodes))
+        return ComputeLiveActorFrame(actor);
+
+    if (!actor.ar_orbit_nodes.empty())
+    {
+        Ogre::Vector3 sum = Ogre::Vector3::ZERO;
+        int cnt = 0;
+        for (NodeNum_t ni : actor.ar_orbit_nodes)
+        {
+            if (ni < actor.ar_num_nodes)
+            {
+                sum += actor.ar_initial_node_positions[ni];
+                ++cnt;
+            }
+        }
+        if (cnt > 0) f.origin = sum / static_cast<float>(cnt);
+    }
+    else
+    {
+        Ogre::Vector3 sum = Ogre::Vector3::ZERO;
+        for (int i = 0; i < actor.ar_num_nodes; ++i)
+            sum += actor.ar_initial_node_positions[i];
+        f.origin = sum / static_cast<float>(actor.ar_num_nodes);
+    }
+
+    if (actor.ar_main_camera_node_pos >= 0 && actor.ar_main_camera_node_pos < actor.ar_num_nodes &&
+        actor.ar_main_camera_node_dir >= 0 && actor.ar_main_camera_node_dir < actor.ar_num_nodes)
+    {
+        Ogre::Vector3 d = actor.ar_main_camera_dir_corr *
+            (actor.ar_initial_node_positions[actor.ar_main_camera_node_pos] -
+             actor.ar_initial_node_positions[actor.ar_main_camera_node_dir]);
+        if (d.squaredLength() > 1e-5f) f.fwd = d.normalisedCopy();
+    }
+
+    if (actor.ar_main_camera_node_pos >= 0 && actor.ar_main_camera_node_pos < actor.ar_num_nodes &&
+        actor.ar_main_camera_node_roll >= 0 && actor.ar_main_camera_node_roll < actor.ar_num_nodes)
+    {
+        Ogre::Vector3 rollV = actor.ar_main_camera_dir_corr *
+            (actor.ar_initial_node_positions[actor.ar_main_camera_node_pos] -
+             actor.ar_initial_node_positions[actor.ar_main_camera_node_roll]);
+        Ogre::Vector3 u = actor.ar_camera_up_sign * f.fwd.crossProduct(rollV);
+        if (u.squaredLength() > 1e-5f)
+        {
+            u.normalise();
+            if (u.y < 0.0f) u = -u;
+            f.up = u;
+        }
+    }
+
+    f.right = f.fwd.crossProduct(f.up);
+    if (f.right.squaredLength() < 1e-5f) f.right = Ogre::Vector3(0.0f, 0.0f, -1.0f);
+    else f.right.normalise();
+    f.up = f.right.crossProduct(f.fwd).normalisedCopy();
+    return f;
+}
+
+inline Ogre::Vector3 ToLocal(const LiveActorFrame& f, const Ogre::Vector3& worldPt)
+{
+    const Ogre::Vector3 rel = worldPt - f.origin;
+    return Ogre::Vector3(rel.dotProduct(f.right), rel.dotProduct(f.up), rel.dotProduct(f.fwd));
+}
+
+inline Ogre::Vector3 ToLocalDir(const LiveActorFrame& f, const Ogre::Vector3& worldVec)
+{
+    return Ogre::Vector3(worldVec.dotProduct(f.right), worldVec.dotProduct(f.up), worldVec.dotProduct(f.fwd));
+}
+
+inline Ogre::Vector3 ToWorld(const LiveActorFrame& f, const Ogre::Vector3& localPt)
+{
+    return f.origin + f.right * localPt.x + f.up * localPt.y + f.fwd * localPt.z;
+}
+
+inline Ogre::Vector3 ToWorldDir(const LiveActorFrame& f, const Ogre::Vector3& localDir)
+{
+    return f.right * localDir.x + f.up * localDir.y + f.fwd * localDir.z;
+}
+
+inline Ogre::Vector3 ClampVecLen(const Ogre::Vector3& v, float maxLen)
+{
+    const float l2 = v.squaredLength();
+    if (l2 > maxLen * maxLen && l2 > 1e-8f)
+        return v * (maxLen / std::sqrt(l2));
+    return v;
+}
+
+inline void SolveDistanceConstraint(
+    Ogre::Vector3& a, float invMassA,
+    Ogre::Vector3& b, float invMassB,
+    float restLen, float compliance = 1.0f)
+{
+    const float wSum = invMassA + invMassB;
+    if (wSum <= 1e-6f) return;
+    Ogre::Vector3 delta = b - a;
+    const float len = delta.length();
+    if (len <= 1e-5f) return;
+    const float diff = (len - restLen) / len * compliance;
+    a += delta * (diff * (invMassA / wSum));
+    b -= delta * (diff * (invMassB / wSum));
+}
+
+inline void SolveMinDistance(
+    Ogre::Vector3& a, float invMassA,
+    Ogre::Vector3& b, float invMassB,
+    float minLen, float stiffness = 0.7f)
+{
+    const float wSum = invMassA + invMassB;
+    if (wSum <= 1e-6f) return;
+    Ogre::Vector3 delta = b - a;
+    const float len = delta.length();
+    if (len <= 1e-5f || len >= minLen) return;
+    const float diff = (len - minLen) / len * stiffness;
+    a += delta * (diff * (invMassA / wSum));
+    b -= delta * (diff * (invMassB / wSum));
+}
+
+inline void SolveMaxDistance(
+    Ogre::Vector3& a, float invMassA,
+    Ogre::Vector3& b, float invMassB,
+    float maxLen, float stiffness = 0.9f)
+{
+    const float wSum = invMassA + invMassB;
+    if (wSum <= 1e-6f) return;
+    Ogre::Vector3 delta = b - a;
+    const float len = delta.length();
+    if (len <= maxLen || len <= 1e-5f) return;
+    const float diff = (len - maxLen) / len * stiffness;
+    a += delta * (diff * (invMassA / wSum));
+    b -= delta * (diff * (invMassB / wSum));
+}
+
+void SolveRagdollAnatomicalConstraints(CrashDummy& dummy)
+{
+    auto& P = dummy.pos;
+    const auto& W = dummy.invMass;
+    SolveDistanceConstraint(P[0], W[0], P[1], W[1], 0.28f, 1.0f);
+    SolveDistanceConstraint(P[1], W[1], P[2], W[2], 0.135f, 1.0f);
+    SolveDistanceConstraint(P[2], W[2], P[3], W[3], 0.135f, 1.0f);
+    SolveMinDistance(P[0], W[0], P[2], W[2], 0.36f, 0.75f);
+    SolveMinDistance(P[1], W[1], P[3], W[3], 0.22f, 0.85f);
+
+    SolveDistanceConstraint(P[1], W[1], P[4], W[4], 0.29f, 0.95f);
+    SolveDistanceConstraint(P[4], W[4], P[5], W[5], 0.24f, 0.95f);
+    SolveDistanceConstraint(P[1], W[1], P[6], W[6], 0.29f, 0.95f);
+    SolveDistanceConstraint(P[6], W[6], P[7], W[7], 0.24f, 0.95f);
+    SolveMinDistance(P[4], W[4], P[6], W[6], 0.30f, 0.55f);
+
+    SolveDistanceConstraint(P[0], W[0], P[8], W[8], 0.38f, 0.95f);
+    SolveDistanceConstraint(P[8], W[8], P[9], W[9], 0.37f, 0.95f);
+    SolveDistanceConstraint(P[0], W[0], P[10], W[10], 0.38f, 0.95f);
+    SolveDistanceConstraint(P[10], W[10], P[11], W[11], 0.37f, 0.95f);
+    SolveMinDistance(P[8], W[8], P[10], W[10], 0.20f, 0.55f);
+    SolveMaxDistance(P[8], W[8], P[10], W[10], 0.48f, 0.60f);
+}
+
+void UpdateRagdollHeadOrientation(CrashDummy& dummy)
+{
+    dummy.headPos = dummy.pos[CrashDummy::N_HEAD];
+    Ogre::Vector3 spineUp = dummy.pos[CrashDummy::N_HEAD] - dummy.pos[CrashDummy::N_NECK];
+    if (spineUp.squaredLength() < 1e-5f) spineUp = Ogre::Vector3::UNIT_Y;
+    else spineUp.normalise();
+
+    Ogre::Vector3 shLine = dummy.pos[CrashDummy::N_R_ELBOW] - dummy.pos[CrashDummy::N_L_ELBOW];
+    Ogre::Vector3 ragFwd = spineUp.crossProduct(shLine);
+    if (ragFwd.squaredLength() < 1e-4f)
+        ragFwd = dummy.prevHeadFwd - spineUp * dummy.prevHeadFwd.dotProduct(spineUp);
+    if (ragFwd.squaredLength() > 1e-5f) ragFwd.normalise();
+    else ragFwd = dummy.prevHeadFwd;
+
+    if (ragFwd.dotProduct(dummy.prevHeadFwd) < -0.35f)
+        ragFwd = -ragFwd;
+    Ogre::Vector3 hFwd = (dummy.prevHeadFwd * 0.78f + ragFwd * 0.22f);
+    hFwd -= spineUp * hFwd.dotProduct(spineUp);
+    if (hFwd.squaredLength() < 1e-5f) hFwd = dummy.prevHeadFwd;
+    else hFwd.normalise();
+
+    Ogre::Vector3 hRight = hFwd.crossProduct(spineUp);
+    if (hRight.squaredLength() < 1e-5f) hRight = Ogre::Vector3::UNIT_X;
+    else hRight.normalise();
+    Ogre::Vector3 hUp = hRight.crossProduct(hFwd).normalisedCopy();
+
+    dummy.headFwd = hFwd;
+    dummy.headUp = hUp;
+    dummy.prevHeadFwd = hFwd;
+}
+
+// Accurate 2-box oriented hull in live vehicle space for ejected ragdoll external collision:
+struct VehicleHullOBB
+{
+    int actorIdx = -1;
+    LiveActorFrame frame;
+    Ogre::Vector3 vel{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 worldMin{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 worldMax{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 lowerMin{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 lowerMax{0.0f, 0.0f, 0.0f};
+    bool hasUpper = false;
+    Ogre::Vector3 upperMin{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 upperMax{0.0f, 0.0f, 0.0f};
+};
+
+bool BuildVehicleHullOBB(int actorIdx, const Actor& actor, VehicleHullOBB& out)
+{
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes)
+        return false;
+
+    out.actorIdx = actorIdx;
+    out.frame = ComputeLiveActorFrame(actor);
+    out.vel = ComputeActorVelocity(actor);
+    out.worldMin = actor.ar_bounding_box.getMinimum();
+    out.worldMax = actor.ar_bounding_box.getMaximum();
+
+    float minX = 1e9f, maxX = -1e9f;
+    float minY = 1e9f, maxY = -1e9f;
+    float minZ = 1e9f, maxZ = -1e9f;
+    int bodyCnt = 0;
+
+    for (int i = 0; i < actor.ar_num_nodes; ++i)
+    {
+        if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+            continue;
+        const Ogre::Vector3 lp = ToLocal(out.frame, actor.ar_nodes[i].AbsPosition);
+        minX = std::min(minX, lp.x); maxX = std::max(maxX, lp.x);
+        minY = std::min(minY, lp.y); maxY = std::max(maxY, lp.y);
+        minZ = std::min(minZ, lp.z); maxZ = std::max(maxZ, lp.z);
+        ++bodyCnt;
+    }
+    if (bodyCnt < 4)
+        return false;
+
+    const float h = std::max(0.45f, maxY - minY);
+    const float beltY = minY + h * 0.56f;
+
+    out.lowerMin = Ogre::Vector3(minX, minY, minZ);
+    out.lowerMax = Ogre::Vector3(maxX, beltY, maxZ);
+
+    float uMinX = 1e9f, uMaxX = -1e9f;
+    float uMinZ = 1e9f, uMaxZ = -1e9f;
+    float uMaxY = beltY;
+    int upperCnt = 0;
+    for (int i = 0; i < actor.ar_num_nodes; ++i)
+    {
+        if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+            continue;
+        const Ogre::Vector3 lp = ToLocal(out.frame, actor.ar_nodes[i].AbsPosition);
+        if (lp.y >= beltY - 0.04f)
+        {
+            uMinX = std::min(uMinX, lp.x); uMaxX = std::max(uMaxX, lp.x);
+            uMinZ = std::min(uMinZ, lp.z); uMaxZ = std::max(uMaxZ, lp.z);
+            uMaxY = std::max(uMaxY, lp.y);
+            ++upperCnt;
+        }
+    }
+    if (upperCnt >= 4 && (uMaxY - beltY) > 0.14f)
+    {
+        out.hasUpper = true;
+        out.upperMin = Ogre::Vector3(uMinX, beltY - 0.03f, uMinZ);
+        out.upperMax = Ogre::Vector3(uMaxX, uMaxY, uMaxZ);
+    }
+    else
+    {
+        out.hasUpper = false;
+    }
+    return true;
+}
+
+bool CollideNodeWithLocalBox(
+    Ogre::Vector3& worldP,
+    Ogre::Vector3& worldPrevP,
+    float radius,
+    const LiveActorFrame& vf,
+    const Ogre::Vector3& vehVel,
+    const Ogre::Vector3& boxMin,
+    const Ogre::Vector3& boxMax,
+    float dt,
+    bool preferTopSurface)
+{
+    Ogre::Vector3 lp = ToLocal(vf, worldP);
+    const Ogre::Vector3 bMin = boxMin - Ogre::Vector3(radius, radius, radius);
+    const Ogre::Vector3 bMax = boxMax + Ogre::Vector3(radius, radius, radius);
+
+    if (lp.x <= bMin.x || lp.x >= bMax.x ||
+        lp.y <= bMin.y || lp.y >= bMax.y ||
+        lp.z <= bMin.z || lp.z >= bMax.z)
+        return false;
+
+    const float dx0 = lp.x - bMin.x;
+    const float dx1 = bMax.x - lp.x;
+    const float dy0 = lp.y - bMin.y;
+    const float dy1 = bMax.y - lp.y;
+    const float dz0 = lp.z - bMin.z;
+    const float dz1 = bMax.z - lp.z;
+
+    float m = dx0;
+    int axis = 0;
+    if (dx1 < m) { m = dx1; axis = 1; }
+    if (dy0 < m) { m = dy0; axis = 2; }
+    if (dy1 < m) { m = dy1; axis = 3; }
+    if (dz0 < m) { m = dz0; axis = 4; }
+    if (dz1 < m) { m = dz1; axis = 5; }
+
+    if (preferTopSurface && dy1 < 0.28f && dy1 <= m + 0.12f)
+        axis = 3;
+
+    Ogre::Vector3 localNorm = Ogre::Vector3::ZERO;
+    if (axis == 0)      { lp.x = bMin.x; localNorm = Ogre::Vector3(-1.0f,  0.0f,  0.0f); }
+    else if (axis == 1) { lp.x = bMax.x; localNorm = Ogre::Vector3( 1.0f,  0.0f,  0.0f); }
+    else if (axis == 2) { lp.y = bMin.y; localNorm = Ogre::Vector3( 0.0f, -1.0f,  0.0f); }
+    else if (axis == 3) { lp.y = bMax.y; localNorm = Ogre::Vector3( 0.0f,  1.0f,  0.0f); }
+    else if (axis == 4) { lp.z = bMin.z; localNorm = Ogre::Vector3( 0.0f,  0.0f, -1.0f); }
+    else                { lp.z = bMax.z; localNorm = Ogre::Vector3( 0.0f,  0.0f,  1.0f); }
+
+    const Ogre::Vector3 preVel = (worldP - worldPrevP) / dt;
+    worldP = ToWorld(vf, lp);
+    const Ogre::Vector3 nWorld = ToWorldDir(vf, localNorm).normalisedCopy();
+
+    Ogre::Vector3 vRel = preVel - vehVel;
+    const float vn = vRel.dotProduct(nWorld);
+    if (vn < 0.0f)
+    {
+        const Ogre::Vector3 vNorm = nWorld * vn;
+        const Ogre::Vector3 vTan = vRel - vNorm;
+        vRel = vTan * 0.72f - vNorm * 0.22f;
+    }
+    else
+    {
+        vRel *= 0.88f;
+    }
+    const Ogre::Vector3 newVel = vehVel + vRel;
+    worldPrevP = worldP - newVel * dt;
+    return true;
+}
+
+// Keep a limp in-cabin ragdoll node strictly INSIDE the live moving/rolling cabin walls, roof, floor & windshield!
+// Uses PRE-CLAMP velocity relative to the moving vehicle so there is ZERO phantom bounce!
+void ConfineNodeInsideCabin(
+    Ogre::Vector3& worldP,
+    Ogre::Vector3& worldPrevP,
+    float radius,
+    const LiveActorFrame& vf,
+    const Ogre::Vector3& vehVel,
+    const Ogre::Vector3& cabMin,
+    const Ogre::Vector3& cabMax,
+    float dt)
+{
+    const Ogre::Vector3 preVel = (worldP - worldPrevP) / dt;
+    Ogre::Vector3 lp = ToLocal(vf, worldP);
+
+    const float minX = cabMin.x + radius;
+    const float maxX = std::max(minX + 0.04f, cabMax.x - radius);
+    const float minY = cabMin.y + radius;
+    const float maxY = std::max(minY + 0.04f, cabMax.y - radius);
+    const float minZ = cabMin.z + radius;
+    const float maxZ = std::max(minZ + 0.04f, cabMax.z - radius);
+
+    Ogre::Vector3 inNorm = Ogre::Vector3::ZERO;
+    bool hit = false;
+    if (lp.x < minX) { lp.x = minX; inNorm.x += 1.0f; hit = true; }
+    if (lp.x > maxX) { lp.x = maxX; inNorm.x -= 1.0f; hit = true; }
+    if (lp.y < minY) { lp.y = minY; inNorm.y += 1.0f; hit = true; }
+    if (lp.y > maxY) { lp.y = maxY; inNorm.y -= 1.0f; hit = true; }
+    if (lp.z < minZ) { lp.z = minZ; inNorm.z += 1.0f; hit = true; }
+    if (lp.z > maxZ) { lp.z = maxZ; inNorm.z -= 1.0f; hit = true; }
+
+    if (!hit)
+        return;
+
+    worldP = ToWorld(vf, lp);
+    if (inNorm.squaredLength() > 1e-5f) inNorm.normalise();
+    const Ogre::Vector3 nWorld = ToWorldDir(vf, inNorm).normalisedCopy();
+
+    Ogre::Vector3 vRel = preVel - vehVel;
+    const float vn = vRel.dotProduct(nWorld);
+    if (vn < 0.0f)
+    {
+        const Ogre::Vector3 vNorm = nWorld * vn;
+        const Ogre::Vector3 vTan = vRel - vNorm;
+        // Soft inelastic interior collision + strong friction so limp body slumps realistically on dash/roof/door!
+        vRel = vTan * 0.65f - vNorm * 0.14f;
+    }
+    else
+    {
+        vRel *= 0.85f;
+    }
+    worldPrevP = worldP - (vehVel + vRel) * dt;
+}
+
+void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
+{
+    const LiveActorFrame initF = ComputeCanonicalInitFrame(actor);
+    const bool hasInitPos = actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes);
+    auto getNodeInitPos = [&](int idx) -> Ogre::Vector3 {
+        return hasInitPos ? actor.ar_initial_node_positions[idx] : actor.ar_nodes[idx].AbsPosition;
+    };
+
+    const Ogre::Vector3 eff = dummy.baseSeatLocal + dummy.manualOffset;
+    float cabMinX = 1e9f, cabMaxX = -1e9f;
+    float cabRoofY = -1e9f;
+    int cnt = 0;
+    for (int i = 0; i < actor.ar_num_nodes; ++i)
+    {
+        if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+            continue;
+        const Ogre::Vector3 lp = ToLocal(initF, getNodeInitPos(i));
+        if (std::abs(lp.z - eff.z) <= 0.85f && lp.y >= eff.y - 0.40f && lp.y <= eff.y + 1.25f)
+        {
+            cabMinX = std::min(cabMinX, lp.x);
+            cabMaxX = std::max(cabMaxX, lp.x);
+            if (std::abs(lp.x - eff.x) <= 0.70f)
+                cabRoofY = std::max(cabRoofY, lp.y);
+            ++cnt;
+        }
+    }
+
+    const bool isCabinSeat = (dummy.seatSlot < 4 && dummy.manualOffset.length() < 0.40f);
+    if (cnt >= 4 && cabRoofY > eff.y + 0.45f)
+    {
+        dummy.cabMinLocal = Ogre::Vector3(
+            std::min(eff.x - 0.24f, cabMinX + 0.12f),
+            eff.y - 0.36f,
+            eff.z - 0.24f);
+        dummy.cabMaxLocal = Ogre::Vector3(
+            std::max(eff.x + 0.24f, cabMaxX - 0.12f),
+            std::max(eff.y + 0.64f, cabRoofY - 0.10f),
+            eff.z + 0.42f);
+        dummy.hasCabinBounds = isCabinSeat;
+    }
+    else
+    {
+        // Always guarantee clean interior cab bounds for standard seats (e.g. single-seat crane with sparse cab nodes!)
+        dummy.cabMinLocal = Ogre::Vector3(eff.x - 0.46f, eff.y - 0.36f, eff.z - 0.24f);
+        dummy.cabMaxLocal = Ogre::Vector3(eff.x + 0.46f, eff.y + 0.68f, eff.z + 0.42f);
+        dummy.hasCabinBounds = isCabinSeat;
+    }
+}
+
+void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
+{
+    const Ogre::Vector3 effLocal = dummy.baseSeatLocal + dummy.manualOffset;
+    const Ogre::Vector3 seatW = ToWorld(f, effLocal);
+    dummy.seatWorldPos = seatW;
+
+    Ogre::Vector3 pLoc = effLocal + dummy.pelvisSway;
+    Ogre::Vector3 cLoc = effLocal + Ogre::Vector3(0.0f, 0.28f, -0.07f) + dummy.chestSway;
+    Ogre::Vector3 nLoc = cLoc + Ogre::Vector3(0.0f, 0.135f, -0.005f) + dummy.headSway * 0.45f;
+    Ogre::Vector3 hLoc = nLoc + Ogre::Vector3(0.0f, 0.135f, 0.025f) + dummy.headSway * 0.55f;
+
+    if (dummy.hasCabinBounds)
+    {
+        cLoc.x = std::clamp(cLoc.x, dummy.cabMinLocal.x + 0.06f, dummy.cabMaxLocal.x - 0.06f);
+        cLoc.y = std::clamp(cLoc.y, effLocal.y + 0.18f, dummy.cabMaxLocal.y - 0.24f);
+        cLoc.z = std::clamp(cLoc.z, dummy.cabMinLocal.z, dummy.cabMaxLocal.z - 0.14f);
+
+        hLoc.x = std::clamp(hLoc.x, dummy.cabMinLocal.x + 0.02f, dummy.cabMaxLocal.x - 0.02f);
+        hLoc.y = std::clamp(hLoc.y, effLocal.y + 0.38f, dummy.cabMaxLocal.y - 0.06f);
+        hLoc.z = std::clamp(hLoc.z, dummy.cabMinLocal.z - 0.02f, dummy.cabMaxLocal.z);
+
+        nLoc = cLoc + (hLoc - cLoc) * 0.48f;
+    }
+
+    dummy.pos[CrashDummy::N_PELVIS] = ToWorld(f, pLoc);
+    dummy.pos[CrashDummy::N_CHEST]  = ToWorld(f, cLoc);
+    dummy.pos[CrashDummy::N_NECK]   = ToWorld(f, nLoc);
+    dummy.pos[CrashDummy::N_HEAD]   = ToWorld(f, hLoc);
+
+    const Ogre::Vector3 lKneeLoc = effLocal + Ogre::Vector3(-0.12f, 0.02f, 0.36f) + dummy.pelvisSway * 0.30f;
+    const Ogre::Vector3 rKneeLoc = effLocal + Ogre::Vector3( 0.12f, 0.02f, 0.36f) + dummy.pelvisSway * 0.30f;
+    const Ogre::Vector3 lFootLoc = effLocal + Ogre::Vector3(-0.12f, -0.31f, 0.50f);
+    const Ogre::Vector3 rFootLoc = effLocal + Ogre::Vector3( 0.12f, -0.31f, 0.50f);
+    dummy.pos[CrashDummy::N_L_KNEE] = ToWorld(f, lKneeLoc);
+    dummy.pos[CrashDummy::N_R_KNEE] = ToWorld(f, rKneeLoc);
+    dummy.pos[CrashDummy::N_L_FOOT] = ToWorld(f, lFootLoc);
+    dummy.pos[CrashDummy::N_R_FOOT] = ToWorld(f, rFootLoc);
+
+    const float flail = std::clamp(dummy.armFlailBlend, 0.0f, 1.0f);
+    if (dummy.hasSteeringWheel)
+    {
+        const float steerAngle = std::clamp(actor.ar_hydro_dir_state, -1.0f, 1.0f) * 1.45f;
+        const float cs = std::cos(steerAngle);
+        const float sn = std::sin(steerAngle);
+        const Ogre::Vector3 sLoc = dummy.steerLocal + dummy.manualOffset;
+        const float rimR = 0.160f;
+        const Ogre::Vector3 lGrip = sLoc + Ogre::Vector3(-cs * rimR,  sn * rimR, -0.02f);
+        const Ogre::Vector3 rGrip = sLoc + Ogre::Vector3( cs * rimR, -sn * rimR, -0.02f);
+
+        Ogre::Vector3 lFlail = cLoc + Ogre::Vector3(-0.24f, 0.08f, 0.38f) + dummy.headSway * 0.6f;
+        Ogre::Vector3 rFlail = cLoc + Ogre::Vector3( 0.24f, 0.08f, 0.38f) + dummy.headSway * 0.6f;
+        if (dummy.hasCabinBounds)
+        {
+            lFlail.x = std::clamp(lFlail.x, dummy.cabMinLocal.x, dummy.cabMaxLocal.x);
+            rFlail.x = std::clamp(rFlail.x, dummy.cabMinLocal.x, dummy.cabMaxLocal.x);
+            lFlail.z = std::min(lFlail.z, dummy.cabMaxLocal.z);
+            rFlail.z = std::min(rFlail.z, dummy.cabMaxLocal.z);
+        }
+
+        const Ogre::Vector3 lHandLoc = lGrip + (lFlail - lGrip) * flail;
+        const Ogre::Vector3 rHandLoc = rGrip + (rFlail - rGrip) * flail;
+
+        const Ogre::Vector3 lSh = cLoc + Ogre::Vector3(-0.17f, 0.08f, 0.0f);
+        const Ogre::Vector3 rSh = cLoc + Ogre::Vector3( 0.17f, 0.08f, 0.0f);
+        const Ogre::Vector3 lElbLoc = 0.5f * (lSh + lHandLoc) + Ogre::Vector3(-0.07f, -0.10f, -0.02f);
+        const Ogre::Vector3 rElbLoc = 0.5f * (rSh + rHandLoc) + Ogre::Vector3( 0.07f, -0.10f, -0.02f);
+
+        dummy.pos[CrashDummy::N_L_ELBOW] = ToWorld(f, lElbLoc);
+        dummy.pos[CrashDummy::N_L_HAND]  = ToWorld(f, lHandLoc);
+        dummy.pos[CrashDummy::N_R_ELBOW] = ToWorld(f, rElbLoc);
+        dummy.pos[CrashDummy::N_R_HAND]  = ToWorld(f, rHandLoc);
+    }
+    else
+    {
+        const Ogre::Vector3 lRest = effLocal + Ogre::Vector3(-0.15f, 0.07f, 0.27f) + dummy.chestSway * 0.45f;
+        const Ogre::Vector3 rRest = effLocal + Ogre::Vector3( 0.15f, 0.07f, 0.27f) + dummy.chestSway * 0.45f;
+        Ogre::Vector3 lFlail = cLoc + Ogre::Vector3(-0.22f, 0.08f, 0.36f) + dummy.headSway * 0.7f;
+        Ogre::Vector3 rFlail = cLoc + Ogre::Vector3( 0.22f, 0.08f, 0.36f) + dummy.headSway * 0.7f;
+        if (dummy.hasCabinBounds)
+        {
+            lFlail.x = std::clamp(lFlail.x, dummy.cabMinLocal.x, dummy.cabMaxLocal.x);
+            rFlail.x = std::clamp(rFlail.x, dummy.cabMinLocal.x, dummy.cabMaxLocal.x);
+            lFlail.z = std::min(lFlail.z, dummy.cabMaxLocal.z);
+            rFlail.z = std::min(rFlail.z, dummy.cabMaxLocal.z);
+        }
+        const Ogre::Vector3 lHandLoc = lRest + (lFlail - lRest) * flail;
+        const Ogre::Vector3 rHandLoc = rRest + (rFlail - rRest) * flail;
+        const Ogre::Vector3 lElbLoc = cLoc + Ogre::Vector3(-0.20f, -0.12f, 0.08f) + dummy.chestSway * 0.45f;
+        const Ogre::Vector3 rElbLoc = cLoc + Ogre::Vector3( 0.20f, -0.12f, 0.08f) + dummy.chestSway * 0.45f;
+
+        dummy.pos[CrashDummy::N_L_ELBOW] = ToWorld(f, lElbLoc);
+        dummy.pos[CrashDummy::N_L_HAND]  = ToWorld(f, lHandLoc);
+        dummy.pos[CrashDummy::N_R_ELBOW] = ToWorld(f, rElbLoc);
+        dummy.pos[CrashDummy::N_R_HAND]  = ToWorld(f, rHandLoc);
+    }
+
+    dummy.headPos = dummy.pos[CrashDummy::N_HEAD];
+    Ogre::Vector3 spineUp = dummy.pos[CrashDummy::N_HEAD] - dummy.pos[CrashDummy::N_NECK];
+    if (spineUp.squaredLength() < 1e-5f) spineUp = f.up;
+    else spineUp.normalise();
+
+    Ogre::Vector3 hUp = (f.up * 0.65f + spineUp * 0.35f + f.right * std::sin(dummy.headRollWhip) * 0.65f).normalisedCopy();
+    Ogre::Vector3 hFwd = f.fwd - hUp * f.fwd.dotProduct(hUp);
+    if (hFwd.squaredLength() < 1e-5f) hFwd = f.fwd;
+    else hFwd.normalise();
+    hFwd = (hFwd * std::cos(dummy.headPitchWhip) + hUp * std::sin(dummy.headPitchWhip)).normalisedCopy();
+    Ogre::Vector3 hRight = hFwd.crossProduct(hUp);
+    if (hRight.squaredLength() < 1e-5f) hRight = f.right;
+    else hRight.normalise();
+    hUp = hRight.crossProduct(hFwd).normalisedCopy();
+
+    dummy.headFwd = hFwd;
+    dummy.headUp = hUp;
+    dummy.prevHeadFwd = hFwd;
+}
+
+} // namespace
+
+std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor)
+{
+    std::vector<VehicleSeatInfo> seats;
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes)
+        return seats;
+
+    const LiveActorFrame initF = ComputeCanonicalInitFrame(actor);
+    const bool hasInitPos = actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes);
+    auto getNodeInitPos = [&](int idx) -> Ogre::Vector3 {
+        return hasInitPos ? actor.ar_initial_node_positions[idx] : actor.ar_nodes[idx].AbsPosition;
+    };
+
+    float minX = 1e9f, maxX = -1e9f;
+    float minY = 1e9f, maxY = -1e9f;
+    float minZ = 1e9f, maxZ = -1e9f;
+    int bodyNodes = 0;
+    for (int i = 0; i < actor.ar_num_nodes; ++i)
+    {
+        if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+            continue;
+        const Ogre::Vector3 lp = ToLocal(initF, getNodeInitPos(i));
+        minX = std::min(minX, lp.x); maxX = std::max(maxX, lp.x);
+        minY = std::min(minY, lp.y); maxY = std::max(maxY, lp.y);
+        minZ = std::min(minZ, lp.z); maxZ = std::max(maxZ, lp.z);
+        ++bodyNodes;
+    }
+    if (bodyNodes < 4)
+    {
+        minX = -0.8f; maxX = 0.8f;
+        minY = -0.4f; maxY = 1.0f;
+        minZ = -1.8f; maxZ = 1.8f;
+    }
+
+    Ogre::Vector3 driverEyeLocal(0.0f, 0.55f, 0.10f);
+    bool hasDriverCinecam = false;
+    if (!actor.ar_cinecam_nodes.empty())
+    {
+        const int camIdx = std::clamp(actor.ar_driver_camera, 0, static_cast<int>(actor.ar_cinecam_nodes.size()) - 1);
+        const NodeNum_t cn = actor.ar_cinecam_nodes[static_cast<size_t>(camIdx)];
+        if (cn < actor.ar_num_nodes)
+        {
+            driverEyeLocal = ToLocal(initF, getNodeInitPos(cn));
+            hasDriverCinecam = true;
+        }
+    }
+    if (!hasDriverCinecam)
+    {
+        const float bodyW = maxX - minX;
+        const float lat = (bodyW >= 1.30f) ? -0.34f : 0.0f;
+        driverEyeLocal = Ogre::Vector3(
+            lat,
+            minY + (maxY - minY) * 0.72f,
+            minZ + (maxZ - minZ) * 0.54f);
+    }
+
+    float cabMinX = 1e9f, cabMaxX = -1e9f;
+    float cabRoofY = -1e9f;
+    int cabSliceNodes = 0;
+    for (int i = 0; i < actor.ar_num_nodes; ++i)
+    {
+        if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+            continue;
+        const Ogre::Vector3 lp = ToLocal(initF, getNodeInitPos(i));
+        if (std::abs(lp.z - driverEyeLocal.z) <= 0.75f && lp.y >= driverEyeLocal.y - 0.85f && lp.y <= driverEyeLocal.y + 0.55f)
+        {
+            cabMinX = std::min(cabMinX, lp.x);
+            cabMaxX = std::max(cabMaxX, lp.x);
+            if (std::abs(lp.x - driverEyeLocal.x) <= 0.60f)
+                cabRoofY = std::max(cabRoofY, lp.y);
+            ++cabSliceNodes;
+        }
+    }
+    const float cabinWidth = (cabSliceNodes >= 4) ? (cabMaxX - cabMinX) : (maxX - minX);
+    const float bodyLen = maxZ - minZ;
+
+    const bool isSingleSeat = (std::abs(driverEyeLocal.x) < 0.16f) || (cabinWidth < 1.15f);
+
+    // Anchor dummy eyes directly to authentic driver cinecam position (works on ALL official vehicles & mods!)
+    float pelvisY = driverEyeLocal.y - 0.575f;
+    if (cabRoofY > -1e8f)
+        pelvisY = std::min(pelvisY, cabRoofY - 0.715f);
+    const Ogre::Vector3 driverPelvis(
+        driverEyeLocal.x,
+        pelvisY,
+        driverEyeLocal.z - 0.06f);
+
+    Ogre::Vector3 steerLocal(driverPelvis.x, driverPelvis.y + 0.28f, driverPelvis.z + 0.44f);
+    for (size_t pi = 0; pi < actor.ar_prop_defs.size(); ++pi)
+    {
+        const auto& pd = actor.ar_prop_defs[pi];
+        bool isSteer = pd.isSteeringWheel;
+        if (!isSteer && pi < actor.ar_prop_anims.size())
+        {
+            for (const auto& an : actor.ar_prop_anims[pi])
+                if (an.source == "steeringwheel") { isSteer = true; break; }
+        }
+        if (isSteer && pd.refNode < actor.ar_num_nodes && pd.xNode < actor.ar_num_nodes && pd.yNode < actor.ar_num_nodes)
+        {
+            const Ogre::Vector3 pRef = getNodeInitPos(pd.refNode);
+            Ogre::Vector3 axX = getNodeInitPos(pd.xNode) - pRef;
+            Ogre::Vector3 axY = getNodeInitPos(pd.yNode) - pRef;
+            if (axX.squaredLength() > 1e-5f && axY.squaredLength() > 1e-5f)
+            {
+                axX.normalise();
+                axY.normalise();
+                Ogre::Vector3 axZ = axX.crossProduct(axY).normalisedCopy();
+                axY = axZ.crossProduct(axX).normalisedCopy();
+                const Ogre::Vector3 sWorld = pRef + axX * pd.offset.x + axY * pd.offset.y + axZ * pd.offset.z;
+                const Ogre::Vector3 cand = ToLocal(initF, sWorld);
+                if (std::abs(cand.x - driverPelvis.x) <= 0.24f &&
+                    cand.y >= driverPelvis.y + 0.04f && cand.y <= driverPelvis.y + 0.52f &&
+                    cand.z >= driverPelvis.z + 0.22f && cand.z <= driverPelvis.z + 0.68f)
+                {
+                    steerLocal = Ogre::Vector3(
+                        std::clamp(cand.x, driverPelvis.x - 0.14f, driverPelvis.x + 0.14f),
+                        std::clamp(cand.y, driverPelvis.y + 0.10f, driverPelvis.y + 0.42f),
+                        std::clamp(cand.z, driverPelvis.z + 0.28f, driverPelvis.z + 0.52f));
+                    break;
+                }
+            }
+        }
+    }
+
+    VehicleSeatInfo drv;
+    drv.slot = 0;
+    drv.label = "Driver";
+    drv.localPos = driverPelvis;
+    drv.isSingleSeatCab = isSingleSeat;
+    drv.hasSteeringWheel = true;
+    drv.steerLocal = steerLocal;
+    seats.push_back(drv);
+
+    if (!isSingleSeat)
+    {
+        VehicleSeatInfo pax;
+        pax.slot = 1;
+        pax.label = "Passenger";
+        pax.localPos = Ogre::Vector3(-driverPelvis.x, driverPelvis.y, driverPelvis.z);
+        pax.isSingleSeatCab = false;
+        pax.hasSteeringWheel = false;
+        seats.push_back(pax);
+
+        if (bodyLen >= 3.40f)
+        {
+            const float rearZ = driverPelvis.z - 0.84f;
+            int rearRoofNodes = 0;
+            for (int i = 0; i < actor.ar_num_nodes; ++i)
+            {
+                if (actor.ar_nodes[i].nd_tyre_node || actor.ar_nodes[i].nd_rim_node || actor.ar_nodes[i].nd_cinecam_node)
+                    continue;
+                const Ogre::Vector3 lp = ToLocal(initF, getNodeInitPos(i));
+                if (lp.z <= rearZ + 0.15f && lp.z >= rearZ - 0.70f && lp.y >= driverEyeLocal.y - 0.08f)
+                    ++rearRoofNodes;
+            }
+            if (rearRoofNodes >= 2)
+            {
+                const float rearLat = std::max(0.28f, std::min(std::abs(driverPelvis.x), cabinWidth * 0.32f));
+                const float drvSign = (driverPelvis.x <= 0.0f) ? -1.0f : 1.0f;
+
+                VehicleSeatInfo rl;
+                rl.slot = 2;
+                rl.label = "Rear Left";
+                rl.localPos = Ogre::Vector3(drvSign * rearLat, driverPelvis.y + 0.02f, rearZ);
+                rl.isSingleSeatCab = false;
+                seats.push_back(rl);
+
+                VehicleSeatInfo rr;
+                rr.slot = 3;
+                rr.label = "Rear Right";
+                rr.localPos = Ogre::Vector3(-drvSign * rearLat, driverPelvis.y + 0.02f, rearZ);
+                rr.isSingleSeatCab = false;
+                seats.push_back(rr);
+            }
+        }
+    }
+
+    return seats;
+}
+
+void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
+{
+    dummy.invMass[CrashDummy::N_PELVIS]  = 1.0f / 16.0f;
+    dummy.invMass[CrashDummy::N_CHEST]   = 1.0f / 18.0f;
+    dummy.invMass[CrashDummy::N_NECK]    = 1.0f / 4.0f;
+    dummy.invMass[CrashDummy::N_HEAD]    = 1.0f / 5.0f;
+    dummy.invMass[CrashDummy::N_L_ELBOW] = 1.0f / 3.0f;
+    dummy.invMass[CrashDummy::N_L_HAND]  = 1.0f / 2.0f;
+    dummy.invMass[CrashDummy::N_R_ELBOW] = 1.0f / 3.0f;
+    dummy.invMass[CrashDummy::N_R_HAND]  = 1.0f / 2.0f;
+    dummy.invMass[CrashDummy::N_L_KNEE]  = 1.0f / 7.0f;
+    dummy.invMass[CrashDummy::N_L_FOOT]  = 1.0f / 4.0f;
+    dummy.invMass[CrashDummy::N_R_KNEE]  = 1.0f / 7.0f;
+    dummy.invMass[CrashDummy::N_R_FOOT]  = 1.0f / 4.0f;
+
+    dummy.ragdollInCabin = false;
+    dummy.ejected = false;
+    dummy.ejectGraceTimer = 0.45f;
+    dummy.ejectExitTimer = 0.0f;
+    dummy.peakImpactG = 0.0f;
+
+    dummy.pelvisSway = Ogre::Vector3::ZERO;
+    dummy.pelvisSwayVel = Ogre::Vector3::ZERO;
+    dummy.chestSway = Ogre::Vector3::ZERO;
+    dummy.chestSwayVel = Ogre::Vector3::ZERO;
+    dummy.headSway = Ogre::Vector3::ZERO;
+    dummy.headSwayVel = Ogre::Vector3::ZERO;
+    dummy.headPitchWhip = 0.0f;
+    dummy.headPitchVel = 0.0f;
+    dummy.headRollWhip = 0.0f;
+    dummy.headRollVel = 0.0f;
+    dummy.armFlailBlend = 0.0f;
+
+    ComputeCabinBoundsForDummy(dummy, actor);
+
+    const Ogre::Vector3 carVel = ComputeActorVelocity(actor);
+    dummy.prevCarVel = carVel;
+    dummy.smoothedWorldAccel = Ogre::Vector3::ZERO;
+    dummy.hasPrevCarVel = true;
+
+    const LiveActorFrame f = ComputeLiveActorFrame(actor);
+    ComposeSeatedNodes(dummy, actor, f);
+
+    const float initDt = 1.0f / 120.0f;
+    for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+        dummy.prevPos[i] = dummy.pos[i] - carVel * initDt;
+}
+
+void StepCrashDummy(
+    CrashDummy& dummy,
+    const Actor* hostActor,
+    const std::vector<std::unique_ptr<Actor>>& allActors,
+    const TerrainHeightQuery* terrain,
+    const Collisions* collisions,
+    float gravity,
+    float batchDt)
+{
+    if (batchDt <= 1e-6f) return;
+    batchDt = std::min(batchDt, 0.05f);
+    if (dummy.ejectGraceTimer > 0.0f)
+        dummy.ejectGraceTimer = std::max(0.0f, dummy.ejectGraceTimer - batchDt);
+    if (dummy.ejectExitTimer > 0.0f)
+        dummy.ejectExitTimer = std::max(0.0f, dummy.ejectExitTimer - batchDt);
+
+    const bool hasHost = (hostActor != nullptr && hostActor->ar_num_nodes > 0 && hostActor->ar_nodes != nullptr);
+
+    // =========================================================================
+    // PATH A: SEATED & UPRIGHT IN VEHICLE (SO(3)-Invariant -> ZERO ORBIT / ZERO JITTER!)
+    // Transitions cleanly to Path B (Limp In-Cabin Ragdoll) or Path C (Ejected Ragdoll)
+    // on ANY real crash (40-80+ km/h) OR rollover (upside-down crane/car)!
+    // =========================================================================
+    if (hasHost && !dummy.ejected && !dummy.ragdollInCabin)
+    {
+        const LiveActorFrame f = ComputeLiveActorFrame(*hostActor);
+        const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
+        const Ogre::Vector3 preImpactVel = dummy.hasPrevCarVel ? dummy.prevCarVel : carVel;
+
+        Ogre::Vector3 rawAccel = Ogre::Vector3::ZERO;
+        if (dummy.hasPrevCarVel)
+        {
+            const Ogre::Vector3 dv = carVel - dummy.prevCarVel;
+            if (dv.length() > 110.0f)
+            {
+                SeatCrashDummy(dummy, *hostActor);
+                return;
+            }
+            rawAccel = dv / batchDt;
+        }
+        dummy.prevCarVel = carVel;
+        dummy.hasPrevCarVel = true;
+
+        const float filtAlpha = 1.0f - std::exp(-batchDt * 28.0f);
+        dummy.smoothedWorldAccel += (rawAccel - dummy.smoothedWorldAccel) * filtAlpha;
+        const float accelG = dummy.smoothedWorldAccel.length() / 9.81f;
+        const float rawG = rawAccel.length() / 9.81f;
+        const float peakSampleG = std::max(accelG, rawG * 0.65f);
+        if (peakSampleG > dummy.peakImpactG)
+            dummy.peakImpactG = peakSampleG;
+
+        const Ogre::Vector3 localAccel = ToLocalDir(f, dummy.smoothedWorldAccel);
+        const float fwdDecelG = -localAccel.z / 9.81f;
+        const float latG = std::abs(localAccel.x) / 9.81f;
+        const bool rolledOver = (f.up.y < 0.42f);
+        const bool hostExploded = hostActor->ar_exploded;
+
+        // Crash / rollover ragdoll transition (triggers on >= ~30-40 km/h hit, hard side hit, or rollover!)
+        bool triggerRagdoll = false;
+        if (dummy.ejectGraceTimer <= 0.0f)
+        {
+            if (hostExploded || peakSampleG > 5.0f || fwdDecelG > 3.5f || latG > 4.2f || rolledOver)
+                triggerRagdoll = true;
+        }
+
+        if (triggerRagdoll)
+        {
+            ComposeSeatedNodes(dummy, *hostActor, f);
+            const float ragDt = 1.0f / 120.0f;
+
+            if (dummy.stayInCabin && dummy.hasCabinBounds)
+            {
+                // PATH B HANDOFF: Go permanently LIMP RAGDOLL INSIDE THE CABIN!
+                // Never snaps back upright — slams forward into wheel/dash or drops onto roof on rollover!
+                dummy.ragdollInCabin = true;
+                Ogre::Vector3 launchVel = preImpactVel;
+                if (!rolledOver || peakSampleG > 4.5f)
+                {
+                    // Inertial throw along -smoothedWorldAccel (braking/frontal crash throws body forward into wheel/dash!)
+                    Ogre::Vector3 throwDir = -dummy.smoothedWorldAccel;
+                    if (throwDir.squaredLength() < 1e-3f) throwDir = f.fwd;
+                    else throwDir.normalise();
+                    const float throwBoost = std::clamp(std::max(fwdDecelG, peakSampleG) * 0.48f, 1.5f, 9.5f);
+                    launchVel += throwDir * throwBoost;
+                }
+                for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+                {
+                    // Upper body & head carry slightly stronger whip momentum than feet in footwell
+                    const float wMul = (i == CrashDummy::N_HEAD || i == CrashDummy::N_NECK || i == CrashDummy::N_CHEST) ? 1.15f :
+                                       ((i == CrashDummy::N_L_FOOT || i == CrashDummy::N_R_FOOT) ? 0.45f : 0.90f);
+                    const Ogre::Vector3 nodeVel = carVel + (launchVel - carVel) * wMul;
+                    dummy.prevPos[i] = dummy.pos[i] - nodeVel * ragDt;
+                }
+                // Fall through immediately into Path B below!
+            }
+            else
+            {
+                // PATH C HANDOFF: Eject cleanly out of vehicle with solid 2-box OBB car collision!
+                dummy.ejected = true;
+                dummy.ejectExitTimer = 0.24f;
+                const float kickMag = std::clamp(std::max(fwdDecelG, peakSampleG) * 0.85f, 4.5f, 16.5f);
+                Ogre::Vector3 ejectDir = hostExploded ? (f.up * 0.85f + f.fwd * 0.45f) : (f.fwd * 0.82f + f.up * 0.57f);
+                ejectDir.normalise();
+                const Ogre::Vector3 launchVel = preImpactVel + ejectDir * kickMag;
+                const Ogre::Vector3 exitNudge = f.up * 0.14f + f.fwd * 0.16f;
+                for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+                {
+                    dummy.pos[i] += exitNudge;
+                    dummy.prevPos[i] = dummy.pos[i] - launchVel * ragDt;
+                }
+                // Fall through immediately into Path C below!
+            }
+        }
+        else
+        {
+            // Normal driving & turning: smooth critically-damped car-local posture, zero turn orbit!
+            const int subN = (batchDt > 0.012f) ? 2 : 1;
+            const float sdt = batchDt / static_cast<float>(subN);
+
+            for (int s = 0; s < subN; ++s)
+            {
+                const Ogre::Vector3 inertF = -localAccel;
+
+                const float kP = 420.0f, dP = 42.0f;
+                dummy.pelvisSwayVel += (inertF * 0.025f - dummy.pelvisSway * kP - dummy.pelvisSwayVel * dP) * sdt;
+                dummy.pelvisSway += dummy.pelvisSwayVel * sdt;
+                dummy.pelvisSway.x = std::clamp(dummy.pelvisSway.x, -0.012f, 0.012f);
+                dummy.pelvisSway.z = std::clamp(dummy.pelvisSway.z, -0.012f, 0.014f);
+                dummy.pelvisSway.y = std::clamp(dummy.pelvisSway.y, -0.022f, 0.026f);
+
+                const float kC = 165.0f, dC = 23.0f;
+                dummy.chestSwayVel += (inertF * 0.11f - dummy.chestSway * kC - dummy.chestSwayVel * dC) * sdt;
+                dummy.chestSway += dummy.chestSwayVel * sdt;
+                dummy.chestSway = ClampVecLen(dummy.chestSway, 0.055f);
+                if (dummy.chestSway.z < -0.04f) { dummy.chestSway.z = -0.04f; if (dummy.chestSwayVel.z < 0.0f) dummy.chestSwayVel.z *= -0.25f; }
+
+                const float kH = 120.0f, dH = 18.5f;
+                dummy.headSwayVel += (inertF * 0.19f - dummy.headSway * kH - dummy.headSwayVel * dH) * sdt;
+                dummy.headSway += dummy.headSwayVel * sdt;
+                dummy.headSway = ClampVecLen(dummy.headSway, 0.085f);
+                if (dummy.headSway.z < -0.05f) { dummy.headSway.z = -0.05f; if (dummy.headSwayVel.z < 0.0f) dummy.headSwayVel.z *= -0.25f; }
+
+                const float targetPitch = std::clamp(localAccel.z * 0.009f, -0.45f, 0.30f);
+                const float targetRoll  = std::clamp(-localAccel.x * 0.009f, -0.35f, 0.35f);
+                dummy.headPitchVel += ((targetPitch - dummy.headPitchWhip) * 78.0f - dummy.headPitchVel * 11.5f) * sdt;
+                dummy.headRollVel  += ((targetRoll - dummy.headRollWhip) * 78.0f - dummy.headRollVel * 11.5f) * sdt;
+                dummy.headPitchWhip = std::clamp(dummy.headPitchWhip + dummy.headPitchVel * sdt, -0.55f, 0.38f);
+                dummy.headRollWhip  = std::clamp(dummy.headRollWhip + dummy.headRollVel * sdt, -0.45f, 0.45f);
+
+                dummy.armFlailBlend = std::max(0.0f, dummy.armFlailBlend - sdt * 3.0f);
+            }
+
+            ComposeSeatedNodes(dummy, *hostActor, f);
+            const float ragDt = 1.0f / 120.0f;
+            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+                dummy.prevPos[i] = dummy.pos[i] - carVel * ragDt;
+            return;
+        }
+    }
+
+    // =========================================================================
+    // PATH B: LIMP 120 Hz IN-CABIN VERLET RAGDOLL (STAYS LIMP AFTER CRASH & FALLS TO ROOF ON ROLLOVER!)
+    // =========================================================================
+    if (hasHost && dummy.ragdollInCabin && !dummy.ejected)
+    {
+        const LiveActorFrame f = ComputeLiveActorFrame(*hostActor);
+        const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
+        dummy.seatWorldPos = ToWorld(f, dummy.baseSeatLocal + dummy.manualOffset);
+
+        // Detect teleport/reset if car moved hugely in one tick
+        if (dummy.pos[CrashDummy::N_PELVIS].distance(dummy.seatWorldPos) > 6.0f)
+        {
+            SeatCrashDummy(dummy, *hostActor);
+            return;
+        }
+
+        constexpr float RAG_DT = 1.0f / 120.0f;
+        const int ragSteps = std::clamp(static_cast<int>(std::round(batchDt / RAG_DT)), 1, 6);
+        const float dt = batchDt / static_cast<float>(ragSteps);
+
+        for (int rs = 0; rs < ragSteps; ++rs)
+        {
+            const Ogre::Vector3 gravDisp(0.0f, gravity * dt * dt, 0.0f);
+            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+            {
+                Ogre::Vector3 vel = (dummy.pos[i] - dummy.prevPos[i]) * 0.992f;
+                const float vSq = vel.squaredLength();
+                const float maxStep = 45.0f * dt;
+                if (vSq > maxStep * maxStep)
+                    vel *= (maxStep / std::sqrt(vSq));
+                dummy.prevPos[i] = dummy.pos[i];
+                dummy.pos[i] += vel + gravDisp;
+            }
+
+            for (int iter = 0; iter < 6; ++iter)
+                SolveRagdollAnatomicalConstraints(dummy);
+
+            const float nodeRad = 0.075f;
+            const Ogre::Vector3 effSeat = dummy.baseSeatLocal + dummy.manualOffset;
+            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+            {
+                const float r = (i == CrashDummy::N_HEAD) ? 0.105f :
+                                ((i == CrashDummy::N_CHEST || i == CrashDummy::N_PELVIS) ? 0.11f : nodeRad);
+
+                // Per-part interior cabin containment:
+                //    - Feet rest on footwell floor (cabMin.y)
+                //    - Pelvis rests ON TOP of seat cushion (effSeat.y - 0.11) so it never sinks into floorboard when upright,
+                //      while lifting freely up to the roof headliner (cabMax.y) when flipped upside down!
+                //    - Chest/Head rest above seat/dash shelf (effSeat.y + 0.04) so slumped dummy stays clearly visible
+                //      collapsed over steering wheel / dash (and drops onto roof headliner on rollover!)
+                Ogre::Vector3 nMin = dummy.cabMinLocal;
+                Ogre::Vector3 nMax = dummy.cabMaxLocal;
+                if (i == CrashDummy::N_PELVIS)
+                {
+                    nMin.y = std::max(nMin.y, effSeat.y - 0.11f);
+                }
+                else if (i == CrashDummy::N_CHEST || i == CrashDummy::N_NECK || i == CrashDummy::N_HEAD)
+                {
+                    nMin.y = std::max(nMin.y, effSeat.y + 0.04f);
+                }
+                else if (i == CrashDummy::N_L_KNEE || i == CrashDummy::N_R_KNEE)
+                {
+                    nMin.y = std::max(nMin.y, effSeat.y - 0.16f);
+                }
+                ConfineNodeInsideCabin(
+                    dummy.pos[i], dummy.prevPos[i], r, f, carVel, nMin, nMax, dt);
+            }
+        }
+
+        UpdateRagdollHeadOrientation(dummy);
+        return;
+    }
+
+    // =========================================================================
+    // PATH C: EJECTED FREE-FLYING 12-NODE 120 Hz VERLET RAGDOLL + SOLID 2-BOX CAR OBB COLLISION
+    // =========================================================================
+    dummy.ejected = true;
+    constexpr float RAG_DT = 1.0f / 120.0f;
+    const int ragSteps = std::clamp(static_cast<int>(std::round(batchDt / RAG_DT)), 1, 6);
+    const float dt = batchDt / static_cast<float>(ragSteps);
+
+    std::vector<VehicleHullOBB> hulls;
+    hulls.reserve(allActors.size());
+    for (size_t ai = 0; ai < allActors.size(); ++ai)
+    {
+        const Actor* act = allActors[ai].get();
+        if (!act || act->ar_num_nodes <= 0) continue;
+        VehicleHullOBB hull;
+        if (BuildVehicleHullOBB(static_cast<int>(ai), *act, hull))
+            hulls.push_back(hull);
+    }
+
+    if (dummy.ejectExitTimer > 0.0f)
+    {
+        for (const auto& h : hulls)
+        {
+            if (h.actorIdx == dummy.actorIdx && h.hasUpper)
+            {
+                const Ogre::Vector3 pelvLoc = ToLocal(h.frame, dummy.pos[CrashDummy::N_PELVIS]);
+                if (pelvLoc.x < h.upperMin.x - 0.12f || pelvLoc.x > h.upperMax.x + 0.12f ||
+                    pelvLoc.y > h.upperMax.y + 0.12f ||
+                    pelvLoc.z < h.upperMin.z - 0.12f || pelvLoc.z > h.upperMax.z + 0.12f)
+                {
+                    dummy.ejectExitTimer = 0.0f;
+                }
+                break;
+            }
+        }
+    }
+
+    for (int rs = 0; rs < ragSteps; ++rs)
+    {
+        const Ogre::Vector3 gravDisp(0.0f, gravity * dt * dt, 0.0f);
+        for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+        {
+            Ogre::Vector3 vel = (dummy.pos[i] - dummy.prevPos[i]) * 0.9965f;
+            const float vSq = vel.squaredLength();
+            const float maxStep = 65.0f * dt;
+            if (vSq > maxStep * maxStep)
+                vel *= (maxStep / std::sqrt(vSq));
+            dummy.prevPos[i] = dummy.pos[i];
+            dummy.pos[i] += vel + gravDisp;
+        }
+
+        for (int iter = 0; iter < 6; ++iter)
+            SolveRagdollAnatomicalConstraints(dummy);
+
+        const float nodeRad = 0.085f;
+        for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+        {
+            const float r = (i == CrashDummy::N_HEAD) ? 0.11f : ((i == CrashDummy::N_CHEST || i == CrashDummy::N_PELVIS) ? 0.12f : nodeRad);
+            Ogre::Vector3& p = dummy.pos[i];
+
+            for (const auto& h : hulls)
+            {
+                if (p.x < h.worldMin.x - r - 0.35f || p.x > h.worldMax.x + r + 0.35f ||
+                    p.y < h.worldMin.y - r - 0.35f || p.y > h.worldMax.y + r + 0.35f ||
+                    p.z < h.worldMin.z - r - 0.35f || p.z > h.worldMax.z + r + 0.35f)
+                    continue;
+
+                if (h.actorIdx == dummy.actorIdx && dummy.ejectExitTimer > 0.0f)
+                    continue;
+
+                CollideNodeWithLocalBox(p, dummy.prevPos[i], r, h.frame, h.vel, h.lowerMin, h.lowerMax, dt, true);
+                if (h.hasUpper)
+                    CollideNodeWithLocalBox(p, dummy.prevPos[i], r, h.frame, h.vel, h.upperMin, h.upperMax, dt, true);
+            }
+
+            if (terrain != nullptr)
+            {
+                const float gy = terrain->getHeightAt(p.x, p.z) + r;
+                if (p.y < gy)
+                {
+                    p.y = gy;
+                    Ogre::Vector3 v = p - dummy.prevPos[i];
+                    v.x *= 0.80f;
+                    v.z *= 0.80f;
+                    if (v.y < 0.0f) v.y = -v.y * 0.16f;
+                    dummy.prevPos[i] = p - v;
+                }
+            }
+
+            if (collisions != nullptr)
+            {
+                Ogre::Vector3 hitNorm = Ogre::Vector3::ZERO;
+                float hitPen = 0.0f;
+                ground_model_t* gm = nullptr;
+                if (collisions->queryPointCollision(p, r, hitNorm, hitPen, gm) && hitPen > 0.0f)
+                {
+                    p += hitNorm * hitPen;
+                    Ogre::Vector3 v = p - dummy.prevPos[i];
+                    const float vn = v.dotProduct(hitNorm);
+                    if (vn < 0.0f)
+                        v -= hitNorm * (vn * 1.18f);
+                    v *= 0.78f;
+                    dummy.prevPos[i] = p - v;
+                }
+                (void)gm;
+            }
+        }
+    }
+
+    UpdateRagdollHeadOrientation(dummy);
+}
+
+} // namespace RoR

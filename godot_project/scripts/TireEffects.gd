@@ -10,6 +10,7 @@ const SMOKE_RATE_BY_Q := [0.0, 12.0, 24.0, 42.0]
 const PUDDLE_MAX_BY_Q := [0, 48, 96, 220]
 const COOLANT_MAX_BY_Q := [0, 28, 60, 108]
 const COOLANT_CULL_DIST_BY_Q := [0.0, 32.0, 48.0, 68.0]
+const DEBRIS_MAX_BY_Q := [0, 48, 96, 160]
 const TRACK_LIFETIME_OPTIONS := [30.0, 60.0, 180.0, 0.0] # 0.0 = INFINITE (never fade!)
 const TRACK_LIFETIME_LABELS := ["30s", "60s", "3m", "INF"]
 
@@ -39,6 +40,11 @@ var _spark_batch: MultiMesh
 var _spark_inst: MultiMeshInstance3D
 var _sparks: Array = []
 const MAX_SPARKS := 96
+var _debris_batch: MultiMesh
+var _debris_inst: MultiMeshInstance3D
+var _debris: Array = []
+var _debris_write := 0
+var _actor_paint_colors := {} # actor_idx -> Color (sampled from vehicle albedo or Configurator paint!)
 var _puddle_batch: MultiMesh
 var _puddle_inst: MultiMeshInstance3D
 var _puddle_material := ShaderMaterial.new()
@@ -109,6 +115,20 @@ func _ready() -> void:
 	_spark_inst = sp_res["inst"]
 	_spark_batch.instance_count = MAX_SPARKS
 	_spark_batch.visible_instance_count = 0
+
+	# GPU-batched 3D crash debris (thin jagged paint chips, muted tempered glass crumbs & matte dark trim flakes — 1 draw call!)
+	var db_mat := StandardMaterial3D.new()
+	db_mat.vertex_color_use_as_albedo = true
+	db_mat.roughness = 0.48
+	db_mat.metallic = 0.14
+	db_mat.metallic_specular = 0.45
+	db_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var db_res := _make_batch("CrashDebris", db_mat, false)
+	_debris_batch = db_res["batch"]
+	_debris_inst = db_res["inst"]
+	_debris_batch.mesh = _build_debris_shard_mesh()
+	_debris_batch.instance_count = DEBRIS_MAX_BY_Q[smoke_quality]
+	_debris_batch.visible_instance_count = 0
 
 	# Ground-vehicle fluid puddles (Engine Oil / Radiator Coolant / Fuel) — 1 GPU draw call!
 	_puddle_material.shader = preload("res://assets/effects/fluid_puddle.gdshader")
@@ -197,6 +217,22 @@ func set_smoke_quality(q: int) -> void:
 			_coolant_batch.visible_instance_count = 0
 			if _coolant_inst:
 				_coolant_inst.visible = false
+	if _debris_batch:
+		var db_cap: int = DEBRIS_MAX_BY_Q[smoke_quality]
+		if _debris.size() > db_cap:
+			_debris.resize(db_cap)
+			_debris_write = 0
+		if _debris_batch.instance_count != db_cap:
+			_debris_batch.instance_count = db_cap
+			_debris_batch.visible_instance_count = 0
+			if _debris_inst:
+				_debris_inst.visible = false
+
+func set_actor_paint_color(actor_idx: int, col: Color) -> void:
+	_actor_paint_colors[actor_idx] = Color(col.r, col.g, col.b, 1.0)
+
+func get_active_debris_count() -> int:
+	return _debris.size()
 
 func clear_all() -> void:
 	_track_count = 0
@@ -213,6 +249,10 @@ func clear_all() -> void:
 	_sparks.clear()
 	if _spark_batch: _spark_batch.visible_instance_count = 0
 	if _spark_inst: _spark_inst.visible = false
+	_debris.clear()
+	_debris_write = 0
+	if _debris_batch: _debris_batch.visible_instance_count = 0
+	if _debris_inst: _debris_inst.visible = false
 	_puddle_write = 0
 	_puddle_count = 0
 	_puddle_active_by_key.clear()
@@ -285,6 +325,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 				var avg_slip: float = float(c.get("avg_slip", slip))
 				var spd: float = float(c.get("speed_ms", 0.0))
 				var wh_spd: float = float(c.get("wheel_speed_ms", 0.0))
+				var n_force: float = float(c.get("normal_force", 2000.0))
+				var veh_thr: float = float(c.get("throttle", 0.0))
 				var fx_type: int = int(c.get("fx_type", 1)) # 0=NONE, 1=HARD, 2=DUSTY, 3=CLUMPY
 				var fx_col: Color = c.get("fx_color", Color(0.75, 0.65, 0.50, 1.0))
 
@@ -352,10 +394,13 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 							1.0
 						)
 						_spawn_smoke_puff(pos + Vector3(0.0, 0.18, 0.0), vel, dust_int, max_smoke, dust_col, 1)
-					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and (spd > 1.2 or wh_spd > 2.5):
-						_smoke_spawn_acc -= 1.0
-						var intensity := clampf((maxf(avg_slip, slip) - 5.5) * 0.12, 0.35, 0.95)
-						_spawn_smoke_puff(pos + Vector3(0.0, 0.16, 0.0), vel, intensity, max_smoke, Color(0.95, 0.96, 0.99, 1.0))
+					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and (spd > 1.2 or (wh_spd > 2.5 and n_force >= 650.0 and (veh_thr > 0.05 or wh_spd > 6.0))):
+						# Perched / unloaded wheels grazing a rock hands-free NEVER smoke; genuine burnouts & hard lockup/drift smoke cleanly!
+						var cost := 1.0 if spd > 1.2 else 2.2
+						if _smoke_spawn_acc >= cost:
+							_smoke_spawn_acc -= cost
+							var intensity := clampf((maxf(avg_slip, slip) - 5.5) * 0.12, 0.35, 0.95)
+							_spawn_smoke_puff(pos + Vector3(0.0, 0.16, 0.0), vel, intensity, max_smoke, Color(0.95, 0.96, 0.99, 1.0))
 
 	# Break ribbon continuity for wheels no longer slipping
 	for k in _wheel_prev_pts.keys():
@@ -382,8 +427,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, soot_col, is_diesel)
 
 		# Radiator steam / overheating vapor after hard front crash (reuses pooled smoke batch = 0 extra draw calls!)
-		# Runs for BOTH local and multiplayer NETWORKED_OK vehicles so remote crashed cars visibly steam!
-		_steam_acc = minf(_steam_acc + delta * (5.0 + float(smoke_quality) * 3.0), 3.0)
+		# Wispy translucent steam rising cleanly from the hood — never an opaque white wall blocking the car or tanking FPS!
+		_steam_acc = minf(_steam_acc + delta * (3.2 + float(smoke_quality) * 1.4), 2.0)
 		if _steam_acc >= 1.0:
 			_steam_acc -= 1.0
 			for ai in range(n_actors):
@@ -393,8 +438,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var s_vel: Vector3 = st.get("vel", Vector3.ZERO)
 					var s_int: float = float(st.get("intensity", 0.5))
 					var destroyed: bool = bool(st.get("engine_destroyed", false))
-					var steam_col := Color(0.45, 0.46, 0.49, 1.0) if destroyed else Color(0.92, 0.94, 0.98, 1.0)
-					_spawn_smoke_puff(s_pos, s_vel * 0.35 + Vector3(0.0, 1.6, 0.0), clampf(0.32 + s_int * 0.45, 0.35, 0.78), max_smoke, steam_col, 0)
+					var steam_col := Color(0.36, 0.37, 0.40, 1.0) if destroyed else Color(0.90, 0.93, 0.96, 1.0)
+					_spawn_steam_puff(s_pos, s_vel * 0.30 + Vector3(0.0, 1.85, 0.0), clampf(0.18 + s_int * 0.26, 0.18, 0.44), max_smoke, steam_col)
 
 	# Ground-vehicle fluid puddles & pressurized radiator coolant leak stream (Oil / Coolant / Fuel)
 	# Runs for BOTH local and multiplayer NETWORKED_OK vehicles (1 pooled GPU MultiMesh each, distance-culled!)
@@ -452,17 +497,32 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 			if not active_coolant_actors.has(ck):
 				_coolant_acc_by_actor.erase(ck)
 
-	# Authentic Rigs of Rods metal crash & scrape sparks (OFF when smoke_quality == 0!)
+	# Authentic Rigs of Rods crash sparks + color-matched paint flakes, glass shards & plastic trim chips!
 	var spark_evts: Array = sim_node.drain_spark_events()
+	var max_debris: int = DEBRIS_MAX_BY_Q[smoke_quality]
 	if max_smoke > 0 and not spark_evts.is_empty():
 		for ev in spark_evts:
 			var sp_pos: Vector3 = ev.get("pos", Vector3.ZERO)
 			var sp_vel: Vector3 = ev.get("vel", Vector3.ZERO)
 			var sp_int: float = float(ev.get("intensity", 0.5))
-			# Each RoR flaretrail.png sprite contains a full multi-streak spark cluster -> 1..3 bursts looks super authentic!
-			var burst := clampi(int(round(1.0 + sp_int * 2.0)), 1, 3)
-			for _b in range(burst):
-				_spawn_spark(sp_pos, sp_vel, sp_int)
+			var sp_ai: int = int(ev.get("actor_idx", 0))
+			var sp_kind: int = int(ev.get("kind", 0)) # 0=metal+sparks, 1=paint/plastic impact, 2=glass shatter+paint
+			var ground_y: float = sim_node.get_terrain_height_at(sp_pos.x, sp_pos.z)
+			if sp_kind == 0 or (sp_kind == 2 and sp_int > 0.45):
+				var burst := clampi(int(round(1.0 + sp_int * 2.0)), 1, 3)
+				for _b in range(burst):
+					_spawn_spark(sp_pos, sp_vel, sp_int)
+			if max_debris > 0:
+				var paint_col: Color = _actor_paint_colors.get(sp_ai, Color(0.32, 0.34, 0.36, 1.0))
+				var n_paint := clampi(int(round(0.6 + sp_int * 1.6)), 1, 2)
+				for _p in range(n_paint):
+					_spawn_debris_shard(sp_pos, sp_vel, ground_y, paint_col, 0, sp_int, max_debris)
+				if sp_kind == 2:
+					var n_glass := clampi(int(round(1.5 + sp_int * 2.0)), 2, 3)
+					for _g in range(n_glass):
+						_spawn_debris_shard(sp_pos, sp_vel, ground_y, Color(0.68, 0.71, 0.73, 1.0), 1, sp_int, max_debris)
+				if sp_int > 0.35:
+					_spawn_debris_shard(sp_pos, sp_vel, ground_y, Color(0.11, 0.11, 0.12, 1.0), 2, sp_int, max_debris)
 
 	# Vehicle fire & black smoke plumes (local + multiplayer NETWORKED_OK cars, 1 pooled additive flame batch!)
 	var max_fire_int := 0.0
@@ -499,6 +559,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 	_update_coolant_drops(delta)
 	_update_smoke_puffs(delta)
 	_update_sparks(delta)
+	_update_debris(delta, sim_node)
 
 func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, cap: int) -> void:
 	if cap <= 0 or not _puddle_batch:
@@ -573,19 +634,48 @@ func _spawn_smoke_puff(pos: Vector3, car_vel: Vector3, intensity: float, cap: in
 		"kind": kind,
 		"pos": pos + jitter,
 		"vel": car_vel * 0.22 + Vector3(randf_range(-0.55, 0.55), randf_range(0.65, 1.35), randf_range(-0.55, 0.55)),
-		"size": randf_range(0.50, 0.78),
-		"grow": randf_range(1.25, 1.85),
+		"size": randf_range(0.42, 0.64),
+		"grow": randf_range(0.90, 1.38),
 		"rot": randf_range(0.0, TAU),
 		"rot_v": randf_range(-1.1, 1.1),
 		"age": 0.0,
-		"max_age": randf_range(1.60, 2.50),
-		"alpha": clampf(intensity * 1.05, 0.50, 0.88),
+		"max_age": randf_range(1.40, 2.15),
+		"alpha": clampf(intensity * 0.78, 0.32, 0.64),
 		"col": base_col,
 	}
 	if _puffs.size() < cap:
 		_puffs.append(puff)
 	else:
 		# Recycle oldest puff cleanly
+		var oldest_i := 0
+		var oldest_a := -1.0
+		for i in range(_puffs.size()):
+			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
+			if pa > oldest_a:
+				oldest_a = pa
+				oldest_i = i
+		_puffs[oldest_i] = puff
+
+func _spawn_steam_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color) -> void:
+	if cap <= 0:
+		return
+	var jitter := Vector3(randf_range(-0.18, 0.18), randf_range(0.0, 0.08), randf_range(-0.18, 0.18))
+	var puff := {
+		"kind": 0,
+		"pos": pos + jitter,
+		"vel": emit_vel + Vector3(randf_range(-0.35, 0.35), randf_range(0.45, 0.95), randf_range(-0.35, 0.35)),
+		"size": randf_range(0.24, 0.42),
+		"grow": randf_range(0.62, 1.02),
+		"rot": randf_range(0.0, TAU),
+		"rot_v": randf_range(-0.9, 0.9),
+		"age": 0.0,
+		"max_age": randf_range(1.25, 1.95),
+		"alpha": clampf(intensity, 0.16, 0.42),
+		"col": base_col,
+	}
+	if _puffs.size() < cap:
+		_puffs.append(puff)
+	else:
 		var oldest_i := 0
 		var oldest_a := -1.0
 		for i in range(_puffs.size()):
@@ -852,7 +942,112 @@ func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mu
 	else:
 		_flames[randi() % MAX_FLAMES] = fl
 
-func spawn_explosion_burst(pos: Vector3, radius: float = 5.5) -> void:
+func _build_debris_shard_mesh() -> ArrayMesh:
+	# Thin jagged 5-vertex polygonal flake (sharp automotive paint/glass/plastic splinter — zero boxy cubes!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var p0 := Vector3(-0.017, 0.0, -0.008)
+	var p1 := Vector3(0.004, 0.001, -0.013)
+	var p2 := Vector3(0.018, 0.0, 0.002)
+	var p3 := Vector3(0.005, -0.001, 0.012)
+	var p4 := Vector3(-0.013, 0.0, 0.009)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
+	st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
+	st.add_vertex(p0); st.add_vertex(p3); st.add_vertex(p4)
+	return st.commit()
+
+func _spawn_debris_shard(pos: Vector3, car_vel: Vector3, ground_y: float, base_col: Color, shard_type: int, intensity: float, cap: int) -> void:
+	if cap <= 0 or _debris_batch == null:
+		return
+	# shard_type: 0=thin muted paint chip, 1=tiny smoky glass crumb, 2=matte charcoal bumper/trim splinter
+	var jitter := Vector3(randf_range(-0.18, 0.18), randf_range(0.02, 0.20), randf_range(-0.18, 0.18))
+	var spread := Vector3(randf_range(-2.8, 2.8), randf_range(1.0, 3.8), randf_range(-2.8, 2.8)) * (0.50 + intensity * 0.55)
+	var scale_v := Vector3(randf_range(0.45, 0.95), randf_range(0.12, 0.22), randf_range(0.40, 0.88))
+	var col := base_col
+	if shard_type == 0:
+		# Subtly desaturated realistic paint chip + primer tone (never neon confetti!)
+		var muted := base_col.lerp(Color(0.22, 0.23, 0.25, 1.0), 0.34)
+		var shade := randf_range(0.76, 1.04)
+		col = Color(clampf(muted.r * shade, 0.05, 0.88), clampf(muted.g * shade, 0.05, 0.88), clampf(muted.b * shade, 0.05, 0.88), 1.0)
+	elif shard_type == 1:
+		# Tiny flat pale smoky grey-white tempered glass crumbs (no bright cyan/blue cubes!)
+		scale_v = Vector3(randf_range(0.24, 0.54), randf_range(0.14, 0.24), randf_range(0.22, 0.50))
+		var glint := randf_range(0.82, 1.0)
+		col = Color(0.68 * glint, 0.71 * glint, 0.73 * glint, 1.0)
+	else:
+		# Dark matte charcoal plastic/underbody trim fragments
+		scale_v = Vector3(randf_range(0.42, 0.92), randf_range(0.14, 0.24), randf_range(0.36, 0.82))
+		var dk := randf_range(0.08, 0.15)
+		col = Color(dk, dk, dk * 1.03, 1.0)
+	var shard := {
+		"pos": pos + jitter,
+		"vel": car_vel * randf_range(0.15, 0.42) + spread,
+		"ground_y": ground_y,
+		"rot": Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU)),
+		"rot_v": Vector3(randf_range(-12.0, 12.0), randf_range(-10.0, 10.0), randf_range(-12.0, 12.0)),
+		"scale": scale_v,
+		"col": col,
+		"drag": 2.4 if shard_type == 0 else 0.9,
+		"settled": false,
+		"dirty": true,
+	}
+	var idx := 0
+	if _debris.size() < cap:
+		idx = _debris.size()
+		_debris.append(shard)
+	else:
+		idx = _debris_write % cap
+		_debris[idx] = shard
+		_debris_write = (idx + 1) % cap
+	_debris_batch.set_instance_color(idx, col)
+	var basis := Basis.from_euler(shard["rot"]).scaled(scale_v)
+	_debris_batch.set_instance_transform(idx, Transform3D(basis, shard["pos"]))
+	_debris_batch.visible_instance_count = _debris.size()
+	if _debris_inst and not _debris_inst.visible:
+		_debris_inst.visible = true
+
+func _update_debris(delta: float, sim_node: Node) -> void:
+	if _debris_batch == null or _debris.is_empty():
+		return
+	var dt := minf(delta, 0.05)
+	var cnt := mini(_debris.size(), _debris_batch.instance_count)
+	for k in range(cnt):
+		var sh: Dictionary = _debris[k]
+		if bool(sh["settled"]):
+			continue
+		var vel: Vector3 = sh["vel"]
+		var drag: float = float(sh["drag"])
+		vel.y -= 13.8 * dt
+		vel.x *= maxf(0.0, 1.0 - dt * drag)
+		vel.z *= maxf(0.0, 1.0 - dt * drag)
+		var pos: Vector3 = (sh["pos"] as Vector3) + vel * dt
+		var rot: Vector3 = (sh["rot"] as Vector3) + (sh["rot_v"] as Vector3) * dt
+		var gy: float = float(sh["ground_y"])
+		if pos.y <= gy + 0.012:
+			gy = sim_node.get_terrain_height_at(pos.x, pos.z)
+			sh["ground_y"] = gy
+		if pos.y <= gy + 0.010 and vel.y < 0.0:
+			pos.y = gy + 0.008
+			vel.y = -vel.y * 0.24
+			vel.x *= 0.52
+			vel.z *= 0.52
+			sh["rot_v"] = (sh["rot_v"] as Vector3) * 0.40
+			if absf(vel.y) < 0.32 and (vel.x * vel.x + vel.z * vel.z) < 0.12:
+				# Settle flat on asphalt: zero physics CPU cost from this point onward!
+				sh["settled"] = true
+				vel = Vector3.ZERO
+				rot = Vector3(0.0, rot.y, 0.0)
+		sh["pos"] = pos
+		sh["vel"] = vel
+		sh["rot"] = rot
+		var basis := Basis.from_euler(rot).scaled(sh["scale"] as Vector3)
+		_debris_batch.set_instance_transform(k, Transform3D(basis, pos))
+	_debris_batch.visible_instance_count = cnt
+	if _debris_inst:
+		_debris_inst.visible = (cnt > 0)
+
+func spawn_explosion_burst(pos: Vector3, radius: float = 5.5, actor_idx: int = 0) -> void:
 	var sc := clampf(radius / 5.5, 0.75, 1.5)
 	_blast_flash_timer = 0.42
 	_blast_flash_pos = pos + Vector3(0.0, 0.9, 0.0)
@@ -865,6 +1060,15 @@ func spawn_explosion_burst(pos: Vector3, radius: float = 5.5) -> void:
 		_spawn_smoke_puff(pos + sdir * randf_range(0.4, 1.6) * sc + Vector3(0.0, 0.85, 0.0), sdir * randf_range(3.5, 8.0) * sc, 0.94, max_smoke, Color(0.07, 0.07, 0.08, 1.0), 0)
 	for _k in range(14):
 		_spawn_spark(pos + Vector3(0.0, 0.4, 0.0), Vector3(randf_range(-8.0, 8.0), randf_range(-3.0, 2.0), randf_range(-8.0, 8.0)), 1.0)
+	var max_debris: int = DEBRIS_MAX_BY_Q[smoke_quality]
+	if max_debris > 0:
+		var paint_col: Color = _actor_paint_colors.get(actor_idx, Color(0.55, 0.58, 0.62, 1.0))
+		for _dp in range(16):
+			_spawn_debris_shard(pos + Vector3(0.0, 0.7, 0.0), Vector3(randf_range(-7.5, 7.5), randf_range(2.5, 7.5), randf_range(-7.5, 7.5)), pos.y - 0.5, paint_col, 0, 1.0, max_debris)
+		for _dg in range(12):
+			_spawn_debris_shard(pos + Vector3(0.0, 0.9, 0.0), Vector3(randf_range(-6.5, 6.5), randf_range(2.0, 6.5), randf_range(-6.5, 6.5)), pos.y - 0.5, Color(0.68, 0.71, 0.73, 1.0), 1, 1.0, max_debris)
+		for _dt in range(10):
+			_spawn_debris_shard(pos + Vector3(0.0, 0.5, 0.0), Vector3(randf_range(-6.0, 6.0), randf_range(2.0, 6.0), randf_range(-6.0, 6.0)), pos.y - 0.5, Color(0.11, 0.11, 0.13, 1.0), 2, 1.0, max_debris)
 
 func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> void:
 	if _flame_batch == null:

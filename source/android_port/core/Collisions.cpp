@@ -108,17 +108,20 @@ Collisions::Collisions(Vector3 terrn_size)
 
 void Collisions::initBuiltinDefaultModels()
 {
+    // Exact upstream Rigs of Rods ground_models.cfg defaults (+ dirt & mud for off-road maps)
     const char* defaultCfg =
         "[general]\nversion = 3\n"
-        "[concrete]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
-        "[asphalt]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
-        "[gravel]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
-        "[dirt]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.0\nsliding friction coefficient = 0.7\nhydrodynamic friction = 0.008\nstribeck velocity = 4\nalpha = 2\nstrength = 1\n"
-        "[grass]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.95\nsliding friction coefficient = 0.65\nhydrodynamic friction = 0.007\nstribeck velocity = 7\nalpha = 2\nstrength = 1\n"
-        "[ice]\nadhesion velocity = 1.0\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\nhydrodynamic friction = 0.0001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\n"
-        "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
-        "[metal]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.5\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\n"
-        "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n";
+        "[concrete]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Dust\n"
+        "[asphalt]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\nhydrodynamic friction = 0.01\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Dust\n"
+        "[gravel]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.85\nsliding friction coefficient = 0.6\nhydrodynamic friction = 0.006\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.83, 0.71, 0.64\n"
+        "[rock]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.95\nsliding friction coefficient = 0.7\nhydrodynamic friction = 0.007\nstribeck velocity = 8\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Dust\nfx_colour = 0.83, 0.71, 0.64\n"
+        "[sand]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.55\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.93, 0.81, 0.64\n"
+        "[dirt]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.88\nsliding friction coefficient = 0.62\nhydrodynamic friction = 0.008\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.73, 0.61, 0.54\n"
+        "[grass]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.8\nsliding friction coefficient = 0.55\nhydrodynamic friction = 0.005\nstribeck velocity = 7\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.83, 0.71, 0.64\n"
+        "[ice]\nadhesion velocity = 1.0\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\nhydrodynamic friction = 0.0001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = NONE\n"
+        "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 1, 1, 1\n"
+        "[metal]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Sparks\n"
+        "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.42, 0.32, 0.22\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n";
     loadGroundModelsFromText(defaultCfg);
 }
 
@@ -184,9 +187,17 @@ void Collisions::parseIniSection(const std::string& content, const std::string& 
             else if (kvalue == "HARD") gm.fx_type = FX_HARD;
             else if (kvalue == "DUSTY") gm.fx_type = FX_DUSTY;
             else if (kvalue == "CLUMPY") gm.fx_type = FX_CLUMPY;
+            else if (kvalue == "NONE") gm.fx_type = 0;
         }
         else if (kname == "fx_particle_name") std::strncpy(gm.particle_name, kvalue.c_str(), 255);
         else if (kname == "fx_colour") gm.fx_colour = StringConverter::parseColourValue(kvalue);
+        else if (kname == "fx_particle_amount") gm.fx_particle_amount = StringConverter::parseInt(kvalue, 20);
+        else if (kname == "fx_particle_min_velo") gm.fx_particle_min_velo = StringConverter::parseReal(kvalue);
+        else if (kname == "fx_particle_max_velo") gm.fx_particle_max_velo = StringConverter::parseReal(kvalue);
+        else if (kname == "fx_particle_fade") gm.fx_particle_fade = StringConverter::parseReal(kvalue);
+        else if (kname == "fx_particle_timedelta") gm.fx_particle_timedelta = StringConverter::parseReal(kvalue);
+        else if (kname == "fx_particle_velo_factor") gm.fx_particle_velo_factor = StringConverter::parseReal(kvalue);
+        else if (kname == "fx_particle_ttl") gm.fx_particle_ttl = StringConverter::parseReal(kvalue);
     }
 }
 
@@ -1063,7 +1074,22 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
                 const float maxStopF = (mass / dt) * vPredLen;
 
                 float fricLimit = msGreaction;
-                if (slipv >= gm->va || maxStopF > msGreaction)
+                if (slipv >= gm->va)
+                {
+                    const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
+                    fricLimit = (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
+                }
+                else if (node->nd_tyre_node && slipv > 0.85f && gm->va > 1.0f)
+                {
+                    // Full upstream static peak grip (<= 0.85 m/s) with C1-smooth progressive Stribeck damping
+                    // across high-speed cornering slip (eliminates 13 Hz FWD polygon wheel-hop while preserving grip).
+                    const float t = Ogre::Math::Clamp((slipv - 0.85f) / (gm->va - 0.85f), 0.0f, 1.0f);
+                    const float smoothT = t * t * (3.0f - 2.0f * t);
+                    const float gEdge = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(gm->va / std::max(1e-6f, gm->vs), gm->alpha));
+                    const float effMu = gm->ms * (1.0f - smoothT) + std::min(gEdge, gm->ms * 0.72f) * smoothT;
+                    fricLimit = (effMu + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
+                }
+                else if (maxStopF > msGreaction)
                 {
                     const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
                     fricLimit = (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;

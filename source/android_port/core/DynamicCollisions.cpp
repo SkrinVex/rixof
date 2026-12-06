@@ -67,14 +67,46 @@ static Vector3 ResolveCollisionForces(
     ground_model_t& submesh_ground_model,
     bool applyToHit = true,
     bool applyToOther = true,
-    Vector3* outForceToHit = nullptr)
+    Vector3* outForceToHit = nullptr,
+    bool isIntraActor = false)
 {
     const auto velocity = hitnode.Velocity - (na.Velocity * alpha + nb.Velocity * beta + no.Velocity * gamma);
-    const float tr_mass = na.mass * alpha + nb.mass * beta + no.mass * gamma;
+    // Conservative reduced mass: bound each triangle vertex by m_i / w_i (exact per-vertex acceleration limit)
+    // so heavy fifth-wheel nodes stay 100% rock-solid while tiny-mass mod vertices carrying load never explode.
+    const float wA = std::max(alpha, 1e-3f);
+    const float wB = std::max(beta,  1e-3f);
+    const float wO = std::max(gamma, 1e-3f);
+    const float safeTriMass = std::min(
+        std::max(0.25f, na.mass) / wA,
+        std::min(std::max(0.25f, nb.mass) / wB, std::max(0.25f, no.mass) / wO));
+    const float tr_mass = std::min(na.mass * alpha + nb.mass * beta + no.mass * gamma, safeTriMass);
     const float denom = hitnode.mass + tr_mass;
     const float mass = (denom > 1e-6f) ? ((hitnode.mass * tr_mass) / denom) : hitnode.mass;
+    const float safePen = std::clamp(penetration_depth, 0.0f, 0.05f);
 
-    auto forcevec = primitiveCollision(&hitnode, velocity, mass, normal, dt, &submesh_ground_model, penetration_depth);
+    const float vNorm = velocity.dotProduct(normal);
+    auto forcevec = primitiveCollision(&hitnode, velocity, mass, normal, dt, &submesh_ground_model, safePen);
+    if (!std::isfinite(forcevec.x) || !std::isfinite(forcevec.y) || !std::isfinite(forcevec.z))
+        forcevec = Vector3::ZERO;
+
+    // Velocity-bounded single-contact impulse guard:
+    // When bumper-to-bumper pushing or a crumpled mod car hits multiple overlapping triangles in one substep,
+    // primitiveCollision()'s unconstrained -Fnormal and 0.2*penetration/dt terms can double-count and inject
+    // 2000G+ kicks per triangle, causing exponential angular spin-up and orbital launches.
+    // Capping per-contact delta-v keeps soft-body crashes & bumper pushing 100% solid while making
+    // runaway energy gain mathematically impossible.
+    if (dt > 1e-6f && mass > 1e-5f)
+    {
+        const float closing = std::max(0.0f, -vNorm);
+        const float sepRate = isIntraActor ? 20.0f : 38.0f;
+        const float maxNormalDv = std::min(18.0f, closing * 1.18f + safePen * sepRate + (isIntraActor ? 0.4f : 1.2f));
+        const float maxTotalDv = std::min(22.0f, maxNormalDv + velocity.length() * 0.85f + 1.5f);
+        const float maxForce = (mass * maxTotalDv) / dt;
+        const float fSq = forcevec.squaredLength();
+        if (fSq > maxForce * maxForce)
+            forcevec *= (maxForce / std::sqrt(fSq));
+    }
+
     if (outForceToHit)
         *outForceToHit = forcevec;
 
@@ -152,6 +184,11 @@ void RoR::ResolveIntraActorCollisions(
 
                 if (!hasTransform)
                 {
+                    // Skip collapsed/degenerate crumpled triangles (zero area -> unstable normal/barycentrics)
+                    const Vector3 e1 = na->AbsPosition - no->AbsPosition;
+                    const Vector3 e2 = nb->AbsPosition - no->AbsPosition;
+                    if (e1.crossProduct(e2).squaredLength() < 1e-5f)
+                        break;
                     triPtr = new (triBuf) Triangle(na->AbsPosition, nb->AbsPosition, no->AbsPosition);
                     xfPtr = new (xfBuf) CartesianToTriangleTransform(*triPtr);
                     hasTransform = true;
@@ -175,7 +212,8 @@ void RoR::ResolveIntraActorCollisions(
                     ResolveCollisionForces(
                         penetration_depth, hitnode, *na, *nb, *no,
                         coord.alpha, coord.beta, coord.gamma,
-                        normal, dt, submesh_ground_model);
+                        normal, dt, submesh_ground_model,
+                        true, true, nullptr, true);
                 }
             }
             if (hasTransform)
@@ -349,6 +387,10 @@ void RoR::ResolveInterActorCollisions(
 
             if (!builtTransform)
             {
+                const Vector3 e1 = pa - po;
+                const Vector3 e2 = pb - po;
+                if (e1.crossProduct(e2).squaredLength() < 1e-5f)
+                    break;
                 triPtr = new (triBuf) Triangle(pa, pb, po);
                 xfPtr = new (xfBuf) CartesianToTriangleTransform(*triPtr);
                 builtTransform = true;
@@ -406,22 +448,7 @@ void RoR::ResolveInterActorCollisions(
                     nb.nd_has_mesh_contact = true;
                 }
                 const float rvSq = relVel.squaredLength();
-                if (rvSq > 2.25f)
-                {
-                    const float rv = std::sqrt(rvSq);
-                    const float scrAdd = std::min(0.24f, (rv - 1.2f) * 0.038f);
-                    if (applyToHit && !hitnode.nd_tyre_node && !hitnode.nd_rim_node)
-                    {
-                        hitnode.nd_scrape = std::min(1.0f, hitnode.nd_scrape + scrAdd);
-                        hitnode.nd_last_collision_slip = relVel;
-                    }
-                    if (applyToOther)
-                    {
-                        if (!no.nd_tyre_node && !no.nd_rim_node) { no.nd_scrape = std::min(1.0f, no.nd_scrape + scrAdd * 0.85f); no.nd_last_collision_slip = -relVel; }
-                        if (!na.nd_tyre_node && !na.nd_rim_node) { na.nd_scrape = std::min(1.0f, na.nd_scrape + scrAdd * 0.85f); na.nd_last_collision_slip = -relVel; }
-                        if (!nb.nd_tyre_node && !nb.nd_rim_node) { nb.nd_scrape = std::min(1.0f, nb.nd_scrape + scrAdd * 0.85f); nb.nd_last_collision_slip = -relVel; }
-                    }
-                }
+                const bool hitWasDamaged = hitnode.nd_damaged;
                 if (rvSq > 9.0f)
                 {
                     if (applyToHit)
@@ -431,6 +458,33 @@ void RoR::ResolveInterActorCollisions(
                         no.nd_damaged = true;
                         na.nd_damaged = true;
                         nb.nd_damaged = true;
+                    }
+                }
+                if (rvSq > 0.20f)
+                {
+                    const float rv = std::sqrt(rvSq);
+                    // dt-calibrated + gentle graze floor so even slow parking-lot car-to-car touches leave crisp marks!
+                    const float scrAdd = std::min(0.28f, std::max(0.055f, (rv - 0.30f) * 0.045f));
+                    if (applyToHit && !hitnode.nd_tyre_node && !hitnode.nd_rim_node)
+                    {
+                        hitnode.nd_scrape = std::min(1.0f, hitnode.nd_scrape + scrAdd);
+                        hitnode.nd_last_collision_slip = relVel;
+                    }
+                    if (applyToOther)
+                    {
+                        if (!no.nd_tyre_node && !no.nd_rim_node) { no.nd_scrape = std::min(1.0f, no.nd_scrape + scrAdd * 0.65f); no.nd_last_collision_slip = -relVel; }
+                        if (!na.nd_tyre_node && !na.nd_rim_node) { na.nd_scrape = std::min(1.0f, na.nd_scrape + scrAdd * 0.65f); na.nd_last_collision_slip = -relVel; }
+                        if (!nb.nd_tyre_node && !nb.nd_rim_node) { nb.nd_scrape = std::min(1.0f, nb.nd_scrape + scrAdd * 0.65f); nb.nd_last_collision_slip = -relVel; }
+                    }
+                    if (outImpact && outImpact->scrapeCount < 8 && !hitnode.nd_tyre_node && !hitnode.nd_rim_node)
+                    {
+                        auto& sc = outImpact->scrapes[outImpact->scrapeCount++];
+                        sc.pos = hitnode.AbsPosition;
+                        sc.relVel = relVel;
+                        sc.hitNodeIdx = static_cast<NodeNum_t>(cn.ni);
+                        sc.relSpeed = rv;
+                        sc.intensity = scrAdd;
+                        sc.newlyDamaged = (!hitWasDamaged && hitnode.nd_damaged);
                     }
                 }
             }

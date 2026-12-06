@@ -32,12 +32,23 @@ void ResolveIntraActorCollisions(
 
 struct InterActorImpactAccum
 {
+    struct ScrapeContact
+    {
+        Ogre::Vector3 pos = Ogre::Vector3::ZERO;
+        Ogre::Vector3 relVel = Ogre::Vector3::ZERO;
+        NodeNum_t hitNodeIdx = NODENUM_INVALID;
+        float relSpeed = 0.0f;
+        float intensity = 0.0f;
+        bool newlyDamaged = false;
+    };
     Ogre::Vector3 impulseToOther = Ogre::Vector3::ZERO; // Total impulse (N*s) exerted ONTO the 'other' (triangle) actor
     Ogre::Vector3 impulseToHit = Ogre::Vector3::ZERO;   // Total impulse (N*s) exerted ONTO the 'hit' (node) actor
     Ogre::Vector3 weightedPos = Ogre::Vector3::ZERO;    // Contact position weighted by |impulse|
     float weightSum = 0.0f;
     float maxClosingSpeed = 0.0f;
     int hitCount = 0;
+    ScrapeContact scrapes[8];
+    int scrapeCount = 0;
 };
 
 void ResolveInterActorCollisions(

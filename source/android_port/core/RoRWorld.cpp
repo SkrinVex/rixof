@@ -615,7 +615,10 @@ bool RoRWorld::LoadVehicleFromText(const std::string& truckText, const std::stri
     m_actor_spawn_positions.clear();
     m_actor_spawn_rotations.clear();
     m_coupler_locks.clear();
+    m_hook_locks.clear();
     m_tethers.clear();
+    m_dummies.clear();
+    m_dummy_accumulator = 0.0;
     ClearNodeGrab();
     m_actors.push_back(std::move(actor));
     m_actor_spawn_positions.push_back(spawnPos);
@@ -735,7 +738,9 @@ bool RoRWorld::ReplaceActiveVehicleFromText(const std::string& truckText, const 
     if (!actor) return false;
 
     ClearCouplerLocksForActor(m_active_actor_idx, false);
+    ClearHookLocksForActor(m_active_actor_idx, false);
     ClearTethersForActor(m_active_actor_idx, false);
+    ClearDummiesForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
     m_actors[m_active_actor_idx] = std::move(actor);
     m_actor_spawn_positions[m_active_actor_idx] = spawnPos;
@@ -755,7 +760,9 @@ bool RoRWorld::ReplaceVehicleAtFromText(int actorIdx, const std::string& truckTe
     if (wasNetworked) actor->SetNetworked(true);
 
     ClearCouplerLocksForActor(actorIdx, false);
+    ClearHookLocksForActor(actorIdx, false);
     ClearTethersForActor(actorIdx, false);
+    ClearDummiesForActor(actorIdx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == actorIdx) ClearNodeGrab();
     m_actors[actorIdx] = std::move(actor);
     m_actor_spawn_positions[actorIdx] = spawnPos;
@@ -769,7 +776,9 @@ bool RoRWorld::RemoveVehicleAt(int actorIdx)
     if (m_actors.size() <= 1 || actorIdx < 0 || actorIdx >= static_cast<int>(m_actors.size()))
         return false;
     ClearCouplerLocksForActor(actorIdx, true);
+    ClearHookLocksForActor(actorIdx, true);
     ClearTethersForActor(actorIdx, true);
+    ClearDummiesForActor(actorIdx, true);
     if (m_node_grab.active)
     {
         if (m_node_grab.actorIdx == actorIdx) ClearNodeGrab();
@@ -846,7 +855,9 @@ bool RoRWorld::RemoveActiveVehicle()
 {
     if (m_actors.size() <= 1) return false;
     ClearCouplerLocksForActor(m_active_actor_idx, true);
+    ClearHookLocksForActor(m_active_actor_idx, true);
     ClearTethersForActor(m_active_actor_idx, true);
+    ClearDummiesForActor(m_active_actor_idx, true);
     if (m_node_grab.active)
     {
         if (m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
@@ -934,6 +945,7 @@ void RoRWorld::ResetVehicle()
     if (auto* a = GetActor())
     {
         ClearCouplerLocksForActor(m_active_actor_idx, false);
+        ClearHookLocksForActor(m_active_actor_idx, false);
         ClearTethersForActor(m_active_actor_idx, false);
         if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
         const Vector3& sp = m_actor_spawn_positions[m_active_actor_idx];
@@ -941,6 +953,7 @@ void RoRWorld::ResetVehicle()
                                   ? m_actor_spawn_rotations[m_active_actor_idx]
                                   : Quaternion::IDENTITY;
         a->ResetPosition(sp, sr);
+        ResetDummiesForActor(m_active_actor_idx);
         m_accumulator = 0.0f;
     }
 }
@@ -980,7 +993,9 @@ bool RoRWorld::TeleportActiveVehicle(const Vector3& worldPos, float yawRad, bool
     auto* a = GetActor();
     if (!a) return false;
     ClearCouplerLocksForActor(m_active_actor_idx, false);
+    ClearHookLocksForActor(m_active_actor_idx, false);
     ClearTethersForActor(m_active_actor_idx, false);
+    ClearDummiesForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
     const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 4.0f);
     const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
@@ -994,6 +1009,7 @@ bool RoRWorld::MoveActiveVehicleInPlace(const Vector3& deltaPos, float deltaYawR
     auto* a = GetActor();
     if (!a) return false;
     ClearCouplerLocksForActor(m_active_actor_idx, false);
+    ClearHookLocksForActor(m_active_actor_idx, false);
     a->TranslateAndRotateInPlace(deltaPos, deltaYawRad, levelUpright);
     return true;
 }
@@ -1003,6 +1019,7 @@ void RoRWorld::DisassembleActiveVehicle()
     if (auto* a = GetActor())
     {
         ClearCouplerLocksForActor(m_active_actor_idx, false);
+        ClearHookLocksForActor(m_active_actor_idx, false);
         a->Disassemble();
     }
 }
@@ -1012,6 +1029,7 @@ void RoRWorld::ExplodeActiveVehicle()
     auto* active = GetActor();
     if (!active) return;
     ClearCouplerLocksForActor(m_active_actor_idx, false);
+    ClearHookLocksForActor(m_active_actor_idx, false);
     active->CalculateAveragePosition();
     const Vector3 blastOrigin = active->GetPosition() - Vector3(0.0f, 0.35f, 0.0f);
     active->Explode();
@@ -1510,7 +1528,7 @@ bool RoRWorld::SetNodeGrab(int actorIdx, NodeNum_t nodeIdx, const Vector3& targe
     m_node_grab.actorIdx = actorIdx;
     m_node_grab.nodeIdx = nodeIdx;
     m_node_grab.targetPos = targetPos;
-    m_node_grab.strength = Math::Clamp(strength, 0.1f, 3.0f);
+    m_node_grab.strength = Math::Clamp(strength, 0.1f, 4.0f);
     return true;
 }
 
@@ -1538,8 +1556,8 @@ void RoRWorld::CalcNodeGrabForceForActors(const int* actorIds, int count)
     if (n.nd_immovable) return;
 
     const float effMass = std::max(8.0f, n.mass);
-    const float kMax = 0.042f * effMass / (m_step_dt * m_step_dt);
-    const float k = std::min(65000.0f * m_node_grab.strength, kMax);
+    const float kMax = 0.048f * effMass / (m_step_dt * m_step_dt);
+    const float k = std::min(72000.0f * m_node_grab.strength, kMax);
     const float d = 1.15f * std::sqrt(k * effMass);
 
     Vector3 disp = m_node_grab.targetPos - n.AbsPosition;
@@ -1548,7 +1566,7 @@ void RoRWorld::CalcNodeGrabForceForActors(const int* actorIds, int count)
         disp *= (4.5f / dispLen);
 
     Vector3 force = disp * k - n.Velocity * d;
-    const float maxForce = 160000.0f * m_node_grab.strength;
+    const float maxForce = 180000.0f * m_node_grab.strength;
     const float fSq = force.squaredLength();
     if (fSq > maxForce * maxForce)
         force *= (maxForce / std::sqrt(fSq));
@@ -1656,12 +1674,37 @@ void RoRWorld::ClearTethersForActor(int actorIdx, bool reindexAfterRemove)
     }
 }
 
+RoRWorld::TieStatusInfo RoRWorld::GetTieStatusForActor(int actorIdx) const
+{
+    TieStatusInfo info;
+    const Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_ties.empty()) return info;
+    info.totalCount = static_cast<int>(a->ar_ties.size());
+    for (const auto& t : m_tethers)
+    {
+        if (t.active && !t.broken && t.kind == 1 && (t.actorA == actorIdx || t.actorB == actorIdx))
+            info.tiedCount++;
+    }
+    // Distinguish crane hook slings (e.g. Terex-RT-130: 4 ties sharing a hook node, or crane/machine rig)
+    bool sharedRoot = false;
+    if (a->ar_ties.size() >= 2)
+    {
+        const NodeNum_t r0 = a->ar_ties[0].rootNode;
+        int same = 0;
+        for (const auto& td : a->ar_ties)
+            if (td.rootNode == r0) same++;
+        sharedRoot = (same >= 2);
+    }
+    info.isCraneTies = (sharedRoot || a->RequiresFullPhysics());
+    return info;
+}
+
 int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
 {
     Actor* a = GetActorAt(actorIdx);
     if (!a || a->ar_ties.empty()) return 0;
 
-    // If any tie tether for this actor/group exists, release them all
+    // If any tie tether for this actor/group exists, release them all (exact upstream RoR `O` toggle)
     int removed = 0;
     for (auto it = m_tethers.begin(); it != m_tethers.end(); )
     {
@@ -1678,7 +1721,16 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
     }
     if (removed > 0) return -removed;
 
-    // Otherwise lock every matching tie to the closest ropable/chassis node on another actor within maxReachLength
+    // Track already-used target nodes so 4 crane slings (e.g. Terex-RT-130 node 189) attach to 4 DISTINCT
+    // ropables OR 4 spread-out corners of any car/object instead of piling onto one single node!
+    std::vector<std::pair<int, NodeNum_t>> usedTargets;
+    auto isTargetUsed = [&](int oi, NodeNum_t ni) -> bool {
+        for (const auto& ut : usedTargets)
+            if (ut.first == oi && ut.second == ni) return true;
+        return false;
+    };
+
+    int preferredActor = -1;
     int added = 0;
     const int nActors = static_cast<int>(m_actors.size());
     for (const auto& td : a->ar_ties)
@@ -1690,27 +1742,159 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
         int bestActor = -1;
         NodeNum_t bestNode = NODENUM_INVALID;
         float bestDist = td.maxReachLength;
+
+        // Pass 1: Authentic RoR `ropables` (each tie picks a distinct well-separated free ropable unless multilock!)
         for (int oi = 0; oi < nActors; ++oi)
         {
             if (oi == actorIdx || !m_actors[oi]) continue;
             const Actor* b = m_actors[oi].get();
-            NodeNum_t cand = b->FindNearestNodeTo(rootPos, bestDist, true);
-            if (cand != NODENUM_INVALID)
+            if (b->ar_ropables.empty()) continue;
+            for (const auto& r : b->ar_ropables)
             {
-                float d = (b->ar_nodes[cand].AbsPosition - rootPos).length();
+                if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
+                if (!r.multilock && isTargetUsed(oi, r.node)) continue;
+                if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
+                // Avoid clustering multiple crane slings onto adjacent ropables (< 0.65m apart)
+                bool tooClose = false;
+                for (const auto& ut : usedTargets)
+                {
+                    if (ut.first == oi && ut.second >= 0 && ut.second < b->ar_num_nodes &&
+                        (b->ar_nodes[r.node].AbsPosition - b->ar_nodes[ut.second].AbsPosition).squaredLength() < 0.65f * 0.65f)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+                const float d = (b->ar_nodes[r.node].AbsPosition - rootPos).length();
                 if (d < bestDist)
                 {
                     bestDist = d;
                     bestActor = oi;
-                    bestNode = cand;
+                    bestNode = r.node;
                 }
             }
         }
+
+        // Pass 2: Universal vehicle/object lifting — distribute slings across strong well-separated chassis corners!
+        if (bestActor < 0)
+        {
+            int targetActor = preferredActor;
+            if (targetActor < 0 || targetActor >= nActors || targetActor == actorIdx || !m_actors[targetActor])
+            {
+                float nearestActDist = td.maxReachLength;
+                targetActor = -1;
+                for (int oi = 0; oi < nActors; ++oi)
+                {
+                    if (oi == actorIdx || !m_actors[oi]) continue;
+                    const Actor* b = m_actors[oi].get();
+                    NodeNum_t cand = b->FindNearestNodeTo(rootPos, nearestActDist, true);
+                    if (cand != NODENUM_INVALID)
+                    {
+                        float d = (b->ar_nodes[cand].AbsPosition - rootPos).length();
+                        if (d < nearestActDist)
+                        {
+                            nearestActDist = d;
+                            targetActor = oi;
+                        }
+                    }
+                }
+            }
+
+            if (targetActor >= 0)
+            {
+                const Actor* b = m_actors[targetActor].get();
+                // Collect already-picked positions on this target actor to spread 4 slings into a balanced lifting pyramid
+                std::vector<Vector3> usedPositions;
+                for (const auto& ut : usedTargets)
+                {
+                    if (ut.first == targetActor && ut.second >= 0 && ut.second < b->ar_num_nodes)
+                        usedPositions.push_back(b->ar_nodes[ut.second].AbsPosition);
+                }
+
+                // Compute target actor vertical bounds so we pick solid upper/mid chassis nodes (not flimsy roof skin or loose flaps)
+                float minY = 1e9f, maxY = -1e9f;
+                Vector3 bCenter = b->GetOrbitCenter();
+                for (int ni = 0; ni < b->ar_num_nodes; ++ni)
+                {
+                    const node_t& nb = b->ar_nodes[ni];
+                    if (nb.nd_cinecam_node || nb.nd_tyre_node || nb.nd_rim_node) continue;
+                    if (nb.AbsPosition.y < minY) minY = nb.AbsPosition.y;
+                    if (nb.AbsPosition.y > maxY) maxY = nb.AbsPosition.y;
+                }
+                const float midY = minY + (maxY - minY) * 0.45f;
+
+                float bestScore = -1e9f;
+                for (int ni = 0; ni < b->ar_num_nodes; ++ni)
+                {
+                    if (isTargetUsed(targetActor, static_cast<NodeNum_t>(ni))) continue;
+                    const node_t& nb = b->ar_nodes[ni];
+                    if (nb.nd_cinecam_node || nb.nd_tyre_node || nb.nd_rim_node) continue;
+                    if (nb.nd_lockgroup == 9999) continue;
+                    const float dRoot = (nb.AbsPosition - rootPos).length();
+                    if (dRoot > td.maxReachLength) continue;
+
+                    // Prefer well-braced structural nodes (>= 4 active beams) so lifting never tears a thin body panel!
+                    const int conn = b->GetNumActiveConnectedBeams(ni);
+                    if (conn < 3) continue;
+
+                    float score = 0.0f;
+                    // Reward strong structural connectivity & balanced height around beltline/upper-chassis
+                    score += std::min(8, conn) * 0.18f;
+                    score -= std::fabs(nb.AbsPosition.y - midY) * 0.55f;
+                    // Reward reasonable radius from center (corners, not dead center!)
+                    const Vector3 flatOff(nb.AbsPosition.x - bCenter.x, 0.0f, nb.AbsPosition.z - bCenter.z);
+                    const float horizR = flatOff.length();
+                    score += std::min(horizR, 2.2f) * 0.85f;
+                    // Slight preference for being reachable without extreme slack
+                    score -= dRoot * 0.20f;
+
+                    if (!usedPositions.empty())
+                    {
+                        float minSep = 1e9f;
+                        for (const auto& up : usedPositions)
+                            minSep = std::min(minSep, (nb.AbsPosition - up).length());
+                        // Strongly enforce spread between slings (>= 1.2m apart -> balanced 4-corner lift!)
+                        if (minSep < 1.15f)
+                            score -= 10.0f;
+                        else
+                            score += std::min(minSep, 3.2f) * 2.6f;
+                    }
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestActor = targetActor;
+                        bestNode = static_cast<NodeNum_t>(ni);
+                        bestDist = dRoot;
+                    }
+                }
+            }
+        }
+
         if (bestActor >= 0 && bestNode != NODENUM_INVALID)
         {
-            const float targetLen = std::max(td.minLength, bestDist * 0.92f);
-            if (AddVehicleTether(actorIdx, td.rootNode, bestActor, bestNode, targetLen, 1, td.maxStress, td.group) > 0)
+            if (preferredActor < 0) preferredActor = bestActor;
+            usedTargets.push_back({bestActor, bestNode});
+
+            // Interpret RoR minLength cleanly: >1.0 means meters (e.g. Terex-RT-130 "2.0"), <=1.0 means ratio of maxReachLength
+            const float minLenM = (td.minLength > 1.0f)
+                ? std::min(bestDist, td.minLength)
+                : std::min(bestDist, std::max(0.35f, td.minLength * td.maxReachLength));
+            // Start at exact current distance (zero violent snap!) and smoothly tighten via autoShrinkRate
+            const float startLen = std::max(minLenM, bestDist);
+            const float breakF = std::max(380000.0f, td.maxStress * 4.0f);
+            int tid = AddVehicleTether(actorIdx, td.rootNode, bestActor, bestNode, startLen, 1, breakF, td.group);
+            if (tid > 0 && !m_tethers.empty())
+            {
+                WorldTether& wt = m_tethers.back();
+                wt.minLength = minLenM;
+                wt.autoShrinkRate = std::max(0.0f, td.autoShrinkRate);
+                wt.tying = (wt.autoShrinkRate > 0.01f && startLen > minLenM + 0.05f);
+                wt.invisible = td.invisible;
+                wt.spring = 140000.0f;
                 added++;
+            }
         }
     }
     return added;
@@ -1917,12 +2101,20 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
             }
             else
             {
-                // Tow rope / winch / tie-down strap: tension-only cable!
+                // Tow rope / winch / tie-down / crane sling: tension-only cable!
+                if (t.kind == 1 && t.tying && t.autoShrinkRate > 0.0f)
+                {
+                    t.restLength = std::max(t.minLength, t.restLength - t.autoShrinkRate * m_step_dt);
+                    if (t.restLength <= t.minLength + 0.005f)
+                        t.tying = false;
+                }
                 if (dist <= t.restLength) continue;
                 const Vector3 dir = delta / dist;
                 const float ext = dist - t.restLength;
                 const float vRad = relVel.dotProduct(dir);
                 float mag = std::max(0.0f, ext * k + vRad * d);
+                if (t.kind == 1 && t.tying && mag > std::max(12000.0f, t.breakForce * 0.15f))
+                    t.tying = false;
                 if (isNetTether && t.kind == 0)
                 {
                     // Cap latency-induced tether spikes against a remote peer's delayed snapshot so
@@ -1953,6 +2145,464 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
     }
 }
 
+void RoRWorld::ClearHookLocksForActor(int actorIdx, bool reindexAfterRemove)
+{
+    for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
+    {
+        if (it->actorA == actorIdx || it->actorB == actorIdx)
+        {
+            it = m_hook_locks.erase(it);
+        }
+        else
+        {
+            if (reindexAfterRemove)
+            {
+                if (it->actorA > actorIdx) it->actorA--;
+                if (it->actorB > actorIdx) it->actorB--;
+            }
+            ++it;
+        }
+    }
+}
+
+namespace {
+static bool IsNodeAlreadyHooked(const std::vector<RoRWorld::ActiveHookLock>& locks, int actorIdx, NodeNum_t nodeIdx)
+{
+    for (const auto& lk : locks)
+    {
+        if (lk.state >= 1 && lk.actorB == actorIdx && lk.targetNode == nodeIdx)
+            return true;
+    }
+    return false;
+}
+} // namespace
+
+int RoRWorld::ToggleHooksForActor(int actorIdx, int group)
+{
+    Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_hooks.empty()) return 0;
+
+    // 1. If any matching hook on this actor is currently PRELOCK or LOCKED, release all matching hooks (upstream RoR `L` toggle)
+    int unlocked = 0;
+    for (auto& lk : m_hook_locks)
+    {
+        if (lk.actorA == actorIdx && lk.state >= 1)
+        {
+            if (lk.hookIdx >= 0 && lk.hookIdx < static_cast<int>(a->ar_hooks.size()))
+            {
+                const auto& hd = a->ar_hooks[static_cast<size_t>(lk.hookIdx)];
+                if (group < 0 || hd.hookGroup == group)
+                {
+                    lk.state = 0;
+                    lk.actorB = -1;
+                    lk.targetNode = NODENUM_INVALID;
+                    lk.timer = hd.autoLock ? hd.timerPreset : 0.0f;
+                    unlocked++;
+                }
+            }
+            else
+            {
+                lk.state = 0;
+                unlocked++;
+            }
+        }
+    }
+    // Prune unlocked hooks that don't need an autolock cooldown timer
+    for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
+    {
+        if (it->state == 0 && it->timer <= 0.0f) it = m_hook_locks.erase(it);
+        else ++it;
+    }
+    if (unlocked > 0) return -unlocked;
+
+    // 2. Otherwise lock every matching hook onto the closest compatible ropable OR any vehicle/object node in range
+    int locked = 0;
+    const int nActors = static_cast<int>(m_actors.size());
+    for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+    {
+        const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+        if (group >= 0 && hd.hookGroup != group) continue;
+        if (hd.node < 0 || hd.node >= a->ar_num_nodes) continue;
+
+        const Vector3 pHook = a->ar_nodes[hd.node].AbsPosition;
+        // Authentic RoR lockRange: bare 'h' nodes (e.g. Terex boom-tip jib locks 178-180) strictly stay at 0.4m
+        // so they NEVER grab a car roof from meters away; explicit `hooks` section entries keep their authored hookrange.
+        const float maxRange = hd.fromHooksSection ? std::max(hd.lockRange, 1.2f) : hd.lockRange;
+
+        int bestActor = -1;
+        NodeNum_t bestNode = NODENUM_INVALID;
+        float bestDist = maxRange;
+
+        // Pass 1: Explicit RoR `ropables` (authentic RoR priority)
+        for (int oi = 0; oi < nActors; ++oi)
+        {
+            if (oi == actorIdx && !hd.selfLock) continue;
+            const Actor* b = GetActorAt(oi);
+            if (!b || b->ar_ropables.empty()) continue;
+            for (const auto& r : b->ar_ropables)
+            {
+                if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
+                if (oi == actorIdx && r.node == hd.node) continue;
+                if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
+                if (hd.lockGroup >= 0 && r.group >= 0 && r.group != hd.lockGroup) continue;
+                if (!r.multilock && IsNodeAlreadyHooked(m_hook_locks, oi, r.node)) continue;
+                const float d = (b->ar_nodes[r.node].AbsPosition - pHook).length();
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestActor = oi;
+                    bestNode = r.node;
+                }
+            }
+        }
+
+        // Pass 2: Universal fallback — attach to ANY vehicle/object chassis/body node (cars, trucks, crates, mods)
+        if (bestActor < 0)
+        {
+            for (int pass = 0; pass < 2 && bestActor < 0; ++pass)
+            {
+                const bool skipTyres = (pass == 0);
+                for (int oi = 0; oi < nActors; ++oi)
+                {
+                    if (oi == actorIdx && !hd.selfLock) continue;
+                    const Actor* b = GetActorAt(oi);
+                    if (!b || !b->ar_nodes) continue;
+                    for (int ni = 0; ni < b->ar_num_nodes; ++ni)
+                    {
+                        if (oi == actorIdx && ni == hd.node) continue;
+                        const node_t& nb = b->ar_nodes[ni];
+                        if (nb.nd_cinecam_node) continue;
+                        if (skipTyres && (nb.nd_tyre_node || nb.nd_rim_node)) continue;
+                        if (nb.nd_lockgroup == 9999) continue;
+                        if (hd.lockGroup >= 0 && nb.nd_lockgroup >= 0 && nb.nd_lockgroup != hd.lockGroup) continue;
+                        if (IsNodeAlreadyHooked(m_hook_locks, oi, static_cast<NodeNum_t>(ni))) continue;
+                        const float d = (nb.AbsPosition - pHook).length();
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bestActor = oi;
+                            bestNode = static_cast<NodeNum_t>(ni);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bestActor >= 0 && bestNode != NODENUM_INVALID)
+        {
+            // Reuse cooldown slot if present, else push new ActiveHookLock
+            ActiveHookLock* slot = nullptr;
+            for (auto& lk : m_hook_locks)
+            {
+                if (lk.actorA == actorIdx && lk.hookIdx == hi)
+                {
+                    slot = &lk;
+                    break;
+                }
+            }
+            if (!slot)
+            {
+                m_hook_locks.emplace_back();
+                slot = &m_hook_locks.back();
+            }
+            slot->actorA = actorIdx;
+            slot->hookIdx = hi;
+            slot->hookNode = hd.node;
+            slot->actorB = bestActor;
+            slot->targetNode = bestNode;
+            slot->currentLength = bestDist;
+            slot->state = (bestDist <= std::max(0.08f, hd.minLength + 0.05f)) ? 2 : 1;
+            slot->timer = 0.0f;
+            locked++;
+        }
+    }
+    return locked;
+}
+
+std::vector<RoRWorld::HookStatusInfo> RoRWorld::GetHookInfosForActor(int actorIdx) const
+{
+    std::vector<HookStatusInfo> out;
+    const Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_hooks.empty()) return out;
+
+    out.reserve(a->ar_hooks.size());
+    for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+    {
+        const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+        HookStatusInfo info;
+        info.hookIdx = hi;
+        info.hookGroup = hd.hookGroup;
+        info.hookNode = hd.node;
+        info.autoLock = hd.autoLock;
+        info.visible = hd.visible;
+        for (const auto& lk : m_hook_locks)
+        {
+            if (lk.actorA == actorIdx && lk.hookIdx == hi && lk.state >= 1)
+            {
+                info.state = lk.state;
+                info.targetActor = lk.actorB;
+                info.targetNode = lk.targetNode;
+                break;
+            }
+        }
+        out.push_back(info);
+    }
+    return out;
+}
+
+std::vector<RoRWorld::RopeCableVisual> RoRWorld::GetActiveRopeCables() const
+{
+    std::vector<RopeCableVisual> out;
+    for (const auto& act : m_actors)
+    {
+        if (!act || !act->ar_beams || !act->ar_nodes || !act->ar_has_visual_cables) continue;
+        const size_t visSz = act->ar_beams_visual_cable.size();
+        const size_t diamSz = act->ar_beams_diameter.size();
+        for (int bi = 0; bi < act->ar_num_beams; ++bi)
+        {
+            if (static_cast<size_t>(bi) >= visSz || !act->ar_beams_visual_cable[static_cast<size_t>(bi)])
+                continue;
+            const beam_t& b = act->ar_beams[bi];
+            if (b.bm_disabled || !b.p1 || !b.p2) continue;
+            RopeCableVisual cv;
+            cv.posA = b.p1->AbsPosition;
+            cv.posB = b.p2->AbsPosition;
+            cv.kind = 0;
+            const float diam = (static_cast<size_t>(bi) < diamSz) ? act->ar_beams_diameter[static_cast<size_t>(bi)] : 0.02f;
+            cv.radius = Math::Clamp(diam * 0.5f, 0.007f, 0.028f);
+            out.push_back(cv);
+        }
+    }
+    for (const auto& lk : m_hook_locks)
+    {
+        if (lk.state < 1) continue;
+        const Actor* a = GetActorAt(lk.actorA);
+        const Actor* b = GetActorAt(lk.actorB);
+        if (!a || !b || lk.hookNode < 0 || lk.hookNode >= a->ar_num_nodes ||
+            lk.targetNode < 0 || lk.targetNode >= b->ar_num_nodes) continue;
+        bool vis = true;
+        if (lk.hookIdx >= 0 && lk.hookIdx < static_cast<int>(a->ar_hooks.size()))
+            vis = a->ar_hooks[static_cast<size_t>(lk.hookIdx)].visible;
+        if (!vis) continue;
+        const Vector3 pA = a->ar_nodes[lk.hookNode].AbsPosition;
+        const Vector3 pB = b->ar_nodes[lk.targetNode].AbsPosition;
+        if (pA.squaredDistance(pB) < 0.0004f) continue;
+        RopeCableVisual cv;
+        cv.posA = pA;
+        cv.posB = pB;
+        cv.kind = 1;
+        cv.radius = 0.012f;
+        out.push_back(cv);
+    }
+    return out;
+}
+
+void RoRWorld::UpdateAutoLockHooks(float frameDt)
+{
+    // Decrement autolock re-arm timers and prune expired unlocked entries
+    for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
+    {
+        if (it->state == 0)
+        {
+            it->timer = std::max(0.0f, it->timer - frameDt);
+            if (it->timer <= 0.0f)
+            {
+                it = m_hook_locks.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+
+    const int nActors = static_cast<int>(m_actors.size());
+    for (int ai = 0; ai < nActors; ++ai)
+    {
+        const Actor* a = GetActorAt(ai);
+        if (!a || a->ar_state != ActorState::LOCAL_SIMULATED || a->ar_hooks.empty()) continue;
+        for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+        {
+            const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+            if (!hd.autoLock || hd.node < 0 || hd.node >= a->ar_num_nodes) continue;
+            bool busyOrCooling = false;
+            for (const auto& lk : m_hook_locks)
+            {
+                if (lk.actorA == ai && lk.hookIdx == hi && (lk.state >= 1 || lk.timer > 0.0f))
+                {
+                    busyOrCooling = true;
+                    break;
+                }
+            }
+            if (busyOrCooling) continue;
+
+            const Vector3 pHook = a->ar_nodes[hd.node].AbsPosition;
+            int bestActor = -1;
+            NodeNum_t bestNode = NODENUM_INVALID;
+            float bestDist = hd.lockRange;
+
+            for (int oi = 0; oi < nActors; ++oi)
+            {
+                if (oi == ai && !hd.selfLock) continue;
+                const Actor* b = GetActorAt(oi);
+                if (!b || b->ar_ropables.empty()) continue;
+                for (const auto& r : b->ar_ropables)
+                {
+                    if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
+                    if (oi == ai && r.node == hd.node) continue;
+                    if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
+                    if (hd.lockGroup >= 0 && r.group >= 0 && r.group != hd.lockGroup) continue;
+                    if (!r.multilock && IsNodeAlreadyHooked(m_hook_locks, oi, r.node)) continue;
+                    const float d = (b->ar_nodes[r.node].AbsPosition - pHook).length();
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        bestActor = oi;
+                        bestNode = r.node;
+                    }
+                }
+            }
+            if (bestActor >= 0 && bestNode != NODENUM_INVALID)
+            {
+                ActiveHookLock lk;
+                lk.actorA = ai;
+                lk.hookIdx = hi;
+                lk.hookNode = hd.node;
+                lk.actorB = bestActor;
+                lk.targetNode = bestNode;
+                lk.currentLength = bestDist;
+                lk.state = (bestDist <= std::max(0.08f, hd.minLength + 0.05f)) ? 2 : 1;
+                lk.timer = 0.0f;
+                m_hook_locks.push_back(lk);
+            }
+        }
+    }
+}
+
+void RoRWorld::CalcHooksForActors(const int* actorIds, int count)
+{
+    if (m_hook_locks.empty()) return;
+    auto inComp = [&](int idx) -> bool {
+        for (int i = 0; i < count; ++i)
+            if (actorIds[i] == idx) return true;
+        return false;
+    };
+
+    for (auto& lk : m_hook_locks)
+    {
+        if (lk.state < 1) continue;
+        if (!inComp(lk.actorA) || !inComp(lk.actorB)) continue;
+
+        Actor* a = GetActorAt(lk.actorA);
+        Actor* b = GetActorAt(lk.actorB);
+        if (!a || !b ||
+            lk.hookIdx < 0 || lk.hookIdx >= static_cast<int>(a->ar_hooks.size()) ||
+            lk.hookNode < 0 || lk.hookNode >= a->ar_num_nodes ||
+            lk.targetNode < 0 || lk.targetNode >= b->ar_num_nodes)
+        {
+            lk.state = 0;
+            continue;
+        }
+
+        const auto& hd = a->ar_hooks[static_cast<size_t>(lk.hookIdx)];
+        node_t& nA = a->ar_nodes[lk.hookNode];
+        node_t& nB = b->ar_nodes[lk.targetNode];
+        const bool aLocal = (a->ar_state == ActorState::LOCAL_SIMULATED) && !nA.nd_immovable;
+        const bool bLocal = (b->ar_state == ActorState::LOCAL_SIMULATED) && !nB.nd_immovable;
+        if (!aLocal && !bLocal) continue;
+
+        const Vector3 delta = nB.AbsPosition - nA.AbsPosition;
+        const float dist = delta.length();
+        const Vector3 relVel = nB.Velocity - nA.Velocity;
+
+        const float mA = std::max(10.0f, nA.mass);
+        const float mB = std::max(10.0f, nB.mass);
+        const float mu = (aLocal && bLocal) ? ((mA * mB) / (mA + mB)) : (aLocal ? mA : mB);
+        const float kMax = 0.045f * mu / (m_step_dt * m_step_dt);
+        const float k = std::min(180000.0f, kMax);
+        const float d = 1.35f * std::sqrt(k * mu);
+
+        Vector3 force = Vector3::ZERO;
+        if (lk.state == 1)
+        {
+            // PRELOCK: smoothly reel target node toward hook node until minLength
+            lk.currentLength = std::max(hd.minLength, lk.currentLength - hd.speedCoef * 0.8f * m_step_dt);
+            if (dist > 1e-5f)
+            {
+                if (hd.noRope)
+                {
+                    const Vector3 targetDelta = delta * (1.0f - std::min(1.0f, lk.currentLength / dist));
+                    force = targetDelta * k + relVel * d;
+                }
+                else if (dist > lk.currentLength)
+                {
+                    const Vector3 dir = delta / dist;
+                    const float ext = dist - lk.currentLength;
+                    const float vRad = relVel.dotProduct(dir);
+                    const float mag = std::max(0.0f, ext * k + vRad * d);
+                    force = dir * mag;
+                }
+            }
+            if (lk.currentLength <= hd.minLength + 0.02f && dist <= hd.minLength + 0.25f)
+            {
+                lk.currentLength = hd.minLength;
+                lk.state = 2;
+            }
+        }
+        else
+        {
+            // LOCKED: rigid ball-joint spring-damper if norope or minLength <= 0.05m, else tension-only sling
+            if (hd.noRope || hd.minLength <= 0.05f)
+            {
+                force = delta * k + relVel * d;
+            }
+            else if (dist > hd.minLength && dist > 1e-5f)
+            {
+                const Vector3 dir = delta / dist;
+                const float ext = dist - hd.minLength;
+                const float vRad = relVel.dotProduct(dir);
+                const float mag = std::max(0.0f, ext * k + vRad * d);
+                force = dir * mag;
+            }
+        }
+
+        if (!hd.noDisable && hd.maxForce > 0.0f && force.squaredLength() > hd.maxForce * hd.maxForce)
+        {
+            lk.state = 0;
+            lk.timer = hd.autoLock ? hd.timerPreset : 0.0f;
+            continue;
+        }
+
+        if (aLocal)
+        {
+            if (a->IsLitePhysicsActive())
+                a->ApplyLiteExternalForceAtNode(lk.hookNode, force, m_step_dt);
+            else
+                nA.Forces += force;
+        }
+        if (bLocal)
+        {
+            if (b->IsLitePhysicsActive())
+                b->ApplyLiteExternalForceAtNode(lk.targetNode, -force, m_step_dt);
+            else
+                nB.Forces -= force;
+        }
+    }
+}
+
+void RoRWorld::RefreshEffectiveStepDt()
+{
+    bool forceFull = false;
+    for (const auto& act : m_actors)
+    {
+        if (act && act->ar_state == ActorState::LOCAL_SIMULATED && act->RequiresFullPhysics())
+        {
+            forceFull = true;
+            break;
+        }
+    }
+    m_force_full_physics = forceFull;
+    m_step_dt = (m_physics_detail == 0 || m_force_full_physics) ? PHYSICS_DT : (1.0f / 120.0f);
+}
+
 bool RoRWorld::RepairActorInPlaceStep(int actorIdx, float dtSec)
 {
     Actor* a = GetActorAt(actorIdx);
@@ -1968,8 +2618,8 @@ void RoRWorld::SetPhysicsDetail(int level)
     if (next != m_physics_detail)
         m_accumulator = 0.0;
     m_physics_detail = next;
-    m_step_dt = (m_physics_detail == 0) ? PHYSICS_DT : (1.0f / 120.0f);
-    const bool useLite = (m_physics_detail != 0);
+    RefreshEffectiveStepDt();
+    const bool useLite = (m_physics_detail != 0) && !m_force_full_physics;
     for (auto& act : m_actors)
     {
         if (act && act->ar_state == ActorState::LOCAL_SIMULATED)
@@ -1987,6 +2637,7 @@ void RoRWorld::StepFrame(float frameDeltaSeconds)
         return;
     }
 
+    RefreshEffectiveStepDt();
     // Clamp frame delta to max 50 ms (100 substeps) to prevent simulation spiral of death on mobile
     float clampedDelta = Math::Clamp(frameDeltaSeconds, 0.0f, 0.05f);
     m_accumulator += clampedDelta;
@@ -2005,6 +2656,7 @@ void RoRWorld::StepFrame(float frameDeltaSeconds)
 void RoRWorld::StepExactSubsteps(int numSteps)
 {
     if (numSteps <= 0 || m_actors.empty()) return;
+    RefreshEffectiveStepDt();
     if (m_step_dt == PHYSICS_DT) { RunSubsteps(numSteps); return; }
     m_accumulator += static_cast<double>(numSteps) * PHYSICS_DT;
     const int steps = static_cast<int>(m_accumulator / m_step_dt);
@@ -2017,24 +2669,26 @@ void RoRWorld::RunSubsteps(int numSteps)
     if (m_actors.empty() || numSteps <= 0) return;
 
     auto t0 = std::chrono::steady_clock::now();
+    RefreshEffectiveStepDt();
     const int nActors = static_cast<int>(m_actors.size());
+    const float batchTime = static_cast<float>(numSteps) * m_step_dt;
 
-    // Auto-latch armed couplers in range & sync brakes/lights from trucks to coupled trailer chains
+    // Auto-latch armed couplers & auto-lock hooks in range, and sync brakes/lights from trucks to coupled trailer chains
     UpdateArmedCouplersAndTrailerSync();
+    UpdateAutoLockHooks(batchTime);
 
     // Partition actors into connected components of potentially colliding or coupled pairs (nActors <= MAX_ACTORS).
     // Independent vehicles AND separate crash/road-train clusters run in parallel across CPU cores with
     // ONE single thread-pool dispatch per frame — zero per-substep futex overhead and 100% bit-exact physics!
     int parent[MAX_ACTORS];
     float actorSpeed[MAX_ACTORS];
-    const float batchTime = static_cast<float>(numSteps) * m_step_dt;
     for (int i = 0; i < nActors; ++i)
     {
         parent[i] = i;
         actorSpeed[i] = m_actors[i]->GetSpeedMs();
         if (m_actors[i]->ar_state == ActorState::LOCAL_SIMULATED)
         {
-            const bool useLite = (m_physics_detail != 0);
+            const bool useLite = (m_physics_detail != 0) && !m_force_full_physics;
             m_actors[i]->SetPhysicsStep(m_step_dt, useLite, useLite);
             const float pad = std::max(actorSpeed[i] * 1.5f, 15.0f) * batchTime + 0.75f;
             const Vector3 aMin = m_actors[i]->ar_bounding_box.getMinimum();
@@ -2073,6 +2727,15 @@ void RoRWorld::RunSubsteps(int numSteps)
             {
                 int ri = findRoot(t.actorA);
                 int rj = findRoot(t.actorB);
+                if (ri != rj) parent[rj] = ri;
+            }
+        }
+        for (const auto& lk : m_hook_locks)
+        {
+            if (lk.state >= 1 && lk.actorA >= 0 && lk.actorA < nActors && lk.actorB >= 0 && lk.actorB < nActors)
+            {
+                int ri = findRoot(lk.actorA);
+                int rj = findRoot(lk.actorB);
                 if (ri != rj) parent[rj] = ri;
             }
         }
@@ -2163,6 +2826,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                     CalcNodeGrabForceForActors(compIds[ci], sz);
                 if (hasWorldTether)
                     CalcTethersForActors(compIds[ci], sz);
+                if (!m_hook_locks.empty())
+                    CalcHooksForActors(compIds[ci], sz);
                 if (doUpdate) subCounter = 0;
             }
         }
@@ -2191,6 +2856,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                         m_has_water, m_water_line, wt);
 
                 CalcCouplerLocksForActors(compIds[ci], sz);
+                if (!m_hook_locks.empty())
+                    CalcHooksForActors(compIds[ci], sz);
                 if (!m_tethers.empty())
                     CalcTethersForActors(compIds[ci], sz);
                 if (m_node_grab.active)
@@ -2277,7 +2944,6 @@ void RoRWorld::RunSubsteps(int numSteps)
                                     b.ar_inter_collcabrate[ci2].rate = 0;
                             }
                             InterActorImpactAccum impAB, impBA;
-                            const bool wantImp = recordToB || recordToA;
                             ResolveInterActorCollisions(
                                 m_step_dt,
                                 a.ar_nodes, a.ar_num_nodes,
@@ -2285,7 +2951,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 b.ar_num_collcabs, b.ar_collcabs, b.ar_cabs, b.ar_nodes,
                                 interRangeB, b.ar_submesh_ground_model,
                                 aSoft, bSoft,
-                                wantImp ? &impAB : nullptr,
+                                &impAB,
                                 &a.ar_node_to_node_connections,
                                 b.ar_inter_collcabrate);
                             ResolveInterActorCollisions(
@@ -2295,9 +2961,32 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 a.ar_num_collcabs, a.ar_collcabs, a.ar_cabs, a.ar_nodes,
                                 interRangeA, a.ar_submesh_ground_model,
                                 bSoft, aSoft,
-                                wantImp ? &impBA : nullptr,
+                                &impBA,
                                 &b.ar_node_to_node_connections,
                                 a.ar_inter_collcabrate);
+                            // Stamp EXACT 3D contact scratches & emit paint/glass/spark crash debris onto BOTH vehicles!
+                            auto applyCarContacts = [](Actor& hitAct, Actor& otherAct, const InterActorImpactAccum& imp, bool hitSoft, bool otherSoft) {
+                                for (int si = 0; si < imp.scrapeCount; ++si)
+                                {
+                                    const auto& sc = imp.scrapes[si];
+                                    const float rad = Math::Clamp(0.20f + sc.relSpeed * 0.015f, 0.20f, 0.36f);
+                                    if (hitSoft)
+                                        hitAct.RecordLocalScrape(sc.hitNodeIdx, sc.pos, sc.relVel, sc.intensity, rad);
+                                    if (otherSoft)
+                                        otherAct.RecordLocalScrape(NODENUM_INVALID, sc.pos, -sc.relVel, sc.intensity, rad);
+                                    if (sc.relSpeed > 2.6f || sc.newlyDamaged)
+                                    {
+                                        const float spInt = Math::Clamp((sc.relSpeed - 2.0f) * 0.11f, 0.22f, 1.0f);
+                                        const uint8_t kind = sc.newlyDamaged ? 2u : ((sc.relSpeed > 5.2f) ? 0u : 1u);
+                                        if (hitSoft && hitAct.ar_spark_events.size() < 20)
+                                            hitAct.ar_spark_events.push_back({sc.pos, sc.relVel, spInt, kind});
+                                        if (otherSoft && otherAct.ar_spark_events.size() < 20)
+                                            otherAct.ar_spark_events.push_back({sc.pos, -sc.relVel, spInt * 0.90f, kind});
+                                    }
+                                }
+                            };
+                            if (impAB.scrapeCount > 0) applyCarContacts(a, b, impAB, aSoft, bSoft);
+                            if (impBA.scrapeCount > 0) applyCarContacts(b, a, impBA, bSoft, aSoft);
                             if (recordToB && (impAB.hitCount > 0 || impBA.hitCount > 0) && idB >= 0 && idB < MAX_ACTORS)
                             {
                                 auto& rec = compImpacts[idB];
@@ -2346,6 +3035,25 @@ void RoRWorld::RunSubsteps(int numSteps)
             }
         }
     });
+    // Prune any hooks broken by overload during parallel substeps (thread-safe on main thread)
+    for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
+    {
+        if (it->state == 0 && it->timer <= 0.0f) it = m_hook_locks.erase(it);
+        else ++it;
+    }
+
+    // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)
+    if (!m_dummies.empty() && batchTime > 0.0f)
+    {
+        const TerrainHeightQuery* activeTerrain = m_use_custom_terrain
+            ? static_cast<const TerrainHeightQuery*>(&m_custom_terrain)
+            : static_cast<const TerrainHeightQuery*>(&m_terrain);
+        for (auto& d : m_dummies)
+        {
+            const Actor* host = GetActorAt(d.actorIdx);
+            StepCrashDummy(d, host, m_actors, activeTerrain, m_collisions.get(), m_gravity, batchTime);
+        }
+    }
     auto t1 = std::chrono::steady_clock::now();
 
     double totalUs = std::chrono::duration<double, std::micro>(t1 - t0).count();
@@ -2383,6 +3091,20 @@ void RoRWorld::BuildDeformableBodyTriangles(std::vector<RenderVertex>& outVerts,
             const Vector3& p0 = nodes[t.nodes[0]].AbsPosition;
             const Vector3& p1 = nodes[t.nodes[1]].AbsPosition;
             const Vector3& p2 = nodes[t.nodes[2]].AbsPosition;
+            if (!std::isfinite(p0.x) || !std::isfinite(p0.y) || !std::isfinite(p0.z) ||
+                !std::isfinite(p1.x) || !std::isfinite(p1.y) || !std::isfinite(p1.z) ||
+                !std::isfinite(p2.x) || !std::isfinite(p2.y) || !std::isfinite(p2.z))
+                continue;
+            // Anti-spike torn-triangle guard for submesh/cab mod vehicles (e.g. exploded panels separating!)
+            if (t.rest_max_edge > 1e-4f)
+            {
+                const float lim = std::max(t.rest_max_edge * 2.15f, t.rest_max_edge + 0.34f);
+                const float limSq = lim * lim;
+                if (p0.squaredDistance(p1) > limSq ||
+                    p1.squaredDistance(p2) > limSq ||
+                    p2.squaredDistance(p0) > limSq)
+                    continue;
+            }
             Vector3 n = (p1 - p0).crossProduct(p2 - p0).normalisedCopy();
 
             float r = 0.78f, g = 0.80f, b = 0.84f;
@@ -2592,5 +3314,189 @@ void RoRWorld::BuildTerrainTriangles(std::vector<RenderVertex>& outVerts, float 
             outVerts.push_back({x1, y11, z1, n11.x, n11.y, n11.z, c11[0], c11[1], c11[2], 1.0f, 1.f, 1.f});
             outVerts.push_back({x0, y01, z1, n01.x, n01.y, n01.z, c01[0], c01[1], c01[2], 1.0f, 0.f, 1.f});
         }
+    }
+}
+
+// ============================================================================
+// Crash-Test Dummies (120 Hz Ragdoll Drivers & Passengers)
+// ============================================================================
+
+std::vector<VehicleSeatInfo> RoRWorld::GetVehicleSeatsFor(int actorIdx) const
+{
+    const Actor* a = GetActorAt(actorIdx);
+    if (!a) return {};
+    return DetectVehicleSeats(*a);
+}
+
+int RoRWorld::SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin)
+{
+    const Actor* a = GetActorAt(actorIdx);
+    if (!a) return -1;
+
+    // Replace existing dummy occupying the same (actorIdx, seatSlot) if any (except custom slot >= 4)
+    if (seatSlot >= 0 && seatSlot < 4)
+    {
+        for (auto it = m_dummies.begin(); it != m_dummies.end(); )
+        {
+            if (it->actorIdx == actorIdx && it->seatSlot == seatSlot)
+                it = m_dummies.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    // Cap total dummies to keep mobile FPS locked high
+    if (m_dummies.size() >= 12)
+        return -1;
+
+    const auto seats = DetectVehicleSeats(*a);
+    VehicleSeatInfo chosen;
+    bool found = false;
+    for (const auto& s : seats)
+    {
+        if (s.slot == seatSlot) { chosen = s; found = true; break; }
+    }
+    if (!found)
+    {
+        if (!seats.empty())
+        {
+            chosen = seats[0];
+            chosen.slot = seatSlot;
+            chosen.hasSteeringWheel = false;
+            if (seatSlot == 1)
+            {
+                chosen.label = "Passenger";
+                chosen.localPos.x = (std::abs(chosen.localPos.x) > 0.12f) ? -chosen.localPos.x : 0.42f;
+            }
+            else if (seatSlot == 2)
+            {
+                chosen.label = "Rear Left";
+                chosen.localPos.z -= 0.84f;
+            }
+            else if (seatSlot == 3)
+            {
+                chosen.label = "Rear Right";
+                chosen.localPos.x = -chosen.localPos.x;
+                chosen.localPos.z -= 0.84f;
+            }
+            else
+            {
+                chosen.label = "Custom";
+                chosen.localPos.y += 0.65f; // starts neatly on top/roof ready for user placement
+            }
+        }
+        else
+        {
+            chosen.slot = seatSlot;
+            chosen.label = (seatSlot == 0) ? "Driver" : "Custom";
+            chosen.localPos = Ogre::Vector3(0.0f, 0.4f, 0.0f);
+        }
+    }
+
+    CrashDummy d;
+    d.id = m_next_dummy_id++;
+    d.actorIdx = actorIdx;
+    d.seatSlot = seatSlot;
+    d.seatLabel = chosen.label;
+    d.baseSeatLocal = chosen.localPos;
+    d.manualOffset = Ogre::Vector3::ZERO;
+    d.hasSteeringWheel = chosen.hasSteeringWheel;
+    d.steerLocal = chosen.steerLocal;
+    d.stayInCabin = stayInCabin;
+    SeatCrashDummy(d, *a);
+    m_dummies.push_back(d);
+    return d.id;
+}
+
+bool RoRWorld::RemoveDummy(int dummyId)
+{
+    for (auto it = m_dummies.begin(); it != m_dummies.end(); ++it)
+    {
+        if (it->id == dummyId)
+        {
+            m_dummies.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+void RoRWorld::ClearDummiesForActor(int actorIdx, bool reindexAfterRemove)
+{
+    for (auto it = m_dummies.begin(); it != m_dummies.end(); )
+    {
+        if (it->actorIdx == actorIdx)
+        {
+            it = m_dummies.erase(it);
+        }
+        else
+        {
+            if (reindexAfterRemove && it->actorIdx > actorIdx)
+                it->actorIdx--;
+            ++it;
+        }
+    }
+}
+
+bool RoRWorld::SetDummyStayInCabin(int dummyId, bool stayInCabin)
+{
+    for (auto& d : m_dummies)
+    {
+        if (d.id == dummyId)
+        {
+            d.stayInCabin = stayInCabin;
+            if (stayInCabin && d.ejected)
+            {
+                if (const Actor* a = GetActorAt(d.actorIdx))
+                    SeatCrashDummy(d, *a);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void RoRWorld::SetVehicleDummiesStayInCabin(int actorIdx, bool stayInCabin)
+{
+    for (auto& d : m_dummies)
+    {
+        if (d.actorIdx == actorIdx)
+        {
+            d.stayInCabin = stayInCabin;
+            if (stayInCabin && d.ejected)
+            {
+                if (const Actor* a = GetActorAt(d.actorIdx))
+                    SeatCrashDummy(d, *a);
+            }
+        }
+    }
+}
+
+bool RoRWorld::SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset)
+{
+    for (auto& d : m_dummies)
+    {
+        if (d.id == dummyId)
+        {
+            d.manualOffset = Ogre::Vector3(
+                std::clamp(localOffset.x, -2.5f, 2.5f),
+                std::clamp(localOffset.y, -1.5f, 2.5f),
+                std::clamp(localOffset.z, -3.0f, 3.0f));
+            if (const Actor* a = GetActorAt(d.actorIdx))
+                SeatCrashDummy(d, *a);
+            return true;
+        }
+    }
+    return false;
+}
+
+void RoRWorld::ResetDummiesForActor(int actorIdx)
+{
+    const Actor* a = GetActorAt(actorIdx);
+    if (!a) return;
+    for (auto& d : m_dummies)
+    {
+        if (d.actorIdx == actorIdx)
+            SeatCrashDummy(d, *a);
     }
 }

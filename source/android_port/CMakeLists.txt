@@ -23,6 +23,7 @@ add_library(ror_core STATIC
     core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
+    core/RoRDummy.cpp
     core/RoRWorld.cpp
     core/TorqueCurve.cpp
 )
@@ -118,6 +119,8 @@ if(ROR_BUILD_GDEXTENSION)
 
     if(ANDROID)
         target_link_libraries(RoRGDExtension PRIVATE log)
+        # Android 15/16 16KB page-size compatibility (Pixel 8/9, Samsung S24/S25, Xiaomi 14/15, HyperOS 2+)
+        target_link_options(RoRGDExtension PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
     elseif(MINGW)
         # Bundle libgcc, libstdc++, and winpthread 100% statically so the Windows .dll
         # depends ONLY on KERNEL32.dll + msvcrt.dll (zero external MinGW DLLs needed!)

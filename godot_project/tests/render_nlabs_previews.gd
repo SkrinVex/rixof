@@ -1,8 +1,9 @@
 extends SceneTree
 
 # Real 3D N-Labs Preview Renderer for Rixof Mod Hub
-# Renders crisp 1280x720 3/4 front hero + 3/4 rear gallery shots of any RoR .zip vehicle mod
-# spawned on the actual N-Labs 0.5 map (real suspension settle, real textures/materials/flexbodies, zero HUD).
+# Renders crisp 1280x720 3/4 front hero + 3/4 rear + FPV cockpit gallery shots of any RoR .zip vehicle mod
+# spawned on the actual N-Labs 0.5 map (shared upstream RoR materials/textures/meshes, studio-aligned sun,
+# tight contact shadows, MSAA 4x, live FPV mirrors & gauges, zero HUD).
 #
 # Usage:
 #   RENDER_ZIPS="/path/mod1.zip:/path/mod2.zip" RENDER_OUT_DIR="/path/out" \
@@ -35,7 +36,6 @@ func _compute_vehicle_world_aabb(sim_node: Object, slot: Dictionary) -> AABB:
 	var vpos: Vector3 = sim_node.get_vehicle_position()
 	var out := AABB()
 	var has := false
-	# Prefer authentic physics node positions (always move atomically with teleport_active_vehicle!)
 	if sim_node.has_method("get_node_positions"):
 		var pts: PackedVector3Array = sim_node.get_node_positions()
 		for pt in pts:
@@ -45,7 +45,6 @@ func _compute_vehicle_world_aabb(sim_node: Object, slot: Dictionary) -> AABB:
 					has = true
 				else:
 					out = out.expand(pt)
-	# Also expand by nearby visible mesh AABBs (within 18m of vehicle center) to include bumpers/blades/mirrors
 	var root_n: Node3D = slot.get("root", null)
 	if root_n != null and is_instance_valid(root_n):
 		var stack: Array = [root_n]
@@ -82,6 +81,57 @@ func _slugify(s: String) -> String:
 			out += "_"
 	return out.trim_suffix("_")
 
+func _configure_studio_lighting(main: Node, radius: float) -> void:
+	# Enable crisp MSAA 4x and high-resolution soft shadows without OpenGL3 peter-panning
+	var vp := root.get_viewport()
+	if vp != null:
+		vp.msaa_3d = Viewport.MSAA_4X
+	RenderingServer.directional_shadow_atlas_set_size(4096, false)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+
+	var sun: DirectionalLight3D = main.sun_light if main.get("sun_light") != null else null
+	if sun != null and is_instance_valid(sun):
+		sun.shadow_enabled = true
+		sun.shadow_bias = 0.055
+		sun.shadow_normal_bias = 0.65
+		sun.shadow_blur = 1.2
+		sun.directional_shadow_max_distance = clampf(radius * 5.2, 22.0, 48.0)
+		sun.directional_shadow_blend_splits = true
+		sun.light_energy = 1.08
+		sun.light_color = Color(1.0, 0.985, 0.955)
+
+	var we: WorldEnvironment = main.world_env if main.get("world_env") != null else null
+	if we != null and is_instance_valid(we) and we.environment != null:
+		var env := we.environment
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 0.92
+		env.tonemap_white = 8.0
+		env.ambient_light_energy = 0.46
+		env.glow_enabled = false
+		env.adjustment_enabled = false
+
+func _aim_sun_for_shot(main: Node, cam_dir_from_target: Vector3) -> void:
+	# Place key sunlight ~36 deg off the camera-to-target axis and ~38 deg elevated
+	# so both hero (3/4 front) and rear (3/4 rear) shots are cleanly front-lit with crisp 3D shading!
+	var sun: DirectionalLight3D = main.sun_light if main.get("sun_light") != null else null
+	if sun == null or not is_instance_valid(sun):
+		return
+	var horiz := Vector3(cam_dir_from_target.x, 0.0, cam_dir_from_target.z)
+	if horiz.length_squared() < 1e-4:
+		horiz = Vector3(0.7, 0.0, 0.7)
+	horiz = horiz.normalized()
+	var key_horiz := horiz.rotated(Vector3.UP, deg_to_rad(32.0))
+	var light_from := (key_horiz * cos(deg_to_rad(38.0)) + Vector3.UP * sin(deg_to_rad(38.0))).normalized()
+	var origin_ref := Vector3.ZERO
+	sun.look_at_from_position(origin_ref + light_from * 20.0, origin_ref, Vector3.UP)
+
+func _enable_exterior_wheel_shadows(slot: Dictionary) -> void:
+	for k in ["tire_instances", "rim_instances"]:
+		for item in slot.get(k, []):
+			var mi: MeshInstance3D = item if item is MeshInstance3D else (item.get("mi", null) if item is Dictionary else null)
+			if mi != null and is_instance_valid(mi):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
 func _run() -> void:
 	var zips_env := OS.get_environment("RENDER_ZIPS").strip_edges()
 	var out_dir := OS.get_environment("RENDER_OUT_DIR").strip_edges()
@@ -96,20 +146,24 @@ func _run() -> void:
 	root.add_child(main)
 	await _pump(8)
 
-	# Hide boot splash & all UI layers so screenshots are 100% pure 3D N-Labs vehicle photos
+	# Hide boot splash, FPS/HUD overlays so screenshots are 100% pure 3D N-Labs vehicle photos
 	if main.boot_splash != null:
 		main.boot_splash.visible = false
+	main.show_fps_counter = false
+	main.show_vehicle_name = false
+	main.profiler_overlay_enabled = false
 	main._set_app_state(main.AppState.PLAYING)
 	var nlabs_idx := _find_nlabs_idx(main)
 	if main.loaded_terrain_idx != nlabs_idx:
-		main._load_terrain(nlabs_idx)
+		main.selected_terrain_idx = nlabs_idx
+		main._load_selected_terrain()
 	await _pump(6)
 
 	var ui_layer := main.get_node_or_null("UILayer") as CanvasLayer
 	if ui_layer != null:
 		ui_layer.visible = false
 
-	# Ensure crisp camera (dedicated render camera so Main.gd chase-cam update doesn't override it)
+	# Dedicated studio render camera
 	var render_cam := Camera3D.new()
 	render_cam.fov = 38.0
 	render_cam.near = 0.08
@@ -126,6 +180,9 @@ func _run() -> void:
 			print("[SKIP] Missing ZIP: ", zp)
 			continue
 		print("[RENDER] Importing: ", zp)
+		# Clear per-mod texture cache so re-rendering a mod never serves stale textures
+		if main.get("texture_cache") is Dictionary:
+			(main.texture_cache as Dictionary).clear()
 		var res: Dictionary = main.import_mod_zip(zp)
 		if not bool(res.get("ok", false)):
 			print("[ERR] Import failed for ", zp, ": ", res.get("error", ""))
@@ -145,19 +202,16 @@ func _run() -> void:
 		var cfg_count := maxi(1, cfgs.size())
 		var rendered_files: Array[String] = []
 
-		# Render hero (3/4 front) + rear (3/4 rear) for primary config, plus hero for additional configs (up to 4)
 		var max_cfgs := mini(cfg_count, 4)
 		for ci in range(max_cfgs):
 			var spawned: bool = main._replace_active_vehicle(vidx, ci)
 			if not spawned:
 				print("[WARN] Could not spawn config ", ci, " of ", vname)
 				continue
-			# Teleport onto a clean, open, sunlit N-Labs spot (away from the central dark block)
-			# rotated so the front 3/4 side catches warm direct sunlight with the N-Labs arena & tower behind!
+			# Teleport onto a clean, open, sunlit N-Labs spot
 			var cur_pos: Vector3 = main.sim_node.get_vehicle_position()
 			var photo_spot := Vector3(cur_pos.x - 42.0, cur_pos.y + 0.12, cur_pos.z + 36.0)
 			main.sim_node.teleport_active_vehicle(photo_spot, deg_to_rad(-145.0), false)
-			# Settle suspension cleanly on N-Labs ground
 			main.sim_node.set_paused(false)
 			main.sim_node.step_exact_substeps(500)
 			main.sim_node.set_paused(true)
@@ -168,13 +222,21 @@ func _run() -> void:
 			if a_idx < 0 or a_idx >= main.vehicle_slots.size():
 				continue
 			var slot: Dictionary = main.vehicle_slots[a_idx]
+			_enable_exterior_wheel_shadows(slot)
 			var aabb := _compute_vehicle_world_aabb(main.sim_node, slot)
 			var center := aabb.get_center()
 			var target := Vector3(center.x, aabb.position.y + aabb.size.y * 0.43, center.z)
 			var horiz_ext := Vector2(aabb.size.x, aabb.size.z).length() * 0.5
 			var radius := maxf(1.2, maxf(horiz_ext, aabb.size.y * 0.65))
 
-			# Authentic vehicle forward direction from RoRSimulationNode
+			_configure_studio_lighting(main, radius)
+			# Force-refresh dynamic reflection probe at the new photo spot
+			if main.get("_car_reflection_probe") != null and is_instance_valid(main._car_reflection_probe):
+				main._car_reflection_probe.global_position = target + Vector3(0, 1.0, 0)
+				main._probe_force_refresh = true
+				main._update_dynamic_reflections(0.1)
+				await _pump(2)
+
 			var nose := Vector3(0, 0, -1)
 			var vf: Vector3 = main.sim_node.get_vehicle_direction()
 			if vf.length_squared() > 0.01:
@@ -185,7 +247,6 @@ func _run() -> void:
 			var dist := (radius / sin(fov_rad * 0.5)) * 0.88
 			dist = clampf(dist, 3.8, 48.0)
 
-			# Hero = sunlit 3/4 FRONT view; Rear = 3/4 REAR view
 			var angles := [
 				{"suffix": ("hero" if ci == 0 else ("cfg_%d" % ci)), "dir": (nose * 0.78 + right * 0.62 + Vector3.UP * 0.22).normalized()},
 			]
@@ -193,8 +254,9 @@ func _run() -> void:
 				angles.append({"suffix": "rear", "dir": (-nose * 0.76 - right * 0.64 + Vector3.UP * 0.25).normalized()})
 
 			for ang in angles:
-				var cpos: Vector3 = target + (ang["dir"] as Vector3) * dist
-				# Keep camera nicely above N-Labs terrain surface
+				var ang_dir: Vector3 = ang["dir"]
+				_aim_sun_for_shot(main, ang_dir)
+				var cpos: Vector3 = target + ang_dir * dist
 				cpos.y = maxf(cpos.y, aabb.position.y + 0.85)
 				render_cam.fov = 38.0
 				render_cam.current = true
@@ -203,11 +265,11 @@ func _run() -> void:
 				var img := root.get_viewport().get_texture().get_image()
 				if img != null and not img.is_empty():
 					var out_path := mod_out_dir.path_join("%s_%s.jpg" % [stem, str(ang["suffix"])])
-					img.save_jpg(out_path, 0.91)
+					img.save_jpg(out_path, 0.92)
 					rendered_files.append(out_path)
 					print("[SAVED] ", out_path, " (", img.get_width(), "x", img.get_height(), ")")
 
-			# First-Person Cockpit Camera (FPV) shot for primary config if vehicle has a valid cabin cinecam!
+			# First-Person Cockpit Camera (FPV) shot with live mirrors, cabin gauges & hidden seat-0 driver dummy!
 			if ci == 0 and main.sim_node.has_method("get_first_person_camera"):
 				var fpv: Dictionary = main.sim_node.get_first_person_camera()
 				if bool(fpv.get("valid", false)):
@@ -220,16 +282,27 @@ func _run() -> void:
 						var fpv_right := fpv_fwd.cross(fpv_up).normalized()
 						if fpv_right.length_squared() > 0.01:
 							fpv_up = fpv_right.cross(fpv_fwd).normalized()
+						main.camera_mode = main.View.COCKPIT
+						if main.has_method("_update_vehicle_lod_visibility"):
+							main._update_vehicle_lod_visibility()
+						if main.get("dash_viewport") != null and is_instance_valid(main.dash_viewport):
+							main.dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+						_aim_sun_for_shot(main, (nose * 0.65 + right * 0.55 + Vector3.UP * 0.5).normalized())
 						render_cam.fov = 62.0
 						render_cam.current = true
 						render_cam.look_at_from_position(eye_pos, eye_pos + fpv_fwd * 10.0, fpv_up)
-						await _pump(4)
+						if main.has_method("_update_mirrors"):
+							main._update_mirrors(0.1)
+						await _pump(5)
 						var fpv_img := root.get_viewport().get_texture().get_image()
 						if fpv_img != null and not fpv_img.is_empty():
 							var fpv_path := mod_out_dir.path_join("%s_fpv.jpg" % stem)
-							fpv_img.save_jpg(fpv_path, 0.91)
+							fpv_img.save_jpg(fpv_path, 0.92)
 							rendered_files.append(fpv_path)
 							print("[SAVED] ", fpv_path, " (", fpv_img.get_width(), "x", fpv_img.get_height(), ")")
+						main.camera_mode = main.View.ORBIT
+						if main.has_method("_update_vehicle_lod_visibility"):
+							main._update_vehicle_lod_visibility()
 						render_cam.fov = 38.0
 
 		manifest_out.append({
@@ -239,7 +312,6 @@ func _run() -> void:
 			"files": rendered_files,
 		})
 
-		# Clean up temporary imported mod so user:// stays pristine
 		main.delete_installed_mod_safely(vid)
 		await _pump(2)
 

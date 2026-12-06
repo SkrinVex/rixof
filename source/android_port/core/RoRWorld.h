@@ -13,6 +13,7 @@
 
 #include "Collisions.h"
 #include "RoRActor.h"
+#include "RoRDummy.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -187,10 +188,52 @@ public:
         float spring = 180000.0f;
         float damp = 1800.0f;
         float breakForce = 650000.0f;
-        int kind = 0; // 0 = tow rope / winch, 1 = cargo tie-down strap, 2 = lockgroup rigid pin, 3 = world pin
+        float autoShrinkRate = 0.0f;
+        int kind = 0; // 0 = tow rope / winch, 1 = cargo tie-down / crane sling, 2 = lockgroup rigid pin, 3 = world pin
         int group = -1;
         bool active = true;
         bool broken = false;
+        bool tying = false;
+        bool invisible = false;
+    };
+
+    struct TieStatusInfo
+    {
+        int totalCount = 0;
+        int tiedCount = 0;
+        bool isCraneTies = false;
+    };
+
+    struct ActiveHookLock
+    {
+        int actorA = -1;
+        int hookIdx = -1;
+        NodeNum_t hookNode = NODENUM_INVALID;
+        int actorB = -1;
+        NodeNum_t targetNode = NODENUM_INVALID;
+        int state = 0; // 0 = unlocked, 1 = prelock (reeling in), 2 = locked
+        float currentLength = 0.0f;
+        float timer = 0.0f;
+    };
+
+    struct HookStatusInfo
+    {
+        int hookIdx = -1;
+        int hookGroup = -1;
+        NodeNum_t hookNode = NODENUM_INVALID;
+        int state = 0;
+        int targetActor = -1;
+        NodeNum_t targetNode = NODENUM_INVALID;
+        bool autoLock = false;
+        bool visible = true;
+    };
+
+    struct RopeCableVisual
+    {
+        Ogre::Vector3 posA{0.0f, 0.0f, 0.0f};
+        Ogre::Vector3 posB{0.0f, 0.0f, 0.0f};
+        int kind = 0; // 0 = steel crane hoist / winch cable, 1 = active hook sling
+        float radius = 0.011f;
     };
 
     bool LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
@@ -244,9 +287,14 @@ public:
     bool RemoveTether(int tetherId);
     void ClearTethersForActor(int actorIdx, bool reindexAfterRemove = false);
     int  ToggleTiesForActor(int actorIdx, int group = -1);
+    TieStatusInfo GetTieStatusForActor(int actorIdx) const;
     int  ToggleLockGroupsForActor(int actorIdx, int group = -1);
     int  ToggleQuickTowRope(int actorIdx);
+    int  ToggleHooksForActor(int actorIdx, int group = -1);
+    std::vector<HookStatusInfo> GetHookInfosForActor(int actorIdx) const;
+    std::vector<RopeCableVisual> GetActiveRopeCables() const;
     const std::vector<WorldTether>& GetTethers() const { return m_tethers; }
+    const std::vector<ActiveHookLock>& GetHookLocks() const { return m_hook_locks; }
 
     // Live in-place repair step (called only when user enables Live Repair setting)
     bool RepairActorInPlaceStep(int actorIdx, float dtSec);
@@ -295,6 +343,17 @@ public:
     int    GetLastSubstepCount() const { return m_last_substep_count; }
     float  GetGravity() const { return m_gravity; }
 
+    // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
+    std::vector<VehicleSeatInfo> GetVehicleSeatsFor(int actorIdx) const;
+    int  SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin = true);
+    bool RemoveDummy(int dummyId);
+    void ClearDummiesForActor(int actorIdx, bool reindexAfterRemove = false);
+    bool SetDummyStayInCabin(int dummyId, bool stayInCabin);
+    void SetVehicleDummiesStayInCabin(int actorIdx, bool stayInCabin);
+    bool SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset);
+    void ResetDummiesForActor(int actorIdx);
+    const std::vector<CrashDummy>& GetDummies() const { return m_dummies; }
+
 private:
     void SetupObstacles();
     void RebuildCollisions(const Ogre::Vector3& worldSize);
@@ -323,10 +382,14 @@ private:
     bool m_pool_stop = false;
 
     void ClearCouplerLocksForActor(int actorIdx, bool reindexAfterRemove = false);
+    void ClearHookLocksForActor(int actorIdx, bool reindexAfterRemove = false);
     void UpdateArmedCouplersAndTrailerSync();
+    void UpdateAutoLockHooks(float frameDt);
     void CalcCouplerLocksForActors(const int* actorIds, int count);
+    void CalcHooksForActors(const int* actorIds, int count);
     void CalcTethersForActors(const int* actorIds, int count);
     void CalcNodeGrabForceForActors(const int* actorIds, int count);
+    void RefreshEffectiveStepDt();
 
     ProvingGroundTerrain m_terrain;
     HeightmapTerrain m_custom_terrain;
@@ -337,7 +400,11 @@ private:
     std::vector<Ogre::Vector3> m_actor_spawn_positions;
     std::vector<Ogre::Quaternion> m_actor_spawn_rotations;
     std::vector<CouplerLock> m_coupler_locks;
+    std::vector<ActiveHookLock> m_hook_locks;
     std::vector<WorldTether> m_tethers;
+    std::vector<CrashDummy> m_dummies;
+    int m_next_dummy_id = 1;
+    double m_dummy_accumulator = 0.0;
     std::mutex m_net_impact_mutex;
     std::vector<PendingNetImpact> m_pending_net_impacts;
     NodeGrabState m_node_grab;
@@ -351,6 +418,7 @@ private:
     std::string m_inertia_models_text;
 
     int m_physics_detail = 0;
+    bool m_force_full_physics = false;
     float m_step_dt = PHYSICS_DT;
     void RunSubsteps(int numSteps);
     float  m_gravity = DEFAULT_GRAVITY;

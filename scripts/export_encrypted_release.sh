@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Exports AES-256 encrypted Release builds (Android arm64 signed APK + Windows x86_64 Release ZIP)
 # using custom compiled Godot 4.7.2 templates with baked-in SCRIPT_AES256_ENCRYPTION_KEY.
-# Secrets are loaded strictly from /home/komari/.rixof_secrets/ and NEVER persisted in export_presets.cfg or Git.
+# Secrets are loaded strictly from ${HOME}/.rixof_secrets/ and NEVER persisted in export_presets.cfg or Git.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJ="$ROOT/godot_project"
 PRESETS="$PROJ/export_presets.cfg"
-SECRETS_ENV="${RIXOF_SECRETS_ENV:-/home/komari/.rixof_secrets/release.env}"
-TMPL_DIR="${RIXOF_ENCRYPTED_TEMPLATES:-/home/komari/.local/share/godot/export_templates/4.7.2.stable-encrypted}"
+SECRETS_ENV="${RIXOF_SECRETS_ENV:-${HOME}/.rixof_secrets/release.env}"
+TMPL_DIR="${RIXOF_ENCRYPTED_TEMPLATES:-${HOME}/.local/share/godot/export_templates/4.7.2.stable-encrypted}"
 TARGET="${1:-all}" # all | android | windows
 
 if [ ! -f "$SECRETS_ENV" ]; then
@@ -93,11 +93,148 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "android" ]; then
   echo "=== Exporting Encrypted Signed Android Release APK ==="
   rm -f "$ROOT/build/rixof-release.apk" "$ROOT/build/rixof-release.apk.idsig"
   /usr/local/bin/godot4 --headless --path "$PROJ" --export-release "Android" "$ROOT/build/rixof-release.apk"
+
+  # Fix Godot 4.7.2 non-Gradle binary AXML bug that overwrites androidx.startup.InitializationProvider's
+  # android:authorities with a duplicate ".fileprovider" (rejected by Android 15/16 / One UI 7+ PackageParser!),
+  # normalize uses-feature required="false" to native TYPE_INT_BOOLEAN, 16KB-zipalign, and sign with v1+v2+v3!
+  echo "=== Fixing AndroidManifest.xml (Unique Provider Authorities) + 16KB Zipalign + v1/v2/v3 Sign ==="
+  BT_DIR="$(ls -d "${ANDROID_SDK_ROOT:-${HOME}/Android/Sdk}/build-tools/"* 2>/dev/null | sort -V | tail -n 1)"
+  ZIPALIGN="${BT_DIR}/zipalign"
+  APKSIGNER="${BT_DIR}/apksigner"
+  python3 - "$ROOT/build/rixof-release.apk" "$ROOT/build/rixof-release-unaligned.apk" <<'PY'
+import struct, sys, zipfile
+
+src_apk, dst_apk = sys.argv[1:3]
+
+def patch_axml(axml: bytes) -> bytes:
+    xml_type, xml_hdr, xml_size = struct.unpack_from("<HHI", axml, 0)
+    assert xml_type == 0x0003 and xml_hdr == 8 and xml_size == len(axml), "Unexpected AXML header"
+    sp_type, sp_hdr, sp_size, str_cnt, style_cnt, flags, str_start, style_start = struct.unpack_from("<HHIIIIII", axml, 8)
+    assert sp_type == 0x0001 and style_cnt == 0 and (flags & (1 << 8)) == 0, "Expected UTF-16LE AXML StringPool without styles"
+
+    offsets = list(struct.unpack_from(f"<{str_cnt}I", axml, 8 + sp_hdr))
+    base = 8 + str_start
+    strings = []
+    for off in offsets:
+        p = base + off
+        c_len = struct.unpack_from("<H", axml, p)[0]
+        p += 2
+        if c_len & 0x8000:
+            c_len = ((c_len & 0x7FFF) << 16) | struct.unpack_from("<H", axml, p)[0]
+            p += 2
+        strings.append(axml[p:p + c_len * 2].decode("utf-16le"))
+
+    # Inspect chunks after StringPool (in mutable bytearray so we can fix uses-feature bools too)
+    rest = bytearray(axml[8 + sp_size:])
+    startup_auth_idx = None
+    fileprov_auth_idx = None
+    pkg_name = "com.SkrinVex.Rixof"
+
+    pos = 0
+    while pos + 8 <= len(rest):
+        ctype, chdr, csize = struct.unpack_from("<HHI", rest, pos)
+        if ctype == 0x0102:  # RES_XML_START_ELEMENT_TYPE
+            ns_i, name_i, attr_start, attr_size, attr_cnt = struct.unpack_from("<IIHHH", rest, pos + 16)
+            el_name = strings[name_i] if 0 <= name_i < len(strings) else ""
+            ap_base = pos + chdr + attr_start
+            if el_name == "manifest":
+                for k in range(attr_cnt):
+                    ap = ap_base + k * attr_size
+                    a_ns, a_name, a_raw, a_tsize, a_res, a_type, a_data = struct.unpack_from("<IIIHBBI", rest, ap)
+                    if 0 <= a_name < len(strings) and strings[a_name] == "package" and a_type == 0x03 and 0 <= a_data < len(strings):
+                        pkg_name = strings[a_data]
+            elif el_name == "provider":
+                prov_name = None
+                auth_idx = None
+                for k in range(attr_cnt):
+                    ap = ap_base + k * attr_size
+                    a_ns, a_name, a_raw, a_tsize, a_res, a_type, a_data = struct.unpack_from("<IIIHBBI", rest, ap)
+                    an = strings[a_name] if 0 <= a_name < len(strings) else ""
+                    if an == "name" and a_type == 0x03 and 0 <= a_data < len(strings):
+                        prov_name = strings[a_data]
+                    elif an == "authorities" and a_type == 0x03 and 0 <= a_data < len(strings):
+                        auth_idx = a_data
+                if prov_name == "androidx.startup.InitializationProvider":
+                    startup_auth_idx = auth_idx
+                elif prov_name == "androidx.core.content.FileProvider":
+                    fileprov_auth_idx = auth_idx
+            elif el_name == "uses-feature":
+                for k in range(attr_cnt):
+                    ap = ap_base + k * attr_size
+                    a_ns, a_name, a_raw, a_tsize, a_res, a_type, a_data = struct.unpack_from("<IIIHBBI", rest, ap)
+                    an = strings[a_name] if 0 <= a_name < len(strings) else ""
+                    if an == "required" and a_type == 0x03 and 0 <= a_data < len(strings):
+                        val_l = strings[a_data].strip().lower()
+                        if val_l in ("false", "true"):
+                            bval = 0xFFFFFFFF if val_l == "true" else 0
+                            struct.pack_into("<IIIHBBI", rest, ap, a_ns, a_name, 0xFFFFFFFF, a_tsize, a_res, 0x12, bval)
+        pos += csize
+
+    if startup_auth_idx is not None:
+        assert startup_auth_idx != fileprov_auth_idx, "InitializationProvider and FileProvider share string index!"
+        new_auth = f"{pkg_name}.androidx-startup"
+        print(f"  [AXML FIX] InitializationProvider authorities[{startup_auth_idx}]: {strings[startup_auth_idx]!r} -> {new_auth!r}")
+        strings[startup_auth_idx] = new_auth
+    else:
+        print("  [AXML] InitializationProvider not found; skipping authority patch")
+
+    # Rebuild UTF-16LE ResStringPool
+    new_offsets = []
+    str_blob = bytearray()
+    for s in strings:
+        new_offsets.append(len(str_blob))
+        enc = s.encode("utf-16le")
+        clen = len(enc) // 2
+        if clen > 0x7FFF:
+            str_blob.extend(struct.pack("<HH", (clen >> 16) | 0x8000, clen & 0xFFFF))
+        else:
+            str_blob.extend(struct.pack("<H", clen))
+        str_blob.extend(enc)
+        str_blob.extend(b"\x00\x00")
+    while len(str_blob) % 4 != 0:
+        str_blob.append(0)
+
+    new_str_start = sp_hdr + 4 * len(strings)
+    new_sp_size = new_str_start + len(str_blob)
+    new_sp = bytearray()
+    new_sp.extend(struct.pack("<HHIIIIII", sp_type, sp_hdr, new_sp_size, len(strings), 0, flags, new_str_start, 0))
+    for off in new_offsets:
+        new_sp.extend(struct.pack("<I", off))
+    new_sp.extend(str_blob)
+
+    new_xml_size = 8 + len(new_sp) + len(rest)
+    return struct.pack("<HHI", xml_type, xml_hdr, new_xml_size) + bytes(new_sp) + bytes(rest)
+
+with zipfile.ZipFile(src_apk, "r") as zin, zipfile.ZipFile(dst_apk, "w") as zout:
+    for info in zin.infolist():
+        if info.filename.startswith("META-INF/") and (
+            info.filename.endswith((".SF", ".RSA", ".DSA", ".EC")) or info.filename == "META-INF/MANIFEST.MF"
+        ):
+            continue
+        data = zin.read(info.filename)
+        if info.filename == "AndroidManifest.xml":
+            data = patch_axml(data)
+        zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+        zi.compress_type = info.compress_type
+        zi.external_attr = info.external_attr
+        zout.writestr(zi, data)
+PY
+  "$ZIPALIGN" -f -P 16 4 "$ROOT/build/rixof-release-unaligned.apk" "$ROOT/build/rixof-release.apk"
+  rm -f "$ROOT/build/rixof-release-unaligned.apk"
+  "$APKSIGNER" sign \
+    --ks "$RIXOF_KEYSTORE_PATH" \
+    --ks-key-alias "$RIXOF_KEYSTORE_ALIAS" \
+    --ks-pass "pass:$RIXOF_KEYSTORE_PASS" \
+    --key-pass "pass:$RIXOF_KEYSTORE_PASS" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    "$ROOT/build/rixof-release.apk"
+
   chmod 664 "$ROOT/build/rixof-release.apk"
   setfacl -m u:komari:rw "$ROOT/build/rixof-release.apk" || true
   [ -f "$ROOT/build/rixof-release.apk.idsig" ] && setfacl -m u:komari:rw "$ROOT/build/rixof-release.apk.idsig" || true
 
-  APKSIGNER="$(find "${ANDROID_SDK_ROOT:-/home/komari/Android/Sdk}/build-tools" -name apksigner -type f 2>/dev/null | head -n 1 || true)"
   if [ -n "$APKSIGNER" ]; then
     echo "=== Verifying APK Release Signature ==="
     "$APKSIGNER" verify --print-certs "$ROOT/build/rixof-release.apk"

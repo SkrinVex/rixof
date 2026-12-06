@@ -60,8 +60,11 @@ var _paint_finish: int = 0
 var _suppress_paint_emit: bool = false
 
 # Tab 2: Parts
+var _parts_search: LineEdit
 var _parts_vbox: VBoxContainer
-var _part_rows: Dictionary = {} # part_name -> {btn, label}
+var _parts_empty_search_lbl: Label
+var _part_rows: Dictionary = {} # part_name -> Button
+var _part_row_entries: Array[Dictionary] = [] # [{row, part_name, haystack}]
 var _all_parts: Array[String] = []
 var _hidden_parts: Dictionary = {} # part_name -> true
 
@@ -376,6 +379,33 @@ func _build_parts_page(parent: Control) -> void:
 	restore_btn.pressed.connect(restore_all_parts)
 	util_hb.add_child(restore_btn)
 
+	_parts_search = LineEdit.new()
+	_parts_search.name = "PartsSearchInput"
+	_parts_search.placeholder_text = "Search parts..."
+	_parts_search.clear_button_enabled = true
+	_parts_search.custom_minimum_size = Vector2(0, 38)
+	_parts_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parts_search.add_theme_font_size_override("font_size", 13)
+	_parts_search.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	_parts_search.add_theme_color_override("font_placeholder_color", Color(0.56, 0.62, 0.72))
+	var sb_n := _make_box(Color(0.10, 0.13, 0.18, 0.96), 8, 10, 6)
+	sb_n.set_border_width_all(1)
+	sb_n.border_color = Color(0.24, 0.30, 0.40, 0.85)
+	var sb_f := _make_box(Color(0.12, 0.15, 0.22, 0.98), 8, 10, 6)
+	sb_f.set_border_width_all(1)
+	sb_f.border_color = Color(0.96, 0.48, 0.18, 0.95)
+	_parts_search.add_theme_stylebox_override("normal", sb_n)
+	_parts_search.add_theme_stylebox_override("focus", sb_f)
+	_parts_search.text_changed.connect(func(q: String): filter_parts(q))
+	page.add_child(_parts_search)
+
+	_parts_empty_search_lbl = Label.new()
+	_parts_empty_search_lbl.text = "No matching parts."
+	_parts_empty_search_lbl.visible = false
+	_parts_empty_search_lbl.add_theme_font_size_override("font_size", 12)
+	_parts_empty_search_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+	page.add_child(_parts_empty_search_lbl)
+
 	_parts_vbox = VBoxContainer.new()
 	_parts_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_parts_vbox.add_theme_constant_override("separation", 5)
@@ -528,22 +558,39 @@ static func _prettify_part_name(raw_name: String) -> String:
 	var s := raw_name.trim_prefix("Flex_").replace("_", " ").replace("-", " ").strip_edges()
 	var low := s.to_lower()
 	if low.find("hood") != -1 or low.find("bonnet") != -1:
-		return "Hood  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Капот") if Loc.is_ru() else "Hood", s]
 	if low.find("fbumper") != -1 or low.find("frontbumper") != -1 or (low.find("bumper") != -1 and low.find("f") != -1 and low.find("rear") == -1):
-		return "Front Bumper  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Передний бампер") if Loc.is_ru() else "Front Bumper", s]
 	if low.find("rbumper") != -1 or low.find("rearbumper") != -1 or low.find("bumper") != -1:
-		return "Rear Bumper  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Задний бампер") if Loc.is_ru() else "Rear Bumper", s]
 	if low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("boot") != -1:
-		return "Trunk / Tailgate  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Багажник") if Loc.is_ru() else "Trunk / Tailgate", s]
 	if low.find("door") != -1:
-		return "Door  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Дверь") if Loc.is_ru() else "Door", s]
 	if low.find("fender") != -1 or low.find("wing") != -1:
-		return "Fender  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Крыло") if Loc.is_ru() else "Fender", s]
 	if low.find("spoiler") != -1:
-		return "Spoiler  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Спойлер") if Loc.is_ru() else "Spoiler", s]
 	if low.find("mirror") != -1:
-		return "Mirror  (%s)" % s
+		return "%s  (%s)" % [Loc.rf("Зеркало") if Loc.is_ru() else "Mirror", s]
 	return s.capitalize() if not s.is_empty() else raw_name
+
+func filter_parts(query: String) -> int:
+	var q := query.strip_edges().to_lower()
+	var shown := 0
+	for entry in _part_row_entries:
+		var row: Control = entry["row"]
+		if not is_instance_valid(row):
+			continue
+		var hay: String = entry["haystack"]
+		var matched := q.is_empty() or (hay.find(q) != -1)
+		row.visible = matched
+		if matched:
+			shown += 1
+	if _parts_empty_search_lbl != null:
+		_parts_empty_search_lbl.text = Loc.rf("Детали не найдены") if Loc.is_ru() else "No matching parts."
+		_parts_empty_search_lbl.visible = (not q.is_empty()) and (shown == 0) and (not _part_row_entries.is_empty())
+	return shown
 
 func toggle_part_by_name(part_name: String) -> void:
 	if _hidden_parts.has(part_name):
@@ -637,13 +684,21 @@ func open_for_vehicle(info: Dictionary) -> void:
 	for ch in _parts_vbox.get_children():
 		ch.queue_free()
 	_part_rows.clear()
+	_part_row_entries.clear()
 	_all_parts.clear()
 	_hidden_parts.clear()
 	for hp in custom.get("hidden_parts", []):
 		_hidden_parts[str(hp)] = true
+	if _parts_search != null:
+		_parts_search.placeholder_text = Loc.rf("Поиск детали...") if Loc.is_ru() else "Search parts..."
+		_parts_search.text = ""
+	if _parts_empty_search_lbl != null:
+		_parts_empty_search_lbl.visible = false
 
 	var raw_parts: Array = info.get("parts", [])
 	if raw_parts.is_empty():
+		if _parts_search != null:
+			_parts_search.visible = false
 		var empty_lbl := Label.new()
 		empty_lbl.text = "This vehicle has no separate FlexBody panels."
 		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -651,6 +706,8 @@ func open_for_vehicle(info: Dictionary) -> void:
 		empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
 		_parts_vbox.add_child(empty_lbl)
 	else:
+		if _parts_search != null:
+			_parts_search.visible = true
 		for pn_v in raw_parts:
 			var pn := str(pn_v)
 			_all_parts.append(pn)
@@ -658,8 +715,9 @@ func open_for_vehicle(info: Dictionary) -> void:
 			row.add_theme_constant_override("separation", 6)
 			_parts_vbox.add_child(row)
 
+			var pretty := _prettify_part_name(pn)
 			var plbl := Label.new()
-			plbl.text = _prettify_part_name(pn)
+			plbl.text = pretty
 			plbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			plbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			plbl.add_theme_font_size_override("font_size", 12)
@@ -672,6 +730,11 @@ func open_for_vehicle(info: Dictionary) -> void:
 			tbtn.pressed.connect(func(): toggle_part_by_name(cap_pn))
 			row.add_child(tbtn)
 			_part_rows[pn] = tbtn
+			_part_row_entries.append({
+				"row": row,
+				"part_name": pn,
+				"haystack": (pn + " " + pretty + " " + pn.replace("_", " ").replace("-", " ")).to_lower(),
+			})
 			_refresh_part_row_style(pn)
 
 	# 4. Populate Tuning & Drivetrain

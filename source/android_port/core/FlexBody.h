@@ -80,6 +80,7 @@ struct FlexLocator
     Ogre::Vector3 coords = Ogre::Vector3::ZERO;
     float restLenX = 0.0f;
     float restLenY = 0.0f;
+    float restOffsetLen = 0.0f;
 };
 
 struct ScrapeStamp
@@ -155,6 +156,7 @@ private:
     std::vector<uint32_t> m_active_indices;
     std::vector<float> m_tri_rest_max_edge;
     std::vector<uint8_t> m_tri_torn;
+    std::vector<uint8_t> m_vert_torn;
 
     std::vector<Ogre::Vector3> m_dst_positions;
     std::vector<Ogre::Vector3> m_dst_normals;

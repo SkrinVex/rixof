@@ -126,6 +126,7 @@ public:
     void CycleDifferentials(bool between_axles);
     void SetCommandInput(int cmdIndex, float val);
     void ToggleCommandPair(int shortKey, int longKey);
+    void TearOffPanelForBeam(int cmdBeamIdx);
     void SetHeadlights(bool on) { ar_headlight_mode = on ? std::max(1, ar_headlight_mode) : 0; ar_headlights_on = (ar_headlight_mode > 0); }
     void ToggleHeadlights() { SetHeadlights(!ar_headlights_on); }
     bool AreHeadlightsOn() const { return ar_headlights_on; }
@@ -317,6 +318,31 @@ public:
         bool invisible = false;
     };
 
+    struct HookDef
+    {
+        NodeNum_t node = NODENUM_INVALID;
+        float lockRange = 0.4f;
+        float speedCoef = 1.0f;
+        float maxForce = 10000000.0f;
+        int hookGroup = -1;
+        int lockGroup = -1;
+        float minLength = 0.0f;
+        float timerPreset = 5.0f;
+        bool selfLock = false;
+        bool autoLock = false;
+        bool noDisable = false;
+        bool noRope = false;
+        bool visible = true;
+        bool fromHooksSection = false;
+    };
+
+    struct RopableDef
+    {
+        NodeNum_t node = NODENUM_INVALID;
+        int group = -1;
+        bool multilock = false;
+    };
+
     struct LockGroupEntry
     {
         int group = -1;
@@ -365,6 +391,7 @@ public:
         Ogre::Vector3 pos{0.0f, 0.0f, 0.0f};
         Ogre::Vector3 vel{0.0f, 0.0f, 0.0f};
         float intensity = 0.0f;
+        uint8_t kind = 0; // 0=metal scrape+sparks, 1=paint/plastic impact chips, 2=glass shatter+paint
     };
 
     struct VideoCameraDef
@@ -412,6 +439,15 @@ public:
     int   GetDeformedBeamCount() const;
     int   GetActiveGroundContacts() const;
     int   GetNumActiveConnectedBeams(int nodeid) const;
+    bool  RequiresFullPhysics() const
+    {
+        if (ar_driveable == MACHINE || !ar_ropes.empty() || ar_has_rope_beams || ar_num_rotators > 0)
+            return true;
+        for (const auto& h : ar_hooks)
+            if (h.fromHooksSection)
+                return true;
+        return false;
+    }
     void  RecalculateNodeMasses();
     void  CalculateAveragePosition();
     void  UpdateBoundingBoxes();
@@ -457,6 +493,9 @@ public:
     int                        ar_num_beams = 0;
     std::vector<bool>          ar_beams_invisible;
     std::vector<bool>          ar_beams_user_defined;
+    std::vector<float>         ar_beams_diameter;
+    std::vector<bool>          ar_beams_visual_cable;
+    bool                       ar_has_visual_cables = false;
     std::vector<float>         ar_initial_beam_lengths;
     std::vector<float>         ar_initial_beam_strengths;
     std::vector<float>         ar_initial_beam_maxposstress;
@@ -535,6 +574,8 @@ public:
     rotator_t*                 ar_rotators = nullptr;
     int                        ar_num_rotators = 0;
     bool                       ar_engine_hydraulics_ready = true;
+    float                      m_prev_fwd_vel = 0.0f;
+    float                      m_smooth_fwd_accel = 0.0f;
 
     // Cameras
     NodeNum_t                  ar_camera_node_pos[MAX_CAMERAS] = {};
@@ -591,6 +632,9 @@ public:
     NodeNum_t                       ar_exhaust_dir_node = NODENUM_INVALID;
     std::vector<TieDef>             ar_ties;
     std::vector<RopeDef>            ar_ropes;
+    std::vector<HookDef>            ar_hooks;
+    std::vector<RopableDef>         ar_ropables;
+    bool                            ar_has_rope_beams = false;
     std::vector<LockGroupEntry>     ar_lockgroups;
     std::vector<TriggerDef>         ar_triggers;
     std::vector<AnimatorDef>        ar_animators;
@@ -671,9 +715,9 @@ public:
         float airflow_speed_gain = 0.72f;
         float airflow_ref_speed_ms = 24.0f;
 
-        float rad_beam_strain_thresh = 0.025f;
-        float rad_beam_strain_scale = 5.20f;
-        float rad_damage_leak_thresh = 0.08f;
+        float rad_beam_strain_thresh = 0.055f;
+        float rad_beam_strain_scale = 3.60f;
+        float rad_damage_leak_thresh = 0.16f;
         float coolant_pump_idle_pressure = 0.32f;
         float coolant_pump_rpm_pressure = 0.78f;
         float coolant_thermal_pressure_gain = 0.48f;

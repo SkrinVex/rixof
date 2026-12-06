@@ -11,6 +11,7 @@ var driving_items: Array = [
 	{"id": "respawn",         "label": "RESPAWN",      "accent": Color(0.24, 0.72, 0.44), "enabled": true},
 	{"id": "vehicle_submenu", "label": "VEHICLE",      "accent": Color(0.96, 0.64, 0.14), "enabled": true},
 	{"id": "configurator",    "label": "CONFIGURATOR", "accent": Color(0.98, 0.56, 0.16), "enabled": true},
+	{"id": "dummies",         "label": "DUMMIES",      "accent": Color(0.96, 0.76, 0.14), "enabled": true},
 	{"id": "garage",          "label": "VEHICLES",     "accent": Color(0.95, 0.44, 0.14), "enabled": true},
 	{"id": "walk_mode",       "label": "WALK / EXIT",  "accent": Color(0.32, 0.86, 0.62), "enabled": true},
 	{"id": "lift_car",        "label": "LIFT CAR",     "accent": Color(0.24, 0.74, 0.90), "enabled": true},
@@ -100,6 +101,12 @@ func set_freecam_mode(enabled: bool) -> void:
 		menu_page = "root"
 		items = driving_items
 	hovered_idx = -1
+	queue_redraw()
+
+func set_dummies_active_count(active_dummies: int) -> void:
+	for it in driving_items:
+		if str(it.get("id", "")) == "dummies":
+			it["active"] = (active_dummies > 0)
 	queue_redraw()
 
 func reset_to_root() -> void:
@@ -278,7 +285,7 @@ func get_all_menus() -> Array:
 
 func has_icon_for(id: String) -> bool:
 	return id in [
-		"respawn", "configurator", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
+		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard",
@@ -490,6 +497,12 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_circle(p, 8.8, col, false, sw + 0.4)
 			draw_circle(p, 4.2, col, false, sw - 0.4)
 			draw_circle(p, 1.5, col)
+		"dummies":
+			# Crash-test dummy head with EuroNCAP quadrant crosshair + shoulders
+			draw_circle(p + Vector2(0, -4.5), 4.8, col, false, sw)
+			draw_line(p + Vector2(-4.4, -4.5), p + Vector2(4.4, -4.5), col, sw - 0.5, true)
+			draw_line(p + Vector2(0, -8.9), p + Vector2(0, -0.1), col, sw - 0.5, true)
+			draw_arc(p + Vector2(0, 9.5), 8.2, deg_to_rad(205.0), deg_to_rad(335.0), 14, col, sw + 0.2, true)
 		"tow_ties":
 			# Tow hook / winch loop
 			draw_line(p + Vector2(-8.0, -5.0), p + Vector2(2.0, -5.0), col, sw, true)

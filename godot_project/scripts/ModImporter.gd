@@ -419,138 +419,430 @@ static func _write_bytes(path: String, data: PackedByteArray) -> bool:
 	fa.close()
 	return true
 
-static func _parse_materials_from_zip(zr: ZIPReader, mat_entries: Array) -> Dictionary:
-	var mats: Dictionary = {}
-	for mp in mat_entries:
-		var text := zr.read_file(str(mp)).get_string_from_utf8()
-		var cur_mat := ""
-		var brace_depth := 0
-		for raw in text.split("\n"):
-			var line := raw.strip_edges()
-			if line.is_empty() or line.begins_with("//") or line.begins_with("import "):
+const ROR_SHARED_DIR := "res://assets/ror_shared"
+const ROR_SHARED_MANIFEST := "res://assets/ror_shared/ror_materials.json"
+static var _ror_shared_cache: Dictionary = {}
+static var _ror_shared_loaded: bool = false
+
+static func get_ror_shared_catalog() -> Dictionary:
+	if _ror_shared_loaded:
+		return _ror_shared_cache
+	_ror_shared_loaded = true
+	if FileAccess.file_exists(ROR_SHARED_MANIFEST):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ROR_SHARED_MANIFEST))
+		if parsed is Dictionary:
+			_ror_shared_cache = parsed
+	return _ror_shared_cache
+
+static func find_shared_rormesh_path(mesh_name: String) -> String:
+	var stem := mesh_name.get_file().get_basename()
+	if stem.is_empty():
+		return ""
+	var direct := ROR_SHARED_DIR.path_join("meshes").path_join(stem + ".rormesh")
+	if FileAccess.file_exists(direct):
+		return direct
+	var cat := get_ror_shared_catalog()
+	var mmap: Dictionary = cat.get("meshes", {})
+	var rel := str(mmap.get(mesh_name.get_file().to_lower(), mmap.get(stem.to_lower() + ".mesh", "")))
+	if not rel.is_empty():
+		var full := ROR_SHARED_DIR.path_join(rel)
+		if FileAccess.file_exists(full):
+			return full
+	return ""
+
+static func find_shared_texture_path(tex_name: String) -> String:
+	var fname := tex_name.get_file()
+	if fname.is_empty():
+		return ""
+	var stem := fname.get_basename()
+	var cat := get_ror_shared_catalog()
+	var tmap: Dictionary = cat.get("textures", {})
+	var rel := str(tmap.get(fname.to_lower(), tmap.get(stem.to_lower(), "")))
+	if not rel.is_empty():
+		var full := ROR_SHARED_DIR.path_join(rel)
+		if FileAccess.file_exists(full):
+			return full
+	var direct := ROR_SHARED_DIR.path_join("textures").path_join(stem + ".png")
+	if FileAccess.file_exists(direct):
+		return direct
+	return ""
+
+static func _flush_ogre_tu(mats: Dictionary, cur_mat: String, pass_count: int, tu: Dictionary) -> void:
+	if cur_mat.is_empty() or not mats.has(cur_mat):
+		return
+	var mi: Dictionary = mats[cur_mat]
+	var tu_tex := str(tu.get("tex", ""))
+	var tu_anim: Array = tu.get("anim", [])
+	var tu_is_env := bool(tu.get("is_env", false))
+	var tu_is_renderdash := bool(tu.get("is_renderdash", false))
+	var tu_manual_rgb: Variant = tu.get("manual_rgb", null)
+	var tu_manual_alpha := float(tu.get("manual_alpha", -1.0))
+
+	if tu_is_env:
+		mi["env_chrome"] = true
+	elif tu_is_renderdash:
+		mi["is_renderdash"] = true
+	elif pass_count <= 1:
+		if not tu_anim.is_empty() and (mi["anim_textures"] as Array).is_empty():
+			mi["anim_textures"] = tu_anim.duplicate()
+		elif not tu_tex.is_empty():
+			var tl := tu_tex.to_lower()
+			if tl.find("normal") != -1 or tl.find("_nm.") != -1 or tl.find("_n.") != -1:
+				if str(mi.get("normal_tex", "")).is_empty():
+					mi["normal_tex"] = tu_tex
+			elif tl.find("spec") != -1 and not (mi["textures"] as Array).is_empty():
+				if str(mi.get("specular_tex", "")).is_empty():
+					mi["specular_tex"] = tu_tex
+			elif not tl.begins_with("none.") and tl.find("envmap") == -1 and tl.find("fresnel") == -1 and tl.find("reflect") == -1:
+				var arr: Array = mi["textures"]
+				if not arr.has(tu_tex):
+					arr.append(tu_tex)
+		if tu_manual_rgb is Array and (mi["textures"] as Array).is_empty() and (mi["anim_textures"] as Array).is_empty():
+			var rgb: Array = tu_manual_rgb
+			var a_val: float = tu_manual_alpha if tu_manual_alpha >= 0.0 else (float(rgb[3]) if rgb.size() >= 4 else 1.0)
+			if a_val <= 0.005 and float(rgb[0]) <= 0.005 and float(rgb[1]) <= 0.005 and float(rgb[2]) <= 0.005:
+				mi["invisible"] = true
+			else:
+				mi["diffuse"] = [float(rgb[0]), float(rgb[1]), float(rgb[2]), a_val]
+				if a_val < 0.98:
+					mi["alpha_blend"] = true
+		elif tu_manual_alpha >= 0.0 and tu_manual_alpha <= 0.005 and (mi["textures"] as Array).is_empty():
+			mi["invisible"] = true
+	elif pass_count > 1:
+		# Secondary pass: only capture emissive/specular texture without corrupting Pass 0 albedo!
+		if not tu_tex.is_empty():
+			var tl := tu_tex.to_lower()
+			if tl.find("spec") != -1 and str(mi.get("specular_tex", "")).is_empty():
+				mi["specular_tex"] = tu_tex
+			elif (tl.find("emiss") != -1 or tl.find("glow") != -1 or tl.find("light") != -1) and str(mi.get("emissive_tex", "")).is_empty():
+				mi["emissive_tex"] = tu_tex
+
+static func parse_ogre_material_text(text: String, mats: Dictionary = {}) -> Dictionary:
+	var cur_mat := ""
+	var brace_depth := 0
+	var tech_count := 0
+	var skip_tech_depth := -1
+	var pass_count := 0
+	var pass_depth := -1
+	var in_tu := false
+	var tu_depth := -1
+	var tu: Dictionary = {}
+
+	for raw in text.split("\n"):
+		var line := raw.strip_edges()
+		if line.is_empty() or line.begins_with("//") or line.begins_with("import "):
+			continue
+		var cpos := line.find("//")
+		if cpos != -1:
+			line = line.substr(0, cpos).strip_edges()
+			if line.is_empty():
 				continue
-			var cpos := line.find("//")
-			if cpos != -1:
-				line = line.substr(0, cpos).strip_edges()
-				if line.is_empty():
-					continue
-			var toks := _split_ws(line)
-			if toks.is_empty():
-				continue
-			var head_low := toks[0].to_lower()
-			if cur_mat.is_empty() and head_low == "material":
-				var rest := line.substr(toks[0].length()).strip_edges()
-				var parent_mat := ""
-				var col_pos := rest.find(":")
-				if col_pos != -1:
-					parent_mat = rest.substr(col_pos + 1).strip_edges()
-					if parent_mat.ends_with("{"):
-						parent_mat = parent_mat.substr(0, parent_mat.length() - 1).strip_edges()
-						brace_depth = 1
-					else:
-						brace_depth = 0
-					parent_mat = parent_mat.trim_prefix("\"").trim_suffix("\"")
-					rest = rest.substr(0, col_pos).strip_edges()
-				elif rest.ends_with("{"):
-					rest = rest.substr(0, rest.length() - 1).strip_edges()
+		var toks := _split_ws(line)
+		if toks.is_empty():
+			continue
+		var head_low := toks[0].to_lower()
+		var is_mat_hdr := false
+		var hdr_start_idx := 0
+		if cur_mat.is_empty():
+			if head_low == "material":
+				is_mat_hdr = true
+				hdr_start_idx = toks[0].length()
+			elif head_low == "abstract" and toks.size() >= 3 and toks[1].to_lower() == "material":
+				is_mat_hdr = true
+				var mp_idx := line.to_lower().find("material")
+				hdr_start_idx = mp_idx + 8
+		if is_mat_hdr:
+			var rest := line.substr(hdr_start_idx).strip_edges()
+			var parent_mat := ""
+			var col_pos := rest.find(":")
+			if col_pos != -1:
+				parent_mat = rest.substr(col_pos + 1).strip_edges()
+				if parent_mat.ends_with("{"):
+					parent_mat = parent_mat.substr(0, parent_mat.length() - 1).strip_edges()
 					brace_depth = 1
 				else:
 					brace_depth = 0
-				cur_mat = rest.trim_prefix("\"").trim_suffix("\"")
-				if not mats.has(cur_mat):
-					mats[cur_mat] = {
-						"parent": parent_mat,
-						"textures": [],
-						"anim_textures": [],
-						"diffuse": null,
-						"double_sided": false,
-						"alpha_cutout": false,
-						"alpha_blend": false,
-						"invisible": false,
-					}
-				elif not parent_mat.is_empty() and str(mats[cur_mat].get("parent", "")).is_empty():
-					mats[cur_mat]["parent"] = parent_mat
-				continue
-			if not cur_mat.is_empty():
-				brace_depth += line.count("{") - line.count("}")
-				var low := line.to_lower()
-				if head_low == "set_texture_alias":
-					if toks.size() >= 3:
-						var ak := toks[1].to_lower()
-						var tx := toks[2].trim_prefix("\"").trim_suffix("\"")
-						if (ak.find("diffuse") != -1 or ak.find("dif") != -1 or ak == "albedo" or ak == "base" or ak == "main") and not tx.is_empty():
-							var arr: Array = mats[cur_mat]["textures"]
-							if not arr.has(tx):
-								arr.insert(0, tx)
-				elif head_low == "anim_texture":
-					if toks.size() >= 3:
-						var btx := toks[1].trim_prefix("\"").trim_suffix("\"")
-						var st := btx.get_basename()
-						var ex := btx.get_extension()
-						mats[cur_mat]["anim_textures"] = ["%s_0.%s" % [st, ex], "%s_1.%s" % [st, ex]]
-				elif head_low == "texture":
-					if toks.size() >= 2:
-						var tx := toks[1].trim_prefix("\"").trim_suffix("\"")
-						var tl := tx.to_lower()
-						if not tx.is_empty() and not tl.begins_with("none.") and tl.find("normal") == -1 and tl.find("_nm.") == -1 and tl.find("envmap") == -1 and tl.find("fresnel") == -1:
-							var arr: Array = mats[cur_mat]["textures"]
-							if not arr.has(tx):
-								arr.append(tx)
-				elif head_low in ["diffuse", "emissive"] and toks.size() >= 4 and toks[1].is_valid_float():
-					if toks.size() >= 4:
-						var dv := [float(toks[1]), float(toks[2]), float(toks[3]), float(toks[4]) if toks.size() >= 5 else 1.0]
-						mats[cur_mat][head_low] = dv
+				parent_mat = parent_mat.trim_prefix("\"").trim_suffix("\"")
+				rest = rest.substr(0, col_pos).strip_edges()
+			elif rest.ends_with("{"):
+				rest = rest.substr(0, rest.length() - 1).strip_edges()
+				brace_depth = 1
+			else:
+				brace_depth = 0
+			cur_mat = rest.trim_prefix("\"").trim_suffix("\"")
+			tech_count = 0
+			skip_tech_depth = -1
+			pass_count = 0
+			pass_depth = -1
+			in_tu = false
+			tu_depth = -1
+			tu.clear()
+			if not mats.has(cur_mat):
+				mats[cur_mat] = {
+					"parent": parent_mat,
+					"textures": [],
+					"anim_textures": [],
+					"specular_tex": "",
+					"emissive_tex": "",
+					"normal_tex": "",
+					"damage_tex": "",
+					"diffuse": null,
+					"double_sided": false,
+					"alpha_cutout": false,
+					"alpha_threshold": 0.45,
+					"alpha_blend": false,
+					"additive": false,
+					"unshaded": false,
+					"depth_write": true,
+					"env_chrome": false,
+					"invisible": false,
+					"is_renderdash": false,
+				}
+			elif not parent_mat.is_empty() and str(mats[cur_mat].get("parent", "")).is_empty():
+				mats[cur_mat]["parent"] = parent_mat
+			continue
+
+		if cur_mat.is_empty():
+			continue
+
+		var prev_depth := brace_depth
+		var opens := line.count("{")
+		var closes := line.count("}")
+		brace_depth += opens - closes
+		var low := line.to_lower()
+
+		# Technique scope tracking: only evaluate first primary visual technique
+		# (Do NOT skip `technique BaseTechnique: Shadows/managed/...` — only skip HydraxDepth/shadow_caster techniques!)
+		if head_low == "technique":
+			var tech_hdr := low.split(":")[0]
+			var is_aux_tech := (tech_hdr.find("hydrax") != -1 or tech_hdr.find("depth") != -1 or tech_hdr.find("caster") != -1)
+			if is_aux_tech or tech_count >= 1:
+				skip_tech_depth = prev_depth
+			else:
+				tech_count += 1
+				pass_count = 0
+			continue
+		if skip_tech_depth != -1:
+			if brace_depth <= skip_tech_depth and closes > 0:
+				skip_tech_depth = -1
+			if brace_depth <= 0 and closes > 0:
+				cur_mat = ""
+				brace_depth = 0
+			continue
+
+		# Pass scope tracking
+		if head_low == "pass":
+			pass_count += 1
+			pass_depth = prev_depth
+			continue
+
+		# Texture unit scope tracking
+		if head_low == "texture_unit":
+			in_tu = true
+			tu_depth = prev_depth
+			tu = {
+				"tex": "",
+				"anim": [],
+				"is_env": false,
+				"is_renderdash": false,
+				"manual_rgb": null,
+				"manual_alpha": -1.0,
+			}
+			continue
+
+		# Material-level set_texture_alias (can appear outside technique/pass)
+		if head_low == "set_texture_alias" and toks.size() >= 3:
+			var ak := toks[1].to_lower()
+			var tx := toks[2].trim_prefix("\"").trim_suffix("\"")
+			if not tx.is_empty() and tx != "-":
+				if ak.find("spec") != -1 or ak.find("reflect") != -1:
+					mats[cur_mat]["specular_tex"] = tx
+				elif ak.find("emiss") != -1 or ak.find("glow") != -1:
+					mats[cur_mat]["emissive_tex"] = tx
+				elif ak.find("norm") != -1 or ak.find("bump") != -1:
+					mats[cur_mat]["normal_tex"] = tx
+				elif ak.find("damag") != -1 or ak.find("dmg") != -1:
+					mats[cur_mat]["damage_tex"] = tx
+				elif ak.find("diffuse") != -1 or ak.find("dif") != -1 or ak == "albedo" or ak == "base" or ak == "main" or ak == "0" or ak == "tex" or ak == "color":
+					var arr: Array = mats[cur_mat]["textures"]
+					if not arr.has(tx):
+						arr.insert(0, tx)
+
+		if in_tu:
+			if head_low == "env_map" or head_low == "cubic_texture":
+				tu["is_env"] = true
+			elif head_low == "anim_texture" and toks.size() >= 3:
+				var t1 := toks[1].trim_prefix("\"").trim_suffix("\"")
+				var t2 := toks[2].trim_prefix("\"").trim_suffix("\"")
+				if not t2.is_valid_int() and t2.find(".") != -1:
+					var frames: Array = []
+					for ti in range(1, toks.size()):
+						var ft := toks[ti].trim_prefix("\"").trim_suffix("\"")
+						if ft.is_valid_float() and ft.find(".") != -1 and not ft.to_lower().ends_with(".png") and not ft.to_lower().ends_with(".dds") and not ft.to_lower().ends_with(".jpg") and not ft.to_lower().ends_with(".tga"):
+							break
+						if ft.find(".") != -1:
+							frames.append(ft)
+					tu["anim"] = frames if frames.size() >= 2 else [t1, t2]
+				else:
+					var st := t1.get_basename()
+					var ex := t1.get_extension()
+					var cnt := clampi(int(t2), 2, 16)
+					var frames: Array = []
+					for fi in range(cnt):
+						frames.append("%s_%d.%s" % [st, fi, ex])
+					tu["anim"] = frames
+			elif head_low == "texture" and toks.size() >= 2:
+				var tx := toks[1].trim_prefix("\"").trim_suffix("\"")
+				var tl := tx.to_lower()
+				if tl == "dashtexture" or tl == "renderdash" or tl == "dashtex":
+					tu["is_renderdash"] = true
+				elif not tx.is_empty():
+					tu["tex"] = tx
+			elif head_low == "colour_op_ex" and low.find("src_manual") != -1:
+				var nums: Array = []
+				for ti in range(1, toks.size()):
+					if toks[ti].is_valid_float():
+						nums.append(float(toks[ti]))
+				if nums.size() >= 3:
+					tu["manual_rgb"] = nums
+			elif head_low == "alpha_op_ex" and low.find("src_manual") != -1:
+				for ti in range(toks.size() - 1, 0, -1):
+					if toks[ti].is_valid_float():
+						tu["manual_alpha"] = float(toks[ti])
+						break
+			if brace_depth <= tu_depth and closes > 0:
+				_flush_ogre_tu(mats, cur_mat, pass_count, tu)
+				in_tu = false
+				tu_depth = -1
+				tu.clear()
+		else:
+			if pass_count <= 1:
+				if head_low in ["diffuse", "emissive", "self_illumination"] and toks.size() >= 4 and toks[1].is_valid_float():
+					var key_out := "emissive" if head_low == "self_illumination" else head_low
+					var dv := [float(toks[1]), float(toks[2]), float(toks[3]), float(toks[4]) if toks.size() >= 5 else 1.0]
+					mats[cur_mat][key_out] = dv
 				elif (head_low == "cull_hardware" or head_low == "cull_software") and toks.size() >= 2 and toks[1].to_lower() == "none":
 					mats[cur_mat]["double_sided"] = true
-				elif head_low == "alpha_rejection":
-					if low.find("greater 0") == -1:
+				elif head_low == "lighting" and toks.size() >= 2 and toks[1].to_lower() == "off":
+					mats[cur_mat]["unshaded"] = true
+				elif head_low == "depth_write" and toks.size() >= 2 and toks[1].to_lower() == "off":
+					mats[cur_mat]["depth_write"] = false
+				elif head_low == "alpha_rejection" and toks.size() >= 3:
+					var cmp_tok := toks[1].to_lower()
+					var thr_val := int(float(toks[2]))
+					if not (cmp_tok == "greater" and thr_val <= 0):
 						mats[cur_mat]["alpha_cutout"] = true
+						mats[cur_mat]["alpha_threshold"] = clampf(float(thr_val) / 255.0, 0.05, 0.90)
 				elif (head_low == "colour_write" or head_low == "color_write") and toks.size() >= 2 and toks[1].to_lower() == "off":
 					mats[cur_mat]["invisible"] = true
-				elif head_low == "scene_blend" and toks.size() >= 3 and toks[1].to_lower() == "zero" and toks[2].to_lower() == "one":
-					mats[cur_mat]["invisible"] = true
-				elif head_low == "alpha_op_ex" and low.find("src_manual") != -1 and (low.ends_with(" 0") or low.ends_with(" 0.0")):
-					mats[cur_mat]["invisible"] = true
-				elif head_low == "scene_blend" and toks.size() >= 2 and toks[1].to_lower() == "alpha_blend":
-					mats[cur_mat]["alpha_blend"] = true
-				if brace_depth <= 0 and line.find("}") != -1:
-					var ml := cur_mat.to_lower()
-					if bool(mats[cur_mat]["alpha_cutout"]) and bool(mats[cur_mat]["alpha_blend"]):
-						if ml.find("glass") == -1 and ml.find("window") == -1 and ml.find("invis") == -1:
-							mats[cur_mat]["alpha_blend"] = false
-					cur_mat = ""
-					brace_depth = 0
+				elif head_low == "scene_blend" and toks.size() >= 2:
+					var sb1 := toks[1].to_lower()
+					var sb2 := toks[2].to_lower() if toks.size() >= 3 else ""
+					if sb1 == "zero" and sb2 == "one":
+						mats[cur_mat]["invisible"] = true
+					elif sb1 == "alpha_blend" or (sb1 == "src_alpha" and sb2 == "one_minus_src_alpha"):
+						mats[cur_mat]["alpha_blend"] = true
+					elif sb1 == "add" or (sb1 == "one" and sb2 == "one") or (sb1 == "src_alpha" and sb2 == "one"):
+						mats[cur_mat]["additive"] = true
+			else:
+				if head_low in ["emissive", "self_illumination"] and toks.size() >= 4 and toks[1].is_valid_float():
+					var dv := [float(toks[1]), float(toks[2]), float(toks[3]), float(toks[4]) if toks.size() >= 5 else 1.0]
+					if dv[0] + dv[1] + dv[2] > 0.02 and not mats[cur_mat].has("emissive"):
+						mats[cur_mat]["emissive"] = dv
 
-	# Resolve authentic Ogre material inheritance (`material Child : Parent`)
+		if pass_depth != -1 and brace_depth <= pass_depth and closes > 0:
+			pass_depth = -1
+
+		if brace_depth <= 0 and closes > 0:
+			if in_tu:
+				_flush_ogre_tu(mats, cur_mat, pass_count, tu)
+				in_tu = false
+				tu.clear()
+			var ml := cur_mat.to_lower()
+			if bool(mats[cur_mat]["alpha_cutout"]) and bool(mats[cur_mat]["alpha_blend"]):
+				if ml.find("glass") == -1 and ml.find("window") == -1 and ml.find("invis") == -1 and ml.find("trans") == -1:
+					mats[cur_mat]["alpha_blend"] = false
+			if pass_count > 1 and mats[cur_mat]["diffuse"] is Array:
+				var dd: Array = mats[cur_mat]["diffuse"]
+				if float(dd[0]) <= 0.01 and float(dd[1]) <= 0.01 and float(dd[2]) <= 0.01:
+					mats[cur_mat]["diffuse"] = null
+			cur_mat = ""
+			brace_depth = 0
+			tech_count = 0
+			skip_tech_depth = -1
+			pass_count = 0
+			pass_depth = -1
+	return mats
+
+static func resolve_material_inheritance(mats: Dictionary, shared_mats: Dictionary = {}) -> void:
 	var mats_ci: Dictionary = {}
 	for mk in mats.keys():
 		mats_ci[str(mk).to_lower()] = mk
-	for _pass in range(3):
+	var shared_ci: Dictionary = {}
+	for smk in shared_mats.keys():
+		shared_ci[str(smk).to_lower()] = smk
+	for _pass in range(4):
 		for mk in mats.keys():
 			var mi: Dictionary = mats[mk]
 			var pname := str(mi.get("parent", ""))
 			if pname.is_empty():
 				continue
+			var pi: Variant = null
 			var pkey: String = str(mats_ci.get(pname.to_lower(), ""))
-			if pkey.is_empty() or not mats.has(pkey):
+			if not pkey.is_empty() and mats.has(pkey):
+				pi = mats[pkey]
+			else:
+				var spkey: String = str(shared_ci.get(pname.to_lower(), ""))
+				if not spkey.is_empty() and shared_mats.has(spkey):
+					pi = shared_mats[spkey]
+			if not (pi is Dictionary):
 				continue
-			var pi: Dictionary = mats[pkey]
-			if (mi["textures"] as Array).is_empty() and not (pi["textures"] as Array).is_empty():
-				mi["textures"] = (pi["textures"] as Array).duplicate()
-			if (mi["anim_textures"] as Array).is_empty() and not (pi["anim_textures"] as Array).is_empty():
-				mi["anim_textures"] = (pi["anim_textures"] as Array).duplicate()
-			if mi["diffuse"] == null and pi["diffuse"] != null:
-				mi["diffuse"] = pi["diffuse"]
-			if bool(pi["double_sided"]):
+			var pd: Dictionary = pi
+			var p_tex: Array = pd.get("textures", [])
+			if (mi["textures"] as Array).is_empty() and not p_tex.is_empty():
+				mi["textures"] = p_tex.duplicate()
+			elif (mi["textures"] as Array).is_empty() and not str(pd.get("albedo", "")).is_empty():
+				mi["textures"] = [str(pd.get("albedo", ""))]
+			var p_anim: Array = pd.get("anim_textures", [])
+			if (mi["anim_textures"] as Array).is_empty() and not p_anim.is_empty():
+				mi["anim_textures"] = p_anim.duplicate()
+			if mi.get("diffuse") == null and pd.get("diffuse") != null:
+				mi["diffuse"] = pd["diffuse"]
+			if bool(pd.get("double_sided", false)):
 				mi["double_sided"] = true
-			if pi.has("emissive") and not mi.has("emissive"):
-				mi["emissive"] = pi["emissive"]
-			if bool(pi["alpha_cutout"]):
+			if pd.has("emissive") and not mi.has("emissive"):
+				mi["emissive"] = pd["emissive"]
+			if bool(pd.get("alpha_cutout", false)):
 				mi["alpha_cutout"] = true
-			if bool(pi["alpha_blend"]) and not bool(mi["alpha_cutout"]):
+				if pd.has("alpha_threshold"):
+					mi["alpha_threshold"] = float(pd["alpha_threshold"])
+			if bool(pd.get("alpha_blend", false)) and not bool(mi.get("alpha_cutout", false)):
 				mi["alpha_blend"] = true
-			if bool(pi.get("invisible", false)):
+			if bool(pd.get("additive", false)):
+				mi["additive"] = true
+			if bool(pd.get("unshaded", false)):
+				mi["unshaded"] = true
+			if bool(pd.get("env_chrome", false)):
+				mi["env_chrome"] = true
+			if bool(pd.get("invisible", false)):
 				mi["invisible"] = true
+			if bool(pd.get("is_renderdash", false)):
+				mi["is_renderdash"] = true
+			if str(mi.get("specular_tex", "")).is_empty() and not str(pd.get("specular_tex", "")).is_empty():
+				mi["specular_tex"] = str(pd["specular_tex"])
+			if str(mi.get("emissive_tex", "")).is_empty() and not str(pd.get("emissive_tex", "")).is_empty():
+				mi["emissive_tex"] = str(pd["emissive_tex"])
+			if str(mi.get("normal_tex", "")).is_empty() and not str(pd.get("normal_tex", "")).is_empty():
+				mi["normal_tex"] = str(pd["normal_tex"])
+
+static func _parse_materials_from_zip(zr: ZIPReader, mat_entries: Array) -> Dictionary:
+	var mats: Dictionary = {}
+	for mp in mat_entries:
+		var text := zr.read_file(str(mp)).get_string_from_utf8()
+		parse_ogre_material_text(text, mats)
+	var shared_cat := get_ror_shared_catalog()
+	var shared_mats: Dictionary = shared_cat.get("materials", {})
+	resolve_material_inheritance(mats, shared_mats)
 	return mats
 
 static func _parse_soundscripts_from_zip(zr: ZIPReader, ss_entries: Array) -> Dictionary:
@@ -1056,11 +1348,16 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 			return str(conv_tex[key])
 		var zent := _find_zip_entry_ci(entry_map, tname)
 		if zent.is_empty():
+			# Fallback to bundled upstream RoR shared texture (referenced without bundling in ZIP)
+			var shared_p := find_shared_texture_path(tname)
+			if not shared_p.is_empty():
+				conv_tex[key] = shared_p
+				return shared_p
 			return ""
 		var img := _decode_image_bytes(zr.read_file(zent), zent)
 		if img == null:
 			return ""
-		if _save_resized_png(img, dst_dir.path_join("textures").path_join(out_png), 1024):
+		if _save_resized_png(img, dst_dir.path_join("textures").path_join(out_png), 2048):
 			conv_tex[key] = out_png
 			return out_png
 		return ""
@@ -1099,21 +1396,42 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 			var p: String = ensure_tex.call(str(ax))
 			if not p.is_empty():
 				alist.append(p)
+		var spec_p: String = ensure_tex.call(str(mi.get("specular_tex", "")))
+		if spec_p.is_empty() and alist.is_empty() and tlist.size() >= 2:
+			spec_p = tlist[1]
+		var em_tex_p: String = ensure_tex.call(str(mi.get("emissive_tex", "")))
+		var norm_p: String = ensure_tex.call(str(mi.get("normal_tex", "")))
 		var em := {
 			"albedo": alist[0] if alist.size() >= 1 else (tlist[0] if tlist.size() >= 1 else ""),
-			"specular": tlist[1] if (alist.is_empty() and tlist.size() >= 2) else "",
+			"specular": spec_p,
 			"double_sided": bool(mi.get("double_sided", false)),
 		}
 		if alist.size() >= 2:
 			em["albedo_on"] = alist[1]
+		if not em_tex_p.is_empty():
+			em["emissive_tex"] = em_tex_p
+		if not norm_p.is_empty():
+			em["normal"] = norm_p
 		if mi.has("emissive"):
 			em["emissive"] = mi["emissive"]
 		if mi.get("diffuse") != null:
 			em["diffuse"] = mi["diffuse"]
 		if bool(mi.get("alpha_cutout", false)):
 			em["alpha_cutout"] = true
+			if mi.has("alpha_threshold"):
+				em["alpha_threshold"] = float(mi["alpha_threshold"])
 		if bool(mi.get("alpha_blend", false)) and not bool(mi.get("alpha_cutout", false)):
 			em["alpha_blend"] = true
+		if bool(mi.get("additive", false)):
+			em["additive"] = true
+		if bool(mi.get("unshaded", false)):
+			em["unshaded"] = true
+		if not bool(mi.get("depth_write", true)):
+			em["depth_write"] = false
+		if bool(mi.get("env_chrome", false)):
+			em["env_chrome"] = true
+		if bool(mi.get("is_renderdash", false)):
+			em["is_renderdash"] = true
 		if bool(mi.get("invisible", false)):
 			em["invisible"] = true
 		extra_mats_out[resolved_key] = em
@@ -1151,6 +1469,9 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 						conv_meshes[mkey] = true
 				if conv_meshes.has(mkey):
 					cfg_meshes.append(ms)
+			elif not find_shared_rormesh_path(ms).is_empty():
+				# Vehicle prop references a standard upstream RoR shared mesh (e.g. dashboard.mesh, seat.mesh, beacon.mesh)!
+				cfg_meshes.append(ms)
 
 		for bm in meta.get("band_mats", []):
 			register_extra_mat.call(str(bm))

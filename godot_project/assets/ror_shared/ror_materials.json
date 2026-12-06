@@ -1,0 +1,1767 @@
+{
+	"materials": {
+		"Particles/lensflare": {
+			"additive": true,
+			"albedo": "textures/flare.png",
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"Particles/mud": {
+			"additive": true,
+			"albedo": "textures/mud.png",
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"RoR/Managed_Mats/Base": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"RoR/Managed_Mats/BaseNoShadows": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"RoR/Managed_Mats/BaseSpecular": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"RoR/Managed_Mats/Transparent": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.752941176470588,
+			"double_sided": true
+		},
+		"RoR/Managed_Mats/Vegetation": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.752941176470588,
+			"double_sided": true
+		},
+		"RoR/Submesh/Body": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.490196078431373,
+			"double_sided": true,
+			"emissive": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"env_chrome": true
+		},
+		"RoR/Submesh/Body/Alpha": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.490196078431373,
+			"double_sided": true,
+			"emissive": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"env_chrome": true
+		},
+		"RoR/Submesh/Wheels": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"double_sided": true,
+			"emissive": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"env_chrome": true
+		},
+		"RoR/Submesh/Wheels/Alpha": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"double_sided": true,
+			"emissive": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"env_chrome": true
+		},
+		"Sky/Clouds": {
+			"albedo": "",
+			"depth_write": false,
+			"double_sided": false,
+			"env_chrome": true,
+			"unshaded": true
+		},
+		"Sky/ClubTropicana": {
+			"albedo": "",
+			"depth_write": false,
+			"double_sided": false,
+			"env_chrome": true,
+			"unshaded": true
+		},
+		"Sky/EarlyMorning": {
+			"albedo": "",
+			"depth_write": false,
+			"double_sided": false,
+			"env_chrome": true,
+			"unshaded": true
+		},
+		"asphalt": {
+			"albedo": "textures/asphalt.png",
+			"double_sided": false
+		},
+		"beacon": {
+			"albedo": "textures/beacon.png",
+			"alpha_blend": true,
+			"double_sided": true
+		},
+		"chp": {
+			"albedo": "textures/chp.png",
+			"double_sided": false
+		},
+		"dashboard": {
+			"albedo": "textures/dashboard.png",
+			"double_sided": false
+		},
+		"dirwheel": {
+			"albedo": "textures/dirwheel.png",
+			"double_sided": false
+		},
+		"driversseat": {
+			"albedo": "textures/seat.png",
+			"double_sided": false
+		},
+		"lightbar": {
+			"albedo": "textures/lightbar.png",
+			"alpha_blend": true,
+			"double_sided": true
+		},
+		"managed/flexmesh_standard/damageonly": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/flexmesh_standard/simple": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/flexmesh_standard/speculardamage": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/flexmesh_standard/specularonly": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/flexmesh_transparent/damageonly": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"managed/flexmesh_transparent/simple": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"managed/flexmesh_transparent/speculardamage": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"managed/flexmesh_transparent/specularonly": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"managed/mesh_standard/simple": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/mesh_standard/specular": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"managed/mesh_transparent/simple": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"managed/mesh_transparent/specular": {
+			"albedo": "textures/unknown.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"metal": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.5,
+				0.5,
+				0.5,
+				0.0
+			],
+			"double_sided": false
+		},
+		"mirror": {
+			"albedo": "textures/mirror.png",
+			"double_sided": false
+		},
+		"mouse": {
+			"albedo": "textures/mouse.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"mouse-locked": {
+			"albedo": "textures/mouse_locked.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"mouse-locked-heavy": {
+			"albedo": "textures/mouse_locked_heavy.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"mouse-rotate": {
+			"albedo": "textures/mouse_rotate.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"ppx_diffuse": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"ppx_env": {
+			"albedo": "",
+			"double_sided": false,
+			"env_chrome": true
+		},
+		"ppx_glass": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": true
+		},
+		"ppx_glass_env": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": true,
+			"env_chrome": true
+		},
+		"ppx_render": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"ppx_render_gr": {
+			"albedo": "",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"ppx_shadow": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"ppx_shadow_a": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"ppx_shadow_sel": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"prop": {
+			"albedo": "textures/prop.png",
+			"double_sided": false
+		},
+		"redbeacon": {
+			"albedo": "textures/redbeacon.png",
+			"alpha_blend": true,
+			"double_sided": true
+		},
+		"renderdash": {
+			"albedo": "textures/dashboard.png",
+			"double_sided": false
+		},
+		"rigsofrods/managedmaterial-placeholder": {
+			"albedo": "",
+			"diffuse": [
+				1.0,
+				0.0,
+				0.7,
+				1.0
+			],
+			"double_sided": false,
+			"unshaded": true
+		},
+		"road": {
+			"albedo": "textures/road.png",
+			"double_sided": false
+		},
+		"road2": {
+			"albedo": "textures/road2.png",
+			"double_sided": false
+		},
+		"roadbf": {
+			"albedo": "textures/road.png",
+			"double_sided": false
+		},
+		"roadcross": {
+			"albedo": "textures/roadcross.png",
+			"double_sided": false
+		},
+		"roadtee": {
+			"albedo": "textures/roadtee.png",
+			"double_sided": false
+		},
+		"roadturn": {
+			"albedo": "textures/roadturn.png",
+			"double_sided": false
+		},
+		"runway": {
+			"albedo": "textures/runway.png",
+			"double_sided": false
+		},
+		"seat": {
+			"albedo": "textures/seat.png",
+			"double_sided": false
+		},
+		"sign-nhelens": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"tracks/3Duptex": {
+			"albedo": "textures/dashboard.png",
+			"double_sided": false
+		},
+		"tracks/Anglo": {
+			"albedo": "textures/anglo.png",
+			"double_sided": false
+		},
+		"tracks/Chrome": {
+			"albedo": "",
+			"double_sided": false,
+			"env_chrome": true
+		},
+		"tracks/DustMat": {
+			"albedo": "textures/dust.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/EnvMapDebug": {
+			"albedo": "",
+			"depth_write": false,
+			"double_sided": true,
+			"env_chrome": true,
+			"unshaded": true
+		},
+		"tracks/HeatHazeMat": {
+			"albedo": "",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/ReflectionAbove": {
+			"albedo": "",
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/ReflectionBelow": {
+			"albedo": "",
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/RefractionAbove": {
+			"albedo": "",
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/RefractionBelow": {
+			"albedo": "",
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/RippleMat": {
+			"albedo": "textures/ripple.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/SmokeMat": {
+			"albedo": "textures/smoke.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/SparkMat": {
+			"additive": true,
+			"albedo": "textures/flaretrail.png",
+			"depth_write": false,
+			"double_sided": false,
+			"emissive": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			],
+			"unshaded": true
+		},
+		"tracks/Speedo": {
+			"albedo": "textures/speedo.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/SplashMat": {
+			"albedo": "textures/splash.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/Tacho": {
+			"albedo": "textures/tacho.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/TruckTrail": {
+			"albedo": "textures/tracks.png",
+			"alpha_blend": true,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/Viewer": {
+			"albedo": "textures/unknown.png",
+			"double_sided": false
+		},
+		"tracks/abflame": {
+			"albedo": "textures/abflame.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/adi": {
+			"albedo": "textures/adi.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/adi-bugs": {
+			"albedo": "textures/adi-bugs.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/adi-tape": {
+			"albedo": "textures/adi-tape.png",
+			"double_sided": false
+		},
+		"tracks/aimflare": {
+			"albedo": "textures/aimflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/airhelp": {
+			"albedo": "textures/airhelp.png",
+			"double_sided": false
+		},
+		"tracks/airpitch": {
+			"albedo": "textures/airpitch.png",
+			"double_sided": false
+		},
+		"tracks/airpitch1needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airpitch2needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airpitch3needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airpitch4needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airrpm": {
+			"albedo": "textures/airrpm.png",
+			"double_sided": false
+		},
+		"tracks/airrpm1needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airrpm2needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airrpm3needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airrpm4needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airspeed": {
+			"albedo": "textures/airspeed.png",
+			"double_sided": false
+		},
+		"tracks/airspeedneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airtorque": {
+			"albedo": "textures/airtorque.png",
+			"double_sided": false
+		},
+		"tracks/airtorque1needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airtorque2needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airtorque3needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/airtorque4needle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/altimeter": {
+			"albedo": "textures/altimeter.png",
+			"double_sided": false
+		},
+		"tracks/altimeterneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/an12wheelband": {
+			"albedo": "textures/an12wheelband.png",
+			"double_sided": false
+		},
+		"tracks/an12wheelface": {
+			"albedo": "textures/an12wheelface.png",
+			"double_sided": false
+		},
+		"tracks/aoa": {
+			"albedo": "textures/aoa.png",
+			"double_sided": false
+		},
+		"tracks/aoaneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/ap-dn": {
+			"albedo": "textures/ap-dn.png",
+			"double_sided": false
+		},
+		"tracks/ap-up": {
+			"albedo": "textures/ap-up.png",
+			"double_sided": false
+		},
+		"tracks/athr-off": {
+			"albedo": "textures/athr-off.png",
+			"double_sided": false
+		},
+		"tracks/athr-on": {
+			"albedo": "textures/athr-on.png",
+			"double_sided": false
+		},
+		"tracks/basicwater": {
+			"albedo": "textures/water.png",
+			"depth_write": false,
+			"double_sided": true
+		},
+		"tracks/beaconflare": {
+			"albedo": "textures/beaconflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/beam": {
+			"albedo": "textures/rustysteel.png",
+			"double_sided": false
+		},
+		"tracks/beamblack": {
+			"albedo": "",
+			"double_sided": false,
+			"invisible": true
+		},
+		"tracks/bigsign/empty": {
+			"albedo": "textures/bigsign_empty.png",
+			"alpha_blend": true,
+			"double_sided": true
+		},
+		"tracks/bigsign/town": {
+			"albedo": "textures/bigsign_town.png",
+			"alpha_blend": true,
+			"double_sided": true
+		},
+		"tracks/black": {
+			"albedo": "",
+			"diffuse": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"double_sided": false
+		},
+		"tracks/blackFade": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"double_sided": false
+		},
+		"tracks/blinkflare": {
+			"albedo": "textures/blinkflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/boatdepthmeter": {
+			"albedo": "textures/boatdepthmeter.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/boatspeed": {
+			"albedo": "textures/boatspeed.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/boatspeedneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/boatsteer/bg_mat": {
+			"albedo": "textures/shipsteer_bg.png",
+			"double_sided": false
+		},
+		"tracks/boatsteer/fg_mat": {
+			"albedo": "textures/shipsteer.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/boatthrusttrack": {
+			"albedo": "textures/boatthrusttrack.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/brakeflare": {
+			"albedo": "textures/brakeflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/brightblueflare": {
+			"albedo": "textures/brightblueflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/brightredflare": {
+			"albedo": "textures/brightredflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/brks-off": {
+			"albedo": "textures/brks-off.png",
+			"double_sided": false
+		},
+		"tracks/brks-on": {
+			"albedo": "textures/brks-on.png",
+			"double_sided": false
+		},
+		"tracks/chrome": {
+			"albedo": "",
+			"double_sided": false,
+			"env_chrome": true
+		},
+		"tracks/credits": {
+			"albedo": "textures/credits.png",
+			"double_sided": false
+		},
+		"tracks/daffwheelface": {
+			"albedo": "textures/daffwheelface.png",
+			"double_sided": false
+		},
+		"tracks/dafrwheelface": {
+			"albedo": "textures/dafrwheelface.png",
+			"double_sided": false
+		},
+		"tracks/dafwheelband": {
+			"albedo": "textures/dafwheelband.png",
+			"double_sided": false
+		},
+		"tracks/dashbar": {
+			"albedo": "textures/dashbar.png",
+			"double_sided": false
+		},
+		"tracks/dashblend": {
+			"additive": true,
+			"albedo": "textures/dashblend.png",
+			"double_sided": false
+		},
+		"tracks/debug/collision/box": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				1.0,
+				1.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/debug/collision/mesh": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				1.0,
+				0.7,
+				0.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/debug/collision/triangle": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				1.0,
+				0.3,
+				0.0,
+				0.3
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/debug/eventbox/unused": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.7,
+				0.0,
+				0.6,
+				0.1
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/debug/eventbox/used": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				1.0,
+				0.0,
+				0.9,
+				0.3
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/directionArrowNormal": {
+			"albedo": "textures/targetarrowtex.png",
+			"alpha_blend": true,
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/dodgewheelband": {
+			"albedo": "textures/dodgewheelband.png",
+			"double_sided": false
+		},
+		"tracks/dodgewheelface": {
+			"albedo": "textures/dodgewheelface.png",
+			"double_sided": false
+		},
+		"tracks/endlessbasicwater": {
+			"albedo": "textures/water.png",
+			"depth_write": false,
+			"double_sided": true
+		},
+		"tracks/engfire-off": {
+			"albedo": "textures/engfire-off.png",
+			"double_sided": false
+		},
+		"tracks/engfire-on": {
+			"albedo": "textures/engfire-on.png",
+			"double_sided": false
+		},
+		"tracks/engstart-off": {
+			"albedo": "textures/engstart-off.png",
+			"double_sided": false
+		},
+		"tracks/engstart-on": {
+			"albedo": "textures/engstart-on.png",
+			"double_sided": false
+		},
+		"tracks/flare": {
+			"albedo": "textures/flare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/gpws-off": {
+			"albedo": "textures/gpws-off.png",
+			"double_sided": false
+		},
+		"tracks/gpws-on": {
+			"albedo": "textures/gpws-on.png",
+			"double_sided": false
+		},
+		"tracks/graytrans": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.5,
+				0.5,
+				0.5,
+				0.3
+			],
+			"double_sided": false
+		},
+		"tracks/greenflare": {
+			"albedo": "textures/greenflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/hdg-off": {
+			"albedo": "textures/hdg-off.png",
+			"double_sided": false
+		},
+		"tracks/hdg-on": {
+			"albedo": "textures/hdg-on.png",
+			"double_sided": false
+		},
+		"tracks/hold-off": {
+			"albedo": "textures/hold-off.png",
+			"double_sided": false
+		},
+		"tracks/hold-on": {
+			"albedo": "textures/hold-on.png",
+			"double_sided": false
+		},
+		"tracks/hsi": {
+			"albedo": "textures/hsi.png",
+			"double_sided": false
+		},
+		"tracks/hsi-bug": {
+			"albedo": "textures/hsi-bug.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/hsi-h": {
+			"albedo": "textures/hsi-h.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/hsi-rose": {
+			"albedo": "textures/hsi-rose.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/hsi-v": {
+			"albedo": "textures/hsi-v.png",
+			"alpha_blend": true,
+			"double_sided": false
+		},
+		"tracks/instructions": {
+			"albedo": "textures/instructions.png",
+			"double_sided": false
+		},
+		"tracks/invisible": {
+			"albedo": "",
+			"double_sided": false,
+			"invisible": true
+		},
+		"tracks/map/background": {
+			"albedo": "",
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/map/icons/missing": {
+			"albedo": "",
+			"double_sided": false
+		},
+		"tracks/master": {
+			"albedo": "textures/master.png",
+			"double_sided": false
+		},
+		"tracks/nav-off": {
+			"albedo": "textures/nav-off.png",
+			"double_sided": false
+		},
+		"tracks/nav-on": {
+			"albedo": "textures/nav-on.png",
+			"double_sided": false
+		},
+		"tracks/needle": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				1.0,
+				0.2,
+				0.2,
+				0.0
+			],
+			"double_sided": false
+		},
+		"tracks/netchat2/bg/box": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.3,
+				0.3,
+				0.3,
+				0.7
+			],
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/netchat2/bg/left": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.3,
+				0.3,
+				0.3,
+				0.7
+			],
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/nozzle": {
+			"albedo": "textures/nozzle.png",
+			"double_sided": false
+		},
+		"tracks/otherbasicwater": {
+			"albedo": "textures/water.png",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false
+		},
+		"tracks/pitchneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/pointingArrowBackground": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				1.0,
+				1.0,
+				1.0,
+				0.0
+			],
+			"double_sided": false
+		},
+		"tracks/pressuremat": {
+			"albedo": "textures/pressure.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/pressureneedle_mat": {
+			"albedo": "textures/redneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/redbeaconflare": {
+			"albedo": "textures/redbeaconflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/redflare": {
+			"albedo": "textures/redflare.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": false,
+			"unshaded": true
+		},
+		"tracks/rollneedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/seabottom": {
+			"albedo": "",
+			"diffuse": [
+				0.0,
+				0.0,
+				0.0,
+				1.0
+			],
+			"double_sided": true
+		},
+		"tracks/simple": {
+			"albedo": "",
+			"diffuse": [
+				0.607843,
+				0.607843,
+				0.607843,
+				1.0
+			],
+			"double_sided": true
+		},
+		"tracks/skyboxcol": {
+			"albedo": "",
+			"depth_write": false,
+			"double_sided": false,
+			"env_chrome": true,
+			"unshaded": true
+		},
+		"tracks/skyplanecol": {
+			"albedo": "",
+			"diffuse": [
+				0.125,
+				0.3125,
+				1.0,
+				1.0
+			],
+			"double_sided": false
+		},
+		"tracks/speedoneedle_mat": {
+			"albedo": "textures/redneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/spinprop": {
+			"albedo": "textures/spinprop.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.05,
+			"depth_write": false,
+			"double_sided": true
+		},
+		"tracks/stabneedle": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.25,
+				0.25,
+				1.0,
+				0.0
+			],
+			"double_sided": false
+		},
+		"tracks/tachoneedle_mat": {
+			"albedo": "textures/redneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/tatrawheelband": {
+			"albedo": "textures/tatrawheelband.png",
+			"double_sided": false
+		},
+		"tracks/tatrawheelface": {
+			"albedo": "textures/tatrawheelface.png",
+			"double_sided": false
+		},
+		"tracks/thrusthandle": {
+			"albedo": "textures/thrusthandle.png",
+			"double_sided": false
+		},
+		"tracks/thrusttrack": {
+			"albedo": "textures/thrusttrack.png",
+			"double_sided": false
+		},
+		"tracks/trans": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"double_sided": false,
+			"invisible": true
+		},
+		"tracks/transgreen": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				0.5,
+				0.0,
+				0.8
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/transred": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.5,
+				0.0,
+				0.0,
+				0.8
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transblue": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				0.0,
+				0.5,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transbluesel": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				0.0,
+				1.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transgray": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.5,
+				0.5,
+				0.5,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transgreen": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				0.5,
+				0.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transgreensel": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				0.0,
+				1.0,
+				0.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transred": {
+			"albedo": "",
+			"alpha_blend": true,
+			"diffuse": [
+				0.5,
+				0.0,
+				0.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/trigger/transredsel": {
+			"albedo": "",
+			"alpha_blend": true,
+			"depth_write": false,
+			"diffuse": [
+				1.0,
+				0.0,
+				0.0,
+				0.5
+			],
+			"double_sided": true,
+			"unshaded": true
+		},
+		"tracks/ttwinwheelband": {
+			"albedo": "textures/ttwinwheelband.png",
+			"double_sided": false
+		},
+		"tracks/ttwinwheelface": {
+			"albedo": "textures/ttwinwheelface.png",
+			"double_sided": false
+		},
+		"tracks/val-bg": {
+			"albedo": "textures/val-bg.png",
+			"double_sided": false
+		},
+		"tracks/vs-off": {
+			"albedo": "textures/vs-off.png",
+			"double_sided": false
+		},
+		"tracks/vs-on": {
+			"albedo": "textures/vs-on.png",
+			"double_sided": false
+		},
+		"tracks/vvi": {
+			"albedo": "textures/vvi.png",
+			"double_sided": false
+		},
+		"tracks/vvineedle_mat": {
+			"albedo": "textures/whiteneedle.png",
+			"alpha_cutout": true,
+			"alpha_threshold": 0.501960784313725,
+			"double_sided": false
+		},
+		"tracks/wheelband1": {
+			"albedo": "textures/wheelband1.png",
+			"double_sided": false
+		},
+		"tracks/wheelband2": {
+			"albedo": "textures/wheelband2.png",
+			"double_sided": false
+		},
+		"tracks/wheelface": {
+			"albedo": "textures/wheelface.png",
+			"double_sided": false
+		},
+		"tracks/wheelfaceb": {
+			"albedo": "textures/wheelfaceb.png",
+			"double_sided": false
+		},
+		"tracks/white": {
+			"albedo": "",
+			"diffuse": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			],
+			"double_sided": false
+		},
+		"tracks/wlv-off": {
+			"albedo": "textures/wlv-off.png",
+			"double_sided": false
+		},
+		"tracks/wlv-on": {
+			"albedo": "textures/wlv-on.png",
+			"double_sided": false
+		},
+		"trafficlightmain": {
+			"albedo": "textures/trafficlightsdiffuse.png",
+			"double_sided": false
+		},
+		"trafficlightsequence1": {
+			"albedo": "textures/signalred.png",
+			"albedo_on": "textures/signalgreen.png",
+			"double_sided": false
+		},
+		"trafficlightsequence2": {
+			"albedo": "textures/signalred.png",
+			"albedo_on": "textures/signalred.png",
+			"double_sided": false
+		}
+	},
+	"meshes": {
+		"airintake.mesh": "meshes/airintake.rormesh",
+		"arrow2.mesh": "meshes/arrow2.rormesh",
+		"beacon.mesh": "meshes/beacon.rormesh",
+		"beam.mesh": "meshes/beam.rormesh",
+		"dashboard-rh.mesh": "meshes/dashboard-rh.rormesh",
+		"dashboard-small.mesh": "meshes/dashboard-small.rormesh",
+		"dashboard.mesh": "meshes/dashboard.rormesh",
+		"dirwheel.mesh": "meshes/dirwheel.rormesh",
+		"leftmirror.mesh": "meshes/leftmirror.rormesh",
+		"lightbar.mesh": "meshes/lightbar.rormesh",
+		"nozzle.mesh": "meshes/nozzle.rormesh",
+		"redbeacon.mesh": "meshes/redbeacon.rormesh",
+		"rightmirror.mesh": "meshes/rightmirror.rormesh",
+		"seat.mesh": "meshes/seat.rormesh",
+		"simplesphere.mesh": "meshes/simplesphere.rormesh",
+		"sphere.mesh": "meshes/sphere.rormesh",
+		"spinprop.mesh": "meshes/spinprop.rormesh"
+	},
+	"textures": {
+		"abflame": "textures/abflame.png",
+		"abflame.dds": "textures/abflame.png",
+		"abflame.png": "textures/abflame.png",
+		"adi": "textures/adi.png",
+		"adi-bugs": "textures/adi-bugs.png",
+		"adi-bugs.dds": "textures/adi-bugs.png",
+		"adi-bugs.png": "textures/adi-bugs.png",
+		"adi-tape": "textures/adi-tape.png",
+		"adi-tape.dds": "textures/adi-tape.png",
+		"adi-tape.png": "textures/adi-tape.png",
+		"adi.dds": "textures/adi.png",
+		"adi.png": "textures/adi.png",
+		"aimflare": "textures/aimflare.png",
+		"aimflare.dds": "textures/aimflare.png",
+		"aimflare.png": "textures/aimflare.png",
+		"airhelp": "textures/airhelp.png",
+		"airhelp.dds": "textures/airhelp.png",
+		"airhelp.png": "textures/airhelp.png",
+		"airpitch": "textures/airpitch.png",
+		"airpitch.dds": "textures/airpitch.png",
+		"airpitch.png": "textures/airpitch.png",
+		"airrpm": "textures/airrpm.png",
+		"airrpm.dds": "textures/airrpm.png",
+		"airrpm.png": "textures/airrpm.png",
+		"airspeed": "textures/airspeed.png",
+		"airspeed.dds": "textures/airspeed.png",
+		"airspeed.png": "textures/airspeed.png",
+		"airtorque": "textures/airtorque.png",
+		"airtorque.dds": "textures/airtorque.png",
+		"airtorque.png": "textures/airtorque.png",
+		"altimeter": "textures/altimeter.png",
+		"altimeter.dds": "textures/altimeter.png",
+		"altimeter.png": "textures/altimeter.png",
+		"an12wheelband": "textures/an12wheelband.png",
+		"an12wheelband.dds": "textures/an12wheelband.png",
+		"an12wheelband.png": "textures/an12wheelband.png",
+		"an12wheelface": "textures/an12wheelface.png",
+		"an12wheelface.dds": "textures/an12wheelface.png",
+		"an12wheelface.png": "textures/an12wheelface.png",
+		"anglo": "textures/anglo.png",
+		"anglo.dds": "textures/anglo.png",
+		"anglo.png": "textures/anglo.png",
+		"aoa": "textures/aoa.png",
+		"aoa.dds": "textures/aoa.png",
+		"aoa.png": "textures/aoa.png",
+		"ap-dn": "textures/ap-dn.png",
+		"ap-dn.dds": "textures/ap-dn.png",
+		"ap-dn.png": "textures/ap-dn.png",
+		"ap-up": "textures/ap-up.png",
+		"ap-up.dds": "textures/ap-up.png",
+		"ap-up.png": "textures/ap-up.png",
+		"asphalt": "textures/asphalt.png",
+		"asphalt.dds": "textures/asphalt.png",
+		"asphalt.png": "textures/asphalt.png",
+		"athr-off": "textures/athr-off.png",
+		"athr-off.dds": "textures/athr-off.png",
+		"athr-off.png": "textures/athr-off.png",
+		"athr-on": "textures/athr-on.png",
+		"athr-on.dds": "textures/athr-on.png",
+		"athr-on.png": "textures/athr-on.png",
+		"beacon": "textures/beacon.png",
+		"beacon.dds": "textures/beacon.png",
+		"beacon.png": "textures/beacon.png",
+		"beaconflare": "textures/beaconflare.png",
+		"beaconflare.dds": "textures/beaconflare.png",
+		"beaconflare.png": "textures/beaconflare.png",
+		"bigsign_empty": "textures/bigsign_empty.png",
+		"bigsign_empty.dds": "textures/bigsign_empty.png",
+		"bigsign_empty.png": "textures/bigsign_empty.png",
+		"bigsign_town": "textures/bigsign_town.png",
+		"bigsign_town.dds": "textures/bigsign_town.png",
+		"bigsign_town.png": "textures/bigsign_town.png",
+		"blinkflare": "textures/blinkflare.png",
+		"blinkflare.dds": "textures/blinkflare.png",
+		"blinkflare.png": "textures/blinkflare.png",
+		"boatdepthmeter": "textures/boatdepthmeter.png",
+		"boatdepthmeter.dds": "textures/boatdepthmeter.png",
+		"boatdepthmeter.png": "textures/boatdepthmeter.png",
+		"boatspeed": "textures/boatspeed.png",
+		"boatspeed.dds": "textures/boatspeed.png",
+		"boatspeed.png": "textures/boatspeed.png",
+		"boatthrusttrack": "textures/boatthrusttrack.png",
+		"boatthrusttrack.dds": "textures/boatthrusttrack.png",
+		"boatthrusttrack.png": "textures/boatthrusttrack.png",
+		"brakeflare": "textures/brakeflare.png",
+		"brakeflare.dds": "textures/brakeflare.png",
+		"brakeflare.png": "textures/brakeflare.png",
+		"brightblueflare": "textures/brightblueflare.png",
+		"brightblueflare.dds": "textures/brightblueflare.png",
+		"brightblueflare.png": "textures/brightblueflare.png",
+		"brightredflare": "textures/brightredflare.png",
+		"brightredflare.dds": "textures/brightredflare.png",
+		"brightredflare.png": "textures/brightredflare.png",
+		"brks-off": "textures/brks-off.png",
+		"brks-off.dds": "textures/brks-off.png",
+		"brks-off.png": "textures/brks-off.png",
+		"brks-on": "textures/brks-on.png",
+		"brks-on.dds": "textures/brks-on.png",
+		"brks-on.png": "textures/brks-on.png",
+		"chp": "textures/chp.png",
+		"chp.dds": "textures/chp.png",
+		"chp.png": "textures/chp.png",
+		"chrome": "textures/chrome.png",
+		"chrome.dds": "textures/chrome.png",
+		"chrome.png": "textures/chrome.png",
+		"credits": "textures/credits.png",
+		"credits.dds": "textures/credits.png",
+		"credits.png": "textures/credits.png",
+		"daffwheelface": "textures/daffwheelface.png",
+		"daffwheelface.dds": "textures/daffwheelface.png",
+		"daffwheelface.png": "textures/daffwheelface.png",
+		"dafrwheelface": "textures/dafrwheelface.png",
+		"dafrwheelface.dds": "textures/dafrwheelface.png",
+		"dafrwheelface.png": "textures/dafrwheelface.png",
+		"dafwheelband": "textures/dafwheelband.png",
+		"dafwheelband.dds": "textures/dafwheelband.png",
+		"dafwheelband.png": "textures/dafwheelband.png",
+		"dashbar": "textures/dashbar.png",
+		"dashbar.dds": "textures/dashbar.png",
+		"dashbar.png": "textures/dashbar.png",
+		"dashblend": "textures/dashblend.png",
+		"dashblend.dds": "textures/dashblend.png",
+		"dashblend.png": "textures/dashblend.png",
+		"dashboard": "textures/dashboard.png",
+		"dashboard.dds": "textures/dashboard.png",
+		"dashboard.png": "textures/dashboard.png",
+		"dirwheel": "textures/dirwheel.png",
+		"dirwheel.dds": "textures/dirwheel.png",
+		"dirwheel.png": "textures/dirwheel.png",
+		"dodgewheelband": "textures/dodgewheelband.png",
+		"dodgewheelband.dds": "textures/dodgewheelband.png",
+		"dodgewheelband.png": "textures/dodgewheelband.png",
+		"dodgewheelface": "textures/dodgewheelface.png",
+		"dodgewheelface.dds": "textures/dodgewheelface.png",
+		"dodgewheelface.png": "textures/dodgewheelface.png",
+		"dust": "textures/dust.png",
+		"dust.dds": "textures/dust.png",
+		"dust.png": "textures/dust.png",
+		"engfire-off": "textures/engfire-off.png",
+		"engfire-off.dds": "textures/engfire-off.png",
+		"engfire-off.png": "textures/engfire-off.png",
+		"engfire-on": "textures/engfire-on.png",
+		"engfire-on.dds": "textures/engfire-on.png",
+		"engfire-on.png": "textures/engfire-on.png",
+		"engstart-off": "textures/engstart-off.png",
+		"engstart-off.dds": "textures/engstart-off.png",
+		"engstart-off.png": "textures/engstart-off.png",
+		"engstart-on": "textures/engstart-on.png",
+		"engstart-on.dds": "textures/engstart-on.png",
+		"engstart-on.png": "textures/engstart-on.png",
+		"flare": "textures/flare.png",
+		"flare.dds": "textures/flare.png",
+		"flare.png": "textures/flare.png",
+		"flaretrail": "textures/flaretrail.png",
+		"flaretrail.png": "textures/flaretrail.png",
+		"gpws-off": "textures/gpws-off.png",
+		"gpws-off.dds": "textures/gpws-off.png",
+		"gpws-off.png": "textures/gpws-off.png",
+		"gpws-on": "textures/gpws-on.png",
+		"gpws-on.dds": "textures/gpws-on.png",
+		"gpws-on.png": "textures/gpws-on.png",
+		"greenflare": "textures/greenflare.png",
+		"greenflare.dds": "textures/greenflare.png",
+		"greenflare.png": "textures/greenflare.png",
+		"hdg-off": "textures/hdg-off.png",
+		"hdg-off.dds": "textures/hdg-off.png",
+		"hdg-off.png": "textures/hdg-off.png",
+		"hdg-on": "textures/hdg-on.png",
+		"hdg-on.dds": "textures/hdg-on.png",
+		"hdg-on.png": "textures/hdg-on.png",
+		"hold-off": "textures/hold-off.png",
+		"hold-off.dds": "textures/hold-off.png",
+		"hold-off.png": "textures/hold-off.png",
+		"hold-on": "textures/hold-on.png",
+		"hold-on.dds": "textures/hold-on.png",
+		"hold-on.png": "textures/hold-on.png",
+		"hsi": "textures/hsi.png",
+		"hsi-bug": "textures/hsi-bug.png",
+		"hsi-bug.dds": "textures/hsi-bug.png",
+		"hsi-bug.png": "textures/hsi-bug.png",
+		"hsi-h": "textures/hsi-h.png",
+		"hsi-h.dds": "textures/hsi-h.png",
+		"hsi-h.png": "textures/hsi-h.png",
+		"hsi-rose": "textures/hsi-rose.png",
+		"hsi-rose.dds": "textures/hsi-rose.png",
+		"hsi-rose.png": "textures/hsi-rose.png",
+		"hsi-v": "textures/hsi-v.png",
+		"hsi-v.dds": "textures/hsi-v.png",
+		"hsi-v.png": "textures/hsi-v.png",
+		"hsi.dds": "textures/hsi.png",
+		"hsi.png": "textures/hsi.png",
+		"instructions": "textures/instructions.png",
+		"instructions.dds": "textures/instructions.png",
+		"instructions.png": "textures/instructions.png",
+		"lightbar": "textures/lightbar.png",
+		"lightbar.dds": "textures/lightbar.png",
+		"lightbar.png": "textures/lightbar.png",
+		"master": "textures/master.png",
+		"master.dds": "textures/master.png",
+		"master.png": "textures/master.png",
+		"mirror": "textures/mirror.png",
+		"mirror.dds": "textures/mirror.png",
+		"mirror.png": "textures/mirror.png",
+		"mirrorlayer": "textures/mirrorlayer.png",
+		"mirrorlayer.dds": "textures/mirrorlayer.png",
+		"mirrorlayer.png": "textures/mirrorlayer.png",
+		"mouse": "textures/mouse.png",
+		"mouse.dds": "textures/mouse.png",
+		"mouse.png": "textures/mouse.png",
+		"mouse_locked": "textures/mouse_locked.png",
+		"mouse_locked.dds": "textures/mouse_locked.png",
+		"mouse_locked.png": "textures/mouse_locked.png",
+		"mouse_locked_heavy": "textures/mouse_locked_heavy.png",
+		"mouse_locked_heavy.dds": "textures/mouse_locked_heavy.png",
+		"mouse_locked_heavy.png": "textures/mouse_locked_heavy.png",
+		"mouse_rotate": "textures/mouse_rotate.png",
+		"mouse_rotate.dds": "textures/mouse_rotate.png",
+		"mouse_rotate.png": "textures/mouse_rotate.png",
+		"mud": "textures/mud.png",
+		"mud.png": "textures/mud.png",
+		"nav-off": "textures/nav-off.png",
+		"nav-off.dds": "textures/nav-off.png",
+		"nav-off.png": "textures/nav-off.png",
+		"nav-on": "textures/nav-on.png",
+		"nav-on.dds": "textures/nav-on.png",
+		"nav-on.png": "textures/nav-on.png",
+		"nozzle": "textures/nozzle.png",
+		"nozzle.dds": "textures/nozzle.png",
+		"nozzle.png": "textures/nozzle.png",
+		"pressure": "textures/pressure.png",
+		"pressure.dds": "textures/pressure.png",
+		"pressure.png": "textures/pressure.png",
+		"prop": "textures/prop.png",
+		"prop.dds": "textures/prop.png",
+		"prop.png": "textures/prop.png",
+		"redbeacon": "textures/redbeacon.png",
+		"redbeacon.dds": "textures/redbeacon.png",
+		"redbeacon.png": "textures/redbeacon.png",
+		"redbeaconflare": "textures/redbeaconflare.png",
+		"redbeaconflare.dds": "textures/redbeaconflare.png",
+		"redbeaconflare.png": "textures/redbeaconflare.png",
+		"redflare": "textures/redflare.png",
+		"redflare.dds": "textures/redflare.png",
+		"redflare.png": "textures/redflare.png",
+		"redneedle": "textures/redneedle.png",
+		"redneedle.dds": "textures/redneedle.png",
+		"redneedle.png": "textures/redneedle.png",
+		"ripple": "textures/ripple.png",
+		"ripple.dds": "textures/ripple.png",
+		"ripple.png": "textures/ripple.png",
+		"road": "textures/road.png",
+		"road.dds": "textures/road.png",
+		"road.png": "textures/road.png",
+		"road2": "textures/road2.png",
+		"road2.dds": "textures/road2.png",
+		"road2.png": "textures/road2.png",
+		"roadcross": "textures/roadcross.png",
+		"roadcross.dds": "textures/roadcross.png",
+		"roadcross.png": "textures/roadcross.png",
+		"roadtee": "textures/roadtee.png",
+		"roadtee.dds": "textures/roadtee.png",
+		"roadtee.png": "textures/roadtee.png",
+		"roadturn": "textures/roadturn.png",
+		"roadturn.dds": "textures/roadturn.png",
+		"roadturn.png": "textures/roadturn.png",
+		"runway": "textures/runway.png",
+		"runway.dds": "textures/runway.png",
+		"runway.png": "textures/runway.png",
+		"rustysteel": "textures/rustysteel.png",
+		"rustysteel.dds": "textures/rustysteel.png",
+		"rustysteel.png": "textures/rustysteel.png",
+		"seat": "textures/seat.png",
+		"seat.dds": "textures/seat.png",
+		"seat.png": "textures/seat.png",
+		"shipsteer": "textures/shipsteer.png",
+		"shipsteer.dds": "textures/shipsteer.png",
+		"shipsteer.png": "textures/shipsteer.png",
+		"shipsteer_bg": "textures/shipsteer_bg.png",
+		"shipsteer_bg.dds": "textures/shipsteer_bg.png",
+		"shipsteer_bg.png": "textures/shipsteer_bg.png",
+		"signalamber": "textures/signalamber.png",
+		"signalamber.dds": "textures/signalamber.png",
+		"signalamber.png": "textures/signalamber.png",
+		"signalgreen": "textures/signalgreen.png",
+		"signalgreen.dds": "textures/signalgreen.png",
+		"signalgreen.png": "textures/signalgreen.png",
+		"signalred": "textures/signalred.png",
+		"signalred.dds": "textures/signalred.png",
+		"signalred.png": "textures/signalred.png",
+		"smoke": "textures/smoke.png",
+		"smoke.dds": "textures/smoke.png",
+		"smoke.png": "textures/smoke.png",
+		"speedo": "textures/speedo.png",
+		"speedo.dds": "textures/speedo.png",
+		"speedo.png": "textures/speedo.png",
+		"spinprop": "textures/spinprop.png",
+		"spinprop.dds": "textures/spinprop.png",
+		"spinprop.png": "textures/spinprop.png",
+		"splash": "textures/splash.png",
+		"splash.dds": "textures/splash.png",
+		"splash.png": "textures/splash.png",
+		"tacho": "textures/tacho.png",
+		"tacho.dds": "textures/tacho.png",
+		"tacho.png": "textures/tacho.png",
+		"targetarrowtex": "textures/targetarrowtex.png",
+		"targetarrowtex.dds": "textures/targetarrowtex.png",
+		"targetarrowtex.png": "textures/targetarrowtex.png",
+		"tatrawheelband": "textures/tatrawheelband.png",
+		"tatrawheelband.dds": "textures/tatrawheelband.png",
+		"tatrawheelband.png": "textures/tatrawheelband.png",
+		"tatrawheelface": "textures/tatrawheelface.png",
+		"tatrawheelface.dds": "textures/tatrawheelface.png",
+		"tatrawheelface.png": "textures/tatrawheelface.png",
+		"thrusthandle": "textures/thrusthandle.png",
+		"thrusthandle.dds": "textures/thrusthandle.png",
+		"thrusthandle.png": "textures/thrusthandle.png",
+		"thrusttrack": "textures/thrusttrack.png",
+		"thrusttrack.dds": "textures/thrusttrack.png",
+		"thrusttrack.png": "textures/thrusttrack.png",
+		"tracks": "textures/tracks.png",
+		"tracks.dds": "textures/tracks.png",
+		"tracks.png": "textures/tracks.png",
+		"trafficlightsdiffuse": "textures/trafficlightsdiffuse.png",
+		"trafficlightsdiffuse.dds": "textures/trafficlightsdiffuse.png",
+		"trafficlightsdiffuse.png": "textures/trafficlightsdiffuse.png",
+		"ttwinwheelband": "textures/ttwinwheelband.png",
+		"ttwinwheelband.dds": "textures/ttwinwheelband.png",
+		"ttwinwheelband.png": "textures/ttwinwheelband.png",
+		"ttwinwheelface": "textures/ttwinwheelface.png",
+		"ttwinwheelface.dds": "textures/ttwinwheelface.png",
+		"ttwinwheelface.png": "textures/ttwinwheelface.png",
+		"unknown": "textures/unknown.png",
+		"unknown.dds": "textures/unknown.png",
+		"unknown.png": "textures/unknown.png",
+		"val-bg": "textures/val-bg.png",
+		"val-bg.dds": "textures/val-bg.png",
+		"val-bg.png": "textures/val-bg.png",
+		"vs-off": "textures/vs-off.png",
+		"vs-off.dds": "textures/vs-off.png",
+		"vs-off.png": "textures/vs-off.png",
+		"vs-on": "textures/vs-on.png",
+		"vs-on.dds": "textures/vs-on.png",
+		"vs-on.png": "textures/vs-on.png",
+		"vvi": "textures/vvi.png",
+		"vvi.dds": "textures/vvi.png",
+		"vvi.png": "textures/vvi.png",
+		"water": "textures/water.png",
+		"water.dds": "textures/water.png",
+		"water.png": "textures/water.png",
+		"wheelband1": "textures/wheelband1.png",
+		"wheelband1.dds": "textures/wheelband1.png",
+		"wheelband1.png": "textures/wheelband1.png",
+		"wheelband2": "textures/wheelband2.png",
+		"wheelband2.dds": "textures/wheelband2.png",
+		"wheelband2.png": "textures/wheelband2.png",
+		"wheelface": "textures/wheelface.png",
+		"wheelface.dds": "textures/wheelface.png",
+		"wheelface.png": "textures/wheelface.png",
+		"wheelfaceb": "textures/wheelfaceb.png",
+		"wheelfaceb.dds": "textures/wheelfaceb.png",
+		"wheelfaceb.png": "textures/wheelfaceb.png",
+		"whiteneedle": "textures/whiteneedle.png",
+		"whiteneedle.dds": "textures/whiteneedle.png",
+		"whiteneedle.png": "textures/whiteneedle.png",
+		"wlv-off": "textures/wlv-off.png",
+		"wlv-off.dds": "textures/wlv-off.png",
+		"wlv-off.png": "textures/wlv-off.png",
+		"wlv-on": "textures/wlv-on.png",
+		"wlv-on.dds": "textures/wlv-on.png",
+		"wlv-on.png": "textures/wlv-on.png"
+	},
+	"version": 1
+}
