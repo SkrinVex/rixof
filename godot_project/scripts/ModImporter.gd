@@ -737,6 +737,10 @@ static func parse_ogre_material_text(text: String, mats: Dictionary = {}) -> Dic
 					tu["is_renderdash"] = true
 				elif not tx.is_empty():
 					tu["tex"] = tx
+			elif head_low == "scroll_anim" and toks.size() >= 3 and toks[1].is_valid_float() and toks[2].is_valid_float():
+				mats[cur_mat]["uv_scroll"] = [float(toks[1]), float(toks[2])]
+			elif head_low == "scale" and toks.size() >= 3 and toks[1].is_valid_float() and toks[2].is_valid_float():
+				mats[cur_mat]["uv_scale"] = [float(toks[1]), float(toks[2])]
 			elif head_low == "colour_op_ex" and low.find("src_manual") != -1:
 				var nums: Array = []
 				for ti in range(1, toks.size()):
@@ -760,6 +764,10 @@ static func parse_ogre_material_text(text: String, mats: Dictionary = {}) -> Dic
 					var key_out := "emissive" if head_low == "self_illumination" else head_low
 					var dv := [float(toks[1]), float(toks[2]), float(toks[3]), float(toks[4]) if toks.size() >= 5 else 1.0]
 					mats[cur_mat][key_out] = dv
+				elif head_low == "specular" and toks.size() >= 4 and toks[1].is_valid_float():
+					var sr := float(toks[1]); var sg := float(toks[2]); var sb := float(toks[3])
+					var shin := float(toks[toks.size() - 1]) if (toks.size() >= 5 and toks[toks.size() - 1].is_valid_float()) else 16.0
+					mats[cur_mat]["specular"] = [sr, sg, sb, shin]
 				elif (head_low == "cull_hardware" or head_low == "cull_software") and toks.size() >= 2 and toks[1].to_lower() == "none":
 					mats[cur_mat]["double_sided"] = true
 				elif head_low == "lighting" and toks.size() >= 2 and toks[1].to_lower() == "off":
@@ -1929,13 +1937,54 @@ static func _build_box_rormesh(x0: float, x1: float, y0: float, y1: float, z0: f
 static func _build_procedural_road_rormesh(pts: Array, mat_name: String = "road_procedural") -> PackedByteArray:
 	if pts.size() < 2:
 		return PackedByteArray()
+	# Exact upstream ProceduralRoad.cpp cross-section builder (tarmac + shoulders/curbs + bridge walls/underside)
 	var verts: Array = []
 	var idxs: Array[int] = []
+	var add_quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, uv0: Vector2, uv1: Vector2, uv2: Vector2, uv3: Vector2) -> void:
+		var e1 := b - a
+		var e2 := c - a
+		var n := e1.cross(e2)
+		if n.length_squared() < 1e-8:
+			return
+		n = n.normalized()
+		var base := verts.size()
+		verts.append([a, n, uv0])
+		verts.append([b, n, uv1])
+		verts.append([c, n, uv2])
+		verts.append([d, n, uv3])
+		idxs.append(base); idxs.append(base + 1); idxs.append(base + 2)
+		idxs.append(base); idxs.append(base + 2); idxs.append(base + 3)
+
+	var compute_cross := func(cur: Dictionary, fwd: Vector3) -> Array:
+		var p: Vector3 = cur["pos"]
+		var hw: float = maxf(2.0, float(cur.get("width", 10.0)) * 0.5)
+		var bw: float = maxf(0.2, float(cur.get("bwidth", 1.4)))
+		var bh: float = maxf(0.1, float(cur.get("bheight", 0.2)))
+		var rtype: String = str(cur.get("type", "flat")).to_lower()
+		var bank := deg_to_rad(float(cur.get("bank", 0.0)))
+		var right := Vector3(-fwd.z, 0.0, fwd.x)
+		var up := (Vector3(0.0, cos(bank), 0.0) + right * sin(bank)).normalized()
+		right = fwd.cross(up).normalized()
+		var y_base := 0.04 if rtype == "flat" else 0.02
+		var p_in_l := p - right * hw + up * y_base
+		var p_in_r := p + right * hw + up * y_base
+		var curb_l := bh if (rtype in ["left", "both", "bridge", "bridge_no_pillars", "monorail", "monorail2"]) else 0.0
+		var curb_r := bh if (rtype in ["right", "both", "bridge", "bridge_no_pillars", "monorail", "monorail2"]) else 0.0
+		var p_curb_l := p - right * (hw + 0.12) + up * (y_base + curb_l)
+		var p_curb_r := p + right * (hw + 0.12) + up * (y_base + curb_r)
+		var drop_y := -1.2 if (rtype in ["bridge", "bridge_no_pillars", "monorail", "monorail2"]) else -0.45
+		var p_out_l := p - right * (hw + bw) + up * (y_base + curb_l)
+		var p_out_r := p + right * (hw + bw) + up * (y_base + curb_r)
+		var p_bot_l := p - right * (hw + bw) + up * drop_y
+		var p_bot_r := p + right * (hw + bw) + up * drop_y
+		return [p_bot_l, p_out_l, p_curb_l, p_in_l, p_in_r, p_curb_r, p_out_r, p_bot_r]
+
+	var prev_x: Array = []
+	var prev_v := 0.0
 	var dist := 0.0
 	for i in range(pts.size()):
 		var cur: Dictionary = pts[i]
 		var p: Vector3 = cur["pos"]
-		var hw: float = maxf(2.0, float(cur.get("width", 10.0)) * 0.5)
 		var fwd: Vector3
 		if i == 0:
 			fwd = ((pts[1] as Dictionary)["pos"] as Vector3) - p
@@ -1944,25 +1993,26 @@ static func _build_procedural_road_rormesh(pts: Array, mat_name: String = "road_
 		else:
 			fwd = ((pts[i + 1] as Dictionary)["pos"] as Vector3) - ((pts[i - 1] as Dictionary)["pos"] as Vector3)
 		fwd.y = 0.0
-		if fwd.length_squared() < 1e-6:
-			fwd = Vector3(1, 0, 0)
-		else:
-			fwd = fwd.normalized()
+		fwd = fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3(1, 0, 0)
 		if i > 0:
 			dist += p.distance_to((pts[i - 1] as Dictionary)["pos"] as Vector3)
-		var right := Vector3(-fwd.z, 0.0, fwd.x)
-		var bank := deg_to_rad(float(cur.get("bank", 0.0)))
-		var up := Vector3(0.0, cos(bank), 0.0) + right * sin(bank)
-		right = fwd.cross(up).normalized()
-		var pl := p - right * hw + Vector3(0, 0.03, 0)
-		var pr := p + right * hw + Vector3(0, 0.03, 0)
-		var vcoord := dist * 0.125
-		verts.append([pl, up, Vector2(0.0, vcoord)])
-		verts.append([pr, up, Vector2(1.0, vcoord)])
+		var xsec: Array = compute_cross.call(cur, fwd)
+		var ucoord := dist * 0.10
 		if i > 0:
-			var b := (i - 1) * 2
-			idxs.append(b); idxs.append(b + 1); idxs.append(b + 3)
-			idxs.append(b); idxs.append(b + 3); idxs.append(b + 2)
+			# Authentic RoR road.dds atlas mapping: U runs along road length;
+			# V = 0.02..0.23 concrete parapet/walls, V = 0.26..0.73 two-lane asphalt, V = 0.75..0.98 sidewalk pavers!
+			add_quad.call(prev_x[3], prev_x[4], xsec[4], xsec[3], Vector2(prev_v, 0.26), Vector2(prev_v, 0.73), Vector2(ucoord, 0.73), Vector2(ucoord, 0.26))
+			# Left inner curb face (concrete) & top shoulder/sidewalk (pavers)
+			add_quad.call(prev_x[2], prev_x[3], xsec[3], xsec[2], Vector2(prev_v, 0.04), Vector2(prev_v, 0.22), Vector2(ucoord, 0.22), Vector2(ucoord, 0.04))
+			add_quad.call(prev_x[1], prev_x[2], xsec[2], xsec[1], Vector2(prev_v, 0.76), Vector2(prev_v, 0.98), Vector2(ucoord, 0.98), Vector2(ucoord, 0.76))
+			# Right inner curb face (concrete) & top shoulder/sidewalk (pavers)
+			add_quad.call(prev_x[4], prev_x[5], xsec[5], xsec[4], Vector2(prev_v, 0.22), Vector2(prev_v, 0.04), Vector2(ucoord, 0.04), Vector2(ucoord, 0.22))
+			add_quad.call(prev_x[5], prev_x[6], xsec[6], xsec[5], Vector2(prev_v, 0.76), Vector2(prev_v, 0.98), Vector2(ucoord, 0.98), Vector2(ucoord, 0.76))
+			# Outer concrete bridge/embankment walls
+			add_quad.call(prev_x[0], prev_x[1], xsec[1], xsec[0], Vector2(prev_v, 0.02), Vector2(prev_v, 0.23), Vector2(ucoord, 0.23), Vector2(ucoord, 0.02))
+			add_quad.call(prev_x[6], prev_x[7], xsec[7], xsec[6], Vector2(prev_v, 0.02), Vector2(prev_v, 0.23), Vector2(ucoord, 0.23), Vector2(ucoord, 0.02))
+		prev_x = xsec
+		prev_v = ucoord
 	var mb := mat_name.to_utf8_buffer()
 	var vc := verts.size()
 	var ic := idxs.size()
@@ -1992,6 +2042,7 @@ static func _build_procedural_road_rormesh(pts: Array, mat_name: String = "road_
 	return buf
 
 static func _parse_odef_text(text: String) -> Dictionary:
+	# Exact upstream ODefFileFormat.cpp parser (LOD header, end terminator, virtual boxes, rotate/boxrot, nocast, setMeshMaterial, usefriction!)
 	var non_empty: Array[String] = []
 	for raw in text.split("\n"):
 		var s := raw.strip_edges()
@@ -2000,13 +2051,20 @@ static func _parse_odef_text(text: String) -> Dictionary:
 		non_empty.append(s)
 	if non_empty.is_empty():
 		return {}
-	var visual_mesh := non_empty[0]
+	var start_idx := 0
+	if non_empty[0] == "LOD" and non_empty.size() >= 2:
+		start_idx = 1
+	var visual_mesh := non_empty[start_idx]
 	var scale := [1.0, 1.0, 1.0]
-	if non_empty.size() >= 2:
-		var sp := _split_comma_or_ws(non_empty[1], 3)
+	var body_start := start_idx + 1
+	if non_empty.size() > start_idx + 1:
+		var sp := _split_comma_or_ws(non_empty[start_idx + 1], 3)
 		if sp.size() >= 3 and sp[0].is_valid_float():
 			scale = [float(sp[0]), float(sp[1]), float(sp[2])]
+			body_start = start_idx + 2
 	var mode_standard := false
+	var cast_shadows := true
+	var mat_override := ""
 	var is_ror_spawner := false
 	var events: Array = []
 	var col_meshes: Array = []
@@ -2014,51 +2072,83 @@ static func _parse_odef_text(text: String) -> Dictionary:
 	var in_mesh := false
 	var cur_col_mesh := ""
 	var cur_col_gm := "concrete"
+	var cur_col_virt := false
 	var in_box := false
 	var cur_box_coords: Array = []
 	var cur_box_gm := "concrete"
+	var cur_box_rot := [0.0, 0.0, 0.0]
+	var cur_box_rotating := false
+	var cur_box_virt := false
 
-	for li in range(2, non_empty.size()):
+	for li in range(body_start, non_empty.size()):
 		var line := non_empty[li]
 		var low := line.to_lower()
+		if low == "end":
+			break
 		if low == "standard":
 			mode_standard = true
+		elif low == "nocast":
+			cast_shadows = false
+		elif low.begins_with("setmeshmaterial ") and line.length() > 16:
+			mat_override = line.substr(16).strip_edges()
 		elif low.begins_with("event "):
 			var ev := line.substr(6).strip_edges()
 			events.append(ev)
 			if low.find("spawnzone") != -1 or low.find("shoptruck") != -1 or low.find("shop") != -1:
 				is_ror_spawner = true
+		elif low == "virtual":
+			if in_box:
+				cur_box_virt = true
+			elif in_mesh:
+				cur_col_virt = true
 		elif low == "beginmesh":
 			in_mesh = true
 			cur_col_mesh = ""
 			cur_col_gm = "concrete"
+			cur_col_virt = false
 		elif low == "endmesh":
-			if in_mesh and not cur_col_mesh.is_empty():
+			if in_mesh and not cur_col_virt and not cur_col_mesh.is_empty():
 				col_meshes.append({"mesh": cur_col_mesh, "ground_model": cur_col_gm})
 			in_mesh = false
 		elif in_mesh and low.begins_with("mesh "):
 			cur_col_mesh = line.substr(5).strip_edges()
-		elif in_mesh and low.begins_with("stdfriction "):
+		elif in_mesh and (low.begins_with("stdfriction ") or low.begins_with("usefriction ")):
 			cur_col_gm = line.substr(12).strip_edges().to_lower()
 		elif low == "beginbox":
 			in_box = true
 			cur_box_coords = []
 			cur_box_gm = "concrete"
+			cur_box_rot = [0.0, 0.0, 0.0]
+			cur_box_rotating = false
+			cur_box_virt = false
 		elif low == "endbox":
-			if in_box and cur_box_coords.size() >= 6:
-				col_boxes.append({"coords": cur_box_coords, "ground_model": cur_box_gm})
+			# CRITICAL: Virtual boxes (triggers, repair bays, checkpoints, camera zones) are NEVER solid obstacles!
+			if in_box and not cur_box_virt and cur_box_coords.size() >= 6:
+				col_boxes.append({
+					"coords": cur_box_coords,
+					"rot": cur_box_rot,
+					"rotating": cur_box_rotating,
+					"ground_model": cur_box_gm,
+				})
 			in_box = false
 		elif in_box and low.begins_with("boxcoords"):
 			var bp := _split_comma_or_ws(line.substr(9).strip_edges(), 6)
 			if bp.size() >= 6:
 				cur_box_coords = [float(bp[0]), float(bp[1]), float(bp[2]), float(bp[3]), float(bp[4]), float(bp[5])]
-		elif in_box and low.begins_with("stdfriction "):
+		elif in_box and low.begins_with("rotate"):
+			var rp := _split_comma_or_ws(line.substr(6).strip_edges(), 3)
+			if rp.size() >= 3 and rp[0].is_valid_float():
+				cur_box_rot = [float(rp[0]), float(rp[1]), float(rp[2])]
+				cur_box_rotating = true
+		elif in_box and (low.begins_with("stdfriction ") or low.begins_with("usefriction ")):
 			cur_box_gm = line.substr(12).strip_edges().to_lower()
 
 	return {
 		"visual_mesh": visual_mesh,
 		"scale": scale,
 		"mode_standard": mode_standard,
+		"cast_shadows": cast_shadows,
+		"mat_override": mat_override,
 		"is_ror_spawner": is_ror_spawner,
 		"events": events,
 		"collision_meshes": col_meshes,
@@ -2200,6 +2290,12 @@ func _import_terrain_zip(
 	var gravity := -9.81
 	var has_water := false
 	var water_line := 0.0
+	var water_bottom_line := -20.0
+	var ambient_color: Array = []
+	var sky_color: Array = []
+	var caelum_cfg := ""
+	var sandstorm_cubemap := ""
+	var sight_range := 4500.0
 	var tobj_files: Array[String] = []
 	var script_files: Array[String] = []
 	var section := ""
@@ -2233,6 +2329,22 @@ func _import_terrain_zip(
 					has_water = (v.to_lower() in ["1", "true", "yes"])
 				elif kl == "waterline" and v.is_valid_float():
 					water_line = float(v)
+				elif kl == "waterbottomline" and v.is_valid_float():
+					water_bottom_line = float(v)
+				elif kl == "ambientcolor":
+					var ac := _split_comma_or_ws(v, 3)
+					if ac.size() >= 3 and ac[0].is_valid_float():
+						ambient_color = [float(ac[0]), float(ac[1]), float(ac[2])]
+				elif kl == "skycolor":
+					var sc := _split_comma_or_ws(v, 3)
+					if sc.size() >= 3 and sc[0].is_valid_float():
+						sky_color = [float(sc[0]), float(sc[1]), float(sc[2])]
+				elif kl == "caelumconfigfile":
+					caelum_cfg = v
+				elif kl == "sandstormcubemap":
+					sandstorm_cubemap = v
+				elif kl == "sightrange" and v.is_valid_float():
+					sight_range = float(v)
 			elif section == "authors":
 				if author.is_empty() and not v.is_empty():
 					author = v
@@ -2245,13 +2357,16 @@ func _import_terrain_zip(
 		elif section == "objects" and line.to_lower().ends_with(".tobj"):
 			tobj_files.append(line)
 
-	# Parse .otc & page .otc
+	# Parse .otc & page .otc (exact upstream OTCFileFormat.cpp: Flat, flipX, flipY, full layer list!)
 	var world_x := 512.0
 	var world_y := 1.0
 	var world_z := 512.0
+	var is_flat := false
 	var heightmap_file := ""
 	var raw_hm_size := 0
 	var raw_hm_bpp := 2
+	var raw_flip_x := false
+	var raw_flip_y := false
 	var page_file := ""
 	if not geom_cfg.is_empty():
 		var otc_entry := _find_zip_entry_ci(entry_map, geom_cfg)
@@ -2265,17 +2380,26 @@ func _import_terrain_zip(
 				var k := line.substr(0, eq).strip_edges()
 				var v := line.substr(eq + 1).strip_edges()
 				var kl := k.to_lower()
-				if k == "WorldSizeX" and v.is_valid_float(): world_x = float(v)
-				elif k == "WorldSizeY" and v.is_valid_float(): world_y = float(v)
-				elif k == "WorldSizeZ" and v.is_valid_float(): world_z = float(v)
+				if kl == "worldsizex" and v.is_valid_float(): world_x = float(v)
+				elif kl == "worldsizey" and v.is_valid_float(): world_y = float(v)
+				elif kl == "worldsizez" and v.is_valid_float(): world_z = float(v)
+				elif kl == "flat": is_flat = (v.to_lower() in ["1", "true", "yes"])
 				elif kl == "heightmapimage.0.0": heightmap_file = v
 				elif kl == "heightmap.0.0.raw.size" or kl == "pagesize":
 					if raw_hm_size == 0 and v.is_valid_int():
 						raw_hm_size = int(v)
 				elif kl == "heightmap.0.0.raw.bpp" and v.is_valid_int():
 					raw_hm_bpp = int(v)
+				elif kl == "heightmap.0.0.flipx":
+					raw_flip_x = (v.to_lower() in ["1", "true", "yes"])
+				elif kl == "heightmap.0.0.flipy":
+					raw_flip_y = (v.to_lower() in ["1", "true", "yes"])
 				elif kl == "pagefileformat":
 					page_file = v.replace("{X}", "0").replace("{Z}", "0").replace("{x}", "0").replace("{z}", "0")
+			if page_file.is_empty():
+				page_file = geom_cfg.get_basename() + "-page-0-0.otc"
+	if is_flat:
+		world_y = 0.0
 
 	var base_layer: Dictionary = {}
 	var splat_layers: Array = []
@@ -2295,102 +2419,114 @@ func _import_terrain_zip(
 					var sparts := _split_comma_or_ws(plines[li], 2)
 					if sparts.size() >= 2:
 						var tile_m := float(sparts[0]) if sparts[0].is_valid_float() else 8.0
+						var diff_f := sparts[1]
+						var norm_f := sparts[2] if sparts.size() >= 3 else ""
 						if sparts.size() < 5:
 							if base_layer.is_empty():
-								base_layer = {"tile_m": tile_m, "diffuse": sparts[1]}
+								base_layer = {"tile_m": tile_m, "diffuse": diff_f, "normal": norm_f}
 						else:
+							var alpha_m := float(sparts[5]) if (sparts.size() >= 6 and sparts[5].is_valid_float()) else 1.0
 							splat_layers.append({
 								"tile_m": tile_m,
-								"diffuse": sparts[1],
+								"diffuse": diff_f,
+								"normal": norm_f,
 								"blendmap": sparts[3],
 								"channel": sparts[4].to_upper().substr(0, 1),
+								"alpha": clampf(alpha_m, 0.0, 1.0),
 							})
 
-	progress_changed.emit(26.0, "Processing heightmap & terrain textures...")
-	# Export heightmap (.r16 or .png)
+	progress_changed.emit(26.0, "Processing full-precision 16-bit heightmap & terrain layers...")
+	# Export full-precision 16-bit heightmap (preserve native up to 1025x1025, bilinear only if >1025, exact flipX/flipY!)
 	var heightmap_rel := ""
 	var heightmap_r16_rel := ""
 	var heightmap_size := [0, 0]
 	var hm_side := 0
 	var hm_samples := PackedInt32Array()
 
-	if not heightmap_file.is_empty():
+	if not is_flat and not heightmap_file.is_empty():
 		var hm_entry := _find_zip_entry_ci(entry_map, heightmap_file)
 		if not hm_entry.is_empty():
 			var hbytes := zr.read_file(hm_entry)
 			var hl := hm_entry.to_lower()
+			var raw_side := 0
+			var raw_samples := PackedInt32Array()
 			if (hl.ends_with(".raw") or hl.ends_with(".r16")) and raw_hm_bpp == 2 and hbytes.size() >= 8:
 				var n_samp := hbytes.size() / 2
-				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size == n_samp) else int(round(sqrt(float(n_samp))))
+				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size <= n_samp) else int(round(sqrt(float(n_samp))))
 				if side > 1 and side * side <= n_samp:
-					var out_side := side
-					var out_bytes: PackedByteArray
-					if side > 513:
-						out_side = 513
-						out_bytes = PackedByteArray()
-						out_bytes.resize(out_side * out_side * 2)
-						hm_samples.resize(out_side * out_side)
-						for iz in range(out_side):
-							var sz_i := clampi(int(round(float(iz) * float(side - 1) / float(out_side - 1))), 0, side - 1)
-							for ix in range(out_side):
-								var sx_i := clampi(int(round(float(ix) * float(side - 1) / float(out_side - 1))), 0, side - 1)
-								var v16 := hbytes.decode_u16((sz_i * side + sx_i) * 2)
-								var oi := iz * out_side + ix
-								out_bytes.encode_u16(oi * 2, v16)
-								hm_samples[oi] = v16
-					else:
-						out_bytes = hbytes.slice(0, side * side * 2)
-						hm_samples.resize(side * side)
-						for ii in range(side * side):
-							hm_samples[ii] = out_bytes.decode_u16(ii * 2)
-					_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
-					heightmap_r16_rel = "heightmap.r16"
-					heightmap_size = [out_side, out_side]
-					hm_side = out_side
+					raw_side = side
+					raw_samples.resize(side * side)
+					for ii in range(side * side):
+						raw_samples[ii] = hbytes.decode_u16(ii * 2)
 			elif hl.ends_with(".raw") and raw_hm_bpp == 1 and hbytes.size() >= 4:
-				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size == hbytes.size()) else int(round(sqrt(float(hbytes.size()))))
-				if side > 1:
-					var out_side := mini(side, 513)
-					var out_bytes := PackedByteArray()
-					out_bytes.resize(out_side * out_side * 2)
-					hm_samples.resize(out_side * out_side)
-					for iz in range(out_side):
-						var sz_i := clampi(int(round(float(iz) * float(side - 1) / float(maxi(1, out_side - 1)))), 0, side - 1)
-						for ix in range(out_side):
-							var sx_i := clampi(int(round(float(ix) * float(side - 1) / float(maxi(1, out_side - 1)))), 0, side - 1)
-							var v16 := int(hbytes[sz_i * side + sx_i]) * 257
-							var oi := iz * out_side + ix
-							out_bytes.encode_u16(oi * 2, v16)
-							hm_samples[oi] = v16
-					_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
-					heightmap_r16_rel = "heightmap.r16"
-					heightmap_size = [out_side, out_side]
-					hm_side = out_side
+				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size <= hbytes.size()) else int(round(sqrt(float(hbytes.size()))))
+				if side > 1 and side * side <= hbytes.size():
+					raw_side = side
+					raw_samples.resize(side * side)
+					for ii in range(side * side):
+						raw_samples[ii] = int(hbytes[ii]) * 257
 			else:
 				var hm_img := _decode_image_bytes(hbytes, hm_entry)
 				if hm_img != null and not hm_img.is_empty():
 					if world_y > 2.0:
-						var out_side := mini(513, maxi(hm_img.get_width(), hm_img.get_height()))
-						if hm_img.get_width() != out_side or hm_img.get_height() != out_side:
-							hm_img.resize(out_side, out_side, Image.INTERPOLATE_BILINEAR)
-						var out_bytes := PackedByteArray()
-						out_bytes.resize(out_side * out_side * 2)
-						hm_samples.resize(out_side * out_side)
-						for iz in range(out_side):
-							for ix in range(out_side):
-								var v16 := clampi(int(round(hm_img.get_pixel(ix, iz).r * 65535.0)), 0, 65535)
-								var oi := iz * out_side + ix
-								out_bytes.encode_u16(oi * 2, v16)
-								hm_samples[oi] = v16
-						_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
-						heightmap_r16_rel = "heightmap.r16"
-						heightmap_size = [out_side, out_side]
-						hm_side = out_side
+						var side := mini(1025, maxi(hm_img.get_width(), hm_img.get_height()))
+						if hm_img.get_width() != side or hm_img.get_height() != side:
+							hm_img.resize(side, side, Image.INTERPOLATE_BILINEAR)
+						raw_side = side
+						raw_samples.resize(side * side)
+						for iz in range(side):
+							for ix in range(side):
+								raw_samples[iz * side + ix] = clampi(int(round(hm_img.get_pixel(ix, iz).r * 65535.0)), 0, 65535)
 					else:
 						hm_img.save_png(dst_dir.path_join("heightmap.png"))
 						heightmap_rel = "heightmap.png"
 
-	# Splatting & ground map
+			if raw_side > 1 and not raw_samples.is_empty():
+				# Apply upstream Ogre::Image flipAroundX (vertical row flip) & flipAroundY (horizontal col flip)
+				if raw_flip_x or raw_flip_y:
+					var flipped := PackedInt32Array()
+					flipped.resize(raw_side * raw_side)
+					for iz in range(raw_side):
+						var sz := (raw_side - 1 - iz) if raw_flip_x else iz
+						for ix in range(raw_side):
+							var sx := (raw_side - 1 - ix) if raw_flip_y else ix
+							flipped[iz * raw_side + ix] = raw_samples[sz * raw_side + sx]
+					raw_samples = flipped
+
+				# Keep full native precision up to 1025x1025; smooth bilinear downsample only if > 1025
+				var out_side := raw_side
+				if raw_side > 1025:
+					out_side = 1025
+					hm_samples.resize(out_side * out_side)
+					for iz in range(out_side):
+						var fz := float(iz) * float(raw_side - 1) / float(out_side - 1)
+						var z0 := clampi(int(floor(fz)), 0, raw_side - 1)
+						var z1 := mini(z0 + 1, raw_side - 1)
+						var tz := fz - float(z0)
+						for ix in range(out_side):
+							var fx := float(ix) * float(raw_side - 1) / float(out_side - 1)
+							var x0 := clampi(int(floor(fx)), 0, raw_side - 1)
+							var x1 := mini(x0 + 1, raw_side - 1)
+							var tx := fx - float(x0)
+							var h00 := float(raw_samples[z0 * raw_side + x0])
+							var h10 := float(raw_samples[z0 * raw_side + x1])
+							var h01 := float(raw_samples[z1 * raw_side + x0])
+							var h11 := float(raw_samples[z1 * raw_side + x1])
+							var v16 := lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+							hm_samples[iz * out_side + ix] = clampi(int(round(v16)), 0, 65535)
+				else:
+					hm_samples = raw_samples
+
+				var out_bytes := PackedByteArray()
+				out_bytes.resize(out_side * out_side * 2)
+				for ii in range(out_side * out_side):
+					out_bytes.encode_u16(ii * 2, hm_samples[ii])
+				_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
+				heightmap_r16_rel = "heightmap.r16"
+				heightmap_size = [out_side, out_side]
+				hm_side = out_side
+
+	# Splatting & ground map (Full 8-layer Ogre Terrain compositing + 1024px textures + optional normal maps!)
 	var terrain_splat_out: Dictionary = {}
 	var ground_map_rel := ""
 	var ground_map_size := [0, 0]
@@ -2409,141 +2545,178 @@ func _import_terrain_zip(
 				shadow_layer = sl_d
 			else:
 				mat_layers.append(sl_d)
-		var distinct_blends: Dictionary = {}
-		for sl in mat_layers:
-			distinct_blends[str((sl as Dictionary).get("blendmap", "")).to_lower()] = true
 
-		if distinct_blends.size() == 1 and base_layer.is_empty() and not mat_layers.is_empty():
-			var bname := str((mat_layers[0] as Dictionary).get("blendmap", ""))
-			var bent := _find_zip_entry_ci(entry_map, bname)
-			if not bent.is_empty():
-				var bimg := _decode_image_bytes(zr.read_file(bent), bent)
-				if bimg != null:
-					_save_terrain_tex_png(bimg.duplicate(), tex_dst.path_join("terrain_splat_mask.png"), 512)
-					terrain_splat_out["mask"] = "terrain_splat_mask.png"
-					terrain_splat_out["desert_tint"] = (bname.to_lower().find("desert") != -1 or map_name.to_lower().find("west") != -1)
-					var ch_to_gm := {"R": "sand", "G": "gravel", "B": "rock"}
-					for sl in mat_layers:
-						var sld := sl as Dictionary
-						var ch := str(sld.get("channel", "R"))
-						var dent := _find_zip_entry_ci(entry_map, str(sld.get("diffuse", "")))
-						if not dent.is_empty():
-							var dimg := _decode_image_bytes(zr.read_file(dent), dent)
-							var out_t := "terrain_layer_%s.png" % ch.to_lower()
-							if _save_terrain_tex_png(dimg, tex_dst.path_join(out_t), 512):
-								terrain_splat_out["layer_" + ch.to_lower()] = out_t
-								terrain_splat_out["tile_" + ch.to_lower()] = float(sld.get("tile_m", 8.0))
-								ch_to_gm[ch] = _guess_ground_model_from_tex(str(sld.get("diffuse", "")))
-					# Bake 128x128 groundmap.raw
-					var gm_w := 128
-					var gm_h := 128
-					var bsmall: Image = bimg.duplicate()
-					bsmall.resize(gm_w, gm_h, Image.INTERPOLATE_NEAREST)
-					var gm_bytes := PackedByteArray()
-					gm_bytes.resize(gm_w * gm_h)
-					for gy in range(gm_h):
-						for gx in range(gm_w):
-							var c := bsmall.get_pixel(gx, gy)
-							if c.b >= c.r and c.b >= c.g and c.b > 0.2:
-								gm_bytes[gy * gm_w + gx] = 2
-							elif c.g >= c.r and c.g >= c.b and c.g > 0.2:
-								gm_bytes[gy * gm_w + gx] = 1
-							else:
-								gm_bytes[gy * gm_w + gx] = 0
-					_write_bytes(dst_dir.path_join("groundmap.raw"), gm_bytes)
-					ground_map_rel = "groundmap.raw"
-					ground_map_size = [gm_w, gm_h]
-					ground_palette = [ch_to_gm["R"], ch_to_gm["G"], ch_to_gm["B"]]
-		elif not mat_layers.is_empty():
-			# Multi-blendmap layered terrain (e.g. asphalt + grass + base)
-			var layer_r: Dictionary = mat_layers[mat_layers.size() - 1]
-			for li in range(mat_layers.size() - 1, -1, -1):
-				var dl := str((mat_layers[li] as Dictionary).get("diffuse", "")).to_lower()
-				if dl.find("asphalt") != -1 or dl.find("road") != -1:
-					layer_r = mat_layers[li]
-					break
-			var layer_g: Dictionary = mat_layers[0]
-			for li in range(mat_layers.size() - 1, -1, -1):
-				var cand: Dictionary = mat_layers[li]
-				if cand != layer_r:
-					var dl := str(cand.get("diffuse", "")).to_lower()
-					if dl.find("grass") != -1 or dl.find("dirt") != -1:
-						layer_g = cand
-						break
-			var layer_b: Dictionary = base_layer if not base_layer.is_empty() else mat_layers[0]
-			var msz := 256
-			var read_ch_img := func(ldef: Dictionary) -> Image:
-				var bent := _find_zip_entry_ci(entry_map, str(ldef.get("blendmap", "")))
-				if bent.is_empty():
-					return null
-				var bi := _decode_image_bytes(zr.read_file(bent), bent)
-				if bi != null:
-					bi.resize(msz, msz, Image.INTERPOLATE_BILINEAR)
-				return bi
-			var ir: Image = read_ch_img.call(layer_r)
-			var ig: Image = read_ch_img.call(layer_g)
-			var cr_ch := str(layer_r.get("channel", "R"))
-			var cg_ch := str(layer_g.get("channel", "R"))
-			var comp := Image.create(msz, msz, false, Image.FORMAT_RGB8)
-			for py in range(msz):
-				for px in range(msz):
-					var rv := 0.0
-					if ir != null:
-						var c := ir.get_pixel(px, py)
-						rv = c.g if cr_ch == "G" else (c.b if cr_ch == "B" else c.r)
-					var gv := 0.0
-					if ig != null:
-						var c2 := ig.get_pixel(px, py)
-						var raw_g := c2.g if cg_ch == "G" else (c2.b if cg_ch == "B" else c2.r)
-						gv = raw_g * (1.0 - rv)
-					var bv := maxf(0.0, 1.0 - rv - gv)
-					comp.set_pixel(px, py, Color(rv, gv, bv, 1.0))
-			comp.save_png(tex_dst.path_join("terrain_splat_mask.png"))
-			terrain_splat_out["mask"] = "terrain_splat_mask.png"
-			terrain_splat_out["desert_tint"] = false
-			for pair in [["r", layer_r], ["g", layer_g], ["b", layer_b]]:
-				var ch_n: String = pair[0]
-				var ld: Dictionary = pair[1]
-				var dent := _find_zip_entry_ci(entry_map, str(ld.get("diffuse", "")))
-				if not dent.is_empty():
-					var out_t := "terrain_layer_%s.png" % ch_n
-					if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join(out_t), 512):
-						terrain_splat_out["layer_" + ch_n] = out_t
-						terrain_splat_out["tile_" + ch_n] = float(ld.get("tile_m", 8.0))
-			if not shadow_layer.is_empty():
-				var shent := _find_zip_entry_ci(entry_map, str(shadow_layer.get("blendmap", "")))
-				if not shent.is_empty():
-					var shimg := _decode_image_bytes(zr.read_file(shent), shent)
-					if shimg != null:
-						shimg.resize(mini(512, shimg.get_width()), mini(512, shimg.get_height()), Image.INTERPOLATE_BILINEAR)
-						for py in range(shimg.get_height()):
-							for px in range(shimg.get_width()):
-								var v := 1.0 - shimg.get_pixel(px, py).r
-								var lum := clampf(v * 0.45 + 0.55, 0.0, 1.0)
-								shimg.set_pixel(px, py, Color(lum, lum, lum, 1.0))
-						shimg.convert(Image.FORMAT_RGB8)
-						shimg.save_png(tex_dst.path_join("terrain_macro.png"))
-						terrain_splat_out["macro"] = "terrain_macro.png"
+		# Build true Ogre sequential layer stack: Layer 0 = base_layer (or first mat_layer), Layers 1..7 = mat_layers!
+		var all_layers: Array = []
+		if not base_layer.is_empty():
+			all_layers.append(base_layer)
+		for ml in mat_layers:
+			if all_layers.size() < 8:
+				all_layers.append(ml)
+
+		var blend_cache: Dictionary = {}
+		var get_blend_img := func(bfile: String, target_sz: int) -> Image:
+			var bk := bfile.to_lower()
+			if blend_cache.has(bk):
+				return blend_cache[bk]
+			var bent := _find_zip_entry_ci(entry_map, bfile)
+			if bent.is_empty():
+				blend_cache[bk] = null
+				return null
+			var bi := _decode_image_bytes(zr.read_file(bent), bent)
+			if bi != null and (bi.get_width() != target_sz or bi.get_height() != target_sz):
+				bi.resize(target_sz, target_sz, Image.INTERPOLATE_BILINEAR)
+			blend_cache[bk] = bi
+			return bi
+
+		var mask_sz := 1024
+		var exported_layers: Array = []
+		for li in range(all_layers.size()):
+			var ld: Dictionary = all_layers[li]
+			var dent := _find_zip_entry_ci(entry_map, str(ld.get("diffuse", "")))
+			var out_t := "terrain_layer_%d.png" % li
+			var saved_diff := false
+			if not dent.is_empty():
+				saved_diff = _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join(out_t), 1024)
+			var norm_f := str(ld.get("normal", ""))
+			var out_n := ""
+			if not norm_f.is_empty() and norm_f.to_lower() != str(ld.get("diffuse", "")).to_lower():
+				var nent := _find_zip_entry_ci(entry_map, norm_f)
+				if not nent.is_empty():
+					var cand_n := "terrain_norm_%d.png" % li
+					if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(nent), nent), tex_dst.path_join(cand_n), 512):
+						out_n = cand_n
+			exported_layers.append({
+				"albedo": out_t if saved_diff else "",
+				"normal": out_n,
+				"tile_m": maxf(0.5, float(ld.get("tile_m", 8.0))),
+				"gm": _guess_ground_model_from_tex(str(ld.get("diffuse", ""))),
+				"blendmap": str(ld.get("blendmap", "")),
+				"channel": str(ld.get("channel", "R")),
+				"alpha": float(ld.get("alpha", 1.0)),
+			})
+
+		# Pack exact per-layer Ogre blend weights into RGBA mask_0 (layers 1..4) and mask_1 (layers 5..7)
+		var sample_ch := func(img: Image, px: int, py: int, ch: String, alpha_m: float) -> float:
+			if img == null:
+				return 0.0
+			var c := img.get_pixel(px, py)
+			var v := c.g if ch == "G" else (c.b if ch == "B" else (c.a if ch == "A" else c.r))
+			return clampf(v * alpha_m, 0.0, 1.0)
+
+		var num_blend := maxi(0, exported_layers.size() - 1)
+		var mask0_rel := ""
+		var mask1_rel := ""
+		var bimgs: Array = []
+		for bi_i in range(1, exported_layers.size()):
+			var bfile_i := str((exported_layers[bi_i] as Dictionary).get("blendmap", ""))
+			bimgs.append(get_blend_img.call(bfile_i, mask_sz) if not bfile_i.is_empty() else null)
+
+		if num_blend > 0:
+			var m0 := Image.create(mask_sz, mask_sz, false, Image.FORMAT_RGBA8)
+			var m1: Image = Image.create(mask_sz, mask_sz, false, Image.FORMAT_RGBA8) if num_blend > 4 else null
+			for py in range(mask_sz):
+				for px in range(mask_sz):
+					var c0 := Color(0.0, 0.0, 0.0, 0.0)
+					if num_blend >= 1: c0.r = sample_ch.call(bimgs[0], px, py, str(exported_layers[1]["channel"]), float(exported_layers[1]["alpha"]))
+					if num_blend >= 2: c0.g = sample_ch.call(bimgs[1], px, py, str(exported_layers[2]["channel"]), float(exported_layers[2]["alpha"]))
+					if num_blend >= 3: c0.b = sample_ch.call(bimgs[2], px, py, str(exported_layers[3]["channel"]), float(exported_layers[3]["alpha"]))
+					if num_blend >= 4: c0.a = sample_ch.call(bimgs[3], px, py, str(exported_layers[4]["channel"]), float(exported_layers[4]["alpha"]))
+					m0.set_pixel(px, py, c0)
+					if m1 != null:
+						var c1 := Color(0.0, 0.0, 0.0, 1.0)
+						if num_blend >= 5: c1.r = sample_ch.call(bimgs[4], px, py, str(exported_layers[5]["channel"]), float(exported_layers[5]["alpha"]))
+						if num_blend >= 6: c1.g = sample_ch.call(bimgs[5], px, py, str(exported_layers[6]["channel"]), float(exported_layers[6]["alpha"]))
+						if num_blend >= 7: c1.b = sample_ch.call(bimgs[6], px, py, str(exported_layers[7]["channel"]), float(exported_layers[7]["alpha"]))
+						m1.set_pixel(px, py, c1)
+			m0.save_png(tex_dst.path_join("terrain_mask_0.png"))
+			mask0_rel = "terrain_mask_0.png"
+			if m1 != null:
+				m1.save_png(tex_dst.path_join("terrain_mask_1.png"))
+				mask1_rel = "terrain_mask_1.png"
+
+			# Bake 256x256 authentic groundmap.raw matching the exact sequential Ogre layer dominance!
+			var gm_w := 256
+			var gm_h := 256
+			var pal: Array = []
+			var pal_idx: Dictionary = {}
+			var layer_gm_ids: Array[int] = []
+			for li in range(exported_layers.size()):
+				var gmn := str((exported_layers[li] as Dictionary).get("gm", "gravel"))
+				if not pal_idx.has(gmn):
+					pal_idx[gmn] = pal.size()
+					pal.append(gmn)
+				layer_gm_ids.append(int(pal_idx[gmn]))
+			var gm_bytes := PackedByteArray()
+			gm_bytes.resize(gm_w * gm_h)
+			for gy in range(gm_h):
+				var sy := clampi(int(float(gy) * float(mask_sz) / float(gm_h)), 0, mask_sz - 1)
+				for gx in range(gm_w):
+					var sx := clampi(int(float(gx) * float(mask_sz) / float(gm_w)), 0, mask_sz - 1)
+					var w_best := 1.0
+					var gm_best := layer_gm_ids[0]
+					var c0 := m0.get_pixel(sx, sy)
+					var c1 := m1.get_pixel(sx, sy) if m1 != null else Color(0, 0, 0, 0)
+					var bs := [c0.r, c0.g, c0.b, c0.a, c1.r, c1.g, c1.b]
+					var cur_weights: Array[float] = [1.0]
+					for bi_i in range(num_blend):
+						var bw := float(bs[bi_i])
+						for prev_i in range(cur_weights.size()):
+							cur_weights[prev_i] *= (1.0 - bw)
+						cur_weights.append(bw)
+					w_best = -1.0
+					for li in range(cur_weights.size()):
+						if cur_weights[li] > w_best:
+							w_best = cur_weights[li]
+							gm_best = layer_gm_ids[li]
+					gm_bytes[gy * gm_w + gx] = gm_best
+			_write_bytes(dst_dir.path_join("groundmap.raw"), gm_bytes)
+			ground_map_rel = "groundmap.raw"
+			ground_map_size = [gm_w, gm_h]
+			ground_palette = pal
+
+		var clean_layers: Array = []
+		for ld in exported_layers:
+			clean_layers.append({
+				"albedo": str((ld as Dictionary)["albedo"]),
+				"normal": str((ld as Dictionary)["normal"]),
+				"tile_m": float((ld as Dictionary)["tile_m"]),
+			})
+		terrain_splat_out = {
+			"mode": "ogre_multi",
+			"mask_0": mask0_rel,
+			"mask_1": mask1_rel,
+			"layers": clean_layers,
+			"desert_tint": false,
+		}
+		if not shadow_layer.is_empty():
+			var shent := _find_zip_entry_ci(entry_map, str(shadow_layer.get("blendmap", "")))
+			if not shent.is_empty():
+				var shimg := _decode_image_bytes(zr.read_file(shent), shent)
+				if shimg != null:
+					shimg.resize(mini(1024, shimg.get_width()), mini(1024, shimg.get_height()), Image.INTERPOLATE_BILINEAR)
+					for py in range(shimg.get_height()):
+						for px in range(shimg.get_width()):
+							var v := 1.0 - shimg.get_pixel(px, py).r
+							var lum := clampf(v * 0.40 + 0.60, 0.0, 1.0)
+							shimg.set_pixel(px, py, Color(lum, lum, lum, 1.0))
+					shimg.convert(Image.FORMAT_RGB8)
+					shimg.save_png(tex_dst.path_join("terrain_macro.png"))
+					terrain_splat_out["macro"] = "terrain_macro.png"
 	elif not base_layer.is_empty():
 		var dent := _find_zip_entry_ci(entry_map, str(base_layer.get("diffuse", "")))
 		if not dent.is_empty():
-			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join("terrain_layer_r.png"), 512):
-				var mask4 := Image.create(4, 4, false, Image.FORMAT_RGB8)
-				mask4.fill(Color(1.0, 0.0, 0.0, 1.0))
-				mask4.save_png(tex_dst.path_join("terrain_splat_mask.png"))
-				var tm := float(base_layer.get("tile_m", 8.0))
+			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join("terrain_layer_0.png"), 1024):
+				var tm := maxf(0.5, float(base_layer.get("tile_m", 8.0)))
 				terrain_splat_out = {
-					"mask": "terrain_splat_mask.png",
+					"mode": "ogre_multi",
+					"mask_0": "",
+					"mask_1": "",
+					"layers": [{"albedo": "terrain_layer_0.png", "normal": "", "tile_m": tm}],
 					"desert_tint": false,
-					"layer_r": "terrain_layer_r.png",
-					"tile_r": tm,
-					"layer_g": "terrain_layer_r.png",
-					"tile_g": tm,
-					"layer_b": "terrain_layer_r.png",
-					"tile_b": tm,
 				}
 
-	# Optional TractionMap (landuse.cfg)
+	# Optional TractionMap (landuse.cfg) — high-res 256x256
 	if not traction_cfg.is_empty():
 		var lcent := _find_zip_entry_ci(entry_map, traction_cfg)
 		if not lcent.is_empty():
@@ -2567,8 +2740,8 @@ func _import_terrain_zip(
 				if not tient.is_empty():
 					var timg := _decode_image_bytes(zr.read_file(tient), tient)
 					if timg != null:
-						var gm_w := 128
-						var gm_h := 128
+						var gm_w := 256
+						var gm_h := 256
 						timg.resize(gm_w, gm_h, Image.INTERPOLATE_NEAREST)
 						var pal: Array = [default_gm]
 						var pal_idx: Dictionary = {default_gm: 0}
@@ -2589,10 +2762,15 @@ func _import_terrain_zip(
 						ground_map_size = [gm_w, gm_h]
 						ground_palette = pal
 
-	# Parse all .material files
+	# Parse all .material files + resolve against RoR shared materials catalog!
 	progress_changed.emit(36.0, "Parsing map materials...")
 	var raw_mats := _parse_materials_from_zip(zr, mat_entries)
-	resolve_material_inheritance(raw_mats, {})
+	var shared_cat := get_ror_shared_catalog()
+	var shared_mats: Dictionary = shared_cat.get("materials", {})
+	var shared_mats_ci: Dictionary = {}
+	for smk in shared_mats.keys():
+		shared_mats_ci[str(smk).to_lower()] = str(smk)
+	resolve_material_inheritance(raw_mats, shared_mats)
 	var raw_mats_ci: Dictionary = {}
 	for rmk in raw_mats.keys():
 		raw_mats_ci[str(rmk).to_lower()] = str(rmk)
@@ -2600,6 +2778,31 @@ func _import_terrain_zip(
 	var materials_out: Dictionary = {}
 	var conv_textures: Dictionary = {}
 	var conv_meshes: Dictionary = {}
+
+	var resolve_and_save_tex := func(tname: String, max_d: int = 1024) -> String:
+		if tname.is_empty():
+			return ""
+		var tkey := tname.get_file().to_lower()
+		if conv_textures.has(tkey):
+			return str(conv_textures[tkey])
+		var zent := _find_zip_entry_ci(entry_map, tname)
+		if not zent.is_empty():
+			var tout := zent.get_file().get_basename() + ".png"
+			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(zent), zent), tex_dst.path_join(tout), max_d):
+				conv_textures[tkey] = tout
+				return tout
+		# Fallback to bundled res://assets/ror_shared/textures/
+		var shared_tex_dir := "res://assets/ror_shared/textures"
+		var cands: Array[String] = [tname.get_file(), tname.get_file().get_basename() + ".png", tname.get_file().get_basename() + ".jpg"]
+		for cand in cands:
+			var sp := shared_tex_dir.path_join(cand)
+			if FileAccess.file_exists(sp):
+				var sb := FileAccess.get_file_as_bytes(sp)
+				var tout: String = cand.get_basename() + ".png"
+				if _save_terrain_tex_png(_decode_image_bytes(sb, cand), tex_dst.path_join(tout), max_d):
+					conv_textures[tkey] = tout
+					return tout
+		return ""
 
 	var register_terrain_mat := func(mat_name: String) -> void:
 		if mat_name.is_empty() or materials_out.has(mat_name):
@@ -2609,31 +2812,26 @@ func _import_terrain_zip(
 			m_info = raw_mats[mat_name]
 		elif raw_mats_ci.has(mat_name.to_lower()):
 			m_info = raw_mats[raw_mats_ci[mat_name.to_lower()]]
+		elif shared_mats.has(mat_name):
+			m_info = shared_mats[mat_name]
+		elif shared_mats_ci.has(mat_name.to_lower()):
+			m_info = shared_mats[shared_mats_ci[mat_name.to_lower()]]
 		var tex_list: Array[String] = []
-		for tname in m_info.get("textures", []):
-			var tkey := str(tname).get_file().to_lower()
-			if not conv_textures.has(tkey):
-				var zent := _find_zip_entry_ci(entry_map, str(tname))
-				if not zent.is_empty():
-					var tout := zent.get_file().get_basename() + ".png"
-					if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(zent), zent), tex_dst.path_join(tout), 512):
-						conv_textures[tkey] = tout
-			if conv_textures.has(tkey):
-				tex_list.append(str(conv_textures[tkey]))
+		var raw_texs: Array = m_info.get("textures", [])
+		if raw_texs.is_empty() and not str(m_info.get("albedo", "")).is_empty():
+			raw_texs = [str(m_info.get("albedo", ""))]
+		for tname in raw_texs:
+			var saved_t: String = resolve_and_save_tex.call(str(tname), 1024)
+			if not saved_t.is_empty():
+				tex_list.append(saved_t)
 		if tex_list.is_empty() and mat_name.find("/") != -1:
 			var segs := mat_name.split("/")
 			for si in range(segs.size() - 1, -1, -1):
 				var seg := segs[si]
 				if seg.find(".") != -1:
-					var tkey := seg.to_lower()
-					if not conv_textures.has(tkey):
-						var zent := _find_zip_entry_ci(entry_map, seg)
-						if not zent.is_empty():
-							var tout := zent.get_file().get_basename() + ".png"
-							if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(zent), zent), tex_dst.path_join(tout), 512):
-								conv_textures[tkey] = tout
-					if conv_textures.has(tkey):
-						tex_list.append(str(conv_textures[tkey]))
+					var saved_t: String = resolve_and_save_tex.call(seg, 1024)
+					if not saved_t.is_empty():
+						tex_list.append(saved_t)
 						break
 		var ml_n := mat_name.to_lower()
 		var is_twoside := bool(m_info.get("double_sided", false)) or (ml_n.find("twoside") != -1)
@@ -2646,24 +2844,34 @@ func _import_terrain_zip(
 			"ao": tex_list[1] if tex_list.size() >= 2 else "",
 			"double_sided": is_twoside,
 			"alpha_cutout": is_cutout,
+			"alpha_threshold": float(m_info.get("alpha_threshold", 0.45)),
 			"alpha_blend": is_blend,
+			"additive": bool(m_info.get("additive", false)),
+			"unshaded": bool(m_info.get("unshaded", false)),
+			"invisible": bool(m_info.get("invisible", false)),
 			"depth_write_off": not bool(m_info.get("depth_write", true)),
 		}
 		if m_info.get("diffuse") is Array:
 			mat_entry["diffuse"] = m_info["diffuse"]
 		elif str(mat_entry["albedo"]).is_empty():
 			if ml_n.find("concreto") != -1 or ml_n.find("concrete") != -1:
-				mat_entry["diffuse"] = [0.54, 0.54, 0.53, 1.0]
+				mat_entry["diffuse"] = [0.58, 0.58, 0.57, 1.0]
 			elif ml_n.find("cromo") != -1 or ml_n.find("chrome") != -1 or ml_n.find("metal") != -1:
-				mat_entry["diffuse"] = [0.64, 0.66, 0.69, 1.0]
+				mat_entry["diffuse"] = [0.68, 0.70, 0.73, 1.0]
 			elif ml_n.find("parabus") != -1:
-				mat_entry["diffuse"] = [0.38, 0.42, 0.46, 1.0]
+				mat_entry["diffuse"] = [0.42, 0.46, 0.50, 1.0]
 			elif ml_n.find("blue") != -1 or ml_n.find("azul") != -1:
-				mat_entry["diffuse"] = [0.30, 0.42, 0.58, 1.0]
+				mat_entry["diffuse"] = [0.30, 0.44, 0.62, 1.0]
 			else:
-				mat_entry["diffuse"] = [0.52, 0.52, 0.52, 1.0]
+				mat_entry["diffuse"] = [0.55, 0.55, 0.55, 1.0]
+		if m_info.get("specular") is Array:
+			mat_entry["specular"] = m_info["specular"]
 		if m_info.get("emissive") is Array:
 			mat_entry["emissive"] = m_info["emissive"]
+		if m_info.get("uv_scroll") is Array:
+			mat_entry["uv_scroll"] = m_info["uv_scroll"]
+		if m_info.get("uv_scale") is Array:
+			mat_entry["uv_scale"] = m_info["uv_scale"]
 		materials_out[mat_name] = mat_entry
 
 	var ensure_terrain_mesh := func(mesh_name: String) -> Dictionary:
@@ -2671,19 +2879,33 @@ func _import_terrain_zip(
 		if conv_meshes.has(mkey):
 			return conv_meshes[mkey]
 		var zent := _find_zip_entry_ci(entry_map, mesh_name)
-		if zent.is_empty():
+		var raw_mb := PackedByteArray()
+		var stem := mesh_name.get_file().get_basename()
+		var is_already_rormesh := false
+		if not zent.is_empty():
+			stem = zent.get_file().get_basename()
+			raw_mb = zr.read_file(zent)
+			is_already_rormesh = zent.to_lower().ends_with(".rormesh")
+		else:
+			# Fallback to res://assets/ror_shared/meshes/
+			var sp_rm := "res://assets/ror_shared/meshes/" + stem + ".rormesh"
+			var sp_og := "res://assets/ror_shared/meshes/" + mesh_name.get_file()
+			if FileAccess.file_exists(sp_rm):
+				raw_mb = FileAccess.get_file_as_bytes(sp_rm)
+				is_already_rormesh = true
+			elif FileAccess.file_exists(sp_og):
+				raw_mb = FileAccess.get_file_as_bytes(sp_og)
+		if raw_mb.is_empty():
 			conv_meshes[mkey] = {}
 			return {}
-		var stem := zent.get_file().get_basename()
 		var out_file := stem + ".rormesh"
 		var rormesh_bytes: PackedByteArray
-		if zent.to_lower().ends_with(".rormesh"):
-			rormesh_bytes = zr.read_file(zent)
+		if is_already_rormesh:
+			rormesh_bytes = raw_mb
 		else:
 			if sim_node == null or not sim_node.has_method("convert_ogre_mesh_bytes"):
 				conv_meshes[mkey] = {}
 				return {}
-			var raw_mb := zr.read_file(zent)
 			rormesh_bytes = sim_node.convert_ogre_mesh_bytes(raw_mb, true)
 			# Optional LOD optimization for ultra-high-instance streetlights/bus stops when materials match
 			var low_s := stem.to_lower()
@@ -2711,14 +2933,33 @@ func _import_terrain_zip(
 		conv_meshes[mkey] = res
 		return res
 
-	# Parse .tobj files (objects, trees, procedural roads, map entities!)
-	progress_changed.emit(48.0, "Converting map objects & collisions...")
+	# Parse .tobj files (objects, trees, grass/grass2, procedural roads, rot_yxz, map entities!)
+	progress_changed.emit(48.0, "Converting map objects, roads, vegetation & collisions...")
 	var objects_out: Array = []
 	var entities_out: Array = []
+	var grass_layers_out: Array = []
 	var odef_cache: Dictionary = {}
-	var box_counter := 0
 	var road_counter := 0
+	var grass_counter := 0
 	const SKIP_GARAGE_KW := ["hangar", "load-spawner", "spawner", "checkpoint", "shoproad"]
+
+	var sample_hm_y := func(wx: float, wz: float) -> float:
+		if hm_side < 2 or hm_samples.is_empty() or world_y <= 0.0:
+			return 0.0
+		var u := clampf(wx / maxf(1.0, world_x), 0.0, 1.0) * float(hm_side - 1)
+		var v := clampf(wz / maxf(1.0, world_z), 0.0, 1.0) * float(hm_side - 1)
+		var x0 := clampi(int(floor(u)), 0, hm_side - 1)
+		var z0 := clampi(int(floor(v)), 0, hm_side - 1)
+		var x1 := mini(x0 + 1, hm_side - 1)
+		var z1 := mini(z0 + 1, hm_side - 1)
+		var fx := u - float(x0)
+		var fz := v - float(z0)
+		var h00 := float(hm_samples[z0 * hm_side + x0])
+		var h10 := float(hm_samples[z0 * hm_side + x1])
+		var h01 := float(hm_samples[z1 * hm_side + x0])
+		var h11 := float(hm_samples[z1 * hm_side + x1])
+		var h := (h00 + fx * (h10 - h00) + fz * (h11 - h10)) if (fx >= fz) else (h00 + fx * (h11 - h01) + fz * (h01 - h00))
+		return (h / 65535.0) * world_y
 
 	for ti in range(tobj_files.size()):
 		var tobj_ent := _find_zip_entry_ci(entry_map, tobj_files[ti])
@@ -2726,96 +2967,197 @@ func _import_terrain_zip(
 			continue
 		var tlines := zr.read_file(tobj_ent).get_string_from_utf8().split("\n")
 		var in_proc_road := false
+		var cur_road_col := true
 		var cur_road_pts: Array = []
+		var rot_yxz := false
 		var total_lines := maxi(1, tlines.size())
 		for li in range(tlines.size()):
 			if li % 120 == 0:
 				var frac := (float(ti) + float(li) / float(total_lines)) / float(maxi(1, tobj_files.size()))
-				progress_changed.emit(48.0 + frac * 38.0, "Optimizing map geometry (%d%%)..." % int(round(frac * 100.0)))
+				progress_changed.emit(48.0 + frac * 38.0, "Converting map geometry (%d%%)..." % int(round(frac * 100.0)))
 			var line := tlines[li].strip_edges()
 			if line.is_empty() or line.begins_with("//") or line.begins_with(";"):
 				continue
 			var low_l := line.to_lower()
+			if low_l == "end":
+				break
+			if low_l.begins_with("rot_yxz"):
+				rot_yxz = true
+				continue
 			if low_l.begins_with("begin_procedural_roads"):
 				in_proc_road = true
+				cur_road_col = true
 				cur_road_pts = []
 				continue
 			if low_l.begins_with("end_procedural_roads"):
 				in_proc_road = false
 				if cur_road_pts.size() >= 2:
 					var road_file := "proc_road_%d.rormesh" % road_counter
-					var rbytes := _build_procedural_road_rormesh(cur_road_pts, "road_procedural")
+					var rmat_name := "road_procedural"
+					if not materials_out.has(rmat_name):
+						var road_tex: String = resolve_and_save_tex.call("road.dds", 1024)
+						if road_tex.is_empty():
+							road_tex = resolve_and_save_tex.call("road.png", 1024)
+						if road_tex.is_empty():
+							road_tex = resolve_and_save_tex.call("tracks/road", 1024)
+						materials_out[rmat_name] = {
+							"albedo": road_tex,
+							"ao": "",
+							"double_sided": false,
+							"alpha_cutout": false,
+							"alpha_blend": false,
+							"depth_write_off": false,
+							"diffuse": [1.0, 1.0, 1.0, 1.0] if not road_tex.is_empty() else [0.24, 0.25, 0.27, 1.0],
+						}
+					var rbytes := _build_procedural_road_rormesh(cur_road_pts, rmat_name)
 					if not rbytes.is_empty():
 						_write_bytes(mesh_dst.path_join(road_file), rbytes)
-						if not materials_out.has("road_procedural"):
-							materials_out["road_procedural"] = {
-								"albedo": "",
-								"ao": "",
-								"double_sided": true,
-								"alpha_cutout": false,
-								"alpha_blend": false,
-								"depth_write_off": false,
-								"diffuse": [0.24, 0.25, 0.27, 1.0],
-							}
 						objects_out.append({
 							"name": "ProceduralRoad_%d" % road_counter,
 							"pos": [0.0, 0.0, 0.0],
 							"rot": [0.0, 0.0, 0.0],
 							"scale": [1.0, 1.0, 1.0],
 							"mode_standard": true,
+							"cast_shadows": false,
 							"visual_mesh": road_file,
-							"material": "road_procedural",
-							"collision_meshes": [{"file": road_file, "ground_model": "asphalt"}],
+							"material": rmat_name,
+							"collision_meshes": ([{"file": road_file, "ground_model": "asphalt"}] if cur_road_col else []),
+							"collision_boxes": [],
 						})
 						road_counter += 1
 				cur_road_pts = []
 				continue
 			if in_proc_road:
+				if low_l.begins_with("collision_enabled"):
+					var cp := _split_ws(low_l)
+					if cp.size() >= 2:
+						cur_road_col = not (cp[1] in ["0", "false", "no"])
+					continue
+				if low_l.begins_with("smoothing_num_splits"):
+					continue
 				var rp := _split_comma_or_ws(line, 6)
 				if rp.size() >= 6 and rp[0].is_valid_float():
 					var rw := float(rp[6]) if (rp.size() >= 7 and rp[6].is_valid_float()) else 10.0
+					var rbw := float(rp[7]) if (rp.size() >= 8 and rp[7].is_valid_float()) else 1.4
+					var rbh := float(rp[8]) if (rp.size() >= 9 and rp[8].is_valid_float()) else 0.2
+					var rtype := rp[9].strip_edges().to_lower() if rp.size() >= 10 else "flat"
 					cur_road_pts.append({
 						"pos": Vector3(float(rp[0]), float(rp[1]), float(rp[2])),
 						"bank": float(rp[5]),
 						"width": rw,
+						"bwidth": rbw,
+						"bheight": rbh,
+						"type": rtype,
 					})
 				continue
 
-			# RoR paged tree scatter directive: trees yaw_from, yaw_to, scale_from, scale_to, high_dens, min_dist, max_dist, mesh_name col_mesh density_map ...
-			if low_l.begins_with("trees ") and hm_side > 1 and not hm_samples.is_empty():
+			# RoR paged grass directive: grass / grass2 (exact upstream TObjFileFormat.cpp!)
+			if low_l.begins_with("grass ") or low_l.begins_with("grass2 "):
+				var is_g2 := low_l.begins_with("grass2 ")
+				var gbody := line.substr(7 if is_g2 else 6).strip_edges()
+				var gparts := gbody.split(",")
+				var need_commas := 13 if is_g2 else 12
+				if gparts.size() >= need_commas:
+					var g_range := clampf(float(gparts[0].strip_edges()), 20.0, 260.0)
+					var g_sway_spd := float(gparts[1].strip_edges())
+					var g_sway_len := float(gparts[2].strip_edges())
+					var g_density := clampf(float(gparts[4].strip_edges()), 0.05, 5.0)
+					var g_min_x := maxf(0.15, float(gparts[5].strip_edges()))
+					var g_min_y := maxf(0.15, float(gparts[6].strip_edges()))
+					var g_max_x := maxf(g_min_x, float(gparts[7].strip_edges()))
+					var g_max_y := maxf(g_min_y, float(gparts[8].strip_edges()))
+					var g_min_h := float(gparts[10].strip_edges())
+					var g_max_h := float(gparts[11].strip_edges())
+					var tail_idx := 12
+					var gtoks := _split_ws(gparts[tail_idx].strip_edges())
+					if is_g2 and gtoks.size() >= 1 and gtoks[0].is_valid_int() and gparts.size() > 13:
+						gtoks = _split_ws(gparts[13].strip_edges())
+					elif is_g2 and gtoks.size() >= 2 and gtoks[0].is_valid_int():
+						gtoks = gtoks.slice(1)
+					var g_mat := gtoks[0] if gtoks.size() >= 1 else ""
+					var g_cmap := gtoks[1] if gtoks.size() >= 2 else "none"
+					var g_dmap := gtoks[2] if gtoks.size() >= 3 else "none"
+					register_terrain_mat.call(g_mat)
+					var g_tex := ""
+					if materials_out.has(g_mat):
+						g_tex = str((materials_out[g_mat] as Dictionary).get("albedo", ""))
+					if g_tex.is_empty():
+						g_tex = resolve_and_save_tex.call(g_mat, 512)
+					var saved_cmap := ""
+					if g_cmap.to_lower() != "none" and not g_cmap.is_empty():
+						saved_cmap = resolve_and_save_tex.call(g_cmap, 512)
+					var saved_dmap := ""
+					if g_dmap.to_lower() != "none" and not g_dmap.is_empty():
+						saved_dmap = resolve_and_save_tex.call(g_dmap, 512)
+					if not g_tex.is_empty():
+						grass_layers_out.append({
+							"id": grass_counter,
+							"range": g_range,
+							"sway_speed": g_sway_spd,
+							"sway_length": g_sway_len,
+							"density": g_density,
+							"min_x": g_min_x, "min_y": g_min_y,
+							"max_x": g_max_x, "max_y": g_max_y,
+							"min_h": g_min_h, "max_h": g_max_h,
+							"texture": g_tex,
+							"color_map": saved_cmap,
+							"density_map": saved_dmap,
+						})
+						grass_counter += 1
+				continue
+
+			# RoR paged tree scatter directive: trees yaw_from, yaw_to, scale_from, scale_to, high_dens, min_dist, max_dist, mesh_name color_map density_map [grid_spacing] [col_mesh]
+			if low_l.begins_with("trees "):
 				var tparts := line.substr(6).split(",")
 				if tparts.size() >= 8:
+					var yaw_from := float(tparts[0].strip_edges())
+					var yaw_to := float(tparts[1].strip_edges())
+					var sc_from := maxf(0.1, float(tparts[2].strip_edges()))
+					var sc_to := maxf(sc_from, float(tparts[3].strip_edges()))
+					var high_d := float(tparts[4].strip_edges())
 					var rtoks := _split_ws(tparts[7].strip_edges())
 					var t_mesh_name := rtoks[0] if rtoks.size() >= 1 else ""
 					var t_dens_name := rtoks[2] if rtoks.size() >= 3 else ""
+					var t_grid := float(rtoks[3]) if (rtoks.size() >= 4 and rtoks[3].is_valid_float()) else 0.0
+					var t_col_name := rtoks[4] if rtoks.size() >= 5 else ""
 					var t_vis: Dictionary = ensure_terrain_mesh.call(t_mesh_name) if not t_mesh_name.is_empty() else {}
+					var t_col: Dictionary = ensure_terrain_mesh.call(t_col_name) if (not t_col_name.is_empty() and t_col_name.to_lower() != "none") else {}
 					var td_ent := _find_zip_entry_ci(entry_map, t_dens_name) if not t_dens_name.is_empty() else ""
 					if not t_vis.is_empty() and not td_ent.is_empty():
 						var dimg := _decode_image_bytes(zr.read_file(td_ent), td_ent)
 						if dimg != null:
-							var grid_n := 36
+							var grid_n := clampi(int(round(world_x / maxf(18.0, absf(t_grid) if absf(t_grid) > 2.0 else 42.0))), 24, 72)
 							dimg.resize(grid_n, grid_n, Image.INTERPOLATE_BILINEAR)
 							var t_cnt := 0
+							var max_trees := 650
 							for gz in range(grid_n):
 								for gx in range(grid_n):
 									var c := dimg.get_pixel(gx, gz)
-									if maxf(c.r, maxf(c.g, c.b)) > 0.10 and t_cnt < 220:
-										var wx := (float(gx) + 0.5) / float(grid_n) * world_x
-										var wz := (float(gz) + 0.5) / float(grid_n) * world_z
-										var hx := clampi(int(wx / world_x * float(hm_side - 1)), 0, hm_side - 1)
-										var hz := clampi(int(wz / world_z * float(hm_side - 1)), 0, hm_side - 1)
-										var wy := (float(hm_samples[hz * hm_side + hx]) / 65535.0) * world_y
-										var yaw := float((gx * 73 + gz * 137) % 360)
-										var sc := 0.85 + float((gx * 31 + gz * 17) % 70) * 0.01
+									var dens := maxf(c.r, maxf(c.g, c.b))
+									if dens > 0.12 and t_cnt < max_trees:
+										var h_hash := float((gx * 73856093 ^ gz * 19349663) & 0xFFFF) / 65535.0
+										var h_hash2 := float((gx * 83492791 ^ gz * 2971215073) & 0xFFFF) / 65535.0
+										var jx := (h_hash - 0.5) * 0.7 if t_grid <= 0.0 else 0.0
+										var jz := (h_hash2 - 0.5) * 0.7 if t_grid <= 0.0 else 0.0
+										var wx := clampf((float(gx) + 0.5 + jx) / float(grid_n) * world_x, 1.0, world_x - 1.0)
+										var wz := clampf((float(gz) + 0.5 + jz) / float(grid_n) * world_z, 1.0, world_z - 1.0)
+										var wy: float = sample_hm_y.call(wx, wz)
+										var yaw := lerpf(yaw_from, yaw_to, h_hash)
+										var sc := lerpf(sc_from, sc_to, h_hash2)
+										var col_arr: Array = []
+										if not t_col.is_empty():
+											col_arr.append({"file": str(t_col["file"]), "ground_model": "concrete"})
 										objects_out.append({
 											"name": "TreePaged_%d" % t_cnt,
-											"pos": [snappedf(wx, 0.01), snappedf(wy - 0.15, 0.01), snappedf(wz, 0.01)],
-											"rot": [0.0, yaw, 0.0],
-											"scale": [snappedf(sc, 0.01), snappedf(sc, 0.01), snappedf(sc, 0.01)],
+											"pos": [snappedf(wx, 0.01), snappedf(wy - 0.10, 0.01), snappedf(wz, 0.01)],
+											"rot": [0.0, snappedf(yaw, 0.1), 0.0],
+											"scale": [snappedf(sc, 0.02), snappedf(sc, 0.02), snappedf(sc, 0.02)],
 											"mode_standard": true,
+											"cast_shadows": false,
 											"visual_mesh": str(t_vis["file"]),
 											"material": str(t_vis["material"]),
-											"collision_meshes": [],
+											"collision_meshes": col_arr,
+											"collision_boxes": [],
 										})
 										t_cnt += 1
 				continue
@@ -2828,6 +3170,11 @@ func _import_terrain_zip(
 				continue
 			var px := float(p0s); var py := float(parts[1].strip_edges()); var pz := float(parts[2].strip_edges())
 			var rx := float(parts[3].strip_edges()); var ry := float(parts[4].strip_edges()); var rz := float(parts[5].strip_edges())
+			if rot_yxz:
+				# Convert RoR rot_yxz (Ry * Rx * Rz) to canonical XYZ Euler so downstream matches 1:1
+				var q_yxz := Quaternion(Vector3.UP, deg_to_rad(ry)) * Quaternion(Vector3.RIGHT, deg_to_rad(rx)) * Quaternion(Vector3.BACK, deg_to_rad(rz))
+				var e_xyz := Basis(q_yxz).get_euler(EULER_ORDER_ZYX)
+				rx = rad_to_deg(e_xyz.x); ry = rad_to_deg(e_xyz.y); rz = rad_to_deg(e_xyz.z)
 			var tail_toks := _split_ws(parts[6].strip_edges())
 			if tail_toks.is_empty():
 				continue
@@ -2873,6 +3220,9 @@ func _import_terrain_zip(
 			var vis_mname := str(odef.get("visual_mesh", "none"))
 			if vis_mname.to_lower() != "none":
 				vis_info = ensure_terrain_mesh.call(vis_mname)
+			var mat_ovr := str(odef.get("mat_override", ""))
+			if not mat_ovr.is_empty():
+				register_terrain_mat.call(mat_ovr)
 			var col_list: Array = []
 			for cm in odef.get("collision_meshes", []):
 				var cmd := cm as Dictionary
@@ -2884,28 +3234,32 @@ func _import_terrain_zip(
 					elif low_name.find("boulder") != -1 or low_name.find("ledge") != -1 or low_name.find("arch") != -1 or low_name.find("rock") != -1:
 						gm = "rock"
 					col_list.append({"file": str(cinfo["file"]), "ground_model": gm})
-			# Support static .odef beginbox / boxcoords collision boxes!
+			# Native RoR collision_boxes (NO bogus -90 deg pitch, preserves exact boxrot & ground_model, skips virtual triggers!)
+			var cbox_list: Array = []
 			for cb in odef.get("collision_boxes", []):
 				var cbd := cb as Dictionary
 				var bc: Array = cbd.get("coords", [])
 				if bc.size() >= 6:
-					var bkey := "odef_box_%s_%d" % [low_name, box_counter]
-					var bfile := bkey + ".rormesh"
-					var bbytes := _build_box_rormesh(float(bc[0]), float(bc[1]), float(bc[2]), float(bc[3]), float(bc[4]), float(bc[5]))
-					_write_bytes(mesh_dst.path_join(bfile), bbytes)
-					col_list.append({"file": bfile, "ground_model": str(cbd.get("ground_model", "concrete"))})
-					box_counter += 1
+					cbox_list.append({
+						"lo": [minf(float(bc[0]), float(bc[1])), minf(float(bc[2]), float(bc[3])), minf(float(bc[4]), float(bc[5]))],
+						"hi": [maxf(float(bc[0]), float(bc[1])), maxf(float(bc[2]), float(bc[3])), maxf(float(bc[4]), float(bc[5]))],
+						"rot": cbd.get("rot", [0.0, 0.0, 0.0]),
+						"rotating": bool(cbd.get("rotating", false)),
+						"ground_model": str(cbd.get("ground_model", "concrete")),
+					})
 
-			if not vis_info.is_empty() or not col_list.is_empty():
+			if not vis_info.is_empty() or not col_list.is_empty() or not cbox_list.is_empty():
 				objects_out.append({
 					"name": odef_name,
 					"pos": [px, py, pz],
 					"rot": [rx, ry, rz],
 					"scale": odef.get("scale", [1.0, 1.0, 1.0]),
 					"mode_standard": bool(odef.get("mode_standard", false)),
+					"cast_shadows": bool(odef.get("cast_shadows", true)),
 					"visual_mesh": str(vis_info.get("file", "")),
-					"material": str(vis_info.get("material", "")),
+					"material": mat_ovr if not mat_ovr.is_empty() else str(vis_info.get("material", "")),
 					"collision_meshes": col_list,
+					"collision_boxes": cbox_list,
 				})
 
 	# Extract map preview image (prefer *-mini.png / *-mini.dds / preview.* / hub_cover.png)
@@ -2955,6 +3309,12 @@ func _import_terrain_zip(
 		"gravity": gravity,
 		"has_water": has_water,
 		"water_line": water_line,
+		"water_bottom_line": water_bottom_line,
+		"ambient_color": ambient_color,
+		"sky_color": sky_color,
+		"caelum_cfg": caelum_cfg,
+		"sandstorm_cubemap": sandstorm_cubemap,
+		"sight_range": sight_range,
 		"heightmap": heightmap_rel,
 		"heightmap_r16": heightmap_r16_rel,
 		"heightmap_size": heightmap_size,
@@ -2962,6 +3322,7 @@ func _import_terrain_zip(
 		"ground_map_size": ground_map_size,
 		"ground_palette": ground_palette,
 		"terrain_splat": terrain_splat_out,
+		"grass_layers": grass_layers_out,
 		"preview": preview_rel,
 		"materials": materials_out,
 		"objects": objects_out,

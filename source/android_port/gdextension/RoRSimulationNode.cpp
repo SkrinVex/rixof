@@ -80,6 +80,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
     ClassDB::bind_method(D_METHOD("get_water_level"), &RoRSimulationNode::get_water_level);
     ClassDB::bind_method(D_METHOD("add_terrain_collision_mesh", "rormesh_bytes", "pos", "rot_deg", "scale", "mode_standard", "ground_model_name"), &RoRSimulationNode::add_terrain_collision_mesh);
+    ClassDB::bind_method(D_METHOD("add_terrain_collision_box", "pos", "rot_deg", "lo", "hi", "box_rot_deg", "is_rotating", "is_virtual", "scale", "ground_model_name"), &RoRSimulationNode::add_terrain_collision_box);
     ClassDB::bind_method(D_METHOD("build_static_rormesh", "rormesh_bytes"), &RoRSimulationNode::build_static_rormesh);
     ClassDB::bind_method(D_METHOD("build_static_rormesh_info", "rormesh_bytes"), &RoRSimulationNode::build_static_rormesh_info);
     ClassDB::bind_method(D_METHOD("build_spatial_super_batches", "entries", "cell_size"), &RoRSimulationNode::build_spatial_super_batches, DEFVAL(300.0));
@@ -431,6 +432,29 @@ int RoRSimulationNode::add_terrain_collision_mesh(
         Ogre::Vector3(rot_deg.x, rot_deg.y, rot_deg.z),
         Ogre::Vector3(scale.x, scale.y, scale.z),
         mode_standard,
+        to_std_string(ground_model_name));
+}
+
+int RoRSimulationNode::add_terrain_collision_box(
+    const Vector3& pos,
+    const Vector3& rot_deg,
+    const Vector3& lo,
+    const Vector3& hi,
+    const Vector3& box_rot_deg,
+    bool is_rotating,
+    bool is_virtual,
+    const Vector3& scale,
+    const String& ground_model_name)
+{
+    return m_world.AddTerrainCollisionBox(
+        Ogre::Vector3(pos.x, pos.y, pos.z),
+        Ogre::Vector3(rot_deg.x, rot_deg.y, rot_deg.z),
+        Ogre::Vector3(lo.x, lo.y, lo.z),
+        Ogre::Vector3(hi.x, hi.y, hi.z),
+        Ogre::Vector3(box_rot_deg.x, box_rot_deg.y, box_rot_deg.z),
+        is_rotating,
+        is_virtual,
+        Ogre::Vector3(scale.x, scale.y, scale.z),
         to_std_string(ground_model_name));
 }
 
@@ -1127,14 +1151,25 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
     if (wy <= 2.5f || ct.GetGridW() < 128)
         return out;
 
-    const int div = std::clamp(grid_div, 2, 12);
-    // High-accuracy chunk grid (504x504 on <=1.5km maps like Auriga -> ~2.0m/quad matching 513x513 heightmap 1:1;
-    // 384x384 on 3km Wild West -> sharp ridges/hills). Each chunk ALSO builds a 16x-lighter LOD1 mesh (step=4)
-    // for distant chunks so near-car ground stays 100% sharp while GPU triangle load drops ~70-80%!
-    const int target_total = (wx <= 1500.0f) ? 504 : 384;
-    int sub_segs = std::max(16, target_total / div);
-    sub_segs = ((sub_segs + 3) / 4) * 4; // Divisible by 4 for exact LOD0/LOD1 boundary alignment
-    const int lod_step = 4;
+    const int hm_segs = std::max(64, std::min(ct.GetGridW() - 1, 1024));
+    // Exact 1:1 alignment between visual chunk vertices and physics heightmap grid!
+    // 513x513 -> div=8 (64x64/chunk = 512 total); 1025x1025 -> div=16 (64x64/chunk = 1024 total).
+    // ZERO visual-vs-physics bumps, dips, or sunken wheels on hills & canyon roads!
+    int div = (hm_segs >= 1024) ? 16 : ((hm_segs >= 256) ? 8 : std::clamp(grid_div, 2, 8));
+    if (hm_segs % div != 0)
+    {
+        for (int cand : {16, 12, 10, 8, 6, 4})
+        {
+            if (hm_segs % cand == 0 && (hm_segs / cand) <= 80 && (hm_segs / cand) >= 16)
+            {
+                div = cand;
+                break;
+            }
+        }
+    }
+    int sub_segs = std::max(16, hm_segs / div);
+    if ((sub_segs % 2) != 0) sub_segs += 1;
+    const int lod_step = 2; // Crisp 2x LOD1 (never coarse 30m triangles!)
     const int lod_segs = sub_segs / lod_step;
     const int total_segs = div * sub_segs;
     const float inv_total = 1.0f / static_cast<float>(total_segs);

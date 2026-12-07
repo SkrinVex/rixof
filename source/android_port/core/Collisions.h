@@ -100,7 +100,8 @@ public:
         Ogre::Vector3 l,
         Ogre::Vector3 h,
         Ogre::Vector3 sr = Ogre::Vector3::ZERO,
-        Ogre::Vector3 sc = Ogre::Vector3::UNIT_SCALE);
+        Ogre::Vector3 sc = Ogre::Vector3::UNIT_SCALE,
+        ground_model_t* gm = nullptr);
 
     int addCollisionTri(Ogre::Vector3 p1, Ogre::Vector3 p2, Ogre::Vector3 p3, ground_model_t* gm = nullptr);
     int addCollisionMeshFromRaw(

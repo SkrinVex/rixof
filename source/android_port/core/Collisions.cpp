@@ -280,7 +280,8 @@ int Collisions::addCollisionBox(
     Vector3 l,
     Vector3 h,
     Vector3 sr,
-    Vector3 sc)
+    Vector3 sc,
+    ground_model_t* gm)
 {
     Quaternion rotation = Quaternion(Degree(rot.x), Vector3::UNIT_X) * Quaternion(Degree(rot.y), Vector3::UNIT_Y) * Quaternion(Degree(rot.z), Vector3::UNIT_Z);
     int coll_box_index = static_cast<int>(m_collision_boxes.size());
@@ -288,9 +289,14 @@ int Collisions::addCollisionBox(
     coll_box.enabled = true;
     coll_box.relo = l * sc;
     coll_box.rehi = h * sc;
+    // Ensure lo <= hi per axis even if negative scale flips bounds
+    if (coll_box.relo.x > coll_box.rehi.x) std::swap(coll_box.relo.x, coll_box.rehi.x);
+    if (coll_box.relo.y > coll_box.rehi.y) std::swap(coll_box.relo.y, coll_box.rehi.y);
+    if (coll_box.relo.z > coll_box.rehi.z) std::swap(coll_box.relo.z, coll_box.rehi.z);
     coll_box.selfcenter = (coll_box.relo + coll_box.rehi) * 0.5f;
     coll_box.center = pos;
     coll_box.virt = virt;
+    coll_box.gm = gm ? gm : defaultgm;
 
     if (rotating)
     {
@@ -418,6 +424,7 @@ int Collisions::addCollisionMeshFromRaw(
     if (!gm) gm = defaultgm;
     int added = 0;
     const size_t nVerts = positions.size();
+    const bool flipWinding = (scale.x * scale.y * scale.z) < 0.0f;
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
         uint32_t i0 = indices[i];
@@ -427,6 +434,7 @@ int Collisions::addCollisionMeshFromRaw(
         Vector3 v0 = pos + q * (positions[i0] * scale);
         Vector3 v1 = pos + q * (positions[i1] * scale);
         Vector3 v2 = pos + q * (positions[i2] * scale);
+        if (flipWinding) std::swap(v1, v2);
         if (addCollisionTri(v0, v1, v2, gm) >= 0)
             added++;
     }
@@ -959,8 +967,9 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                         if (cbox->selfrotated) normal = cbox->selfrot * normal;
                         if (cbox->refined) normal = cbox->rot * normal;
 
-                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
-                        node->nd_last_collision_gm = defaultgm;
+                        ground_model_t* boxGm = cbox->gm ? cbox->gm : defaultgm;
+                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
+                        node->nd_last_collision_gm = boxGm;
                     }
                 }
                 else
@@ -979,8 +988,9 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                     t = cbox->hi.y - node->AbsPosition.y;
                     if (t < min) { min = t; normal = Vector3(0, 1, 0); }
 
-                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, defaultgm);
-                    node->nd_last_collision_gm = defaultgm;
+                    ground_model_t* boxGm = cbox->gm ? cbox->gm : defaultgm;
+                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
+                    node->nd_last_collision_gm = boxGm;
                 }
             }
         }
@@ -995,7 +1005,8 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                 continue;
 
             Vector3 point = ctri->forward * (node->AbsPosition - ctri->a);
-            if (point.x >= 0 && point.y >= 0 && (point.x + point.y) <= 1.0f && point.z < 0 && point.z > -0.1f)
+            // Tiny 1.5e-4 barycentric edge epsilon eliminates wheel snag/fall-through on shared road triangle seams!
+            if (point.x >= -1.5e-4f && point.y >= -1.5e-4f && (point.x + point.y) <= 1.00015f && point.z < 0.0f && point.z > -0.14f)
             {
                 if (-point.z < minctridist)
                 {

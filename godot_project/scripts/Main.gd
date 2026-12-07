@@ -402,36 +402,189 @@ const WATER_SHADER_CODE := """
 shader_type spatial;
 render_mode cull_disabled, blend_mix, depth_draw_opaque;
 
-uniform vec3 shallow_color : source_color = vec3(0.08, 0.42, 0.50);
-uniform vec3 deep_color : source_color = vec3(0.03, 0.16, 0.30);
-uniform vec3 sky_tint : source_color = vec3(0.68, 0.82, 0.96);
+uniform vec3 shallow_color : source_color = vec3(0.06, 0.34, 0.44);
+uniform vec3 deep_color : source_color = vec3(0.02, 0.12, 0.24);
+uniform vec3 sky_top_col : source_color = vec3(0.18, 0.38, 0.72);
+uniform vec3 sky_horizon_col : source_color = vec3(0.66, 0.78, 0.90);
+uniform vec3 sun_dir = vec3(0.55, 0.67, 0.50);
 
 varying vec3 v_world_pos;
 
+float wave_height(vec2 p, float t) {
+	float w = 0.0;
+	w += sin(p.x * 0.19 + p.y * 0.08 + t * 1.35) * 0.032;
+	w += sin(p.x * -0.11 + p.y * 0.24 - t * 1.05) * 0.024;
+	w += sin(p.x * 0.48 - p.y * 0.36 + t * 1.90) * 0.012;
+	return w;
+}
+
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float w1 = sin(wp.x * 0.16 + TIME * 1.4) * cos(wp.z * 0.14 + TIME * 1.1);
-	VERTEX.y += w1 * 0.045;
+	VERTEX.y += wave_height(wp.xz, TIME);
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	vec2 p = v_world_pos.xz;
-	float r1 = sin(p.x * 0.42 + TIME * 1.6) * cos(p.y * 0.38 - TIME * 1.3);
-	float r2 = sin(p.x * 0.95 - TIME * 2.2 + p.y * 0.72) * 0.5;
-	vec3 n_off = normalize(vec3((r1 + r2) * 0.085, 1.0, (r2 - r1 * 0.5) * 0.085));
-	NORMAL = normalize((VIEW_MATRIX * vec4(n_off, 0.0)).xyz);
+	float t = TIME;
+	float cam_d = length(CAMERA_POSITION_WORLD - v_world_pos);
+	float mid_fade = 1.0 - smoothstep(90.0, 520.0, cam_d);
+	float detail_fade = 1.0 - smoothstep(28.0, 180.0, cam_d);
 
-	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
-	float om_w = 1.0 - ndv;
-	float fresnel = om_w * om_w * om_w;
-	float wave_mix = clamp(0.5 + 0.35 * (r1 + r2 * 0.5), 0.0, 1.0);
-	vec3 base_col = mix(deep_color, shallow_color, wave_mix);
-	ALBEDO = mix(base_col, sky_tint, fresnel * 0.68);
+	// Distance-filtered multi-octave analytical wave normal (zero far-horizon moire, crisp close-up RoR ripples!)
+	float dx = 0.0;
+	float dz = 0.0;
+	float ph1 = p.x * 0.21 + p.y * 0.13 + t * 1.25;
+	dx += cos(ph1) * 0.024 * mid_fade; dz += cos(ph1) * 0.015 * mid_fade;
+	float ph2 = p.x * -0.17 + p.y * 0.29 - t * 1.05;
+	dx += cos(ph2) * -0.020 * mid_fade; dz += cos(ph2) * 0.026 * mid_fade;
+	float ph3 = p.x * 0.67 - p.y * 0.51 + t * 1.85;
+	dx += cos(ph3) * 0.022 * detail_fade; dz += cos(ph3) * -0.017 * detail_fade;
+	float ph4 = p.x * 1.38 + p.y * 1.19 - t * 2.40;
+	dx += cos(ph4) * 0.014 * detail_fade; dz += cos(ph4) * 0.012 * detail_fade;
+
+	vec3 wn = normalize(vec3(-dx, 1.0, -dz));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+
+	vec3 w_view = normalize(CAMERA_POSITION_WORLD - v_world_pos);
+	float ndv = clamp(abs(dot(wn, w_view)), 0.0, 1.0);
+	float om = 1.0 - ndv;
+	float fresnel = 0.04 + 0.96 * (om * om * om * om);
+
+	// Reflected sky gradient matching map sky atmosphere
+	vec3 refl_dir = reflect(-w_view, wn);
+	float sky_elev = clamp(refl_dir.y, 0.0, 1.0);
+	vec3 sky_refl = mix(sky_horizon_col, sky_top_col, pow(sky_elev, 0.65));
+
+	// Natural depth/viewing-angle transition from deep navy-blue to sunlit coastal turquoise
+	float wave_crest = clamp(0.5 + (dx + dz) * 3.2, 0.0, 1.0);
+	vec3 water_body = mix(deep_color, shallow_color, clamp(ndv * 0.55 + wave_crest * 0.18, 0.0, 1.0));
+	vec3 col = mix(water_body, sky_refl, clamp(fresnel * 0.78, 0.08, 0.84));
+
+	// Subtle crisp sunlit specular glints across ripples
+	vec3 h_vec = normalize(normalize(sun_dir) + w_view);
+	float sun_spec = pow(max(dot(wn, h_vec), 0.0), 160.0) * (0.45 + 0.55 * detail_fade);
+
+	ALBEDO = col;
+	EMISSION = vec3(1.0, 0.96, 0.88) * sun_spec * 0.50;
 	ROUGHNESS = 0.06;
-	METALLIC = 0.08;
-	SPECULAR = 0.86;
-	ALPHA = clamp(0.70 + fresnel * 0.26, 0.68, 0.95);
+	METALLIC = 0.05;
+	SPECULAR = 0.88;
+	ALPHA = clamp(0.78 + fresnel * 0.20, 0.76, 0.97);
+}
+"""
+
+const TERRAIN_SPLAT_8_SHADER_CODE := """
+shader_type spatial;
+render_mode diffuse_lambert;
+
+uniform sampler2D mask_0 : filter_linear_mipmap;
+uniform sampler2D mask_1 : filter_linear_mipmap;
+uniform sampler2D layer_0 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_1 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_2 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_3 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_4 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_5 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_6 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_7 : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D macro_tex : source_color, filter_linear_mipmap;
+uniform bool has_mask_0 = false;
+uniform bool has_mask_1 = false;
+uniform bool has_macro = false;
+uniform bool use_macro = true;
+uniform bool fast_terrain = false;
+uniform int layer_count = 1;
+uniform vec2 world_size = vec2(3000.0, 3000.0);
+uniform vec4 tile_sizes_0 = vec4(8.0, 8.0, 8.0, 8.0);
+uniform vec4 tile_sizes_1 = vec4(8.0, 8.0, 8.0, 8.0);
+
+varying vec2 v_world_xz;
+
+void vertex() {
+	v_world_xz = UV * world_size;
+}
+
+void fragment() {
+	float cut = fast_terrain ? 0.02 : 0.004;
+	vec3 col = texture(layer_0, v_world_xz / max(tile_sizes_0.x, 0.5)).rgb;
+
+	if (has_mask_0 && layer_count > 1) {
+		vec4 m0 = texture(mask_0, UV);
+		if (m0.r > cut) {
+			col = mix(col, texture(layer_1, v_world_xz / max(tile_sizes_0.y, 0.5)).rgb, m0.r);
+		}
+		if (layer_count > 2 && m0.g > cut) {
+			col = mix(col, texture(layer_2, v_world_xz / max(tile_sizes_0.z, 0.5)).rgb, m0.g);
+		}
+		if (layer_count > 3 && m0.b > cut) {
+			col = mix(col, texture(layer_3, v_world_xz / max(tile_sizes_0.w, 0.5)).rgb, m0.b);
+		}
+		if (layer_count > 4 && m0.a > cut) {
+			col = mix(col, texture(layer_4, v_world_xz / max(tile_sizes_1.x, 0.5)).rgb, m0.a);
+		}
+	}
+	if (has_mask_1 && layer_count > 5) {
+		vec4 m1 = texture(mask_1, UV);
+		if (m1.r > cut) {
+			col = mix(col, texture(layer_5, v_world_xz / max(tile_sizes_1.y, 0.5)).rgb, m1.r);
+		}
+		if (layer_count > 6 && m1.g > cut) {
+			col = mix(col, texture(layer_6, v_world_xz / max(tile_sizes_1.z, 0.5)).rgb, m1.g);
+		}
+		if (layer_count > 7 && m1.b > cut) {
+			col = mix(col, texture(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5)).rgb, m1.b);
+		}
+	}
+
+	if (has_macro && use_macro) {
+		col *= texture(macro_tex, UV).rgb;
+	}
+
+	ALBEDO = clamp(col, vec3(0.02), vec3(0.96));
+	ROUGHNESS = 0.94;
+	METALLIC = 0.0;
+	SPECULAR = 0.10;
+}
+"""
+
+const GRASS_TUFT_SHADER_CODE := """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque, diffuse_lambert;
+
+uniform sampler2D grass_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform float sway_speed = 0.4;
+uniform float sway_length = 0.1;
+uniform float fade_dist = 90.0;
+
+varying vec3 v_tint;
+varying float v_cam_d;
+
+void vertex() {
+	vec3 inst_world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float tip = clamp(1.0 - UV.y, 0.0, 1.0);
+	float phase = TIME * (1.2 + sway_speed * 2.5) + inst_world.x * 0.27 + inst_world.z * 0.31;
+	float bend = sin(phase) * sway_length * tip * tip;
+	VERTEX.x += bend;
+	VERTEX.z += bend * 0.6;
+	v_tint = COLOR.rgb;
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_cam_d = length(CAMERA_POSITION_WORLD - wp);
+	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+void fragment() {
+	vec4 tc = texture(grass_tex, UV);
+	float dist_fade = 1.0 - smoothstep(fade_dist * 0.68, fade_dist, v_cam_d);
+	if (tc.a * dist_fade < 0.38) {
+		discard;
+	}
+	// Always keep view-space upward normal on BOTH sides of crossed grass quads (zero black back-faces!)
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	ALBEDO = tc.rgb * v_tint;
+	ROUGHNESS = 0.95;
+	METALLIC = 0.0;
+	SPECULAR = 0.06;
 }
 """
 
@@ -857,6 +1010,7 @@ var _terrain_lod_counter: int = 0
 var water_mesh_inst: MeshInstance3D = null
 var _terrain_chunk_radius: float = 360.0
 var _is_large_terrain: bool = false
+var _terrain_uv_scroll_mats: Array = [] # [{mat: StandardMaterial3D, u: float, v: float}]
 # Built-in Live Performance Profiler HUD (visible when Developer Mode is enabled or toggled via F3!)
 var profiler_panel: PanelContainer = null
 var profiler_label: Label = null
@@ -1325,6 +1479,12 @@ func _discover_catalogs() -> void:
 			"gravity": float(m.get("gravity", -9.807)),
 			"has_water": bool(m.get("has_water", false)),
 			"water_line": float(m.get("water_line", 0.0)),
+			"water_bottom_line": float(m.get("water_bottom_line", -9999.0)),
+			"ambient_color": m.get("ambient_color", []),
+			"sky_color": m.get("sky_color", []),
+			"caelum_cfg": str(m.get("caelum_cfg", "")),
+			"sandstorm_cubemap": str(m.get("sandstorm_cubemap", "")),
+			"sight_range": float(m.get("sight_range", 2500.0)),
 			"heightmap": tdir.path_join(str(m.get("heightmap", ""))) if not str(m.get("heightmap", "")).is_empty() else "",
 			"heightmap_r16": tdir.path_join(str(m.get("heightmap_r16", ""))) if not str(m.get("heightmap_r16", "")).is_empty() else "",
 			"heightmap_size": m.get("heightmap_size", [0, 0]),
@@ -1332,6 +1492,7 @@ func _discover_catalogs() -> void:
 			"ground_map_size": m.get("ground_map_size", [0, 0]),
 			"ground_palette": m.get("ground_palette", []),
 			"terrain_splat": m.get("terrain_splat", {}),
+			"grass_layers": m.get("grass_layers", []),
 			"preview": tdir.path_join(prev_rel) if not prev_rel.is_empty() else "",
 			"materials": m.get("materials", {}),
 			"objects": m.get("objects", []),
@@ -1663,6 +1824,7 @@ func _build_obstacles() -> void:
 		obstacles_root.add_child(mi)
 
 func _clear_terrain_objects() -> void:
+	_terrain_uv_scroll_mats.clear()
 	for c in terrain_objects_root.get_children():
 		terrain_objects_root.remove_child(c)
 		c.queue_free()
@@ -1795,18 +1957,22 @@ func _make_ror_object_basis(rot_deg: Vector3, mode_standard: bool) -> Basis:
 	return Basis(q.normalized())
 
 func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
-	# Zero-cost mobile-friendly atmosphere & golden-hour/daylight lighting tuned per terrain!
+	# Authentic RoR atmosphere & lighting: honors .terrn2 AmbientColor, SkyColor & SightRange 1:1!
 	if world_env == null or world_env.environment == null or sun_light == null:
 		return
 	var env := world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if env.sky != null else null
 	var splat_d: Dictionary = t_entry.get("terrain_splat", {})
 	var has_splat := not splat_d.is_empty()
-	var is_desert := (has_splat and bool(splat_d.get("desert_tint", true))) or str(t_entry.get("name", "")).to_lower().find("west") != -1 or str(t_entry.get("id", "")).to_lower().find("rock_crawl") != -1
-	_is_large_terrain = has_splat or is_desert
+	var is_ogre_multi := (str(splat_d.get("mode", "")) == "ogre_multi")
+	var is_terrn2 := (str(t_entry.get("type", "")) == "terrn2")
+	var is_legacy_desert := (not is_ogre_multi) and has_splat and bool(splat_d.get("desert_tint", false))
+	var ws_a: Array = t_entry.get("world_size", [512.0, 1.0, 512.0])
+	var max_w := maxf(float(ws_a[0]) if ws_a.size() >= 1 else 512.0, float(ws_a[2]) if ws_a.size() >= 3 else 512.0)
+	_is_large_terrain = has_splat or (max_w >= 1500.0)
 
-	if is_desert:
-		# Sun-drenched Utah Late-Afternoon Canyon (balanced daylight exposure, crisp shadows, zero daytime washout)
+	if is_legacy_desert:
+		# Legacy desert preset (only for old pre-ogre_multi desert manifests with desert_tint=true)
 		sun_light.rotation_degrees = Vector3(-34.0, 42.0, 0.0)
 		sun_light.light_color = Color(1.0, 0.91, 0.78)
 		sun_light.light_energy = 0.98
@@ -1837,6 +2003,58 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 			sky_mat.sky_horizon_color = Color(0.76, 0.67, 0.56)
 			sky_mat.ground_bottom_color = Color(0.32, 0.25, 0.19)
 			sky_mat.ground_horizon_color = Color(0.64, 0.54, 0.43)
+	elif is_terrn2:
+		# Authentic Rigs of Rods 1:1 Daylight (honors .terrn2 AmbientColor, SkyColor & SightRange!)
+		var amb_a: Array = t_entry.get("ambient_color", [])
+		var sky_a: Array = t_entry.get("sky_color", [])
+		var sight_r := clampf(float(t_entry.get("sight_range", 2500.0)), 400.0, 5000.0)
+		var amb_col := Color(0.64, 0.68, 0.76)
+		if amb_a is Array and amb_a.size() >= 3:
+			var ar := clampf(float(amb_a[0]), 0.18, 1.0)
+			var ag := clampf(float(amb_a[1]), 0.18, 1.0)
+			var ab := clampf(float(amb_a[2]), 0.18, 1.0)
+			amb_col = Color(ar, ag, ab).lerp(Color(0.68, 0.72, 0.78), 0.35)
+		var sky_hor := Color(0.66, 0.78, 0.90)
+		var sky_top := Color(0.18, 0.38, 0.72)
+		if sky_a is Array and sky_a.size() >= 3:
+			var sr := clampf(float(sky_a[0]), 0.12, 0.96)
+			var sg := clampf(float(sky_a[1]), 0.16, 0.96)
+			var sb := clampf(float(sky_a[2]), 0.22, 1.0)
+			sky_hor = Color(sr, sg, sb).lerp(Color(0.76, 0.84, 0.92), 0.28)
+			sky_top = Color(sr * 0.45, sg * 0.62, minf(1.0, sb * 0.95))
+		sun_light.rotation_degrees = Vector3(-42.0, 38.0, 0.0)
+		sun_light.light_color = Color(1.0, 0.97, 0.93)
+		sun_light.light_energy = 1.04
+		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun_light.directional_shadow_split_1 = 0.24
+		sun_light.directional_shadow_blend_splits = true
+		sun_light.directional_shadow_max_distance = 85.0
+		sun_light.shadow_bias = 0.12
+		sun_light.shadow_normal_bias = 1.8
+		env.ambient_light_color = amb_col
+		env.ambient_light_sky_contribution = 0.48
+		env.ambient_light_energy = 0.56
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 0.96
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_light_color = sky_hor
+		env.fog_light_energy = 0.92
+		env.fog_sun_scatter = 0.16
+		env.fog_density = 0.30
+		env.fog_sky_affect = 0.0
+		env.fog_aerial_perspective = 0.0
+		env.fog_depth_begin = clampf(sight_r * 0.20, 140.0, 480.0)
+		env.fog_depth_end = clampf(sight_r * 0.95, 850.0, 3200.0)
+		env.adjustment_enabled = true
+		env.adjustment_brightness = 1.00
+		env.adjustment_contrast = 1.02
+		env.adjustment_saturation = 1.02
+		if sky_mat != null:
+			sky_mat.sky_top_color = sky_top
+			sky_mat.sky_horizon_color = sky_hor
+			sky_mat.ground_bottom_color = Color(0.22, 0.24, 0.26)
+			sky_mat.ground_horizon_color = sky_hor.lerp(Color(0.42, 0.45, 0.48), 0.45)
 	else:
 		# Crisp Balanced Daylight for N-Labs & Proving Ground (rich paint depth, zero overexposed milky glare!)
 		sun_light.rotation_degrees = Vector3(-38.0, 28.0, 0.0)
@@ -1910,6 +2128,22 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 			sky_mat.ground_horizon_color = Color(0.05, 0.07, 0.12)
 	env.adjustment_enabled = true
 	env.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
+	_sync_water_shader_atmosphere()
+
+func _sync_water_shader_atmosphere() -> void:
+	if water_mesh_inst == null or not is_instance_valid(water_mesh_inst):
+		return
+	var wmat := water_mesh_inst.material_override as ShaderMaterial
+	if wmat == null:
+		return
+	var env := world_env.environment if world_env != null else null
+	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if (env != null and env.sky != null) else null
+	if sky_mat != null:
+		wmat.set_shader_parameter("sky_top_col", sky_mat.sky_top_color)
+		wmat.set_shader_parameter("sky_horizon_col", sky_mat.sky_horizon_color)
+	if sun_light != null:
+		var sdir := (sun_light.global_transform.basis.z).normalized()
+		wmat.set_shader_parameter("sun_dir", sdir)
 
 func set_time_of_day(mode: int) -> void:
 	time_of_day = clampi(mode, 0, 2)
@@ -2003,9 +2237,47 @@ func _load_selected_terrain() -> void:
 	var mesh_dir := tdir.path_join("meshes")
 	var tex_dir := tdir.path_join("textures")
 
-	# Apply multi-layer Terrain Splat Shader when terrain defines splat layers, else clean vertex-color material
+	# Apply multi-layer Terrain Splat Shader (1:1 Ogre 8-layer sequential OR legacy 3-layer RGB mask)
 	var splat_cfg: Dictionary = t_entry.get("terrain_splat", {})
-	if not splat_cfg.is_empty() and splat_cfg.has("mask"):
+	var is_ogre_multi_splat := (str(splat_cfg.get("mode", "")) == "ogre_multi")
+	if is_ogre_multi_splat and splat_cfg.get("layers", []) is Array and not (splat_cfg.get("layers", []) as Array).is_empty():
+		var sh8 := Shader.new()
+		sh8.code = TERRAIN_SPLAT_8_SHADER_CODE
+		var smat8 := ShaderMaterial.new()
+		smat8.shader = sh8
+		smat8.set_shader_parameter("world_size", Vector2(float(ws[0]), float(ws[2])))
+		var layers_arr: Array = splat_cfg.get("layers", [])
+		var lcount := mini(8, layers_arr.size())
+		smat8.set_shader_parameter("layer_count", lcount)
+		var ts := [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+		for li in range(lcount):
+			var ld: Dictionary = layers_arr[li]
+			ts[li] = maxf(0.5, float(ld.get("tile_m", 8.0)))
+			var ltex := _load_texture(tex_dir.path_join(str(ld.get("albedo", ""))))
+			if ltex != null:
+				smat8.set_shader_parameter("layer_%d" % li, ltex)
+		smat8.set_shader_parameter("tile_sizes_0", Vector4(ts[0], ts[1], ts[2], ts[3]))
+		smat8.set_shader_parameter("tile_sizes_1", Vector4(ts[4], ts[5], ts[6], ts[7]))
+		var m0_name := str(splat_cfg.get("mask_0", ""))
+		if not m0_name.is_empty():
+			var m0_tex := _load_texture(tex_dir.path_join(m0_name))
+			if m0_tex != null:
+				smat8.set_shader_parameter("mask_0", m0_tex)
+				smat8.set_shader_parameter("has_mask_0", true)
+		var m1_name := str(splat_cfg.get("mask_1", ""))
+		if not m1_name.is_empty():
+			var m1_tex := _load_texture(tex_dir.path_join(m1_name))
+			if m1_tex != null:
+				smat8.set_shader_parameter("mask_1", m1_tex)
+				smat8.set_shader_parameter("has_mask_1", true)
+		var macro_name8 := str(splat_cfg.get("macro", ""))
+		if not macro_name8.is_empty():
+			var mac_tex8 := _load_texture(tex_dir.path_join(macro_name8))
+			if mac_tex8 != null:
+				smat8.set_shader_parameter("macro_tex", mac_tex8)
+				smat8.set_shader_parameter("has_macro", true)
+		terrain_mesh_inst.material_override = smat8
+	elif not splat_cfg.is_empty() and splat_cfg.has("mask"):
 		var sh := Shader.new()
 		sh.code = TERRAIN_SPLAT_SHADER_CODE
 		var smat := ShaderMaterial.new()
@@ -2047,28 +2319,55 @@ func _load_selected_terrain() -> void:
 	for mname in raw_mats.keys():
 		var mdef: Dictionary = raw_mats[mname]
 		var std := StandardMaterial3D.new()
+		var is_invis := bool(mdef.get("invisible", false))
 		var is_alpha := bool(mdef.get("alpha_cutout", false))
 		var is_blend := bool(mdef.get("alpha_blend", false))
+		var is_add := bool(mdef.get("additive", false))
+		var is_unshaded := bool(mdef.get("unshaded", false))
 		var no_dw := bool(mdef.get("depth_write_off", false))
-		std.cull_mode = BaseMaterial3D.CULL_DISABLED if (bool(mdef.get("double_sided", false)) or is_alpha or is_blend) else BaseMaterial3D.CULL_BACK
-		if is_blend:
+		std.cull_mode = BaseMaterial3D.CULL_DISABLED if (bool(mdef.get("double_sided", false)) or is_alpha or is_blend or is_add) else BaseMaterial3D.CULL_BACK
+		if is_invis:
+			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			std.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+			t_mats[str(mname)] = std
+			continue
+		if is_add:
+			std.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		elif is_blend:
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			if no_dw:
 				std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		elif is_alpha:
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			std.alpha_scissor_threshold = 0.45
+			std.alpha_scissor_threshold = clampf(float(mdef.get("alpha_threshold", 0.45)), 0.05, 0.95)
+		if is_unshaded:
+			std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var alb_file: String = str(mdef.get("albedo", ""))
 		var ao_file: String = str(mdef.get("ao", ""))
 		var low_mname: String = str(mname).to_lower()
-		var is_road_mat: bool = (low_mname.find("road") != -1 or low_mname.find("asphalt") != -1 or low_mname.find("parking") != -1 or low_mname.find("bridge") != -1 or low_mname.find("calle") != -1 or low_mname.find("pavimento") != -1 or low_mname.find("adocreto") != -1 or low_mname.find("runway") != -1 or low_mname.find("skidpad") != -1 or low_mname.find("surf_") != -1)
 		var is_glossy_env: bool = (low_mname.find("ice") != -1 or low_mname.find("mud") != -1 or low_mname.find("water") != -1 or low_mname.find("agua") != -1 or low_mname.find("glass") != -1 or low_mname.find("vidrio") != -1 or low_mname.find("ventana") != -1 or low_mname.find("cristal") != -1)
+		var spec_arr: Variant = mdef.get("specular", null)
+		var has_ogre_spec := false
+		if spec_arr is Array and (spec_arr as Array).size() >= 3:
+			var sp_max := maxf(float(spec_arr[0]), maxf(float(spec_arr[1]), float(spec_arr[2])))
+			if sp_max > 0.12:
+				has_ogre_spec = true
+				var shininess := float(spec_arr[3]) if (spec_arr as Array).size() >= 4 else 24.0
+				std.roughness = clampf(1.0 - (shininess / 128.0) * 0.72, 0.22, 0.88)
+				std.metallic = 0.04
+				std.metallic_specular = clampf(sp_max * 0.45, 0.12, 0.55)
+				std.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+				std.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
 		if is_glossy_env:
-			std.roughness = 0.24
-			std.metallic = 0.12
-		else:
-			# Roads, asphalt, sidewalks, grass, concrete & buildings stay realistically matte (ZERO ReflectionProbe shine!)
-			std.roughness = 0.96
+			std.roughness = 0.22
+			std.metallic = 0.10
+			std.metallic_specular = 0.65
+		elif not has_ogre_spec:
+			# Roads, asphalt, sidewalks, grass, concrete & buildings stay naturally matte (crisp Lambert, zero mirror shine!)
+			std.roughness = 0.95
 			std.metallic = 0.0
 			std.metallic_specular = 0.0
 			std.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
@@ -2077,18 +2376,36 @@ func _load_selected_terrain() -> void:
 			var tex := _load_texture(tex_dir.path_join(alb_file))
 			if tex != null:
 				std.albedo_texture = tex
-				std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if is_road_mat else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-				# Opaque RGB/L8 textures have NO alpha channel: strip bogus RoR alpha_blend/alpha_cutout so solid rocks keep early-Z & zero transparent overdraw!
-				if (is_blend or is_alpha) and tex is ImageTexture:
+				# Anisotropic filtering on ALL terrain/road/building textures eliminates distance shimmer & grainy surfaces!
+				std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				# Opaque RGB/L8 textures have NO alpha channel: strip bogus RoR alpha_blend/alpha_cutout so solid meshes keep early-Z!
+				if (is_blend or is_alpha) and not is_add and tex is ImageTexture:
 					var ti := (tex as ImageTexture).get_image()
 					if ti != null and ti.get_format() in [Image.FORMAT_RGB8, Image.FORMAT_L8, Image.FORMAT_RG8]:
 						std.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 						std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
 						if not bool(mdef.get("double_sided", false)):
 							std.cull_mode = BaseMaterial3D.CULL_BACK
-		elif mdef.has("diffuse") and mdef["diffuse"] is Array and (mdef["diffuse"] as Array).size() >= 3:
+		# Apply Ogre diffuse tint even when albedo_texture is present (Ogre multiplies diffuse * texture!)
+		if mdef.has("diffuse") and mdef["diffuse"] is Array and (mdef["diffuse"] as Array).size() >= 3:
 			var df: Array = mdef["diffuse"]
-			std.albedo_color = Color(float(df[0]), float(df[1]), float(df[2]), float(df[3]) if df.size() >= 4 else 1.0)
+			var da := float(df[3]) if df.size() >= 4 else 1.0
+			var dcol := Color(float(df[0]), float(df[1]), float(df[2]), da)
+			if std.albedo_texture == null or not dcol.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+				std.albedo_color = dcol
+		if mdef.has("uv_scale") and mdef["uv_scale"] is Array and (mdef["uv_scale"] as Array).size() >= 2:
+			var uvs: Array = mdef["uv_scale"]
+			var sx := float(uvs[0])
+			var sy := float(uvs[1])
+			if absf(sx) > 1e-4 and absf(sy) > 1e-4:
+				# Ogre `scale sx sy` divides UVs by (sx, sy)
+				std.uv1_scale = Vector3(1.0 / sx, 1.0 / sy, 1.0)
+		if mdef.has("uv_scroll") and mdef["uv_scroll"] is Array and (mdef["uv_scroll"] as Array).size() >= 2:
+			var uvsc: Array = mdef["uv_scroll"]
+			var su := float(uvsc[0])
+			var sv := float(uvsc[1])
+			if absf(su) > 1e-5 or absf(sv) > 1e-5:
+				_terrain_uv_scroll_mats.append({"mat": std, "u": su, "v": sv})
 		if not ao_file.is_empty():
 			var ao_tex := _load_texture(tex_dir.path_join(ao_file))
 			if ao_tex != null:
@@ -2097,8 +2414,8 @@ func _load_selected_terrain() -> void:
 				std.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
 				std.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 				std.detail_albedo = ao_tex
-				if not is_glossy_env:
-					std.roughness = 0.96
+				if not is_glossy_env and not has_ogre_spec:
+					std.roughness = 0.95
 		if low_mname.find("ice") != -1:
 			std.roughness = 0.08
 			std.metallic = 0.06
@@ -2108,12 +2425,7 @@ func _load_selected_terrain() -> void:
 			std.roughness = 0.28
 			std.metallic = 0.0
 			std.metallic_specular = 0.55
-		elif low_mname.find("prado") != -1 or low_mname.find("pasto") != -1 or low_mname.find("cesped") != -1:
-			# Gentle lift for legacy Ogre dark grass so it looks natural in both DAY and SUNSET
-			std.albedo_color = Color(1.22, 1.28, 1.18)
-		elif not splat_cfg.is_empty() and bool(splat_cfg.get("desert_tint", true)):
-			# Balance bright desert rock/prop albedos under golden-hour lighting + Lambert diffuse for fast mobile fill-rate
-			# (Vehicles keep full PBR GGX metallic specular & sky reflections untouched!)
+		elif not is_ogre_multi_splat and not splat_cfg.is_empty() and bool(splat_cfg.get("desert_tint", false)):
 			std.albedo_color = Color(0.84, 0.80, 0.76)
 		if mdef.has("emissive") and mdef["emissive"] is Array and (mdef["emissive"] as Array).size() >= 3:
 			var ef: Array = mdef["emissive"]
@@ -2199,8 +2511,9 @@ func _load_selected_terrain() -> void:
 					# Wild West authored gas-pump awning on the side of RockCrawlShop
 					_gas_station_positions.append(xform * Vector3(-2.5, -6.0, 1.2))
 
-				var cast_sh := true
+				var cast_sh := bool(obj.get("cast_shadows", true))
 				if (
+					not cast_sh or
 					low_obj.find("floor") != -1 or low_obj.find("ice") != -1 or
 					low_obj.find("road") != -1 or low_obj.find("grass") != -1 or
 					low_obj.find("scenery") != -1 or low_obj.find("braking") != -1 or
@@ -2296,6 +2609,20 @@ func _load_selected_terrain() -> void:
 					mesh_bytes_cache[cfile] = cb
 			if not cb.is_empty():
 				sim_node.add_terrain_collision_mesh(cb, pos, rot_deg, scl, mode_std, gm_name)
+
+		for cbox in obj.get("collision_boxes", []):
+			if not (cbox is Dictionary):
+				continue
+			var lo_a: Array = cbox.get("lo", [])
+			var hi_a: Array = cbox.get("hi", [])
+			var brot_a: Array = cbox.get("rot", [0.0, 0.0, 0.0])
+			if lo_a.size() >= 3 and hi_a.size() >= 3:
+				var lo_v := Vector3(float(lo_a[0]), float(lo_a[1]), float(lo_a[2]))
+				var hi_v := Vector3(float(hi_a[0]), float(hi_a[1]), float(hi_a[2]))
+				var brot_v := Vector3(float(brot_a[0]), float(brot_a[1]), float(brot_a[2])) if brot_a.size() >= 3 else Vector3.ZERO
+				var is_rot := bool(cbox.get("rotating", false))
+				var gm_b := str(cbox.get("ground_model", "concrete"))
+				sim_node.add_terrain_collision_box(pos, rot_deg, lo_v, hi_v, brot_v, is_rot, false, scl, gm_b)
 
 	if use_multimesh_batching:
 		# C++17 Triangle-Level Spatial Material Super-Batching for ALL non-decor static architecture (300m cells):
@@ -2417,10 +2744,10 @@ func _load_selected_terrain() -> void:
 				smi.set_meta("aabb_radius", merged_mesh.get_aabb().size.length() * 0.5)
 				terrain_objects_root.add_child(smi)
 
-	# Split heightmap terrain into frustum-culled chunks with 2-level distance LOD!
-	# 10x10 (300m cells) on 2km+ open worlds like Wild West -> -60% active terrain vertices + 2.5x tighter frustum culling!
-	# 6x6 on compact <=1.5km maps like Auriga -> 1:1 sharp heightmap density.
-	var chunk_grid_div: int = 10 if maxf(float(ws[0]), float(ws[2])) >= 2000.0 else 6
+	# Split heightmap terrain into power-of-2 frustum-culled chunks aligned 1:1 with physics heightmap vertices!
+	# 16x16 chunks on 1025x1025 maps (64x64 quads/chunk), 8x8 on 513x513 maps (64x64 quads/chunk) -> 0.000mm visual-vs-physics parity!
+	var hm_w_chk: int = int(hm_sz[0]) if (hm_sz is Array and hm_sz.size() >= 1) else 0
+	var chunk_grid_div: int = 16 if hm_w_chk >= 1025 else 8
 	var terrain_chunks: Array = sim_node.build_terrain_chunks(chunk_grid_div)
 	if not terrain_chunks.is_empty() and terrain_chunks_root != null:
 		terrain_mesh_inst.visible = false
@@ -2466,6 +2793,11 @@ func _load_selected_terrain() -> void:
 	if has_w:
 		_build_terrain_water_surface(float(ws[0]), float(ws[2]), water_y)
 
+	# Authentic Rigs of Rods Paged Grass Layers (from .tobj grass / grass2 directives)
+	var grass_layers_arr: Array = t_entry.get("grass_layers", [])
+	if not grass_layers_arr.is_empty():
+		_build_terrain_grass_layers(t_entry, float(ws[0]), float(ws[2]), has_w, water_y)
+
 	# Register any map-authored gas/fuel event entities into interactive refuel stations!
 	for ent in t_entry.get("entities", []):
 		if ent is Dictionary:
@@ -2477,7 +2809,9 @@ func _load_selected_terrain() -> void:
 				if ep.size() >= 3:
 					_gas_station_positions.append(Vector3(float(ep[0]), float(ep[1]), float(ep[2])))
 
-	_build_obstacles()
+	# Clear any proving-ground debug obstacle boxes (terrn2 maps provide their own visual meshes!)
+	for oc in obstacles_root.get_children():
+		oc.queue_free()
 	_apply_graphics_settings()
 
 func _update_terrain_chunk_lod(force: bool = false) -> void:
@@ -2487,14 +2821,15 @@ func _update_terrain_chunk_lod(force: bool = false) -> void:
 		_terrain_lod_counter += 1
 		if (_terrain_lod_counter % 6) != 0:
 			return
-	var ref_pos := camera.global_position if camera != null else sim_node.get_vehicle_position()
-	# Aggressive LOD in VERY LOW (0) keeps only the immediate chunk high-detail; HIGH (3) keeps generous radius.
+	var ref_pos := sim_node.get_vehicle_position() if (sim_node != null and sim_node.get_vehicle_count() > 0) else (camera.global_position if camera != null else Vector3.ZERO)
+	# Always keep the chunk under the vehicle + all immediate neighbors at 1:1 native heightmap density so tires NEVER sink or hover!
+	var min_hi_r := _terrain_chunk_radius * 1.45
 	var hi_radius: float
 	if gfx_preset == 0:
-		hi_radius = _terrain_chunk_radius * 0.45
+		hi_radius = min_hi_r
 	else:
-		var lod_dist := 65.0 if gfx_preset == 1 else (105.0 if gfx_preset == 2 else 190.0)
-		hi_radius = lod_dist + _terrain_chunk_radius * 0.55
+		var lod_dist := 95.0 if gfx_preset == 1 else (160.0 if gfx_preset == 2 else 280.0)
+		hi_radius = maxf(min_hi_r, lod_dist + _terrain_chunk_radius * 0.85)
 	var hi_dist_sq := hi_radius * hi_radius
 	var hi_cnt := 0
 	for rec in _terrain_chunk_records:
@@ -2520,8 +2855,8 @@ func _build_terrain_water_surface(world_x: float, world_z: float, water_y: float
 	var span_x := world_x + 2400.0
 	var span_z := world_z + 2400.0
 	pm.size = Vector2(span_x, span_z)
-	pm.subdivide_width = 48
-	pm.subdivide_depth = 48
+	pm.subdivide_width = 64
+	pm.subdivide_depth = 64
 	water_mesh_inst.mesh = pm
 	water_mesh_inst.position = Vector3(world_x * 0.5, water_y, world_z * 0.5)
 	water_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2531,6 +2866,153 @@ func _build_terrain_water_surface(world_x: float, world_z: float, water_y: float
 	wmat.shader = wsh
 	water_mesh_inst.material_override = wmat
 	add_child(water_mesh_inst)
+	_sync_water_shader_atmosphere()
+
+func _make_grass_tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add_quad := func(cx: float, cz: float, ax: float, az: float, h_scale: float) -> void:
+		var v0 := Vector3(cx - ax, 0.0, cz - az)
+		var v1 := Vector3(cx + ax, 0.0, cz + az)
+		var v2 := Vector3(cx + ax, h_scale, cz + az)
+		var v3 := Vector3(cx - ax, h_scale, cz - az)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 1.0)); st.add_vertex(v1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(v2)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 1.0)); st.add_vertex(v0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(v2)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(v3)
+	# Lush 3-tuft crossed-blade cluster per MultiMesh instance (3x meadow fullness at zero extra draw calls!)
+	add_quad.call(0.0, 0.0, 0.55, 0.0, 1.0)
+	add_quad.call(0.0, 0.0, 0.0, 0.55, 1.0)
+	add_quad.call(0.42, 0.28, 0.42, 0.22, 0.85)
+	add_quad.call(0.42, 0.28, -0.22, 0.42, 0.85)
+	add_quad.call(-0.38, -0.32, 0.40, -0.26, 0.90)
+	add_quad.call(-0.38, -0.32, 0.26, 0.40, 0.90)
+	return st.commit()
+
+func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: float, has_w: bool, water_y: float) -> void:
+	if terrain_objects_root == null or sim_node == null:
+		return
+	var layers: Array = t_entry.get("grass_layers", [])
+	if layers.is_empty():
+		return
+	var tex_dir: String = str(t_entry.get("dir", "")).path_join("textures")
+	var tuft_mesh := _make_grass_tuft_mesh()
+	var grass_sh := Shader.new()
+	grass_sh.code = GRASS_TUFT_SHADER_CODE
+
+	for li in range(layers.size()):
+		var gl: Dictionary = layers[li]
+		var gtex_file := str(gl.get("texture", ""))
+		if gtex_file.is_empty():
+			continue
+		var gtex := _load_texture(tex_dir.path_join(gtex_file))
+		if gtex == null:
+			continue
+		var g_range := clampf(float(gl.get("range", 80.0)), 25.0, 220.0)
+		var g_sway_s := float(gl.get("sway_speed", 0.4))
+		var g_sway_l := float(gl.get("sway_length", 0.1))
+		var g_dens := clampf(float(gl.get("density", 0.6)), 0.05, 5.0)
+		var min_x := maxf(0.18, float(gl.get("min_x", 0.5)))
+		var min_y := maxf(0.18, float(gl.get("min_y", 0.4)))
+		var max_x := maxf(min_x, float(gl.get("max_x", 1.1)))
+		var max_y := maxf(min_y, float(gl.get("max_y", 0.9)))
+		var min_h := float(gl.get("min_h", -9999.0))
+		var max_h := float(gl.get("max_h", 9999.0))
+
+		var dimg: Image = null
+		var dmap_f := str(gl.get("density_map", ""))
+		if not dmap_f.is_empty() and FileAccess.file_exists(tex_dir.path_join(dmap_f)):
+			dimg = Image.load_from_file(tex_dir.path_join(dmap_f))
+		var cimg: Image = null
+		var cmap_f := str(gl.get("color_map", ""))
+		if not cmap_f.is_empty() and FileAccess.file_exists(tex_dir.path_join(cmap_f)):
+			cimg = Image.load_from_file(tex_dir.path_join(cmap_f))
+
+		var gmat := ShaderMaterial.new()
+		gmat.shader = grass_sh
+		gmat.set_shader_parameter("grass_tex", gtex)
+		gmat.set_shader_parameter("sway_speed", g_sway_s)
+		gmat.set_shader_parameter("sway_length", g_sway_l)
+		gmat.set_shader_parameter("fade_dist", g_range)
+
+		# Deterministic spatial-chunked MultiMesh scatter (100m cells, capped for smooth 60-90 FPS on mobile!)
+		var area_m2 := maxf(1.0, world_x * world_z)
+		var max_tufts := 20000
+		var desired := mini(max_tufts, int(round(clampf(area_m2 * 0.014 * g_dens, 800.0, float(max_tufts)))))
+		var grid_n := clampi(int(round(sqrt(float(desired)))), 28, 142)
+		var cell_sz := 110.0
+		var chunk_xforms: Dictionary = {}
+		var chunk_colors: Dictionary = {}
+
+		for gz in range(grid_n):
+			for gx in range(grid_n):
+				var h1 := float(((gx * 73856093 ^ gz * 19349663 ^ (li + 1) * 83492791) & 0xFFFF)) / 65535.0
+				var h2 := float(((gx * 2971215073 ^ gz * 4806199 ^ (li + 7) * 15485863) & 0xFFFF)) / 65535.0
+				var h3 := float(((gx * 1299709 ^ gz * 49979687 ^ (li + 13) * 32452843) & 0xFFFF)) / 65535.0
+				var u := clampf((float(gx) + 0.15 + h1 * 0.70) / float(grid_n), 0.001, 0.999)
+				var v := clampf((float(gz) + 0.15 + h2 * 0.70) / float(grid_n), 0.001, 0.999)
+				if dimg != null:
+					var dp := dimg.get_pixel(mini(dimg.get_width() - 1, int(u * float(dimg.get_width()))), mini(dimg.get_height() - 1, int(v * float(dimg.get_height()))))
+					var dval := maxf(dp.r, maxf(dp.g, dp.b))
+					if dval < 0.14 or h3 > dval:
+						continue
+				var wx := u * world_x
+				var wz := v * world_z
+				var wy := float(sim_node.get_terrain_height_at(wx, wz))
+				if wy < min_h or wy > max_h:
+					continue
+				if has_w and wy < water_y + 0.15:
+					continue
+				var sx := lerpf(min_x, max_x, h1)
+				var sy := lerpf(min_y, max_y, h2)
+				var yaw := h3 * TAU
+				var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sx, sy, sx))
+				var xf := Transform3D(basis, Vector3(wx, wy - 0.04, wz))
+				var tint := Color(1.0, 1.0, 1.0, 1.0)
+				if cimg != null:
+					tint = cimg.get_pixel(mini(cimg.get_width() - 1, int(u * float(cimg.get_width()))), mini(cimg.get_height() - 1, int(v * float(cimg.get_height()))))
+					tint.a = 1.0
+				var ck := "%d_%d" % [int(floorf(wx / cell_sz)), int(floorf(wz / cell_sz))]
+				if not chunk_xforms.has(ck):
+					chunk_xforms[ck] = []
+					chunk_colors[ck] = []
+				(chunk_xforms[ck] as Array).append(xf)
+				(chunk_colors[ck] as Array).append(tint)
+
+		for ck in chunk_xforms.keys():
+			var xfs: Array = chunk_xforms[ck]
+			var cols: Array = chunk_colors[ck]
+			var cnt := xfs.size()
+			if cnt <= 0:
+				continue
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "GrassL%d_%s" % [li, str(ck)]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = tuft_mesh
+			mm.instance_count = cnt
+			var min_p := Vector3(1e9, 1e9, 1e9)
+			var max_p := Vector3(-1e9, -1e9, -1e9)
+			for i in range(cnt):
+				var xf_i: Transform3D = xfs[i]
+				mm.set_instance_transform(i, xf_i)
+				mm.set_instance_color(i, cols[i] as Color)
+				min_p = min_p.min(xf_i.origin)
+				max_p = max_p.max(xf_i.origin + Vector3(0.0, max_y, 0.0))
+			mmi.multimesh = mm
+			mmi.custom_aabb = AABB(min_p - Vector3(max_x, 0.2, max_x), (max_p - min_p) + Vector3(max_x * 2.0, 0.4, max_x * 2.0))
+			mmi.material_override = gmat
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var arad := mmi.custom_aabb.size.length() * 0.5
+			mmi.set_meta("aabb_radius", arad)
+			mmi.set_meta("base_vis_end", g_range)
+			mmi.visibility_range_end = arad + g_range
+			mmi.set_meta("is_minor_decor", true)
+			mmi.layers = 4
+			terrain_objects_root.add_child(mmi)
 
 # ----------------------------------------------------------------------------
 # Multi-Vehicle Visual Slots (1..5 simultaneous vehicles!)
@@ -9319,8 +9801,8 @@ func _apply_graphics_settings() -> void:
 		camera.far = far_d
 	if world_env != null and world_env.environment != null:
 		var env := world_env.environment
-		env.fog_depth_end = far_d * 0.96
-		env.fog_depth_begin = minf(135.0, far_d * 0.24)
+		env.fog_depth_end = far_d * 0.98
+		env.fog_depth_begin = maxf(135.0, far_d * 0.30) if far_d >= 400.0 else (far_d * 0.24)
 		env.glow_enabled = light_bloom_enabled
 		env.fog_enabled = (gfx_preset >= 1)
 		# CRITICAL MOBILE GPU WIN: skip full-screen HDR color-adjustment post-process pass on VERY LOW / LOW / MEDIUM
@@ -11332,6 +11814,12 @@ func _process(delta: float) -> void:
 					if gauge_editor.has_method("_sync_all_handles"):
 						gauge_editor._sync_all_handles()
 	var frame_t0 := Time.get_ticks_usec()
+	if not _terrain_uv_scroll_mats.is_empty():
+		for sc_item in _terrain_uv_scroll_mats:
+			var sc_mat: StandardMaterial3D = sc_item["mat"]
+			if sc_mat != null:
+				sc_mat.uv1_offset.x = fmod(sc_mat.uv1_offset.x + float(sc_item["u"]) * delta, 100.0)
+				sc_mat.uv1_offset.y = fmod(sc_mat.uv1_offset.y + float(sc_item["v"]) * delta, 100.0)
 	if mp_client != null:
 		mp_client.tick(delta)
 

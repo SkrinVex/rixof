@@ -297,6 +297,119 @@ func _run_all() -> void:
 		var ctk2: Dictionary = sim.get_chassis_telemetry_for(0)
 		check(absf(float(ctk2.get("roll_deg", 90.0))) < 30.0 and int(ctk2.get("broken_beams", 1)) == 0, "K-250 config %d stable hard turn (roll=%.1fdeg brk=%d)" % [ci, absf(float(ctk2.get("roll_deg", 0.0))), int(ctk2.get("broken_beams", 0))])
 
+	# -------------------------------------------------------------------------
+	# SUITE 10: RoR 1:1 Map Parity (Heightmap, ODef, CollisionBox, Materials)
+	# -------------------------------------------------------------------------
+	print("\n--- SUITE 10: RoR 1:1 Map Parity (Heightmap, ODef, CollisionBox, Materials) ---")
+	var odef_sample := """LOD
+my_gate.mesh
+1.0, 1.0, 1.0
+nocast
+setMeshMaterial custom_gate_mat
+beginbox
+boxcoords -2, 2, 0, 5, -8, 8
+virtual
+event spawnzone avatar
+endbox
+beginbox
+boxcoords -1, 1, 0, 3, -4, 4
+rotate 0, 30, 0
+endbox
+end
+"""
+	var od_parsed: Dictionary = ModImp._parse_odef_text(odef_sample)
+	check(str(od_parsed.get("visual_mesh", "")) == "my_gate.mesh", "ODef LOD header parsed visual_mesh cleanly")
+	check(not bool(od_parsed.get("cast_shadows", true)), "ODef nocast flag disables shadows")
+	check(str(od_parsed.get("mat_override", "")) == "custom_gate_mat", "ODef setMeshMaterial preserved")
+	var od_cboxes: Array = od_parsed.get("collision_boxes", [])
+	check(od_cboxes.size() == 1 and bool((od_cboxes[0] as Dictionary).get("rotating", false)), "ODef skips virtual trigger box and preserves rotated solid beginbox")
+
+	var mat_sample := """material ror_test_mat
+{
+	technique
+	{
+		pass
+		{
+			diffuse 0.8 0.7 0.6 1.0
+			specular 0.5 0.5 0.5 48.0
+			alpha_rejection greater 100
+			texture_unit
+			{
+				texture road.png
+				scale 2.0 4.0
+				scroll_anim 0.1 -0.2
+			}
+		}
+	}
+}
+"""
+	var mat_parsed: Dictionary = ModImp.parse_ogre_material_text(mat_sample)
+	var mt: Dictionary = mat_parsed.get("ror_test_mat", {})
+	check(mt.get("specular") is Array and (mt.get("specular") as Array).size() >= 4, "Ogre material parser preserves specular + shininess")
+	check(mt.get("uv_scroll") is Array and absf(float((mt.get("uv_scroll") as Array)[0]) - 0.1) < 0.001, "Ogre material parser preserves scroll_anim")
+	check(mt.get("uv_scale") is Array and absf(float((mt.get("uv_scale") as Array)[1]) - 4.0) < 0.001, "Ogre material parser preserves uv_scale")
+	check(absf(float(mt.get("alpha_threshold", 0.0)) - (100.0 / 255.0)) < 0.01, "Ogre material parser preserves exact alpha_rejection threshold")
+
+	# Verify exact 0.000mm visual-vs-physics triangle-diagonal parity on a steep 513x513 custom heightmap
+	var hm_n := 513
+	var hm_raw := PackedByteArray()
+	hm_raw.resize(hm_n * hm_n * 2)
+	for iz in range(hm_n):
+		for ix in range(hm_n):
+			var u := float(ix) / float(hm_n - 1)
+			var v := float(iz) / float(hm_n - 1)
+			var h01 := clampf(0.2 + 0.5 * sin(u * PI * 3.0) * cos(v * PI * 2.0) + 0.3 * u, 0.0, 1.0)
+			hm_raw.encode_u16((iz * hm_n + ix) * 2, clampi(int(round(h01 * 65535.0)), 0, 65535))
+	check(sim.load_custom_terrain_r16(1024.0, 180.0, 1024.0, Vector3(256.0, 60.0, 256.0), -9.81, hm_n, hm_n, hm_raw), "Loaded 513x513 16-bit custom terrain")
+	var chunks513: Array = sim.build_terrain_chunks(8)
+	var max_v_err := 0.0
+	var checked_v := 0
+	for cinfo in chunks513:
+		var am513: ArrayMesh = cinfo.get("mesh", null)
+		var cpos513: Vector3 = cinfo.get("position", Vector3.ZERO)
+		if am513 != null:
+			var arr513 := am513.surface_get_arrays(0)
+			if arr513.size() > Mesh.ARRAY_VERTEX and arr513[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+				var vs513: PackedVector3Array = arr513[Mesh.ARRAY_VERTEX]
+				for vi in range(0, vs513.size(), 29):
+					var wp513: Vector3 = cpos513 + vs513[vi]
+					var phy_h := float(sim.get_terrain_height_at(wp513.x, wp513.z))
+					max_v_err = maxf(max_v_err, absf(wp513.y - phy_h))
+					checked_v += 1
+	check(checked_v > 500 and max_v_err < 0.002, "513x513 Visual-vs-Physics heightmap parity < 2mm (max_err=%.4fm across %d verts)" % [max_v_err, checked_v])
+
+	# Verify native add_terrain_collision_box (solid rotated box stops vehicle cleanly, virtual box does NOT!)
+	var flat_hm := PackedFloat32Array()
+	flat_hm.resize(33 * 33)
+	flat_hm.fill(0.0)
+	sim.load_custom_terrain(256.0, 10.0, 256.0, Vector3(128.0, 0.5, 128.0), -9.81, 33, 33, flat_hm)
+	# Virtual trigger right at x=128 (in front of car facing -X) -> car MUST pass straight through!
+	sim.add_terrain_collision_box(Vector3(128.0, 0.0, 128.0), Vector3.ZERO, Vector3(-1.0, -0.5, -6.0), Vector3(1.0, 4.0, 6.0), Vector3.ZERO, false, true, Vector3.ONE, "concrete")
+	# Solid rotated box at x=106 -> car MUST impact & stop cleanly around x=108..112!
+	sim.add_terrain_collision_box(Vector3(106.0, 0.0, 128.0), Vector3.ZERO, Vector3(-1.2, -0.5, -6.0), Vector3(1.2, 4.0, 6.0), Vector3(0.0, 25.0, 0.0), true, false, Vector3.ONE, "concrete")
+	sim.teleport_active_vehicle(Vector3(140.0, 0.15, 128.0), 0.0, true)
+	sim.set_reverse(false)
+	sim.set_parking_brake(false)
+	sim.set_brake(0.0)
+	_step(sim, 0.5)
+	var def0 := int(sim.get_telemetry_dict().get("deformed_beams", 0))
+	sim.set_throttle(1.0)
+	var min_x_box := 140.0
+	var peak_kmh_box := 0.0
+	var box_hit := false
+	for _bi in range(320):
+		sim.step_simulation(0.016)
+		var bvp: Vector3 = sim.get_vehicle_position()
+		min_x_box = minf(min_x_box, bvp.x)
+		var btd: Dictionary = sim.get_telemetry_dict()
+		peak_kmh_box = maxf(peak_kmh_box, float(btd.get("speed_kmh", 0.0)))
+		if int(btd.get("deformed_beams", 0)) > def0 + 2 or int(btd.get("broken_beams", 0)) > 0:
+			box_hit = true
+			break
+	sim.set_throttle(0.0)
+	check(min_x_box < 124.0, "Vehicle passed cleanly through virtual collision box at x=128 (reached x=%.2fm)" % min_x_box)
+	check((box_hit or peak_kmh_box > 35.0) and min_x_box > 106.5 and min_x_box < 114.0, "Vehicle impacted native rotated solid beginbox cleanly (x=%.2fm peak=%.1fkm/h hit=%s)" % [min_x_box, peak_kmh_box, str(box_hit)])
+
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
 	print("============================================================")

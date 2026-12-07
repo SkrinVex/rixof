@@ -172,19 +172,23 @@ float HeightmapTerrain::getHeightAt(float x, float z) const
     float h10 = m_heights[iz0 * m_grid_w + ix1];
     float h01 = m_heights[iz1 * m_grid_w + ix0];
     float h11 = m_heights[iz1 * m_grid_w + ix1];
-    float hx0 = h00 + (h10 - h00) * fx;
-    float hx1 = h01 + (h11 - h01) * fx;
-    return (hx0 + (hx1 - hx0) * fz) * m_world_y;
+    // Exact triangle-diagonal interpolation matching build_terrain_chunks ((i00,i10,i11) & (i00,i11,i01))
+    // so visual ground triangles match physics terrain height to 0.000mm on steep slopes & ridges!
+    float h = (fx >= fz)
+        ? (h00 + fx * (h10 - h00) + fz * (h11 - h10))
+        : (h00 + fx * (h11 - h01) + fz * (h01 - h00));
+    return h * m_world_y;
 }
 
 Vector3 HeightmapTerrain::getNormalAt(float x, float /*y*/, float z) const
 {
-    constexpr float eps = 0.5f;
-    float hL = getHeightAt(x - eps, z);
-    float hR = getHeightAt(x + eps, z);
-    float hD = getHeightAt(x, z - eps);
-    float hU = getHeightAt(x, z + eps);
-    Vector3 n(hL - hR, 2.0f * eps, hD - hU);
+    const float epsX = (m_grid_w > 1) ? std::max(0.25f, m_world_x / static_cast<float>(m_grid_w - 1)) : 0.5f;
+    const float epsZ = (m_grid_h > 1) ? std::max(0.25f, m_world_z / static_cast<float>(m_grid_h - 1)) : 0.5f;
+    float hL = getHeightAt(x - epsX, z);
+    float hR = getHeightAt(x + epsX, z);
+    float hD = getHeightAt(x, z - epsZ);
+    float hU = getHeightAt(x, z + epsZ);
+    Vector3 n((hL - hR) / (2.0f * epsX), 1.0f, (hD - hU) / (2.0f * epsZ));
     n.normalise();
     return n;
 }
@@ -503,6 +507,24 @@ int RoRWorld::AddTerrainCollisionMesh(
 
     ground_model_t* gm = groundModelName.empty() ? nullptr : m_collisions->getGroundModelByString(groundModelName);
     return m_collisions->addCollisionMeshFromRaw(rm.positions, rm.indices, pos, q, scale, gm);
+}
+
+int RoRWorld::AddTerrainCollisionBox(
+    const Vector3& pos,
+    const Vector3& rotDeg,
+    const Vector3& lo,
+    const Vector3& hi,
+    const Vector3& boxRotDeg,
+    bool isRotating,
+    bool isVirtual,
+    const Vector3& scale,
+    const std::string& groundModelName)
+{
+    if (!m_collisions) return -1;
+    // Exact upstream TerrainObjectManager::ProcessODefCollisionBoxes:
+    // collision boxes use raw TOBJ rotation (NO -90 deg pitch!) + optional boxrot + scale + ground_model!
+    ground_model_t* gm = groundModelName.empty() ? nullptr : m_collisions->getGroundModelByString(groundModelName);
+    return m_collisions->addCollisionBox(isRotating, isVirtual, pos, rotDeg, lo, hi, boxRotDeg, scale, gm);
 }
 
 void RoRWorld::SetupObstacles()

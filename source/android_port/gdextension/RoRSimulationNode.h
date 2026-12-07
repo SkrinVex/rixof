@@ -79,6 +79,16 @@ public:
         const Vector3& scale,
         bool mode_standard,
         const String& ground_model_name);
+    int  add_terrain_collision_box(
+        const Vector3& pos,
+        const Vector3& rot_deg,
+        const Vector3& lo,
+        const Vector3& hi,
+        const Vector3& box_rot_deg,
+        bool is_rotating,
+        bool is_virtual,
+        const Vector3& scale,
+        const String& ground_model_name);
     Ref<ArrayMesh> build_static_rormesh(const PackedByteArray& rormesh_bytes);
     Dictionary     build_static_rormesh_info(const PackedByteArray& rormesh_bytes);
     Array          build_spatial_super_batches(const Array& entries, double cell_size = 300.0);

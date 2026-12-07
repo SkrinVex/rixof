@@ -347,6 +347,8 @@ private:
     command_t m_dummykey;
 };
 
+struct ground_model_t;
+
 struct collision_box_t
 {
     bool virt = false;
@@ -368,6 +370,7 @@ struct collision_box_t
     Ogre::Vector3 rehi = Ogre::Vector3::ZERO;
     Ogre::Vector3 campos = Ogre::Vector3::ZERO;
     Ogre::Vector3 debug_verts[8] = {};
+    ground_model_t* gm = nullptr;
     std::string reverb_preset_name;
 };
 typedef std::vector<collision_box_t*> CollisionBoxPtrVec;

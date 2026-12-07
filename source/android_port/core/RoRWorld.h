@@ -151,6 +151,16 @@ public:
         const Ogre::Vector3& scale,
         bool modeStandard,
         const std::string& groundModelName);
+    int AddTerrainCollisionBox(
+        const Ogre::Vector3& pos,
+        const Ogre::Vector3& rotDeg,
+        const Ogre::Vector3& lo,
+        const Ogre::Vector3& hi,
+        const Ogre::Vector3& boxRotDeg,
+        bool isRotating,
+        bool isVirtual,
+        const Ogre::Vector3& scale,
+        const std::string& groundModelName = "concrete");
 
     static constexpr int MAX_ACTORS = 5;
 
