@@ -296,6 +296,23 @@ func _run_all() -> void:
 		sim.set_steering(0.0)
 		var ctk2: Dictionary = sim.get_chassis_telemetry_for(0)
 		check(absf(float(ctk2.get("roll_deg", 90.0))) < 30.0 and int(ctk2.get("broken_beams", 1)) == 0, "K-250 config %d stable hard turn (roll=%.1fdeg brk=%d)" % [ci, absf(float(ctk2.get("roll_deg", 0.0))), int(ctk2.get("broken_beams", 0))])
+		if ci == 0:
+			# Verify pressing P (parking brake at standstill) slides cabin shifter lever forward into P slot
+			sim.reset_vehicle()
+			sim.set_parking_brake(false)
+			for _pi in range(25):
+				sim.step_simulation(0.016)
+				main._update_all_vehicle_visuals()
+			var p_insts: Array = (main.vehicle_slots[0] as Dictionary).get("prop_instances", [])
+			var sh_p: Node3D = p_insts[3] if p_insts.size() >= 4 else null
+			var pos_d := sh_p.global_position if sh_p != null else Vector3.ZERO
+			sim.set_parking_brake(true)
+			for _pi in range(30):
+				sim.step_simulation(0.016)
+				main._update_all_vehicle_visuals()
+			var pos_p := sh_p.global_position if sh_p != null else Vector3.ZERO
+			sim.set_parking_brake(false)
+			check(sh_p != null and pos_d.distance_to(pos_p) > 0.035, "K-250 cabin shifter slides smoothly into P slot when Parking Brake engaged (delta=%.3fm)" % pos_d.distance_to(pos_p))
 
 	# -------------------------------------------------------------------------
 	# SUITE 10: RoR 1:1 Map Parity (Heightmap, ODef, CollisionBox, Materials)

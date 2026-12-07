@@ -1211,7 +1211,7 @@ forset 125-129
 forset 0-57, 135-141
 
 7, 9, 6, 0.758621, 0.500000, -0.360000, 0.00, 0.00, 0.00, kurogane_k250_undercarriage.mesh
-forset 4-13, 54, 56, 57
+forset 0-57, 135-141
 
 flares2
 ; 0-1: Headlights

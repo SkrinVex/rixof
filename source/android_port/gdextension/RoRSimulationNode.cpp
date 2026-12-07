@@ -2046,7 +2046,13 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 else if (anim.source == "shifterlin")
                 {
                     float target = 0.0f;
-                    if (a->ar_engine)
+                    const bool inPark = a->IsParkingBrakeOn() && (a->GetSpeedMs() < 5.0f || !a->ar_engine || a->ar_engine->getGear() == 0);
+                    if (inPark)
+                    {
+                        // P (Park) slot at the very front of the P-R-N-D gate!
+                        target = 0.0f;
+                    }
+                    else if (a->ar_engine)
                     {
                         const int g = a->ar_engine->getGear();
                         const int ng = std::max(1, a->ar_engine->getNumGears());
@@ -2059,7 +2065,12 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 else if (anim.source == "autoshifterlin" || anim.source == "shifterauto")
                 {
                     float target = -2.0f / 3.0f;
-                    if (a->ar_engine)
+                    const bool inPark = a->IsParkingBrakeOn() && (a->GetSpeedMs() < 5.0f || !a->ar_engine || a->ar_engine->getGear() == 0);
+                    if (inPark)
+                    {
+                        target = 0.0f;
+                    }
+                    else if (a->ar_engine)
                     {
                         const int g = std::min(a->ar_engine->getGear(), 1);
                         target = -static_cast<float>(g + 2) / 3.0f;
