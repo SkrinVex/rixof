@@ -1,11 +1,11 @@
 {
   "id": "rixof_proving_grounds",
   "name": "Rixof Proving Grounds",
-  "name_ru": "Полигон Rixof",
+  "name_ru": "\u041f\u043e\u043b\u0438\u0433\u043e\u043d Rixof",
   "author": "Rixof Team",
   "license": "Original Work (Rixof)",
-  "description": "1024x1024m crash-test & vehicle dynamics proving ground with impact walls, Euro NCAP pole, jump & barrel-roll ramps, overpass bridge, suspension curb/washboard/mogul lanes, 8-surface traction pads, 90m skidpad, 600m runway, off-road grade hills, and working fuel station.",
-  "description_ru": "Полигон 1024×1024 м для краш-тестов и тестов динамики: ударные барьеры, столб Euro NCAP, трамплины, мост, полосы подвески, 8 типов покрытий, скидпад, взлётка, холмы и АЗС.",
+  "description": "1024x1024m crash-test & vehicle dynamics proving ground with impact walls, Euro NCAP pole, jump & barrel-roll ramps, overpass bridge, suspension curb/washboard/mogul lanes, 9-surface traction pads, 76m ice drift rink, 90m skidpad, 600m runway, off-road grade hills, and working fuel station.",
+  "description_ru": "\u041f\u043e\u043b\u0438\u0433\u043e\u043d 1024\u00d71024 \u043c \u0434\u043b\u044f \u043a\u0440\u0430\u0448-\u0442\u0435\u0441\u0442\u043e\u0432 \u0438 \u0442\u0435\u0441\u0442\u043e\u0432 \u0434\u0438\u043d\u0430\u043c\u0438\u043a\u0438: \u0443\u0434\u0430\u0440\u043d\u044b\u0435 \u0431\u0430\u0440\u044c\u0435\u0440\u044b, \u0441\u0442\u043e\u043b\u0431 Euro NCAP, \u0442\u0440\u0430\u043c\u043f\u043b\u0438\u043d\u044b, \u043c\u043e\u0441\u0442, \u043f\u043e\u043b\u043e\u0441\u044b \u043f\u043e\u0434\u0432\u0435\u0441\u043a\u0438, 9 \u0442\u0438\u043f\u043e\u0432 \u043f\u043e\u043a\u0440\u044b\u0442\u0438\u0439, \u043b\u0435\u0434\u043e\u0432\u044b\u0439 \u043a\u0430\u0442\u043e\u043a, \u0441\u043a\u0438\u0434\u043f\u0430\u0434, \u0432\u0437\u043b\u0451\u0442\u043a\u0430, \u0445\u043e\u043b\u043c\u044b \u0438 \u0410\u0417\u0421.",
   "type": "terrn2",
   "world_size": [
     1024.0,
@@ -32,7 +32,8 @@
     "dirt",
     "sand",
     "ice",
-    "mud"
+    "mud",
+    "snow"
   ],
   "terrain_splat": {
     "mask": "splat_mask.png",
@@ -133,6 +134,16 @@
     },
     "surf_mud": {
       "albedo": "tex_surf_mud.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "surf_snow": {
+      "albedo": "tex_surf_snow.png",
+      "ao": "",
+      "double_sided": false
+    },
+    "ice_rink_mat": {
+      "albedo": "tex_ice_rink.png",
       "ao": "",
       "double_sided": false
     }
@@ -617,12 +628,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_asphalt.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_asphalt.rormesh",
-          "ground_model": "asphalt"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "ConcretePad",
@@ -644,12 +650,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_concrete.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_concrete.rormesh",
-          "ground_model": "concrete"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "GravelPad",
@@ -671,12 +672,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_gravel.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_gravel.rormesh",
-          "ground_model": "gravel"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "SandPad",
@@ -698,12 +694,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_sand.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_sand.rormesh",
-          "ground_model": "sand"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "DirtPad",
@@ -725,12 +716,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_dirt.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_dirt.rormesh",
-          "ground_model": "dirt"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "GrassPad",
@@ -752,12 +738,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_grass.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_grass.rormesh",
-          "ground_model": "grass"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "IceSkidPad",
@@ -779,12 +760,7 @@
       "mode_standard": true,
       "visual_mesh": "traction_ice.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_ice.rormesh",
-          "ground_model": "ice"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "MudPitPad",
@@ -806,12 +782,51 @@
       "mode_standard": true,
       "visual_mesh": "traction_mud.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "traction_mud.rormesh",
-          "ground_model": "mud"
-        }
-      ]
+      "collision_meshes": []
+    },
+    {
+      "name": "SnowPad",
+      "pos": [
+        468.0,
+        0.0,
+        668.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "traction_snow.rormesh",
+      "material": "",
+      "collision_meshes": []
+    },
+    {
+      "name": "IceDriftRink",
+      "pos": [
+        235.0,
+        0.0,
+        655.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mode_standard": true,
+      "visual_mesh": "ice_drift_rink.rormesh",
+      "material": "",
+      "collision_meshes": []
     },
     {
       "name": "SkidpadCircle",
@@ -833,12 +848,7 @@
       "mode_standard": true,
       "visual_mesh": "skidpad_circle.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "skidpad_circle.rormesh",
-          "ground_model": "asphalt"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "HighSpeedRunway",
@@ -860,12 +870,7 @@
       "mode_standard": true,
       "visual_mesh": "runway_strip.rormesh",
       "material": "",
-      "collision_meshes": [
-        {
-          "file": "runway_strip.rormesh",
-          "ground_model": "asphalt"
-        }
-      ]
+      "collision_meshes": []
     },
     {
       "name": "PerimeterWalls",

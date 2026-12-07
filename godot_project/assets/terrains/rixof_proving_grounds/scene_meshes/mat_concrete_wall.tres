@@ -4,4 +4,4 @@
 
 [resource]
 albedo_texture = ExtResource("1_g1sis")
-roughness = 0.94
+roughness = 0.92

@@ -2061,8 +2061,8 @@ func _load_selected_terrain() -> void:
 		var alb_file: String = str(mdef.get("albedo", ""))
 		var ao_file: String = str(mdef.get("ao", ""))
 		var low_mname: String = str(mname).to_lower()
-		var is_road_mat: bool = (low_mname.find("road") != -1 or low_mname.find("asphalt") != -1 or low_mname.find("parking") != -1 or low_mname.find("bridge") != -1 or low_mname.find("calle") != -1 or low_mname.find("pavimento") != -1 or low_mname.find("adocreto") != -1)
-		var is_glossy_env: bool = (low_mname.find("ice") != -1 or low_mname.find("water") != -1 or low_mname.find("agua") != -1 or low_mname.find("glass") != -1 or low_mname.find("vidrio") != -1 or low_mname.find("ventana") != -1 or low_mname.find("cristal") != -1)
+		var is_road_mat: bool = (low_mname.find("road") != -1 or low_mname.find("asphalt") != -1 or low_mname.find("parking") != -1 or low_mname.find("bridge") != -1 or low_mname.find("calle") != -1 or low_mname.find("pavimento") != -1 or low_mname.find("adocreto") != -1 or low_mname.find("runway") != -1 or low_mname.find("skidpad") != -1 or low_mname.find("surf_") != -1)
+		var is_glossy_env: bool = (low_mname.find("ice") != -1 or low_mname.find("mud") != -1 or low_mname.find("water") != -1 or low_mname.find("agua") != -1 or low_mname.find("glass") != -1 or low_mname.find("vidrio") != -1 or low_mname.find("ventana") != -1 or low_mname.find("cristal") != -1)
 		if is_glossy_env:
 			std.roughness = 0.24
 			std.metallic = 0.12
@@ -2100,9 +2100,14 @@ func _load_selected_terrain() -> void:
 				if not is_glossy_env:
 					std.roughness = 0.96
 		if low_mname.find("ice") != -1:
-			std.roughness = 0.14
-			std.metallic = 0.15
-			std.albedo_color = Color(0.82, 0.92, 1.0)
+			std.roughness = 0.08
+			std.metallic = 0.06
+			std.metallic_specular = 0.85
+			std.albedo_color = Color(0.86, 0.95, 1.0)
+		elif low_mname.find("mud") != -1:
+			std.roughness = 0.28
+			std.metallic = 0.0
+			std.metallic_specular = 0.55
 		elif low_mname.find("prado") != -1 or low_mname.find("pasto") != -1 or low_mname.find("cesped") != -1:
 			# Gentle lift for legacy Ogre dark grass so it looks natural in both DAY and SUNSET
 			std.albedo_color = Color(1.22, 1.28, 1.18)
@@ -2165,10 +2170,11 @@ func _load_selected_terrain() -> void:
 					var built_m: ArrayMesh = minfo.get("mesh", null)
 					var smats: PackedStringArray = minfo.get("materials", PackedStringArray())
 					var is_multi := (built_m != null and built_m.get_surface_count() > 1)
-					if is_multi:
+					if built_m != null and built_m.get_surface_count() >= 1:
 						for si in range(built_m.get_surface_count()):
 							var sm_name := smats[si] if si < smats.size() else ""
-							built_m.surface_set_material(si, resolve_tmat.call(sm_name))
+							if is_multi or not sm_name.is_empty():
+								built_m.surface_set_material(si, resolve_tmat.call(sm_name))
 					static_mesh_cache[vis_file] = built_m
 					static_mesh_multi[vis_file] = is_multi
 					var local_pumps := _extract_local_fuel_pump_positions(built_m, smats)
@@ -2180,7 +2186,8 @@ func _load_selected_terrain() -> void:
 				var obj_name: String = str(obj.get("name", "Obj"))
 				var low_obj: String = obj_name.to_lower()
 				var mat_name: String = str(obj.get("material", ""))
-				var mat_res: Material = null if am_is_multi else resolve_tmat.call(mat_name)
+				var has_embedded_mat := (am.get_surface_count() >= 1 and am.surface_get_material(0) != null)
+				var mat_res: Material = null if (am_is_multi or (mat_name.is_empty() and has_embedded_mat)) else resolve_tmat.call(mat_name)
 				var basis := _make_ror_object_basis(rot_deg, mode_std).scaled_local(scl)
 				var xform := Transform3D(basis, pos)
 

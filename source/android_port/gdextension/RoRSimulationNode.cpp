@@ -2498,7 +2498,7 @@ int RoRSimulationNode::get_panel_open_mask_for(int actor_idx) const
     return a ? static_cast<int>(a->GetPanelOpenMask()) : 0;
 }
 
-Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt) const
+Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt)
 {
     const float fdt = std::clamp(static_cast<float>(dt), 0.001f, 0.05f);
     Ogre::Vector3 p(pos.x, pos.y, pos.z);
@@ -2583,11 +2583,11 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
 
     float vehicleSurfaceY = -1e9f;
     const int nAct = m_world.GetActorCount();
-    const float walkerR = 0.21f;
-    const float nodeR = 0.19f;
+    const float walkerR = 0.28f;
+    const float nodeR = 0.26f;
     for (int ai = 0; ai < nAct; ++ai)
     {
-        const auto* act = m_world.GetActorAt(ai);
+        auto* act = m_world.GetActorAt(ai);
         if (!act || !act->ar_nodes || act->ar_num_nodes <= 0) continue;
         const auto& ab = act->ar_bounding_box;
         const Ogre::Vector3 bmin = ab.getMinimum();
@@ -2598,6 +2598,11 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
             p.z < bmin.z - bpPad || p.z > bmax.z + bpPad ||
             p.y + 1.65f < bmin.y - 0.15f || p.y > bmax.y + 0.55f)
             continue;
+
+        bool hitThisActor = false;
+        float hitNormX = 0.0f;
+        float hitNormZ = 0.0f;
+        int hitNormCount = 0;
 
         // 1. Live cab triangles: accurate sheet-metal collision + roof/hood/bed walking surface!
         const int nCabs = act->ar_num_cabs;
@@ -2663,6 +2668,10 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
                     const float nz = dz / dist;
                     p.x += nx * push;
                     p.z += nz * push;
+                    hitThisActor = true;
+                    hitNormX += nx;
+                    hitNormZ += nz;
+                    ++hitNormCount;
                     const float vn = v.x * nx + v.z * nz;
                     if (vn < 0.0f)
                     {
@@ -2692,11 +2701,119 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
                 const float nz = dz / dist;
                 p.x += nx * push;
                 p.z += nz * push;
+                hitThisActor = true;
+                hitNormX += nx;
+                hitNormZ += nz;
+                ++hitNormCount;
                 const float vn = v.x * nx + v.z * nz;
                 if (vn < 0.0f)
                 {
                     v.x -= nx * vn;
                     v.z -= nz * vn;
+                }
+            }
+        }
+
+        // 2b. Structural beam-segment collision (closes gaps on flexbody vehicles without cab triangles!)
+        if (nCabs == 0 && act->ar_beams && act->ar_num_beams > 0)
+        {
+            const float beamR = 0.30f;
+            for (int bi = 0; bi < act->ar_num_beams; ++bi)
+            {
+                const auto& bm = act->ar_beams[bi];
+                if (bm.bm_broken || !bm.p1 || !bm.p2) continue;
+                if (bm.p1->nd_cinecam_node || bm.p2->nd_cinecam_node) continue;
+                const Ogre::Vector3& a = bm.p1->AbsPosition;
+                const Ogre::Vector3& b = bm.p2->AbsPosition;
+                const float bMinY = std::min(a.y, b.y);
+                const float bMaxY = std::max(a.y, b.y);
+                if (bMaxY < p.y + 0.26f || bMinY > p.y + 1.56f) continue;
+                if (p.y >= bMaxY - 0.20f && v.y <= 0.5f) continue;
+                const float ax = a.x, az = a.z;
+                const float abx = b.x - ax, abz = b.z - az;
+                const float abLenSq = abx * abx + abz * abz;
+                if (abLenSq < 1e-6f || abLenSq > 9.0f) continue;
+                const float t = std::clamp(((p.x - ax) * abx + (p.z - az) * abz) / abLenSq, 0.0f, 1.0f);
+                const float qx = ax + abx * t;
+                const float qz = az + abz * t;
+                const float dx = p.x - qx;
+                const float dz = p.z - qz;
+                const float dSq = dx * dx + dz * dz;
+                if (dSq > 1e-8f && dSq < beamR * beamR)
+                {
+                    const float dist = std::sqrt(dSq);
+                    const float push = std::min(beamR - dist, 0.14f);
+                    const float nx = dx / dist;
+                    const float nz = dz / dist;
+                    p.x += nx * push;
+                    p.z += nz * push;
+                    hitThisActor = true;
+                    hitNormX += nx;
+                    hitNormZ += nz;
+                    ++hitNormCount;
+                    const float vn = v.x * nx + v.z * nz;
+                    if (vn < 0.0f)
+                    {
+                        v.x -= nx * vn;
+                        v.z -= nz * vn;
+                    }
+                }
+            }
+        }
+
+        // 3. Two-way character <-> vehicle interaction:
+        //    - Bracing in front of a slowly rolling vehicle (< 28 km/h) stops it cleanly!
+        //    - Walking directly into a parked / slow vehicle gently pushes it!
+        if (hitThisActor && hitNormCount > 0)
+        {
+            const float nLen = std::sqrt(hitNormX * hitNormX + hitNormZ * hitNormZ);
+            if (nLen > 1e-4f)
+            {
+                const float anx = hitNormX / nLen; // vehicle -> walker
+                const float anz = hitNormZ / nLen;
+                Ogre::Vector3 avgV = Ogre::Vector3::ZERO;
+                int vCnt = 0;
+                for (int ni = 0; ni < act->ar_num_nodes; ++ni)
+                {
+                    if (!act->ar_nodes[ni].nd_immovable)
+                    {
+                        avgV += act->ar_nodes[ni].Velocity;
+                        ++vCnt;
+                    }
+                }
+                if (vCnt > 0)
+                {
+                    avgV /= static_cast<float>(vCnt);
+                    const float hSpd = std::sqrt(avgV.x * avgV.x + avgV.z * avgV.z);
+                    const float vehTowardWalker = avgV.x * anx + avgV.z * anz;
+                    const float walkerPushIntoVeh = -(m.x * anx + m.z * anz);
+                    float dvx = 0.0f;
+                    float dvz = 0.0f;
+                    if (vehTowardWalker > 0.02f && hSpd < 7.8f)
+                    {
+                        // Strongly brace & stop slowly rolling vehicle against character
+                        const float stopMag = std::min(vehTowardWalker, std::max(8.5f, vehTowardWalker * 14.0f) * fdt);
+                        dvx -= anx * stopMag;
+                        dvz -= anz * stopMag;
+                    }
+                    else if (walkerPushIntoVeh > 0.35f && hSpd < 2.4f)
+                    {
+                        // Gently push a parked / neutral vehicle by walking into its bumper
+                        const float pushMag = std::min(1.8f, walkerPushIntoVeh * 0.55f) * fdt;
+                        dvx -= anx * pushMag;
+                        dvz -= anz * pushMag;
+                    }
+                    if (std::fabs(dvx) > 1e-5f || std::fabs(dvz) > 1e-5f)
+                    {
+                        for (int ni = 0; ni < act->ar_num_nodes; ++ni)
+                        {
+                            if (!act->ar_nodes[ni].nd_immovable)
+                            {
+                                act->ar_nodes[ni].Velocity.x += dvx;
+                                act->ar_nodes[ni].Velocity.z += dvz;
+                            }
+                        }
+                    }
                 }
             }
         }

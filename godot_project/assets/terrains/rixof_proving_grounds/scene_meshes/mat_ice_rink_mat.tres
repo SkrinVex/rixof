@@ -1,0 +1,10 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/terrains/rixof_proving_grounds/textures/tex_ice_rink.png" id="1_4110r"]
+
+[resource]
+albedo_color = Color(0.86, 0.95, 1, 1)
+albedo_texture = ExtResource("1_4110r")
+metallic = 0.06
+metallic_specular = 0.85
+roughness = 0.08

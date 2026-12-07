@@ -3,6 +3,8 @@
 [ext_resource type="Texture2D" path="res://assets/terrains/rixof_proving_grounds/textures/tex_surf_ice.png" id="1_k5dpo"]
 
 [resource]
+albedo_color = Color(0.86, 0.95, 1, 1)
 albedo_texture = ExtResource("1_k5dpo")
-metallic = 0.12
-roughness = 0.22
+metallic = 0.06
+metallic_specular = 0.85
+roughness = 0.08

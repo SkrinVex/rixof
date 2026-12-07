@@ -121,9 +121,9 @@ func _run_all() -> void:
 	main._update_gas_station_proximity()
 	check(main._at_gas_station and main._gas_prompt_panel != null and main._gas_prompt_panel.visible, "Driving to Rixof Fuel Station triggers live Refuel prompt")
 
-	for pad in [["ice", 433.0, 668.0], ["mud", 450.5, 668.0], ["gravel", 363.0, 668.0], ["sand", 380.5, 668.0]]:
-		sim.teleport_active_vehicle(Vector3(float(pad[1]), 1.0, float(pad[2])), 0.0, true)
-		_step(sim, 0.9)
+	for pad in [["ice", 433.0, 668.0], ["mud", 450.5, 668.0], ["gravel", 363.0, 668.0], ["sand", 380.5, 668.0], ["snow", 468.0, 668.0], ["ice", 235.0, 655.0]]:
+		sim.teleport_active_vehicle(Vector3(float(pad[1]), 0.45, float(pad[2])), 0.0, true)
+		_step(sim, 1.4)
 		var ctg: Dictionary = sim.get_chassis_telemetry_for(0)
 		check(str(ctg.get("active_ground_model", "")) == str(pad[0]), "Traction pad detects authentic ground_model '%s' (got '%s')" % [pad[0], str(ctg.get("active_ground_model", ""))])
 
