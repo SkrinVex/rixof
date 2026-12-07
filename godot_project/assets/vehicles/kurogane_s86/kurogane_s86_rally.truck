@@ -1376,10 +1376,10 @@ detacher_group 0
 set_beam_defaults 3200000, 240, 2800000, 25000000, 0.02, tracks/beamblack, 0.0
 meshwheels2
 ; radius, rim_radius, width, numrays, n1, n2, snode, braked, propulsed, arm, mass, tyre_spring, tyre_damp, side, rim_mesh band_mat
-set_node_defaults -1, 1.16, 0.9, 0.9
+set_node_defaults -1, 1.02, 0.9, 0.9
 0.3140, 0.2320, 0.2200, 14, 68, 70, 9999, 4, 1, 0, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 0.3140, 0.2320, 0.2200, 14, 76, 74, 9999, 4, 1, 1, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
-set_node_defaults -1, 1.16, 0.9, 0.9
+set_node_defaults -1, 1.04, 0.9, 0.9
 0.3140, 0.2320, 0.2200, 14, 80, 82, 9999, 1, 1, 12, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 0.3140, 0.2320, 0.2200, 14, 88, 86, 9999, 1, 1, 13, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 set_node_defaults -1, -1, -1, -1

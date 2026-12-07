@@ -282,6 +282,20 @@ func _run_all() -> void:
 		check((sim.get_prop_infos_for(0) as Array).size() == 4, "K-250 config %d has 4 animated interior props (wheel, brake, gas, shifter)" % ci)
 		check((sim.get_interactive_parts_for(0) as Array).size() == 4, "K-250 config %d exposes 4 interactive panels (Hood, L/R Doors, Tailgate)" % ci)
 		check((sim.get_videocameras_for(0) as Array).size() == 2, "K-250 config %d has 2 live 3D side mirrors" % ci)
+		# Verify non-inverted steering (RIGHT = -1.0 turns right: dir.z > 0.15, FL/FR steer < -5 deg) and zero slalom rollover!
+		sim.set_throttle(0.45)
+		sim.set_steering(-1.0)
+		_step(sim, 1.4)
+		var kdir: Vector3 = sim.get_vehicle_direction()
+		var kw: Array = sim.get_chassis_telemetry_for(0).get("wheels", [])
+		var kfl: float = float(kw[0].get("steer_deg", 0.0)) if kw.size() >= 2 else 0.0
+		check(kdir.z > 0.12 and kfl < -5.0, "K-250 config %d non-inverted steering RIGHT (dirZ=%+.2f FL=%.1fdeg)" % [ci, kdir.z, kfl])
+		sim.set_steering(1.0)
+		_step(sim, 1.4)
+		sim.set_throttle(0.0)
+		sim.set_steering(0.0)
+		var ctk2: Dictionary = sim.get_chassis_telemetry_for(0)
+		check(absf(float(ctk2.get("roll_deg", 90.0))) < 30.0 and int(ctk2.get("broken_beams", 1)) == 0, "K-250 config %d stable hard turn (roll=%.1fdeg brk=%d)" % [ci, absf(float(ctk2.get("roll_deg", 0.0))), int(ctk2.get("broken_beams", 0))])
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])

@@ -4831,8 +4831,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                             if (scrAdd > 1e-5f)
                             {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
+                                const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
                             }
                             if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
                             {
@@ -4949,8 +4949,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                             if (scrAdd > 1e-5f)
                             {
                                 n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
+                                const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
                             }
                             if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
                             {
@@ -5102,8 +5102,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     if (scrAdd > 1e-5f)
                     {
                         n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                        const float stampRad = Math::Clamp(0.14f + (spd - 1.0f) * 0.010f, 0.14f, 0.24f);
-                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.25f, stampRad);
+                        const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
                     }
                     if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
                     {
@@ -9772,7 +9772,7 @@ void Actor::RecordLocalScrape(NodeNum_t nodeIdx, const Vector3& worldPos, const 
         st.nodeIdx = nodeIdx;
         st.worldPos = worldPos;
         st.worldVel = worldVel;
-        st.radius = Math::Clamp(radius, 0.14f, 0.36f);
+        st.radius = Math::Clamp(radius, 0.20f, 0.42f);
         st.intensity = Math::Clamp(intensity, 0.0f, 1.0f);
         m_pending_scrapes.push_back(st);
     }
@@ -9803,11 +9803,11 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
                 const float forceMag = n.nd_last_collision_force.length();
                 const float rate = (slipLen - 0.65f) * (0.12f + std::min(0.24f, forceMag * 0.000018f));
                 const float add = Math::Clamp(rate * dtUpdate, 0.0f, 0.22f);
-                if (add > 0.0008f)
+                if (add > 0.0005f)
                 {
                     n.nd_scrape = std::min(1.0f, n.nd_scrape + add);
-                    const float stampRad = Math::Clamp(0.15f + (slipLen - 1.0f) * 0.010f, 0.15f, 0.28f);
-                    RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, slip, add * 1.10f, stampRad);
+                    const float stampRad = Math::Clamp(0.24f + (slipLen - 1.0f) * 0.015f, 0.24f, 0.40f);
+                    RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, slip, add * 1.35f, stampRad);
                     const float sf = slip.dotProduct(fwd);
                     const float su = slip.dotProduct(up);
                     const float sr = slip.dotProduct(right);

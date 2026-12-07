@@ -913,7 +913,7 @@ bool FlexBodyInstance::ApplyLocalizedScrapes(const Actor& actor, const std::vect
             const float t = 1.0f - std::sqrt(dSq) * invR;
             const float w = t * t * (3.0f - 2.0f * t);
             const float add = st.intensity * w;
-            if (add <= 0.002f)
+            if (add <= 0.0004f)
                 continue;
             const float prev = m_vertex_scrape[i];
             const float next = std::min(1.0f, prev + add);
