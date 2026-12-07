@@ -8,7 +8,6 @@ class_name ModHubUI
 
 signal back_requested
 signal manual_import_requested(zip_path: String)
-signal scan_inbox_requested
 signal delete_mod_requested(local_mod_id: String)
 signal open_downloads_requested
 signal developer_mode_toggled(enabled: bool)
@@ -66,7 +65,6 @@ var import_progress_box: PanelContainer = null
 var import_status_lbl: Label = null
 var import_progress_bar: ProgressBar = null
 var btn_import_zip: Button = null
-var btn_scan_inbox: Button = null
 
 var list_view_root: VBoxContainer = null
 var detail_view_root: VBoxContainer = null
@@ -78,7 +76,6 @@ var btn_dev_toggle: Button = null
 var btn_mirror_mode: Button = null
 var mirror_hint_lbl: Label = null
 var dev_mode_enabled: bool = false
-var import_lock_lbl: Label = null
 
 # Delete confirmation modal
 var _confirm_backdrop: ColorRect = null
@@ -176,8 +173,6 @@ func set_developer_mode(enabled: bool) -> void:
 	if btn_dev_toggle != null:
 		btn_dev_toggle.text = Loc.rf("РЕЖИМ РАЗРАБОТЧИКА: ВКЛ") if enabled else Loc.rf("РЕЖИМ РАЗРАБОТЧИКА: ВЫКЛ")
 		_style_btn(btn_dev_toggle, COL_OK if enabled else COL_NEUTRAL, COL_OK.lightened(0.1) if enabled else COL_NEUTRAL_H, 9)
-	if import_lock_lbl != null:
-		import_lock_lbl.visible = false
 
 func _refresh_mirror_selector_ui() -> void:
 	if btn_mirror_mode != null and client != null:
@@ -363,7 +358,7 @@ func _build_ui() -> void:
 	popup_vb.add_child(dev_hb)
 
 	var dev_info := Label.new()
-	dev_info.text = Loc.rf("Режим разработчика включает панель нагрузки во время игры и открывает ручной импорт .ZIP модификаций.")
+	dev_info.text = Loc.rf("Включает панель нагрузки и профилировщик во время игры.")
 	dev_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dev_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dev_info.add_theme_font_size_override("font_size", 13)
@@ -532,21 +527,17 @@ func _build_ui() -> void:
 	imp_card.add_child(ivb)
 
 	var imp_t := Label.new()
-	imp_t.text = Loc.rf("РУЧНОЙ ИМПОРТ .ZIP МОДИФИКАЦИИ")
+	imp_t.text = Loc.rf("ИМПОРТ ИЗ .ZIP АРХИВА")
 	imp_t.add_theme_font_size_override("font_size", 18)
 	imp_t.add_theme_color_override("font_color", COL_TEXT)
 	ivb.add_child(imp_t)
 
 	var imp_d := Label.new()
-	imp_d.text = Loc.rf("Выберите архив Rigs of Rods / Rixof (.zip) с устройства (транспорт или карту). Проверка безопасности, оптимизация 3D-мешей и текстур выполняются автоматически — мод появится в гараже или выборе карты сразу без перезапуска и будет доступен офлайн.")
+	imp_d.text = Loc.rf("Выберите .zip архив с транспортом или картой Rigs of Rods. Установка выполняется в фоне — можно сразу вернуться в игру.")
 	imp_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	imp_d.add_theme_font_size_override("font_size", 14)
 	imp_d.add_theme_color_override("font_color", COL_MUTED)
 	ivb.add_child(imp_d)
-
-	import_lock_lbl = Label.new()
-	import_lock_lbl.visible = false
-	ivb.add_child(import_lock_lbl)
 
 	var imp_btns := HBoxContainer.new()
 	imp_btns.add_theme_constant_override("separation", 12)
@@ -556,21 +547,11 @@ func _build_ui() -> void:
 	btn_import_zip.name = "BtnImportZip"
 	btn_import_zip.text = Loc.rf("ВЫБРАТЬ .ZIP ФАЙЛ")
 	btn_import_zip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_import_zip.custom_minimum_size = Vector2(200, 52)
+	btn_import_zip.custom_minimum_size = Vector2(240, 52)
 	btn_import_zip.add_theme_font_size_override("font_size", 15)
 	_style_btn(btn_import_zip, COL_ACCENT, COL_ACCENT_H, 10)
 	btn_import_zip.pressed.connect(_on_pick_zip_pressed)
 	imp_btns.add_child(btn_import_zip)
-
-	btn_scan_inbox = Button.new()
-	btn_scan_inbox.name = "BtnScanInbox"
-	btn_scan_inbox.text = Loc.rf("СКАНИРОВАТЬ INBOX")
-	btn_scan_inbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_scan_inbox.custom_minimum_size = Vector2(200, 52)
-	btn_scan_inbox.add_theme_font_size_override("font_size", 15)
-	_style_btn(btn_scan_inbox, COL_NEUTRAL, COL_NEUTRAL_H, 10)
-	btn_scan_inbox.pressed.connect(func(): scan_inbox_requested.emit())
-	imp_btns.add_child(btn_scan_inbox)
 
 	import_progress_box = PanelContainer.new()
 	import_progress_box.visible = false
@@ -631,8 +612,14 @@ func _on_pick_zip_pressed() -> void:
 		PackedStringArray([Loc.rf("*.zip ; Архив модификации Rixof / RoR")]),
 		func(status: bool, selected_paths: PackedStringArray, _filter_idx: int):
 			if status and not selected_paths.is_empty():
-				manual_import_requested.emit(selected_paths[0])
+				_dispatch_picked_zip.call_deferred(selected_paths[0])
 	)
+
+func _dispatch_picked_zip(zip_path: String) -> void:
+	# Allow Android / Desktop window surface to resume & draw 2 frames before queuing background thread (zero black screen!)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	manual_import_requested.emit(zip_path)
 
 # ----------------------------------------------------------------------------
 # Catalog Loading & Rendering

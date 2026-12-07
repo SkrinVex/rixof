@@ -427,6 +427,10 @@ end
 	check(min_x_box < 124.0, "Vehicle passed cleanly through virtual collision box at x=128 (reached x=%.2fm)" % min_x_box)
 	check((box_hit or peak_kmh_box > 35.0) and min_x_box > 106.5 and min_x_box < 114.0, "Vehicle impacted native rotated solid beginbox cleanly (x=%.2fm peak=%.1fkm/h hit=%s)" % [min_x_box, peak_kmh_box, str(box_hit)])
 
+	# Verify ModHub UI cleanup (no Scan Inbox button, non-blocking background ZIP import API present)
+	check(main.mod_hub_ui != null and main.mod_hub_ui.find_child("BtnScanInbox", true, false) == null, "ModHubUI has no redundant Scan Inbox button")
+	check(main.mod_download_manager != null and main.mod_download_manager.has_method("enqueue_local_zip"), "ModDownloadManager supports non-blocking background local ZIP import")
+
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
 	print("============================================================")

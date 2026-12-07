@@ -867,7 +867,6 @@ var mods_list_vbox: VBoxContainer = null
 var mods_dev_popup: PanelContainer = null
 var btn_mods_dev_toggle: Button = null
 var btn_mods_import_zip: Button = null
-var btn_mods_scan_inbox: Button = null
 var lbl_mods_dev_hint: Label = null
 var mods_progress_box: PanelContainer = null
 var mods_progress_bar: ProgressBar = null
@@ -5193,13 +5192,32 @@ func _build_garage_filters_and_mods_ui() -> void:
 				elif not is_map:
 					generate_missing_mod_previews(mdir, mid)
 		reload_catalogs_live()
+		if bool(res.get("is_local_zip", false)):
+			var done_msg := (
+				Loc.rf("Карта «%s» установлена!") % str(res.get("name", ""))
+				if is_map else
+				Loc.rf("Мод «%s» установлен!") % str(res.get("name", ""))
+			)
+			if mod_hub_ui != null:
+				mod_hub_ui.set_import_progress(100.0, done_msg, false)
+			_show_hud_toast(done_msg)
+	mod_download_manager.local_import_progress.connect(func(_tid: String, pct: float, txt: String):
+		if mod_hub_ui != null:
+			mod_hub_ui.set_import_progress(pct, txt, false)
+	)
+	mod_download_manager.mod_failed.connect(func(hid: String, err_msg: String):
+		if hid.begins_with("local_zip_"):
+			var fail_txt := Loc.rf("ОШИБКА: ") + err_msg
+			if mod_hub_ui != null:
+				mod_hub_ui.set_import_progress(0.0, fail_txt, true)
+			_show_hud_toast(fail_txt)
+	)
 	add_child(mod_download_manager)
 
 	mod_hub_ui = MOD_HUB_UI_SCRIPT.new()
 	mod_hub_ui.setup(mod_hub_client, mod_download_manager, func() -> float: return _ui_scroll_accum)
 	mod_hub_ui.back_requested.connect(func(): _set_app_state(return_state))
-	mod_hub_ui.manual_import_requested.connect(func(zp: String): import_mod_zip(zp))
-	mod_hub_ui.scan_inbox_requested.connect(_scan_mods_inbox)
+	mod_hub_ui.manual_import_requested.connect(start_background_zip_import)
 	mod_hub_ui.delete_mod_requested.connect(delete_installed_mod_safely)
 	mod_hub_ui.open_downloads_requested.connect(func(): mod_download_manager.toggle_drawer())
 	mod_hub_ui.developer_mode_toggled.connect(set_developer_mode)
@@ -5215,7 +5233,6 @@ func _build_garage_filters_and_mods_ui() -> void:
 	mods_dev_popup = mod_hub_ui.dev_popup
 	btn_mods_dev_toggle = mod_hub_ui.btn_dev_toggle
 	btn_mods_import_zip = mod_hub_ui.btn_import_zip
-	btn_mods_scan_inbox = mod_hub_ui.btn_scan_inbox
 	mods_progress_box = mod_hub_ui.import_progress_box
 	mods_progress_bar = mod_hub_ui.import_progress_bar
 	mods_status_label = mod_hub_ui.import_status_lbl
@@ -5598,32 +5615,21 @@ func _on_import_zip_pressed() -> void:
 				import_mod_zip(selected_paths[0])
 	)
 
-func _scan_mods_inbox() -> void:
-	MOD_IMPORTER_SCRIPT.ensure_mod_dirs()
-	var search_dirs := ["user://mods_inbox", "/storage/emulated/0/Download/RixofMods"]
-	var found_zips: Array[String] = []
-	for dpath in search_dirs:
-		var da := DirAccess.open(dpath)
-		if da == null:
-			continue
-		da.list_dir_begin()
-		var fn := da.get_next()
-		while not fn.is_empty():
-			if not da.current_is_dir() and fn.to_lower().ends_with(".zip") and not fn.begins_with("_staging_"):
-				found_zips.append(dpath.path_join(fn))
-			fn = da.get_next()
-		da.list_dir_end()
-	if found_zips.is_empty():
-		if mod_hub_ui != null:
-			mod_hub_ui.set_import_progress(0.0, Loc.rf("В папках Download/RixofMods и user://mods_inbox не найдено .zip файлов."), true)
-		return
-	var ok_cnt := 0
-	for zp in found_zips:
-		var res := import_mod_zip(zp)
-		if bool(res.get("ok", false)):
-			ok_cnt += 1
+func start_background_zip_import(zip_path: String) -> String:
+	if zip_path.strip_edges().is_empty():
+		return ""
+	if mod_download_manager == null:
+		import_mod_zip(zip_path)
+		return ""
+	var task_id := mod_download_manager.enqueue_local_zip(zip_path)
+	var zname := str((mod_download_manager.get_task_state(task_id)).get("title", zip_path.get_file()))
+	var start_msg := Loc.rf("Установка «%s» запущена в фоне...") % zname
 	if mod_hub_ui != null:
-		mod_hub_ui.set_import_progress(100.0, Loc.rf("Импортировано %d / %d архив(ов) — доступно без перезапуска!") % [ok_cnt, found_zips.size()], ok_cnt == 0)
+		mod_hub_ui.set_import_progress(4.0, start_msg, false)
+	if app_state == AppState.MODS and return_state == AppState.PLAYING:
+		_set_app_state(AppState.PLAYING)
+	_show_hud_toast(start_msg)
+	return task_id
 
 func import_mod_zip(zip_path: String) -> Dictionary:
 	if _mod_importer == null:

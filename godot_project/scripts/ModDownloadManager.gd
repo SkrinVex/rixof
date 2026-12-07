@@ -12,6 +12,7 @@ class_name ModDownloadManager
 signal task_updated(hub_id: String, task_state: Dictionary)
 signal mod_installed(hub_id: String, local_mod_id: String, result: Dictionary)
 signal mod_failed(hub_id: String, error_msg: String)
+signal local_import_progress(task_id: String, pct: float, status_text: String)
 
 const MAX_CONCURRENT := 2
 const DOWNLOAD_DIR := "user://mods_inbox/_hub_dl"
@@ -325,6 +326,61 @@ func enqueue_mod(mod_meta: Dictionary, is_update: bool = false) -> void:
 	_pump_queue()
 	_refresh_indicator()
 
+func enqueue_local_zip(zip_path: String) -> String:
+	var clean_p := zip_path.strip_edges()
+	if clean_p.is_empty():
+		return ""
+	for hid in task_order:
+		var ex: Dictionary = tasks.get(hid, {})
+		if bool(ex.get("is_local_zip", false)) and str(ex.get("zip_path", "")) == clean_p:
+			var st := str(ex.get("state", ""))
+			if st in ["queued", "installing"]:
+				return hid
+	var display_name := clean_p.get_file()
+	if display_name.is_empty() or display_name.begins_with("document:") or display_name.find("%") != -1:
+		var dec := clean_p.uri_decode()
+		var sep_i := maxi(dec.rfind("/"), dec.rfind(":"))
+		if sep_i != -1 and sep_i + 1 < dec.length():
+			display_name = dec.substr(sep_i + 1)
+	if display_name.is_empty():
+		display_name = "archive.zip"
+	var task_id := "local_zip_%d" % Time.get_ticks_msec()
+	while tasks.has(task_id):
+		task_id += "_1"
+	var t := {
+		"hub_id": task_id,
+		"is_local_zip": true,
+		"zip_path": clean_p,
+		"title": display_name,
+		"version": "",
+		"download_url": "",
+		"download_candidates": [],
+		"active_server": "",
+		"failover_used": false,
+		"expected_size": 0,
+		"expected_sha256": "",
+		"part_path": "",
+		"mod_meta": {},
+		"is_update": false,
+		"state": "queued",
+		"progress": 0.03,
+		"downloaded_bytes": 0,
+		"total_bytes": 0,
+		"speed_bps": 0.0,
+		"eta_seconds": -1.0,
+		"error": "",
+		"install_step": Loc.rf("Подготовка архива..."),
+	}
+	tasks[task_id] = t
+	task_order.append(task_id)
+	_mutex.lock()
+	_cancel_flags[task_id] = false
+	_mutex.unlock()
+	task_updated.emit(task_id, t.duplicate())
+	_pump_queue()
+	_refresh_indicator()
+	return task_id
+
 func cancel_task(hub_id: String) -> void:
 	if not tasks.has(hub_id):
 		return
@@ -401,7 +457,44 @@ func _pump_queue() -> void:
 				break
 		if next_id.is_empty():
 			break
-		_start_download_worker(next_id)
+		if bool(tasks.get(next_id, {}).get("is_local_zip", false)):
+			_start_local_zip_worker(next_id)
+		else:
+			_start_download_worker(next_id)
+
+func _start_local_zip_worker(task_id: String) -> void:
+	var t: Dictionary = tasks[task_id]
+	t["state"] = "installing"
+	t["progress"] = 0.05
+	t["error"] = ""
+	t["install_step"] = Loc.rf("Обработка архива...")
+	task_updated.emit(task_id, t.duplicate())
+	_refresh_indicator()
+
+	var th := Thread.new()
+	_active_threads[task_id] = th
+	var zip_path := str(t.get("zip_path", ""))
+	th.start(_local_zip_thread_fn.bind(task_id, zip_path))
+
+func _local_zip_thread_fn(task_id: String, zip_path: String) -> void:
+	var importer = MOD_IMPORTER_SCRIPT.new()
+	importer.progress_changed.connect(func(pct: float, txt: String):
+		call_deferred("_on_local_zip_progress", task_id, pct, txt)
+	)
+	var res: Dictionary = importer.import_zip_with_options(zip_path, sim_node, {})
+	res["is_local_zip"] = true
+	call_deferred("_on_install_complete", task_id, res)
+
+func _on_local_zip_progress(task_id: String, pct: float, _txt: String) -> void:
+	if not tasks.has(task_id):
+		return
+	var t: Dictionary = tasks[task_id]
+	t["progress"] = clampf(pct / 100.0, 0.03, 0.99)
+	var clean_step := Loc.rf("Установка «%s»... %d%%") % [str(t.get("title", "mod.zip")), clampi(int(round(pct)), 1, 99)]
+	t["install_step"] = clean_step
+	task_updated.emit(task_id, t.duplicate())
+	local_import_progress.emit(task_id, pct, clean_step)
+	_refresh_indicator()
 
 func _start_download_worker(hub_id: String) -> void:
 	var t: Dictionary = tasks[hub_id]
@@ -926,6 +1019,9 @@ func _refresh_drawer_ui() -> void:
 			info.add_theme_color_override("font_color", Color(1.0, 0.56, 0.52))
 		else:
 			var parts: Array[String] = []
+			var step_s := str(t.get("install_step", "")).strip_edges()
+			if st == "installing" and not step_s.is_empty():
+				parts.append(step_s)
 			var srv_nm := str(t.get("active_server", "")).strip_edges()
 			if not srv_nm.is_empty():
 				parts.append(srv_nm)
