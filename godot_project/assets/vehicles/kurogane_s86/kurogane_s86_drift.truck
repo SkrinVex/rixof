@@ -34,32 +34,31 @@ kurogane_s86_interiorplastic2 mesh_standard kurogane_s86_interiorplastic2.png -
 kurogane_s86_interiorplastic mesh_standard kurogane_s86_interiorplastic.png -
 kurogane_s86_interior mesh_standard kurogane_s86_interior.png -
 kurogane_s86_steeringwheel mesh_standard kurogane_s86_steeringwheel.png -
-kurogane_s86_chassis_bay flexmesh_standard kurogane_s86_chassis_bay.png kurogane_s86_secondary_dmg.png -
-kurogane_s86_trim2 flexmesh_standard kurogane_s86_trim2.png kurogane_s86_trim2_dmg.png -
+kurogane_s86_trim2 mesh_standard kurogane_s86_trim2.png -
 kurogane_s86_lampcovers_glass flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
 kurogane_s86_headlight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_headlight_reflector flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_headlight_reflector mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_taillight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_taillight_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_taillight_ref mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_brakelight_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_brakelight_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_brakelight_ref mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_blinker_l_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_blinker_l_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_blinker_l_ref mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_blinker_r_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_blinker_r_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_blinker_r_ref mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_reverse_lens flexmesh_transparent kurogane_s86_lampcovers_glass.png kurogane_s86_lampcovers_glass_dmg.png -
-kurogane_s86_reverse_ref flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
-kurogane_s86_tailightframe flexmesh_standard kurogane_s86_tailightframe.png kurogane_s86_tailightframe_dmg.png -
-kurogane_s86_reflector flexmesh_standard kurogane_s86_reflector.png kurogane_s86_reflector_dmg.png -
+kurogane_s86_reverse_ref mesh_standard kurogane_s86_reflector.png -
+kurogane_s86_tailightframe mesh_standard kurogane_s86_tailightframe.png -
+kurogane_s86_reflector mesh_standard kurogane_s86_reflector.png -
 kurogane_s86_windows_glass flexmesh_transparent kurogane_s86_windows_glass.png kurogane_s86_windows_glass_dmg.png -
-kurogane_s86_primary flexmesh_standard kurogane_s86_primary.png kurogane_s86_primary_dmg.png -
-kurogane_s86_secondary flexmesh_standard kurogane_s86_secondary.png kurogane_s86_secondary_dmg.png -
-kurogane_s86_trim1 flexmesh_standard kurogane_s86_trim1.png kurogane_s86_trim1_dmg.png -
-kurogane_s86_mirror flexmesh_standard kurogane_s86_mirror.png kurogane_s86_mirror_dmg.png -
+kurogane_s86_primary mesh_standard kurogane_s86_primary.png -
+kurogane_s86_secondary mesh_standard kurogane_s86_secondary.png -
+kurogane_s86_trim1 mesh_standard kurogane_s86_trim1.png -
+kurogane_s86_mirror mesh_standard kurogane_s86_mirror.png -
 kurogane_s86_mirror_left mesh_standard kurogane_s86_mirror.png -
 kurogane_s86_mirror_right mesh_standard kurogane_s86_mirror.png -
-kurogane_s86_shadow flexmesh_standard kurogane_s86_shadow.png kurogane_s86_shadow_dmg.png -
-kurogane_s86_licenseplate flexmesh_standard kurogane_s86_licenseplate.png kurogane_s86_licenseplate_dmg.png -
+kurogane_s86_shadow mesh_standard kurogane_s86_shadow.png -
+kurogane_s86_licenseplate mesh_standard kurogane_s86_licenseplate.png -
 kurogane_s86_wheelband mesh_standard kurogane_s86_wheelband.png -
 kurogane_s86_rimmaterial mesh_standard kurogane_s86_rimmaterial.png -
 
@@ -1684,9 +1683,6 @@ forset 0-47
 forset 0-47
 
 5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_rear_blinker_r_lens.mesh
-forset 0-47
-
-5, 9, 4, 0.440972, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s86_chassis_bay.mesh
 forset 0-47
 
 flares2

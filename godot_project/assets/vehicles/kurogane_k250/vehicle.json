@@ -1,0 +1,936 @@
+{
+  "id": "kurogane_k250",
+  "name": "Kurogane K-250",
+  "category": "vehicle",
+  "description": "Body-on-frame 4.0L V6 King Cab pickup truck with full 4x4 transfer case, openable doors, hood, drop-down tailgate, and animated cockpit controls.",
+  "description_ru": "Рамный пикап King Cab с двигателем 4.0L V6, полным приводом 4x4 и понижающей передачей, открывающимися дверьми, капотом и откидным бортом, а также анимированными рулём, педалями и селектором КПП.",
+  "truck_file": "kurogane_k250_stock.truck",
+  "preview": "preview.png",
+  "has_flexbodies": true,
+  "submesh_material": "",
+  "meshes": [
+    "kurogane_k250_rim.mesh",
+    "kurogane_k250_steering_wheel.mesh",
+    "kurogane_k250_pedal_brake.mesh",
+    "kurogane_k250_pedal_gas.mesh",
+    "kurogane_k250_shifter.mesh",
+    "kurogane_k250_blinker_l_front.mesh",
+    "kurogane_k250_blinker_l_rear.mesh",
+    "kurogane_k250_blinker_r_front.mesh",
+    "kurogane_k250_blinker_r_rear.mesh",
+    "kurogane_k250_body_paint.mesh",
+    "kurogane_k250_body_trim.mesh",
+    "kurogane_k250_brakelight_lens.mesh",
+    "kurogane_k250_cab_glass.mesh",
+    "kurogane_k250_door_left_glass.mesh",
+    "kurogane_k250_door_left_inner.mesh",
+    "kurogane_k250_door_left_mirror.mesh",
+    "kurogane_k250_door_left_paint.mesh",
+    "kurogane_k250_door_left_trim.mesh",
+    "kurogane_k250_door_right_glass.mesh",
+    "kurogane_k250_door_right_inner.mesh",
+    "kurogane_k250_door_right_mirror.mesh",
+    "kurogane_k250_door_right_paint.mesh",
+    "kurogane_k250_door_right_trim.mesh",
+    "kurogane_k250_headlight_lens.mesh",
+    "kurogane_k250_headlight_ref.mesh",
+    "kurogane_k250_hood_paint.mesh",
+    "kurogane_k250_hood_trim.mesh",
+    "kurogane_k250_interior_dash.mesh",
+    "kurogane_k250_interior_seats.mesh",
+    "kurogane_k250_rear_bumper.mesh",
+    "kurogane_k250_reverse_lens.mesh",
+    "kurogane_k250_tailgate_inner.mesh",
+    "kurogane_k250_tailgate_paint.mesh",
+    "kurogane_k250_tailgate_trim.mesh",
+    "kurogane_k250_taillight_lens.mesh",
+    "kurogane_k250_undercarriage.mesh"
+  ],
+  "engine_type": "4.0L DOHC V6",
+  "engine_type_ru": "4.0L DOHC V6 (Бензин)",
+  "drivetrain": "4WD",
+  "torque_nm": 381.0,
+  "idle_rpm": 800,
+  "max_rpm": 5800,
+  "gears": 5,
+  "est_top_speed_kmh": 175,
+  "approx_mass_kg": 1980,
+  "node_count": 126,
+  "beam_count": 320,
+  "command_count": 4,
+  "sounds": {
+    "engine": {
+      "pitch_source": "engine_rpm",
+      "pitch_factors": [
+        0.0,
+        0.72
+      ],
+      "gain_source": "injector_ratio",
+      "gain_factors": [
+        0.24,
+        0.32
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 1950.0,
+          "file": "kurogane_k250_4age_low.ogg"
+        },
+        {
+          "ref_pitch": 3600.0,
+          "file": "kurogane_k250_4age_high.ogg"
+        }
+      ],
+      "start_sound": null
+    },
+    "starter": {
+      "pitch_source": "",
+      "pitch_factors": [
+        0.0,
+        1.0
+      ],
+      "gain_source": "",
+      "gain_factors": [
+        0.25,
+        0.35
+      ],
+      "sounds": [],
+      "start_sound": {
+        "ref_pitch": 0.0,
+        "file": "kurogane_k250_starter.ogg"
+      }
+    },
+    "skid": {
+      "pitch_source": "screetch",
+      "pitch_factors": [
+        1.0,
+        0.15
+      ],
+      "gain_source": "screetch",
+      "gain_factors": [
+        0.0,
+        0.18
+      ],
+      "sounds": [],
+      "start_sound": {
+        "ref_pitch": 1.0,
+        "file": "kurogane_k250_skid.wav"
+      }
+    },
+    "wind": {
+      "pitch_source": "air_speed_knots",
+      "pitch_factors": [
+        0.02,
+        0.6
+      ],
+      "gain_source": "air_speed_knots",
+      "gain_factors": [
+        0.0,
+        0.003
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 60.0,
+          "file": "kurogane_k250_wind.wav"
+        }
+      ],
+      "start_sound": null
+    },
+    "rollin": {
+      "pitch_source": "wheel_speed_kmph",
+      "pitch_factors": [
+        30.0,
+        0.2
+      ],
+      "gain_source": "wheel_speed_kmph",
+      "gain_factors": [
+        0.0,
+        0.003
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 60.0,
+          "file": "kurogane_k250_rollin.wav"
+        }
+      ],
+      "start_sound": null
+    },
+    "break": {
+      "pitch_source": "",
+      "pitch_factors": [
+        0.0,
+        1.0
+      ],
+      "gain_source": "break",
+      "gain_factors": [
+        0.15,
+        0.015
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 0.0,
+          "file": "kurogane_k250_break.wav"
+        }
+      ],
+      "start_sound": null
+    },
+    "shift": {
+      "pitch_source": "",
+      "pitch_factors": [
+        0.0,
+        1.0
+      ],
+      "gain_source": "",
+      "gain_factors": [
+        0.22,
+        0.3
+      ],
+      "sounds": [],
+      "start_sound": {
+        "ref_pitch": 0.0,
+        "file": "kurogane_k250_shift.wav"
+      }
+    },
+    "horn": {
+      "pitch_source": "",
+      "pitch_factors": [
+        0.0,
+        1.0
+      ],
+      "gain_source": "",
+      "gain_factors": [
+        0.25,
+        0.35
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 0.0,
+          "file": "kurogane_k250_horn.wav"
+        }
+      ],
+      "start_sound": null
+    },
+    "hydraulics": {
+      "pitch_source": "",
+      "pitch_factors": [
+        0.0,
+        1.0
+      ],
+      "gain_source": "",
+      "gain_factors": [
+        0.35,
+        0.45
+      ],
+      "sounds": [
+        {
+          "ref_pitch": 0.0,
+          "file": "kurogane_k250_headlights.ogg"
+        }
+      ],
+      "start_sound": null
+    }
+  },
+  "cam_dist": 6.4,
+  "cam_height": 2.1,
+  "default_overlay": 2,
+  "configs": [
+    {
+      "id": "kurogane_k250_stock",
+      "name": "Kurogane K-250 4x4 V6",
+      "description": "Factory 4.0L V6 4x4 King Cab pickup with switchable 2WD/4WD-Hi/4WD-Lo transfer case, locking differentials, and balanced highway/trail suspension.",
+      "description_ru": "Заводской рамный пикап 4.0L V6 с подключаемым 4x4, понижающей передачей, блокировками дифференциалов и сбалансированной подвеской.",
+      "truck_file": "kurogane_k250_stock.truck",
+      "preview": "preview.png",
+      "has_flexbodies": true,
+      "meshes": [
+        "kurogane_k250_rim.mesh",
+        "kurogane_k250_steering_wheel.mesh",
+        "kurogane_k250_pedal_brake.mesh",
+        "kurogane_k250_pedal_gas.mesh",
+        "kurogane_k250_shifter.mesh",
+        "kurogane_k250_blinker_l_front.mesh",
+        "kurogane_k250_blinker_l_rear.mesh",
+        "kurogane_k250_blinker_r_front.mesh",
+        "kurogane_k250_blinker_r_rear.mesh",
+        "kurogane_k250_body_paint.mesh",
+        "kurogane_k250_body_trim.mesh",
+        "kurogane_k250_brakelight_lens.mesh",
+        "kurogane_k250_cab_glass.mesh",
+        "kurogane_k250_door_left_glass.mesh",
+        "kurogane_k250_door_left_inner.mesh",
+        "kurogane_k250_door_left_mirror.mesh",
+        "kurogane_k250_door_left_paint.mesh",
+        "kurogane_k250_door_left_trim.mesh",
+        "kurogane_k250_door_right_glass.mesh",
+        "kurogane_k250_door_right_inner.mesh",
+        "kurogane_k250_door_right_mirror.mesh",
+        "kurogane_k250_door_right_paint.mesh",
+        "kurogane_k250_door_right_trim.mesh",
+        "kurogane_k250_headlight_lens.mesh",
+        "kurogane_k250_headlight_ref.mesh",
+        "kurogane_k250_hood_paint.mesh",
+        "kurogane_k250_hood_trim.mesh",
+        "kurogane_k250_interior_dash.mesh",
+        "kurogane_k250_interior_seats.mesh",
+        "kurogane_k250_rear_bumper.mesh",
+        "kurogane_k250_reverse_lens.mesh",
+        "kurogane_k250_tailgate_inner.mesh",
+        "kurogane_k250_tailgate_paint.mesh",
+        "kurogane_k250_tailgate_trim.mesh",
+        "kurogane_k250_taillight_lens.mesh",
+        "kurogane_k250_undercarriage.mesh"
+      ],
+      "engine_type": "4.0L DOHC V6",
+      "engine_type_ru": "4.0L DOHC V6 (Бензин)",
+      "drivetrain": "4WD",
+      "torque_nm": 381.0,
+      "idle_rpm": 800,
+      "max_rpm": 5800,
+      "gears": 5,
+      "est_top_speed_kmh": 175,
+      "approx_mass_kg": 1980,
+      "node_count": 126,
+      "beam_count": 320,
+      "command_count": 4,
+      "sounds": {
+        "engine": {
+          "pitch_source": "engine_rpm",
+          "pitch_factors": [
+            0.0,
+            0.72
+          ],
+          "gain_source": "injector_ratio",
+          "gain_factors": [
+            0.24,
+            0.32
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 1950.0,
+              "file": "kurogane_k250_4age_low.ogg"
+            },
+            {
+              "ref_pitch": 3600.0,
+              "file": "kurogane_k250_4age_high.ogg"
+            }
+          ],
+          "start_sound": null
+        },
+        "starter": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_starter.ogg"
+          }
+        },
+        "skid": {
+          "pitch_source": "screetch",
+          "pitch_factors": [
+            1.0,
+            0.15
+          ],
+          "gain_source": "screetch",
+          "gain_factors": [
+            0.0,
+            0.18
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 1.0,
+            "file": "kurogane_k250_skid.wav"
+          }
+        },
+        "wind": {
+          "pitch_source": "air_speed_knots",
+          "pitch_factors": [
+            0.02,
+            0.6
+          ],
+          "gain_source": "air_speed_knots",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_wind.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "rollin": {
+          "pitch_source": "wheel_speed_kmph",
+          "pitch_factors": [
+            30.0,
+            0.2
+          ],
+          "gain_source": "wheel_speed_kmph",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_rollin.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "break": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "break",
+          "gain_factors": [
+            0.15,
+            0.015
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_break.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "shift": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.22,
+            0.3
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_shift.wav"
+          }
+        },
+        "horn": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_horn.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "hydraulics": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.35,
+            0.45
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_headlights.ogg"
+            }
+          ],
+          "start_sound": null
+        }
+      },
+      "cam_dist": 6.4,
+      "cam_height": 2.1,
+      "default_overlay": 2
+    },
+    {
+      "id": "kurogane_k250_offroad",
+      "name": "Kurogane K-250 Trail Pro 4x4",
+      "description": "Lifted +60mm heavy-duty trail build with 440 Nm tuned V6, 4.10 crawl gearing, locked axles, and high-grip all-terrain tires.",
+      "description_ru": "Лифтованный (+60 мм) внедорожник с форсированным V6 (440 Н·м), главной парой 4.10, жёсткими блокировками и грязевыми шинами.",
+      "truck_file": "kurogane_k250_offroad.truck",
+      "preview": "preview.png",
+      "has_flexbodies": true,
+      "meshes": [
+        "kurogane_k250_rim.mesh",
+        "kurogane_k250_steering_wheel.mesh",
+        "kurogane_k250_pedal_brake.mesh",
+        "kurogane_k250_pedal_gas.mesh",
+        "kurogane_k250_shifter.mesh",
+        "kurogane_k250_blinker_l_front.mesh",
+        "kurogane_k250_blinker_l_rear.mesh",
+        "kurogane_k250_blinker_r_front.mesh",
+        "kurogane_k250_blinker_r_rear.mesh",
+        "kurogane_k250_body_paint.mesh",
+        "kurogane_k250_body_trim.mesh",
+        "kurogane_k250_brakelight_lens.mesh",
+        "kurogane_k250_cab_glass.mesh",
+        "kurogane_k250_door_left_glass.mesh",
+        "kurogane_k250_door_left_inner.mesh",
+        "kurogane_k250_door_left_mirror.mesh",
+        "kurogane_k250_door_left_paint.mesh",
+        "kurogane_k250_door_left_trim.mesh",
+        "kurogane_k250_door_right_glass.mesh",
+        "kurogane_k250_door_right_inner.mesh",
+        "kurogane_k250_door_right_mirror.mesh",
+        "kurogane_k250_door_right_paint.mesh",
+        "kurogane_k250_door_right_trim.mesh",
+        "kurogane_k250_headlight_lens.mesh",
+        "kurogane_k250_headlight_ref.mesh",
+        "kurogane_k250_hood_paint.mesh",
+        "kurogane_k250_hood_trim.mesh",
+        "kurogane_k250_interior_dash.mesh",
+        "kurogane_k250_interior_seats.mesh",
+        "kurogane_k250_rear_bumper.mesh",
+        "kurogane_k250_reverse_lens.mesh",
+        "kurogane_k250_tailgate_inner.mesh",
+        "kurogane_k250_tailgate_paint.mesh",
+        "kurogane_k250_tailgate_trim.mesh",
+        "kurogane_k250_taillight_lens.mesh",
+        "kurogane_k250_undercarriage.mesh"
+      ],
+      "engine_type": "4.0L V6 Trail Spec",
+      "engine_type_ru": "4.0L V6 Внедорожный",
+      "drivetrain": "4WD",
+      "torque_nm": 440.0,
+      "idle_rpm": 750,
+      "max_rpm": 5600,
+      "gears": 5,
+      "est_top_speed_kmh": 160,
+      "approx_mass_kg": 2020,
+      "node_count": 126,
+      "beam_count": 320,
+      "command_count": 4,
+      "sounds": {
+        "engine": {
+          "pitch_source": "engine_rpm",
+          "pitch_factors": [
+            0.0,
+            0.72
+          ],
+          "gain_source": "injector_ratio",
+          "gain_factors": [
+            0.24,
+            0.32
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 1950.0,
+              "file": "kurogane_k250_4age_low.ogg"
+            },
+            {
+              "ref_pitch": 3600.0,
+              "file": "kurogane_k250_4age_high.ogg"
+            }
+          ],
+          "start_sound": null
+        },
+        "starter": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_starter.ogg"
+          }
+        },
+        "skid": {
+          "pitch_source": "screetch",
+          "pitch_factors": [
+            1.0,
+            0.15
+          ],
+          "gain_source": "screetch",
+          "gain_factors": [
+            0.0,
+            0.18
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 1.0,
+            "file": "kurogane_k250_skid.wav"
+          }
+        },
+        "wind": {
+          "pitch_source": "air_speed_knots",
+          "pitch_factors": [
+            0.02,
+            0.6
+          ],
+          "gain_source": "air_speed_knots",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_wind.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "rollin": {
+          "pitch_source": "wheel_speed_kmph",
+          "pitch_factors": [
+            30.0,
+            0.2
+          ],
+          "gain_source": "wheel_speed_kmph",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_rollin.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "break": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "break",
+          "gain_factors": [
+            0.15,
+            0.015
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_break.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "shift": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.22,
+            0.3
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_shift.wav"
+          }
+        },
+        "horn": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_horn.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "hydraulics": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.35,
+            0.45
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_headlights.ogg"
+            }
+          ],
+          "start_sound": null
+        }
+      },
+      "cam_dist": 6.6,
+      "cam_height": 2.2,
+      "default_overlay": 2
+    },
+    {
+      "id": "kurogane_k250_drift",
+      "name": "Kurogane K-250 Street Drift V6",
+      "description": "Lowered -40mm RWD street/drift pickup with 470 Nm supercharged V6, deep steering angle, stiff coilovers, and drift rear tire balance.",
+      "description_ru": "Заниженный (-40 мм) заднеприводный дрифт-пикап с компрессорным V6 (470 Н·м), увеличенным выворотом руля и жёсткой подвеской.",
+      "truck_file": "kurogane_k250_drift.truck",
+      "preview": "preview.png",
+      "has_flexbodies": true,
+      "meshes": [
+        "kurogane_k250_rim.mesh",
+        "kurogane_k250_steering_wheel.mesh",
+        "kurogane_k250_pedal_brake.mesh",
+        "kurogane_k250_pedal_gas.mesh",
+        "kurogane_k250_shifter.mesh",
+        "kurogane_k250_blinker_l_front.mesh",
+        "kurogane_k250_blinker_l_rear.mesh",
+        "kurogane_k250_blinker_r_front.mesh",
+        "kurogane_k250_blinker_r_rear.mesh",
+        "kurogane_k250_body_paint.mesh",
+        "kurogane_k250_body_trim.mesh",
+        "kurogane_k250_brakelight_lens.mesh",
+        "kurogane_k250_cab_glass.mesh",
+        "kurogane_k250_door_left_glass.mesh",
+        "kurogane_k250_door_left_inner.mesh",
+        "kurogane_k250_door_left_mirror.mesh",
+        "kurogane_k250_door_left_paint.mesh",
+        "kurogane_k250_door_left_trim.mesh",
+        "kurogane_k250_door_right_glass.mesh",
+        "kurogane_k250_door_right_inner.mesh",
+        "kurogane_k250_door_right_mirror.mesh",
+        "kurogane_k250_door_right_paint.mesh",
+        "kurogane_k250_door_right_trim.mesh",
+        "kurogane_k250_headlight_lens.mesh",
+        "kurogane_k250_headlight_ref.mesh",
+        "kurogane_k250_hood_paint.mesh",
+        "kurogane_k250_hood_trim.mesh",
+        "kurogane_k250_interior_dash.mesh",
+        "kurogane_k250_interior_seats.mesh",
+        "kurogane_k250_rear_bumper.mesh",
+        "kurogane_k250_reverse_lens.mesh",
+        "kurogane_k250_tailgate_inner.mesh",
+        "kurogane_k250_tailgate_paint.mesh",
+        "kurogane_k250_tailgate_trim.mesh",
+        "kurogane_k250_taillight_lens.mesh",
+        "kurogane_k250_undercarriage.mesh"
+      ],
+      "engine_type": "4.0L V6 Supercharged",
+      "engine_type_ru": "4.0L V6 Компрессор",
+      "drivetrain": "RWD",
+      "torque_nm": 470.0,
+      "idle_rpm": 900,
+      "max_rpm": 6400,
+      "gears": 5,
+      "est_top_speed_kmh": 215,
+      "approx_mass_kg": 1920,
+      "node_count": 126,
+      "beam_count": 320,
+      "command_count": 4,
+      "sounds": {
+        "engine": {
+          "pitch_source": "engine_rpm",
+          "pitch_factors": [
+            0.0,
+            0.72
+          ],
+          "gain_source": "injector_ratio",
+          "gain_factors": [
+            0.24,
+            0.32
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 1950.0,
+              "file": "kurogane_k250_4age_low.ogg"
+            },
+            {
+              "ref_pitch": 3600.0,
+              "file": "kurogane_k250_4age_high.ogg"
+            }
+          ],
+          "start_sound": null
+        },
+        "starter": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_starter.ogg"
+          }
+        },
+        "skid": {
+          "pitch_source": "screetch",
+          "pitch_factors": [
+            1.0,
+            0.15
+          ],
+          "gain_source": "screetch",
+          "gain_factors": [
+            0.0,
+            0.18
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 1.0,
+            "file": "kurogane_k250_skid.wav"
+          }
+        },
+        "wind": {
+          "pitch_source": "air_speed_knots",
+          "pitch_factors": [
+            0.02,
+            0.6
+          ],
+          "gain_source": "air_speed_knots",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_wind.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "rollin": {
+          "pitch_source": "wheel_speed_kmph",
+          "pitch_factors": [
+            30.0,
+            0.2
+          ],
+          "gain_source": "wheel_speed_kmph",
+          "gain_factors": [
+            0.0,
+            0.003
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 60.0,
+              "file": "kurogane_k250_rollin.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "break": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "break",
+          "gain_factors": [
+            0.15,
+            0.015
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_break.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "shift": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.22,
+            0.3
+          ],
+          "sounds": [],
+          "start_sound": {
+            "ref_pitch": 0.0,
+            "file": "kurogane_k250_shift.wav"
+          }
+        },
+        "horn": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.25,
+            0.35
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_horn.wav"
+            }
+          ],
+          "start_sound": null
+        },
+        "hydraulics": {
+          "pitch_source": "",
+          "pitch_factors": [
+            0.0,
+            1.0
+          ],
+          "gain_source": "",
+          "gain_factors": [
+            0.35,
+            0.45
+          ],
+          "sounds": [
+            {
+              "ref_pitch": 0.0,
+              "file": "kurogane_k250_headlights.ogg"
+            }
+          ],
+          "start_sound": null
+        }
+      },
+      "cam_dist": 6.4,
+      "cam_height": 2.0,
+      "default_overlay": 2
+    }
+  ]
+}

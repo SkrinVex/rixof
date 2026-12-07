@@ -1,0 +1,949 @@
+Kurogane K-250 4x4 V6
+author chassis -1 Rixof Team
+author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
+fileinfo kurogane_k250_stock, 1, 1
+guid k2500000-rixof-kurogane-k250-stock
+
+globals
+140.0, 460.0, tracks/semi
+
+enable_advanced_deformation
+set_default_minimass 4.0
+
+engine
+; min_rpm, max_rpm, torque, diff_ratio, rev, neutral, g1..g5, -1
+800.0, 5800.0, 465.0, 3.92, 3.85, 0.0, 3.84, 2.37, 1.52, 1.00, 0.82, -1.0
+
+engoption
+0.26, c, 3600.0, 0.16, 0.12, 0.08, 800.0, 380.0
+
+torquecurve
+gas
+
+brakes
+8600, 4800
+AntiLockBrakes 5, 6, 1500, mode: ON
+TractionControl 4, 2, 1.0, 1500, mode: ON
+
+managedmaterials
+kurogane_k250_paint mesh_standard kurogane_k250_body.png kurogane_k250_body_spec.png
+kurogane_k250_trim mesh_standard kurogane_k250_body.png -
+kurogane_k250_dash mesh_standard kurogane_k250_dash.png -
+kurogane_k250_interior mesh_standard kurogane_k250_interior.png -
+kurogane_k250_undercarriage mesh_standard kurogane_k250_undercarriage.png -
+kurogane_k250_glass flexmesh_transparent kurogane_k250_glass.png kurogane_k250_glass_dmg.png -
+kurogane_k250_headlight_lens flexmesh_transparent kurogane_k250_lens_headlight.png kurogane_k250_glass_dmg.png -
+kurogane_k250_headlight_ref mesh_standard kurogane_k250_ref_headlight.png -
+kurogane_k250_blinker_l_lens flexmesh_transparent kurogane_k250_lens_blinker.png kurogane_k250_glass_dmg.png -
+kurogane_k250_blinker_r_lens flexmesh_transparent kurogane_k250_lens_blinker.png kurogane_k250_glass_dmg.png -
+kurogane_k250_taillight_lens flexmesh_transparent kurogane_k250_lens_taillight.png kurogane_k250_glass_dmg.png -
+kurogane_k250_brakelight_lens flexmesh_transparent kurogane_k250_lens_brakelight.png kurogane_k250_glass_dmg.png -
+kurogane_k250_reverse_lens flexmesh_transparent kurogane_k250_lens_reverse.png kurogane_k250_glass_dmg.png -
+kurogane_k250_mirror_left mesh_standard kurogane_k250_mirror.png -
+kurogane_k250_mirror_right mesh_standard kurogane_k250_mirror.png -
+kurogane_k250_wheelband mesh_standard kurogane_k250_wheelband.png -
+
+disabledefaultsounds
+
+soundsources
+54, kurogane_k250_Engine
+54, kurogane_k250_Starter
+56, kurogane_k250_Skid
+56, kurogane_k250_Wind
+56, kurogane_k250_Rollin
+56, kurogane_k250_Break
+56, kurogane_k250_Shift
+56, kurogane_k250_Horn
+54, kurogane_k250_Hydraulics
+56, tracks/default_turn_signal
+
+nodes
+0, -2.5400, 0.4200, 0.4400, l 18.00 ; frame_FL0
+1, -2.5400, 0.4200, -0.4400, l 18.00 ; frame_FR0
+2, -2.1800, 0.4000, 0.4400, l 22.00 ; frame_FL1
+3, -2.1800, 0.4000, -0.4400, l 22.00 ; frame_FR1
+4, -1.8600, 0.4000, 0.4400, l 28.00 ; frame_FL2
+5, -1.8600, 0.4000, -0.4400, l 28.00 ; frame_FR2
+6, -1.3200, 0.3800, 0.4400, l 32.00 ; frame_FL3
+7, -1.3200, 0.3800, -0.4400, l 32.00 ; frame_FR3
+8, 0.4200, 0.3800, 0.4400, l 30.00 ; frame_RL4
+9, 0.4200, 0.3800, -0.4400, l 30.00 ; frame_RR4
+10, 1.3400, 0.4200, 0.4400, l 28.00 ; frame_RL5
+11, 1.3400, 0.4200, -0.4400, l 28.00 ; frame_RR5
+12, 2.4400, 0.4600, 0.4400, l 20.00 ; frame_RL6
+13, 2.4400, 0.4600, -0.4400, l 20.00 ; frame_RR6
+14, -2.5400, 0.4400, 0.8200, l 12.00 ; bumper_FL
+15, -2.5400, 0.4400, -0.8200, l 12.00 ; bumper_FR
+16, -2.2400, 0.4400, 0.8400, l 12.00 ; fender_lo_FL
+17, -2.2400, 0.4400, -0.8400, l 12.00 ; fender_lo_FR
+18, -1.3000, 0.4400, 0.8200, l 16.00 ; rocker_FL
+19, -1.3000, 0.4400, -0.8200, l 16.00 ; rocker_FR
+20, -0.1200, 0.4400, 0.8200, l 16.00 ; rocker_ML
+21, -0.1200, 0.4400, -0.8200, l 16.00 ; rocker_MR
+22, 0.4800, 0.4600, 0.8200, l 16.00 ; bed_lo_FL
+23, 0.4800, 0.4600, -0.8200, l 16.00 ; bed_lo_FR
+24, 1.8400, 0.4800, 0.8200, l 14.00 ; bed_lo_RL
+25, 1.8400, 0.4800, -0.8200, l 14.00 ; bed_lo_RR
+26, 2.4600, 0.5200, 0.8200, l 12.00 ; bed_lo_endL
+27, 2.4600, 0.5200, -0.8200, l 12.00 ; bed_lo_endR
+28, -2.5600, 0.9400, 0.7800, l 12.00 ; nose_L
+29, -2.5600, 0.9400, -0.7800, l 12.00 ; nose_R
+30, -2.6000, 0.9000, 0.0000, l 14.00 ; nose_C
+31, -1.8600, 1.0800, 0.8400, l 14.00 ; fender_hi_FL
+32, -1.8600, 1.0800, -0.8400, l 14.00 ; fender_hi_FR
+33, -1.3800, 1.1800, 0.8000, l 15.00 ; cowl_L
+34, -1.3800, 1.1800, -0.8000, l 15.00 ; cowl_R
+35, -1.4000, 1.1800, 0.0000, l 15.00 ; cowl_C
+36, -0.1200, 1.1800, 0.8000, l 14.00 ; belt_ML
+37, -0.1200, 1.1800, -0.8000, l 14.00 ; belt_MR
+38, 0.4600, 1.2000, 0.8000, l 14.00 ; belt_RL
+39, 0.4600, 1.2000, -0.8000, l 14.00 ; belt_RR
+40, 1.3400, 1.2200, 0.8200, l 14.00 ; bed_hi_ML
+41, 1.3400, 1.2200, -0.8200, l 14.00 ; bed_hi_MR
+42, 2.4400, 1.2200, 0.8000, l 14.00 ; bed_hi_RL
+43, 2.4400, 1.2200, -0.8000, l 14.00 ; bed_hi_RR
+44, 0.9500, 0.7200, 0.0000, l 16.00 ; bed_floor_F
+45, 2.1000, 0.7200, 0.0000, l 16.00 ; bed_floor_R
+46, -0.7600, 1.6800, 0.6600, l 12.00 ; roof_FL
+47, -0.7600, 1.6800, -0.6600, l 12.00 ; roof_FR
+48, -0.7800, 1.7000, 0.0000, l 10.00 ; roof_FC
+49, -0.1200, 1.7300, 0.6600, l 12.00 ; roof_ML
+50, -0.1200, 1.7300, -0.6600, l 12.00 ; roof_MR
+51, 0.4200, 1.7000, 0.6600, l 12.00 ; roof_RL
+52, 0.4200, 1.7000, -0.6600, l 12.00 ; roof_RR
+53, 0.4400, 1.7100, 0.0000, l 10.00 ; roof_RC
+54, -1.8600, 0.7800, 0.0000, l 185.00 ; engine_V6
+55, -2.4400, 0.9600, 0.0000, l 16.00 ; radiator_top
+56, -0.7500, 0.4800, 0.0000, l 68.00 ; trans_tcase
+57, -0.4000, 0.4800, 0.0000, l 34.00 ; cab_floor_C
+58, -1.8589, 0.8800, 0.5400, l 12.00 ; fl_strut_top
+59, -1.6189, 0.3800, 0.4400, l 10.00 ; fl_arm_R
+60, -2.0989, 0.3800, 0.4400, l 10.00 ; fl_arm_F
+61, -1.6589, 0.4000, 0.4200, l 10.00 ; fl_rack
+62, -1.8589, 0.3600, 0.6733, l 14.00 ; fl_hub_in
+63, -1.8589, 0.3600, 0.9035, l 14.00 ; fl_hub_out
+64, -1.8589, 0.5800, 0.7400, l 10.00 ; fl_kingpin_hi
+65, -1.6589, 0.3800, 0.7400, l 10.00 ; fl_steer_arm
+66, -1.8589, 0.8800, -0.5400, l 12.00 ; fr_strut_top
+67, -1.6189, 0.3800, -0.4400, l 10.00 ; fr_arm_R
+68, -2.0989, 0.3800, -0.4400, l 10.00 ; fr_arm_F
+69, -1.6589, 0.4000, -0.4200, l 10.00 ; fr_rack
+70, -1.8589, 0.3600, -0.6733, l 14.00 ; fr_hub_in
+71, -1.8589, 0.3600, -0.9035, l 14.00 ; fr_hub_out
+72, -1.8589, 0.5800, -0.7400, l 10.00 ; fr_kingpin_hi
+73, -1.6589, 0.3800, -0.7400, l 10.00 ; fr_steer_arm
+74, 1.3424, 0.8800, 0.5400, l 12.00 ; rl_strut_top
+75, 1.0824, 0.4200, 0.4400, l 10.00 ; rl_arm_F
+76, 1.6024, 0.4200, 0.4400, l 10.00 ; rl_arm_R
+77, 1.1224, 0.4200, 0.4200, l 10.00 ; rl_trackbar
+78, 1.3424, 0.3600, 0.6733, l 14.00 ; rl_hub_in
+79, 1.3424, 0.3600, 0.9035, l 14.00 ; rl_hub_out
+80, 1.3424, 0.5800, 0.7400, l 10.00 ; rl_upright_hi
+81, 1.1224, 0.3800, 0.7400, l 10.00 ; rl_trail_arm
+82, 1.3424, 0.8800, -0.5400, l 12.00 ; rr_strut_top
+83, 1.0824, 0.4200, -0.4400, l 10.00 ; rr_arm_F
+84, 1.6024, 0.4200, -0.4400, l 10.00 ; rr_arm_R
+85, 1.1224, 0.4200, -0.4200, l 10.00 ; rr_trackbar
+86, 1.3424, 0.3600, -0.6733, l 14.00 ; rr_hub_in
+87, 1.3424, 0.3600, -0.9035, l 14.00 ; rr_hub_out
+88, 1.3424, 0.5800, -0.7400, l 10.00 ; rr_upright_hi
+89, 1.1224, 0.3800, -0.7400, l 10.00 ; rr_trail_arm
+90, -1.4200, 1.2100, 0.7400, l 4.50 ; hood_hL
+91, -1.4200, 1.2100, -0.7400, l 4.50 ; hood_hR
+92, -1.4200, 1.2200, 0.0000, l 4.00 ; hood_hC
+93, -1.9800, 1.1900, 0.7400, l 4.50 ; hood_mL
+94, -1.9800, 1.1900, -0.7400, l 4.50 ; hood_mR
+95, -1.9800, 1.2100, 0.0000, l 4.00 ; hood_mC
+96, -2.5400, 1.0300, 0.7200, l 4.50 ; hood_fL
+97, -2.5400, 1.0300, -0.7200, l 4.50 ; hood_fR
+98, -2.5500, 1.0400, 0.0000, l 4.00 ; hood_fC
+99, -1.7000, 0.9600, 0.0000, l 4.00 ; hood_st_r
+100, -2.2600, 0.8800, 0.0000, l 4.00 ; hood_st_f
+101, -1.2500, 0.5000, 0.8200, l 5.50 ; doorL_hLo
+102, -1.2500, 1.1400, 0.8200, l 5.50 ; doorL_hHi
+103, -0.1400, 0.5000, 0.8200, l 5.50 ; doorL_rLo
+104, -0.1400, 1.1600, 0.8200, l 5.50 ; doorL_rHi
+105, -0.2600, 1.6500, 0.7000, l 4.50 ; doorL_top
+106, -0.6800, 0.8600, 0.6000, l 5.00 ; doorL_st
+107, -1.2500, 0.5000, -0.8200, l 5.50 ; doorR_hLo
+108, -1.2500, 1.1400, -0.8200, l 5.50 ; doorR_hHi
+109, -0.1400, 0.5000, -0.8200, l 5.50 ; doorR_rLo
+110, -0.1400, 1.1600, -0.8200, l 5.50 ; doorR_rHi
+111, -0.2600, 1.6500, -0.7000, l 4.50 ; doorR_top
+112, -0.6800, 0.8600, -0.6000, l 5.00 ; doorR_st
+113, 2.4200, 0.7400, 0.7200, l 4.50 ; tg_hL
+114, 2.4200, 0.7400, -0.7200, l 4.50 ; tg_hR
+115, 2.4500, 1.2400, 0.7200, l 4.50 ; tg_tL
+116, 2.4500, 1.2400, -0.7200, l 4.50 ; tg_tR
+117, 2.2600, 0.9900, 0.0000, l 4.00 ; tg_st
+118, 2.5600, 0.5000, 0.8200, l 5.00 ; rbump_L
+119, 2.5600, 0.5000, -0.8200, l 5.00 ; rbump_R
+120, 2.5800, 0.6400, 0.7600, l 5.00 ; rbump_hiL
+121, 2.5800, 0.6400, -0.7600, l 5.00 ; rbump_hiR
+122, 2.5800, 0.5600, 0.0000, l 6.00 ; rbump_C
+123, 1.8600, 0.3600, -0.7200, l 4.00 ; exh_in
+124, 2.1400, 0.3400, -0.8400, l 4.00 ; exh_tip
+125, 2.0000, 0.3500, 0.7800, l 8.00 ; exh_bal
+
+beams
+; --- Rigid Ladder Frame Core ---
+set_beam_defaults 3600000, 780, 72000, 1150000, 0.02, tracks/beamblack, 0.15
+4, 6, i
+5, 7, i
+4, 5, i
+4, 7, i
+5, 6, i
+6, 8, i
+7, 9, i
+6, 7, i
+6, 9, i
+7, 8, i
+8, 10, i
+9, 11, i
+8, 9, i
+8, 11, i
+9, 10, i
+10, 12, i
+11, 13, i
+10, 11, i
+10, 13, i
+11, 12, i
+12, 13, i
+54, 4, i
+54, 5, i
+54, 6, i
+54, 7, i
+56, 6, i
+57, 6, i
+56, 7, i
+57, 7, i
+56, 8, i
+57, 8, i
+56, 9, i
+57, 9, i
+56, 18, i
+57, 18, i
+56, 19, i
+57, 19, i
+56, 20, i
+57, 20, i
+56, 21, i
+57, 21, i
+44, 8, i
+44, 9, i
+44, 10, i
+44, 11, i
+44, 22, i
+44, 23, i
+44, 38, i
+44, 39, i
+44, 40, i
+44, 41, i
+45, 10, i
+45, 11, i
+45, 12, i
+45, 13, i
+45, 24, i
+45, 25, i
+45, 26, i
+45, 27, i
+45, 40, i
+45, 41, i
+45, 42, i
+45, 43, i
+54, 56, i
+56, 57, i
+57, 44, i
+44, 45, i
+54, 35, i
+54, 33, i
+54, 34, i
+123, 11, i
+123, 13, i
+123, 25, i
+124, 11, i
+124, 13, i
+124, 25, i
+123, 124, i
+125, 10, i
+125, 12, i
+125, 24, i
+125, 45, i
+; --- Progressive Front Crumple Zone ---
+set_beam_defaults 2400000, 620, 12500, 340000, 0.02, tracks/beamblack, 0.65
+0, 2, i
+1, 3, i
+2, 4, i
+3, 5, i
+0, 1, i
+2, 3, i
+0, 3, i
+1, 2, i
+2, 5, i
+3, 4, i
+0, 14, i
+1, 15, i
+2, 16, i
+3, 17, i
+14, 16, i
+15, 17, i
+16, 18, i
+17, 19, i
+0, 16, i
+1, 17, i
+2, 14, i
+3, 15, i
+4, 16, i
+5, 17, i
+14, 28, i
+15, 29, i
+0, 28, i
+1, 29, i
+28, 30, i
+29, 30, i
+0, 30, i
+1, 30, i
+28, 55, i
+29, 55, i
+30, 55, i
+0, 55, i
+1, 55, i
+2, 55, i
+3, 55, i
+54, 55, i
+28, 31, i
+29, 32, i
+31, 33, i
+32, 34, i
+16, 31, i
+17, 32, i
+4, 31, i
+5, 32, i
+2, 31, i
+3, 32, i
+31, 54, i
+32, 54, i
+31, 18, i
+32, 19, i
+28, 16, i
+29, 17, i
+55, 31, i
+55, 32, i
+55, 35, i
+2, 28, i
+3, 29, i
+4, 18, i
+5, 19, i
+; --- Cab Safety Cell & Bed Structure ---
+set_beam_defaults 3000000, 700, 52000, 920000, 0.02, tracks/beamblack, 0.25
+6, 18, i
+7, 19, i
+8, 22, i
+9, 23, i
+10, 24, i
+11, 25, i
+12, 26, i
+13, 27, i
+18, 20, i
+19, 21, i
+20, 22, i
+21, 23, i
+22, 24, i
+23, 25, i
+24, 26, i
+25, 27, i
+6, 20, i
+7, 21, i
+8, 20, i
+9, 21, i
+8, 24, i
+9, 25, i
+10, 22, i
+11, 23, i
+10, 26, i
+11, 27, i
+12, 24, i
+13, 25, i
+18, 33, i
+19, 34, i
+6, 33, i
+7, 34, i
+6, 35, i
+7, 35, i
+33, 35, i
+34, 35, i
+33, 34, i
+18, 35, i
+19, 35, i
+33, 20, i
+34, 21, i
+20, 36, i
+21, 37, i
+22, 38, i
+23, 39, i
+36, 38, i
+37, 39, i
+38, 39, i
+20, 38, i
+21, 39, i
+22, 36, i
+23, 37, i
+8, 38, i
+9, 39, i
+38, 40, i
+39, 41, i
+40, 42, i
+41, 43, i
+22, 40, i
+23, 41, i
+24, 40, i
+25, 41, i
+24, 42, i
+25, 43, i
+26, 42, i
+27, 43, i
+26, 40, i
+27, 41, i
+10, 40, i
+11, 41, i
+12, 42, i
+13, 43, i
+33, 46, i
+34, 47, i
+35, 48, i
+33, 48, i
+34, 48, i
+35, 46, i
+35, 47, i
+36, 49, i
+37, 50, i
+38, 51, i
+39, 52, i
+38, 53, i
+39, 53, i
+46, 47, i
+46, 48, i
+47, 48, i
+46, 49, i
+47, 50, i
+48, 49, i
+48, 50, i
+49, 50, i
+49, 51, i
+50, 52, i
+49, 53, i
+50, 53, i
+51, 52, i
+51, 53, i
+52, 53, i
+46, 50, i
+47, 49, i
+49, 52, i
+50, 51, i
+36, 51, i
+37, 52, i
+38, 49, i
+39, 50, i
+20, 49, i
+21, 50, i
+22, 51, i
+23, 52, i
+6, 46, i
+7, 47, i
+; --- Suspension Towers & Knuckle Control Arms ---
+set_beam_defaults 4200000, 820, 180000, 1800000, 0.02, tracks/beamblack, 0.08
+58, 4, i
+58, 2, i
+58, 6, i
+58, 31, i
+58, 33, i
+58, 54, i
+58, 59, i
+58, 60, i
+59, 4, i
+59, 6, i
+59, 5, i
+59, 56, i
+60, 4, i
+60, 2, i
+60, 5, i
+60, 54, i
+59, 60, i
+61, 4, i
+61, 6, i
+61, 59, i
+61, 58, i
+61, 56, i
+66, 5, i
+66, 3, i
+66, 7, i
+66, 32, i
+66, 34, i
+66, 54, i
+66, 67, i
+66, 68, i
+67, 5, i
+67, 7, i
+67, 4, i
+67, 56, i
+68, 5, i
+68, 3, i
+68, 4, i
+68, 54, i
+67, 68, i
+69, 5, i
+69, 7, i
+69, 67, i
+69, 66, i
+69, 56, i
+58, 66, i
+61, 69, i
+74, 10, i
+74, 8, i
+74, 12, i
+74, 40, i
+74, 44, i
+74, 75, i
+74, 76, i
+75, 10, i
+75, 8, i
+75, 11, i
+75, 44, i
+76, 10, i
+76, 12, i
+76, 11, i
+76, 45, i
+75, 76, i
+77, 10, i
+77, 8, i
+77, 75, i
+77, 74, i
+82, 11, i
+82, 9, i
+82, 13, i
+82, 41, i
+82, 44, i
+82, 83, i
+82, 84, i
+83, 11, i
+83, 9, i
+83, 10, i
+83, 44, i
+84, 11, i
+84, 13, i
+84, 10, i
+84, 45, i
+83, 84, i
+85, 11, i
+85, 9, i
+85, 83, i
+85, 82, i
+74, 82, i
+62, 63, i
+62, 64, i
+63, 64, i
+62, 65, i
+63, 65, i
+64, 65, i
+59, 62, i
+60, 62, i
+59, 64, i
+60, 64, i
+58, 64, i
+70, 71, i
+70, 72, i
+71, 72, i
+70, 73, i
+71, 73, i
+72, 73, i
+67, 70, i
+68, 70, i
+67, 72, i
+68, 72, i
+66, 72, i
+78, 79, i
+78, 80, i
+79, 80, i
+78, 81, i
+79, 81, i
+80, 81, i
+75, 78, i
+76, 78, i
+75, 80, i
+76, 80, i
+77, 81, i
+74, 80, i
+86, 87, i
+86, 88, i
+87, 88, i
+86, 89, i
+87, 89, i
+88, 89, i
+83, 86, i
+84, 86, i
+83, 88, i
+84, 88, i
+85, 89, i
+82, 88, i
+detacher_group -3
+set_beam_defaults 2200000, 580, 15000, 260000, 0.02, tracks/beamblack, 0.45
+90, 92, i
+91, 92, i
+93, 95, i
+94, 95, i
+96, 98, i
+97, 98, i
+90, 93, i
+91, 94, i
+92, 95, i
+90, 95, i
+91, 95, i
+92, 93, i
+92, 94, i
+93, 96, i
+94, 97, i
+95, 98, i
+93, 98, i
+94, 98, i
+95, 96, i
+95, 97, i
+99, 90, i
+99, 91, i
+99, 92, i
+99, 93, i
+99, 94, i
+99, 95, i
+100, 93, i
+100, 94, i
+100, 95, i
+100, 96, i
+100, 97, i
+100, 98, i
+set_beam_defaults 1100000, 420, 4800, 180000, 0.02, tracks/beamblack, 0.95
+90, 96, i
+91, 97, i
+92, 98, i
+99, 100, i
+set_beam_defaults 2600000, 640, 48000, 420000, 0.02, tracks/beamblack, 0.15
+90, 33, i
+90, 35, i
+90, 18, i
+91, 34, i
+91, 35, i
+91, 19, i
+92, 35, i
+92, 33, i
+92, 34, i
+detacher_group -4
+set_beam_defaults 2400000, 620, 24000, 380000, 0.02, tracks/beamblack, 0.35
+101, 102, i
+103, 104, i
+101, 103, i
+102, 104, i
+101, 104, i
+102, 103, i
+102, 105, i
+104, 105, i
+103, 105, i
+106, 101, i
+106, 102, i
+106, 103, i
+106, 104, i
+106, 105, i
+set_beam_defaults 2800000, 660, 52000, 460000, 0.02, tracks/beamblack, 0.12
+101, 18, i
+101, 6, i
+101, 33, i
+102, 33, i
+102, 18, i
+102, 35, i
+detacher_group -5
+set_beam_defaults 2400000, 620, 24000, 380000, 0.02, tracks/beamblack, 0.35
+107, 108, i
+109, 110, i
+107, 109, i
+108, 110, i
+107, 110, i
+108, 109, i
+108, 111, i
+110, 111, i
+109, 111, i
+112, 107, i
+112, 108, i
+112, 109, i
+112, 110, i
+112, 111, i
+set_beam_defaults 2800000, 660, 52000, 460000, 0.02, tracks/beamblack, 0.12
+107, 19, i
+107, 7, i
+107, 34, i
+108, 34, i
+108, 19, i
+108, 35, i
+detacher_group -6
+set_beam_defaults 2400000, 620, 26000, 360000, 0.02, tracks/beamblack, 0.35
+113, 114, i
+115, 116, i
+113, 115, i
+114, 116, i
+113, 116, i
+114, 115, i
+117, 113, i
+117, 114, i
+117, 115, i
+117, 116, i
+set_beam_defaults 2800000, 660, 52000, 420000, 0.02, tracks/beamblack, 0.12
+113, 26, i
+113, 12, i
+113, 45, i
+113, 42, i
+114, 27, i
+114, 13, i
+114, 45, i
+114, 43, i
+detacher_group -7
+set_beam_defaults 2400000, 620, 22000, 220000, 0.02, tracks/beamblack, 0.45
+118, 120, i
+119, 121, i
+118, 122, i
+119, 122, i
+120, 122, i
+121, 122, i
+118, 119, i
+120, 121, i
+set_beam_defaults 2000000, 520, 14000, 115000, 0.02, tracks/beamblack, 0.55
+118, 26, i
+118, 12, i
+120, 26, i
+120, 12, i
+119, 27, i
+119, 13, i
+121, 27, i
+121, 13, i
+122, 12, i
+122, 13, i
+detacher_group 0
+
+set_beam_defaults 2600000, 680, 160000, 280000, 0.02, tracks/beamblack, 0.15
+shocks2
+58, 62, 48000.0, 4200.0, 1.35, 1.25, 36000.0, 3800.0, 1.20, 1.15, 0.720, 1.280, 1.000, i
+66, 70, 48000.0, 4200.0, 1.35, 1.25, 36000.0, 3800.0, 1.20, 1.15, 0.720, 1.280, 1.000, i
+74, 78, 44000.0, 3900.0, 1.35, 1.25, 34000.0, 3500.0, 1.20, 1.15, 0.720, 1.280, 1.000, i
+82, 86, 44000.0, 3900.0, 1.35, 1.25, 34000.0, 3500.0, 1.20, 1.15, 0.720, 1.280, 1.000, i
+
+shocks
+61, 65, 1.0, 480.0, 0.450, 0.450, 1.000, i
+69, 73, 1.0, 480.0, 0.450, 0.450, 1.000, i
+77, 81, 1.0, 520.0, 0.450, 0.450, 1.000, i
+85, 89, 1.0, 520.0, 0.450, 0.450, 1.000, i
+detacher_group -3
+99, 35, 14.0, 340.0, 0.600, 3.200, 1.000, i
+100, 55, 12.0, 280.0, 0.600, 3.200, 1.000, i
+detacher_group -4
+106, 20, 20.0, 600.0, 0.500, 3.500, 1.000, i
+detacher_group -5
+112, 21, 20.0, 600.0, 0.500, 3.500, 1.000, i
+detacher_group -6
+117, 45, 18.0, 480.0, 0.500, 3.200, 1.000, i
+detacher_group 0
+
+set_beam_defaults 3600000, 760, 220000, 360000, 0.02, tracks/beamblack, 0.15
+hydros
+61, 65, 0.2350, i
+69, 73, -0.2350, i
+
+set_beam_defaults 2000000, 560, 95000, 180000, 0.02, tracks/beamblack, 0.15
+commands2
+detacher_group -3
+0, 96, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood
+1, 97, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood
+detacher_group -4
+8, 103, 0.800, 0.800, 1.000, 2.150, 3, 4, ifp Left_Door
+37, 104, 0.800, 0.800, 1.000, 1.480, 3, 4, ifp Left_Door
+detacher_group -5
+9, 109, 0.800, 0.800, 1.000, 2.150, 5, 6, ifp Right_Door
+36, 110, 0.800, 0.800, 1.000, 1.480, 5, 6, ifp Right_Door
+detacher_group -6
+40, 115, 0.700, 0.700, 1.000, 1.360, 7, 8, ifp Tailgate
+41, 116, 0.700, 0.700, 1.000, 1.360, 7, 8, ifp Tailgate
+detacher_group 0
+
+set_beam_defaults 3800000, 280, 3200000, 28000000, 0.02, tracks/beamblack, 0.0
+meshwheels2
+set_node_defaults -1, 1.08, 0.9, 0.9
+0.3600, 0.2150, 0.2320, 16, 62, 63, 9999, 4, 1, 4, 28.0, 92000.0, 880.0, l, kurogane_k250_rim.mesh kurogane_k250_wheelband
+0.3600, 0.2150, 0.2320, 16, 71, 70, 9999, 4, 1, 5, 28.0, 92000.0, 880.0, r, kurogane_k250_rim.mesh kurogane_k250_wheelband
+set_node_defaults -1, 1.16, 0.9, 0.9
+0.3600, 0.2150, 0.2320, 16, 78, 79, 9999, 1, 1, 10, 28.0, 92000.0, 880.0, l, kurogane_k250_rim.mesh kurogane_k250_wheelband
+0.3600, 0.2150, 0.2320, 16, 87, 86, 9999, 1, 1, 11, 28.0, 92000.0, 880.0, r, kurogane_k250_rim.mesh kurogane_k250_wheelband
+set_node_defaults -1, -1, -1, -1
+
+axles
+w1(71 70), w2(62 63), d(so)
+w1(87 86), w2(78 79), d(so)
+transfercase 0, 1, 1, 1, 1.0, 2.62
+
+fusedrag
+30, 45, autocalc, 0.42
+
+exhausts
+; Rear-right tailpipe exit (124) spraying back-right away from muffler (123)
+124, 123, 1.0, kurogane_k250_exhaust
+
+cameras
+7, 9, 6
+34, 39, 33
+
+cinecam
+; Driver FPV eye position (LHD left seat, looking cleanly over steering wheel & dash)
+-0.42, 1.44, 0.40, 18, 19, 20, 21, 33, 34, 46, 47, 16000, 1600
+; Hood camera
+-1.35, 1.48, 0.00, 33, 34, 35, 46, 47, 48, 6, 7, 16000, 1600
+
+props
+; 1. Animated Steering Wheel aligned to exact 25.01 deg steering column axis
+7, 9, 6, 0.283580, 0.962602, 0.711290, 0.00, 0.00, 25.01, kurogane_k250_steering_wheel.mesh
+add_animation -450.0, 0.0, 0.0, mode: x-rotation, source: steeringwheel
+; 2. Animated Brake Pedal (depresses smoothly forward/down on braking)
+7, 9, 6, -0.119119, 1.024152, 0.496968, 0.00, 0.00, 0.00, kurogane_k250_pedal_brake.mesh
+add_animation 22.0, -24.0, 0.0, mode: z-rotation, source: brakes
+; 3. Animated Gas / Accelerator Pedal (depresses smoothly forward/down on throttle)
+7, 9, 6, -0.101034, 0.792013, 0.516618, 0.00, 0.00, 0.00, kurogane_k250_pedal_gas.mesh
+add_animation 26.0, -28.0, 0.0, mode: z-rotation, source: accel
+; 4. Animated Gear Shifter Stick (glides smoothly along the P-R-N-D-3-2-1 console gate across R/N/1..5!)
+7, 9, 6, 0.298984, 0.490554, 0.283395, 0.00, 0.00, 12.00, kurogane_k250_shifter.mesh
+add_animation 36.0, -36.0, 0.0, mode: z-rotation, source: shifterlin
+
+videocamera
+; Live 3D Left & Right Side Mirrors
+7, 9, 6, -1, -1, 0.16, 1.56, -0.88, 0, -96, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_left
+7, 9, 6, -1, -1, 0.16, -0.56, -0.88, 0, -84, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_right
+
+flexbodies
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_blinker_l_front.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_blinker_l_rear.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_blinker_r_front.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_blinker_r_rear.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_body_paint.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_body_trim.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_brakelight_lens.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_cab_glass.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_left_glass.mesh
+forset 101-106
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_left_inner.mesh
+forset 101-106
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_left_mirror.mesh
+forset 101-106
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_left_paint.mesh
+forset 101-106
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_left_trim.mesh
+forset 101-106
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_right_glass.mesh
+forset 107-112
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_right_inner.mesh
+forset 107-112
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_right_mirror.mesh
+forset 107-112
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_right_paint.mesh
+forset 107-112
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_door_right_trim.mesh
+forset 107-112
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_headlight_lens.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_headlight_ref.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_hood_paint.mesh
+forset 90-100
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_hood_trim.mesh
+forset 90-100
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_interior_dash.mesh
+forset 6-9, 18-23, 33-39, 46-53, 56-57
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_interior_seats.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_rear_bumper.mesh
+forset 118-122
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_reverse_lens.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_tailgate_inner.mesh
+forset 113-117
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_tailgate_paint.mesh
+forset 113-117
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_tailgate_trim.mesh
+forset 113-117
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_taillight_lens.mesh
+forset 0-57, 123-125
+
+7, 9, 6, 0.758621, 0.500000, -0.380000, 0.00, 0.00, 0.00, kurogane_k250_undercarriage.mesh
+forset 0-57, 123-125
+
+flares2
+; 0-1: Headlights
+7, 9, 6, -0.6667, 1.2273, 0.5200, f, -1, 0, 0.52 default
+7, 9, 6, -0.6667, -0.2273, 0.5200, f, -1, 0, 0.52 default
+; 2-3: Front Turn Signals (Left / Right + Hazards)
+7, 9, 6, -0.5920, 1.3977, 0.5400, l, -1, 300, 0.28 tracks/blinkflare
+7, 9, 6, -0.5920, -0.3977, 0.5400, r, -1, 300, 0.28 tracks/blinkflare
+; 4-5: Rear Taillights
+7, 9, 6, 2.1609, 1.4091, 0.6200, t, -1, 0, 0.30 tracks/redflare
+7, 9, 6, 2.1609, -0.4091, 0.6200, t, -1, 0, 0.30 tracks/redflare
+; 6-8: Rear Brake Lights + Cab 3rd High-Mount Brake Light
+7, 9, 6, 2.1609, 1.4091, 0.7400, b, -1, 0, 0.38 tracks/brakeflare
+7, 9, 6, 2.1609, -0.4091, 0.7400, b, -1, 0, 0.38 tracks/brakeflare
+7, 9, 6, 1.0345, 0.5000, 1.3300, b, -1, 0, 0.24 tracks/brakeflare
+; 9-10: Rear Turn Signals (Left / Right + Hazards)
+7, 9, 6, 2.1609, 1.4091, 0.4900, l, -1, 300, 0.30 tracks/blinkflare
+7, 9, 6, 2.1609, -0.4091, 0.4900, r, -1, 300, 0.30 tracks/blinkflare
+; 11-12: Rear Reverse Lights
+7, 9, 6, 2.1724, 1.3864, 0.5200, R, -1, 0, 0.26 tracks/whiteflare
+7, 9, 6, 2.1724, -0.3864, 0.5200, R, -1, 0, 0.26 tracks/whiteflare
+
+materialflarebindings
+0, kurogane_k250_headlight_lens
+0, kurogane_k250_headlight_ref
+2, kurogane_k250_blinker_l_lens
+3, kurogane_k250_blinker_r_lens
+4, kurogane_k250_taillight_lens
+6, kurogane_k250_brakelight_lens
+11, kurogane_k250_reverse_lens
+
+position_nodes
+include 0-57
+
+end

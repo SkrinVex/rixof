@@ -88,8 +88,9 @@ static func load_mod_offline_meta(mod_record: Dictionary) -> Dictionary:
 			if not FileAccess.file_exists(stored_path):
 				parsed["local_preview"] = str(mod_record.get("preview", ""))
 			return parsed
-	# Synthesize rich offline card from vehicle.json for manually imported ZIPs
-	var vpath := str(mod_record.get("manifest", mdir.path_join("vehicle.json")))
+	# Synthesize rich offline card from terrain.json or vehicle.json for manually imported ZIPs
+	var is_map_mod := (str(mod_record.get("category", "")).to_lower() == "map") or FileAccess.file_exists(mdir.path_join("terrain.json"))
+	var vpath := str(mod_record.get("manifest", mdir.path_join("terrain.json" if is_map_mod else "vehicle.json")))
 	var vdict: Dictionary = {}
 	if FileAccess.file_exists(vpath):
 		var pv: Variant = JSON.parse_string(FileAccess.get_file_as_string(vpath))
@@ -102,6 +103,44 @@ static func load_mod_offline_meta(mod_record: Dictionary) -> Dictionary:
 		if s.begins_with("user://") or s.begins_with("res://") or s.begins_with("/"):
 			return s
 		return mdir.path_join(s)
+
+	if is_map_mod:
+		var resolved_mprev: String = resolve_local_prev.call(str(mod_record.get("preview", "")))
+		if resolved_mprev.is_empty() or not FileAccess.file_exists(resolved_mprev):
+			resolved_mprev = resolve_local_prev.call(str(vdict.get("preview", "")))
+		if (resolved_mprev.is_empty() or not FileAccess.file_exists(resolved_mprev)) and not mdir.is_empty():
+			for cand in ["hub_cover.png", "preview.png"]:
+				var fp := mdir.path_join(cand)
+				if FileAccess.file_exists(fp):
+					resolved_mprev = fp
+					break
+		var ws_m: Array = vdict.get("world_size", [512, 1, 512])
+		var objs_m: Array = vdict.get("objects", [])
+		return {
+			"id": str(mod_record.get("hub_id", mod_record.get("id", ""))),
+			"local_mod_id": str(mod_record.get("id", "")),
+			"title": str(mod_record.get("name", vdict.get("name", "Map"))),
+			"short_description": str(mod_record.get("short_description", "%dx%d m • %d objects" % [int(ws_m[0]), int(ws_m[2]), objs_m.size()])),
+			"description": str(mod_record.get("description", vdict.get("description", "Установленная локальная карта."))),
+			"category_slug": str(mod_record.get("category_slug", "maps")),
+			"category_name": str(mod_record.get("category_name", "КАРТЫ")),
+			"version": str(mod_record.get("version", "1.0.0")),
+			"publisher": str(mod_record.get("publisher", "")),
+			"original_author": str(mod_record.get("original_author", vdict.get("author", ""))),
+			"license_name": str(mod_record.get("license_name", "")),
+			"license_notes": str(mod_record.get("license_notes", "")),
+			"archive_size": int(mod_record.get("archive_size", 0)),
+			"archive_sha256": str(mod_record.get("sha256", "")),
+			"local_preview": resolved_mprev,
+			"tech_specs": {
+				"world_size_x": int(ws_m[0]),
+				"world_size_y": int(ws_m[1]),
+				"world_size_z": int(ws_m[2]),
+				"object_count": objs_m.size(),
+				"has_water": bool(vdict.get("has_water", false)),
+			},
+			"configurations": [],
+		}
 
 	var cfgs_out: Array = []
 	for c in vdict.get("configs", []):
@@ -1176,6 +1215,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 	var has_rormesh := false
 	var has_vehicle_json := false
 	var vehicle_json_entry := ""
+	var has_terrain_json := false
+	var terrain_json_entry := ""
 
 	for f in files:
 		var fs := str(f)
@@ -1187,6 +1228,9 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 		if fl == "vehicle.json":
 			has_vehicle_json = true
 			vehicle_json_entry = fs
+		elif fl == "terrain.json":
+			has_terrain_json = true
+			terrain_json_entry = fs
 		elif fl.ends_with(".rormesh"):
 			has_rormesh = true
 		elif (
@@ -1201,15 +1245,17 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 		elif fl.ends_with(".soundscript"):
 			ss_entries.append(fs)
 
-	if truck_entries.is_empty() and terrn_entries.is_empty() and not has_vehicle_json:
+	if truck_entries.is_empty() and terrn_entries.is_empty() and not has_vehicle_json and not has_terrain_json:
 		zr.close()
 		cleanup_fn.call()
-		return {"ok": false, "error": "Not a Rixof / Rigs of Rods mod (no .truck, .car, .machine, .trailer, .load, .fixed, or .terrn2 found)."}
+		return {"ok": false, "error": "Not a Rixof / Rigs of Rods mod (no .truck, .car, .machine, .trailer, .load, .fixed, .terrn2, or terrain.json found)."}
 
-	if not terrn_entries.is_empty() and truck_entries.is_empty():
-		zr.close()
-		cleanup_fn.call()
-		return {"ok": false, "error": "Map .zip detected — use a vehicle / machine / trailer / prop .zip (or pre-packed Rixof map)."}
+	if not terrn_entries.is_empty() or has_terrain_json:
+		return _import_terrain_zip(
+			zr, files, entry_map, terrn_entries, mat_entries,
+			has_terrain_json, terrain_json_entry, has_rormesh,
+			zip_path, actual_sha, sim_node, opts, cleanup_fn
+		)
 
 	progress_changed.emit(15.0, "Preparing mod folder...")
 	# Prioritize primary drivable vehicles (.truck/.car/.machine) before trailers & .load attachments
@@ -1747,13 +1793,14 @@ static func _register_installed_mod(mod_id: String, mod_name: String, category: 
 	for m in mods:
 		if str(m.get("id", "")) != mod_id:
 			updated.append(m)
+	var default_manifest := dir_path.path_join("terrain.json" if category == "map" else "vehicle.json")
 	var rec := {
 		"id": mod_id,
 		"name": mod_name,
 		"category": category,
 		"configs": config_count,
 		"dir": dir_path,
-		"manifest": dir_path.path_join("vehicle.json"),
+		"manifest": default_manifest,
 		"preview": dir_path.path_join(preview_rel) if not preview_rel.is_empty() else "",
 		"installed_at": int(Time.get_unix_time_from_system()),
 	}
@@ -1761,3 +1808,1201 @@ static func _register_installed_mod(mod_id: String, mod_name: String, category: 
 		rec[k] = extra[k]
 	updated.append(rec)
 	save_installed_mods(updated)
+
+static func _extract_rormesh_materials(data: PackedByteArray) -> Array[String]:
+	var out: Array[String] = []
+	if data.size() < 12:
+		return out
+	if data[0] != 0x52 or data[1] != 0x4F or data[2] != 0x52 or data[3] != 0x4D: # "RORM"
+		return out
+	var ver := data.decode_u32(4)
+	if ver == 3:
+		var sub_count := data.decode_u32(8)
+		var off := 12
+		for _si in range(sub_count):
+			if off + 4 > data.size():
+				break
+			var mlen := data.decode_u32(off)
+			off += 4
+			if off + int(mlen) + 8 > data.size():
+				break
+			var mname := data.slice(off, off + int(mlen)).get_string_from_utf8()
+			if not mname.is_empty():
+				out.append(mname)
+			off += int(mlen)
+			var vc := data.decode_u32(off)
+			var ic := data.decode_u32(off + 4)
+			off += 8 + int(vc) * 32 + int(ic) * 4
+	elif ver == 1 or ver == 2:
+		var mlen := data.decode_u32(8)
+		if 12 + int(mlen) <= data.size():
+			var mname := data.slice(12, 12 + int(mlen)).get_string_from_utf8()
+			if not mname.is_empty():
+				out.append(mname)
+	return out
+
+static func _save_terrain_tex_png(img: Image, dst_path: String, max_dim: int = 512) -> bool:
+	if img == null or img.is_empty():
+		return false
+	if img.is_compressed():
+		img.decompress()
+	var w := img.get_width()
+	var h := img.get_height()
+	if max_dim > 0 and (w > max_dim or h > max_dim):
+		var scale := float(max_dim) / float(maxi(w, h))
+		img.resize(maxi(1, int(round(w * scale))), maxi(1, int(round(h * scale))), Image.INTERPOLATE_BILINEAR)
+	# Strip bogus all-zero or fully-opaque alpha (common in legacy DXT1/DXT5 terrain textures) so GPUs use early-Z!
+	if img.detect_alpha() == Image.ALPHA_NONE:
+		if img.get_format() != Image.FORMAT_RGB8:
+			img.convert(Image.FORMAT_RGB8)
+	else:
+		# Check for bogus all-zero alpha channel while RGB has image data
+		var step_x := maxi(1, img.get_width() / 16)
+		var step_y := maxi(1, img.get_height() / 16)
+		var max_a := 0.0
+		var max_rgb := 0.0
+		for py in range(0, img.get_height(), step_y):
+			for px in range(0, img.get_width(), step_x):
+				var c := img.get_pixel(px, py)
+				if c.a > max_a: max_a = c.a
+				var m := maxf(c.r, maxf(c.g, c.b))
+				if m > max_rgb: max_rgb = m
+		if max_a < 0.02 and max_rgb > 0.04:
+			img.convert(Image.FORMAT_RGB8)
+	return img.save_png(dst_path) == OK
+
+static func _guess_ground_model_from_tex(tex_name: String) -> String:
+	var low := tex_name.to_lower()
+	if low.find("sand") != -1: return "sand"
+	if low.find("cracked") != -1 or low.find("gravel") != -1 or low.find("trail") != -1: return "gravel"
+	if low.find("dirt") != -1 or low.find("earth") != -1 or low.find("soil") != -1: return "dirt"
+	if low.find("grass") != -1 or low.find("leaf") != -1 or low.find("leaves") != -1 or low.find("pasto") != -1: return "grass"
+	if low.find("mud") != -1: return "mud"
+	if low.find("asphalt") != -1 or low.find("road") != -1 or low.find("calle") != -1: return "asphalt"
+	if low.find("ice") != -1 or low.find("snow") != -1: return "ice"
+	if low.find("cobble") != -1 or low.find("stone") != -1 or low.find("rock") != -1: return "rock"
+	return "concrete"
+
+static func _build_box_rormesh(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, mat_name: String = "box_col") -> PackedByteArray:
+	var xmin := minf(x0, x1); var xmax := maxf(x0, x1)
+	var ymin := minf(y0, y1); var ymax := maxf(y0, y1)
+	var zmin := minf(z0, z1); var zmax := maxf(z0, z1)
+	var faces := [
+		[Vector3(xmax, ymin, zmin), Vector3(xmax, ymax, zmin), Vector3(xmax, ymax, zmax), Vector3(xmax, ymin, zmax), Vector3(1, 0, 0)],
+		[Vector3(xmin, ymin, zmax), Vector3(xmin, ymax, zmax), Vector3(xmin, ymax, zmin), Vector3(xmin, ymin, zmin), Vector3(-1, 0, 0)],
+		[Vector3(xmin, ymax, zmin), Vector3(xmin, ymax, zmax), Vector3(xmax, ymax, zmax), Vector3(xmax, ymax, zmin), Vector3(0, 1, 0)],
+		[Vector3(xmin, ymin, zmax), Vector3(xmin, ymin, zmin), Vector3(xmax, ymin, zmin), Vector3(xmax, ymin, zmax), Vector3(0, -1, 0)],
+		[Vector3(xmin, ymin, zmax), Vector3(xmax, ymin, zmax), Vector3(xmax, ymax, zmax), Vector3(xmin, ymax, zmax), Vector3(0, 0, 1)],
+		[Vector3(xmax, ymin, zmin), Vector3(xmin, ymin, zmin), Vector3(xmin, ymax, zmin), Vector3(xmax, ymax, zmin), Vector3(0, 0, -1)],
+	]
+	var mb := mat_name.to_utf8_buffer()
+	var total := 12 + mb.size() + 8 + 24 * 32 + 36 * 4
+	var buf := PackedByteArray()
+	buf.resize(total)
+	buf[0] = 0x52; buf[1] = 0x4F; buf[2] = 0x52; buf[3] = 0x4D
+	buf.encode_u32(4, 1)
+	buf.encode_u32(8, mb.size())
+	for bi in range(mb.size()):
+		buf[12 + bi] = mb[bi]
+	var off := 12 + mb.size()
+	buf.encode_u32(off, 24)
+	buf.encode_u32(off + 4, 36)
+	off += 8
+	var idx_off := off + 24 * 32
+	for fi in range(6):
+		var f: Array = faces[fi]
+		var n: Vector3 = f[4]
+		var uvs := [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
+		for vi in range(4):
+			var p: Vector3 = f[vi]
+			var uv: Vector2 = uvs[vi]
+			var vo := off + (fi * 4 + vi) * 32
+			buf.encode_float(vo + 0, p.x); buf.encode_float(vo + 4, p.y); buf.encode_float(vo + 8, p.z)
+			buf.encode_float(vo + 12, n.x); buf.encode_float(vo + 16, n.y); buf.encode_float(vo + 20, n.z)
+			buf.encode_float(vo + 24, uv.x); buf.encode_float(vo + 28, uv.y)
+		var base := fi * 4
+		var io := idx_off + fi * 24
+		buf.encode_u32(io + 0, base); buf.encode_u32(io + 4, base + 1); buf.encode_u32(io + 8, base + 2)
+		buf.encode_u32(io + 12, base); buf.encode_u32(io + 16, base + 2); buf.encode_u32(io + 20, base + 3)
+	return buf
+
+static func _build_procedural_road_rormesh(pts: Array, mat_name: String = "road_procedural") -> PackedByteArray:
+	if pts.size() < 2:
+		return PackedByteArray()
+	var verts: Array = []
+	var idxs: Array[int] = []
+	var dist := 0.0
+	for i in range(pts.size()):
+		var cur: Dictionary = pts[i]
+		var p: Vector3 = cur["pos"]
+		var hw: float = maxf(2.0, float(cur.get("width", 10.0)) * 0.5)
+		var fwd: Vector3
+		if i == 0:
+			fwd = ((pts[1] as Dictionary)["pos"] as Vector3) - p
+		elif i == pts.size() - 1:
+			fwd = p - ((pts[i - 1] as Dictionary)["pos"] as Vector3)
+		else:
+			fwd = ((pts[i + 1] as Dictionary)["pos"] as Vector3) - ((pts[i - 1] as Dictionary)["pos"] as Vector3)
+		fwd.y = 0.0
+		if fwd.length_squared() < 1e-6:
+			fwd = Vector3(1, 0, 0)
+		else:
+			fwd = fwd.normalized()
+		if i > 0:
+			dist += p.distance_to((pts[i - 1] as Dictionary)["pos"] as Vector3)
+		var right := Vector3(-fwd.z, 0.0, fwd.x)
+		var bank := deg_to_rad(float(cur.get("bank", 0.0)))
+		var up := Vector3(0.0, cos(bank), 0.0) + right * sin(bank)
+		right = fwd.cross(up).normalized()
+		var pl := p - right * hw + Vector3(0, 0.03, 0)
+		var pr := p + right * hw + Vector3(0, 0.03, 0)
+		var vcoord := dist * 0.125
+		verts.append([pl, up, Vector2(0.0, vcoord)])
+		verts.append([pr, up, Vector2(1.0, vcoord)])
+		if i > 0:
+			var b := (i - 1) * 2
+			idxs.append(b); idxs.append(b + 1); idxs.append(b + 3)
+			idxs.append(b); idxs.append(b + 3); idxs.append(b + 2)
+	var mb := mat_name.to_utf8_buffer()
+	var vc := verts.size()
+	var ic := idxs.size()
+	var buf := PackedByteArray()
+	buf.resize(12 + mb.size() + 8 + vc * 32 + ic * 4)
+	buf[0] = 0x52; buf[1] = 0x4F; buf[2] = 0x52; buf[3] = 0x4D
+	buf.encode_u32(4, 1)
+	buf.encode_u32(8, mb.size())
+	for bi in range(mb.size()):
+		buf[12 + bi] = mb[bi]
+	var off := 12 + mb.size()
+	buf.encode_u32(off, vc)
+	buf.encode_u32(off + 4, ic)
+	off += 8
+	for vi in range(vc):
+		var v: Array = verts[vi]
+		var vp: Vector3 = v[0]
+		var vn: Vector3 = v[1]
+		var vuv: Vector2 = v[2]
+		var vo := off + vi * 32
+		buf.encode_float(vo + 0, vp.x); buf.encode_float(vo + 4, vp.y); buf.encode_float(vo + 8, vp.z)
+		buf.encode_float(vo + 12, vn.x); buf.encode_float(vo + 16, vn.y); buf.encode_float(vo + 20, vn.z)
+		buf.encode_float(vo + 24, vuv.x); buf.encode_float(vo + 28, vuv.y)
+	var io := off + vc * 32
+	for ii in range(ic):
+		buf.encode_u32(io + ii * 4, idxs[ii])
+	return buf
+
+static func _parse_odef_text(text: String) -> Dictionary:
+	var non_empty: Array[String] = []
+	for raw in text.split("\n"):
+		var s := raw.strip_edges()
+		if s.is_empty() or s.begins_with("//") or s.begins_with(";"):
+			continue
+		non_empty.append(s)
+	if non_empty.is_empty():
+		return {}
+	var visual_mesh := non_empty[0]
+	var scale := [1.0, 1.0, 1.0]
+	if non_empty.size() >= 2:
+		var sp := _split_comma_or_ws(non_empty[1], 3)
+		if sp.size() >= 3 and sp[0].is_valid_float():
+			scale = [float(sp[0]), float(sp[1]), float(sp[2])]
+	var mode_standard := false
+	var is_ror_spawner := false
+	var events: Array = []
+	var col_meshes: Array = []
+	var col_boxes: Array = []
+	var in_mesh := false
+	var cur_col_mesh := ""
+	var cur_col_gm := "concrete"
+	var in_box := false
+	var cur_box_coords: Array = []
+	var cur_box_gm := "concrete"
+
+	for li in range(2, non_empty.size()):
+		var line := non_empty[li]
+		var low := line.to_lower()
+		if low == "standard":
+			mode_standard = true
+		elif low.begins_with("event "):
+			var ev := line.substr(6).strip_edges()
+			events.append(ev)
+			if low.find("spawnzone") != -1 or low.find("shoptruck") != -1 or low.find("shop") != -1:
+				is_ror_spawner = true
+		elif low == "beginmesh":
+			in_mesh = true
+			cur_col_mesh = ""
+			cur_col_gm = "concrete"
+		elif low == "endmesh":
+			if in_mesh and not cur_col_mesh.is_empty():
+				col_meshes.append({"mesh": cur_col_mesh, "ground_model": cur_col_gm})
+			in_mesh = false
+		elif in_mesh and low.begins_with("mesh "):
+			cur_col_mesh = line.substr(5).strip_edges()
+		elif in_mesh and low.begins_with("stdfriction "):
+			cur_col_gm = line.substr(12).strip_edges().to_lower()
+		elif low == "beginbox":
+			in_box = true
+			cur_box_coords = []
+			cur_box_gm = "concrete"
+		elif low == "endbox":
+			if in_box and cur_box_coords.size() >= 6:
+				col_boxes.append({"coords": cur_box_coords, "ground_model": cur_box_gm})
+			in_box = false
+		elif in_box and low.begins_with("boxcoords"):
+			var bp := _split_comma_or_ws(line.substr(9).strip_edges(), 6)
+			if bp.size() >= 6:
+				cur_box_coords = [float(bp[0]), float(bp[1]), float(bp[2]), float(bp[3]), float(bp[4]), float(bp[5])]
+		elif in_box and low.begins_with("stdfriction "):
+			cur_box_gm = line.substr(12).strip_edges().to_lower()
+
+	return {
+		"visual_mesh": visual_mesh,
+		"scale": scale,
+		"mode_standard": mode_standard,
+		"is_ror_spawner": is_ror_spawner,
+		"events": events,
+		"collision_meshes": col_meshes,
+		"collision_boxes": col_boxes,
+	}
+
+func _import_terrain_zip(
+	zr: ZIPReader,
+	files: PackedStringArray,
+	entry_map: Dictionary,
+	terrn_entries: Array,
+	mat_entries: Array,
+	has_terrain_json: bool,
+	terrain_json_entry: String,
+	has_rormesh: bool,
+	zip_path: String,
+	actual_sha: String,
+	sim_node: Object,
+	opts: Dictionary,
+	cleanup_fn: Callable
+) -> Dictionary:
+	progress_changed.emit(12.0, "Preparing map folder...")
+	var zip_stem := _extract_clean_zip_stem(zip_path)
+	if zip_stem.is_empty():
+		if not terrn_entries.is_empty():
+			zip_stem = str(terrn_entries[0]).get_file().get_basename()
+		elif not terrain_json_entry.is_empty():
+			var pdir := terrain_json_entry.get_base_dir().get_file()
+			zip_stem = pdir if not pdir.is_empty() else "rixof_map"
+		else:
+			zip_stem = "ror_map"
+
+	var mod_id := str(opts.get("target_mod_id", "")).strip_edges()
+	if mod_id.is_empty():
+		var hub_id_opt := str(opts.get("hub_id", "")).strip_edges()
+		if not hub_id_opt.is_empty():
+			mod_id = "hub_" + _sanitize_id(hub_id_opt)
+		else:
+			mod_id = "map_" + _sanitize_id(zip_stem)
+
+	var final_dir := MODS_TERRAINS_DIR.path_join(mod_id)
+	var dst_dir := final_dir + "_staging_%d" % Time.get_ticks_msec()
+	_remove_dir_recursive(dst_dir)
+	DirAccess.make_dir_recursive_absolute(dst_dir.path_join("meshes"))
+	DirAccess.make_dir_recursive_absolute(dst_dir.path_join("textures"))
+
+	var commit_staging := func() -> bool:
+		var bak_dir := final_dir + "_bak_%d" % Time.get_ticks_msec()
+		var had_old := DirAccess.dir_exists_absolute(final_dir)
+		if had_old:
+			if DirAccess.rename_absolute(final_dir, bak_dir) != OK:
+				_remove_dir_recursive(dst_dir)
+				return false
+		if DirAccess.rename_absolute(dst_dir, final_dir) != OK:
+			if had_old:
+				DirAccess.rename_absolute(bak_dir, final_dir)
+			_remove_dir_recursive(dst_dir)
+			return false
+		if had_old:
+			_remove_dir_recursive(bak_dir)
+		return true
+
+	var persist_hub_meta := func(target_dir: String, preview_rel: String) -> void:
+		var hub_meta: Variant = opts.get("hub_meta", null)
+		if hub_meta is Dictionary and not (hub_meta as Dictionary).is_empty():
+			var copy_meta: Dictionary = (hub_meta as Dictionary).duplicate(true)
+			copy_meta["local_mod_id"] = mod_id
+			copy_meta["archive_sha256"] = actual_sha
+			if not preview_rel.is_empty():
+				copy_meta["local_preview"] = final_dir.path_join(preview_rel)
+			var mfa := FileAccess.open(target_dir.path_join("modhub_meta.json"), FileAccess.WRITE)
+			if mfa != null:
+				mfa.store_string(JSON.stringify(copy_meta, "\t"))
+				mfa.close()
+
+	# Fast path: pre-converted Rixof map pack (terrain.json + .rormesh)
+	if has_terrain_json and has_rormesh:
+		progress_changed.emit(45.0, "Extracting Rixof map package...")
+		var root_prefix := ""
+		if terrain_json_entry.find("/") != -1:
+			root_prefix = terrain_json_entry.get_base_dir() + "/"
+		for f in files:
+			var fs := str(f)
+			if fs.ends_with("/") or fs.begins_with("__MACOSX") or fs.find("/__MACOSX") != -1:
+				continue
+			var rel := fs
+			if not root_prefix.is_empty() and rel.begins_with(root_prefix):
+				rel = rel.substr(root_prefix.length())
+			if rel.is_empty():
+				continue
+			_write_bytes(dst_dir.path_join(rel), zr.read_file(fs))
+		zr.close()
+		cleanup_fn.call()
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(dst_dir.path_join("terrain.json")))
+		if not (parsed is Dictionary):
+			_remove_dir_recursive(dst_dir)
+			return {"ok": false, "error": "Invalid terrain.json inside map package."}
+		var tdict: Dictionary = parsed
+		tdict["id"] = mod_id
+		var cover := str(tdict.get("preview", ""))
+		var saved_hub_cover := _save_hub_cover(opts, dst_dir)
+		if (cover.is_empty() or not FileAccess.file_exists(dst_dir.path_join(cover))) and not saved_hub_cover.is_empty():
+			cover = saved_hub_cover
+			tdict["preview"] = cover
+		var tfa := FileAccess.open(dst_dir.path_join("terrain.json"), FileAccess.WRITE)
+		if tfa != null:
+			tfa.store_string(JSON.stringify(tdict, "\t"))
+			tfa.close()
+		persist_hub_meta.call(dst_dir, cover)
+		if not commit_staging.call():
+			return {"ok": false, "error": "Failed to finalize map directory."}
+		var hub_meta_f: Dictionary = opts.get("hub_meta", {}) if opts.get("hub_meta") is Dictionary else {}
+		var dname := str(hub_meta_f.get("title", tdict.get("name", zip_stem))).strip_edges()
+		var extra_reg := {
+			"hub_id": str(opts.get("hub_id", hub_meta_f.get("id", ""))),
+			"version": str(opts.get("version", hub_meta_f.get("version", "1.0.0"))),
+			"sha256": actual_sha,
+			"source": "modhub" if not str(opts.get("hub_id", hub_meta_f.get("id", ""))).is_empty() else "manual",
+			"category_slug": "maps",
+			"category_name": "Карты",
+			"manifest": final_dir.path_join("terrain.json"),
+			"original_author": str(hub_meta_f.get("original_author", tdict.get("author", ""))),
+		}
+		_register_installed_mod(mod_id, dname, "map", 1, final_dir, cover, extra_reg)
+		progress_changed.emit(100.0, "Map installed!")
+		return {"ok": true, "id": mod_id, "name": dname, "category": "map", "configs": 1, "dir": final_dir, "sha256": actual_sha, "needs_preview": cover.is_empty()}
+
+	# Universal Raw RoR .terrn2 Map Conversion Pipeline (Android + Desktop, zero Python!)
+	progress_changed.emit(18.0, "Parsing terrain definition (.terrn2)...")
+	terrn_entries.sort()
+	var terrn_entry := str(terrn_entries[0])
+	var terrn_txt := zr.read_file(terrn_entry).get_string_from_utf8()
+
+	var map_name := terrn_entry.get_file().get_basename()
+	var author := ""
+	var geom_cfg := ""
+	var traction_cfg := ""
+	var start_pos := [256.0, 5.0, 256.0]
+	var gravity := -9.81
+	var has_water := false
+	var water_line := 0.0
+	var tobj_files: Array[String] = []
+	var script_files: Array[String] = []
+	var section := ""
+
+	for raw_l in terrn_txt.split("\n"):
+		var line := raw_l.strip_edges()
+		if line.is_empty() or line.begins_with("//") or line.begins_with(";") or line.begins_with("#"):
+			continue
+		if line.begins_with("[") and line.ends_with("]"):
+			section = line.substr(1, line.length() - 2).strip_edges().to_lower()
+			continue
+		var eq := line.find("=")
+		if eq != -1:
+			var k := line.substr(0, eq).strip_edges()
+			var v := line.substr(eq + 1).strip_edges()
+			var kl := k.to_lower()
+			if section == "general":
+				if kl == "name" and not v.is_empty():
+					map_name = v
+				elif kl == "geometryconfig":
+					geom_cfg = v
+				elif kl == "tractionmap":
+					traction_cfg = v
+				elif kl == "startposition":
+					var sp := _split_comma_or_ws(v, 3)
+					if sp.size() >= 3:
+						start_pos = [float(sp[0]), float(sp[1]), float(sp[2])]
+				elif kl == "gravity" and v.is_valid_float():
+					gravity = float(v)
+				elif kl == "water":
+					has_water = (v.to_lower() in ["1", "true", "yes"])
+				elif kl == "waterline" and v.is_valid_float():
+					water_line = float(v)
+			elif section == "authors":
+				if author.is_empty() and not v.is_empty():
+					author = v
+			elif section == "objects":
+				if kl.ends_with(".tobj"):
+					tobj_files.append(k)
+			elif section == "scripts":
+				if not k.is_empty():
+					script_files.append(k)
+		elif section == "objects" and line.to_lower().ends_with(".tobj"):
+			tobj_files.append(line)
+
+	# Parse .otc & page .otc
+	var world_x := 512.0
+	var world_y := 1.0
+	var world_z := 512.0
+	var heightmap_file := ""
+	var raw_hm_size := 0
+	var raw_hm_bpp := 2
+	var page_file := ""
+	if not geom_cfg.is_empty():
+		var otc_entry := _find_zip_entry_ci(entry_map, geom_cfg)
+		if not otc_entry.is_empty():
+			var otc_txt := zr.read_file(otc_entry).get_string_from_utf8()
+			for raw_l in otc_txt.split("\n"):
+				var line := raw_l.strip_edges()
+				if line.is_empty() or line.begins_with("#") or line.begins_with("//") or line.find("=") == -1:
+					continue
+				var eq := line.find("=")
+				var k := line.substr(0, eq).strip_edges()
+				var v := line.substr(eq + 1).strip_edges()
+				var kl := k.to_lower()
+				if k == "WorldSizeX" and v.is_valid_float(): world_x = float(v)
+				elif k == "WorldSizeY" and v.is_valid_float(): world_y = float(v)
+				elif k == "WorldSizeZ" and v.is_valid_float(): world_z = float(v)
+				elif kl == "heightmapimage.0.0": heightmap_file = v
+				elif kl == "heightmap.0.0.raw.size" or kl == "pagesize":
+					if raw_hm_size == 0 and v.is_valid_int():
+						raw_hm_size = int(v)
+				elif kl == "heightmap.0.0.raw.bpp" and v.is_valid_int():
+					raw_hm_bpp = int(v)
+				elif kl == "pagefileformat":
+					page_file = v.replace("{X}", "0").replace("{Z}", "0").replace("{x}", "0").replace("{z}", "0")
+
+	var base_layer: Dictionary = {}
+	var splat_layers: Array = []
+	if not page_file.is_empty():
+		var page_entry := _find_zip_entry_ci(entry_map, page_file)
+		if not page_entry.is_empty():
+			var plines: Array[String] = []
+			for raw_l in zr.read_file(page_entry).get_string_from_utf8().split("\n"):
+				var s := raw_l.strip_edges()
+				if not s.is_empty() and not s.begins_with(";") and not s.begins_with("//"):
+					plines.append(s)
+			if not plines.is_empty():
+				var p0l := plines[0].to_lower()
+				if heightmap_file.is_empty() and (p0l.ends_with(".raw") or p0l.ends_with(".png") or p0l.ends_with(".r16")):
+					heightmap_file = plines[0]
+				for li in range(2, plines.size()):
+					var sparts := _split_comma_or_ws(plines[li], 2)
+					if sparts.size() >= 2:
+						var tile_m := float(sparts[0]) if sparts[0].is_valid_float() else 8.0
+						if sparts.size() < 5:
+							if base_layer.is_empty():
+								base_layer = {"tile_m": tile_m, "diffuse": sparts[1]}
+						else:
+							splat_layers.append({
+								"tile_m": tile_m,
+								"diffuse": sparts[1],
+								"blendmap": sparts[3],
+								"channel": sparts[4].to_upper().substr(0, 1),
+							})
+
+	progress_changed.emit(26.0, "Processing heightmap & terrain textures...")
+	# Export heightmap (.r16 or .png)
+	var heightmap_rel := ""
+	var heightmap_r16_rel := ""
+	var heightmap_size := [0, 0]
+	var hm_side := 0
+	var hm_samples := PackedInt32Array()
+
+	if not heightmap_file.is_empty():
+		var hm_entry := _find_zip_entry_ci(entry_map, heightmap_file)
+		if not hm_entry.is_empty():
+			var hbytes := zr.read_file(hm_entry)
+			var hl := hm_entry.to_lower()
+			if (hl.ends_with(".raw") or hl.ends_with(".r16")) and raw_hm_bpp == 2 and hbytes.size() >= 8:
+				var n_samp := hbytes.size() / 2
+				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size == n_samp) else int(round(sqrt(float(n_samp))))
+				if side > 1 and side * side <= n_samp:
+					var out_side := side
+					var out_bytes: PackedByteArray
+					if side > 513:
+						out_side = 513
+						out_bytes = PackedByteArray()
+						out_bytes.resize(out_side * out_side * 2)
+						hm_samples.resize(out_side * out_side)
+						for iz in range(out_side):
+							var sz_i := clampi(int(round(float(iz) * float(side - 1) / float(out_side - 1))), 0, side - 1)
+							for ix in range(out_side):
+								var sx_i := clampi(int(round(float(ix) * float(side - 1) / float(out_side - 1))), 0, side - 1)
+								var v16 := hbytes.decode_u16((sz_i * side + sx_i) * 2)
+								var oi := iz * out_side + ix
+								out_bytes.encode_u16(oi * 2, v16)
+								hm_samples[oi] = v16
+					else:
+						out_bytes = hbytes.slice(0, side * side * 2)
+						hm_samples.resize(side * side)
+						for ii in range(side * side):
+							hm_samples[ii] = out_bytes.decode_u16(ii * 2)
+					_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
+					heightmap_r16_rel = "heightmap.r16"
+					heightmap_size = [out_side, out_side]
+					hm_side = out_side
+			elif hl.ends_with(".raw") and raw_hm_bpp == 1 and hbytes.size() >= 4:
+				var side := raw_hm_size if (raw_hm_size > 1 and raw_hm_size * raw_hm_size == hbytes.size()) else int(round(sqrt(float(hbytes.size()))))
+				if side > 1:
+					var out_side := mini(side, 513)
+					var out_bytes := PackedByteArray()
+					out_bytes.resize(out_side * out_side * 2)
+					hm_samples.resize(out_side * out_side)
+					for iz in range(out_side):
+						var sz_i := clampi(int(round(float(iz) * float(side - 1) / float(maxi(1, out_side - 1)))), 0, side - 1)
+						for ix in range(out_side):
+							var sx_i := clampi(int(round(float(ix) * float(side - 1) / float(maxi(1, out_side - 1)))), 0, side - 1)
+							var v16 := int(hbytes[sz_i * side + sx_i]) * 257
+							var oi := iz * out_side + ix
+							out_bytes.encode_u16(oi * 2, v16)
+							hm_samples[oi] = v16
+					_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
+					heightmap_r16_rel = "heightmap.r16"
+					heightmap_size = [out_side, out_side]
+					hm_side = out_side
+			else:
+				var hm_img := _decode_image_bytes(hbytes, hm_entry)
+				if hm_img != null and not hm_img.is_empty():
+					if world_y > 2.0:
+						var out_side := mini(513, maxi(hm_img.get_width(), hm_img.get_height()))
+						if hm_img.get_width() != out_side or hm_img.get_height() != out_side:
+							hm_img.resize(out_side, out_side, Image.INTERPOLATE_BILINEAR)
+						var out_bytes := PackedByteArray()
+						out_bytes.resize(out_side * out_side * 2)
+						hm_samples.resize(out_side * out_side)
+						for iz in range(out_side):
+							for ix in range(out_side):
+								var v16 := clampi(int(round(hm_img.get_pixel(ix, iz).r * 65535.0)), 0, 65535)
+								var oi := iz * out_side + ix
+								out_bytes.encode_u16(oi * 2, v16)
+								hm_samples[oi] = v16
+						_write_bytes(dst_dir.path_join("heightmap.r16"), out_bytes)
+						heightmap_r16_rel = "heightmap.r16"
+						heightmap_size = [out_side, out_side]
+						hm_side = out_side
+					else:
+						hm_img.save_png(dst_dir.path_join("heightmap.png"))
+						heightmap_rel = "heightmap.png"
+
+	# Splatting & ground map
+	var terrain_splat_out: Dictionary = {}
+	var ground_map_rel := ""
+	var ground_map_size := [0, 0]
+	var ground_palette: Array = []
+	var tex_dst := dst_dir.path_join("textures")
+	var mesh_dst := dst_dir.path_join("meshes")
+
+	if not splat_layers.is_empty():
+		var shadow_layer: Dictionary = {}
+		var mat_layers: Array = []
+		for sl in splat_layers:
+			var sl_d := sl as Dictionary
+			var dl := str(sl_d.get("diffuse", "")).to_lower()
+			var bl := str(sl_d.get("blendmap", "")).to_lower()
+			if dl.find("shadow") != -1 or bl.find("shadow") != -1:
+				shadow_layer = sl_d
+			else:
+				mat_layers.append(sl_d)
+		var distinct_blends: Dictionary = {}
+		for sl in mat_layers:
+			distinct_blends[str((sl as Dictionary).get("blendmap", "")).to_lower()] = true
+
+		if distinct_blends.size() == 1 and base_layer.is_empty() and not mat_layers.is_empty():
+			var bname := str((mat_layers[0] as Dictionary).get("blendmap", ""))
+			var bent := _find_zip_entry_ci(entry_map, bname)
+			if not bent.is_empty():
+				var bimg := _decode_image_bytes(zr.read_file(bent), bent)
+				if bimg != null:
+					_save_terrain_tex_png(bimg.duplicate(), tex_dst.path_join("terrain_splat_mask.png"), 512)
+					terrain_splat_out["mask"] = "terrain_splat_mask.png"
+					terrain_splat_out["desert_tint"] = (bname.to_lower().find("desert") != -1 or map_name.to_lower().find("west") != -1)
+					var ch_to_gm := {"R": "sand", "G": "gravel", "B": "rock"}
+					for sl in mat_layers:
+						var sld := sl as Dictionary
+						var ch := str(sld.get("channel", "R"))
+						var dent := _find_zip_entry_ci(entry_map, str(sld.get("diffuse", "")))
+						if not dent.is_empty():
+							var dimg := _decode_image_bytes(zr.read_file(dent), dent)
+							var out_t := "terrain_layer_%s.png" % ch.to_lower()
+							if _save_terrain_tex_png(dimg, tex_dst.path_join(out_t), 512):
+								terrain_splat_out["layer_" + ch.to_lower()] = out_t
+								terrain_splat_out["tile_" + ch.to_lower()] = float(sld.get("tile_m", 8.0))
+								ch_to_gm[ch] = _guess_ground_model_from_tex(str(sld.get("diffuse", "")))
+					# Bake 128x128 groundmap.raw
+					var gm_w := 128
+					var gm_h := 128
+					var bsmall: Image = bimg.duplicate()
+					bsmall.resize(gm_w, gm_h, Image.INTERPOLATE_NEAREST)
+					var gm_bytes := PackedByteArray()
+					gm_bytes.resize(gm_w * gm_h)
+					for gy in range(gm_h):
+						for gx in range(gm_w):
+							var c := bsmall.get_pixel(gx, gy)
+							if c.b >= c.r and c.b >= c.g and c.b > 0.2:
+								gm_bytes[gy * gm_w + gx] = 2
+							elif c.g >= c.r and c.g >= c.b and c.g > 0.2:
+								gm_bytes[gy * gm_w + gx] = 1
+							else:
+								gm_bytes[gy * gm_w + gx] = 0
+					_write_bytes(dst_dir.path_join("groundmap.raw"), gm_bytes)
+					ground_map_rel = "groundmap.raw"
+					ground_map_size = [gm_w, gm_h]
+					ground_palette = [ch_to_gm["R"], ch_to_gm["G"], ch_to_gm["B"]]
+		elif not mat_layers.is_empty():
+			# Multi-blendmap layered terrain (e.g. asphalt + grass + base)
+			var layer_r: Dictionary = mat_layers[mat_layers.size() - 1]
+			for li in range(mat_layers.size() - 1, -1, -1):
+				var dl := str((mat_layers[li] as Dictionary).get("diffuse", "")).to_lower()
+				if dl.find("asphalt") != -1 or dl.find("road") != -1:
+					layer_r = mat_layers[li]
+					break
+			var layer_g: Dictionary = mat_layers[0]
+			for li in range(mat_layers.size() - 1, -1, -1):
+				var cand: Dictionary = mat_layers[li]
+				if cand != layer_r:
+					var dl := str(cand.get("diffuse", "")).to_lower()
+					if dl.find("grass") != -1 or dl.find("dirt") != -1:
+						layer_g = cand
+						break
+			var layer_b: Dictionary = base_layer if not base_layer.is_empty() else mat_layers[0]
+			var msz := 256
+			var read_ch_img := func(ldef: Dictionary) -> Image:
+				var bent := _find_zip_entry_ci(entry_map, str(ldef.get("blendmap", "")))
+				if bent.is_empty():
+					return null
+				var bi := _decode_image_bytes(zr.read_file(bent), bent)
+				if bi != null:
+					bi.resize(msz, msz, Image.INTERPOLATE_BILINEAR)
+				return bi
+			var ir: Image = read_ch_img.call(layer_r)
+			var ig: Image = read_ch_img.call(layer_g)
+			var cr_ch := str(layer_r.get("channel", "R"))
+			var cg_ch := str(layer_g.get("channel", "R"))
+			var comp := Image.create(msz, msz, false, Image.FORMAT_RGB8)
+			for py in range(msz):
+				for px in range(msz):
+					var rv := 0.0
+					if ir != null:
+						var c := ir.get_pixel(px, py)
+						rv = c.g if cr_ch == "G" else (c.b if cr_ch == "B" else c.r)
+					var gv := 0.0
+					if ig != null:
+						var c2 := ig.get_pixel(px, py)
+						var raw_g := c2.g if cg_ch == "G" else (c2.b if cg_ch == "B" else c2.r)
+						gv = raw_g * (1.0 - rv)
+					var bv := maxf(0.0, 1.0 - rv - gv)
+					comp.set_pixel(px, py, Color(rv, gv, bv, 1.0))
+			comp.save_png(tex_dst.path_join("terrain_splat_mask.png"))
+			terrain_splat_out["mask"] = "terrain_splat_mask.png"
+			terrain_splat_out["desert_tint"] = false
+			for pair in [["r", layer_r], ["g", layer_g], ["b", layer_b]]:
+				var ch_n: String = pair[0]
+				var ld: Dictionary = pair[1]
+				var dent := _find_zip_entry_ci(entry_map, str(ld.get("diffuse", "")))
+				if not dent.is_empty():
+					var out_t := "terrain_layer_%s.png" % ch_n
+					if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join(out_t), 512):
+						terrain_splat_out["layer_" + ch_n] = out_t
+						terrain_splat_out["tile_" + ch_n] = float(ld.get("tile_m", 8.0))
+			if not shadow_layer.is_empty():
+				var shent := _find_zip_entry_ci(entry_map, str(shadow_layer.get("blendmap", "")))
+				if not shent.is_empty():
+					var shimg := _decode_image_bytes(zr.read_file(shent), shent)
+					if shimg != null:
+						shimg.resize(mini(512, shimg.get_width()), mini(512, shimg.get_height()), Image.INTERPOLATE_BILINEAR)
+						for py in range(shimg.get_height()):
+							for px in range(shimg.get_width()):
+								var v := 1.0 - shimg.get_pixel(px, py).r
+								var lum := clampf(v * 0.45 + 0.55, 0.0, 1.0)
+								shimg.set_pixel(px, py, Color(lum, lum, lum, 1.0))
+						shimg.convert(Image.FORMAT_RGB8)
+						shimg.save_png(tex_dst.path_join("terrain_macro.png"))
+						terrain_splat_out["macro"] = "terrain_macro.png"
+	elif not base_layer.is_empty():
+		var dent := _find_zip_entry_ci(entry_map, str(base_layer.get("diffuse", "")))
+		if not dent.is_empty():
+			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join("terrain_layer_r.png"), 512):
+				var mask4 := Image.create(4, 4, false, Image.FORMAT_RGB8)
+				mask4.fill(Color(1.0, 0.0, 0.0, 1.0))
+				mask4.save_png(tex_dst.path_join("terrain_splat_mask.png"))
+				var tm := float(base_layer.get("tile_m", 8.0))
+				terrain_splat_out = {
+					"mask": "terrain_splat_mask.png",
+					"desert_tint": false,
+					"layer_r": "terrain_layer_r.png",
+					"tile_r": tm,
+					"layer_g": "terrain_layer_r.png",
+					"tile_g": tm,
+					"layer_b": "terrain_layer_r.png",
+					"tile_b": tm,
+				}
+
+	# Optional TractionMap (landuse.cfg)
+	if not traction_cfg.is_empty():
+		var lcent := _find_zip_entry_ci(entry_map, traction_cfg)
+		if not lcent.is_empty():
+			var tmap_img := ""
+			var default_gm := "gravel"
+			var color_to_gm: Dictionary = {}
+			for raw_l in zr.read_file(lcent).get_string_from_utf8().split("\n"):
+				var line := raw_l.strip_edges()
+				if line.is_empty() or line.begins_with("#") or line.begins_with(";") or line.find("=") == -1:
+					continue
+				var eq := line.find("=")
+				var k := line.substr(0, eq).strip_edges().to_lower()
+				var v := line.substr(eq + 1).strip_edges()
+				if k == "texture": tmap_img = v
+				elif k == "defaultuse": default_gm = v.to_lower()
+				elif k.begins_with("0x") and k.length() >= 8:
+					var hx := k.substr(k.length() - 6)
+					color_to_gm[hx.to_lower()] = v.to_lower()
+			if not tmap_img.is_empty() and not color_to_gm.is_empty():
+				var tient := _find_zip_entry_ci(entry_map, tmap_img)
+				if not tient.is_empty():
+					var timg := _decode_image_bytes(zr.read_file(tient), tient)
+					if timg != null:
+						var gm_w := 128
+						var gm_h := 128
+						timg.resize(gm_w, gm_h, Image.INTERPOLATE_NEAREST)
+						var pal: Array = [default_gm]
+						var pal_idx: Dictionary = {default_gm: 0}
+						for gmn in color_to_gm.values():
+							if not pal_idx.has(gmn):
+								pal_idx[gmn] = pal.size()
+								pal.append(gmn)
+						var gm_bytes := PackedByteArray()
+						gm_bytes.resize(gm_w * gm_h)
+						for gy in range(gm_h):
+							for gx in range(gm_w):
+								var c := timg.get_pixel(gx, gy)
+								var hx := "%02x%02x%02x" % [c.r8, c.g8, c.b8]
+								var best_gm := str(color_to_gm.get(hx, default_gm))
+								gm_bytes[gy * gm_w + gx] = int(pal_idx.get(best_gm, 0))
+						_write_bytes(dst_dir.path_join("groundmap.raw"), gm_bytes)
+						ground_map_rel = "groundmap.raw"
+						ground_map_size = [gm_w, gm_h]
+						ground_palette = pal
+
+	# Parse all .material files
+	progress_changed.emit(36.0, "Parsing map materials...")
+	var raw_mats := _parse_materials_from_zip(zr, mat_entries)
+	resolve_material_inheritance(raw_mats, {})
+	var raw_mats_ci: Dictionary = {}
+	for rmk in raw_mats.keys():
+		raw_mats_ci[str(rmk).to_lower()] = str(rmk)
+
+	var materials_out: Dictionary = {}
+	var conv_textures: Dictionary = {}
+	var conv_meshes: Dictionary = {}
+
+	var register_terrain_mat := func(mat_name: String) -> void:
+		if mat_name.is_empty() or materials_out.has(mat_name):
+			return
+		var m_info: Dictionary = {}
+		if raw_mats.has(mat_name):
+			m_info = raw_mats[mat_name]
+		elif raw_mats_ci.has(mat_name.to_lower()):
+			m_info = raw_mats[raw_mats_ci[mat_name.to_lower()]]
+		var tex_list: Array[String] = []
+		for tname in m_info.get("textures", []):
+			var tkey := str(tname).get_file().to_lower()
+			if not conv_textures.has(tkey):
+				var zent := _find_zip_entry_ci(entry_map, str(tname))
+				if not zent.is_empty():
+					var tout := zent.get_file().get_basename() + ".png"
+					if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(zent), zent), tex_dst.path_join(tout), 512):
+						conv_textures[tkey] = tout
+			if conv_textures.has(tkey):
+				tex_list.append(str(conv_textures[tkey]))
+		if tex_list.is_empty() and mat_name.find("/") != -1:
+			var segs := mat_name.split("/")
+			for si in range(segs.size() - 1, -1, -1):
+				var seg := segs[si]
+				if seg.find(".") != -1:
+					var tkey := seg.to_lower()
+					if not conv_textures.has(tkey):
+						var zent := _find_zip_entry_ci(entry_map, seg)
+						if not zent.is_empty():
+							var tout := zent.get_file().get_basename() + ".png"
+							if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(zent), zent), tex_dst.path_join(tout), 512):
+								conv_textures[tkey] = tout
+					if conv_textures.has(tkey):
+						tex_list.append(str(conv_textures[tkey]))
+						break
+		var ml_n := mat_name.to_lower()
+		var is_twoside := bool(m_info.get("double_sided", false)) or (ml_n.find("twoside") != -1)
+		var is_cutout := bool(m_info.get("alpha_cutout", false)) or ml_n.begins_with("alpha/")
+		var is_blend := bool(m_info.get("alpha_blend", false))
+		if is_cutout and is_blend and ml_n.find("shadow") == -1 and ml_n.find("water") == -1 and ml_n.find("glass") == -1 and ml_n.find("chain") == -1:
+			is_blend = false
+		var mat_entry: Dictionary = {
+			"albedo": tex_list[0] if tex_list.size() >= 1 else "",
+			"ao": tex_list[1] if tex_list.size() >= 2 else "",
+			"double_sided": is_twoside,
+			"alpha_cutout": is_cutout,
+			"alpha_blend": is_blend,
+			"depth_write_off": not bool(m_info.get("depth_write", true)),
+		}
+		if m_info.get("diffuse") is Array:
+			mat_entry["diffuse"] = m_info["diffuse"]
+		elif str(mat_entry["albedo"]).is_empty():
+			if ml_n.find("concreto") != -1 or ml_n.find("concrete") != -1:
+				mat_entry["diffuse"] = [0.54, 0.54, 0.53, 1.0]
+			elif ml_n.find("cromo") != -1 or ml_n.find("chrome") != -1 or ml_n.find("metal") != -1:
+				mat_entry["diffuse"] = [0.64, 0.66, 0.69, 1.0]
+			elif ml_n.find("parabus") != -1:
+				mat_entry["diffuse"] = [0.38, 0.42, 0.46, 1.0]
+			elif ml_n.find("blue") != -1 or ml_n.find("azul") != -1:
+				mat_entry["diffuse"] = [0.30, 0.42, 0.58, 1.0]
+			else:
+				mat_entry["diffuse"] = [0.52, 0.52, 0.52, 1.0]
+		if m_info.get("emissive") is Array:
+			mat_entry["emissive"] = m_info["emissive"]
+		materials_out[mat_name] = mat_entry
+
+	var ensure_terrain_mesh := func(mesh_name: String) -> Dictionary:
+		var mkey := mesh_name.get_file().to_lower()
+		if conv_meshes.has(mkey):
+			return conv_meshes[mkey]
+		var zent := _find_zip_entry_ci(entry_map, mesh_name)
+		if zent.is_empty():
+			conv_meshes[mkey] = {}
+			return {}
+		var stem := zent.get_file().get_basename()
+		var out_file := stem + ".rormesh"
+		var rormesh_bytes: PackedByteArray
+		if zent.to_lower().ends_with(".rormesh"):
+			rormesh_bytes = zr.read_file(zent)
+		else:
+			if sim_node == null or not sim_node.has_method("convert_ogre_mesh_bytes"):
+				conv_meshes[mkey] = {}
+				return {}
+			var raw_mb := zr.read_file(zent)
+			rormesh_bytes = sim_node.convert_ogre_mesh_bytes(raw_mb, true)
+			# Optional LOD optimization for ultra-high-instance streetlights/bus stops when materials match
+			var low_s := stem.to_lower()
+			if not rormesh_bytes.is_empty() and (low_s.find("luminaria") != -1 or low_s.find("parabus") != -1):
+				var clod_ent := _find_zip_entry_ci(entry_map, stem + "_clod_50.mesh")
+				if not clod_ent.is_empty():
+					var clod_rm: PackedByteArray = sim_node.convert_ogre_mesh_bytes(zr.read_file(clod_ent), true)
+					if not clod_rm.is_empty():
+						var orig_ms := _extract_rormesh_materials(rormesh_bytes)
+						var clod_ms := _extract_rormesh_materials(clod_rm)
+						var om_set: Dictionary = {}
+						for mn in orig_ms: om_set[mn.to_lower()] = true
+						var cm_set: Dictionary = {}
+						for mn in clod_ms: cm_set[mn.to_lower()] = true
+						if om_set.size() == cm_set.size() and om_set.has_all(cm_set.keys()):
+							rormesh_bytes = clod_rm
+		if rormesh_bytes.is_empty():
+			conv_meshes[mkey] = {}
+			return {}
+		_write_bytes(mesh_dst.path_join(out_file), rormesh_bytes)
+		var sub_mats := _extract_rormesh_materials(rormesh_bytes)
+		for sm in sub_mats:
+			register_terrain_mat.call(sm)
+		var res := {"file": out_file, "material": sub_mats[0] if not sub_mats.is_empty() else ""}
+		conv_meshes[mkey] = res
+		return res
+
+	# Parse .tobj files (objects, trees, procedural roads, map entities!)
+	progress_changed.emit(48.0, "Converting map objects & collisions...")
+	var objects_out: Array = []
+	var entities_out: Array = []
+	var odef_cache: Dictionary = {}
+	var box_counter := 0
+	var road_counter := 0
+	const SKIP_GARAGE_KW := ["hangar", "load-spawner", "spawner", "checkpoint", "shoproad"]
+
+	for ti in range(tobj_files.size()):
+		var tobj_ent := _find_zip_entry_ci(entry_map, tobj_files[ti])
+		if tobj_ent.is_empty():
+			continue
+		var tlines := zr.read_file(tobj_ent).get_string_from_utf8().split("\n")
+		var in_proc_road := false
+		var cur_road_pts: Array = []
+		var total_lines := maxi(1, tlines.size())
+		for li in range(tlines.size()):
+			if li % 120 == 0:
+				var frac := (float(ti) + float(li) / float(total_lines)) / float(maxi(1, tobj_files.size()))
+				progress_changed.emit(48.0 + frac * 38.0, "Optimizing map geometry (%d%%)..." % int(round(frac * 100.0)))
+			var line := tlines[li].strip_edges()
+			if line.is_empty() or line.begins_with("//") or line.begins_with(";"):
+				continue
+			var low_l := line.to_lower()
+			if low_l.begins_with("begin_procedural_roads"):
+				in_proc_road = true
+				cur_road_pts = []
+				continue
+			if low_l.begins_with("end_procedural_roads"):
+				in_proc_road = false
+				if cur_road_pts.size() >= 2:
+					var road_file := "proc_road_%d.rormesh" % road_counter
+					var rbytes := _build_procedural_road_rormesh(cur_road_pts, "road_procedural")
+					if not rbytes.is_empty():
+						_write_bytes(mesh_dst.path_join(road_file), rbytes)
+						if not materials_out.has("road_procedural"):
+							materials_out["road_procedural"] = {
+								"albedo": "",
+								"ao": "",
+								"double_sided": true,
+								"alpha_cutout": false,
+								"alpha_blend": false,
+								"depth_write_off": false,
+								"diffuse": [0.24, 0.25, 0.27, 1.0],
+							}
+						objects_out.append({
+							"name": "ProceduralRoad_%d" % road_counter,
+							"pos": [0.0, 0.0, 0.0],
+							"rot": [0.0, 0.0, 0.0],
+							"scale": [1.0, 1.0, 1.0],
+							"mode_standard": true,
+							"visual_mesh": road_file,
+							"material": "road_procedural",
+							"collision_meshes": [{"file": road_file, "ground_model": "asphalt"}],
+						})
+						road_counter += 1
+				cur_road_pts = []
+				continue
+			if in_proc_road:
+				var rp := _split_comma_or_ws(line, 6)
+				if rp.size() >= 6 and rp[0].is_valid_float():
+					var rw := float(rp[6]) if (rp.size() >= 7 and rp[6].is_valid_float()) else 10.0
+					cur_road_pts.append({
+						"pos": Vector3(float(rp[0]), float(rp[1]), float(rp[2])),
+						"bank": float(rp[5]),
+						"width": rw,
+					})
+				continue
+
+			# RoR paged tree scatter directive: trees yaw_from, yaw_to, scale_from, scale_to, high_dens, min_dist, max_dist, mesh_name col_mesh density_map ...
+			if low_l.begins_with("trees ") and hm_side > 1 and not hm_samples.is_empty():
+				var tparts := line.substr(6).split(",")
+				if tparts.size() >= 8:
+					var rtoks := _split_ws(tparts[7].strip_edges())
+					var t_mesh_name := rtoks[0] if rtoks.size() >= 1 else ""
+					var t_dens_name := rtoks[2] if rtoks.size() >= 3 else ""
+					var t_vis: Dictionary = ensure_terrain_mesh.call(t_mesh_name) if not t_mesh_name.is_empty() else {}
+					var td_ent := _find_zip_entry_ci(entry_map, t_dens_name) if not t_dens_name.is_empty() else ""
+					if not t_vis.is_empty() and not td_ent.is_empty():
+						var dimg := _decode_image_bytes(zr.read_file(td_ent), td_ent)
+						if dimg != null:
+							var grid_n := 36
+							dimg.resize(grid_n, grid_n, Image.INTERPOLATE_BILINEAR)
+							var t_cnt := 0
+							for gz in range(grid_n):
+								for gx in range(grid_n):
+									var c := dimg.get_pixel(gx, gz)
+									if maxf(c.r, maxf(c.g, c.b)) > 0.10 and t_cnt < 220:
+										var wx := (float(gx) + 0.5) / float(grid_n) * world_x
+										var wz := (float(gz) + 0.5) / float(grid_n) * world_z
+										var hx := clampi(int(wx / world_x * float(hm_side - 1)), 0, hm_side - 1)
+										var hz := clampi(int(wz / world_z * float(hm_side - 1)), 0, hm_side - 1)
+										var wy := (float(hm_samples[hz * hm_side + hx]) / 65535.0) * world_y
+										var yaw := float((gx * 73 + gz * 137) % 360)
+										var sc := 0.85 + float((gx * 31 + gz * 17) % 70) * 0.01
+										objects_out.append({
+											"name": "TreePaged_%d" % t_cnt,
+											"pos": [snappedf(wx, 0.01), snappedf(wy - 0.15, 0.01), snappedf(wz, 0.01)],
+											"rot": [0.0, yaw, 0.0],
+											"scale": [snappedf(sc, 0.01), snappedf(sc, 0.01), snappedf(sc, 0.01)],
+											"mode_standard": true,
+											"visual_mesh": str(t_vis["file"]),
+											"material": str(t_vis["material"]),
+											"collision_meshes": [],
+										})
+										t_cnt += 1
+				continue
+
+			var parts := line.split(",")
+			if parts.size() < 7:
+				continue
+			var p0s := parts[0].strip_edges()
+			if not p0s.is_valid_float():
+				continue
+			var px := float(p0s); var py := float(parts[1].strip_edges()); var pz := float(parts[2].strip_edges())
+			var rx := float(parts[3].strip_edges()); var ry := float(parts[4].strip_edges()); var rz := float(parts[5].strip_edges())
+			var tail_toks := _split_ws(parts[6].strip_edges())
+			if tail_toks.is_empty():
+				continue
+			var head_tok := tail_toks[0].to_lower()
+			# Record map entities (embedded trucks/machines/loads/fixed/boats) so engine handles them gracefully!
+			if head_tok in ["truck", "truck2", "load", "machine", "fixed", "boat", "airplane"] and tail_toks.size() >= 2:
+				entities_out.append({
+					"kind": head_tok,
+					"file": tail_toks[1],
+					"pos": [px, py, pz],
+					"rot": [rx, ry, rz],
+				})
+				continue
+
+			var odef_name := tail_toks[0]
+			var low_name := odef_name.to_lower()
+			var skip_garage := false
+			for skw in SKIP_GARAGE_KW:
+				if low_name.find(skw) != -1:
+					skip_garage = true
+					break
+			if skip_garage:
+				continue
+
+			if not odef_cache.has(low_name):
+				var oent := _find_zip_entry_ci(entry_map, odef_name + ".odef")
+				if oent.is_empty():
+					odef_cache[low_name] = {}
+				else:
+					odef_cache[low_name] = _parse_odef_text(zr.read_file(oent).get_string_from_utf8())
+			var odef: Dictionary = odef_cache[low_name]
+			if odef.is_empty():
+				continue
+			if bool(odef.get("is_ror_spawner", false)):
+				entities_out.append({"kind": "spawnzone", "name": odef_name, "pos": [px, py, pz], "rot": [rx, ry, rz]})
+				continue
+			for ev in odef.get("events", []):
+				var evl := str(ev).to_lower()
+				if evl.find("gas") != -1 or evl.find("fuel") != -1 or evl.find("repair") != -1 or evl.find("shop") != -1:
+					entities_out.append({"kind": "event", "event": str(ev), "name": odef_name, "pos": [px, py, pz]})
+
+			var vis_info: Dictionary = {}
+			var vis_mname := str(odef.get("visual_mesh", "none"))
+			if vis_mname.to_lower() != "none":
+				vis_info = ensure_terrain_mesh.call(vis_mname)
+			var col_list: Array = []
+			for cm in odef.get("collision_meshes", []):
+				var cmd := cm as Dictionary
+				var cinfo: Dictionary = ensure_terrain_mesh.call(str(cmd.get("mesh", "")))
+				if not cinfo.is_empty():
+					var gm := str(cmd.get("ground_model", "concrete"))
+					if low_name.find("road") != -1 or low_name.find("bridge") != -1 or low_name.find("asphalt") != -1 or low_name.find("parking") != -1 or low_name.find("pave") != -1 or low_name.find("carretera") != -1 or low_name.find("autopista") != -1 or low_name.find("calle") != -1:
+						gm = "asphalt"
+					elif low_name.find("boulder") != -1 or low_name.find("ledge") != -1 or low_name.find("arch") != -1 or low_name.find("rock") != -1:
+						gm = "rock"
+					col_list.append({"file": str(cinfo["file"]), "ground_model": gm})
+			# Support static .odef beginbox / boxcoords collision boxes!
+			for cb in odef.get("collision_boxes", []):
+				var cbd := cb as Dictionary
+				var bc: Array = cbd.get("coords", [])
+				if bc.size() >= 6:
+					var bkey := "odef_box_%s_%d" % [low_name, box_counter]
+					var bfile := bkey + ".rormesh"
+					var bbytes := _build_box_rormesh(float(bc[0]), float(bc[1]), float(bc[2]), float(bc[3]), float(bc[4]), float(bc[5]))
+					_write_bytes(mesh_dst.path_join(bfile), bbytes)
+					col_list.append({"file": bfile, "ground_model": str(cbd.get("ground_model", "concrete"))})
+					box_counter += 1
+
+			if not vis_info.is_empty() or not col_list.is_empty():
+				objects_out.append({
+					"name": odef_name,
+					"pos": [px, py, pz],
+					"rot": [rx, ry, rz],
+					"scale": odef.get("scale", [1.0, 1.0, 1.0]),
+					"mode_standard": bool(odef.get("mode_standard", false)),
+					"visual_mesh": str(vis_info.get("file", "")),
+					"material": str(vis_info.get("material", "")),
+					"collision_meshes": col_list,
+				})
+
+	# Extract map preview image (prefer *-mini.png / *-mini.dds / preview.* / hub_cover.png)
+	progress_changed.emit(90.0, "Saving map preview & manifest...")
+	var preview_rel := ""
+	var t_stem := terrn_entry.get_file().get_basename()
+	var prev_cands: Array[String] = [
+		t_stem + "-mini.png", t_stem + "-mini.dds", t_stem + "-mini.jpg",
+		t_stem + ".mini.png", t_stem + "_mini.png",
+		"preview.png", "preview.jpg", "cover.png", "cover.jpg",
+	]
+	for pc in prev_cands:
+		var zent := _find_zip_entry_ci(entry_map, pc)
+		if not zent.is_empty():
+			if _save_resized_png(_decode_image_bytes(zr.read_file(zent), zent), dst_dir.path_join("preview.png"), 640):
+				preview_rel = "preview.png"
+				break
+	if preview_rel.is_empty():
+		for ek in entry_map.keys():
+			var fl := str(ek)
+			if (fl.ends_with("-mini.png") or fl.ends_with("-mini.dds") or fl.ends_with("-mini.jpg") or fl.ends_with("-mini.jpeg")):
+				var zp := str(entry_map[ek])
+				if _save_resized_png(_decode_image_bytes(zr.read_file(zp), zp), dst_dir.path_join("preview.png"), 640):
+					preview_rel = "preview.png"
+					break
+	zr.close()
+	cleanup_fn.call()
+
+	var saved_hub_cover := _save_hub_cover(opts, dst_dir)
+	if not saved_hub_cover.is_empty():
+		preview_rel = saved_hub_cover
+
+	var hub_meta_dict: Dictionary = opts.get("hub_meta", {}) if opts.get("hub_meta") is Dictionary else {}
+	var display_name := str(hub_meta_dict.get("title", "")).strip_edges()
+	if display_name.is_empty():
+		display_name = map_name
+
+	var manifest := {
+		"id": mod_id,
+		"name": display_name,
+		"author": author if not author.is_empty() else str(hub_meta_dict.get("original_author", "Rigs of Rods")),
+		"description": str(hub_meta_dict.get("short_description", "%dx%d m • %d objects" % [int(world_x), int(world_z), objects_out.size()])),
+		"type": "terrn2",
+		"is_user_mod": true,
+		"world_size": [world_x, world_y, world_z],
+		"start_pos": start_pos,
+		"gravity": gravity,
+		"has_water": has_water,
+		"water_line": water_line,
+		"heightmap": heightmap_rel,
+		"heightmap_r16": heightmap_r16_rel,
+		"heightmap_size": heightmap_size,
+		"ground_map": ground_map_rel,
+		"ground_map_size": ground_map_size,
+		"ground_palette": ground_palette,
+		"terrain_splat": terrain_splat_out,
+		"preview": preview_rel,
+		"materials": materials_out,
+		"objects": objects_out,
+		"entities": entities_out,
+		"scripts": script_files,
+	}
+	var fa := FileAccess.open(dst_dir.path_join("terrain.json"), FileAccess.WRITE)
+	if fa == null:
+		_remove_dir_recursive(dst_dir)
+		return {"ok": false, "error": "Could not write terrain.json to user storage."}
+	fa.store_string(JSON.stringify(manifest, "\t"))
+	fa.close()
+
+	persist_hub_meta.call(dst_dir, preview_rel)
+	if not commit_staging.call():
+		return {"ok": false, "error": "Failed to finalize map directory."}
+
+	var extra_reg := {
+		"hub_id": str(opts.get("hub_id", hub_meta_dict.get("id", ""))),
+		"version": str(opts.get("version", hub_meta_dict.get("version", "1.0.0"))),
+		"sha256": actual_sha,
+		"source": "modhub" if not str(opts.get("hub_id", hub_meta_dict.get("id", ""))).is_empty() else "manual",
+		"category_slug": "maps",
+		"category_name": str(hub_meta_dict.get("category_name", "Карты")),
+		"manifest": final_dir.path_join("terrain.json"),
+		"original_author": str(manifest["author"]),
+		"publisher": str(hub_meta_dict.get("publisher", "")),
+		"license_name": str(hub_meta_dict.get("license_name", "")),
+		"archive_size": int(hub_meta_dict.get("archive_size", 0)),
+		"short_description": str(manifest["description"]),
+	}
+	_register_installed_mod(mod_id, display_name, "map", 1, final_dir, preview_rel, extra_reg)
+	progress_changed.emit(100.0, "Map '%s' installed (%d objects)!" % [display_name, objects_out.size()])
+	return {
+		"ok": true,
+		"id": mod_id,
+		"name": display_name,
+		"category": "map",
+		"configs": 1,
+		"objects": objects_out.size(),
+		"dir": final_dir,
+		"sha256": actual_sha,
+		"needs_preview": preview_rel.is_empty(),
+	}

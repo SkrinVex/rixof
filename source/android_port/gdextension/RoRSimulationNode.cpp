@@ -1981,6 +1981,83 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 else if (anim.source == "brakes" || anim.source == "brake") srcVal = -a->ar_brake;
                 else if (anim.source == "parking") srcVal = a->ar_parking_brake ? -1.0f : 0.0f;
                 else if (anim.source == "clutch") srcVal = a->ar_engine ? -std::fabs(1.0f - a->ar_engine->getClutch()) : 0.0f;
+                else if (anim.source == "shifterman1")
+                {
+                    float target = -0.5f;
+                    if (a->ar_engine)
+                    {
+                        const int g = a->ar_engine->getGear();
+                        if (g == 0) target = -0.5f;
+                        else if (g < 0) target = 1.0f;
+                        else target = -static_cast<float>((g - 1) / 2);
+                    }
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.25f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "shifterman2")
+                {
+                    float target = 0.5f;
+                    if (a->ar_engine)
+                    {
+                        const int g = a->ar_engine->getGear();
+                        if (g < 0) target = 1.0f;
+                        else if (g > 0) target = static_cast<float>(g % 2);
+                    }
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.25f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "shifterlin")
+                {
+                    float target = 0.0f;
+                    if (a->ar_engine)
+                    {
+                        const int g = a->ar_engine->getGear();
+                        const int ng = std::max(1, a->ar_engine->getNumGears());
+                        target = -static_cast<float>(g + 2) / static_cast<float>(ng + 2);
+                    }
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.25f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "autoshifterlin" || anim.source == "shifterauto")
+                {
+                    float target = -2.0f / 3.0f;
+                    if (a->ar_engine)
+                    {
+                        const int g = std::min(a->ar_engine->getGear(), 1);
+                        target = -static_cast<float>(g + 2) / 3.0f;
+                    }
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.25f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "shifterseq")
+                {
+                    float target = 0.0f;
+                    if (a->ar_engine)
+                    {
+                        const int g = a->ar_engine->getGear();
+                        if (g > anim.prevGear) anim.shiftTimer = 0.22f;
+                        else if (g < anim.prevGear) anim.shiftTimer = -0.22f;
+                        anim.prevGear = g;
+                        if (anim.shiftTimer > 0.0f) { target = 1.0f; anim.shiftTimer = std::max(0.0f, anim.shiftTimer - 0.016f); }
+                        else if (anim.shiftTimer < 0.0f) { target = -1.0f; anim.shiftTimer = std::min(0.0f, anim.shiftTimer + 0.016f); }
+                    }
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.35f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "signalstalk" || anim.source == "blinker")
+                {
+                    if (a->ar_blinker_mode == 1) srcVal = 1.0f;
+                    else if (a->ar_blinker_mode == 2) srcVal = -1.0f;
+                }
+                else if (anim.source == "ignition")
+                {
+                    srcVal = (a->ar_engine && a->ar_engine->hasContact()) ? 1.0f : 0.0f;
+                }
 
                 float val = srcVal * anim.factor;
                 if (anim.lowerLimit != 0.0f || anim.upperLimit != 0.0f)

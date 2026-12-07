@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxk0fkeeytc7k"
-path="res://.godot/imported/kurogane_s86_chassis_bay.png-7921d33dbabddd58c0d30d4666672f37.ctex"
+uid="uid://n4n8ansvm854"
+path="res://.godot/imported/preview.png-3f8892645b093c4b737484725c46693e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/vehicles/kurogane_s86/textures/kurogane_s86_chassis_bay.png"
-dest_files=["res://.godot/imported/kurogane_s86_chassis_bay.png-7921d33dbabddd58c0d30d4666672f37.ctex"]
+source_file="res://assets/vehicles/kurogane_k250/preview.png"
+dest_files=["res://.godot/imported/preview.png-3f8892645b093c4b737484725c46693e.ctex"]
 
 [params]
 

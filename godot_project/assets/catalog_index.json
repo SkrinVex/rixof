@@ -4,6 +4,11 @@
       "id": "kurogane_s86",
       "dir": "res://assets/vehicles/kurogane_s86",
       "manifest": "res://assets/vehicles/kurogane_s86/vehicle.json"
+    },
+    {
+      "id": "kurogane_k250",
+      "dir": "res://assets/vehicles/kurogane_k250",
+      "manifest": "res://assets/vehicles/kurogane_k250/vehicle.json"
     }
   ],
   "terrains": [

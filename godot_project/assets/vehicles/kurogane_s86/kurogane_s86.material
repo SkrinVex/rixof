@@ -83,23 +83,6 @@ material kurogane_s86_steeringwheel
 	}
 }
 
-material kurogane_s86_chassis_bay
-{
-	technique
-	{
-		pass
-		{
-			diffuse 1.000 1.000 1.000 1.000
-			cull_hardware none
-			cull_software none
-			texture_unit
-			{
-				texture kurogane_s86_chassis_bay.png
-			}
-		}
-	}
-}
-
 material kurogane_s86_trim2
 {
 	technique

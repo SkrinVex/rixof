@@ -231,8 +231,12 @@ public:
         float factor = 0.0f;
         float lowerLimit = 0.0f;
         float upperLimit = 0.0f;
-        std::string source; // permanent, steeringwheel, speedo, tacho, accel, brakes, parking
+        std::string source; // permanent, steeringwheel, speedo, tacho, accel, brakes, parking, clutch, shifterman1, shifterman2, shifterlin, autoshifterlin, shifterseq, signalstalk, ignition
         std::string mode;   // x-rotation, y-rotation, z-rotation, x-offset, y-offset, z-offset
+        mutable float smoothVal = 0.0f;
+        mutable bool  smoothInit = false;
+        mutable int   prevGear = 0;
+        mutable float shiftTimer = 0.0f;
     };
 
     struct CommandBeamRef

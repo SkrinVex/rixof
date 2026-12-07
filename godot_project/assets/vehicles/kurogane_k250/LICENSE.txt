@@ -1,0 +1,11 @@
+Kurogane K-250 King Cab — Rixof Vehicle Pack
+============================================
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+
+Attribution:
+- Base 3D Pickup Mesh: modified and adapted by Rixof Team
+  (debadged exterior/interior/tailgate/grille/steering wheel, separated optical lamps,
+  paintable body/trim split, articulated hood/doors/tailgate, animated steering wheel,
+  pedals, and gear shifter).
+- Engine & FX Audio: qopsinonstudios / Rixof Team (CC0 / CC-BY).
+- Node-and-Beam Body-on-Frame Chassis, Suspension, Lighting, and Configs: Rixof Team.

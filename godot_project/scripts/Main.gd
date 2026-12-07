@@ -1303,30 +1303,22 @@ func _discover_catalogs() -> void:
 			"configs": configs_list,
 		})
 
-	for vref in idx.get("vehicles", []):
-		append_vehicle_manifest.call(str(vref.get("manifest", "")), str(vref.get("dir", "")), str(vref.get("id", "vehicle")), false)
-
-	# Also discover all user-imported mods from user://mods/installed_mods.json (live without restart!)
-	for umod in MOD_IMPORTER_SCRIPT.load_installed_mods():
-		var u_man: String = str(umod.get("manifest", ""))
-		var u_dir: String = str(umod.get("dir", ""))
-		if not u_man.is_empty() and FileAccess.file_exists(u_man):
-			append_vehicle_manifest.call(u_man, u_dir, str(umod.get("id", "user_mod")), true)
-
-	for tref in idx.get("terrains", []):
-		var mpath: String = str(tref.get("manifest", ""))
-		var tdir: String = str(tref.get("dir", ""))
+	var append_terrain_manifest := func(mpath: String, tdir: String, fallback_id: String, is_user: bool) -> void:
 		var m := _read_json_dict(mpath)
 		if m.is_empty():
-			continue
+			return
+		var prev_rel := str(m.get("preview", ""))
+		if is_user and FileAccess.file_exists(tdir.path_join("hub_cover.png")):
+			prev_rel = "hub_cover.png"
 		TERRAIN_CATALOG.append({
-			"id": str(m.get("id", tref.get("id", "terrain"))),
+			"id": str(m.get("id", fallback_id)),
 			"name": str(m.get("name", "RoR Terrain")),
 			"name_ru": str(m.get("name_ru", "")),
 			"author": str(m.get("author", "Rigs of Rods")),
 			"description": str(m.get("description", "")),
 			"description_ru": str(m.get("description_ru", "")),
 			"type": str(m.get("type", "proving_ground")),
+			"is_user_mod": is_user,
 			"dir": tdir,
 			"world_size": m.get("world_size", [512.0, 1.0, 512.0]),
 			"start_pos": m.get("start_pos", [256.0, 5.0, 256.0]),
@@ -1340,10 +1332,30 @@ func _discover_catalogs() -> void:
 			"ground_map_size": m.get("ground_map_size", [0, 0]),
 			"ground_palette": m.get("ground_palette", []),
 			"terrain_splat": m.get("terrain_splat", {}),
-			"preview": tdir.path_join(str(m.get("preview", ""))) if not str(m.get("preview", "")).is_empty() else "",
+			"preview": tdir.path_join(prev_rel) if not prev_rel.is_empty() else "",
 			"materials": m.get("materials", {}),
 			"objects": m.get("objects", []),
+			"entities": m.get("entities", []),
 		})
+
+	for vref in idx.get("vehicles", []):
+		append_vehicle_manifest.call(str(vref.get("manifest", "")), str(vref.get("dir", "")), str(vref.get("id", "vehicle")), false)
+
+	for tref in idx.get("terrains", []):
+		append_terrain_manifest.call(str(tref.get("manifest", "")), str(tref.get("dir", "")), str(tref.get("id", "terrain")), false)
+
+	# Also discover all user-imported mods (vehicles AND maps!) from user://mods/installed_mods.json (live without restart!)
+	for umod in MOD_IMPORTER_SCRIPT.load_installed_mods():
+		var u_man: String = str(umod.get("manifest", ""))
+		var u_dir: String = str(umod.get("dir", ""))
+		var u_cat: String = str(umod.get("category", "")).to_lower()
+		var is_map := (u_cat == "map") or u_man.ends_with("terrain.json") or (not u_dir.is_empty() and FileAccess.file_exists(u_dir.path_join("terrain.json")))
+		if is_map:
+			var t_man := u_man if not u_man.is_empty() and FileAccess.file_exists(u_man) else u_dir.path_join("terrain.json")
+			if FileAccess.file_exists(t_man):
+				append_terrain_manifest.call(t_man, u_dir, str(umod.get("id", "user_map")), true)
+		elif not u_man.is_empty() and FileAccess.file_exists(u_man):
+			append_vehicle_manifest.call(u_man, u_dir, str(umod.get("id", "user_mod")), true)
 
 func _ready() -> void:
 	terrain_chunks_root = Node3D.new()
@@ -2447,6 +2459,17 @@ func _load_selected_terrain() -> void:
 	if has_w:
 		_build_terrain_water_surface(float(ws[0]), float(ws[2]), water_y)
 
+	# Register any map-authored gas/fuel event entities into interactive refuel stations!
+	for ent in t_entry.get("entities", []):
+		if ent is Dictionary:
+			var ekind := str(ent.get("kind", "")).to_lower()
+			var ev_s := str(ent.get("event", "")).to_lower()
+			var en_s := str(ent.get("name", "")).to_lower()
+			if ekind == "event" and (ev_s.find("gas") != -1 or ev_s.find("fuel") != -1 or en_s.find("gas") != -1 or en_s.find("pemex") != -1):
+				var ep: Array = ent.get("pos", [])
+				if ep.size() >= 3:
+					_gas_station_positions.append(Vector3(float(ep[0]), float(ep[1]), float(ep[2])))
+
 	_build_obstacles()
 	_apply_graphics_settings()
 
@@ -3465,7 +3488,7 @@ func _update_vehicle_lod_visibility() -> void:
 	var cull_low_lod := (gfx_preset <= 1) and not in_cockpit
 	for i in range(vehicle_slots.size()):
 		var s: Dictionary = vehicle_slots[i]
-		var show_cabin := in_cockpit and (i == active_idx)
+		var show_cabin := (i == active_idx) and (in_cockpit or camera_mode == View.FREE or is_walking or gfx_preset >= 2)
 		for pmi in s.get("prop_instances", []):
 			if pmi is MeshInstance3D and is_instance_valid(pmi):
 				var mi := pmi as MeshInstance3D
@@ -4579,9 +4602,33 @@ func _set_garage_category(cat: String) -> void:
 	_refresh_selector_highlights()
 
 func reload_catalogs_live() -> void:
+	var prev_loaded_id := ""
+	if loaded_terrain_idx >= 0 and loaded_terrain_idx < TERRAIN_CATALOG.size():
+		prev_loaded_id = str(TERRAIN_CATALOG[loaded_terrain_idx].get("id", ""))
+	var prev_sel_id := ""
+	if selected_terrain_idx >= 0 and selected_terrain_idx < TERRAIN_CATALOG.size():
+		prev_sel_id = str(TERRAIN_CATALOG[selected_terrain_idx].get("id", ""))
 	_discover_catalogs()
+	if not prev_loaded_id.is_empty():
+		var found_l := -1
+		for i in range(TERRAIN_CATALOG.size()):
+			if str(TERRAIN_CATALOG[i].get("id", "")) == prev_loaded_id:
+				found_l = i
+				break
+		loaded_terrain_idx = found_l if found_l >= 0 else 0
+	if not prev_sel_id.is_empty():
+		var found_s := -1
+		for i in range(TERRAIN_CATALOG.size()):
+			if str(TERRAIN_CATALOG[i].get("id", "")) == prev_sel_id:
+				found_s = i
+				break
+		selected_terrain_idx = found_s if found_s >= 0 else 0
+	selected_terrain_idx = clampi(selected_terrain_idx, 0, max(0, TERRAIN_CATALOG.size() - 1))
+	pending_terrain_idx = clampi(pending_terrain_idx, 0, max(0, TERRAIN_CATALOG.size() - 1))
 	_build_selector_cards()
 	_refresh_mods_ui()
+	if mp_ui != null:
+		mp_ui.set_terrains(TERRAIN_CATALOG)
 
 func _build_garage_filters_and_mods_ui() -> void:
 	var accent := Color(0.92, 0.40, 0.12, 0.96)
@@ -4638,6 +4685,7 @@ func _build_garage_filters_and_mods_ui() -> void:
 	mod_download_manager.client = mod_hub_client
 	mod_download_manager.sim_node = sim_node
 	mod_download_manager.on_mod_installed_cb = func(res: Dictionary):
+		var is_map := str(res.get("category", "")).to_lower() == "map"
 		if bool(res.get("needs_preview", false)):
 			var mdir: String = str(res.get("dir", ""))
 			var mid: String = str(res.get("id", ""))
@@ -4650,10 +4698,10 @@ func _build_garage_filters_and_mods_ui() -> void:
 							himg.save_png(mdir.path_join("hub_cover.png"))
 							_save_mod_preview_image(himg, mdir, mid)
 							reload_catalogs_live()
-						else:
+						elif not is_map:
 							generate_missing_mod_previews(mdir, mid)
 					)
-				else:
+				elif not is_map:
 					generate_missing_mod_previews(mdir, mid)
 		reload_catalogs_live()
 	add_child(mod_download_manager)
@@ -5030,13 +5078,25 @@ func delete_installed_mod_safely(local_mod_id: String) -> bool:
 				else:
 					_replace_active_vehicle(fallback_idx, 0)
 
+	var deleting_active_map := false
+	if loaded_terrain_idx >= 0 and loaded_terrain_idx < TERRAIN_CATALOG.size():
+		var cur_t: Dictionary = TERRAIN_CATALOG[loaded_terrain_idx]
+		if str(cur_t.get("id", "")) == local_mod_id or str(cur_t.get("dir", "")).find("/" + local_mod_id) != -1:
+			deleting_active_map = true
+
 	var ok := MOD_IMPORTER_SCRIPT.delete_installed_mod(local_mod_id)
 	reload_catalogs_live()
+	if deleting_active_map and not TERRAIN_CATALOG.is_empty():
+		selected_terrain_idx = 0
+		pending_terrain_idx = 0
+		_load_selected_terrain()
+		_load_initial_vehicle()
+		if sim_node.get_vehicle_count() > 0:
+			sim_node.step_exact_substeps(300)
+			_update_all_vehicle_visuals()
 	return ok
 
 func _on_import_zip_pressed() -> void:
-	if not developer_mode:
-		return
 	DisplayServer.file_dialog_show(
 		"Select Rixof / RoR Mod Archive (.zip)",
 		"",
@@ -5074,21 +5134,25 @@ func _scan_mods_inbox() -> void:
 		if bool(res.get("ok", false)):
 			ok_cnt += 1
 	if mod_hub_ui != null:
-		mod_hub_ui.set_import_progress(100.0, Loc.rf("Импортировано %d / %d архив(ов) — транспорт доступен в гараже!") % [ok_cnt, found_zips.size()], ok_cnt == 0)
+		mod_hub_ui.set_import_progress(100.0, Loc.rf("Импортировано %d / %d архив(ов) — доступно без перезапуска!") % [ok_cnt, found_zips.size()], ok_cnt == 0)
 
 func import_mod_zip(zip_path: String) -> Dictionary:
 	if _mod_importer == null:
 		_mod_importer = MOD_IMPORTER_SCRIPT.new()
 	var res: Dictionary = _mod_importer.import_zip(zip_path, sim_node)
 	if bool(res.get("ok", false)):
-		if bool(res.get("needs_preview", false)):
+		var is_map := str(res.get("category", "")).to_lower() == "map"
+		if not is_map and bool(res.get("needs_preview", false)):
 			var mdir: String = str(res.get("dir", ""))
 			var mid: String = str(res.get("id", ""))
 			if not mdir.is_empty():
 				generate_missing_mod_previews(mdir, mid)
 		reload_catalogs_live()
 		if mod_hub_ui != null:
-			mod_hub_ui.set_import_progress(100.0, Loc.rf("Установлено '%s' (%d конф.) — доступно в гараже без перезапуска!") % [str(res.get("name", "")), int(res.get("configs", 1))], false)
+			if is_map:
+				mod_hub_ui.set_import_progress(100.0, Loc.rf("Карта '%s' установлена (%d объектов) — доступна в выборе карты без перезапуска!") % [str(res.get("name", "")), int(res.get("objects", 0))], false)
+			else:
+				mod_hub_ui.set_import_progress(100.0, Loc.rf("Установлено '%s' (%d конф.) — доступно в гараже без перезапуска!") % [str(res.get("name", "")), int(res.get("configs", 1))], false)
 	else:
 		if mod_hub_ui != null:
 			mod_hub_ui.set_import_progress(0.0, Loc.rf("ОШИБКА: ") + str(res.get("error", Loc.rf("Некорректный архив модификации"))), true)
@@ -5101,7 +5165,7 @@ func _save_mod_preview_image(img: Image, dst_dir: String, mod_id: String) -> voi
 	if img.save_png(prev_path) != OK:
 		return
 	texture_cache.erase(prev_path)
-	var mpath := dst_dir.path_join("vehicle.json")
+	var mpath := dst_dir.path_join("terrain.json") if FileAccess.file_exists(dst_dir.path_join("terrain.json")) else dst_dir.path_join("vehicle.json")
 	var mdict := _read_json_dict(mpath)
 	if not mdict.is_empty():
 		mdict["preview_v"] = 2

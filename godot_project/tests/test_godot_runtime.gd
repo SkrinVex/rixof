@@ -40,15 +40,20 @@ func _run_all() -> void:
 	# SUITE 1: Default Asset Catalog
 	# -------------------------------------------------------------------------
 	print("\n--- SUITE 1: Asset Catalog ---")
-	check(main.VEHICLE_CATALOG.size() == 1, "Default vehicle catalog count == 1 (found %d)" % main.VEHICLE_CATALOG.size())
+	check(main.VEHICLE_CATALOG.size() == 2, "Default vehicle catalog count == 2 (found %d)" % main.VEHICLE_CATALOG.size())
 	check(main.TERRAIN_CATALOG.size() == 1, "Default terrain catalog count == 1 (found %d)" % main.TERRAIN_CATALOG.size())
 	var v0: Dictionary = main.VEHICLE_CATALOG[0]
+	var v1: Dictionary = main.VEHICLE_CATALOG[1]
 	var t0: Dictionary = main.TERRAIN_CATALOG[0]
 	check(str(v0.get("id", "")) == "kurogane_s86", "Default vehicle is kurogane_s86")
 	check((v0.get("configs", []) as Array).size() == 3, "Kurogane S86 exposes 3 configs (GT, Drift, Rally AWD)")
+	check(str(v1.get("id", "")) == "kurogane_k250", "Second bundled vehicle is kurogane_k250")
+	check((v1.get("configs", []) as Array).size() == 3, "Kurogane K-250 exposes 3 configs (Stock 4x4, Off-Road 4x4, Street Drift)")
 	check(str(t0.get("id", "")) == "rixof_proving_grounds", "Default terrain is rixof_proving_grounds")
 	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/LICENSE.txt"), "Kurogane S86 LICENSE.txt present")
 	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/preview.png"), "Kurogane S86 preview.png present")
+	check(FileAccess.file_exists("res://assets/vehicles/kurogane_k250/LICENSE.txt"), "Kurogane K-250 LICENSE.txt present")
+	check(FileAccess.file_exists("res://assets/vehicles/kurogane_k250/preview.png"), "Kurogane K-250 preview.png present")
 	check(FileAccess.file_exists("res://assets/terrains/rixof_proving_grounds/preview.png"), "Rixof Proving Grounds preview.png present")
 	check(FileAccess.file_exists("res://scenes/RixofProvingGrounds.tscn"), "RixofProvingGrounds.tscn scene present")
 	check(main.hardware_notice != null, "HardwareNoticeOverlay wired in Main.tscn")
@@ -260,6 +265,23 @@ func _run_all() -> void:
 	var en_str: String = Loc.tr_text("FUEL STATION")
 	Loc.lang = prev_lang
 	check(ru_str != en_str and not ru_str.is_empty(), "Bidirectional RU/EN localization working ('%s' / '%s')" % [ru_str, en_str])
+
+	# -------------------------------------------------------------------------
+	# SUITE 9: Kurogane K-250 King Cab (3 Configs, Animated Props & Triggers)
+	# -------------------------------------------------------------------------
+	print("\n--- SUITE 9: Kurogane K-250 King Cab ---")
+	for ci in [0, 1, 2]:
+		check(main._replace_active_vehicle(1, ci), "Loaded Kurogane K-250 config %d" % ci)
+		_step(sim, 1.4)
+		var ctk: Dictionary = sim.get_chassis_telemetry_for(0)
+		var kmass: float = float(ctk.get("mass_kg", 0.0))
+		var kdef: int = int(ctk.get("deformed_beams", -1))
+		var kbrk: int = int(ctk.get("broken_beams", -1))
+		check(kmass > 1500.0 and kmass < 2600.0, "K-250 config %d realistic pickup mass (%.1f kg)" % [ci, kmass])
+		check(kdef == 0 and kbrk == 0, "K-250 config %d settles cleanly at 2000Hz (def=%d brk=%d)" % [ci, kdef, kbrk])
+		check((sim.get_prop_infos_for(0) as Array).size() == 4, "K-250 config %d has 4 animated interior props (wheel, brake, gas, shifter)" % ci)
+		check((sim.get_interactive_parts_for(0) as Array).size() == 4, "K-250 config %d exposes 4 interactive panels (Hood, L/R Doors, Tailgate)" % ci)
+		check((sim.get_videocameras_for(0) as Array).size() == 2, "K-250 config %d has 2 live 3D side mirrors" % ci)
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])

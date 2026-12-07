@@ -1,0 +1,70 @@
+kurogane_k250_Engine
+{
+	trigger_source engine
+	pitch_source engine_rpm
+	pitch_factors 0.0 0.72
+	gain_source injector_ratio
+	gain_factors 0.24 0.32
+	sound 1950.0 kurogane_k250_4age_low.ogg
+	sound 3600.0 kurogane_k250_4age_high.ogg
+}
+
+kurogane_k250_Starter
+{
+	trigger_source starter
+	start_sound 0.0 kurogane_k250_starter.ogg
+}
+
+kurogane_k250_Skid
+{
+	trigger_source screetch
+	pitch_source screetch
+	pitch_factors 1.0 0.15
+	gain_source screetch
+	gain_factors 0.0 0.18
+	start_sound 1.0 kurogane_k250_skid.wav
+}
+
+kurogane_k250_Wind
+{
+	trigger_source always_on
+	pitch_source air_speed_knots
+	pitch_factors 0.02 0.6
+	gain_source air_speed_knots
+	gain_factors 0.0 0.003
+	sound 60.0 kurogane_k250_wind.wav
+}
+
+kurogane_k250_Rollin
+{
+	trigger_source always_on
+	pitch_source wheel_speed_kmph
+	pitch_factors 30.0 0.2
+	gain_source wheel_speed_kmph
+	gain_factors 0.0 0.003
+	sound 40.0 kurogane_k250_roll.wav
+}
+
+kurogane_k250_Break
+{
+	trigger_source break
+	start_sound 1.0 kurogane_k250_break.wav
+}
+
+kurogane_k250_Shift
+{
+	trigger_source shift
+	start_sound 1.0 kurogane_k250_shift.wav
+}
+
+kurogane_k250_Horn
+{
+	trigger_source horn
+	sound 1.0 kurogane_k250_horn.wav
+}
+
+kurogane_k250_Hydraulics
+{
+	trigger_source commands
+	start_sound 1.0 kurogane_k250_hydraulic.wav
+}

@@ -148,10 +148,6 @@ func refresh_installed_view() -> void:
 		_refresh_detail_action_state()
 
 func switch_tab(tab_key: String) -> void:
-	if tab_key == "import" and not dev_mode_enabled:
-		if dev_popup != null:
-			dev_popup.visible = true
-		return
 	if dev_popup != null:
 		dev_popup.visible = false
 	current_tab = tab_key
@@ -180,18 +176,8 @@ func set_developer_mode(enabled: bool) -> void:
 	if btn_dev_toggle != null:
 		btn_dev_toggle.text = Loc.rf("РЕЖИМ РАЗРАБОТЧИКА: ВКЛ") if enabled else Loc.rf("РЕЖИМ РАЗРАБОТЧИКА: ВЫКЛ")
 		_style_btn(btn_dev_toggle, COL_OK if enabled else COL_NEUTRAL, COL_OK.lightened(0.1) if enabled else COL_NEUTRAL_H, 9)
-	if tab_buttons.has("import"):
-		var tb: Button = tab_buttons["import"]
-		tb.disabled = not enabled
-		tb.modulate = Color(1, 1, 1, 1.0) if enabled else Color(0.60, 0.65, 0.72, 0.55)
-	if btn_import_zip != null:
-		btn_import_zip.disabled = not enabled
-	if btn_scan_inbox != null:
-		btn_scan_inbox.disabled = not enabled
 	if import_lock_lbl != null:
-		import_lock_lbl.visible = not enabled
-	if not enabled and current_tab == "import":
-		switch_tab("catalog")
+		import_lock_lbl.visible = false
 
 func _refresh_mirror_selector_ui() -> void:
 	if btn_mirror_mode != null and client != null:
@@ -552,18 +538,14 @@ func _build_ui() -> void:
 	ivb.add_child(imp_t)
 
 	var imp_d := Label.new()
-	imp_d.text = Loc.rf("Выберите архив формата Rigs of Rods (.zip) с устройства. Проверка безопасности архива, конвертация 3D-мешей и текстур выполняются автоматически — транспорт появится в гараже без перезапуска игры и будет доступен офлайн.")
+	imp_d.text = Loc.rf("Выберите архив Rigs of Rods / Rixof (.zip) с устройства (транспорт или карту). Проверка безопасности, оптимизация 3D-мешей и текстур выполняются автоматически — мод появится в гараже или выборе карты сразу без перезапуска и будет доступен офлайн.")
 	imp_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	imp_d.add_theme_font_size_override("font_size", 14)
 	imp_d.add_theme_color_override("font_color", COL_MUTED)
 	ivb.add_child(imp_d)
 
 	import_lock_lbl = Label.new()
-	import_lock_lbl.text = Loc.rf("Ручной импорт .ZIP заблокирован. Включите «Режим разработчика» в меню ⋮ в правом верхнем углу.")
-	import_lock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	import_lock_lbl.add_theme_font_size_override("font_size", 13)
-	import_lock_lbl.add_theme_color_override("font_color", Color(1.0, 0.65, 0.35))
-	import_lock_lbl.visible = not dev_mode_enabled
+	import_lock_lbl.visible = false
 	ivb.add_child(import_lock_lbl)
 
 	var imp_btns := HBoxContainer.new()
