@@ -2012,6 +2012,20 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                     const float curRpm = a->ar_engine ? a->ar_engine->getRPM() : 0.0f;
                     srcVal = -(curRpm / maxRpm);
                 }
+                else if (anim.source == "fuel")
+                {
+                    const float target = -Ogre::Math::Clamp(a->ar_fuel_level, 0.0f, 1.0f);
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.15f;
+                    srcVal = anim.smoothVal;
+                }
+                else if (anim.source == "temp" || anim.source == "coolant")
+                {
+                    const float target = -Ogre::Math::Clamp((a->ar_engine_temp_c - 40.0f) / 80.0f, 0.0f, 1.0f);
+                    if (!anim.smoothInit) { anim.smoothVal = target; anim.smoothInit = true; }
+                    else anim.smoothVal += (target - anim.smoothVal) * 0.15f;
+                    srcVal = anim.smoothVal;
+                }
                 else if (anim.source == "accel" || anim.source == "throttle") srcVal = a->ar_engine ? -(a->ar_engine->getAcc() + 0.06f) : 0.0f;
                 else if (anim.source == "brakes" || anim.source == "brake") srcVal = -a->ar_brake;
                 else if (anim.source == "parking") srcVal = a->ar_parking_brake ? -1.0f : 0.0f;

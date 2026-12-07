@@ -245,7 +245,17 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
     if (!m_engine_is_electric && m_engine_is_running && m_cur_engine_rpm < m_engine_stall_rpm)
     {
-        this->stopEngine();
+        // Automatic transmission with torque converter never stalls solely from braking/drivetrain drag
+        if (m_auto_mode == SimGearboxMode::AUTO && m_contact && !m_engine_destroyed)
+        {
+            m_cur_clutch = 0.0f;
+            m_cur_clutch_torque = 0.0f;
+            m_cur_engine_rpm = std::max(m_cur_engine_rpm, m_engine_stall_rpm + 90.0f);
+        }
+        else
+        {
+            this->stopEngine();
+        }
     }
 
     if (m_contact && !m_engine_is_running && !m_engine_destroyed)
@@ -283,6 +293,17 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
     {
         const float gearRatio = m_gear_ratios[m_cur_gear + 1];
+        // Torque converter protection on AUTO/SEMI-AUTO: smoothly declutch under hard braking before wheels can stall the engine
+        if (m_auto_mode < SimGearboxMode::MANUAL && m_engine_is_running && !m_engine_is_electric)
+        {
+            const float wheelEquivRpm = m_cur_wheel_revolutions * gearRatio;
+            const float tcReleaseRpm = std::max(m_engine_idle_rpm * 1.15f, m_engine_min_rpm * 0.90f);
+            if (wheelEquivRpm < tcReleaseRpm && m_cur_acc < 0.08f)
+            {
+                const float slip = Math::Clamp((wheelEquivRpm - m_engine_stall_rpm) / std::max(100.0f, tcReleaseRpm - m_engine_stall_rpm), 0.0f, 1.0f);
+                m_cur_clutch = std::min(m_cur_clutch, slip * slip);
+            }
+        }
         float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(gearRatio);
         float force_threshold = 1.5f * std::max(m_engine_torque, getEnginePower()) * gear2;
         float gearboxspinner = m_cur_engine_rpm / gearRatio;

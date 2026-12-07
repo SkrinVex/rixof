@@ -279,7 +279,7 @@ func _run_all() -> void:
 		var kbrk: int = int(ctk.get("broken_beams", -1))
 		check(kmass > 1500.0 and kmass < 2600.0, "K-250 config %d realistic pickup mass (%.1f kg)" % [ci, kmass])
 		check(kdef == 0 and kbrk == 0, "K-250 config %d settles cleanly at 2000Hz (def=%d brk=%d)" % [ci, kdef, kbrk])
-		check((sim.get_prop_infos_for(0) as Array).size() == 4, "K-250 config %d has 4 animated interior props (wheel, brake, gas, shifter)" % ci)
+		check((sim.get_prop_infos_for(0) as Array).size() == 8, "K-250 config %d has 8 animated interior props (wheel, brake, gas, shifter, 4 dash needles)" % ci)
 		check((sim.get_interactive_parts_for(0) as Array).size() == 4, "K-250 config %d exposes 4 interactive panels (Hood, L/R Doors, Tailgate)" % ci)
 		check((sim.get_videocameras_for(0) as Array).size() == 2, "K-250 config %d has 2 live 3D side mirrors" % ci)
 		# Verify non-inverted steering (RIGHT = -1.0 turns right: dir.z > 0.15, FL/FR steer < -5 deg) and zero slalom rollover!
@@ -313,6 +313,50 @@ func _run_all() -> void:
 			var pos_p := sh_p.global_position if sh_p != null else Vector3.ZERO
 			sim.set_parking_brake(false)
 			check(sh_p != null and pos_d.distance_to(pos_p) > 0.035, "K-250 cabin shifter slides smoothly into P slot when Parking Brake engaged (delta=%.3fm)" % pos_d.distance_to(pos_p))
+
+			# Verify AUTO gearbox hard braking to full stop NEVER stalls the engine!
+			sim.set_gearbox_mode(0)
+			sim.set_parking_brake(false)
+			sim.set_brake(0.0)
+			sim.set_throttle(1.0)
+			_step(sim, 2.2)
+			sim.set_throttle(0.0)
+			sim.set_brake(1.0)
+			var auto_min_rpm := 99999.0
+			var auto_stalled := false
+			for _bi in range(180):
+				sim.step_simulation(0.016)
+				auto_min_rpm = minf(auto_min_rpm, float(sim.get_engine_rpm()))
+				if not sim.is_engine_running():
+					auto_stalled = true
+			sim.set_brake(0.0)
+			check(not auto_stalled and sim.is_engine_running() and auto_min_rpm > 500.0, "AUTO gearbox hard braking to 0 km/h never stalls engine (min_rpm=%.0f running=%s)" % [auto_min_rpm, str(sim.is_engine_running())])
+
+			# Verify K-250 tailgate clean 2-state toggle (closed -> open -> closed, 0 bumper impact damage)
+			sim.reset_vehicle()
+			sim.set_parking_brake(true)
+			_step(sim, 0.5)
+			var tg_id := ""
+			var tg_init_open := true
+			for ip in (sim.get_interactive_parts_for(0) as Array):
+				var ipd := ip as Dictionary
+				if str(ipd.get("label", "")).to_lower().find("tailgate") != -1:
+					tg_id = str(ipd.get("id", ""))
+					tg_init_open = bool(ipd.get("is_open", true))
+			sim.toggle_interactive_part(0, tg_id)
+			_step(sim, 2.0)
+			var tg_open1 := false
+			for ip in (sim.get_interactive_parts_for(0) as Array):
+				if str((ip as Dictionary).get("id", "")) == tg_id:
+					tg_open1 = bool((ip as Dictionary).get("is_open", false))
+			sim.toggle_interactive_part(0, tg_id)
+			_step(sim, 2.0)
+			var tg_open2 := true
+			for ip in (sim.get_interactive_parts_for(0) as Array):
+				if str((ip as Dictionary).get("id", "")) == tg_id:
+					tg_open2 = bool((ip as Dictionary).get("is_open", true))
+			sim.set_parking_brake(false)
+			check(not tg_init_open and tg_open1 and not tg_open2 and int(sim.get_deformed_beam_count()) == 0 and int(sim.get_broken_beam_count()) == 0, "K-250 tailgate 2-state toggle cleanly opens/closes without bumper collision (init=%s c1=%s c2=%s def=%d)" % [str(tg_init_open), str(tg_open1), str(tg_open2), int(sim.get_deformed_beam_count())])
 
 	# -------------------------------------------------------------------------
 	# SUITE 10: RoR 1:1 Map Parity (Heightmap, ODef, CollisionBox, Materials)

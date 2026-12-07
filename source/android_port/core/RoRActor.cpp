@@ -4818,7 +4818,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     {
                         const float vSqC = n.Velocity.squaredLength();
                         const bool wasDmg = n.nd_damaged;
-                        if (mContact && vSqC > 14.0f)
+                        if (mContact && vSqC > 48.0f)
                             n.nd_damaged = true;
                         if (vSqC > 0.14f)
                         {
@@ -4936,7 +4936,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     {
                         const float vSqC = n.Velocity.squaredLength();
                         const bool wasDmg = n.nd_damaged;
-                        if (mContact && vSqC > 14.0f)
+                        if (mContact && vSqC > 48.0f)
                             n.nd_damaged = true;
                         if (vSqC > 0.14f)
                         {
@@ -5088,7 +5088,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 mContact = collisions->nodeCollision(&n, dt);
             n.nd_has_ground_contact = (gContact || mContact);
             const bool wasDmg = n.nd_damaged;
-            if (__builtin_expect(mContact, 0) && n.Velocity.squaredLength() > 14.0f)
+            if (__builtin_expect(mContact, 0) && n.Velocity.squaredLength() > 48.0f)
                 n.nd_damaged = true;
             if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
             {
@@ -6518,7 +6518,7 @@ void Actor::CalcBeams(bool trigger_hooks)
                     Real Lold = b.L;
                     b.L += deform;
                     b.L = std::max(MIN_BEAM_LENGTH, b.L);
-                    if (std::fabs(b.L - b.refL) > 0.015f)
+                    if (std::fabs(b.L - b.refL) > 0.055f)
                     {
                         p1->nd_damaged = true;
                         p2->nd_damaged = true;
@@ -6538,7 +6538,7 @@ void Actor::CalcBeams(bool trigger_hooks)
                     Real deform = difftoBeamL + yield_length * (1.0f - b.plastic_coef);
                     Real Lold = b.L;
                     b.L += deform;
-                    if (std::fabs(b.L - b.refL) > 0.015f)
+                    if (std::fabs(b.L - b.refL) > 0.055f)
                     {
                         p1->nd_damaged = true;
                         p2->nd_damaged = true;
@@ -12895,8 +12895,6 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
 
         Vector3 handlePos = Vector3::ZERO;
         int cnt = 0;
-        float progressSum = 0.0f;
-        int progCnt = 0;
         for (const auto& br : cp.beamRefs)
         {
             if (br.beamIdx >= 0 && br.beamIdx < ar_num_beams)
@@ -12906,14 +12904,10 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
                 {
                     handlePos += 0.5f * (b.p1->AbsPosition + b.p2->AbsPosition);
                     cnt++;
-                    const float span = std::max(0.001f, br.longBound - br.shortBound);
-                    const float ratio = b.L / std::max(0.001f, b.refL);
-                    const float p = br.swapped ? ((br.longBound - ratio) / span) : ((ratio - br.shortBound) / span);
-                    progressSum += Math::Clamp(p, 0.0f, 1.0f);
-                    progCnt++;
                 }
             }
         }
+        const float cmdProgress = ComputeCommandPairProgress(cp);
         if (cnt <= 0) continue;
         handlePos /= static_cast<float>(cnt);
         // Push slightly outward toward nearest side so handle floats outside the door surface!
@@ -12959,7 +12953,7 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         info.id = "cmd_" + std::to_string(ci);
         info.label = cp.description.empty() ? ("Door " + std::to_string(ci + 1)) : cp.description;
         info.worldPos = handlePos;
-        info.isOpen = (progCnt > 0 && (progressSum / static_cast<float>(progCnt)) > 0.35f);
+        info.isOpen = (cmdProgress > 0.35f);
         if (m_lite.active)
         {
             for (const auto& cd : m_lite.cmdDoors)

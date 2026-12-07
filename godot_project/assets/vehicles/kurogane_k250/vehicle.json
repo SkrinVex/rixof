@@ -44,7 +44,9 @@
     "kurogane_k250_tailgate_paint.mesh",
     "kurogane_k250_tailgate_trim.mesh",
     "kurogane_k250_taillight_lens.mesh",
-    "kurogane_k250_undercarriage.mesh"
+    "kurogane_k250_undercarriage.mesh",
+    "kurogane_k250_needle_large.mesh",
+    "kurogane_k250_needle_small.mesh"
   ],
   "engine_type": "4.0L DOHC V6",
   "engine_type_ru": "4.0L DOHC V6 (Бензин)",
@@ -277,7 +279,9 @@
         "kurogane_k250_tailgate_paint.mesh",
         "kurogane_k250_tailgate_trim.mesh",
         "kurogane_k250_taillight_lens.mesh",
-        "kurogane_k250_undercarriage.mesh"
+        "kurogane_k250_undercarriage.mesh",
+        "kurogane_k250_needle_large.mesh",
+        "kurogane_k250_needle_small.mesh"
       ],
       "engine_type": "4.0L DOHC V6",
       "engine_type_ru": "4.0L DOHC V6 (Бензин)",
@@ -510,7 +514,9 @@
         "kurogane_k250_tailgate_paint.mesh",
         "kurogane_k250_tailgate_trim.mesh",
         "kurogane_k250_taillight_lens.mesh",
-        "kurogane_k250_undercarriage.mesh"
+        "kurogane_k250_undercarriage.mesh",
+        "kurogane_k250_needle_large.mesh",
+        "kurogane_k250_needle_small.mesh"
       ],
       "engine_type": "4.0L V6 Trail Spec",
       "engine_type_ru": "4.0L V6 Внедорожный",
@@ -743,7 +749,9 @@
         "kurogane_k250_tailgate_paint.mesh",
         "kurogane_k250_tailgate_trim.mesh",
         "kurogane_k250_taillight_lens.mesh",
-        "kurogane_k250_undercarriage.mesh"
+        "kurogane_k250_undercarriage.mesh",
+        "kurogane_k250_needle_large.mesh",
+        "kurogane_k250_needle_small.mesh"
       ],
       "engine_type": "4.0L V6 Supercharged",
       "engine_type_ru": "4.0L V6 Компрессор",

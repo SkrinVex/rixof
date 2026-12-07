@@ -460,12 +460,12 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
             actor.ar_wheels[m_wheel_index].wh_axis_node_0 && actor.ar_wheels[m_wheel_index].wh_axis_node_1);
         const float maxX = isWheelTire
             ? std::min(loc.restLenX * 1.45f, loc.restLenX + 0.10f)
-            : std::max(loc.restLenX * 1.75f, loc.restLenX + 0.24f);
+            : std::min(loc.restLenX * 1.55f, loc.restLenX + 0.18f);
         if (lenXSq > maxX * maxX)
             diffX *= (maxX / std::sqrt(lenXSq));
         const float maxY = isWheelTire
             ? std::min(loc.restLenY * 1.45f, loc.restLenY + 0.10f)
-            : std::max(loc.restLenY * 1.75f, loc.restLenY + 0.24f);
+            : std::min(loc.restLenY * 1.55f, loc.restLenY + 0.18f);
         if (lenYSq > maxY * maxY)
             diffY *= (maxY / std::sqrt(lenYSq));
         const Vector3 rawCross = diffX.crossProduct(diffY);
@@ -487,7 +487,7 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
             diffX.z * loc.coords.x + diffY.z * loc.coords.y + nCross.z * zCoord);
         const float maxOff = isWheelTire
             ? std::min(loc.restOffsetLen * 1.35f, loc.restOffsetLen + 0.08f)
-            : std::max(loc.restOffsetLen * 1.80f, loc.restOffsetLen + 0.24f);
+            : std::min(loc.restOffsetLen * 1.58f, loc.restOffsetLen + 0.20f);
         const float offSq = vOff.squaredLength();
         if (offSq > maxOff * maxOff)
             vOff *= (maxOff / std::sqrt(offSq));
@@ -540,8 +540,24 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
             diffX.z * sn.x + diffY.z * sn.y + nCross.z * sn.z));
         m_dst_normals[i] = Vector3(bx.dotProduct(wn), by.dotProduct(wn), bz.dotProduct(wn));
 
-        m_damage_alphas[i] =
-            (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
+        // Progressive strain-based damage alpha: light bumper bumps NEVER shatter half the windshield!
+        // Only real structural distortion of the vertex's own locator triangle (>3.5% strain) or direct heavy impact cracks glass.
+        const float curLenX = std::sqrt(lenXSq);
+        const float curLenY = std::sqrt(lenYSq);
+        const float strainX = std::fabs(curLenX - loc.restLenX) / std::max(0.28f, loc.restLenX);
+        const float strainY = std::fabs(curLenY - loc.restLenY) / std::max(0.28f, loc.restLenY);
+        const float locStrain = std::max(strainX, strainY);
+        float dmgAlpha = Math::Clamp((locStrain - 0.035f) / 0.115f, 0.0f, 1.0f);
+        const int dmgNodes = (nodes[loc.ref].nd_damaged ? 1 : 0)
+                           + (nodes[loc.nx].nd_damaged ? 1 : 0)
+                           + (nodes[loc.ny].nd_damaged ? 1 : 0);
+        if (nodes[loc.ref].nd_damaged && dmgNodes >= 2)
+            dmgAlpha = std::max(dmgAlpha, 0.90f);
+        else if (nodes[loc.ref].nd_damaged)
+            dmgAlpha = std::max(dmgAlpha, 0.52f);
+        else if (dmgNodes >= 2)
+            dmgAlpha = std::max(dmgAlpha, 0.45f);
+        m_damage_alphas[i] = dmgAlpha;
         // True localized per-vertex scratch map (zero whole-door smearing from sparse structural nodes!)
         m_scrape_alphas[i] = (i < m_vertex_scrape.size()) ? m_vertex_scrape[i] : 0.0f;
         m_scrape_dirs[i] = (i < m_vertex_scrape_dir.size()) ? m_vertex_scrape_dir[i] : Ogre::Vector2(1.0f, 0.0f);
@@ -740,8 +756,24 @@ void FlexBodyInstance::Compute(const Actor& actor)
             diffX.z * sn.x + diffY.z * sn.y + nCross.z * sn.z);
         m_dst_normals[i] = fast_normalise(dn);
 
-        m_damage_alphas[i] =
-            (nodes[loc.ref].nd_damaged || nodes[loc.nx].nd_damaged || nodes[loc.ny].nd_damaged) ? 1.0f : 0.0f;
+        // Progressive strain-based damage alpha: light bumper bumps NEVER shatter half the windshield!
+        // Only real structural distortion of the vertex's own locator triangle (>3.5% strain) or direct heavy impact cracks glass.
+        const float curLenX = std::sqrt(lenXSq);
+        const float curLenY = std::sqrt(lenYSq);
+        const float strainX = std::fabs(curLenX - loc.restLenX) / std::max(0.28f, loc.restLenX);
+        const float strainY = std::fabs(curLenY - loc.restLenY) / std::max(0.28f, loc.restLenY);
+        const float locStrain = std::max(strainX, strainY);
+        float dmgAlpha = Math::Clamp((locStrain - 0.035f) / 0.115f, 0.0f, 1.0f);
+        const int dmgNodes = (nodes[loc.ref].nd_damaged ? 1 : 0)
+                           + (nodes[loc.nx].nd_damaged ? 1 : 0)
+                           + (nodes[loc.ny].nd_damaged ? 1 : 0);
+        if (nodes[loc.ref].nd_damaged && dmgNodes >= 2)
+            dmgAlpha = std::max(dmgAlpha, 0.90f);
+        else if (nodes[loc.ref].nd_damaged)
+            dmgAlpha = std::max(dmgAlpha, 0.52f);
+        else if (dmgNodes >= 2)
+            dmgAlpha = std::max(dmgAlpha, 0.45f);
+        m_damage_alphas[i] = dmgAlpha;
         m_scrape_alphas[i] = (i < m_vertex_scrape.size()) ? m_vertex_scrape[i] : 0.0f;
         m_scrape_dirs[i] = (i < m_vertex_scrape_dir.size()) ? m_vertex_scrape_dir[i] : Ogre::Vector2(1.0f, 0.0f);
     }
