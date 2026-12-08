@@ -129,14 +129,8 @@ func build_global_ui(ui_layer: CanvasLayer) -> void:
 	drawer_panel.set_anchors_preset(Control.PRESET_CENTER)
 	drawer_panel.offset_left = -360.0; drawer_panel.offset_right = 360.0
 	drawer_panel.offset_top = -230.0; drawer_panel.offset_bottom = 230.0
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.09, 0.13, 0.97)
-	sb.border_color = Color(0.26, 0.32, 0.42, 0.78)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(14)
-	sb.content_margin_left = 20; sb.content_margin_right = 20
-	sb.content_margin_top = 16; sb.content_margin_bottom = 16
-	drawer_panel.add_theme_stylebox_override("panel", sb)
+	drawer_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.94), 2, 20, 20, 16, 16))
+	RixofUI.add_edge_accent(drawer_panel, "top", RixofUI.COL_ACCENT, 3.0)
 	indicator_root.add_child(drawer_panel)
 
 	var vb := VBoxContainer.new()
@@ -958,14 +952,7 @@ func _refresh_drawer_ui() -> void:
 		if t.is_empty():
 			continue
 		var card := PanelContainer.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.11, 0.14, 0.20, 0.95)
-		sb.border_color = Color(0.24, 0.30, 0.40, 0.75)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(10)
-		sb.content_margin_left = 14; sb.content_margin_right = 14
-		sb.content_margin_top = 10; sb.content_margin_bottom = 10
-		card.add_theme_stylebox_override("panel", sb)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT, 2, 14, 14, 10, 10))
 
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 6)

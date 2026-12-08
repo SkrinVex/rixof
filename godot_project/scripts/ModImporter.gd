@@ -2358,9 +2358,9 @@ func _import_terrain_zip(
 			tobj_files.append(line)
 
 	# Parse .otc & page .otc (exact upstream OTCFileFormat.cpp: Flat, flipX, flipY, full layer list!)
-	var world_x := 512.0
-	var world_y := 1.0
-	var world_z := 512.0
+	var world_x := 1024.0
+	var world_y := 50.0
+	var world_z := 1024.0
 	var is_flat := false
 	var heightmap_file := ""
 	var raw_hm_size := 0
@@ -2368,6 +2368,8 @@ func _import_terrain_zip(
 	var raw_flip_x := false
 	var raw_flip_y := false
 	var page_file := ""
+	var is_mobile_import := (OS.get_name() == "Android" or OS.get_name() == "iOS")
+	var map_tex_max := 512 if is_mobile_import else 1024
 	if not geom_cfg.is_empty():
 		var otc_entry := _find_zip_entry_ci(entry_map, geom_cfg)
 		if not otc_entry.is_empty():
@@ -2406,19 +2408,38 @@ func _import_terrain_zip(
 	if not page_file.is_empty():
 		var page_entry := _find_zip_entry_ci(entry_map, page_file)
 		if not page_entry.is_empty():
+			# Exact upstream OTCParser::LoadPageConfig: Line 0 = heightmap (may be blank for Flat=1), Line 1 = layer count, Line 2+ = comma-separated layers!
+			var raw_plines := zr.read_file(page_entry).get_string_from_utf8().replace("\r\n", "\n").split("\n")
 			var plines: Array[String] = []
-			for raw_l in zr.read_file(page_entry).get_string_from_utf8().split("\n"):
+			for raw_l in raw_plines:
 				var s := raw_l.strip_edges()
-				if not s.is_empty() and not s.begins_with(";") and not s.begins_with("//"):
+				if s.begins_with(";") or s.begins_with("//"):
+					continue
+				if not s.is_empty():
 					plines.append(s)
 			if not plines.is_empty():
-				var p0l := plines[0].to_lower()
-				if heightmap_file.is_empty() and (p0l.ends_with(".raw") or p0l.ends_with(".png") or p0l.ends_with(".r16")):
-					heightmap_file = plines[0]
-				for li in range(2, plines.size()):
-					var sparts := _split_comma_or_ws(plines[li], 2)
-					if sparts.size() >= 2:
-						var tile_m := float(sparts[0]) if sparts[0].is_valid_float() else 8.0
+				var layer_start := 0
+				if plines[0].is_valid_int():
+					# Flat=1 page .otc had blank line 0, so plines[0] is num_layers and layers start at index 1!
+					layer_start = 1
+				else:
+					var p0l := plines[0].to_lower()
+					if heightmap_file.is_empty() and (p0l.ends_with(".raw") or p0l.ends_with(".png") or p0l.ends_with(".r16")):
+						heightmap_file = plines[0]
+					layer_start = 2 if (plines.size() >= 2 and plines[1].is_valid_int()) else 1
+				for li in range(layer_start, plines.size()):
+					var raw_c := plines[li].split(",")
+					var sparts: Array[String] = []
+					for ctok in raw_c:
+						var ct := ctok.strip_edges()
+						if not ct.is_empty():
+							sparts.append(ct)
+					if sparts.size() < 2:
+						sparts = _split_comma_or_ws(plines[li], 2)
+					if sparts.size() >= 2 and sparts[0].is_valid_float():
+						var tile_m := float(sparts[0])
+						if tile_m <= 0.01:
+							tile_m = 8.0
 						var diff_f := sparts[1]
 						var norm_f := sparts[2] if sparts.size() >= 3 else ""
 						if sparts.size() < 5:
@@ -2569,7 +2590,7 @@ func _import_terrain_zip(
 			blend_cache[bk] = bi
 			return bi
 
-		var mask_sz := 1024
+		var mask_sz := 512 if is_mobile_import else 1024
 		var exported_layers: Array = []
 		for li in range(all_layers.size()):
 			var ld: Dictionary = all_layers[li]
@@ -2577,7 +2598,7 @@ func _import_terrain_zip(
 			var out_t := "terrain_layer_%d.png" % li
 			var saved_diff := false
 			if not dent.is_empty():
-				saved_diff = _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join(out_t), 1024)
+				saved_diff = _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join(out_t), map_tex_max)
 			var norm_f := str(ld.get("normal", ""))
 			var out_n := ""
 			if not norm_f.is_empty() and norm_f.to_lower() != str(ld.get("diffuse", "")).to_lower():
@@ -2706,7 +2727,7 @@ func _import_terrain_zip(
 	elif not base_layer.is_empty():
 		var dent := _find_zip_entry_ci(entry_map, str(base_layer.get("diffuse", "")))
 		if not dent.is_empty():
-			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join("terrain_layer_0.png"), 1024):
+			if _save_terrain_tex_png(_decode_image_bytes(zr.read_file(dent), dent), tex_dst.path_join("terrain_layer_0.png"), map_tex_max):
 				var tm := maxf(0.5, float(base_layer.get("tile_m", 8.0)))
 				terrain_splat_out = {
 					"mode": "ogre_multi",
@@ -2821,7 +2842,7 @@ func _import_terrain_zip(
 		if raw_texs.is_empty() and not str(m_info.get("albedo", "")).is_empty():
 			raw_texs = [str(m_info.get("albedo", ""))]
 		for tname in raw_texs:
-			var saved_t: String = resolve_and_save_tex.call(str(tname), 1024)
+			var saved_t: String = resolve_and_save_tex.call(str(tname), map_tex_max)
 			if not saved_t.is_empty():
 				tex_list.append(saved_t)
 		if tex_list.is_empty() and mat_name.find("/") != -1:
@@ -2829,7 +2850,7 @@ func _import_terrain_zip(
 			for si in range(segs.size() - 1, -1, -1):
 				var seg := segs[si]
 				if seg.find(".") != -1:
-					var saved_t: String = resolve_and_save_tex.call(seg, 1024)
+					var saved_t: String = resolve_and_save_tex.call(seg, map_tex_max)
 					if not saved_t.is_empty():
 						tex_list.append(saved_t)
 						break
@@ -2839,9 +2860,14 @@ func _import_terrain_zip(
 		var is_blend := bool(m_info.get("alpha_blend", false))
 		if is_cutout and is_blend and ml_n.find("shadow") == -1 and ml_n.find("water") == -1 and ml_n.find("glass") == -1 and ml_n.find("chain") == -1:
 			is_blend = false
+		var ao_candidate := ""
+		if tex_list.size() >= 2:
+			var t2l := tex_list[1].to_lower()
+			if t2l.find("ao") != -1 or t2l.find("lightmap") != -1 or t2l.find("shadow") != -1 or t2l.find("occ") != -1 or t2l.find("_lm") != -1:
+				ao_candidate = tex_list[1]
 		var mat_entry: Dictionary = {
 			"albedo": tex_list[0] if tex_list.size() >= 1 else "",
-			"ao": tex_list[1] if tex_list.size() >= 2 else "",
+			"ao": ao_candidate,
 			"double_sided": is_twoside,
 			"alpha_cutout": is_cutout,
 			"alpha_threshold": float(m_info.get("alpha_threshold", 0.45)),
@@ -3171,14 +3197,19 @@ func _import_terrain_zip(
 			var px := float(p0s); var py := float(parts[1].strip_edges()); var pz := float(parts[2].strip_edges())
 			var rx := float(parts[3].strip_edges()); var ry := float(parts[4].strip_edges()); var rz := float(parts[5].strip_edges())
 			if rot_yxz:
-				# Convert RoR rot_yxz (Ry * Rx * Rz) to canonical XYZ Euler so downstream matches 1:1
+				# Convert RoR rot_yxz (Ry * Rx * Rz) to canonical XYZ Euler (qx * qy * qz) matching _make_ror_object_basis 1:1
 				var q_yxz := Quaternion(Vector3.UP, deg_to_rad(ry)) * Quaternion(Vector3.RIGHT, deg_to_rad(rx)) * Quaternion(Vector3.BACK, deg_to_rad(rz))
-				var e_xyz := Basis(q_yxz).get_euler(EULER_ORDER_ZYX)
+				var e_xyz := Basis(q_yxz).get_euler(EULER_ORDER_XYZ)
 				rx = rad_to_deg(e_xyz.x); ry = rad_to_deg(e_xyz.y); rz = rad_to_deg(e_xyz.z)
 			var tail_toks := _split_ws(parts[6].strip_edges())
 			if tail_toks.is_empty():
 				continue
 			var head_tok := tail_toks[0].to_lower()
+			var obj_type_tok := ""
+			if tail_toks.size() >= 3:
+				obj_type_tok = tail_toks[2].to_lower()
+			elif parts.size() >= 9:
+				obj_type_tok = parts[8].strip_edges().to_lower()
 			# Record map entities (embedded trucks/machines/loads/fixed/boats) so engine handles them gracefully!
 			if head_tok in ["truck", "truck2", "load", "machine", "fixed", "boat", "airplane"] and tail_toks.size() >= 2:
 				entities_out.append({
@@ -3191,14 +3222,6 @@ func _import_terrain_zip(
 
 			var odef_name := tail_toks[0]
 			var low_name := odef_name.to_lower()
-			var skip_garage := false
-			for skw in SKIP_GARAGE_KW:
-				if low_name.find(skw) != -1:
-					skip_garage = true
-					break
-			if skip_garage:
-				continue
-
 			if not odef_cache.has(low_name):
 				var oent := _find_zip_entry_ci(entry_map, odef_name + ".odef")
 				if oent.is_empty():
@@ -3210,7 +3233,9 @@ func _import_terrain_zip(
 				continue
 			if bool(odef.get("is_ror_spawner", false)):
 				entities_out.append({"kind": "spawnzone", "name": odef_name, "pos": [px, py, pz], "rot": [rx, ry, rz]})
-				continue
+				# Only skip purely virtual spawner markers (visual_mesh == "none"); real hangars/garages/shops MUST still render!
+				if str(odef.get("visual_mesh", "none")).to_lower() == "none":
+					continue
 			for ev in odef.get("events", []):
 				var evl := str(ev).to_lower()
 				if evl.find("gas") != -1 or evl.find("fuel") != -1 or evl.find("repair") != -1 or evl.find("shop") != -1:
@@ -3249,7 +3274,7 @@ func _import_terrain_zip(
 					})
 
 			if not vis_info.is_empty() or not col_list.is_empty() or not cbox_list.is_empty():
-				objects_out.append({
+				var base_obj := {
 					"name": odef_name,
 					"pos": [px, py, pz],
 					"rot": [rx, ry, rz],
@@ -3260,7 +3285,16 @@ func _import_terrain_zip(
 					"material": mat_ovr if not mat_ovr.is_empty() else str(vis_info.get("material", "")),
 					"collision_meshes": col_list,
 					"collision_boxes": cbox_list,
-				})
+				}
+				if obj_type_tok == "grid":
+					# Exact upstream TerrainObjectManager::LoadTerrainObject type=="grid" (10x10 50m tiles)
+					for gx in range(0, 500, 50):
+						for gz in range(0, 500, 50):
+							var gobj := base_obj.duplicate(true)
+							gobj["pos"] = [px + float(gx), py, pz + float(gz)]
+							objects_out.append(gobj)
+				else:
+					objects_out.append(base_obj)
 
 	# Extract map preview image (prefer *-mini.png / *-mini.dds / preview.* / hub_cover.png)
 	progress_changed.emit(90.0, "Saving map preview & manifest...")

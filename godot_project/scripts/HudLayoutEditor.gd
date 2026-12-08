@@ -93,16 +93,7 @@ func _build_ui() -> void:
 	_toolbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toolbar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toolbar.position.y = 14.0
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.09, 0.13, 0.95)
-	sb.border_color = Color(0.28, 0.35, 0.46, 0.85)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(12)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	_toolbar.add_theme_stylebox_override("panel", sb)
+	_toolbar.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.92), 2, 12, 12, 8, 8))
 	add_child(_toolbar)
 
 	var vb := VBoxContainer.new()
@@ -205,19 +196,10 @@ func _make_btn(txt: String, min_sz: Vector2, accent: bool) -> Button:
 	b.text = txt
 	b.custom_minimum_size = min_sz
 	b.add_theme_font_size_override("font_size", 12)
-	var bg := Color(0.86, 0.35, 0.09, 0.96) if accent else Color(0.14, 0.18, 0.24, 0.95)
-	var hov := Color(0.95, 0.44, 0.16, 1.0) if accent else Color(0.22, 0.28, 0.37, 0.98)
-	var s1 := StyleBoxFlat.new()
-	s1.bg_color = bg
-	s1.border_color = Color(1.0, 0.65, 0.35, 0.6) if accent else Color(0.30, 0.37, 0.48, 0.65)
-	s1.set_border_width_all(1)
-	s1.set_corner_radius_all(7)
-	var s2 := s1.duplicate() as StyleBoxFlat
-	s2.bg_color = hov
-	b.add_theme_stylebox_override("normal", s1)
-	b.add_theme_stylebox_override("hover", s2)
-	b.add_theme_stylebox_override("pressed", s2)
-	b.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99))
+	if accent:
+		RixofUI.style_accent_button(b, 2, 10, 6)
+	else:
+		RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 10, 6)
 	return b
 
 func _active_item_ids() -> Array[String]:
@@ -276,12 +258,9 @@ func _rebuild_handles() -> void:
 	_sync_all_handles()
 
 func _style_handle(h: Panel, selected: bool) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.95, 0.48, 0.14, 0.24) if selected else Color(0.16, 0.24, 0.36, 0.18)
-	sb.border_color = Color(1.0, 0.62, 0.18, 0.98) if selected else Color(0.75, 0.84, 0.96, 0.68)
-	sb.set_border_width_all(3 if selected else 2)
-	sb.set_corner_radius_all(10)
-	h.add_theme_stylebox_override("panel", sb)
+	var col := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.34) if selected else RixofUI.graphite(0.45)
+	h.add_theme_stylebox_override("panel", RixofUI.box(col, 2, 0, 0, 0, 0))
+	RixofUI.set_left_indicator(h, selected, RixofUI.COL_ACCENT, 3.0)
 
 func _sync_all_handles() -> void:
 	if _main == null:

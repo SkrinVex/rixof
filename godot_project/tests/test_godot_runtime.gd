@@ -199,8 +199,8 @@ func _run_all() -> void:
 	# First-Person (View.COCKPIT) interactive door triggers (turn driver head toward right door!)
 	main.camera_mode = main.View.COCKPIT
 	main.cockpit_index = 0
-	main.cam_orbit_yaw = -0.65
-	main.cam_orbit_pitch = -0.05
+	main.cam_orbit_yaw = -1.10
+	main.cam_orbit_pitch = -0.08
 	main._update_camera(0.016)
 	await _wait(2)
 	main._update_walk_interactive_handles()
@@ -474,6 +474,12 @@ end
 	# Verify ModHub UI cleanup (no Scan Inbox button, non-blocking background ZIP import API present)
 	check(main.mod_hub_ui != null and main.mod_hub_ui.find_child("BtnScanInbox", true, false) == null, "ModHubUI has no redundant Scan Inbox button")
 	check(main.mod_download_manager != null and main.mod_download_manager.has_method("enqueue_local_zip"), "ModDownloadManager supports non-blocking background local ZIP import")
+	# Verify automatic mobile terrain chunking works even on flat arenas (1024x1024 flat -> 64 frustum-culled chunks)
+	sim.load_custom_terrain(1024.0, 0.0, 1024.0, Vector3(512.0, 1.0, 512.0), -9.81, 33, 33, flat_hm)
+	check((sim.build_terrain_chunks(8) as Array).size() == 64, "Flat 1024x1024 custom terrain auto-splits into 64 frustum-culled mobile chunks")
+	# Verify FreeCam right button bar stays completely inside viewport bounds (never clipped below bottom edge!)
+	var fc_pad_chk: Control = main.get("fc_right_pad")
+	check(fc_pad_chk != null and fc_pad_chk.offset_bottom <= -24.0 and (fc_pad_chk.offset_bottom - fc_pad_chk.offset_top) >= 330.0, "FreeCam right button pad sits cleanly above bottom screen edge")
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])

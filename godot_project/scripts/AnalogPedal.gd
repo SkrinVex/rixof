@@ -41,17 +41,17 @@ func _draw() -> void:
 	var inner_w := sz.x - pad * 2.0
 	var inner_h := sz.y - pad * 2.0
 
-	# Live analog travel fill rising smoothly from bottom (clean neutral slate, zero bright colored clutter)
+	# Live analog travel fill rising smoothly from bottom (industrial amber accent!)
 	if _display_value > 0.01:
 		var fill_h := inner_h * _display_value
 		var fill_y := sz.y - pad - fill_h
-		var fill_col := Color(0.28, 0.36, 0.48, 0.56 + 0.16 * _display_value)
+		var fill_col := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.42 + 0.34 * _display_value)
 		draw_rect(Rect2(pad, fill_y, inner_w, fill_h), fill_col, true)
 
-	# Clean horizontal pedal grip ribs matching native brake/gas aesthetic
+	# Clean horizontal pedal grip ribs matching industrial palette
 	var rib_w := minf(68.0, inner_w * 0.66)
 	var rib_x := (sz.x - rib_w) * 0.5
-	var rib_h := 5.5
+	var rib_h := 5.0
 	var count := maxi(2, rib_count)
 	var span_h := inner_h * 0.62
 	var start_y := (sz.y - span_h) * 0.5
@@ -59,10 +59,10 @@ func _draw() -> void:
 		var ry := start_y + (float(i) / float(count - 1)) * (span_h - rib_h)
 		var norm_from_bottom := 1.0 - (ry / sz.y)
 		var lit := _display_value >= norm_from_bottom
-		var rib_col := Color(0.76, 0.82, 0.90, 0.92) if lit else Color(0.36, 0.40, 0.46, 0.84)
+		var rib_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.94) if lit else Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.58)
 		draw_rect(Rect2(rib_x, ry, rib_w, rib_h), rib_col, true)
 
-	# Subtle thumb-position indicator bar (drawn as rect so entire pedal batches into 1 draw call!)
+	# Subtle thumb-position indicator bar
 	if _display_value > 0.02:
 		var line_y := sz.y - pad - inner_h * _display_value
-		draw_rect(Rect2(pad + 4.0, line_y - 1.25, sz.x - pad * 2.0 - 8.0, 2.5), Color(0.90, 0.94, 1.0, 0.82), true)
+		draw_rect(Rect2(pad + 4.0, line_y - 1.25, sz.x - pad * 2.0 - 8.0, 2.5), RixofUI.COL_ACCENT, true)

@@ -1606,57 +1606,102 @@ func _setup_shaders() -> void:
 	flex_glass_shader = Shader.new()
 	flex_glass_shader.code = FLEX_GLASS_SHADER_CODE
 
-func _style_panel(panel: PanelContainer, bg: Color, border: Color, radius: int = 14, pad_h: int = 20, pad_v: int = 18, border_w: int = 1) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
-	sb.corner_detail = 3
-	sb.anti_aliasing = false
-	sb.content_margin_left = pad_h
-	sb.content_margin_right = pad_h
-	sb.content_margin_top = pad_v
-	sb.content_margin_bottom = pad_v
-	panel.add_theme_stylebox_override("panel", sb)
+func _style_panel(panel: PanelContainer, bg: Color, _border: Color, radius: int = 2, pad_h: int = 18, pad_v: int = 14, _border_w: int = 0) -> void:
+	var use_bg := bg
+	if bg.a > 0.01:
+		# Unify onto strict Graphite (#14161A) / Asphalt (#1E2228) industrial palette
+		var lum := bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114
+		use_bg = RixofUI.asphalt(clampf(bg.a, 0.84, 0.96)) if lum >= 0.105 else RixofUI.graphite(clampf(bg.a, 0.82, 0.94))
+	panel.add_theme_stylebox_override("panel", RixofUI.box(use_bg, clampi(radius, 0, 3), pad_h, pad_h, pad_v, pad_v))
 
-func _style_button(btn: Button, bg: Color, hover: Color, radius: int = 9, pad_h: int = 14, pad_v: int = 8) -> void:
-	var n := StyleBoxFlat.new()
-	n.bg_color = bg
-	n.border_color = Color(bg.r + 0.14, bg.g + 0.14, bg.b + 0.14, 0.55)
-	n.set_border_width_all(1)
-	n.set_corner_radius_all(radius)
-	n.corner_detail = 3
-	n.anti_aliasing = false
-	n.content_margin_left = pad_h
-	n.content_margin_right = pad_h
-	n.content_margin_top = pad_v
-	n.content_margin_bottom = pad_v
+func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 2, pad_h: int = 14, pad_v: int = 8) -> void:
+	var is_accent := (bg.r > 0.72 and bg.g > 0.30 and bg.b < 0.26)
+	var is_danger := (bg.r > 0.55 and bg.g < 0.30 and bg.b < 0.30)
+	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.COL_RED if is_danger else RixofUI.COL_ASPHALT)
+	var use_h := RixofUI.COL_ACCENT_HOVER if is_accent else (RixofUI.COL_RED_HOVER if is_danger else RixofUI.COL_ASPHALT_HOVER)
+	if bg.a <= 0.05:
+		use_bg = Color(0.0, 0.0, 0.0, 0.0)
+	elif not is_accent and not is_danger and bg.a < 0.55:
+		use_bg = RixofUI.graphite(bg.a)
+	RixofUI.style_button(btn, use_bg, use_h, clampi(radius, 0, 3), pad_h, pad_v, is_accent)
+	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn] else Control.FOCUS_ALL
 
-	var h := n.duplicate()
-	h.bg_color = hover
+func _style_topbar_btn(btn: Button, active: bool = false, is_radial: bool = false) -> void:
+	if btn == null:
+		return
+	var tl := 3 if is_radial else 0
+	var bl := 3 if is_radial else 0
+	var pad_h := 10 if is_radial else 11
+	var bg := RixofUI.COL_ACCENT if (is_radial or active) else Color(0.0, 0.0, 0.0, 0.0)
+	var hov := RixofUI.COL_ACCENT_HOVER if (is_radial or active) else RixofUI.COL_ASPHALT
+	var prs := RixofUI.COL_ACCENT_PRESSED if (is_radial or active) else RixofUI.COL_ASPHALT_HOVER
+	var dis := Color(0.0, 0.0, 0.0, 0.0)
+	btn.add_theme_stylebox_override("normal", RixofUI.box_corners(bg, tl, 0, 0, bl, pad_h, pad_h, 4, 4))
+	btn.add_theme_stylebox_override("hover", RixofUI.box_corners(hov, tl, 0, 0, bl, pad_h, pad_h, 4, 4))
+	btn.add_theme_stylebox_override("pressed", RixofUI.box_corners(prs, tl, 0, 0, bl, pad_h, pad_h, 4, 4))
+	btn.add_theme_stylebox_override("focus", RixofUI.box_corners(hov, tl, 0, 0, bl, pad_h, pad_h, 4, 4))
+	btn.add_theme_stylebox_override("disabled", RixofUI.box_corners(dis, tl, 0, 0, bl, pad_h, pad_h, 4, 4))
+	var fg := RixofUI.COL_TEXT_DARK if (is_radial or active) else RixofUI.COL_TEXT
+	btn.add_theme_color_override("font_color", fg)
+	btn.add_theme_color_override("font_hover_color", fg)
+	btn.add_theme_color_override("font_pressed_color", fg)
+	btn.add_theme_color_override("font_disabled_color", RixofUI.COL_TEXT_MUTED)
+	var ic := btn.get_node_or_null("Icon")
+	if ic != null and "icon_color" in ic:
+		ic.icon_color = fg
+		ic.queue_redraw()
+	btn.focus_mode = Control.FOCUS_NONE
 
-	var p := n.duplicate()
-	p.bg_color = Color(bg.r * 0.80, bg.g * 0.80, bg.b * 0.80, 0.98)
+func _rebuild_topbar_separators() -> void:
+	if action_pill == null:
+		return
+	var ahb := action_pill.get_node_or_null("HBox") as HBoxContainer
+	if ahb == null:
+		return
+	ahb.add_theme_constant_override("separation", 0)
+	for ch in ahb.get_children():
+		if ch is VSeparator:
+			ahb.remove_child(ch)
+			ch.queue_free()
+	var btns: Array[Control] = []
+	for ch in ahb.get_children():
+		if ch is Button:
+			btns.append(ch as Control)
+	for i in range(btns.size() - 1):
+		var sep := RixofUI.make_vsep(0.12)
+		sep.name = "Sep_%d" % i
+		ahb.add_child(sep)
+		ahb.move_child(sep, btns[i].get_index() + 1)
+		# Keep separator hidden when its adjacent button is hidden (e.g. BtnSwitchCar with 1 car)
+		sep.visible = btns[i].visible and btns[i + 1].visible
 
-	var d := n.duplicate()
-	d.bg_color = Color(0.11, 0.13, 0.17, 0.50)
+func _sync_topbar_separators_visibility() -> void:
+	if action_pill == null:
+		return
+	var ahb := action_pill.get_node_or_null("HBox") as HBoxContainer
+	if ahb == null:
+		return
+	var children := ahb.get_children()
+	var seen_visible_btn := false
+	for i in range(children.size()):
+		var ch := children[i] as Control
+		if ch is Button:
+			if ch.visible:
+				seen_visible_btn = true
+		elif ch is VSeparator:
+			var has_next_visible := false
+			for j in range(i + 1, children.size()):
+				var nxt := children[j] as Control
+				if nxt is Button and nxt.visible:
+					has_next_visible = true
+					break
+				elif nxt is VSeparator:
+					break
+			ch.visible = seen_visible_btn and has_next_visible
 
-	btn.add_theme_stylebox_override("normal", n)
-	btn.add_theme_stylebox_override("hover", h)
-	btn.add_theme_stylebox_override("pressed", p)
-	btn.add_theme_stylebox_override("disabled", d)
-	btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.49, 0.56))
-	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn] else Control.FOCUS_ALL
-
-func _style_pad(pad: PanelContainer, radius: int = 14, border_col: Color = Color(0.32, 0.37, 0.45, 0.72)) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.11, 0.15, 0.82)
-	sb.border_color = border_col
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(radius)
-	pad.add_theme_stylebox_override("panel", sb)
+func _style_pad(pad: PanelContainer, radius: int = 3, _border_col: Color = Color(0, 0, 0, 0)) -> void:
+	# Light translucent mobile touch pad (0.34 alpha idle, zero perimeter borders!)
+	pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.34), clampi(radius, 0, 3), 6, 6, 6, 6))
 
 func _apply_safe_area_margins() -> void:
 	# Respect Android display cutouts (camera notch / punch-hole / rounded corners / gesture bar)
@@ -1666,16 +1711,20 @@ func _apply_safe_area_margins() -> void:
 	var vp_sz := get_viewport().get_visible_rect().size
 	if vp_sz.x < 100.0 or vp_sz.y < 100.0:
 		vp_sz = Vector2(1280.0, 720.0)
-	var left_m := 24.0
-	var right_m := 24.0
+	var left_m := 18.0
+	var right_m := 18.0
 	var top_m := 14.0
-	var bottom_m := 20.0
+	var bottom_m := 18.0
+	var safe_right_inset := 0.0
+	var safe_left_inset := 0.0
 	if win_sz.x > 0 and win_sz.y > 0 and safe.size.x > 0 and safe.size.y > 0:
 		var scale_x := vp_sz.x / float(win_sz.x)
 		var scale_y := vp_sz.y / float(win_sz.y)
-		left_m = maxf(left_m, float(safe.position.x) * scale_x + 12.0)
-		right_m = maxf(right_m, float(win_sz.x - (safe.position.x + safe.size.x)) * scale_x + 12.0)
-		top_m = maxf(top_m, float(safe.position.y) * scale_y + 10.0)
+		safe_left_inset = maxf(0.0, float(safe.position.x) * scale_x)
+		safe_right_inset = maxf(0.0, float(win_sz.x - (safe.position.x + safe.size.x)) * scale_x)
+		left_m = maxf(left_m, safe_left_inset + 12.0)
+		right_m = maxf(right_m, safe_right_inset + 12.0)
+		top_m = maxf(top_m, float(safe.position.y) * scale_y + 12.0)
 		bottom_m = maxf(bottom_m, float(win_sz.y - (safe.position.y + safe.size.y)) * scale_y + 14.0)
 
 	hud_root.offset_left = left_m + hud_edge_margin
@@ -1683,43 +1732,77 @@ func _apply_safe_area_margins() -> void:
 	hud_root.offset_top = top_m
 	hud_root.offset_bottom = -(bottom_m + hud_edge_margin * 0.75)
 
+	# Pin TopBar strictly flush to the RIGHT viewport edge (offset_right = 0 relative to viewport)
+	# with neat top margin (14px + safe top) and internal safe-area right padding on notched screens!
+	if top_bar != null:
+		top_bar.offset_left = 0.0
+		top_bar.offset_right = right_m + hud_edge_margin
+	if action_pill != null:
+		var r_pad := int(round(safe_right_inset))
+		action_pill.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.88), 3, 0, 0, 3, 0, r_pad, 0, 0))
+	for right_drawer in [slowmo_dropdown, signals_dropdown, vehicle_panel, commands_panel, couplers_panel]:
+		if right_drawer != null and right_drawer is Control:
+			(right_drawer as Control).offset_right = right_m + hud_edge_margin
+	# MainMenuPanel flush to LEFT edge from top to bottom (0px radius, safe-area aware inner padding)
+	if main_menu_panel != null:
+		var m_pad_l := int(round(28.0 + safe_left_inset))
+		main_menu_panel.offset_left = 0.0
+		main_menu_panel.offset_top = 0.0
+		main_menu_panel.offset_bottom = 0.0
+		main_menu_panel.offset_right = 348.0 + safe_left_inset
+		main_menu_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.88), 0, m_pad_l, 24, 24, 24))
+
 func _apply_safe_area_and_theme() -> void:
+	# Apply global industrial theme across UILayer (excluding BootSplashOverlay!)
+	var ui_theme := RixofUI.get_theme()
+	for child in ui_layer.get_children():
+		if child is Control and child.name != "BootSplashOverlay":
+			(child as Control).theme = ui_theme
+
 	_apply_safe_area_margins()
 
-	_style_panel(main_menu_panel, Color(0.06, 0.08, 0.11, 0.90), Color(0.24, 0.29, 0.37, 0.65), 16, 30, 26)
-	_style_panel(gp_guide_card, Color(0.10, 0.12, 0.17, 0.90), Color(0.22, 0.27, 0.34, 0.55), 10, 12, 10, 1)
-	_style_panel(map_selector_panel, Color(0.07, 0.09, 0.12, 0.96), Color(0.28, 0.34, 0.44, 0.82), 16, 22, 18)
-	_style_panel(vehicle_selector_panel, Color(0.07, 0.09, 0.12, 0.96), Color(0.28, 0.34, 0.44, 0.82), 16, 22, 18)
-	_style_panel(specs_panel, Color(0.10, 0.12, 0.16, 0.95), Color(0.24, 0.29, 0.38, 0.78), 12, 14, 12)
-	_style_panel(settings_panel, Color(0.07, 0.09, 0.12, 0.95), Color(0.28, 0.34, 0.44, 0.80), 16, 24, 20)
-	_style_panel(pause_panel, Color(0.07, 0.09, 0.12, 0.95), Color(0.28, 0.34, 0.44, 0.80), 16, 24, 20)
+	_style_panel(gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 12, 10, 0)
+	_style_panel(map_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
+	_style_panel(vehicle_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
+	_style_panel(specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 14, 12, 0)
+	_style_panel(settings_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	_style_panel(pause_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	for modal_p in [map_selector_panel, vehicle_selector_panel, settings_panel, pause_panel]:
+		RixofUI.add_edge_accent(modal_p, "top", RixofUI.COL_ACCENT, 3.0)
 
-	# BeamNG-style floating glass top pills + transparent damage app + drawers (clean neutral border!)
-	_style_panel(status_pill, Color(0.06, 0.08, 0.11, 0.84), Color(0.24, 0.30, 0.38, 0.68), 10, 12, 6, 1)
-	_style_panel(action_pill, Color(0.06, 0.08, 0.11, 0.84), Color(0.24, 0.30, 0.38, 0.68), 10, 8, 5, 1)
-	_style_panel(damage_panel, Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 0, 0)
-	_style_panel(slowmo_dropdown, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.74), 12, 12, 10, 1)
-	_style_panel(signals_dropdown, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.74), 10, 10, 8, 1)
-	_style_panel(vehicle_panel, Color(0.07, 0.09, 0.13, 0.93), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
-	_style_panel(commands_panel, Color(0.07, 0.09, 0.13, 0.93), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	# Industrial HUD TopBar: flat graphite StatusPill + monolithic right-docked ActionPill
+	status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 2, 10, 14, 6, 6))
+	damage_panel.add_theme_stylebox_override("panel", RixofUI.box(Color(0, 0, 0, 0), 0, 0, 0, 0, 0))
+	for drawer in [slowmo_dropdown, signals_dropdown, vehicle_panel, commands_panel]:
+		drawer.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.92), 2, 0, 0, 2, 14, 14, 12, 12))
+		RixofUI.add_edge_accent(drawer, "top", RixofUI.COL_ACCENT, 3.0)
 
-	var accent := Color(0.92, 0.40, 0.12, 0.96)
-	var accent_h := Color(1.0, 0.49, 0.19, 1.0)
-	var neutral := Color(0.16, 0.19, 0.25, 0.92)
-	var neutral_h := Color(0.23, 0.28, 0.36, 0.98)
-	var pill_btn := Color(0.14, 0.17, 0.22, 0.90)
-	var pill_btn_h := Color(0.24, 0.30, 0.38, 1.0)
+	# Tabular monospace typography on all live numeric HUD readouts
+	RixofUI.apply_mono(telemetry_label, false)
+	RixofUI.apply_mono(damage_badge, true)
+	RixofUI.apply_mono(slowmo_btn, true)
+	RixofUI.apply_mono(switch_car_btn, true)
+	RixofUI.apply_mono(slowmo_label, true)
+	var author_badge := main_menu_panel.get_node_or_null("VBox/AuthorBadge") as Control
+	if author_badge != null:
+		RixofUI.apply_mono(author_badge, true)
 
-	_style_button($UILayer/MainMenuPanel/VBox/BtnPlay, accent, accent_h, 10)
-	_style_button(btn_menu_garage, neutral, neutral_h, 10)
-	_style_button($UILayer/MainMenuPanel/VBox/BtnSettings, neutral, neutral_h, 10)
-	_style_button($UILayer/MainMenuPanel/VBox/BtnExit, Color(0.12, 0.14, 0.19, 0.85), neutral_h, 10)
+	var accent := RixofUI.COL_ACCENT
+	var accent_h := RixofUI.COL_ACCENT_HOVER
+	var neutral := RixofUI.COL_ASPHALT
+	var neutral_h := RixofUI.COL_ASPHALT_HOVER
 
-	_style_button(btn_map_load, accent, accent_h, 10)
-	_style_button(btn_map_back, neutral, neutral_h, 8)
-	_style_button(btn_vehicle_spawn_new, accent, accent_h, 10)
-	_style_button(btn_vehicle_replace, neutral, neutral_h, 10)
-	_style_button(btn_vehicle_back, neutral, neutral_h, 8)
+	# Main Menu: primary amber PLAY + frameless transparent sidebar items with 3px hover accent bar
+	RixofUI.style_accent_button($UILayer/MainMenuPanel/VBox/BtnPlay, 2, 18, 12)
+	RixofUI.style_sidebar_item(btn_menu_garage, false)
+	RixofUI.style_sidebar_item($UILayer/MainMenuPanel/VBox/BtnSettings, false)
+	RixofUI.style_sidebar_item($UILayer/MainMenuPanel/VBox/BtnExit, true)
+
+	RixofUI.style_accent_button(btn_map_load, 2)
+	_style_button(btn_map_back, neutral, neutral_h, 2)
+	RixofUI.style_accent_button(btn_vehicle_spawn_new, 2)
+	_style_button(btn_vehicle_replace, neutral, neutral_h, 2)
+	_style_button(btn_vehicle_back, neutral, neutral_h, 2)
 
 	for b in [
 		btn_tab_gameplay, btn_tab_graphics, btn_tab_audio, btn_tab_gamepad,
@@ -1730,20 +1813,22 @@ func _apply_safe_area_and_theme() -> void:
 		btn_gp_layout, btn_gp_autohide, btn_gp_rumble,
 		settings_back_btn
 	]:
-		_style_button(b, neutral, neutral_h, 8)
-	_style_button($UILayer/PausePanel/VBox/BtnResume, accent, accent_h, 10)
+		_style_button(b, neutral, neutral_h, 2)
+	RixofUI.style_accent_button($UILayer/PausePanel/VBox/BtnResume, 2)
 	for b in [
 		$UILayer/PausePanel/VBox/BtnPauseReset,
 		$UILayer/PausePanel/VBox/BtnPauseVehicles,
 		$UILayer/PausePanel/VBox/BtnPauseMaps,
 		$UILayer/PausePanel/VBox/BtnPauseSettings,
-		$UILayer/PausePanel/VBox/BtnPauseMenu,
 	]:
-		_style_button(b, neutral, neutral_h, 10)
+		_style_button(b, neutral, neutral_h, 2)
+	RixofUI.style_danger_button($UILayer/PausePanel/VBox/BtnPauseMenu, 2)
 
-	_style_button(radial_btn, accent, accent_h, 7, 8, 5)
+	# Monolithic right-docked TopBar buttons + thin low-alpha vertical dividers
+	_style_topbar_btn(radial_btn, false, true)
 	for b in [cam_btn, switch_car_btn, slowmo_btn, signals_btn, reset_btn, pause_btn, menu_btn]:
-		_style_button(b, pill_btn, pill_btn_h, 7, 10, 5)
+		_style_topbar_btn(b, false, false)
+	_rebuild_topbar_separators()
 	for b in [
 		$UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn01,
 		$UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn025,
@@ -1758,20 +1843,24 @@ func _apply_safe_area_and_theme() -> void:
 		btn_cmd_close,
 		btn_cmd_all_close,
 	]:
-		_style_button(b, pill_btn, pill_btn_h, 6, 6, 3)
-	_style_button(btn_cmd_all_open, accent, accent_h, 6, 6, 3)
-	_style_button(btn_gear_up, Color(0.15, 0.19, 0.25, 0.92), Color(0.22, 0.28, 0.36, 0.98), 10, 6, 4)
-	_style_button(btn_gear_down, Color(0.15, 0.19, 0.25, 0.92), Color(0.22, 0.28, 0.36, 0.98), 10, 6, 4)
+		_style_button(b, neutral, neutral_h, 2, 6, 4)
+	RixofUI.style_accent_button(btn_cmd_all_open, 2, 6, 4)
+	# Translucent borderless mobile touch controls (34% idle alpha, 85% amber/red pressed)
+	_style_button(btn_gear_up, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
+	_style_button(btn_gear_down, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
 
-	# Clean neutral borders on ALL driving pads (zero colored borders!)
-	var neutral_pad_border := Color(0.26, 0.30, 0.36, 0.55)
-	_style_pad(btn_steer_left, 14, neutral_pad_border)
-	_style_pad(btn_steer_right, 14, neutral_pad_border)
-	_style_pad(btn_handbrake, 10, neutral_pad_border)
-	_style_pad(btn_clutch, 12, neutral_pad_border)
-	_style_pad(btn_reverse, 12, neutral_pad_border)
-	_style_pad(btn_brake, 12, neutral_pad_border)
-	_style_pad(btn_gas, 12, neutral_pad_border)
+	_style_pad(btn_steer_left, 3)
+	_style_pad(btn_steer_right, 3)
+	_style_pad(btn_handbrake, 3)
+	_style_pad(btn_clutch, 3)
+	_style_pad(btn_reverse, 3)
+	_style_pad(btn_brake, 3)
+	_style_pad(btn_gas, 3)
+	for rib_parent in [btn_brake.get_node_or_null("VBox"), btn_gas.get_node_or_null("VBox")]:
+		if rib_parent != null:
+			for r in rib_parent.get_children():
+				if r is ColorRect:
+					(r as ColorRect).color = Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.62)
 	_select_settings_tab(0)
 
 func _setup_base_materials() -> void:
@@ -2456,7 +2545,8 @@ func _load_selected_terrain() -> void:
 		return fallback_terrain_mat
 
 	var total_objs: int = (t_entry.get("objects", []) as Array).size()
-	var use_multimesh_batching: bool = (total_objs > 16)
+	var is_mobile_opt: bool = (OS.get_name() == "Android" or OS.get_name() == "iOS" or gfx_preset <= 1)
+	var use_multimesh_batching: bool = (total_objs > 16 or is_mobile_opt)
 	# Spatial-chunked MultiMesh buckets: key -> {mesh, mat, is_multi, cast_shadow, vis_end, name, transforms: Array[Transform3D]}
 	var mm_buckets: Dictionary = {}
 	const CHUNK_SIZE := 1000.0
@@ -2624,11 +2714,12 @@ func _load_selected_terrain() -> void:
 				sim_node.add_terrain_collision_box(pos, rot_deg, lo_v, hi_v, brot_v, is_rot, false, scl, gm_b)
 
 	if use_multimesh_batching:
-		# C++17 Triangle-Level Spatial Material Super-Batching for ALL non-decor static architecture (300m cells):
-		# - Splits giant 6km highways & 4km forests by triangle centroid so only frustum-visible cells render (-70% tris & draws!)
+		# C++17 Triangle-Level Spatial Material Super-Batching for ALL non-decor static architecture:
+		# - Tighter 240m cells on Android/mobile (380m on PC) so ANY map (even giant single-mesh arenas/tracks!)
+		#   automatically splits into frustum-culled spatial chunks (-65..80% triangles & draw calls on mobile!)
 		# - NEVER splits minor decor (keeps traffic light poles + 3-color panels 100% united!)
 		# - ZERO visibility_range_end on roads/buildings so roads NEVER vanish!
-		const SUPER_CELL := 480.0
+		var super_cell: float = 240.0 if is_mobile_opt else 380.0
 		var super_entries: Array = []
 		var mat_id_to_res: Dictionary = {}
 		for bkey in mm_buckets.keys():
@@ -2641,9 +2732,10 @@ func _load_selected_terrain() -> void:
 			var b_vis: float = float(b["vis_end"])
 			var b_decor: bool = bool(b.get("is_minor_decor", false))
 			var mesh_rad: float = b_mesh.get_aabb().size.length() * 0.5
+			var is_giant_mesh: bool = (mesh_rad > 90.0)
 			var is_giant_forest: bool = (b_decor and cnt <= 2 and mesh_rad > 180.0)
 			var merge_lowpoly_static: bool = false
-			if not b_decor and cnt > 2 and cnt <= 64 and b_mesh is ArrayMesh and total_objs > 100:
+			if not b_decor and cnt > 2 and cnt <= 64 and b_mesh is ArrayMesh and (total_objs > 100 or is_mobile_opt):
 				var am_chk := b_mesh as ArrayMesh
 				var tot_v := 0
 				for si_c in range(am_chk.get_surface_count()):
@@ -2652,7 +2744,7 @@ func _load_selected_terrain() -> void:
 						tot_v += (arr_c[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 				if tot_v > 0 and tot_v * cnt <= 24000:
 					merge_lowpoly_static = true
-			if ((cnt <= 2 and not b_decor) or merge_lowpoly_static or is_giant_forest) and b_mesh is ArrayMesh and total_objs > 100:
+			if ((cnt <= 2 and not b_decor and (total_objs > 100 or is_giant_mesh or is_mobile_opt)) or merge_lowpoly_static or is_giant_forest) and b_mesh is ArrayMesh:
 				var am_src := b_mesh as ArrayMesh
 				var sc := am_src.get_surface_count()
 				for ti in range(cnt):
@@ -2719,9 +2811,9 @@ func _load_selected_terrain() -> void:
 					mmi.layers = 4
 				terrain_objects_root.add_child(mmi)
 
-		# Materialize C++ triangle-level spatial Super-Batches (tight 300m frustum-culled cells, unlimited vis_range!)
+		# Materialize C++ triangle-level spatial Super-Batches (tight frustum-culled cells, unlimited vis_range!)
 		if not super_entries.is_empty():
-			var built_batches: Array = sim_node.build_spatial_super_batches(super_entries, SUPER_CELL)
+			var built_batches: Array = sim_node.build_spatial_super_batches(super_entries, super_cell)
 			var sg_idx := 0
 			for item in built_batches:
 				if not (item is Dictionary):
@@ -2743,11 +2835,13 @@ func _load_selected_terrain() -> void:
 				smi.set_meta("aabb_radius", merged_mesh.get_aabb().size.length() * 0.5)
 				terrain_objects_root.add_child(smi)
 
-	# Split heightmap terrain into power-of-2 frustum-culled chunks aligned 1:1 with physics heightmap vertices!
-	# 16x16 chunks on 1025x1025 maps (64x64 quads/chunk), 8x8 on 513x513 maps (64x64 quads/chunk) -> 0.000mm visual-vs-physics parity!
+	# Split heightmap & flat arenas into frustum-culled chunks aligned 1:1 with physics heightmap vertices!
+	# Skip base terrain chunks ONLY on flat arenas that have no splat terrain and provide their own CMFloor mesh.
+	var cm_floor_node := terrain_objects_root.get_node_or_null("CMFloor") if terrain_objects_root != null else null
+	var has_cm_floor := splat_cfg.is_empty() and cm_floor_node != null and not cm_floor_node.is_queued_for_deletion()
 	var hm_w_chk: int = int(hm_sz[0]) if (hm_sz is Array and hm_sz.size() >= 1) else 0
 	var chunk_grid_div: int = 16 if hm_w_chk >= 1025 else 8
-	var terrain_chunks: Array = sim_node.build_terrain_chunks(chunk_grid_div)
+	var terrain_chunks: Array = [] if has_cm_floor else sim_node.build_terrain_chunks(chunk_grid_div)
 	if not terrain_chunks.is_empty() and terrain_chunks_root != null:
 		terrain_mesh_inst.visible = false
 		terrain_mesh_inst.mesh = null
@@ -2774,10 +2868,6 @@ func _load_selected_terrain() -> void:
 			})
 		_update_terrain_chunk_lod(true)
 	else:
-		# Hide redundant base TerrainMesh ONLY on flat arenas that have no splat terrain
-		# and provide their own full-coverage CMFloor mesh (e.g. N-Labs 0.5).
-		var cm_floor_node := terrain_objects_root.get_node_or_null("CMFloor") if terrain_objects_root != null else null
-		var has_cm_floor := splat_cfg.is_empty() and cm_floor_node != null and not cm_floor_node.is_queued_for_deletion()
 		terrain_mesh_inst.visible = not has_cm_floor
 		terrain_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if not has_cm_floor:
@@ -3046,23 +3136,30 @@ func _classify_anim_light_role(mat_name: String) -> String:
 		return "marker"
 	return "headlight"
 
-func _resolve_light_role_from_binding(btype: String, low_n: String) -> String:
+func _resolve_light_role_from_binding(btype: String, low_n: String, has_main_f: bool = true) -> String:
 	const ROLES := {"f":"headlight", "t":"tail", "s":"marker", "b":"brake", "R":"reverse", "l":"left", "r":"right"}
+	# Explicit material name semantics take precedence (e.g. foglight bound to u:1 or f:0 ALWAYS maps to "fog"!)
+	if low_n.find("fog") != -1 or low_n.find("worklight") != -1:
+		return "fog"
+	if low_n.find("beacon") != -1 or low_n.find("strobe") != -1:
+		return "beacon"
 	if btype.begins_with("u:"):
 		var ctrl_n := int(btype.substr(2))
+		if ctrl_n == 4 or ctrl_n == 5:
+			return "beacon"
+		if low_n.find("highbeam") != -1 or low_n.find("hibeam") != -1 or low_n.find("high_beam") != -1:
+			return "highbeam"
+		# Authentic RoR 'u' user light: independent Fog/Aux when car already has 'f' headlights!
+		if has_main_f:
+			return "fog"
 		if ctrl_n == 1:
 			return "headlight"
 		elif ctrl_n == 2 or ctrl_n == 3:
 			return "highbeam"
-		elif ctrl_n == 4 or ctrl_n == 5:
-			return "beacon"
-		else:
-			return "fog"
+		return "fog"
 	var role := str(ROLES.get(btype, "headlight"))
 	if btype == "f":
-		if low_n.find("fog") != -1:
-			role = "fog"
-		elif low_n.find("highbeam") != -1 or low_n.find("hibeam") != -1 or low_n.find("high_beam") != -1:
+		if low_n.find("highbeam") != -1 or low_n.find("hibeam") != -1 or low_n.find("high_beam") != -1:
 			role = "highbeam"
 		elif low_n.find("tail") != -1 or low_n.find("rear") != -1:
 			role = "tail"
@@ -3201,9 +3298,10 @@ func _build_standard_material_from_def(em_str: String, em: Dictionary, tex_dir: 
 			std.roughness = 0.36
 			std.metallic = 0.24
 
+	var has_main_f_b: bool = bool(bindings_ci.get("__has_main_f", true))
 	var is_bound_light := bindings_ci.has(low_n)
 	if tex_on != null or is_bound_light:
-		var role := _resolve_light_role_from_binding(str(bindings_ci[low_n]), low_n) if is_bound_light else _classify_anim_light_role(em_str)
+		var role := _resolve_light_role_from_binding(str(bindings_ci[low_n]), low_n, has_main_f_b) if is_bound_light else _classify_anim_light_role(em_str)
 		var emit_col := _default_light_emit_color(role, low_n)
 		var authored: Array = em.get("emissive", [])
 		if authored.size() >= 3:
@@ -3218,6 +3316,7 @@ func _build_standard_material_from_def(em_str: String, em: Dictionary, tex_dir: 
 		std.emission_energy_multiplier = 0.0
 		out_anim_lights.append({
 			"mat": std,
+			"mat_low": low_n,
 			"role": role,
 			"bound": is_bound_light,
 			"tex_off": tex_off,
@@ -3241,6 +3340,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 	var bindings_ci: Dictionary = {}
 	for bk in bindings.keys():
 		bindings_ci[str(bk).to_lower()] = str(bindings[bk])
+	bindings_ci["__has_main_f"] = bool(sim_node.get_light_state_for(actor_idx).get("has_main_f", true))
 
 	# 1. Load any extra .material definitions shipped with the vehicle (supports glass, cutouts, chrome, 2-frame anim_texture lights!)
 	var extra_mats: Dictionary = entry.get("extra_materials", {})
@@ -3350,7 +3450,8 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 		if bindings_ci.has(mm_low) and mats.has(m_name):
 			var mm_mat: Material = mats[m_name]
 			if not mm_mat.get_meta("ror_invisible", false):
-				var role := _resolve_light_role_from_binding(str(bindings_ci[mm_low]), mm_low)
+				var has_mf_mm: bool = bool(sim_node.get_light_state_for(actor_idx).get("has_main_f", true)) if sim_node != null else true
+				var role := _resolve_light_role_from_binding(str(bindings_ci[mm_low]), mm_low, has_mf_mm)
 				var emit_col := _default_light_emit_color(role, mm_low)
 				if mm_mat is ShaderMaterial:
 					var smm := mm_mat as ShaderMaterial
@@ -3368,6 +3469,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 					stmm.emission_energy_multiplier = 0.0
 				out_anim_lights.append({
 					"mat": mm_mat,
+					"mat_low": mm_low,
 					"role": role,
 					"bound": true,
 					"tex_off": tex1,
@@ -4370,9 +4472,14 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 	var beacon_on: bool = bool(lst.get("beacons", false))
 	var left_on: bool = ((bm == 1 or bm == 3) and bp)
 	var right_on: bool = ((bm == 2 or bm == 3) and bp)
+	var mat_health: Dictionary = lst.get("mat_health", {})
+	var front_health: float = float(lst.get("front_health", 1.0))
+	var rear_health: float = float(lst.get("rear_health", 1.0))
 	if not anim_lights.is_empty():
 		for al in anim_lights:
 			var role: String = str(al.get("role", ""))
+			var mlow: String = str(al.get("mat_low", ""))
+			var is_gauge_or_dash := (mlow.find("gauge") != -1 or mlow.find("dash") != -1 or mlow.find("gps") != -1 or mlow.find("screen") != -1)
 			var want_on: bool = false
 			if role == "left":
 				want_on = left_on
@@ -4394,6 +4501,17 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 				want_on = beacon_on
 			elif role == "tail":
 				want_on = head_on or fog_on
+			# Real crash light failure: smashed lamp housings extinguish/flicker their lens mesh too!
+			var lamp_h := 1.0
+			if want_on and not is_gauge_or_dash:
+				if not mlow.is_empty() and mat_health.has(mlow):
+					lamp_h = float(mat_health[mlow])
+				elif role in ["headlight", "highbeam", "fog"]:
+					lamp_h = front_health
+				elif role in ["tail", "brake", "reverse"]:
+					lamp_h = rear_health
+				if lamp_h <= 0.05:
+					want_on = false
 			var want_energy := 0.0
 			if want_on:
 				if role in ["left", "right", "beacon"]:
@@ -4408,6 +4526,7 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 					want_energy = 2.4
 				else:
 					want_energy = 1.85
+				want_energy *= lamp_h
 			if want_on != bool(al.get("last_on", false)) or absf(want_energy - float(al.get("last_energy", -1.0))) > 0.05:
 				al["last_on"] = want_on
 				al["last_energy"] = want_energy
@@ -4453,7 +4572,8 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 			var filtered: Array = []
 			for em in emitters:
 				var et := str(em.get("type", ""))
-				if (et == "f" and (bound_roles.has("headlight") or bound_roles.has("highbeam") or bound_roles.has("fog"))) \
+				if (et == "f" and (bound_roles.has("headlight") or bound_roles.has("highbeam"))) \
+					or (et == "u" and bound_roles.has("fog")) \
 					or (et == "s" and (bound_roles.has("marker") or bound_roles.has("beacon"))) \
 					or (et == "b" and bound_roles.has("brake")) \
 					or (et == "t" and bound_roles.has("tail")) \
@@ -4869,12 +4989,8 @@ func _refresh_vehicle_specs_panel() -> void:
 func _refresh_selector_highlights() -> void:
 	for i in range(map_card_panels.size()):
 		var sel := (i == pending_terrain_idx)
-		_style_panel(
-			map_card_panels[i],
-			Color(0.16, 0.20, 0.27, 0.98) if sel else Color(0.10, 0.12, 0.16, 0.90),
-			Color(0.58, 0.65, 0.74, 0.85) if sel else Color(0.22, 0.26, 0.34, 0.55),
-			12, 8, 8, 2 if sel else 1
-		)
+		map_card_panels[i].add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 2, 10, 10, 8, 8))
+		RixofUI.set_left_indicator(map_card_panels[i], sel, RixofUI.COL_ACCENT, 3.0)
 	if not TERRAIN_CATALOG.is_empty():
 		var t: Dictionary = TERRAIN_CATALOG[clampi(pending_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)]
 		map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]
@@ -4882,24 +4998,16 @@ func _refresh_selector_highlights() -> void:
 	for i in range(vehicle_card_panels.size()):
 		var card: PanelContainer = vehicle_card_panels[i]
 		if bool(card.get_meta("mp_disabled", false)):
-			_style_panel(
-				card,
-				Color(0.08, 0.09, 0.11, 0.72),
-				Color(0.18, 0.21, 0.26, 0.45),
-				12, 8, 8, 1
-			)
+			card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.72), 2, 10, 10, 8, 8))
+			RixofUI.set_left_indicator(card, false)
 			continue
 		var sel := false
 		if garage_showing_configs:
 			sel = (i == pending_config_idx)
 		elif i < garage_visible_vehicle_indices.size():
 			sel = (int(garage_visible_vehicle_indices[i]) == pending_vehicle_idx)
-		_style_panel(
-			card,
-			Color(0.16, 0.20, 0.27, 0.98) if sel else Color(0.10, 0.12, 0.16, 0.90),
-			Color(0.58, 0.65, 0.74, 0.85) if sel else Color(0.22, 0.26, 0.34, 0.55),
-			12, 8, 8, 2 if sel else 1
-		)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 2, 10, 10, 8, 8))
+		RixofUI.set_left_indicator(card, sel, RixofUI.COL_ACCENT, 3.0)
 	_refresh_vehicle_specs_panel()
 
 # ----------------------------------------------------------------------------
@@ -5144,15 +5252,15 @@ func _build_garage_filters_and_mods_ui() -> void:
 			garage_filter_btns[cid] = fb
 		_set_garage_category("all")
 
-	# 2. MODS button on Main Menu — exact 1:1 size, font & styling match with BtnSettings / BtnGarage!
+	# 2. MODS button on Main Menu — frameless industrial sidebar item matching Garage & Settings!
 	var menu_vbox := main_menu_panel.get_node_or_null("VBox") as VBoxContainer
 	if menu_vbox != null:
 		btn_menu_mods = Button.new()
 		btn_menu_mods.name = "BtnMods"
 		btn_menu_mods.text = "MODS"
-		btn_menu_mods.custom_minimum_size = Vector2(0, 62)
-		btn_menu_mods.add_theme_font_size_override("font_size", 19)
-		_style_button(btn_menu_mods, neutral, neutral_h, 10)
+		btn_menu_mods.custom_minimum_size = Vector2(0, 52)
+		btn_menu_mods.add_theme_font_size_override("font_size", 18)
+		RixofUI.style_sidebar_item(btn_menu_mods, false)
 		btn_menu_mods.pressed.connect(func():
 			return_state = AppState.MENU
 			_refresh_mods_ui()
@@ -5257,43 +5365,33 @@ func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
 	pill.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pill.grow_vertical = Control.GROW_DIRECTION_BOTH
-	pill.offset_right = -10.0
-	pill.offset_left = -56.0
-	pill.offset_top = -10.0
-	pill.offset_bottom = 10.0
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.95, 0.62, 0.12, 0.24)
-	sb.border_color = Color(0.98, 0.70, 0.20, 0.90)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 6
-	sb.content_margin_right = 6
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 1
-	pill.add_theme_stylebox_override("panel", sb)
+	pill.offset_right = -12.0
+	pill.offset_left = -54.0
+	pill.offset_top = -9.0
+	pill.offset_bottom = 9.0
+	# Compact solid borderless amber plate (0px border, 2px radius)
+	pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 1, 1))
 	var lbl := Label.new()
 	lbl.text = badge_text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.34))
+	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+	RixofUI.apply_mono(lbl, true)
 	pill.add_child(lbl)
 	btn.add_child(pill)
 
 func _build_multiplayer_ui() -> void:
-	var mp_bg := Color(0.14, 0.25, 0.38, 0.94)
-	var mp_bg_h := Color(0.20, 0.35, 0.52, 0.98)
-
-	# Add MULTIPLAYER button to Main Menu right below PLAY
+	# Add MULTIPLAYER button to Main Menu right below PLAY (frameless sidebar item + solid BETA plate)
 	var menu_vbox := main_menu_panel.get_node_or_null("VBox") as VBoxContainer
 	if menu_vbox != null:
 		btn_menu_multiplayer = Button.new()
 		btn_menu_multiplayer.name = "BtnMultiplayer"
 		btn_menu_multiplayer.text = "MULTIPLAYER"
-		btn_menu_multiplayer.custom_minimum_size = Vector2(0, 62)
-		btn_menu_multiplayer.add_theme_font_size_override("font_size", 19)
-		_style_button(btn_menu_multiplayer, mp_bg, mp_bg_h, 10)
+		btn_menu_multiplayer.custom_minimum_size = Vector2(0, 52)
+		btn_menu_multiplayer.add_theme_font_size_override("font_size", 18)
+		RixofUI.style_sidebar_item(btn_menu_multiplayer, false)
 		_attach_beta_badge(btn_menu_multiplayer, "BETA")
 		btn_menu_multiplayer.pressed.connect(func():
 			return_state = AppState.MENU
@@ -5352,27 +5450,34 @@ func _build_multiplayer_ui() -> void:
 		_enforce_mp_neutral_borders(mp_ui.players_panel)
 
 func _enforce_mp_neutral_borders(node: Node) -> void:
+	# Unify MultiplayerUI onto the strict zero-border industrial palette (#14161A, #1E2228, #FF9500)
 	if node == null:
 		return
-	var neutral_border := Color(0.24, 0.30, 0.40, 0.80)
-	var neutral_focus := Color(0.46, 0.54, 0.66, 0.90)
 	if node is PanelContainer:
 		var pc := node as PanelContainer
-		var sb := pc.get_theme_stylebox("panel")
-		if sb is StyleBoxFlat:
-			var dup := (sb as StyleBoxFlat).duplicate() as StyleBoxFlat
-			dup.border_color = neutral_border
-			dup.set_border_width_all(1)
-			pc.add_theme_stylebox_override("panel", dup)
-	elif node is LineEdit:
-		var le := node as LineEdit
-		for st in ["normal", "read_only", "focus"]:
-			var sb := le.get_theme_stylebox(st)
+		if pc.name == "MultiplayerBetaBadge":
+			pc.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 2, 7, 7, 2, 2))
+			for ch in pc.get_children():
+				if ch is Label:
+					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+					RixofUI.apply_mono(ch as Control, true)
+		else:
+			var sb := pc.get_theme_stylebox("panel")
 			if sb is StyleBoxFlat:
-				var dup := (sb as StyleBoxFlat).duplicate() as StyleBoxFlat
-				dup.border_color = neutral_focus if st == "focus" else neutral_border
-				dup.set_border_width_all(1)
-				le.add_theme_stylebox_override(st, dup)
+				var f := sb as StyleBoxFlat
+				var lum := f.bg_color.r * 0.299 + f.bg_color.g * 0.587 + f.bg_color.b * 0.114
+				var use_bg := RixofUI.COL_ASPHALT if lum >= 0.105 else RixofUI.graphite(clampf(f.bg_color.a, 0.88, 0.94))
+				pc.add_theme_stylebox_override("panel", RixofUI.box(use_bg, 2, int(f.content_margin_left), int(f.content_margin_right), int(f.content_margin_top), int(f.content_margin_bottom)))
+	elif node is LineEdit:
+		RixofUI.style_input(node as LineEdit)
+	elif node is Button:
+		var btn := node as Button
+		var sb := btn.get_theme_stylebox("normal")
+		if sb is StyleBoxFlat:
+			var bg := (sb as StyleBoxFlat).bg_color
+			_style_button(btn, bg, RixofUI.COL_ASPHALT_HOVER, 2, int((sb as StyleBoxFlat).content_margin_left), int((sb as StyleBoxFlat).content_margin_top))
+	elif node is Label and (node.name.to_lower().find("ping") != -1 or (node as Label).text.find("ms") != -1):
+		RixofUI.apply_mono(node as Control, true)
 	for ch in node.get_children():
 		_enforce_mp_neutral_borders(ch)
 
@@ -6243,20 +6348,17 @@ func _set_time_scale(val: float) -> void:
 	slowmo_btn.text = "%.2fx" % time_scale if time_scale < 0.99 else "1.0x"
 	if physics_frozen:
 		slowmo_btn.text = "PAUSED" if language_code == "en" else "ПАУЗА"
-	if physics_frozen or time_scale < 0.99:
-		_style_button(slowmo_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 7, 10, 5)
-	else:
-		_style_button(slowmo_btn, Color(0.14, 0.17, 0.22, 0.90), Color(0.24, 0.30, 0.38, 1.0), 7, 10, 5)
+	_style_topbar_btn(slowmo_btn, physics_frozen or time_scale < 0.99, false)
 	if btn_slowmo_pause != null:
 		btn_slowmo_pause.text = ("ПРОДОЛЖИТЬ ФИЗИКУ" if physics_frozen else "ПАУЗА ФИЗИКИ (0x)") if language_code == "ru" else ("RESUME PHYSICS" if physics_frozen else "PAUSE PHYSICS (0x)")
-		_style_button(btn_slowmo_pause, Color(0.92, 0.40, 0.12, 0.96) if physics_frozen else Color(0.18, 0.22, 0.29, 0.96), Color(1.0, 0.49, 0.19, 1.0) if physics_frozen else Color(0.26, 0.32, 0.42, 1.0), 7, 8, 5)
+		if physics_frozen:
+			RixofUI.style_accent_button(btn_slowmo_pause, 2, 8, 5)
+		else:
+			_style_button(btn_slowmo_pause, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 8, 5)
 	if quick_slowmo_btn != null:
 		var q_active := (not physics_frozen) and (time_scale < 0.99)
 		quick_slowmo_btn.text = "SLO"
-		if q_active:
-			_style_button(quick_slowmo_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 7, 8, 5)
-		else:
-			_style_button(quick_slowmo_btn, Color(0.14, 0.17, 0.22, 0.90), Color(0.24, 0.30, 0.38, 1.0), 7, 8, 5)
+		_style_topbar_btn(quick_slowmo_btn, q_active, false)
 
 func toggle_quick_slowmo() -> void:
 	if physics_frozen:
@@ -6414,15 +6516,12 @@ func _build_display_controls() -> void:
 		button.custom_minimum_size.y = 42
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 13)
-		_style_button(button, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8, 6, 4)
-		var selected: StyleBoxFlat = button.get_theme_stylebox("normal").duplicate()
-		selected.bg_color = Color(0.86, 0.35, 0.09)
-		selected.border_width_left = 0
-		selected.border_width_top = 0
-		selected.border_width_right = 0
-		selected.border_width_bottom = 0
+		_style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
+		var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
 		button.add_theme_stylebox_override("pressed", selected)
 		button.add_theme_stylebox_override("hover_pressed", selected)
+		button.add_theme_color_override("font_pressed_color", RixofUI.COL_TEXT_DARK)
+		button.add_theme_color_override("font_hover_pressed_color", RixofUI.COL_TEXT_DARK)
 		button.pressed.connect(func():
 			set_physics_mode(i)
 		)
@@ -6929,8 +7028,9 @@ func _build_profiler_overlay() -> void:
 
 	profiler_label = Label.new()
 	profiler_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	profiler_label.add_theme_font_size_override("font_size", 10)
-	profiler_label.add_theme_color_override("font_color", Color(0.86, 0.94, 0.98))
+	profiler_label.add_theme_font_size_override("font_size", 11)
+	profiler_label.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	RixofUI.apply_mono(profiler_label, false)
 	profiler_label.text = "PROF"
 	profiler_panel.add_child(profiler_label)
 
@@ -6946,13 +7046,15 @@ func _build_profiler_overlay() -> void:
 	xray_telemetry_panel.offset_top = 62.0
 	xray_telemetry_panel.offset_right = 576.0
 	xray_telemetry_panel.offset_bottom = 286.0
-	_style_panel(xray_telemetry_panel, Color(0.05, 0.07, 0.11, 0.88), Color(0.22, 0.56, 0.82, 0.78), 10, 12, 8, 1)
+	_style_panel(xray_telemetry_panel, RixofUI.graphite(0.88), Color.TRANSPARENT, 2, 14, 10, 0)
+	RixofUI.add_edge_accent(xray_telemetry_panel, "left", RixofUI.COL_ACCENT, 3.0)
 	hud_root.add_child(xray_telemetry_panel)
 
 	xray_telemetry_label = Label.new()
 	xray_telemetry_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	xray_telemetry_label.add_theme_font_size_override("font_size", 11)
-	xray_telemetry_label.add_theme_color_override("font_color", Color(0.90, 0.96, 1.0))
+	xray_telemetry_label.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	RixofUI.apply_mono(xray_telemetry_label, false)
 	xray_telemetry_label.text = "X-RAY + TELEMETRY"
 	xray_telemetry_panel.add_child(xray_telemetry_label)
 
@@ -7284,22 +7386,29 @@ func _select_settings_tab(tab_idx: int) -> void:
 	tab_gamepad.visible = (active_settings_tab == 3)
 	if tab_controls != null:
 		tab_controls.visible = (active_settings_tab == 4)
-	var act_bg := Color(0.24, 0.30, 0.39, 0.98)
-	var act_h := Color(0.28, 0.35, 0.45, 1.0)
-	var idle_bg := Color(0.13, 0.16, 0.21, 0.90)
-	var idle_h := Color(0.19, 0.23, 0.30, 0.96)
-	_style_button(btn_tab_gameplay, act_bg if active_settings_tab == 0 else idle_bg, act_h if active_settings_tab == 0 else idle_h, 8)
-	if btn_tab_camera != null:
-		_style_button(btn_tab_camera, act_bg if active_settings_tab == 5 else idle_bg, act_h if active_settings_tab == 5 else idle_h, 8)
-	_style_button(btn_tab_graphics, act_bg if active_settings_tab == 1 else idle_bg, act_h if active_settings_tab == 1 else idle_h, 8)
-	_style_button(btn_tab_audio, act_bg if active_settings_tab == 2 else idle_bg, act_h if active_settings_tab == 2 else idle_h, 8)
-	_style_button(btn_tab_gamepad, act_bg if active_settings_tab == 3 else idle_bg, act_h if active_settings_tab == 3 else idle_h, 8)
-	if btn_tab_controls != null:
-		_style_button(btn_tab_controls, act_bg if active_settings_tab == 4 else idle_bg, act_h if active_settings_tab == 4 else idle_h, 8)
+	var act_bg := RixofUI.COL_ASPHALT_HOVER
+	var act_h := RixofUI.COL_ASPHALT_HOVER
+	var idle_bg := RixofUI.COL_ASPHALT
+	var idle_h := RixofUI.COL_ASPHALT_HOVER
+	var tab_pairs := [
+		[btn_tab_gameplay, 0],
+		[btn_tab_camera, 5],
+		[btn_tab_graphics, 1],
+		[btn_tab_audio, 2],
+		[btn_tab_gamepad, 3],
+		[btn_tab_controls, 4],
+	]
+	for tp in tab_pairs:
+		var tb: Button = tp[0]
+		var ti: int = tp[1]
+		if tb != null:
+			var is_sel := (active_settings_tab == ti)
+			_style_button(tb, act_bg if is_sel else idle_bg, act_h if is_sel else idle_h, 2)
+			RixofUI.set_left_indicator(tb, is_sel, RixofUI.COL_ACCENT, 3.0)
 	# Slightly translucent settings backdrop when previewing Camera/Graphics live in-game!
 	if settings_panel != null and app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED]:
-		var bg_a: float = 0.72 if active_settings_tab in [1, 5] else 0.92
-		_style_panel(settings_panel, Color(0.07, 0.09, 0.12, bg_a), Color(0.28, 0.34, 0.44, 0.78), 16, 24, 20)
+		var bg_a: float = 0.78 if active_settings_tab in [1, 5] else 0.92
+		_style_panel(settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
 
 func _ensure_vehicle_refuel_ui() -> void:
 	if _veh_refuel_box != null or vehicle_panel == null:
@@ -8011,13 +8120,11 @@ func _refresh_signals_ui() -> void:
 	var haz_dim := Color(0.44, 0.14, 0.12, 0.92)
 
 	if bm != 0:
-		_style_button(signals_btn, amb_on if ph else amb_dim, amb_on, 7, 10, 5)
-	elif hl_m >= 2:
-		_style_button(signals_btn, high_on, idle_h, 7, 10, 5)
-	elif hl_m == 1 or fog_on or bcn_on:
-		_style_button(signals_btn, low_on if hl_m == 1 else amb_on, idle_h, 7, 10, 5)
+		_style_topbar_btn(signals_btn, ph, false)
+	elif hl_m >= 1 or fog_on or bcn_on:
+		_style_topbar_btn(signals_btn, true, false)
 	else:
-		_style_button(signals_btn, idle_bg, idle_h, 7, 10, 5)
+		_style_topbar_btn(signals_btn, false, false)
 
 	btn_headlights.set_pressed_no_signal(hl_m > 0)
 	btn_headlights.text = "HIGH" if hl_m >= 2 else ("LOW" if hl_m == 1 else "LIGHTS")
@@ -8363,16 +8470,17 @@ func _build_sandbox_overlays() -> void:
 	var fc_right := VBoxContainer.new()
 	fc_right.name = "FreeCamRightPad"
 	fc_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fc_right.add_theme_constant_override("separation", 10)
+	fc_right.add_theme_constant_override("separation", 7)
 	fc_right.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	fc_right.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	fc_right.offset_left = -162.0; fc_right.offset_right = -14.0
-	fc_right.offset_top = -376.0; fc_right.offset_bottom = -14.0
+	fc_right.offset_top = -384.0; fc_right.offset_bottom = -36.0
 	freecam_overlay.add_child(fc_right)
 	fc_right_pad = fc_right
 
 	fc_btn_speed = Button.new()
 	fc_btn_speed.text = "SPEED 3x"
-	fc_btn_speed.custom_minimum_size = Vector2(148, 50)
+	fc_btn_speed.custom_minimum_size = Vector2(148, 42)
 	fc_btn_speed.add_theme_font_size_override("font_size", 14)
 	_style_button(fc_btn_speed, neutral, neutral_h, 10, 10, 6)
 	fc_btn_speed.pressed.connect(func():
@@ -8384,7 +8492,7 @@ func _build_sandbox_overlays() -> void:
 	fc_btn_photo = Button.new()
 	fc_btn_photo.name = "BtnFreeCamPhoto"
 	fc_btn_photo.text = "PHOTO"
-	fc_btn_photo.custom_minimum_size = Vector2(148, 50)
+	fc_btn_photo.custom_minimum_size = Vector2(148, 42)
 	fc_btn_photo.add_theme_font_size_override("font_size", 14)
 	_style_button(fc_btn_photo, Color(0.72, 0.48, 0.14, 0.94), Color(0.86, 0.58, 0.18, 1.0), 10, 10, 6)
 	fc_btn_photo.pressed.connect(func(): _enter_photo_mode())
@@ -8393,8 +8501,8 @@ func _build_sandbox_overlays() -> void:
 	fc_btn_tp_car = Button.new()
 	fc_btn_tp_car.name = "BtnFreeCamTpCar"
 	fc_btn_tp_car.text = "TP CAR"
-	fc_btn_tp_car.custom_minimum_size = Vector2(148, 60)
-	fc_btn_tp_car.add_theme_font_size_override("font_size", 15)
+	fc_btn_tp_car.custom_minimum_size = Vector2(148, 48)
+	fc_btn_tp_car.add_theme_font_size_override("font_size", 14)
 	_style_button(fc_btn_tp_car, neutral, neutral_h, 10, 10, 6)
 	fc_btn_tp_car.pressed.connect(func():
 		# Teleport active vehicle directly to current Free Cam position & look heading WITHOUT repairing damage!
@@ -8408,14 +8516,14 @@ func _build_sandbox_overlays() -> void:
 	)
 	fc_right.add_child(fc_btn_tp_car)
 
-	fc_btn_up = _make_hold_pad("UP", Vector2(148, 74), 16)
-	fc_btn_down = _make_hold_pad("DOWN", Vector2(148, 74), 16)
+	fc_btn_up = _make_hold_pad("UP", Vector2(148, 58), 15)
+	fc_btn_down = _make_hold_pad("DOWN", Vector2(148, 58), 15)
 	fc_right.add_child(fc_btn_up)
 	fc_right.add_child(fc_btn_down)
 
 	fc_btn_return = Button.new()
 	fc_btn_return.text = "TO CAR"
-	fc_btn_return.custom_minimum_size = Vector2(148, 54)
+	fc_btn_return.custom_minimum_size = Vector2(148, 46)
 	fc_btn_return.add_theme_font_size_override("font_size", 14)
 	_style_button(fc_btn_return, accent, accent_h, 10, 10, 6)
 	fc_btn_return.pressed.connect(func(): _exit_freecam())
@@ -10206,7 +10314,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		tab_graphics.add_child(btn_tracks_lifetime)
 
-	# Quick 1-tap Slow-Mo toggle right beside SlowMo selector in TopBar (defaults to 0.5x!)
+	# Quick 1-tap Slow-Mo toggle right beside SlowMo selector in monolithic TopBar
 	if quick_slowmo_btn == null and slowmo_btn != null and slowmo_btn.get_parent() != null:
 		quick_slowmo_btn = Button.new()
 		quick_slowmo_btn.name = "BtnQuickSlowMo"
@@ -10214,11 +10322,13 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		quick_slowmo_btn.focus_mode = Control.FOCUS_NONE
 		quick_slowmo_btn.custom_minimum_size = Vector2(54, 44)
 		quick_slowmo_btn.add_theme_font_size_override("font_size", 14)
-		_style_button(quick_slowmo_btn, Color(0.14, 0.17, 0.22, 0.90), Color(0.24, 0.30, 0.38, 1.0), 7, 8, 5)
+		RixofUI.apply_mono(quick_slowmo_btn, true)
+		_style_topbar_btn(quick_slowmo_btn, false, false)
 		quick_slowmo_btn.pressed.connect(func(): toggle_quick_slowmo())
 		var ahb := slowmo_btn.get_parent()
 		ahb.add_child(quick_slowmo_btn)
 		ahb.move_child(quick_slowmo_btn, slowmo_btn.get_index())
+		_rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
 	if touch_steering_wheel == null and left_pad != null:
@@ -10548,6 +10658,7 @@ func _refresh_settings_labels() -> void:
 	var a_idx := sim_node.get_active_vehicle_index()
 	switch_car_btn.visible = (v_cnt > 1)
 	switch_car_btn.text = "CAR %d/%d" % [a_idx + 1, v_cnt]
+	_sync_topbar_separators_visibility()
 
 	_update_gauge_cluster_visibility()
 	_update_status_pill_display()
@@ -10608,10 +10719,11 @@ func _set_app_state(new_state: AppState) -> void:
 		if opening_mp:
 			mp_ui.set_terrains(TERRAIN_CATALOG)
 			mp_ui.on_opened()
+			call_deferred("_enforce_mp_neutral_borders", mp_ui)
 	settings_panel.visible = (app_state == AppState.SETTINGS)
 	if app_state == AppState.SETTINGS and settings_panel != null:
-		var bg_a: float = 0.72 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.94
-		_style_panel(settings_panel, Color(0.07, 0.09, 0.12, bg_a), Color(0.28, 0.34, 0.44, 0.80), 16, 24, 20)
+		var bg_a: float = 0.78 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.92
+		_style_panel(settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
 	pause_panel.visible = (app_state == AppState.PAUSED)
 	hud_root.visible = (app_state == AppState.PLAYING)
 	var is_paused := (app_state != AppState.PLAYING) or move_vehicle_mode or physics_frozen
@@ -11551,17 +11663,17 @@ func _gather_driving_inputs(delta: float) -> void:
 			_last_brake_ui_active = brake_active
 			analog_brake_pedal.set_level(brake, brake_active)
 
-	_highlight_pad(btn_steer_left, steer < -0.1, Color(0.24, 0.30, 0.40, 0.94))
-	_highlight_pad(btn_steer_right, steer > 0.1, Color(0.24, 0.30, 0.40, 0.94))
-	_highlight_pad(btn_clutch, clutch > 0.05, Color(0.16, 0.21, 0.28, 0.92))
-	_highlight_pad(btn_handbrake, sim_node.is_parking_brake_on(), Color(0.50, 0.22, 0.20, 0.95))
-	_highlight_pad(btn_gas, gas > 0.05, Color(0.16, 0.21, 0.28, 0.92) if analog_pedals else Color(0.24, 0.30, 0.40, 0.94))
-	_highlight_pad(btn_brake, brake > 0.05, Color(0.16, 0.21, 0.28, 0.92) if analog_pedals else Color(0.24, 0.30, 0.40, 0.94))
-	_highlight_pad(btn_reverse, is_reverse_engaged, Color(0.32, 0.36, 0.44, 0.95))
+	_highlight_pad(btn_steer_left, steer < -0.1, RixofUI.accent(0.85))
+	_highlight_pad(btn_steer_right, steer > 0.1, RixofUI.accent(0.85))
+	_highlight_pad(btn_clutch, clutch > 0.05, RixofUI.accent(0.82))
+	_highlight_pad(btn_handbrake, sim_node.is_parking_brake_on(), RixofUI.red(0.85))
+	_highlight_pad(btn_gas, gas > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.accent(0.85))
+	_highlight_pad(btn_brake, brake > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.red(0.85))
+	_highlight_pad(btn_reverse, is_reverse_engaged, RixofUI.accent(0.85))
 
-func _highlight_pad(pad: Control, active: bool, active_col: Color = Color(0.28, 0.34, 0.42, 0.95)) -> void:
+func _highlight_pad(pad: Control, active: bool, active_col: Color = Color(1.0, 0.5843, 0.0, 0.85)) -> void:
 	if pad is PanelContainer:
-		var col := active_col if active else Color(0.09, 0.11, 0.15, 0.82)
+		var col := active_col if active else RixofUI.graphite(0.34)
 		var sb: StyleBoxFlat = pad.get_theme_stylebox("panel")
 		if sb != null and sb.bg_color != col:
 			sb.bg_color = col
@@ -11713,6 +11825,7 @@ func _update_camera(delta: float) -> void:
 		if look_right.length_squared() < 0.01: look_right = right_vec
 		look_dir = look_dir.rotated(look_right, -look_pitch)
 
+		camera.near = 0.025
 		camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
 		eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
 		camera.global_position = eye_pos
@@ -11720,6 +11833,7 @@ func _update_camera(delta: float) -> void:
 		return
 
 	_last_fpv_window_open = 0.0
+	camera.near = 0.15
 	camera.fov = clampf(camera_fov_exterior, 45.0, 110.0)
 	var is_orbit_dragging := false
 	for role in active_touches.values():
@@ -12330,9 +12444,6 @@ func _update_road_headlights() -> void:
 	for xf in hl_xforms:
 		if xf is Transform3D and positions.size() < 4:
 			positions.append((xf as Transform3D).origin + fwd * 0.12)
-	if positions.is_empty():
-		positions.append(sim_node.get_orbit_center() + fwd * 2.05 - right * 0.62 + up * 0.12)
-		positions.append(sim_node.get_orbit_center() + fwd * 2.05 + right * 0.62 + up * 0.12)
 	var aux_scale := 0.68 if positions.size() > 2 else 1.0
 	for i in range(_headlight_spots.size()):
 		var sp := _headlight_spots[i]
@@ -13058,38 +13169,26 @@ func _step_walk_mode(delta: float) -> void:
 			walk_btn_enter.text = "RETURN TO CAR (F)"
 
 func _style_walk_trigger(btn: Button, is_open: bool) -> void:
-	var n_sb := StyleBoxFlat.new()
-	n_sb.bg_color = Color(0.92, 0.44, 0.12, 0.72) if is_open else Color(0.06, 0.08, 0.12, 0.54)
-	n_sb.border_color = Color(1.0, 0.88, 0.70, 0.96) if is_open else Color(1.0, 1.0, 1.0, 0.86)
-	n_sb.set_border_width_all(2)
-	n_sb.set_corner_radius_all(10)
-	var h_sb := n_sb.duplicate() as StyleBoxFlat
-	h_sb.bg_color = Color(0.98, 0.52, 0.18, 0.90) if is_open else Color(0.92, 0.44, 0.12, 0.78)
-	h_sb.border_color = Color(1.0, 1.0, 1.0, 1.0)
-	var p_sb := h_sb.duplicate() as StyleBoxFlat
-	p_sb.bg_color = Color(1.0, 0.60, 0.24, 0.96)
+	var n_sb := RixofUI.box(RixofUI.accent(0.86) if is_open else RixofUI.graphite(0.76), 2, 0, 0, 0, 0)
+	var h_sb := RixofUI.box(RixofUI.COL_ACCENT_HOVER if is_open else RixofUI.accent(0.90), 2, 0, 0, 0, 0)
+	var p_sb := RixofUI.box(RixofUI.COL_ACCENT_PRESSED, 2, 0, 0, 0, 0)
 	btn.add_theme_stylebox_override("normal", n_sb)
 	btn.add_theme_stylebox_override("hover", h_sb)
 	btn.add_theme_stylebox_override("pressed", p_sb)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var dot := btn.get_node_or_null("Dot") as Panel
 	if dot != null:
-		var d_sb := StyleBoxFlat.new()
-		if is_open:
-			d_sb.bg_color = Color(1.0, 0.98, 0.94, 0.0)
-			d_sb.border_color = Color(1.0, 0.98, 0.94, 0.98)
-			d_sb.set_border_width_all(2)
-			d_sb.set_corner_radius_all(3)
-		else:
-			d_sb.bg_color = Color(1.0, 1.0, 1.0, 0.92)
-			d_sb.set_corner_radius_all(3)
+		var d_sb := RixofUI.box(RixofUI.COL_TEXT_DARK if is_open else RixofUI.COL_ACCENT, 2, 0, 0, 0, 0)
 		dot.add_theme_stylebox_override("panel", d_sb)
 
 func _is_fpv_cabin_door_part(pid: String, plbl: String) -> bool:
 	var s := (pid + " " + plbl).to_lower()
 	if s.find("hood") != -1 or s.find("bonnet") != -1 or s.find("trunk") != -1 or s.find("tailgate") != -1 or s.find("bed") != -1 or s.find("ramp") != -1 or s.find("lift") != -1:
 		return false
-	return (s.find("door") != -1 or s.find("двер") != -1 or s.find("cab") != -1 or s.find("hatch") != -1 or s.find("window") != -1)
+	# Exclude rear doors from front driver-seat FPV so rear-door handles never clutter the front passenger dash!
+	if s.find("back") != -1 or s.find("rear") != -1 or s.find("_rl") != -1 or s.find("_rr") != -1 or s.find("задн") != -1:
+		return false
+	return (s.find("door") != -1 or s.find("двер") != -1 or s.find("cab") != -1 or s.find("window") != -1)
 
 func _update_walk_interactive_handles() -> void:
 	var fpv_mode: bool = (not is_walking and (camera_mode == View.COCKPIT or camera_mode == View.DUMMY) and app_state == AppState.PLAYING and not photo_mode_active and _menu_scope() == null and not radial_menu.visible and not move_vehicle_mode)
@@ -13125,14 +13224,9 @@ func _update_walk_interactive_handles() -> void:
 				continue
 			var ppos: Vector3 = pt.get("world_pos", pt.get("pos", Vector3.ZERO))
 			if fpv_mode:
-				# In First-Person cabin view, RoR's exterior door latch/hinge node often sits low or behind the B-pillar;
-				# project the interior door handle ergonomically onto the door panel at armrest/window-sill height!
-				var car_fwd := sim_node.get_vehicle_direction().normalized()
-				var rel_eye := ppos - eye_pos
-				var fwd_proj := rel_eye.dot(car_fwd)
-				if fwd_proj < 0.18 and rel_eye.length() < 1.55:
-					ppos += car_fwd * clampf(0.24 - fwd_proj, 0.0, 0.52)
-				ppos.y = maxf(ppos.y, eye_pos.y - 0.14)
+				# Keep authentic 3D door panel position without shifting handles onto the dashboard;
+				# only gently lift floor-level hinges to armrest height so they stay cleanly on the door!
+				ppos.y = maxf(ppos.y, eye_pos.y - 0.24)
 			var dist := eye_pos.distance_to(ppos)
 			var max_dist := 2.35 if fpv_mode else 2.95
 			if dist > max_dist or camera.is_position_behind(ppos):
@@ -13143,7 +13237,7 @@ func _update_walk_interactive_handles() -> void:
 				var cf_xz := Vector2(cam_fwd.x, cam_fwd.z)
 				var tp_xz := Vector2(to_part_dir.x, to_part_dir.z)
 				var h_dot := cf_xz.normalized().dot(tp_xz.normalized()) if (cf_xz.length_squared() > 1e-4 and tp_xz.length_squared() > 1e-4) else 0.0
-				if h_dot < 0.52 or cam_fwd.dot(to_part_dir) < 0.30:
+				if h_dot < 0.32 or cam_fwd.dot(to_part_dir) < 0.22:
 					continue
 			else:
 				if cam_fwd.dot(to_part_dir) < 0.38:

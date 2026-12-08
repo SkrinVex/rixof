@@ -47,10 +47,10 @@ func set_damage_zones(z: Dictionary) -> void:
 		queue_redraw()
 
 func _dmg_color(d: float, base_alpha: float = 0.36) -> Color:
-	var clean := Color(0.92, 0.94, 0.97, base_alpha)
-	var yel := Color(0.98, 0.80, 0.14, 0.88)
-	var org := Color(0.98, 0.46, 0.08, 0.94)
-	var red := Color(0.92, 0.16, 0.16, 0.96)
+	var clean := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, base_alpha)
+	var yel := Color(1.0, 0.78, 0.18, 0.88)
+	var org := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.94)
+	var red := Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.96)
 	if d < 0.04:
 		return clean
 	if d < 0.35:

@@ -395,7 +395,7 @@ func confirm_hovered() -> void:
 		return
 	back()
 
-func _draw_wedge(center: Vector2, r_in: float, r_out: float, a0: float, a1: float, col: Color, border_col: Color) -> void:
+func _draw_wedge(center: Vector2, r_in: float, r_out: float, a0: float, a1: float, col: Color, accent_arc: Color = Color(0, 0, 0, 0)) -> void:
 	var segs := 18
 	var pts := PackedVector2Array()
 	pts.resize((segs + 1) * 2)
@@ -406,7 +406,8 @@ func _draw_wedge(center: Vector2, r_in: float, r_out: float, a0: float, a1: floa
 		var a := lerpf(a1, a0, float(i) / float(segs))
 		pts[segs + 1 + i] = center + Vector2(cos(a), sin(a)) * r_in
 	draw_colored_polygon(pts, col)
-	draw_arc(center, r_out, a0, a1, segs, border_col, 2.0, true)
+	if accent_arc.a > 0.01:
+		draw_arc(center, r_out - 1.5, a0, a1, segs, accent_arc, 3.0, true)
 
 func _draw_headlight_symbol(p: Vector2, col: Color, sw: float, angled: bool, wavy: bool) -> void:
 	var dome := p + Vector2(2.5, 0.0)
@@ -611,14 +612,14 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_polyline(pts, col, sw, true)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.06, 0.48), true)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.06, 0.50), true)
 
 	var c := size * 0.5
 	var n := items.size()
 	if n <= 0:
 		return
 	var step := TAU / float(n)
-	var gap := 0.030
+	var gap := 0.024
 	var font := ThemeDB.fallback_font
 
 	for i in range(n):
@@ -630,26 +631,25 @@ func _draw() -> void:
 		var a0 := a_mid - step * 0.5 + gap
 		var a1 := a_mid + step * 0.5 - gap
 
-		var bg := Color(0.08, 0.10, 0.14, 0.92)
-		var border := Color(0.22, 0.26, 0.32, 0.55)
+		var bg := RixofUI.graphite(0.90)
+		var accent_arc := Color(0, 0, 0, 0)
 		if not enabled:
-			bg = Color(0.06, 0.07, 0.10, 0.62)
-			border = Color(0.15, 0.18, 0.22, 0.40)
+			bg = RixofUI.graphite(0.54)
 		elif is_hov:
-			bg = Color(0.19, 0.23, 0.30, 0.96)
-			border = Color(0.42, 0.48, 0.56, 0.80)
+			bg = RixofUI.asphalt(0.96)
+			accent_arc = RixofUI.COL_ACCENT
 		elif is_active:
-			bg = Color(0.14, 0.18, 0.25, 0.96)
-			border = Color(0.36, 0.42, 0.52, 0.78)
+			bg = RixofUI.asphalt(0.94)
+			accent_arc = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.72)
 
-		var r_out := OUTER_RADIUS + (6.0 if is_hov else 0.0)
-		_draw_wedge(c, INNER_RADIUS + 6.0, r_out, a0, a1, bg, border)
+		var r_out := OUTER_RADIUS + (4.0 if is_hov else 0.0)
+		_draw_wedge(c, INNER_RADIUS + 4.0, r_out, a0, a1, bg, accent_arc)
 
-		var r_icon := lerpf(INNER_RADIUS + 6.0, r_out, 0.44)
-		var r_text := lerpf(INNER_RADIUS + 6.0, r_out, 0.72)
+		var r_icon := lerpf(INNER_RADIUS + 4.0, r_out, 0.44)
+		var r_text := lerpf(INNER_RADIUS + 4.0, r_out, 0.72)
 		var icon_pos := c + Vector2(cos(a_mid), sin(a_mid)) * r_icon
 		var text_pos := c + Vector2(cos(a_mid), sin(a_mid)) * r_text
-		var fg := (it.get("accent", Color(0.95, 0.97, 1.0)) as Color) if (is_active and enabled) else (Color(0.95, 0.97, 1.0, 1.0) if enabled else Color(0.45, 0.49, 0.55, 0.7))
+		var fg := RixofUI.COL_ACCENT if ((is_active or is_hov) and enabled) else (RixofUI.COL_TEXT if enabled else RixofUI.COL_TEXT_MUTED)
 
 		if menu_page == "drivetrain":
 			var anchor := c + Vector2(cos(a_mid), sin(a_mid)) * lerpf(INNER_RADIUS, r_out, 0.53)
@@ -696,16 +696,16 @@ func _draw() -> void:
 			draw_rect(rect, Color(0.07, 0.09, 0.12, 0.93))
 			draw_string(font, rect.position + Vector2(0, 19), hint, HORIZONTAL_ALIGNMENT_CENTER, width, 14)
 
-	# Center hub: BACK arrow on any sub-menu, X close on Root/FreeCam (single non-duplicated BACK!)
-	var hub_col := Color(0.22, 0.26, 0.33, 0.96) if hovered_idx == -2 else Color(0.10, 0.12, 0.17, 0.95)
+	# Center hub: BACK arrow on any sub-menu, X close on Root/FreeCam (flat borderless graphite hub!)
+	var hub_col := RixofUI.COL_ACCENT if hovered_idx == -2 else RixofUI.asphalt(0.96)
+	var hub_fg := RixofUI.COL_TEXT_DARK if hovered_idx == -2 else RixofUI.COL_TEXT
 	draw_circle(c, INNER_RADIUS, hub_col)
-	draw_arc(c, INNER_RADIUS, 0.0, TAU, 36, Color(0.30, 0.35, 0.42, 0.75), 1.8, true)
 	if menu_page not in ["root", "freecam"]:
-		draw_line(c + Vector2(9, -4), c + Vector2(-9, -4), Color(0.95, 0.97, 1.0), 2.4, true)
-		draw_polyline(PackedVector2Array([c + Vector2(-2, -10), c + Vector2(-9, -4), c + Vector2(-2, 2)]), Color(0.95, 0.97, 1.0), 2.4, true)
+		draw_line(c + Vector2(9, -4), c + Vector2(-9, -4), hub_fg, 2.4, true)
+		draw_polyline(PackedVector2Array([c + Vector2(-2, -10), c + Vector2(-9, -4), c + Vector2(-2, 2)]), hub_fg, 2.4, true)
 		var back_lbl := Loc.tr_text("BACK")
 		var back_w := font.get_string_size(back_lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 10).x
-		draw_string(font, c + Vector2(-back_w * 0.5, 19.0), back_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.80, 0.85, 0.92))
+		draw_string(font, c + Vector2(-back_w * 0.5, 19.0), back_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, hub_fg)
 	else:
-		draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), Color(0.95, 0.97, 1.0), 2.4, true)
-		draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), Color(0.95, 0.97, 1.0), 2.4, true)
+		draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), hub_fg, 2.4, true)
+		draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), hub_fg, 2.4, true)

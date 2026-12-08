@@ -1148,15 +1148,16 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
     const float wx = ct.GetWorldSizeX();
     const float wy = ct.GetWorldSizeY();
     const float wz = ct.GetWorldSizeZ();
-    if (wy <= 2.5f || ct.GetGridW() < 128)
+    const bool isFlatOrLow = (wy <= 2.5f || ct.GetGridW() < 128);
+    if (isFlatOrLow && wx < 256.0f && wz < 256.0f)
         return out;
 
-    const int hm_segs = std::max(64, std::min(ct.GetGridW() - 1, 1024));
+    const int hm_segs = isFlatOrLow ? 32 : std::max(64, std::min(ct.GetGridW() - 1, 1024));
     // Exact 1:1 alignment between visual chunk vertices and physics heightmap grid!
     // 513x513 -> div=8 (64x64/chunk = 512 total); 1025x1025 -> div=16 (64x64/chunk = 1024 total).
-    // ZERO visual-vs-physics bumps, dips, or sunken wheels on hills & canyon roads!
-    int div = (hm_segs >= 1024) ? 16 : ((hm_segs >= 256) ? 8 : std::clamp(grid_div, 2, 8));
-    if (hm_segs % div != 0)
+    // Flat/low-relief maps >= 256m -> 8x8 ultra-light frustum-culled chunks (4x4 quads/chunk) for mobile GPUs!
+    int div = isFlatOrLow ? 8 : ((hm_segs >= 1024) ? 16 : ((hm_segs >= 256) ? 8 : std::clamp(grid_div, 2, 8)));
+    if (!isFlatOrLow && hm_segs % div != 0)
     {
         for (int cand : {16, 12, 10, 8, 6, 4})
         {
@@ -1167,7 +1168,7 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
             }
         }
     }
-    int sub_segs = std::max(16, hm_segs / div);
+    int sub_segs = isFlatOrLow ? 4 : std::max(16, hm_segs / div);
     if ((sub_segs % 2) != 0) sub_segs += 1;
     const int lod_step = 2; // Crisp 2x LOD1 (never coarse 30m triangles!)
     const int lod_segs = sub_segs / lod_step;
@@ -3109,7 +3110,18 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
             nonFinite ? fallbackEye.z : eyePos.z);
         const bool drifted = hasFrameRef && (eyePos.distance(frameOrigin) > restDistFromFrame + 0.45f);
         if (cineDetached || nonFinite || drifted || eyePos.y < groundY + 0.14f)
+        {
             eyePos = fallbackEye;
+        }
+        else if (hasFrameRef)
+        {
+            // Keep authentic soft-body cinecam head bob (+/-4.5cm) while preventing weak cinecam springs
+            // from sagging under gravity into the seat/dash or popping through the roof liner!
+            const Ogre::Vector3 dynDelta = eyePos - fallbackEye;
+            const float dLen = dynDelta.length();
+            if (dLen > 0.045f)
+                eyePos = fallbackEye + dynDelta * (0.045f / dLen);
+        }
         const float safeGroundY = m_world.GetTerrainHeightAt(eyePos.x, eyePos.z);
         if (eyePos.y < safeGroundY + 0.16f)
             eyePos.y = safeGroundY + 0.16f;
@@ -3129,11 +3141,191 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
     return d;
 }
 
+namespace {
+
+enum class AuxLightRole { MAIN_LOW, MAIN_HIGH, FOG, BEACON };
+
+static std::string ToLowerAscii(std::string s)
+{
+    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+static bool ActorHasFrontHeadlightFlares(const RoR::Actor* a)
+{
+    if (!a || a->ar_num_nodes <= 0) return false;
+    const Ogre::Vector3 center = a->GetPosition();
+    Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
+    if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
+    for (const auto& fl : a->ar_flares)
+    {
+        if (fl.type != 'f') continue;
+        if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
+        const std::string lowMat = ToLowerAscii(fl.material);
+        if (lowMat.find("red") != std::string::npos || lowMat.find("tail") != std::string::npos ||
+            lowMat.find("brake") != std::string::npos || lowMat.find("amber") != std::string::npos ||
+            lowMat.find("blink") != std::string::npos)
+            continue;
+        const Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
+        const Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
+        const Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
+        const Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy;
+        if ((pos - center).dotProduct(fwd) > 0.15f)
+            return true;
+    }
+    return false;
+}
+
+static AuxLightRole ClassifyUserFlareRole(const RoR::Actor* a, size_t flareIdx, const RoR::Actor::FlareDef& fl, bool hasMainF)
+{
+    std::string combined = ToLowerAscii(fl.material);
+    if (a)
+    {
+        for (const auto& [idx, mat] : a->ar_flare_materials)
+        {
+            if (idx == static_cast<int>(flareIdx))
+            {
+                combined += " ";
+                combined += ToLowerAscii(mat);
+            }
+        }
+    }
+    if (combined.find("beacon") != std::string::npos || combined.find("strobe") != std::string::npos ||
+        combined.find("police") != std::string::npos || combined.find("emergency") != std::string::npos ||
+        fl.controlNumber == 4 || fl.controlNumber == 5)
+        return AuxLightRole::BEACON;
+    if (combined.find("fog") != std::string::npos || combined.find("worklight") != std::string::npos)
+        return AuxLightRole::FOG;
+    if (combined.find("highbeam") != std::string::npos || combined.find("hibeam") != std::string::npos ||
+        combined.find("high_beam") != std::string::npos)
+        return AuxLightRole::MAIN_HIGH;
+    // Authentic RoR convention: 'u' flares are independent user auxiliary lights (Fog/Aux)!
+    // When a vehicle ALREADY has standard 'f' headlights, ALL non-beacon 'u' flares (u:1, u:2, u:3, u:6+)
+    // belong to the independent Fog/Aux Lights toggle rather than turning on with headlights!
+    // Only legacy trucks with ZERO 'f' front headlights map u:1/u:2 to low/high beams.
+    if (hasMainF)
+        return AuxLightRole::FOG;
+    if (fl.controlNumber == 1)
+        return AuxLightRole::MAIN_LOW;
+    if (fl.controlNumber == 2 || fl.controlNumber == 3)
+        return AuxLightRole::MAIN_HIGH;
+    return AuxLightRole::FOG;
+}
+
+static float ComputeFlareHealth(const RoR::Actor* a, const RoR::Actor::FlareDef& fl)
+{
+    if (!a || a->ar_exploded) return 0.0f;
+    if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
+        return 0.0f;
+    if (fl.refNode >= static_cast<int>(a->ar_initial_node_positions.size()) ||
+        fl.xNode >= static_cast<int>(a->ar_initial_node_positions.size()) ||
+        fl.yNode >= static_cast<int>(a->ar_initial_node_positions.size()))
+        return 1.0f;
+
+    const Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
+    const Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
+    const Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
+    const Ogre::Vector3 nrm = dy.crossProduct(dx).normalisedCopy();
+    const Ogre::Vector3 flarePos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.05f * fl.offsetZ * nrm;
+
+    // If the flare uses a distant central chassis frame (e.g. ref=7,9,6 with offsetX=+2.16 for a rear taillight),
+    // locate the true rest-pose lamp housing node(s) using ar_initial_node_positions so even after a 1m crumple
+    // we evaluate real housing deformation right at that headlight or taillight (never an unrelated suspension node)!
+    const Ogre::Vector3& rRef = a->ar_initial_node_positions[fl.refNode];
+    const Ogre::Vector3 rDx = a->ar_initial_node_positions[fl.xNode] - rRef;
+    const Ogre::Vector3 rDy = a->ar_initial_node_positions[fl.yNode] - rRef;
+    const Ogre::Vector3 rNrm = rDy.crossProduct(rDx).normalisedCopy();
+    const Ogre::Vector3 flareRestPos = rRef + fl.offsetX * rDx + fl.offsetY * rDy + fl.offsetZ * rNrm;
+    if (flareRestPos.distance(rRef) > 0.70f)
+    {
+        int bestA = -1, bestB = -1;
+        float d2A = 1e30f, d2B = 1e30f;
+        const int nInit = std::min(a->ar_num_nodes, static_cast<int>(a->ar_initial_node_positions.size()));
+        for (int ni = 0; ni < nInit; ++ni)
+        {
+            const auto& nd = a->ar_nodes[ni];
+            if (nd.nd_tyre_node || nd.nd_rim_node || nd.nd_cinecam_node || nd.nd_no_ground_contact) continue;
+            const float d2 = a->ar_initial_node_positions[ni].squaredDistance(flareRestPos);
+            if (d2 < d2A) { d2B = d2A; bestB = bestA; d2A = d2; bestA = ni; }
+            else if (d2 < d2B) { d2B = d2; bestB = ni; }
+        }
+        if (bestA >= 0)
+        {
+            float maxBeamStrain = 0.0f;
+            bool brokenHousing = false;
+            bool nodeDmg = a->ar_nodes[bestA].nd_damaged || (bestB >= 0 && d2B < 0.64f && a->ar_nodes[bestB].nd_damaged);
+            const auto* pA = &a->ar_nodes[bestA];
+            const auto* pB = (bestB >= 0 && d2B < 0.64f) ? &a->ar_nodes[bestB] : nullptr;
+            for (int bi = 0; bi < a->ar_num_beams; ++bi)
+            {
+                const auto& bm = a->ar_beams[bi];
+                const bool touches = (bm.p1 == pA || bm.p2 == pA || (pB && (bm.p1 == pB || bm.p2 == pB)));
+                if (!touches) continue;
+                if (bm.bm_disabled || bm.bm_type == RoR::BEAM_VIRTUAL) continue;
+                if (bm.bm_broken) { brokenHousing = true; break; }
+                if (bm.refL > 0.05f)
+                {
+                    const float st = std::fabs(bm.L - bm.refL) / bm.refL;
+                    if (st > maxBeamStrain) maxBeamStrain = st;
+                }
+            }
+            if (brokenHousing || maxBeamStrain > 0.085f || (nodeDmg && maxBeamStrain > 0.025f))
+                return 0.0f;
+            if (maxBeamStrain > 0.050f || (nodeDmg && maxBeamStrain > 0.015f))
+            {
+                const float flk = std::sin(a->ar_beacon_timer * 37.0f + static_cast<float>(bestA) * 1.7f);
+                return (flk > 0.15f) ? 0.55f : 0.0f;
+            }
+            return 1.0f;
+        }
+    }
+
+    const Ogre::Vector3& r0 = a->ar_initial_node_positions[fl.refNode];
+    const float restLx = r0.distance(a->ar_initial_node_positions[fl.xNode]);
+    const float restLy = r0.distance(a->ar_initial_node_positions[fl.yNode]);
+    const float curLx = dx.length();
+    const float curLy = dy.length();
+    const float strainX = (restLx > 0.05f) ? std::fabs(curLx - restLx) / restLx : 0.0f;
+    const float strainY = (restLy > 0.05f) ? std::fabs(curLy - restLy) / restLy : 0.0f;
+    const float maxStrain = std::max(strainX, strainY);
+    const bool nodeDmg = a->ar_nodes[fl.refNode].nd_damaged || a->ar_nodes[fl.xNode].nd_damaged || a->ar_nodes[fl.yNode].nd_damaged;
+
+    bool brokenHousing = false;
+    if (nodeDmg && a->GetBrokenBeamCount() > 0)
+    {
+        const auto* refPtr = &a->ar_nodes[fl.refNode];
+        for (int bi = 0; bi < a->ar_num_beams; ++bi)
+        {
+            if (a->ar_beams[bi].bm_broken && (a->ar_beams[bi].p1 == refPtr || a->ar_beams[bi].p2 == refPtr))
+            {
+                brokenHousing = true;
+                break;
+            }
+        }
+    }
+    if (brokenHousing || maxStrain > 0.095f || (nodeDmg && maxStrain > 0.035f))
+        return 0.0f;
+    if (maxStrain > 0.060f || (nodeDmg && maxStrain > 0.020f))
+    {
+        const float flk = std::sin(a->ar_beacon_timer * 37.0f + static_cast<float>(fl.refNode) * 1.7f);
+        return (flk > 0.15f) ? 0.55f : 0.0f;
+    }
+    return 1.0f;
+}
+
+} // anonymous namespace
+
 Array RoRSimulationNode::get_headlight_transforms() const
 {
     Array out;
     const auto* a = m_world.GetActor();
     if (!a || a->ar_num_nodes <= 0) return out;
+
+    const bool hasPower = a->HasIgnitionContact();
+    const bool mainOn = hasPower && (a->ar_headlight_mode >= 1 || a->ar_headlights_on);
+    const bool highOn = hasPower && (a->ar_headlight_mode >= 2);
+    const bool fogOn  = hasPower && a->ar_fog_lights_on;
+    if (!mainOn && !fogOn) return out;
 
     Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
     if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
@@ -3152,10 +3344,8 @@ Array RoRSimulationNode::get_headlight_transforms() const
     );
 
     const Ogre::Vector3 center = a->GetPosition();
+    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
 
-    // 1. Collect real forward-facing front light sources from .truck flares (both 'f' and user 'u' headlights/aux lights!)
-    //    Split into primary lower headlights (grille/bumper level) vs secondary/roof/aux lights so roof cab markers
-    //    never hijack primary road beams and multi-lamp vehicles illuminate cleanly with up to 4 SpotLights!
     float minNodeUp = 1e9f, maxNodeUp = -1e9f;
     for (int i = 0; i < a->ar_num_nodes; ++i)
     {
@@ -3168,14 +3358,16 @@ Array RoRSimulationNode::get_headlight_transforms() const
     const float roofSplitUp = minNodeUp + bodyH * 0.62f;
 
     std::vector<Ogre::Vector3> primaryFront;
-    std::vector<Ogre::Vector3> auxFront;
-    for (const auto& fl : a->ar_flares)
+    std::vector<Ogre::Vector3> highFront;
+    std::vector<Ogre::Vector3> fogFront;
+    bool hadAnyFrontFlare = false;
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
+        const auto& fl = a->ar_flares[fi];
         const bool isMainType = (fl.type == 'f');
-        const bool isUserFront = (fl.type == 'u' && (fl.controlNumber == 1 || fl.controlNumber == 2 || fl.controlNumber == 3 || fl.controlNumber >= 6));
-        if (!isMainType && !isUserFront) continue;
-        std::string lowMat = fl.material;
-        Ogre::StringUtil::toLowerCase(lowMat);
+        const bool isUserType = (fl.type == 'u');
+        if (!isMainType && !isUserType) continue;
+        const std::string lowMat = ToLowerAscii(fl.material);
         if (lowMat.find("red") != std::string::npos || lowMat.find("tail") != std::string::npos ||
             lowMat.find("brake") != std::string::npos || lowMat.find("beacon") != std::string::npos ||
             lowMat.find("strobe") != std::string::npos || lowMat.find("blink") != std::string::npos ||
@@ -3190,12 +3382,24 @@ Array RoRSimulationNode::get_headlight_transforms() const
         const Ogre::Vector3 rel = pos - center;
         if (rel.dotProduct(fwd) <= 0.20f)
             continue;
+        hadAnyFrontFlare = true;
+        // Destroyed headlight housing kills its 3D SpotLight3D road beam immediately!
+        if (ComputeFlareHealth(a, fl) <= 0.05f)
+            continue;
         const float relUp = rel.dotProduct(up);
-        const bool isRoofOrAux = (relUp > roofSplitUp) || (fl.type == 'u' && fl.controlNumber >= 2);
-        if (isRoofOrAux)
-            auxFront.push_back(pos);
+        if (isUserType)
+        {
+            const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
+            if (role == AuxLightRole::BEACON) continue;
+            if (role == AuxLightRole::FOG) { if (fogOn) fogFront.push_back(pos); }
+            else if (role == AuxLightRole::MAIN_HIGH) { if (highOn) highFront.push_back(pos); }
+            else { if (mainOn) primaryFront.push_back(pos); }
+        }
         else
-            primaryFront.push_back(pos);
+        {
+            if (relUp > roofSplitUp) { if (highOn) highFront.push_back(pos); }
+            else { if (mainOn) primaryFront.push_back(pos); }
+        }
     }
 
     auto appendPair = [&](const std::vector<Ogre::Vector3>& pts) {
@@ -3219,13 +3423,12 @@ Array RoRSimulationNode::get_headlight_transforms() const
         out.append(Transform3D(basis, Vector3(rightP.x, rightP.y, rightP.z)));
     };
 
-    if (!primaryFront.empty() || !auxFront.empty())
+    if (hadAnyFrontFlare)
     {
         appendPair(primaryFront);
-        if (primaryFront.empty() || a->ar_headlight_mode >= 2 || a->ar_fog_lights_on)
-            appendPair(auxFront);
-        if (!out.is_empty())
-            return out;
+        appendPair(fogFront);
+        appendPair(highFront);
+        return out;
     }
 
     // 2. Generic fallback for vehicles without forward 'f' flares: derive symmetric front headlight positions from chassis bounds
@@ -3279,10 +3482,15 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
     Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
     if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
 
+    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
     bool hasFrontFlare = false;
-    for (const auto& fl : a->ar_flares)
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
+        const auto& fl = a->ar_flares[fi];
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
+            continue;
+        const float health = ComputeFlareHealth(a, fl);
+        if (health <= 0.05f)
             continue;
         Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
         Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
@@ -3310,8 +3518,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         else if (fl.type == 'f')
         {
             active = headlights;
-            std::string lowMat = fl.material;
-            Ogre::StringUtil::toLowerCase(lowMat);
+            std::string lowMat = ToLowerAscii(fl.material);
             bool isRear = ((pos - center).dotProduct(fwd) < 0.0f) || (lowMat.find("red") != std::string::npos);
             if (isRear)
                 col = Color(1.0f, 0.12f, 0.08f, 1.0f);
@@ -3336,15 +3543,31 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         }
         else if (fl.type == 'u')
         {
-            if (fl.controlNumber == 1 || fl.controlNumber == 2 || fl.controlNumber == 3 || fl.controlNumber == 6)
+            const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
+            if (role == AuxLightRole::BEACON)
             {
-                active = headlights;
-                col = Color(1.0f, 0.96f, 0.84f, 1.0f);
+                const bool strobeBlink = (fl.controlNumber == 5) ? (std::fmod(a->ar_beacon_timer, 0.42f) < 0.21f) : true;
+                active = hasPower && a->ar_beacons_on && strobeBlink;
+                col = Color(1.0f, 0.54f, 0.04f, 1.0f);
+                ftype = "s";
+            }
+            else if (role == AuxLightRole::FOG)
+            {
+                active = hasPower && a->ar_fog_lights_on;
+                col = Color(1.0f, 0.92f, 0.74f, 1.0f);
                 ftype = "u";
+            }
+            else if (role == AuxLightRole::MAIN_HIGH)
+            {
+                active = hasPower && (a->ar_headlight_mode >= 2);
+                col = Color(0.94f, 0.97f, 1.0f, 1.0f);
+                ftype = "f";
             }
             else
             {
-                continue;
+                active = headlights;
+                col = Color(1.0f, 0.96f, 0.84f, 1.0f);
+                ftype = "f";
             }
         }
         else
@@ -3429,65 +3652,22 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         }
     }
 
-    for (const auto& fl : a->ar_flares)
+    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
+        const auto& fl = a->ar_flares[fi];
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
             continue;
-        std::string matLow = fl.material;
-        for (char& ch : matLow) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        const std::string matLow = ToLowerAscii(fl.material);
         if (matLow.find("invis") != std::string::npos || matLow == "tracks/trans") continue;
+
+        const float lampHealth = ComputeFlareHealth(a, fl);
+        if (lampHealth <= 0.01f)
+            continue;
 
         Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
         Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
         Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
-
-        // Realistic crash lamp failure (like BeamNG): if the headlight/taillight housing crumpled
-        // (>12% strain, OR damaged housing node with >5.5% deformation, OR a broken beam right at refNode), the bulb breaks!
-        float lampHealth = 1.0f;
-        if (a->ar_exploded)
-        {
-            lampHealth = 0.0f;
-        }
-        else if (fl.refNode < static_cast<int>(a->ar_initial_node_positions.size()) &&
-                 fl.xNode < static_cast<int>(a->ar_initial_node_positions.size()) &&
-                 fl.yNode < static_cast<int>(a->ar_initial_node_positions.size()))
-        {
-            const Ogre::Vector3& r0 = a->ar_initial_node_positions[fl.refNode];
-            const float restLx = r0.distance(a->ar_initial_node_positions[fl.xNode]);
-            const float restLy = r0.distance(a->ar_initial_node_positions[fl.yNode]);
-            const float curLx = dx.length();
-            const float curLy = dy.length();
-            const float strainX = (restLx > 0.05f) ? std::fabs(curLx - restLx) / restLx : 0.0f;
-            const float strainY = (restLy > 0.05f) ? std::fabs(curLy - restLy) / restLy : 0.0f;
-            const float maxStrain = std::max(strainX, strainY);
-            const bool nodeDmg = a->ar_nodes[fl.refNode].nd_damaged || a->ar_nodes[fl.xNode].nd_damaged || a->ar_nodes[fl.yNode].nd_damaged;
-            bool brokenHousing = false;
-            if (nodeDmg && a->GetBrokenBeamCount() > 0)
-            {
-                const auto* refPtr = &a->ar_nodes[fl.refNode];
-                for (int bi = 0; bi < a->ar_num_beams; ++bi)
-                {
-                    if (a->ar_beams[bi].bm_broken && (a->ar_beams[bi].p1 == refPtr || a->ar_beams[bi].p2 == refPtr))
-                    {
-                        brokenHousing = true;
-                        break;
-                    }
-                }
-            }
-            if (brokenHousing || maxStrain > 0.095f || (nodeDmg && maxStrain > 0.035f))
-            {
-                lampHealth = 0.0f;
-            }
-            else if (maxStrain > 0.065f || (nodeDmg && maxStrain > 0.022f))
-            {
-                // Damaged housing flickers erratically before dying completely
-                const float flk = std::sin(a->ar_beacon_timer * 37.0f + static_cast<float>(fl.refNode) * 1.7f);
-                lampHealth = (flk > 0.15f) ? 0.55f : 0.0f;
-            }
-        }
-        if (lampHealth <= 0.01f)
-            continue;
-
         Ogre::Vector3 nrm = dy.crossProduct(dx).normalisedCopy();
         Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.05f * fl.offsetZ * nrm;
 
@@ -3545,10 +3725,8 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         }
         else if (fl.type == 'u')
         {
-            const bool isBeaconMat = (matLow.find("beacon") != std::string::npos || fl.controlNumber == 4 || fl.controlNumber == 5);
-            const bool isHighCtrl = (fl.controlNumber == 2 || fl.controlNumber == 3);
-            const bool isMainCtrl = (fl.controlNumber == 1);
-            if (isBeaconMat)
+            const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
+            if (role == AuxLightRole::BEACON)
             {
                 const bool strobeBlink = (fl.controlNumber == 5) ? (std::fmod(a->ar_beacon_timer, 0.42f) < 0.21f) : true;
                 active = hasPower && a->ar_beacons_on && strobeBlink;
@@ -3556,28 +3734,28 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 col = Color(1.0f, 0.54f, 0.04f, 1.0f);
                 energy = 2.4f;
             }
-            else if (isHighCtrl)
+            else if (role == AuxLightRole::MAIN_HIGH)
             {
                 active = hasPower && (a->ar_headlight_mode >= 2);
                 effType = 'f';
                 col = Color(0.94f, 0.97f, 1.0f, 1.0f);
                 energy = 3.2f;
             }
-            else if (isMainCtrl)
+            else if (role == AuxLightRole::MAIN_LOW)
             {
                 active = hasPower && (a->ar_headlight_mode >= 1);
                 effType = 'f';
-                // Subtle parking/DRL corner on cars (e.g. MV4 u:1 tracks/blinkflare size=0.26) vs full main beam on trucks (Scania u:1)
                 const bool isAmberPark = (matLow.find("blink") != std::string::npos || matLow.find("amber") != std::string::npos);
                 col = isAmberPark ? Color(1.0f, 0.62f, 0.16f, 1.0f) : Color(1.0f, 0.96f, 0.90f, 1.0f);
                 energy = isAmberPark ? 0.28f : ((a->ar_headlight_mode >= 2) ? 3.2f : 2.4f);
             }
             else
             {
+                // Independent RoR Fog / Aux Light ('u' flare) — toggled ONLY by Fog Lights, distinct effType='u'!
                 active = hasPower && a->ar_fog_lights_on;
-                effType = 'f';
-                col = Color(1.0f, 0.90f, 0.72f, 1.0f);
-                energy = 1.6f;
+                effType = 'u';
+                col = Color(1.0f, 0.92f, 0.74f, 1.0f);
+                energy = 2.2f;
             }
         }
         else if (fl.type == 'l')
@@ -4249,28 +4427,25 @@ static void DetectVehicleAuxLights(const RoR::Actor* a, bool& outHasFog, bool& o
     outHasFog = false;
     outHasBeacons = false;
     if (!a) return;
-    auto toLow = [](std::string s) {
-        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        return s;
-    };
-    for (const auto& fl : a->ar_flares)
+    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
-        std::string m = toLow(fl.material);
+        const auto& fl = a->ar_flares[fi];
+        const std::string m = ToLowerAscii(fl.material);
         if (m.find("beacon") != std::string::npos || m.find("strobe") != std::string::npos)
             outHasBeacons = true;
         if (m.find("fog") != std::string::npos || m.find("worklight") != std::string::npos)
             outHasFog = true;
         if (fl.type == 'u')
         {
-            if (fl.controlNumber == 4 || fl.controlNumber == 5)
-                outHasBeacons = true;
-            else if (fl.controlNumber >= 6)
-                outHasFog = true;
+            const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
+            if (role == AuxLightRole::BEACON) outHasBeacons = true;
+            else if (role == AuxLightRole::FOG) outHasFog = true;
         }
     }
     for (const auto& [idx, mat] : a->ar_flare_materials)
     {
-        std::string m = toLow(mat);
+        const std::string m = ToLowerAscii(mat);
         if (m.find("fog") != std::string::npos || m.find("worklight") != std::string::npos)
             outHasFog = true;
         if (m.find("beacon") != std::string::npos || m.find("strobe") != std::string::npos)
@@ -4285,9 +4460,11 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     if (!a) return d;
     bool hasFog = false, hasBeacons = false;
     DetectVehicleAuxLights(a, hasFog, hasBeacons);
+    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
     const bool hasPwr = a->HasEngine() ? a->HasIgnitionContact() : a->ar_trailer_has_power;
     const bool reversing = a->HasEngine() ? (a->ar_engine->getGear() < 0) : a->ar_trailer_reverse_light;
     d["has_power"] = hasPwr;
+    d["has_main_f"] = hasMainF;
     d["has_fog_lights"] = hasFog;
     d["has_beacons"] = hasBeacons;
     d["braking"] = hasPwr && (a->ar_brake > 0.1f);
@@ -4299,6 +4476,39 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     d["beacon_phase"] = hasPwr && hasBeacons && a->ar_beacons_on && (std::fmod(a->ar_beacon_timer, 0.42f) < 0.21f);
     d["blinker_mode"] = hasPwr ? a->ar_blinker_mode : 0;
     d["blinker_phase"] = hasPwr && a->ar_blinker_phase;
+
+    // Live per-material & per-end lamp crash health (so smashed headlights, taillights, blinkers & fog lamps genuinely go dark!)
+    Dictionary matHealth;
+    float frontSum = 0.0f, rearSum = 0.0f;
+    int frontCnt = 0, rearCnt = 0;
+    const Ogre::Vector3 ctr = a->GetOrbitCenter();
+    const Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
+    {
+        const auto& fl = a->ar_flares[fi];
+        if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
+        const float h = ComputeFlareHealth(a, fl);
+        const Ogre::Vector3 pR = a->ar_nodes[fl.refNode].AbsPosition;
+        const Ogre::Vector3 fPos = pR + fl.offsetX * (a->ar_nodes[fl.xNode].AbsPosition - pR) + fl.offsetY * (a->ar_nodes[fl.yNode].AbsPosition - pR);
+        const bool isFront = (fPos - ctr).dotProduct(fwd) >= 0.0f;
+        if (isFront) { frontSum += h; frontCnt++; }
+        else { rearSum += h; rearCnt++; }
+    }
+    for (const auto& [fidx, mname] : a->ar_flare_materials)
+    {
+        if (fidx >= 0 && fidx < static_cast<int>(a->ar_flares.size()))
+        {
+            const float h = ComputeFlareHealth(a, a->ar_flares[static_cast<size_t>(fidx)]);
+            const String k(ToLowerAscii(mname).c_str());
+            if (matHealth.has(k))
+                matHealth[k] = std::max(static_cast<float>(matHealth[k]), h);
+            else
+                matHealth[k] = h;
+        }
+    }
+    d["mat_health"] = matHealth;
+    d["front_health"] = (frontCnt > 0) ? (frontSum / static_cast<float>(frontCnt)) : (a->ar_exploded ? 0.0f : 1.0f);
+    d["rear_health"] = (rearCnt > 0) ? (rearSum / static_cast<float>(rearCnt)) : (a->ar_exploded ? 0.0f : 1.0f);
     return d;
 }
 

@@ -4237,7 +4237,7 @@ void Actor::RecalculateNodeMasses()
 
     for (int i = 0; i < ar_num_nodes; i++)
     {
-        if (!ar_nodes[i].nd_tyre_node &&
+        if (!ar_nodes[i].nd_tyre_node && !ar_nodes[i].nd_cinecam_node &&
             !(ar_minimass_skip_loaded_nodes && ar_nodes[i].nd_loaded_mass) &&
             ar_nodes[i].mass < ar_minimass[i])
         {
@@ -11047,32 +11047,42 @@ void Actor::BuildLitePartTable()
         ps.halfRadius = Math::Clamp(0.5f * std::max(pmax.x - pmin.x, pmax.z - pmin.z), 0.22f, 0.72f);
         const std::string low = LiteToLower(fb.GetMeshName());
 
-        if (low.find("hood") != std::string::npos || low.find("bonnet") != std::string::npos)
+        // Count non-tyre vehicle nodes once to reject full-chassis meshes (e.g. intercarpet_trunk using chassis forset)
+        int totalNonTyre = 0;
+        for (int ni = 0; ni < ar_num_nodes; ++ni)
+            if (!ar_nodes[ni].nd_tyre_node && !ar_nodes[ni].nd_rim_node && !ar_nodes[ni].nd_cinecam_node) totalNonTyre++;
+        const bool isChassisSized = (totalNonTyre > 20 && static_cast<int>(fb.GetUsedNodes().size()) > (totalNonTyre * 45) / 100);
+        const bool isInteriorFloor = (low.find("carpet") != std::string::npos || low.find("intercarpet") != std::string::npos || low.find("floor") != std::string::npos);
+
+        if (!isChassisSized && !isInteriorFloor)
         {
-            ps.kind = LitePartState::PART_HOOD;
-        }
-        else if (low.find("trunk") != std::string::npos || low.find("tailgate") != std::string::npos ||
-                 low.find("boot") != std::string::npos || low.find("hatch") != std::string::npos)
-        {
-            ps.kind = LitePartState::PART_TRUNK;
-        }
-        else if (low.find("fbump") != std::string::npos || low.find("frontbump") != std::string::npos ||
-                 low.find("f_bump") != std::string::npos || low.find("bumperf") != std::string::npos ||
-                 (low.find("bump") != std::string::npos && ps.centerLocal.x > 0.35f))
-        {
-            ps.kind = LitePartState::PART_FRONT_BUMPER;
-        }
-        else if (low.find("rbump") != std::string::npos || low.find("rearbump") != std::string::npos ||
-                 low.find("r_bump") != std::string::npos || low.find("bumperr") != std::string::npos ||
-                 (low.find("bump") != std::string::npos && ps.centerLocal.x < -0.35f))
-        {
-            ps.kind = LitePartState::PART_REAR_BUMPER;
-        }
-        else if (low.find("door") != std::string::npos)
-        {
-            // Only swing single-sided door meshes; combined L+R door meshes use commands2 so they never clip!
-            if (!(pmin.z < -0.35f && pmax.z > 0.35f))
-                ps.kind = (ps.centerLocal.z < 0.0f) ? LitePartState::PART_DOOR_LEFT : LitePartState::PART_DOOR_RIGHT;
+            if (low.find("hood") != std::string::npos || low.find("bonnet") != std::string::npos)
+            {
+                ps.kind = LitePartState::PART_HOOD;
+            }
+            else if (low.find("trunk") != std::string::npos || low.find("tailgate") != std::string::npos ||
+                     low.find("boot") != std::string::npos || low.find("hatch") != std::string::npos)
+            {
+                ps.kind = LitePartState::PART_TRUNK;
+            }
+            else if (low.find("fbump") != std::string::npos || low.find("frontbump") != std::string::npos ||
+                     low.find("f_bump") != std::string::npos || low.find("bumperf") != std::string::npos ||
+                     (low.find("bump") != std::string::npos && ps.centerLocal.x > 0.35f))
+            {
+                ps.kind = LitePartState::PART_FRONT_BUMPER;
+            }
+            else if (low.find("rbump") != std::string::npos || low.find("rearbump") != std::string::npos ||
+                     low.find("r_bump") != std::string::npos || low.find("bumperr") != std::string::npos ||
+                     (low.find("bump") != std::string::npos && ps.centerLocal.x < -0.35f))
+            {
+                ps.kind = LitePartState::PART_REAR_BUMPER;
+            }
+            else if (low.find("door") != std::string::npos)
+            {
+                // Only swing single-sided door meshes; combined L+R door meshes use commands2 so they never clip!
+                if (!(pmin.z < -0.35f && pmax.z > 0.35f))
+                    ps.kind = (ps.centerLocal.z < 0.0f) ? LitePartState::PART_DOOR_LEFT : LitePartState::PART_DOOR_RIGHT;
+            }
         }
 
         const int k = static_cast<int>(ps.kind);
@@ -11082,6 +11092,63 @@ void Actor::BuildLitePartTable()
             grpMin[k].x = std::min(grpMin[k].x, pmin.x); grpMax[k].x = std::max(grpMax[k].x, pmax.x);
             grpMin[k].y = std::min(grpMin[k].y, pmin.y); grpMax[k].y = std::max(grpMax[k].y, pmax.y);
             grpMin[k].z = std::min(grpMin[k].z, pmin.z); grpMax[k].z = std::max(grpMax[k].z, pmax.z);
+        }
+    }
+
+    // Topology forset propagation pass: ANY companion sub-mesh sharing >= 60% of its used nodes with a hinged panel
+    // (trunk-mounted taillights, reverse lenses, spoilers, badges, license plates, door glass, mirrors, hood vents)
+    // automatically joins that panel so opening the trunk/door NEVER leaves lights or trim floating behind!
+    {
+        std::vector<std::vector<NodeNum_t>> grpNodes(7);
+        int totalNonTyre = 0;
+        for (int ni = 0; ni < ar_num_nodes; ++ni)
+            if (!ar_nodes[ni].nd_tyre_node && !ar_nodes[ni].nd_rim_node && !ar_nodes[ni].nd_cinecam_node) totalNonTyre++;
+
+        for (size_t i = 0; i < ar_flexbodies.size(); ++i)
+        {
+            const int k = static_cast<int>(m_lite.parts[i].kind);
+            if (k <= 0 || k >= 7) continue;
+            const auto& u = ar_flexbodies[i].GetUsedNodes();
+            grpNodes[k].insert(grpNodes[k].end(), u.begin(), u.end());
+        }
+        for (int k = 1; k < 7; ++k)
+        {
+            std::sort(grpNodes[k].begin(), grpNodes[k].end());
+            grpNodes[k].erase(std::unique(grpNodes[k].begin(), grpNodes[k].end()), grpNodes[k].end());
+        }
+        for (size_t i = 0; i < ar_flexbodies.size(); ++i)
+        {
+            if (m_lite.parts[i].kind != LitePartState::PART_BODY) continue;
+            const auto& u = ar_flexbodies[i].GetUsedNodes();
+            if (u.empty()) continue;
+            if (totalNonTyre > 20 && static_cast<int>(u.size()) > (totalNonTyre * 40) / 100) continue;
+            int bestK = 0;
+            float bestFrac = 0.0f;
+            for (int k = 1; k < 7; ++k)
+            {
+                if (grpNodes[k].empty()) continue;
+                int overlap = 0;
+                for (NodeNum_t nid : u)
+                {
+                    if (std::binary_search(grpNodes[k].begin(), grpNodes[k].end(), nid))
+                        overlap++;
+                }
+                const float frac = static_cast<float>(overlap) / static_cast<float>(u.size());
+                if (frac >= 0.60f && frac > bestFrac)
+                {
+                    bestFrac = frac;
+                    bestK = k;
+                }
+            }
+            if (bestK > 0)
+            {
+                m_lite.parts[i].kind = static_cast<LitePartState::Kind>(bestK);
+                hasGrp[bestK] = true;
+                const Vector3& cl = m_lite.parts[i].centerLocal;
+                grpMin[bestK].x = std::min(grpMin[bestK].x, cl.x); grpMax[bestK].x = std::max(grpMax[bestK].x, cl.x);
+                grpMin[bestK].y = std::min(grpMin[bestK].y, cl.y); grpMax[bestK].y = std::max(grpMax[bestK].y, cl.y);
+                grpMin[bestK].z = std::min(grpMin[bestK].z, cl.z); grpMax[bestK].z = std::max(grpMax[bestK].z, cl.z);
+            }
         }
     }
 
@@ -12895,6 +12962,9 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
 
         Vector3 handlePos = Vector3::ZERO;
         int cnt = 0;
+        // Prefer the moving panel's own exterior node (further from chassis center than the fixed chassis anchor)
+        // so the 3D door/hood/trunk trigger sits right on the real panel instead of buried inside the dashboard/footwell!
+        std::vector<int> movingNodes;
         for (const auto& br : cp.beamRefs)
         {
             if (br.beamIdx >= 0 && br.beamIdx < ar_num_beams)
@@ -12902,7 +12972,11 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
                 const auto& b = ar_beams[br.beamIdx];
                 if (b.p1 && b.p2)
                 {
-                    handlePos += 0.5f * (b.p1->AbsPosition + b.p2->AbsPosition);
+                    const float d1 = b.p1->AbsPosition.squaredDistance(chassisPos);
+                    const float d2 = b.p2->AbsPosition.squaredDistance(chassisPos);
+                    const node_t* outer = (d2 >= d1) ? b.p2 : b.p1;
+                    movingNodes.push_back(outer->pos);
+                    handlePos += outer->AbsPosition;
                     cnt++;
                 }
             }
@@ -12910,12 +12984,40 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
         const float cmdProgress = ComputeCommandPairProgress(cp);
         if (cnt <= 0) continue;
         handlePos /= static_cast<float>(cnt);
-        // Push slightly outward toward nearest side so handle floats outside the door surface!
+        // Refine handlePos using the actual panel FlexBody nodes attached to movingNodes (if any non-chassis FlexBody owns them!)
+        if (!movingNodes.empty() && !ar_flexbodies.empty())
+        {
+            int totalNonTyre = 0;
+            for (int ni = 0; ni < ar_num_nodes; ++ni)
+                if (!ar_nodes[ni].nd_tyre_node && !ar_nodes[ni].nd_rim_node && !ar_nodes[ni].nd_cinecam_node) totalNonTyre++;
+            Vector3 fbSum = Vector3::ZERO;
+            int fbCnt = 0;
+            for (const auto& fb : ar_flexbodies)
+            {
+                const auto& u = fb.GetUsedNodes();
+                if (u.empty() || (totalNonTyre > 20 && static_cast<int>(u.size()) > (totalNonTyre * 35) / 100)) continue;
+                bool matched = false;
+                for (int mn : movingNodes)
+                {
+                    if (std::binary_search(u.begin(), u.end(), static_cast<NodeNum_t>(mn))) { matched = true; break; }
+                }
+                if (matched)
+                {
+                    for (NodeNum_t nid : u)
+                    {
+                        if (nid < ar_num_nodes) { fbSum += ar_nodes[nid].AbsPosition; fbCnt++; }
+                    }
+                }
+            }
+            if (fbCnt > 0)
+                handlePos = fbSum / static_cast<float>(fbCnt);
+        }
+        // Push slightly outward toward nearest side so handle floats cleanly just outside the door surface!
         Vector3 rel = handlePos - chassisPos;
         const float fwdDot = rel.dotProduct(fwd);
         const float sideDot = rel.dotProduct(right);
-        if (std::fabs(sideDot) > 0.15f)
-            handlePos += right * ((sideDot > 0.0f ? 1.0f : -1.0f) * 0.28f);
+        if (std::fabs(sideDot) > 0.25f)
+            handlePos += right * ((sideDot > 0.0f ? 1.0f : -1.0f) * 0.14f);
 
         // Classify which panel kind this authentic commands2 pair owns
         if (lowDesc.find("hood") != std::string::npos || lowDesc.find("bonnet") != std::string::npos)

@@ -124,58 +124,58 @@ script = ExtResource("2_gauges")
 [node name="MainMenuPanel" type="PanelContainer" parent="UILayer"]
 anchors_preset = 9
 anchor_bottom = 1.0
-offset_left = 36.0
-offset_top = 28.0
-offset_right = 446.0
-offset_bottom = -28.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 348.0
+offset_bottom = 0.0
 grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="UILayer/MainMenuPanel"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 8
 
 [node name="BrandTopSpace" type="Control" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 14)
+custom_minimum_size = Vector2(0, 18)
 layout_mode = 2
 
 [node name="AccentBar" type="ColorRect" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(68, 5)
+custom_minimum_size = Vector2(52, 3)
 layout_mode = 2
 size_flags_horizontal = 0
-color = Color(0.92, 0.40, 0.12, 0.96)
+color = Color(1, 0.5843, 0, 1)
 
 [node name="Title" type="Label" parent="UILayer/MainMenuPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
-theme_override_font_sizes/font_size = 54
+theme_override_colors/font_color = Color(0.949, 0.9569, 0.9725, 1)
+theme_override_font_sizes/font_size = 50
 text = "RIXOF"
 
 [node name="AuthorBadge" type="Label" parent="UILayer/MainMenuPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.82, 0.52, 0.30, 0.92)
-theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.5569, 0.5882, 0.6275, 1)
+theme_override_font_sizes/font_size = 12
 text = "BY SKRINVEX"
 
 [node name="MenuGap" type="Control" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 
 [node name="BtnPlay" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 74)
+custom_minimum_size = Vector2(0, 62)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 21
 text = "PLAY"
 
 [node name="BtnGarage" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 62)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-theme_override_font_sizes/font_size = 19
+theme_override_font_sizes/font_size = 18
 text = "GARAGE"
 
 [node name="BtnSettings" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 62)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-theme_override_font_sizes/font_size = 19
+theme_override_font_sizes/font_size = 18
 text = "SETTINGS"
 
 [node name="BottomSpacer" type="Control" parent="UILayer/MainMenuPanel/VBox"]
@@ -183,9 +183,9 @@ layout_mode = 2
 size_flags_vertical = 3
 
 [node name="BtnExit" type="Button" parent="UILayer/MainMenuPanel/VBox"]
-custom_minimum_size = Vector2(0, 54)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 text = "EXIT"
 
 [node name="MapSelectorPanel" type="PanelContainer" parent="UILayer"]
@@ -767,21 +767,21 @@ layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="AccentBar" type="ColorRect" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
-custom_minimum_size = Vector2(4, 28)
+custom_minimum_size = Vector2(3, 26)
 layout_mode = 2
-color = Color(1, 0.44, 0.12, 1)
+color = Color(1, 0.5843, 0, 1)
 
 [node name="TelemetryLabel" type="Label" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.93, 0.95, 0.98, 1)
-theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.949, 0.9569, 0.9725, 1)
+theme_override_font_sizes/font_size = 14
 text = "Vehicle"
 
 [node name="DamageBadge" type="Label" parent="UILayer/HUDRoot/TopBar/StatusPill/HBox"]
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.42, 0.22, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(1, 0.5843, 0, 1)
+theme_override_font_sizes/font_size = 13
 text = "DMG 0"
 
 [node name="Spacer" type="Control" parent="UILayer/HUDRoot/TopBar"]
@@ -795,7 +795,7 @@ size_flags_vertical = 4
 
 [node name="HBox" type="HBoxContainer" parent="UILayer/HUDRoot/TopBar/ActionPill"]
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/separation = 0
 
 [node name="BtnRadial" type="Button" parent="UILayer/HUDRoot/TopBar/ActionPill/HBox"]
 custom_minimum_size = Vector2(54, 44)

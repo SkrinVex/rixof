@@ -1,14 +1,15 @@
 extends Control
 
 # Full-screen startup hardware & performance notice for Rixof.
-# Shown as a dedicated screen right after BootSplashOverlay (auto-advances or tap/key to continue).
+# Industrial technical auto-sim layout: zero perimeter borders, 3px amber accent strip,
+# crisp typographic hierarchy, and borderless confirmation button.
 # Automatically bypassed in headless test runs.
 
 signal finished()
 
 const FADE_IN_S := 0.25
-const HOLD_S := 4.50
-const FADE_OUT_S := 0.35
+const HOLD_S := 5.50
+const FADE_OUT_S := 0.30
 
 var _active: bool = false
 var _done: bool = false
@@ -21,6 +22,7 @@ var _rec_head_lbl: Label = null
 var _rec_lbl: Label = null
 var _min_head_lbl: Label = null
 var _min_lbl: Label = null
+var _confirm_btn: Button = null
 var _hint_lbl: Label = null
 var _progress_fill: ColorRect = null
 
@@ -32,21 +34,26 @@ func _ready() -> void:
 		_done = true
 		visible = false
 
-func _make_spec_box(parent: Control) -> Array:
+func _make_spec_box(parent: Control, top_accent: Color) -> Array:
+	var wrap := VBoxContainer.new()
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_theme_constant_override("separation", 0)
+	parent.add_child(wrap)
+
+	var bar := ColorRect.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.custom_minimum_size = Vector2(0, 3)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.color = top_accent
+	wrap.add_child(bar)
+
 	var box := PanelContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.075, 0.088, 0.112, 1.0)
-	sb.border_color = Color(1.0, 1.0, 1.0, 0.09)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.content_margin_top = 18
-	sb.content_margin_bottom = 18
-	box.add_theme_stylebox_override("panel", sb)
-	parent.add_child(box)
+	box.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(1.0), 0, 0, 2, 2, 20, 20, 16, 18))
+	wrap.add_child(box)
 
 	var vb := VBoxContainer.new()
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -55,8 +62,9 @@ func _make_spec_box(parent: Control) -> Array:
 
 	var head := Label.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_theme_font_size_override("font_size", 13)
-	head.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	head.add_theme_font_size_override("font_size", 12)
+	head.add_theme_color_override("font_color", top_accent)
+	RixofUI.apply_mono(head, true)
 	vb.add_child(head)
 
 	var body := Label.new()
@@ -64,116 +72,143 @@ func _make_spec_box(parent: Control) -> Array:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size = Vector2(180, 0)
 	body.add_theme_font_size_override("font_size", 13)
-	body.add_theme_color_override("font_color", Color(0.74, 0.79, 0.86))
+	body.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	vb.add_child(body)
 
 	return [head, body]
 
 func _build_ui() -> void:
-	# Dedicated 100% opaque full-screen dark backdrop (no modal card, no colored frame)
+	# 100% opaque Deep Graphite full-screen backdrop (#14161A)
 	_bg = ColorRect.new()
 	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_bg.color = Color(0.038, 0.045, 0.060, 1.0)
+	_bg.color = RixofUI.COL_GRAPHITE
 	add_child(_bg)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 64)
-	margin.add_theme_constant_override("margin_right", 64)
-	margin.add_theme_constant_override("margin_top", 44)
+	margin.add_theme_constant_override("margin_left", 48)
+	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_top", 36)
 	margin.add_theme_constant_override("margin_bottom", 36)
 	add_child(margin)
 
-	var root_vb := VBoxContainer.new()
-	root_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 0)
-	margin.add_child(root_vb)
-
-	# Top subtle brand header
-	_brand_lbl = Label.new()
-	_brand_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_brand_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_brand_lbl.add_theme_font_size_override("font_size", 13)
-	_brand_lbl.add_theme_color_override("font_color", Color(0.54, 0.60, 0.69))
-	_brand_lbl.text = "RIXOF"
-	root_vb.add_child(_brand_lbl)
-
-	# Centered main content area
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_child(center)
+	margin.add_child(center)
+
+	# Industrial technical notice block: Asphalt (#1E2228), 0px border, 3px amber left bar
+	var block_row := HBoxContainer.new()
+	block_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	block_row.custom_minimum_size = Vector2(780, 0)
+	block_row.add_theme_constant_override("separation", 0)
+	center.add_child(block_row)
+
+	var left_accent := ColorRect.new()
+	left_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_accent.custom_minimum_size = Vector2(3, 0)
+	left_accent.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_accent.color = RixofUI.COL_ACCENT
+	block_row.add_child(left_accent)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.COL_ASPHALT, 0, 2, 2, 0, 32, 32, 28, 24))
+	block_row.add_child(panel)
 
 	var content := VBoxContainer.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.custom_minimum_size = Vector2(760, 0)
-	content.add_theme_constant_override("separation", 20)
-	center.add_child(content)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 16)
+	panel.add_child(content)
+
+	# Tagline + Title
+	var hdr_vb := VBoxContainer.new()
+	hdr_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr_vb.add_theme_constant_override("separation", 4)
+	content.add_child(hdr_vb)
+
+	_brand_lbl = Label.new()
+	_brand_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brand_lbl.add_theme_font_size_override("font_size", 11)
+	_brand_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	RixofUI.apply_mono(_brand_lbl, true)
+	_brand_lbl.text = "RIXOF  //  2000 HZ SOFT-BODY ENGINE"
+	hdr_vb.add_child(_brand_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_title_lbl.add_theme_font_size_override("font_size", 28)
-	_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
-	content.add_child(_title_lbl)
+	_title_lbl.add_theme_font_size_override("font_size", 24)
+	_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	hdr_vb.add_child(_title_lbl)
 
 	_body_lbl = Label.new()
 	_body_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body_lbl.add_theme_font_size_override("font_size", 15)
-	_body_lbl.add_theme_color_override("font_color", Color(0.76, 0.81, 0.88))
+	_body_lbl.add_theme_font_size_override("font_size", 14)
+	_body_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	content.add_child(_body_lbl)
 
-	var sep := HSeparator.new()
+	var sep := ColorRect.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sep.modulate = Color(1.0, 1.0, 1.0, 0.14)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sep.color = RixofUI.COL_DIVIDER
 	content.add_child(sep)
 
 	var specs_row := HBoxContainer.new()
 	specs_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	specs_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	specs_row.add_theme_constant_override("separation", 18)
+	specs_row.add_theme_constant_override("separation", 14)
 	content.add_child(specs_row)
 
-	var rec_pair := _make_spec_box(specs_row)
+	var rec_pair := _make_spec_box(specs_row, RixofUI.COL_ACCENT)
 	_rec_head_lbl = rec_pair[0]
 	_rec_lbl = rec_pair[1]
 
-	var min_pair := _make_spec_box(specs_row)
+	var min_pair := _make_spec_box(specs_row, RixofUI.COL_TEXT_MUTED)
 	_min_head_lbl = min_pair[0]
 	_min_lbl = min_pair[1]
 
-	# Bottom progress bar + continue prompt
-	var footer := VBoxContainer.new()
-	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_theme_constant_override("separation", 12)
-	root_vb.add_child(footer)
+	# Action footer: borderless confirmation button + subtle auto-continue progress bar
+	var action_row := HBoxContainer.new()
+	action_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.add_theme_constant_override("separation", 16)
+	content.add_child(action_row)
 
 	_hint_lbl = Label.new()
 	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint_lbl.add_theme_font_size_override("font_size", 12)
-	_hint_lbl.add_theme_color_override("font_color", Color(0.56, 0.62, 0.70))
-	footer.add_child(_hint_lbl)
+	_hint_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	RixofUI.apply_mono(_hint_lbl, false)
+	action_row.add_child(_hint_lbl)
+
+	_confirm_btn = Button.new()
+	_confirm_btn.name = "BtnAcknowledge"
+	_confirm_btn.custom_minimum_size = Vector2(180, 42)
+	_confirm_btn.add_theme_font_size_override("font_size", 14)
+	RixofUI.style_accent_button(_confirm_btn, 2, 22, 10)
+	_confirm_btn.pressed.connect(_finish_now)
+	action_row.add_child(_confirm_btn)
 
 	var bar_bg := ColorRect.new()
 	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_bg.custom_minimum_size = Vector2(0, 2)
 	bar_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar_bg.color = Color(1.0, 1.0, 1.0, 0.10)
-	footer.add_child(bar_bg)
+	bar_bg.color = Color(1.0, 1.0, 1.0, 0.08)
+	content.add_child(bar_bg)
 
 	_progress_fill = ColorRect.new()
 	_progress_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_progress_fill.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	_progress_fill.color = Color(0.86, 0.90, 0.96, 0.75)
+	_progress_fill.color = RixofUI.COL_ACCENT
 	bar_bg.add_child(_progress_fill)
 
 	_refresh_text()
@@ -184,18 +219,22 @@ func _refresh_text() -> void:
 		_title_lbl.text = "ТРЕБОВАНИЯ К ПРОИЗВОДИТЕЛЬНОСТИ"
 		_body_lbl.text = "Rixof просчитывает физику мягких тел (узлы и балки) в реальном времени на частоте 2000 Гц и рассчитан на производительные современные устройства."
 		_rec_head_lbl.text = "РЕКОМЕНДУЕМЫЕ"
-		_rec_lbl.text = "Snapdragon 778G / 865 или выше (например, Xiaomi 11 Lite 5G NE — около 90 FPS на средних настройках), от 6 ГБ ОЗУ."
+		_rec_lbl.text = "Snapdragon 778G / 865 или выше (например, Xiaomi 11 Lite 5G NE — ~90 FPS на средних настройках), от 6 ГБ ОЗУ."
 		_min_head_lbl.text = "МИНИМАЛЬНЫЕ"
-		_min_lbl.text = "64-бит ARMv8 (уровень Snapdragon 680 / Helio G99), 4 ГБ ОЗУ. На слабых устройствах переключите графику на «Низкую» или физику на «УПРОЩ. (120 Гц)» в настройках."
-		_hint_lbl.text = "Нажмите в любое место, чтобы продолжить"
+		_min_lbl.text = "64-бит ARMv8 (Snapdragon 680 / Helio G99), 4 ГБ ОЗУ. На слабых устройствах переключите графику на «Низкую» или физику на «УПРОЩ. (120 Гц)»."
+		_hint_lbl.text = "НАЖМИТЕ В ЛЮБОЕ МЕСТО ИЛИ ПОДТВЕРДИТЕ"
+		if _confirm_btn != null:
+			_confirm_btn.text = "ПРОДОЛЖИТЬ"
 	else:
-		_title_lbl.text = "HARDWARE REQUIREMENTS"
+		_title_lbl.text = "PERFORMANCE & HARDWARE NOTICE"
 		_body_lbl.text = "Rixof simulates real-time 2000 Hz soft-body node-and-beam physics and is designed for capable modern hardware."
 		_rec_head_lbl.text = "RECOMMENDED"
 		_rec_lbl.text = "Snapdragon 778G / 865 or newer (e.g., Xiaomi 11 Lite 5G NE — ~90 FPS on Medium settings), 6+ GB RAM."
 		_min_head_lbl.text = "MINIMUM"
 		_min_lbl.text = "64-bit ARMv8 (Snapdragon 680 / Helio G99 class), 4 GB RAM. On older devices, switch graphics to Low or physics to LITE (120 Hz) in Settings."
-		_hint_lbl.text = "Tap anywhere or press any key to continue"
+		_hint_lbl.text = "TAP ANYWHERE OR PRESS ANY KEY"
+		if _confirm_btn != null:
+			_confirm_btn.text = "CONTINUE"
 
 func show_notice() -> void:
 	if DisplayServer.get_name() == "headless":

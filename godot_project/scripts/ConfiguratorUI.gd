@@ -82,49 +82,35 @@ var _tune_psi_val: Label
 var _drivetrain_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
 
-func _make_box(bg: Color, radius: int = 8, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.set_border_width_all(0)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
+func _make_box(bg: Color, radius: int = 2, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
+	return RixofUI.box(bg, clampi(radius, 0, 3), pad_x, pad_x, pad_y, pad_y)
 
-func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 8, font_sz: int = 13) -> void:
+func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 2, font_sz: int = 13) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", font_sz)
-	btn.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
-	btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
-	btn.add_theme_stylebox_override("normal", _make_box(bg, radius, 10, 8))
-	btn.add_theme_stylebox_override("hover", _make_box(hov, radius, 10, 8))
-	btn.add_theme_stylebox_override("pressed", _make_box(hov.lightened(0.08), radius, 10, 8))
+	var is_accent := (bg.r > 0.70 and bg.g > 0.30 and bg.b < 0.30)
+	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.COL_ASPHALT if bg.a > 0.5 else bg)
+	var use_hov := RixofUI.COL_ACCENT_HOVER if is_accent else RixofUI.COL_ASPHALT_HOVER
+	RixofUI.style_button(btn, use_bg, use_hov, clampi(radius, 0, 3), 10, 8, is_accent)
 
 func _style_slider(sl: HSlider) -> void:
 	sl.custom_minimum_size = Vector2(0, 30)
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var track := _make_box(Color(0.16, 0.19, 0.25, 0.95), 4, 0, 4)
-	var fill := _make_box(Color(0.94, 0.46, 0.16, 0.96), 4, 0, 4)
-	sl.add_theme_stylebox_override("slider", track)
-	sl.add_theme_stylebox_override("grabber_area", fill)
-	sl.add_theme_stylebox_override("grabber_area_highlight", fill)
+	RixofUI.style_slider(sl)
 
 func _ready() -> void:
 	name = "ConfiguratorUI"
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# Left floating side drawer (leaves right 60%+ clear for live 3D car preview & orbit!)
+	# Left flush industrial side drawer (leaves right 65%+ clear for live 3D car preview & orbit!)
 	set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	offset_left = 12
-	offset_top = 64
-	offset_right = 360
-	offset_bottom = -16
+	offset_left = 0
+	offset_top = 0
+	offset_right = 352
+	offset_bottom = 0
 
-	add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.08, 0.11, 0.93), 12, 12, 12))
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.92), 0, 14, 14, 14, 14))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -386,16 +372,7 @@ func _build_parts_page(parent: Control) -> void:
 	_parts_search.custom_minimum_size = Vector2(0, 38)
 	_parts_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_parts_search.add_theme_font_size_override("font_size", 13)
-	_parts_search.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
-	_parts_search.add_theme_color_override("font_placeholder_color", Color(0.56, 0.62, 0.72))
-	var sb_n := _make_box(Color(0.10, 0.13, 0.18, 0.96), 8, 10, 6)
-	sb_n.set_border_width_all(1)
-	sb_n.border_color = Color(0.24, 0.30, 0.40, 0.85)
-	var sb_f := _make_box(Color(0.12, 0.15, 0.22, 0.98), 8, 10, 6)
-	sb_f.set_border_width_all(1)
-	sb_f.border_color = Color(0.96, 0.48, 0.18, 0.95)
-	_parts_search.add_theme_stylebox_override("normal", sb_n)
-	_parts_search.add_theme_stylebox_override("focus", sb_f)
+	RixofUI.style_input(_parts_search)
 	_parts_search.text_changed.connect(func(q: String): filter_parts(q))
 	page.add_child(_parts_search)
 

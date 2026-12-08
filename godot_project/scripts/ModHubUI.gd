@@ -14,18 +14,18 @@ signal developer_mode_toggled(enabled: bool)
 
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
 
-const COL_BG := Color(0.07, 0.09, 0.12, 0.96)
-const COL_CARD := Color(0.11, 0.14, 0.20, 0.95)
-const COL_CARD_SUB := Color(0.09, 0.11, 0.16, 0.95)
-const COL_BORDER := Color(0.26, 0.32, 0.42, 0.78)
-const COL_ACCENT := Color(0.92, 0.40, 0.12, 0.96)
-const COL_ACCENT_H := Color(1.0, 0.49, 0.19, 1.0)
-const COL_NEUTRAL := Color(0.16, 0.19, 0.25, 0.94)
-const COL_NEUTRAL_H := Color(0.23, 0.28, 0.36, 0.98)
-const COL_TEXT := Color(0.96, 0.98, 1.0)
-const COL_MUTED := Color(0.72, 0.78, 0.87)
-const COL_OK := Color(0.22, 0.68, 0.44, 0.95)
-const COL_ERR := Color(0.78, 0.24, 0.24, 0.95)
+const COL_BG := Color(0.0784, 0.0863, 0.1020, 0.92)       # #14161A Deep Graphite
+const COL_CARD := Color(0.1176, 0.1333, 0.1569, 0.96)     # #1E2228 Dark Asphalt
+const COL_CARD_SUB := Color(0.0941, 0.1059, 0.1255, 0.96)
+const COL_BORDER := Color(0.0, 0.0, 0.0, 0.0)             # Zero perimeter borders
+const COL_ACCENT := Color(1.0, 0.5843, 0.0, 1.0)          # #FF9500 Amber-Orange
+const COL_ACCENT_H := Color(1.0, 0.6667, 0.1804, 1.0)
+const COL_NEUTRAL := Color(0.1176, 0.1333, 0.1569, 0.96)  # #1E2228 Dark Asphalt
+const COL_NEUTRAL_H := Color(0.1647, 0.1843, 0.2157, 0.98)
+const COL_TEXT := Color(0.9490, 0.9569, 0.9725, 1.0)      # #F2F4F8
+const COL_MUTED := Color(0.5569, 0.5882, 0.6275, 1.0)     # #8E96A0
+const COL_OK := Color(0.18, 0.68, 0.42, 0.96)
+const COL_ERR := Color(0.8980, 0.2235, 0.2078, 1.0)       # #E53935 Signal Red
 
 var client: ModHubClient = null
 var dl_mgr: ModDownloadManager = null
@@ -1605,30 +1605,12 @@ static func _fmt_bytes(b: int) -> String:
 		return Loc.rf("%.1f КБ") % (float(b) / 1024.0)
 	return Loc.rf("%.1f МБ") % (float(b) / 1048576.0)
 
-static func _apply_panel_style(p: PanelContainer, bg: Color, border: Color, rad: int, px: int, py: int, bw: int = 1) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = px; sb.content_margin_right = px
-	sb.content_margin_top = py; sb.content_margin_bottom = py
-	p.add_theme_stylebox_override("panel", sb)
+static func _apply_panel_style(p: PanelContainer, bg: Color, _border: Color, rad: int, px: int, py: int, _bw: int = 0) -> void:
+	p.add_theme_stylebox_override("panel", RixofUI.box(bg, clampi(rad, 0, 2), px, px, py, py))
 
-static func _style_btn(b: Button, bg: Color, hov: Color, rad: int = 8) -> void:
-	for st_name in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = hov if (st_name == "hover" or st_name == "pressed") else bg
-		sb.set_corner_radius_all(rad)
-		sb.content_margin_left = 12; sb.content_margin_right = 12
-		sb.content_margin_top = 6; sb.content_margin_bottom = 6
-		if st_name == "focus":
-			sb.border_color = Color(0.42, 0.48, 0.58, 0.85)
-			sb.set_border_width_all(2)
-		b.add_theme_stylebox_override(st_name, sb)
-	b.add_theme_color_override("font_color", COL_TEXT)
-	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
-	b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+static func _style_btn(b: Button, bg: Color, hov: Color, rad: int = 2) -> void:
+	var is_accent := (bg.r > 0.85 and bg.g > 0.45 and bg.b < 0.20)
+	RixofUI.style_button(b, bg, hov, clampi(rad, 0, 2), 12, 6, is_accent)
 
 func _load_config_thumbnail(target: TextureRect, cfg: Dictionary, mod: Dictionary) -> void:
 	if client == null or not is_instance_valid(target):

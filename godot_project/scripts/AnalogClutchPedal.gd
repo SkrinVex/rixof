@@ -43,28 +43,24 @@ func _draw() -> void:
 	var inner_w := sz.x - pad * 2.0
 	var inner_h := sz.y - pad * 2.0
 
-	# Live analog travel fill rising smoothly from bottom
+	# Live analog travel fill rising smoothly from bottom (industrial amber accent!)
 	if _display_value > 0.01:
 		var fill_h := inner_h * _display_value
 		var fill_y := sz.y - pad - fill_h
-		var fill_col := Color(0.28, 0.36, 0.48, 0.56)
-		if _display_value >= 0.35 and _display_value <= 0.68:
-			# Subtle bite-zone highlight tint
-			fill_col = Color(0.38, 0.46, 0.58, 0.64)
-		elif _display_value > 0.68:
-			fill_col = Color(0.32, 0.42, 0.56, 0.70)
+		var fill_a := 0.44 if _display_value < 0.35 else (0.62 if _display_value <= 0.68 else 0.74)
+		var fill_col := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, fill_a)
 		draw_rect(Rect2(pad, fill_y, inner_w, fill_h), fill_col, true)
 
-	# Subtle bite-point reference ticks on left/right edges (~50% travel) — batched rects!
+	# Subtle bite-point reference ticks on left/right edges (~50% travel)
 	var bite_y := sz.y - pad - inner_h * 0.50
-	var bite_col := Color(0.72, 0.78, 0.86, 0.38)
+	var bite_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.38)
 	draw_rect(Rect2(pad, bite_y - 1.0, 10.0, 2.0), bite_col, true)
 	draw_rect(Rect2(sz.x - pad - 10.0, bite_y - 1.0, 10.0, 2.0), bite_col, true)
 
-	# Clean horizontal pedal grip ribs (matching brake/gas aesthetic, zero text)
+	# Clean horizontal pedal grip ribs
 	var rib_w := minf(68.0, inner_w * 0.66)
 	var rib_x := (sz.x - rib_w) * 0.5
-	var rib_h := 5.5
+	var rib_h := 5.0
 	var rib_count := 4
 	var span_h := inner_h * 0.56
 	var start_y := (sz.y - span_h) * 0.5
@@ -72,10 +68,10 @@ func _draw() -> void:
 		var ry := start_y + (float(i) / float(rib_count - 1)) * (span_h - rib_h)
 		var norm_from_bottom := 1.0 - (ry / sz.y)
 		var lit := _display_value >= norm_from_bottom
-		var rib_col := Color(0.76, 0.82, 0.90, 0.92) if lit else Color(0.36, 0.40, 0.46, 0.84)
+		var rib_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.94) if lit else Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.58)
 		draw_rect(Rect2(rib_x, ry, rib_w, rib_h), rib_col, true)
 
 	# Subtle thumb-position indicator line when actively sliding
 	if _display_value > 0.02:
 		var line_y := sz.y - pad - inner_h * _display_value
-		draw_rect(Rect2(pad + 4.0, line_y - 1.25, sz.x - pad * 2.0 - 8.0, 2.5), Color(0.90, 0.94, 1.0, 0.82), true)
+		draw_rect(Rect2(pad + 4.0, line_y - 1.25, sz.x - pad * 2.0 - 8.0, 2.5), RixofUI.COL_ACCENT, true)

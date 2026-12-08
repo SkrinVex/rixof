@@ -135,7 +135,7 @@ func _rebuild_static_cache() -> void:
 	_minor_cols = PackedColorArray()
 	_static_labels.clear()
 
-	var font := ThemeDB.fallback_font
+	var font := RixofUI.mono_bold_font()
 	_cache_dial_ticks(_tacho_c, _tacho_r, max_rpm, 1000.0, 500.0, 1000.0, redline_rpm, "x1000 RPM", font)
 	_cache_dial_ticks(_speedo_c, _speedo_r, max_speed, 20.0, 10.0, 1.0, -1.0, "km/h", font)
 
@@ -190,9 +190,10 @@ func _cache_dial_ticks(
 			_major_cols.append(tick_col)
 			if font != null:
 				var txt := str(int(round(v / label_div)))
-				var tsize := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
-				var lpos := center + dir * (radius - 19.5) + Vector2(-tsize.x * 0.5, tsize.y * 0.32)
-				_static_labels.append({"pos": lpos, "txt": txt, "col": tick_col, "size": 10})
+				var tick_fs := 8 if max_val >= 100.0 else 9
+				var tsize := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, tick_fs)
+				var lpos := center + dir * (radius - 19.0) + Vector2(-tsize.x * 0.5, tsize.y * 0.32)
+				_static_labels.append({"pos": lpos, "txt": txt, "col": tick_col, "size": tick_fs})
 		else:
 			_minor_pts.append(p0)
 			_minor_pts.append(p1)
@@ -213,22 +214,20 @@ func _draw_static_face_on(canvas: CanvasItem) -> void:
 	var sweep := deg_to_rad(270.0)
 	var end_ang := start_ang + sweep
 
-	canvas.draw_circle(_tacho_c, _tacho_r, Color(0.06, 0.07, 0.09, 0.86))
-	canvas.draw_circle(_speedo_c, _speedo_r, Color(0.06, 0.07, 0.09, 0.86))
-	canvas.draw_arc(_tacho_c, _tacho_r, 0.0, TAU, 40, Color(0.28, 0.32, 0.38, 0.90), 2.0, true)
-	canvas.draw_arc(_tacho_c, _tacho_r - 3.5, start_ang, end_ang, 32, Color(0.18, 0.21, 0.26, 0.75), 3.0, true)
+	canvas.draw_circle(_tacho_c, _tacho_r, RixofUI.graphite(0.86))
+	canvas.draw_circle(_speedo_c, _speedo_r, RixofUI.graphite(0.86))
+	canvas.draw_arc(_tacho_c, _tacho_r - 3.5, start_ang, end_ang, 32, RixofUI.asphalt(0.85), 3.0, true)
 	if redline_rpm > 0.0 and redline_rpm < max_rpm:
 		var r0 := start_ang + (redline_rpm / max_rpm) * sweep
-		canvas.draw_arc(_tacho_c, _tacho_r - 4.5, r0, end_ang, 12, Color(0.86, 0.20, 0.20, 0.92), 4.5, true)
-	canvas.draw_arc(_speedo_c, _speedo_r, 0.0, TAU, 40, Color(0.28, 0.32, 0.38, 0.90), 2.0, true)
-	canvas.draw_arc(_speedo_c, _speedo_r - 3.5, start_ang, end_ang, 32, Color(0.18, 0.21, 0.26, 0.75), 3.0, true)
+		canvas.draw_arc(_tacho_c, _tacho_r - 4.5, r0, end_ang, 12, RixofUI.COL_RED, 4.5, true)
+	canvas.draw_arc(_speedo_c, _speedo_r - 3.5, start_ang, end_ang, 32, RixofUI.asphalt(0.85), 3.0, true)
 
 	if _minor_pts.size() >= 2:
 		canvas.draw_multiline_colors(_minor_pts, _minor_cols, 1.2, true)
 	if _major_pts.size() >= 2:
 		canvas.draw_multiline_colors(_major_pts, _major_cols, 2.0, true)
 
-	var font := ThemeDB.fallback_font
+	var font := RixofUI.mono_bold_font()
 	if font != null:
 		for lbl in _static_labels:
 			canvas.draw_string(font, lbl["pos"] as Vector2, str(lbl["txt"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(lbl["size"]), lbl["col"] as Color)
@@ -371,15 +370,15 @@ func _draw() -> void:
 
 	var t_ang := start_ang + clampf(_display_rpm / max_rpm, 0.0, 1.02) * sweep
 	var t_dir := Vector2(cos(t_ang), sin(t_ang))
-	_push_needle_quad(n_verts, n_cols, n_idxs, _tacho_c - t_dir * (_tacho_r * 0.18), _tacho_c + t_dir * (_tacho_r - 12.0), 1.3, Color(0.95, 0.26, 0.20, 1.0))
-	_push_disc(n_verts, n_cols, n_idxs, _tacho_c, 5.5, 12, Color(0.18, 0.21, 0.26, 1.0))
-	_push_disc(n_verts, n_cols, n_idxs, _tacho_c, 2.6, 10, Color(0.95, 0.26, 0.20, 1.0))
+	_push_needle_quad(n_verts, n_cols, n_idxs, _tacho_c - t_dir * (_tacho_r * 0.18), _tacho_c + t_dir * (_tacho_r - 12.0), 1.4, RixofUI.COL_ACCENT)
+	_push_disc(n_verts, n_cols, n_idxs, _tacho_c, 5.5, 12, RixofUI.COL_ASPHALT)
+	_push_disc(n_verts, n_cols, n_idxs, _tacho_c, 2.6, 10, RixofUI.COL_ACCENT)
 
 	var s_ang := start_ang + clampf(_display_speed / max_speed, 0.0, 1.02) * sweep
 	var s_dir := Vector2(cos(s_ang), sin(s_ang))
-	_push_needle_quad(n_verts, n_cols, n_idxs, _speedo_c - s_dir * (_speedo_r * 0.18), _speedo_c + s_dir * (_speedo_r - 12.0), 1.3, Color(0.96, 0.30, 0.20, 1.0))
-	_push_disc(n_verts, n_cols, n_idxs, _speedo_c, 5.5, 12, Color(0.18, 0.21, 0.26, 1.0))
-	_push_disc(n_verts, n_cols, n_idxs, _speedo_c, 2.6, 10, Color(0.96, 0.30, 0.20, 1.0))
+	_push_needle_quad(n_verts, n_cols, n_idxs, _speedo_c - s_dir * (_speedo_r * 0.18), _speedo_c + s_dir * (_speedo_r - 12.0), 1.4, RixofUI.COL_ACCENT)
+	_push_disc(n_verts, n_cols, n_idxs, _speedo_c, 5.5, 12, RixofUI.COL_ASPHALT)
+	_push_disc(n_verts, n_cols, n_idxs, _speedo_c, 2.6, 10, RixofUI.COL_ACCENT)
 
 	var lamp_y_sig := _cy - _tacho_r * 0.45
 	for direction in [1, 2]:
@@ -470,22 +469,22 @@ func _draw() -> void:
 			draw_circle(lp, icon_s * 1.12, Color(0.05, 0.06, 0.08, 0.84))
 			_draw_lamp_icon(lp, icon_s, str(entry[0]), entry[1] as Color)
 
-	# 5. Dynamic text readouts ONLY (4 short strings!)
-	var font := ThemeDB.fallback_font
+	# 5. Dynamic tabular monospace text readouts ONLY (4 short strings!)
+	var font := RixofUI.mono_bold_font()
 	if font == null:
 		return
-	var gsz := font.get_string_size(gear_str, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-	draw_string(font, _tacho_c + Vector2(-gsz.x * 0.5, _tacho_r * 0.44), gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.97, 1.0, 0.96))
+	var gsz := font.get_string_size(gear_str, HORIZONTAL_ALIGNMENT_CENTER, -1, 15)
+	draw_string(font, _tacho_c + Vector2(-gsz.x * 0.5, _tacho_r * 0.44), gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, RixofUI.COL_ACCENT)
 
 	var spd_txt := str(int(round(_display_speed)))
-	var ssz := font.get_string_size(spd_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-	draw_string(font, _speedo_c + Vector2(-ssz.x * 0.5, _speedo_r * 0.44), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.95, 0.97, 1.0, 0.96))
+	var ssz := font.get_string_size(spd_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 15)
+	draw_string(font, _speedo_c + Vector2(-ssz.x * 0.5, _speedo_r * 0.44), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, RixofUI.COL_TEXT)
 
 	if parking_brake:
 		var lamp_size := maxi(11, roundi(h * 0.12))
-		draw_string(font, Vector2(w * 0.38, lamp_y_sig), "(P)", HORIZONTAL_ALIGNMENT_CENTER, w * 0.24, lamp_size, Color.CORAL)
+		draw_string(font, Vector2(w * 0.38, lamp_y_sig), "(P)", HORIZONTAL_ALIGNMENT_CENTER, w * 0.24, lamp_size, RixofUI.COL_RED)
 
 	if has_ice_engine:
-		var txt_col := Color(0.76, 0.80, 0.86, 0.88)
+		var txt_col := RixofUI.COL_TEXT_MUTED
 		draw_string(font, Vector2(t_pos.x + bar_w + 2.5, t_pos.y + bar_h + 1.0), "%d°" % int(round(_display_temp)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, txt_col)
 		draw_string(font, Vector2(f_pos.x + bar_w + 2.5, f_pos.y + bar_h + 1.0), "%d%%" % int(round(_display_fuel * 100.0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, txt_col)
