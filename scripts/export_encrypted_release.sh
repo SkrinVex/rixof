@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Exports AES-256 encrypted Release builds (Android arm64 signed APK + Windows x86_64 Release ZIP)
+# Exports AES-256 encrypted Release builds (Android arm64 signed APK + Windows x86_64 ZIP + Linux x86_64 ZIP)
 # using custom compiled Godot 4.7.2 templates with baked-in SCRIPT_AES256_ENCRYPTION_KEY.
 # Secrets are loaded strictly from ${HOME}/.rixof_secrets/ and NEVER persisted in export_presets.cfg or Git.
+# Usage: scripts/export_encrypted_release.sh [all|android|windows|linux]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,7 +10,7 @@ PROJ="$ROOT/godot_project"
 PRESETS="$PROJ/export_presets.cfg"
 SECRETS_ENV="${RIXOF_SECRETS_ENV:-${HOME}/.rixof_secrets/release.env}"
 TMPL_DIR="${RIXOF_ENCRYPTED_TEMPLATES:-${HOME}/.local/share/godot/export_templates/4.7.2.stable-encrypted}"
-TARGET="${1:-all}" # all | android | windows
+TARGET="${1:-all}" # all | android | windows | linux
 
 if [ ! -f "$SECRETS_ENV" ]; then
   echo "Missing secrets file: $SECRETS_ENV" >&2
@@ -28,59 +29,92 @@ if [ "${#PCK_KEY}" -ne 64 ]; then
   exit 1
 fi
 
+# Secrets (AES-256 script key, release keystore path/alias/password) are written ONLY to
+# godot_project/.godot/export_credentials.cfg — the file Godot itself uses for PROPERTY_USAGE_SECRET export
+# options. It lives in the git-ignored .godot/ directory, so even if this script is killed mid-export nothing
+# secret can end up in the tracked export_presets.cfg. export_presets.cfg only receives non-secret switches
+# (encrypt flags, custom template paths, export paths) and is restored on exit.
+CREDS="$PROJ/.godot/export_credentials.cfg"
+mkdir -p "$PROJ/.godot"
 BACKUP_PRESETS="$(mktemp /tmp/export_presets_bak.XXXXXX)"
+BACKUP_CREDS="$(mktemp /tmp/export_creds_bak.XXXXXX)"
 cp -a "$PRESETS" "$BACKUP_PRESETS"
+HAD_CREDS=0
+if [ -f "$CREDS" ]; then cp -a "$CREDS" "$BACKUP_CREDS"; HAD_CREDS=1; fi
 cleanup() {
   if [ -f "$BACKUP_PRESETS" ]; then
     cp -f "$BACKUP_PRESETS" "$PRESETS"
     rm -f "$BACKUP_PRESETS"
   fi
+  if [ "$HAD_CREDS" -eq 1 ]; then
+    cp -f "$BACKUP_CREDS" "$CREDS"
+  else
+    rm -f "$CREDS"
+  fi
+  rm -f "$BACKUP_CREDS"
 }
 trap cleanup EXIT
 
-# Inject custom encrypted templates, AES-256 key, and Android release keystore ONLY during export
-python3 - "$PRESETS" "$TMPL_DIR" "$PCK_KEY" "$RIXOF_KEYSTORE_PATH" "$RIXOF_KEYSTORE_ALIAS" "$RIXOF_KEYSTORE_PASS" <<'PY'
+python3 - "$PRESETS" "$CREDS" "$TMPL_DIR" "$PCK_KEY" "$RIXOF_KEYSTORE_PATH" "$RIXOF_KEYSTORE_ALIAS" "$RIXOF_KEYSTORE_PASS" <<'PY'
 import re, sys
 
-presets_path, tmpl_dir, pck_key, ks_path, ks_alias, ks_pass = sys.argv[1:7]
-txt = open(presets_path, "r", encoding="utf-8").read()
+presets_path, creds_path, tmpl_dir, pck_key, ks_path, ks_alias, ks_pass = sys.argv[1:8]
 
-# Split into sections preserving order
+def q(v: str) -> str:
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+# --- 1. Non-secret switches into export_presets.cfg (restored on exit) ---
+txt = open(presets_path, "r", encoding="utf-8").read()
 sections = re.split(r'(?m)^(\[[^\]]+\])\s*$', txt)
 out = [sections[0]]
+
+def set_kv(b, key, val):
+    pat = re.compile(rf'(?m)^{re.escape(key)}=.*$')
+    line = f'{key}={val}'
+    if pat.search(b):
+        return pat.sub(lambda _: line, b, count=1)
+    return b.rstrip() + "\n" + line + "\n"
+
+templates = {
+    "[preset.0.options]": "android_release.apk",
+    "[preset.1.options]": "linux_release.x86_64",
+    "[preset.2.options]": "windows_release_x86_64.exe",
+}
 i = 1
 while i < len(sections):
     hdr = sections[i]
     body = sections[i + 1] if i + 1 < len(sections) else ""
     i += 2
-
-    def set_kv(b, key, val):
-        pat = re.compile(rf'(?m)^{re.escape(key)}=.*$')
-        line = f'{key}={val}'
-        if pat.search(b):
-            return pat.sub(lambda _: line, b, count=1)
-        return b.rstrip() + "\n" + line + "\n"
-
-    if hdr in ("[preset.0]", "[preset.2]"):
+    if hdr in ("[preset.0]", "[preset.1]", "[preset.2]"):
         body = set_kv(body, "encrypt_pck", "true")
         body = set_kv(body, "encrypt_directory", "true")
         body = set_kv(body, "encryption_include_filters", '"*"')
         body = set_kv(body, "encryption_exclude_filters", '""')
-        body = set_kv(body, "encryption_key", f'"{pck_key}"')
         body = set_kv(body, "script_export_mode", "2")
         if hdr == "[preset.0]":
             body = set_kv(body, "export_path", '"../build/rixof-release.apk"')
-    elif hdr == "[preset.0.options]":
-        body = set_kv(body, "custom_template/release", f'"{tmpl_dir}/android_release.apk"')
-        body = set_kv(body, "keystore/release", f'"{ks_path}"')
-        body = set_kv(body, "keystore/release_user", f'"{ks_alias}"')
-        body = set_kv(body, "keystore/release_password", f'"{ks_pass}"')
-    elif hdr == "[preset.2.options]":
-        body = set_kv(body, "custom_template/release", f'"{tmpl_dir}/windows_release_x86_64.exe"')
-
+    elif hdr in templates:
+        body = set_kv(body, "custom_template/release", q(f"{tmpl_dir}/{templates[hdr]}"))
     out.append(hdr + "\n" + body)
+merged = "".join(out)
+for secret in (pck_key, ks_pass):
+    assert secret and secret not in merged, "refusing to write a secret into export_presets.cfg"
+open(presets_path, "w", encoding="utf-8").write(merged)
 
-open(presets_path, "w", encoding="utf-8").write("".join(out))
+# --- 2. Secrets into the git-ignored .godot/export_credentials.cfg ---
+creds = []
+for n in (0, 1, 2):
+    creds.append(f"[preset.{n}]\n\nscript_encryption_key={q(pck_key)}\n")
+creds.append(
+    "[preset.0.options]\n\n"
+    f"keystore/release={q(ks_path)}\n"
+    f"keystore/release_user={q(ks_alias)}\n"
+    f"keystore/release_password={q(ks_pass)}\n"
+)
+import os
+fd = os.open(creds_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write("\n".join(creds))
 PY
 
 export GODOT_SCRIPT_ENCRYPTION_KEY="$PCK_KEY"
@@ -324,6 +358,61 @@ PY
   chmod 664 "$ROOT/build/Rixof-Windows-x86_64.zip"
   setfacl -R -m u:komari:rwX "$ROOT/build/pc-windows" || true
   setfacl -m u:komari:rw "$ROOT/build/Rixof-Windows-x86_64.zip" || true
+fi
+
+if [ "$TARGET" = "all" ] || [ "$TARGET" = "linux" ]; then
+  if [ ! -f "$TMPL_DIR/linux_release.x86_64" ]; then
+    echo "Missing encrypted Linux template: $TMPL_DIR/linux_release.x86_64" >&2
+    echo "Build it with SCRIPT_AES256_ENCRYPTION_KEY set: scons platform=linuxbsd target=template_release arch=x86_64" >&2
+    exit 1
+  fi
+  echo "=== Exporting Encrypted Linux x86_64 Release ==="
+  rm -rf "$ROOT/build/pc-linux" && mkdir -p "$ROOT/build/pc-linux"
+  /usr/local/bin/godot4 --headless --path "$PROJ" --export-release "Linux" "$ROOT/build/pc-linux/Rixof.x86_64"
+  echo "=== Verifying Linux Embedded PCK AES-256 Encryption & Release GDExtension ==="
+  python3 - "$ROOT/build/pc-linux" "$PROJ/bin/libRoRGDExtension.linux.template_release.x86_64.so" <<'PY'
+import hashlib, os, struct, subprocess, sys
+lin_dir, built_so = sys.argv[1:3]
+files = sorted(os.listdir(lin_dir))
+print("Linux export files:", files)
+assert "Rixof.x86_64" in files, "Missing Rixof.x86_64"
+so_name = "libRoRGDExtension.linux.template_release.x86_64.so"
+assert so_name in files, f"Missing {so_name}"
+so_path = os.path.join(lin_dir, so_name)
+assert hashlib.sha256(open(so_path, "rb").read()).digest() == hashlib.sha256(open(built_so, "rb").read()).digest(), "Stale GDExtension .so in Linux export"
+finfo = subprocess.run(["file", "-b", so_path], capture_output=True, text=True).stdout
+assert "debug_info" not in finfo and "not stripped" not in finfo, f"Linux GDExtension is not a stripped release build: {finfo}"
+raw = open(os.path.join(lin_dir, "Rixof.x86_64"), "rb").read()
+assert raw[-4:] == b"GDPC", "Missing embedded GDPC footer"
+pck_size = struct.unpack("<Q", raw[-12:-4])[0]
+pck_start = len(raw) - pck_size - 12
+magic, ver, maj, min_, pat, flags = struct.unpack("<4sIIIII", raw[pck_start:pck_start + 24])
+print(f"PCK magic={magic} fmt={ver} godot={maj}.{min_}.{pat} flags=0x{flags:x}")
+assert magic == b"GDPC" and (flags & 1), "PCK directory is NOT encrypted!"
+assert b"func _gather_driving_inputs" not in raw[pck_start:], "Plaintext GDScript leaked in PCK!"
+print(f"Verified: encrypted PCK + stripped release GDExtension ({os.path.getsize(so_path) / 1048576:.1f} MB)")
+PY
+  python3 - "$ROOT" <<'PY'
+import os, sys, zipfile
+root = sys.argv[1]
+src = os.path.join(root, "build", "pc-linux")
+dst = os.path.join(root, "build", "Rixof-Linux-x86_64.zip")
+tmp = dst + ".tmp"
+with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for r, _, files in os.walk(src):
+        for fn in sorted(files):
+            full = os.path.join(r, fn)
+            zi = zipfile.ZipInfo.from_file(full, os.path.join("Rixof-Linux-x86_64", os.path.relpath(full, src)))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            # keep the executable bit for Rixof.x86_64 inside the ZIP
+            with open(full, "rb") as fh:
+                zf.writestr(zi, fh.read(), compresslevel=6)
+os.replace(tmp, dst)
+print("Packed:", dst, os.path.getsize(dst), "bytes")
+PY
+  unzip -tq "$ROOT/build/Rixof-Linux-x86_64.zip"
+  chmod 664 "$ROOT/build/Rixof-Linux-x86_64.zip"
+  setfacl -m u:komari:rw "$ROOT/build/Rixof-Linux-x86_64.zip" || true
 fi
 
 echo "=== ENCRYPTED RELEASE EXPORT COMPLETE ==="

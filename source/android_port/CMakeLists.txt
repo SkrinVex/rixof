@@ -45,6 +45,11 @@ target_compile_options(ror_core PRIVATE
 if(ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(ror_core PRIVATE -fno-stack-protector -fomit-frame-pointer)
 endif()
+# Debug keeps -O3 (2000 Hz physics must stay real-time in the editor and test suite) but adds full debug info
+# and frame pointers so gdb/perf backtraces through the physics core stay usable.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(ror_core PRIVATE -g -fno-omit-frame-pointer)
+endif()
 set_target_properties(ror_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ----------------------------------------------------------------------------
@@ -115,6 +120,14 @@ if(ROR_BUILD_GDEXTENSION)
             LIBRARY_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
             RUNTIME_OUTPUT_DIRECTORY "${ROR_GODOT_OUT_DIR}"
         )
+    endif()
+
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_options(RoRGDExtension PRIVATE -g -fno-omit-frame-pointer)
+    endif()
+    if(UNIX AND NOT ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Release")
+        # Shipped Linux build: strip symbols like the Android/Windows release libraries
+        target_link_options(RoRGDExtension PRIVATE -s)
     endif()
 
     if(ANDROID)
