@@ -920,7 +920,8 @@ var ui_scale_manual: float = 1.0
 var ui_scale_effective: float = 1.0
 var gearbox_mode: int = 0 # 0=AUTO, 2=MANUAL
 var auto_start_engine: bool = true
-const FRAME_LIMITS := [30, 60, 120, 240]
+# 0 = VSync (display refresh rate, no tearing, lowest power on phones)
+const FRAME_LIMITS := [0, 30, 60, 120, 240]
 var frame_limit := 60
 var gauge_anchor := Vector2(0.5, 1.0)
 var gauge_zoom := 1.0
@@ -1169,6 +1170,7 @@ var _at_gas_station: bool = false
 var _gas_prompt_panel: PanelContainer = null
 var _gas_prompt_lbl: Label = null
 var _headlight_spots: Array[SpotLight3D] = []
+var _other_headlight_spots: Array[SpotLight3D] = []
 var _tether_mesh_inst: MeshInstance3D = null
 var _cable_mesh_inst: MeshInstance3D = null
 var _cable_imm: ImmediateMesh = null
@@ -2094,26 +2096,28 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 			sky_mat.ground_bottom_color = Color(0.32, 0.25, 0.19)
 			sky_mat.ground_horizon_color = Color(0.64, 0.54, 0.43)
 	elif is_terrn2:
-		# Authentic Rigs of Rods 1:1 Daylight (honors .terrn2 AmbientColor, SkyColor & SightRange!)
+		# Rigs of Rods daylight (Terrain::initLight / initFog, non-Caelum sky): the main light is
+		# directional along (0.785, -0.423, 0.453) and its colour is the .terrn2 AmbientColor.
+		# SkyColor is a Rixof extension that only tints the procedural sky.
 		var amb_a: Array = t_entry.get("ambient_color", [])
 		var sky_a: Array = t_entry.get("sky_color", [])
 		var sight_r := clampf(float(t_entry.get("sight_range", 2500.0)), 400.0, 5000.0)
-		var amb_col := Color(0.64, 0.68, 0.76)
+		var map_light := Color(1.0, 1.0, 1.0)
 		if amb_a is Array and amb_a.size() >= 3:
-			var ar := clampf(float(amb_a[0]), 0.18, 1.0)
-			var ag := clampf(float(amb_a[1]), 0.18, 1.0)
-			var ab := clampf(float(amb_a[2]), 0.18, 1.0)
-			amb_col = Color(ar, ag, ab).lerp(Color(0.68, 0.72, 0.78), 0.35)
+			map_light = Color(clampf(float(amb_a[0]), 0.0, 1.0), clampf(float(amb_a[1]), 0.0, 1.0), clampf(float(amb_a[2]), 0.0, 1.0))
+		# Scene ambient stays a neutral sky fill (upstream uses a fixed grey), scaled by the map light
+		# so dark/tinted AmbientColor maps keep their mood.
+		var amb_col := Color(0.64, 0.68, 0.76) * Color(map_light.r, map_light.g, map_light.b).lerp(Color.WHITE, 0.25)
 		var sky_hor := Color(0.66, 0.78, 0.90)
 		var sky_top := Color(0.18, 0.38, 0.72)
 		if sky_a is Array and sky_a.size() >= 3:
-			var sr := clampf(float(sky_a[0]), 0.12, 0.96)
-			var sg := clampf(float(sky_a[1]), 0.16, 0.96)
-			var sb := clampf(float(sky_a[2]), 0.22, 1.0)
-			sky_hor = Color(sr, sg, sb).lerp(Color(0.76, 0.84, 0.92), 0.28)
+			var sr := clampf(float(sky_a[0]), 0.0, 1.0)
+			var sg := clampf(float(sky_a[1]), 0.0, 1.0)
+			var sb := clampf(float(sky_a[2]), 0.0, 1.0)
+			sky_hor = Color(sr, sg, sb)
 			sky_top = Color(sr * 0.45, sg * 0.62, minf(1.0, sb * 0.95))
-		sun_light.rotation_degrees = Vector3(-42.0, 38.0, 0.0)
-		sun_light.light_color = Color(1.0, 0.97, 0.93)
+		sun_light.global_transform.basis = Basis.looking_at(Vector3(0.785, -0.423, 0.453).normalized(), Vector3.UP)
+		sun_light.light_color = map_light
 		sun_light.light_energy = 1.04
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun_light.directional_shadow_split_1 = 0.24
@@ -6492,8 +6496,15 @@ func _is_desktop_platform() -> bool:
 	return os_n == "Linux" or os_n == "Windows" or os_n == "macOS"
 
 func _apply_frame_limit() -> void:
-	Engine.max_fps = frame_limit
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	if frame_limit <= 0:
+		Engine.max_fps = 0
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	else:
+		Engine.max_fps = frame_limit
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+
+func _frame_limit_label() -> String:
+	return "FPS LIMIT: VSYNC" if frame_limit <= 0 else "FPS LIMIT: %d FPS" % frame_limit
 
 func _build_display_controls() -> void:
 	_apply_frame_limit()
@@ -6501,7 +6512,7 @@ func _build_display_controls() -> void:
 	btn_frame_limit.name = "BtnFrameLimit"
 	btn_frame_limit.custom_minimum_size = Vector2(0, 44)
 	btn_frame_limit.add_theme_font_size_override("font_size", 14)
-	btn_frame_limit.text = "FPS LIMIT: %d FPS" % frame_limit
+	btn_frame_limit.text = _frame_limit_label()
 	_style_button(btn_frame_limit, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
 	btn_frame_limit.pressed.connect(func():
 		var idx := FRAME_LIMITS.find(frame_limit)
@@ -10658,7 +10669,7 @@ func _refresh_settings_labels() -> void:
 	if btn_audio_acoustics != null:
 		btn_audio_acoustics.text = "3D CABIN & DISTANCE ACOUSTICS: " + ("ON" if audio_acoustics_enabled else "OFF")
 	if btn_frame_limit != null:
-		btn_frame_limit.text = "FPS LIMIT: %d FPS" % frame_limit
+		btn_frame_limit.text = _frame_limit_label()
 	_apply_analog_pedals_mode()
 	btn_gfx_preset.text = "QUALITY PRESET: " + GFX_PRESET_LABELS[clampi(gfx_preset, 0, GFX_PRESET_LABELS.size() - 1)]
 	btn_render_scale.text = "RENDER SCALE: " + RENDER_SCALE_LABELS[clampi(render_scale_idx, 0, RENDER_SCALE_LABELS.size() - 1)]
@@ -12067,6 +12078,7 @@ func _process(delta: float) -> void:
 			if is_instance_valid(hb):
 				hb.visible = false
 	_update_road_headlights()
+	_update_other_headlights()
 	_update_dynamic_reflections(delta)
 	_update_mirrors(delta)
 	_update_tether_and_grab_visuals()
@@ -12436,6 +12448,58 @@ func _ensure_headlight_spots() -> void:
 		sp.visible = false
 		add_child(sp)
 		_headlight_spots.append(sp)
+
+# Road beams for the other vehicles in the scene: one shadowless spot per vehicle (centred between
+# its headlights), only at dusk/night and only for the nearest few, so the cost stays flat on phones.
+func _update_other_headlights() -> void:
+	var max_spots := 2 if OS.get_name() in ["Android", "iOS"] else 4
+	var cands: Array = []
+	if sim_node != null and light_dynamic_headlights and time_of_day != 0 and app_state == AppState.PLAYING:
+		var cam := get_viewport().get_camera_3d()
+		var cam_pos := cam.global_position if cam != null else Vector3.ZERO
+		var active_idx: int = sim_node.get_active_vehicle_index()
+		for vi in range(int(sim_node.get_vehicle_count())):
+			if vi == active_idx:
+				continue
+			var xfs: Array = sim_node.get_headlight_transforms_for(vi)
+			if xfs.is_empty():
+				continue
+			var p := Vector3.ZERO
+			var n := mini(2, xfs.size())
+			for k in range(n):
+				p += (xfs[k] as Transform3D).origin
+			p /= float(n)
+			var d2 := p.distance_squared_to(cam_pos)
+			if d2 > 160.0 * 160.0:
+				continue
+			cands.append([d2, p, (xfs[0] as Transform3D).basis])
+	cands.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	while _other_headlight_spots.size() < mini(max_spots, cands.size()):
+		var sp := SpotLight3D.new()
+		sp.name = "OtherHeadlightSpot_%d" % _other_headlight_spots.size()
+		sp.shadow_enabled = false
+		sp.light_color = Color(1.0, 0.95, 0.84)
+		sp.spot_angle = 42.0
+		sp.spot_angle_attenuation = 1.4
+		sp.spot_attenuation = 1.25
+		add_child(sp)
+		_other_headlight_spots.append(sp)
+	var energy := 6.5 if time_of_day == 1 else 10.5
+	for i in range(_other_headlight_spots.size()):
+		var sp := _other_headlight_spots[i]
+		if i >= cands.size() or i >= max_spots:
+			sp.visible = false
+			continue
+		var b: Basis = cands[i][2]
+		var fwd := -b.z.normalized()
+		var up := b.y.normalized()
+		var pos: Vector3 = cands[i][1] + fwd * 0.12
+		sp.visible = true
+		# Two lamps merged into one light: roughly double energy, a bit wider.
+		sp.light_energy = energy * 1.6
+		sp.spot_range = 64.0
+		sp.global_position = pos
+		sp.look_at(pos + (fwd - up * 0.13).normalized() * 18.0, up)
 
 func _update_road_headlights() -> void:
 	if sim_node == null or sim_node.get_vehicle_count() <= 0:

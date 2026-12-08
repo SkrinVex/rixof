@@ -221,6 +221,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_total_flexbody_count"), &RoRSimulationNode::get_total_flexbody_count);
     ClassDB::bind_method(D_METHOD("is_rigid_chassis_active"), &RoRSimulationNode::is_rigid_chassis_active);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms"), &RoRSimulationNode::get_headlight_transforms);
+    ClassDB::bind_method(D_METHOD("get_headlight_transforms_for", "actor_idx"), &RoRSimulationNode::get_headlight_transforms_for);
     ClassDB::bind_method(D_METHOD("get_flare_states"), &RoRSimulationNode::get_flare_states);
     ClassDB::bind_method(D_METHOD("get_flare_states_for", "actor_idx"), &RoRSimulationNode::get_flare_states_for);
     ClassDB::bind_method(D_METHOD("get_lamp_emitters_for", "actor_idx"), &RoRSimulationNode::get_lamp_emitters_for);
@@ -3328,8 +3329,13 @@ static float ComputeFlareHealth(const RoR::Actor* a, const RoR::Actor::FlareDef&
 
 Array RoRSimulationNode::get_headlight_transforms() const
 {
+    return get_headlight_transforms_for(m_world.GetActiveActorIndex());
+}
+
+Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
+{
     Array out;
-    const auto* a = m_world.GetActor();
+    const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
 
     const bool hasPower = a->HasIgnitionContact();

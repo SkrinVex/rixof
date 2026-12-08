@@ -308,6 +308,7 @@ public:
     int get_total_flexbody_count() const { const auto* a = m_world.GetActor(); return a ? a->GetTotalFlexBodyCount() : 0; }
     bool is_rigid_chassis_active() const { const auto* a = m_world.GetActor(); return a && a->IsRigidChassisActive(); }
     Array get_headlight_transforms() const;
+    Array get_headlight_transforms_for(int actor_idx) const;
     Array get_flare_states() const;
     Array get_flare_states_for(int actor_idx) const;
     Array get_lamp_emitters_for(int actor_idx) const;
