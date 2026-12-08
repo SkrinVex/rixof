@@ -1016,6 +1016,10 @@ var profiler_panel: PanelContainer = null
 var profiler_label: Label = null
 var profiler_overlay_enabled: bool = false
 var _prof_phys_ms: float = 0.0
+# Physics runs on a worker thread between frames: _process queues the step and kicks it off as the
+# last thing in the frame, so it overlaps rendering. Visuals show the previous step's result.
+var async_physics := true
+var _pending_sim_dt := -1.0
 var _prof_vis_ms: float = 0.0
 var _prof_fx_ms: float = 0.0
 var _prof_hud_ms: float = 0.0
@@ -12001,13 +12005,13 @@ func _process(delta: float) -> void:
 			sim_node.set_brake(0.0)
 			sim_node.set_steering(0.0)
 			var pt0 := Time.get_ticks_usec()
-			sim_node.step_simulation(sim_dt_wk)
+			_queue_sim_step(sim_dt_wk)
 			var pt1 := Time.get_ticks_usec()
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_wk)
 			var pt3 := Time.get_ticks_usec()
-			_prof_phys_ms = lerpf(_prof_phys_ms, float(pt1 - pt0) * 0.001, 0.25)
+			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
 			_prof_fx_ms = lerpf(_prof_fx_ms, float(pt3 - pt2) * 0.001, 0.25)
 			_step_walk_mode(delta)
@@ -12016,13 +12020,13 @@ func _process(delta: float) -> void:
 			_step_freecam(delta)
 			var sim_dt_fc := delta * (0.0 if physics_frozen else time_scale)
 			var pt0 := Time.get_ticks_usec()
-			sim_node.step_simulation(sim_dt_fc)
+			_queue_sim_step(sim_dt_fc)
 			var pt1 := Time.get_ticks_usec()
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_fc)
 			var pt3 := Time.get_ticks_usec()
-			_prof_phys_ms = lerpf(_prof_phys_ms, float(pt1 - pt0) * 0.001, 0.25)
+			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
 			_prof_fx_ms = lerpf(_prof_fx_ms, float(pt3 - pt2) * 0.001, 0.25)
 			_update_explosion_fx(sim_dt_fc)
@@ -12031,13 +12035,13 @@ func _process(delta: float) -> void:
 			_gather_driving_inputs(delta)
 			var sim_dt := delta * (0.0 if physics_frozen else time_scale)
 			var pt0 := Time.get_ticks_usec()
-			sim_node.step_simulation(sim_dt)
+			_queue_sim_step(sim_dt)
 			var pt1 := Time.get_ticks_usec()
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt)
 			var pt3 := Time.get_ticks_usec()
-			_prof_phys_ms = lerpf(_prof_phys_ms, float(pt1 - pt0) * 0.001, 0.25)
+			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
 			_prof_fx_ms = lerpf(_prof_fx_ms, float(pt3 - pt2) * 0.001, 0.25)
 			_update_explosion_fx(sim_dt)
@@ -12230,6 +12234,22 @@ func _process(delta: float) -> void:
 						dc, prims, objs, vp_w, vp_h, r_sc * 100.0, p_lbl, shd_str, reflections_quality, mirrors_quality, glow_i, phys_lbl, frame_limit
 					]
 		_prof_hud_ms = lerpf(_prof_hud_ms, float(Time.get_ticks_usec() - hud_t0) * 0.001, 0.25)
+
+	# Must stay the last simulation call of the frame (any later call would wait for the worker).
+	if _pending_sim_dt >= 0.0:
+		sim_node.step_simulation_async(_pending_sim_dt)
+		_pending_sim_dt = -1.0
+
+func _queue_sim_step(dt: float) -> void:
+	if async_physics and sim_node.has_method("step_simulation_async"):
+		_pending_sim_dt = dt
+	else:
+		sim_node.step_simulation(dt)
+
+func _phys_step_ms(inline_us: int) -> float:
+	if async_physics:
+		return float(sim_node.get_physics_step_time_ms())
+	return float(inline_us) * 0.001
 
 # ----------------------------------------------------------------------------
 # Build 11 Systems: Road Headlights (SpotLight3D), Node Grabber, Tow Ropes/Ties

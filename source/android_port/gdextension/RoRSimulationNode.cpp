@@ -116,6 +116,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("move_active_vehicle", "delta_pos", "delta_yaw_rad", "level_upright"), &RoRSimulationNode::move_active_vehicle, DEFVAL(false));
 
     ClassDB::bind_method(D_METHOD("step_simulation", "delta"), &RoRSimulationNode::step_simulation);
+    ClassDB::bind_method(D_METHOD("step_simulation_async", "delta"), &RoRSimulationNode::step_simulation_async);
+    ClassDB::bind_method(D_METHOD("sync_step"), &RoRSimulationNode::sync_step);
+    ClassDB::bind_method(D_METHOD("is_step_running"), &RoRSimulationNode::is_step_running);
     ClassDB::bind_method(D_METHOD("step_exact_substeps", "num_steps"), &RoRSimulationNode::step_exact_substeps);
 
     ClassDB::bind_method(D_METHOD("build_terrain_mesh"), &RoRSimulationNode::build_terrain_mesh);
@@ -314,6 +317,7 @@ void RoRSimulationNode::_bind_methods()
 
 bool RoRSimulationNode::init_world(const String& ground_models_cfg, const String& torque_models_cfg, const String& inertia_models_cfg)
 {
+    sync_step();
     m_world_initialized = m_world.Initialize(
         to_std_string(ground_models_cfg),
         to_std_string(torque_models_cfg),
@@ -323,11 +327,13 @@ bool RoRSimulationNode::init_world(const String& ground_models_cfg, const String
 
 void RoRSimulationNode::load_thermal_config(const String& thermal_cfg)
 {
+    sync_step();
     RoR::Actor::LoadThermalConfig(to_std_string(thermal_cfg));
 }
 
 bool RoRSimulationNode::load_proving_ground()
 {
+    sync_step();
     if (!m_world_initialized) init_world("", "", "");
     return m_world.LoadProvingGround();
 }
@@ -342,6 +348,7 @@ bool RoRSimulationNode::load_custom_terrain(
     int hm_height,
     const PackedFloat32Array& hm_heights)
 {
+    sync_step();
     if (!m_world_initialized) init_world("", "", "");
     std::vector<float> hvec;
     hvec.resize(static_cast<size_t>(hm_heights.size()));
@@ -368,6 +375,7 @@ bool RoRSimulationNode::load_custom_terrain_r16(
     int hm_height,
     const PackedByteArray& raw16_bytes)
 {
+    sync_step();
     if (!m_world_initialized) init_world("", "", "");
     const uint16_t* raw_ptr = raw16_bytes.is_empty() ? nullptr : reinterpret_cast<const uint16_t*>(raw16_bytes.ptr());
     const size_t sample_cnt = static_cast<size_t>(raw16_bytes.size()) / sizeof(uint16_t);
@@ -389,6 +397,7 @@ void RoRSimulationNode::set_terrain_ground_map(
     const PackedByteArray& map_bytes,
     const PackedStringArray& palette)
 {
+    sync_step();
     std::vector<uint8_t> data;
     if (!map_bytes.is_empty())
     {
@@ -404,16 +413,19 @@ void RoRSimulationNode::set_terrain_ground_map(
 
 void RoRSimulationNode::set_water_level(bool enabled, double water_line)
 {
+    sync_step();
     m_world.SetWaterLevel(enabled, static_cast<float>(water_line));
 }
 
 bool RoRSimulationNode::has_water() const
 {
+    sync_step();
     return m_world.HasWater();
 }
 
 double RoRSimulationNode::get_water_level() const
 {
+    sync_step();
     return static_cast<double>(m_world.GetWaterLevel());
 }
 
@@ -425,6 +437,7 @@ int RoRSimulationNode::add_terrain_collision_mesh(
     bool mode_standard,
     const String& ground_model_name)
 {
+    sync_step();
     if (rormesh_bytes.is_empty()) return 0;
     return m_world.AddTerrainCollisionMesh(
         rormesh_bytes.ptr(),
@@ -447,6 +460,7 @@ int RoRSimulationNode::add_terrain_collision_box(
     const Vector3& scale,
     const String& ground_model_name)
 {
+    sync_step();
     return m_world.AddTerrainCollisionBox(
         Ogre::Vector3(pos.x, pos.y, pos.z),
         Ogre::Vector3(rot_deg.x, rot_deg.y, rot_deg.z),
@@ -461,6 +475,7 @@ int RoRSimulationNode::add_terrain_collision_box(
 
 Dictionary RoRSimulationNode::build_static_rormesh_info(const PackedByteArray& rormesh_bytes)
 {
+    sync_step();
     Dictionary out;
     if (rormesh_bytes.is_empty()) return out;
     std::vector<RoR::RawMeshData> subs;
@@ -475,6 +490,7 @@ Dictionary RoRSimulationNode::build_static_rormesh_info(const PackedByteArray& r
 
 Ref<ArrayMesh> RoRSimulationNode::build_static_rormesh(const PackedByteArray& rormesh_bytes)
 {
+    sync_step();
     Dictionary info = build_static_rormesh_info(rormesh_bytes);
     if (info.has("mesh"))
         return info["mesh"];
@@ -525,6 +541,7 @@ struct SpatialBatchAccum
 
 Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, double cell_size)
 {
+    sync_step();
     Array out;
     if (entries.is_empty())
         return out;
@@ -724,6 +741,7 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
 
 bool RoRSimulationNode::load_vehicle_from_text(const String& truck_text, const String& filename, const Vector3& spawn_offset)
 {
+    sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
     bool ok = m_world.LoadVehicleFromText(
@@ -740,6 +758,7 @@ bool RoRSimulationNode::load_vehicle_from_text(const String& truck_text, const S
 
 int RoRSimulationNode::spawn_additional_vehicle(const String& truck_text, const String& filename)
 {
+    sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
     int idx = m_world.SpawnAdditionalVehicleFromText(to_std_string(truck_text), to_std_string(filename));
@@ -755,6 +774,7 @@ int RoRSimulationNode::spawn_additional_vehicle(const String& truck_text, const 
 
 bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const String& filename)
 {
+    sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
     bool ok = m_world.ReplaceActiveVehicleFromText(to_std_string(truck_text), to_std_string(filename));
@@ -773,6 +793,7 @@ bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const S
 
 bool RoRSimulationNode::replace_vehicle_at_from_text(int actor_idx, const String& truck_text, const String& filename)
 {
+    sync_step();
     if (!m_world.ReplaceVehicleAtFromText(actor_idx, to_std_string(truck_text), to_std_string(filename)))
         return false;
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
@@ -782,6 +803,7 @@ bool RoRSimulationNode::replace_vehicle_at_from_text(int actor_idx, const String
 
 bool RoRSimulationNode::remove_active_vehicle()
 {
+    sync_step();
     int idx = m_world.GetActiveActorIndex();
     if (!m_world.RemoveActiveVehicle()) return false;
     if (idx >= 0 && idx < static_cast<int>(m_actor_visuals.size()))
@@ -791,6 +813,7 @@ bool RoRSimulationNode::remove_active_vehicle()
 
 bool RoRSimulationNode::remove_vehicle_at(int actor_idx)
 {
+    sync_step();
     if (!m_world.RemoveVehicleAt(actor_idx)) return false;
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals.erase(m_actor_visuals.begin() + actor_idx);
@@ -799,23 +822,27 @@ bool RoRSimulationNode::remove_vehicle_at(int actor_idx)
 
 bool RoRSimulationNode::set_actor_networked(int actor_idx, bool networked)
 {
+    sync_step();
     return m_world.SetActorNetworked(actor_idx, networked);
 }
 
 bool RoRSimulationNode::is_actor_networked(int actor_idx) const
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->IsNetworked();
 }
 
 bool RoRSimulationNode::is_actor_network_proxy(int actor_idx) const
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->IsNetworkProxyMode();
 }
 
 Dictionary RoRSimulationNode::get_actor_net_signature(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return d;
@@ -827,6 +854,7 @@ Dictionary RoRSimulationNode::get_actor_net_signature(int actor_idx) const
 
 PackedByteArray RoRSimulationNode::pack_actor_net_state(int actor_idx, int timestamp_ms) const
 {
+    sync_step();
     PackedByteArray out;
     auto bytes = m_world.PackActorNetworkState(actor_idx, static_cast<uint32_t>(timestamp_ms));
     if (bytes.empty()) return out;
@@ -837,17 +865,20 @@ PackedByteArray RoRSimulationNode::pack_actor_net_state(int actor_idx, int times
 
 bool RoRSimulationNode::push_actor_net_state(int actor_idx, const PackedByteArray& data, double local_now_ms)
 {
+    sync_step();
     if (data.size() <= 0) return false;
     return m_world.PushActorNetworkState(actor_idx, data.ptr(), static_cast<size_t>(data.size()), local_now_ms);
 }
 
 void RoRSimulationNode::update_network_actors(double local_now_ms)
 {
+    sync_step();
     m_world.UpdateNetworkActors(local_now_ms);
 }
 
 Array RoRSimulationNode::pop_pending_net_impacts()
 {
+    sync_step();
     Array out;
     auto impacts = m_world.PopPendingNetImpacts();
     for (const auto& ev : impacts)
@@ -866,6 +897,7 @@ Array RoRSimulationNode::pop_pending_net_impacts()
 
 bool RoRSimulationNode::apply_remote_impact(int actor_idx, const Vector3& world_pos, const Vector3& impulse, double impact_speed, double attacker_mass)
 {
+    sync_step();
     return m_world.ApplyRemoteImpact(
         actor_idx,
         Ogre::Vector3(static_cast<float>(world_pos.x), static_cast<float>(world_pos.y), static_cast<float>(world_pos.z)),
@@ -876,41 +908,49 @@ bool RoRSimulationNode::apply_remote_impact(int actor_idx, const Vector3& world_
 
 int RoRSimulationNode::get_vehicle_count() const
 {
+    sync_step();
     return m_world.GetActorCount();
 }
 
 int RoRSimulationNode::get_active_vehicle_index() const
 {
+    sync_step();
     return m_world.GetActiveActorIndex();
 }
 
 bool RoRSimulationNode::set_active_vehicle(int idx)
 {
+    sync_step();
     return m_world.SetActiveActor(idx);
 }
 
 int RoRSimulationNode::switch_next_vehicle()
 {
+    sync_step();
     return m_world.SwitchNextActor();
 }
 
 void RoRSimulationNode::reset_vehicle()
 {
+    sync_step();
     m_world.ResetVehicle();
 }
 
 void RoRSimulationNode::disassemble_vehicle()
 {
+    sync_step();
     m_world.DisassembleActiveVehicle();
 }
 
 void RoRSimulationNode::explode_vehicle()
 {
+    sync_step();
     m_world.ExplodeActiveVehicle();
 }
 
 int RoRSimulationNode::spawn_additional_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad)
 {
+    sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
     int idx = m_world.SpawnAdditionalVehicleAt(
@@ -931,6 +971,7 @@ int RoRSimulationNode::spawn_additional_vehicle_at(const String& truck_text, con
 
 int RoRSimulationNode::spawn_remote_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad)
 {
+    sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
     int idx = m_world.SpawnRemoteVehicleAt(
@@ -951,26 +992,31 @@ int RoRSimulationNode::spawn_remote_vehicle_at(const String& truck_text, const S
 
 double RoRSimulationNode::get_terrain_height_at(double x, double z) const
 {
+    sync_step();
     return m_world.GetTerrainHeightAt(static_cast<float>(x), static_cast<float>(z));
 }
 
 double RoRSimulationNode::get_surface_height_at(double x, double z) const
 {
+    sync_step();
     return static_cast<double>(m_world.GetSurfaceHeightAt(static_cast<float>(x), static_cast<float>(z)));
 }
 
 bool RoRSimulationNode::set_vehicle_spawn_point(const Vector3& pos, double yaw_rad)
 {
+    sync_step();
     return m_world.SetActiveVehicleSpawnPoint(Ogre::Vector3(pos.x, pos.y, pos.z), static_cast<float>(yaw_rad));
 }
 
 bool RoRSimulationNode::teleport_active_vehicle(const Vector3& pos, double yaw_rad, bool reset_damage)
 {
+    sync_step();
     return m_world.TeleportActiveVehicle(Ogre::Vector3(pos.x, pos.y, pos.z), static_cast<float>(yaw_rad), reset_damage);
 }
 
 bool RoRSimulationNode::move_active_vehicle(const Vector3& delta_pos, double delta_yaw_rad, bool level_upright)
 {
+    sync_step();
     return m_world.MoveActiveVehicleInPlace(
         Ogre::Vector3(delta_pos.x, delta_pos.y, delta_pos.z),
         static_cast<float>(delta_yaw_rad),
@@ -979,11 +1025,76 @@ bool RoRSimulationNode::move_active_vehicle(const Vector3& delta_pos, double del
 
 void RoRSimulationNode::step_simulation(double delta)
 {
+    sync_step();
     m_world.StepFrame(static_cast<float>(delta));
+}
+
+RoRSimulationNode::~RoRSimulationNode()
+{
+    if (m_step_thread.joinable())
+    {
+        sync_step();
+        {
+            std::lock_guard<std::mutex> lk(m_step_mutex);
+            m_step_quit = true;
+        }
+        m_step_cv.notify_all();
+        m_step_thread.join();
+    }
+}
+
+void RoRSimulationNode::sync_step() const
+{
+    if (!m_step_busy.load(std::memory_order_acquire))
+        return;
+    std::unique_lock<std::mutex> lk(m_step_mutex);
+    m_step_cv.wait(lk, [this]() { return !m_step_busy.load(std::memory_order_acquire); });
+}
+
+bool RoRSimulationNode::is_step_running() const
+{
+    return m_step_busy.load(std::memory_order_acquire);
+}
+
+void RoRSimulationNode::step_simulation_async(double delta)
+{
+    sync_step();
+    if (!m_step_thread.joinable())
+        m_step_thread = std::thread(&RoRSimulationNode::step_worker_loop, this);
+    {
+        std::lock_guard<std::mutex> lk(m_step_mutex);
+        m_step_dt = delta;
+        m_step_pending = true;
+        m_step_busy.store(true, std::memory_order_release);
+    }
+    m_step_cv.notify_all();
+}
+
+void RoRSimulationNode::step_worker_loop()
+{
+    for (;;)
+    {
+        double dt = 0.0;
+        {
+            std::unique_lock<std::mutex> lk(m_step_mutex);
+            m_step_cv.wait(lk, [this]() { return m_step_pending || m_step_quit; });
+            if (m_step_quit)
+                return;
+            dt = m_step_dt;
+            m_step_pending = false;
+        }
+        m_world.StepFrame(static_cast<float>(dt));
+        {
+            std::lock_guard<std::mutex> lk(m_step_mutex);
+            m_step_busy.store(false, std::memory_order_release);
+        }
+        m_step_cv.notify_all();
+    }
 }
 
 void RoRSimulationNode::step_exact_substeps(int num_steps)
 {
+    sync_step();
     m_world.StepExactSubsteps(num_steps);
 }
 
@@ -1061,6 +1172,7 @@ Ref<ArrayMesh> RoRSimulationNode::build_line_mesh_from_vertices(const std::vecto
 
 Ref<ArrayMesh> RoRSimulationNode::build_terrain_mesh()
 {
+    sync_step();
     if (m_world.IsUsingCustomTerrain())
     {
         // Fast 1-draw-call indexed heightmap mesh (mobile-optimized 160x160 = 51k tris on large terrains, 32x32 on flat pads)
@@ -1141,6 +1253,7 @@ Ref<ArrayMesh> RoRSimulationNode::build_terrain_mesh()
 
 Array RoRSimulationNode::build_terrain_chunks(int grid_div)
 {
+    sync_step();
     Array out;
     if (!m_world.IsUsingCustomTerrain())
         return out;
@@ -1330,6 +1443,7 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
 
 Array RoRSimulationNode::get_obstacle_boxes() const
 {
+    sync_step();
     Array out;
     if (!m_world.GetCollisions()) return out;
 
@@ -1347,11 +1461,13 @@ Array RoRSimulationNode::get_obstacle_boxes() const
 
 void RoRSimulationNode::update_vehicle_meshes(MeshInstance3D* body_mesh_inst, MeshInstance3D* wheel_mesh_inst, MeshInstance3D* beam_mesh_inst)
 {
+    sync_step();
     update_vehicle_meshes_for(m_world.GetActiveActorIndex(), body_mesh_inst, wheel_mesh_inst, beam_mesh_inst);
 }
 
 void RoRSimulationNode::update_vehicle_meshes_for(int actor_idx, MeshInstance3D* body_mesh_inst, MeshInstance3D* wheel_mesh_inst, MeshInstance3D* beam_mesh_inst)
 {
+    sync_step();
     if (!m_world.GetActorAt(actor_idx)) return;
     if (actor_idx < 0) return;
     if (static_cast<int>(m_actor_visuals.size()) <= actor_idx)
@@ -1660,11 +1776,13 @@ void RoRSimulationNode::update_dynamic_mesh(
 
 void RoRSimulationNode::load_flexbody_meshes(const Dictionary& mesh_buffers)
 {
+    sync_step();
     load_flexbody_meshes_for(m_world.GetActiveActorIndex(), mesh_buffers);
 }
 
 void RoRSimulationNode::load_flexbody_meshes_for(int actor_idx, const Dictionary& mesh_buffers)
 {
+    sync_step();
     std::unordered_map<std::string, std::vector<uint8_t>> cpp_bufs;
     Array keys = mesh_buffers.keys();
     for (int i = 0; i < keys.size(); ++i)
@@ -1694,22 +1812,26 @@ void RoRSimulationNode::load_flexbody_meshes_for(int actor_idx, const Dictionary
 
 bool RoRSimulationNode::has_flexbodies() const
 {
+    sync_step();
     return has_flexbodies_for(m_world.GetActiveActorIndex());
 }
 
 bool RoRSimulationNode::has_flexbodies_for(int actor_idx) const
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->HasFlexBodies();
 }
 
 Array RoRSimulationNode::get_managed_materials() const
 {
+    sync_step();
     return get_managed_materials_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_managed_materials_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -1728,11 +1850,13 @@ Array RoRSimulationNode::get_managed_materials_for(int actor_idx) const
 
 Array RoRSimulationNode::get_flexbody_infos() const
 {
+    sync_step();
     return get_flexbody_infos_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_flexbody_infos_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -1753,11 +1877,13 @@ Array RoRSimulationNode::get_flexbody_infos_for(int actor_idx) const
 
 Array RoRSimulationNode::get_wheel_rim_infos() const
 {
+    sync_step();
     return get_wheel_rim_infos_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_wheel_rim_infos_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -1789,11 +1915,13 @@ Array RoRSimulationNode::get_wheel_rim_infos_for(int actor_idx) const
 
 Array RoRSimulationNode::get_prop_infos() const
 {
+    sync_step();
     return get_prop_infos_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_prop_infos_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -1834,11 +1962,13 @@ void RoRSimulationNode::update_flexbody_visuals(
     const Array& rim_instances,
     const Array& prop_instances)
 {
+    sync_step();
     update_flexbody_visuals_for(m_world.GetActiveActorIndex(), flex_instances, tire_instances, rim_instances, prop_instances);
 }
 
 void RoRSimulationNode::prepare_all_flexbodies_parallel()
 {
+    sync_step();
     m_world.UpdateAllFlexBodiesParallel();
     for (auto& c : m_actor_visuals)
         c.flex_preskinned = true;
@@ -1851,6 +1981,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     const Array& rim_instances,
     const Array& prop_instances)
 {
+    sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (!a || actor_idx < 0) return;
 
@@ -2181,41 +2312,49 @@ void RoRSimulationNode::update_flexbody_visuals_for(
 
 void RoRSimulationNode::set_throttle(double value)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetThrottle(static_cast<float>(value));
 }
 
 void RoRSimulationNode::set_brake(double value)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetBrake(static_cast<float>(value));
 }
 
 void RoRSimulationNode::set_steering(double value)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetSteering(static_cast<float>(value));
 }
 
 void RoRSimulationNode::set_steering_sensitivity(double value)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ar_steering_sensitivity = static_cast<float>(value);
 }
 
 void RoRSimulationNode::set_reverse(bool reverse)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetReverse(reverse);
 }
 
 void RoRSimulationNode::toggle_reverse()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleReverse();
 }
 
 void RoRSimulationNode::set_parking_brake(bool engaged)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetParkingBrake(engaged);
 }
 
 Dictionary RoRSimulationNode::get_drivetrain_state() const
 {
+    sync_step();
     Dictionary state;
     const auto* actor = m_world.GetActor();
     if (!actor || !actor->HasEngine() || actor->ar_num_wheels == 0) return state;
@@ -2248,59 +2387,70 @@ Dictionary RoRSimulationNode::get_drivetrain_state() const
 
 void RoRSimulationNode::toggle_transfer_mode()
 {
+    sync_step();
     if (auto* actor = m_world.GetActor()) actor->ToggleTransferMode();
 }
 
 void RoRSimulationNode::toggle_transfer_range()
 {
+    sync_step();
     if (auto* actor = m_world.GetActor()) actor->ToggleTransferRange();
 }
 
 void RoRSimulationNode::cycle_differentials(bool between_axles)
 {
+    sync_step();
     if (auto* actor = m_world.GetActor()) actor->CycleDifferentials(between_axles);
 }
 
 void RoRSimulationNode::toggle_parking_brake()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleParkingBrake();
 }
 
 bool RoRSimulationNode::is_parking_brake_on() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->IsParkingBrakeOn() : false;
 }
 
 void RoRSimulationNode::set_clutch(double value)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetClutch(static_cast<float>(value));
 }
 
 double RoRSimulationNode::get_clutch() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? static_cast<double>(a->GetClutch()) : 1.0;
 }
 
 void RoRSimulationNode::shift_up()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ShiftGearUp();
 }
 
 void RoRSimulationNode::shift_down()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ShiftGearDown();
 }
 
 void RoRSimulationNode::set_gearbox_mode(int mode)
 {
+    sync_step();
     if (auto* a = m_world.GetActor(); a && a->ar_engine)
         a->ar_engine->setAutoMode(static_cast<RoR::SimGearboxMode>(mode));
 }
 
 int RoRSimulationNode::get_gearbox_mode() const
 {
+    sync_step();
     if (const auto* a = m_world.GetActor(); a && a->ar_engine)
         return static_cast<int>(a->ar_engine->getAutoMode());
     return 0;
@@ -2308,161 +2458,191 @@ int RoRSimulationNode::get_gearbox_mode() const
 
 void RoRSimulationNode::toggle_gearbox_mode()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleGearboxMode();
 }
 
 void RoRSimulationNode::set_paused(bool paused)
 {
+    sync_step();
     m_world.SetPaused(paused);
 }
 
 bool RoRSimulationNode::is_paused() const
 {
+    sync_step();
     return m_world.IsPaused();
 }
 
 void RoRSimulationNode::set_beam_overlay_mode(int mode)
 {
+    sync_step();
     int clamped = Ogre::Math::Clamp(mode, 0, 2);
     m_beam_overlay_mode = static_cast<RoR::BeamOverlayMode>(clamped);
 }
 
 int RoRSimulationNode::get_beam_overlay_mode() const
 {
+    sync_step();
     return static_cast<int>(m_beam_overlay_mode);
 }
 
 void RoRSimulationNode::set_headlights(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetHeadlights(on);
 }
 
 void RoRSimulationNode::toggle_headlights()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleHeadlights();
 }
 
 bool RoRSimulationNode::get_headlights_on() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->AreHeadlightsOn() : false;
 }
 
 void RoRSimulationNode::set_headlight_mode(int mode)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetHeadlightMode(mode);
 }
 
 void RoRSimulationNode::cycle_headlight_mode()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->CycleHeadlightMode();
 }
 
 int RoRSimulationNode::get_headlight_mode() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetHeadlightMode() : 0;
 }
 
 void RoRSimulationNode::set_fog_lights(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetFogLights(on);
 }
 
 void RoRSimulationNode::toggle_fog_lights()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleFogLights();
 }
 
 bool RoRSimulationNode::get_fog_lights_on() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->AreFogLightsOn() : false;
 }
 
 void RoRSimulationNode::set_beacons(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetBeacons(on);
 }
 
 void RoRSimulationNode::toggle_beacons()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleBeacons();
 }
 
 bool RoRSimulationNode::get_beacons_on() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->AreBeaconsOn() : false;
 }
 
 void RoRSimulationNode::set_engine_running(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetEngineRunning(on);
 }
 
 void RoRSimulationNode::stop_engine_keep_power()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->StopEngineKeepPower();
 }
 
 void RoRSimulationNode::toggle_engine()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetEngineRunning(!a->IsEngineRunning());
 }
 
 bool RoRSimulationNode::is_engine_running() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->IsEngineRunning() : false;
 }
 
 void RoRSimulationNode::set_ignition_contact(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetIgnitionContact(on);
 }
 
 bool RoRSimulationNode::has_ignition_contact() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->HasIgnitionContact() : false;
 }
 
 void RoRSimulationNode::set_starter(bool on)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetStarter(on);
 }
 
 bool RoRSimulationNode::is_starter_active() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->IsStarterActive() : false;
 }
 
 void RoRSimulationNode::set_blinker_mode(int mode)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetBlinkerMode(mode);
 }
 
 void RoRSimulationNode::toggle_blinker_mode(int mode)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleBlinkerMode(mode);
 }
 
 int RoRSimulationNode::get_blinker_mode() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetBlinkerMode() : 0;
 }
 
 bool RoRSimulationNode::get_blinker_phase() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetBlinkerPhase() : false;
 }
 
 Array RoRSimulationNode::get_vehicle_commands() const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActor();
     if (!a) return out;
@@ -2502,24 +2682,28 @@ Array RoRSimulationNode::get_vehicle_commands() const
 
 void RoRSimulationNode::set_command_key(int cmd_key, double val)
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
         a->SetCommandInput(cmd_key, static_cast<float>(val));
 }
 
 void RoRSimulationNode::toggle_command_pair(int short_key, int long_key)
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
         a->ToggleCommandPair(short_key, long_key);
 }
 
 void RoRSimulationNode::set_vehicle_tuning(double power_mul, double grip_mul, double susp_stiff_mul, double ride_height_m)
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
         a->SetTuning(static_cast<float>(power_mul), static_cast<float>(grip_mul), static_cast<float>(susp_stiff_mul), static_cast<float>(ride_height_m));
 }
 
 Dictionary RoRSimulationNode::get_vehicle_tuning() const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActor();
     d["power_mul"] = a ? static_cast<double>(a->GetTunePowerMul()) : 1.0;
@@ -2531,6 +2715,7 @@ Dictionary RoRSimulationNode::get_vehicle_tuning() const
 
 Array RoRSimulationNode::get_interactive_parts_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -2554,6 +2739,7 @@ Array RoRSimulationNode::get_interactive_parts_for(int actor_idx) const
 
 bool RoRSimulationNode::toggle_interactive_part(int actor_idx, const String& part_id)
 {
+    sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return false;
     return a->ToggleInteractivePart(std::string(part_id.utf8().get_data()));
@@ -2561,18 +2747,21 @@ bool RoRSimulationNode::toggle_interactive_part(int actor_idx, const String& par
 
 void RoRSimulationNode::set_panel_open_mask_for(int actor_idx, int mask)
 {
+    sync_step();
     if (auto* a = m_world.GetActorAt(actor_idx))
         a->SetPanelOpenMask(static_cast<uint8_t>(mask & 0xFF));
 }
 
 int RoRSimulationNode::get_panel_open_mask_for(int actor_idx) const
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a ? static_cast<int>(a->GetPanelOpenMask()) : 0;
 }
 
 Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt)
 {
+    sync_step();
     const float fdt = std::clamp(static_cast<float>(dt), 0.001f, 0.05f);
     Ogre::Vector3 p(pos.x, pos.y, pos.z);
     Ogre::Vector3 v(vel.x, vel.y, vel.z);
@@ -2933,12 +3122,14 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
 
 String RoRSimulationNode::get_vehicle_name() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? String(a->ar_design_name.c_str()) : String("");
 }
 
 Vector3 RoRSimulationNode::get_vehicle_position() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     if (!a) return Vector3();
     Ogre::Vector3 p = a->GetPosition();
@@ -2947,6 +3138,7 @@ Vector3 RoRSimulationNode::get_vehicle_position() const
 
 Vector3 RoRSimulationNode::get_vehicle_position_for(int actor_idx) const
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return Vector3();
     Ogre::Vector3 p = a->GetPosition();
@@ -2955,6 +3147,7 @@ Vector3 RoRSimulationNode::get_vehicle_position_for(int actor_idx) const
 
 Vector3 RoRSimulationNode::get_vehicle_direction() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     if (!a) return Vector3(1, 0, 0);
     Ogre::Vector3 d = a->GetDirection();
@@ -2963,6 +3156,7 @@ Vector3 RoRSimulationNode::get_vehicle_direction() const
 
 Vector3 RoRSimulationNode::get_vehicle_up() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     if (!a) return Vector3(0, 1, 0);
     Ogre::Vector3 u = a->GetUp();
@@ -2971,12 +3165,14 @@ Vector3 RoRSimulationNode::get_vehicle_up() const
 
 int RoRSimulationNode::get_cockpit_camera_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? std::max(1, static_cast<int>(a->ar_cinecam_nodes.size())) : 0;
 }
 
 PackedVector3Array RoRSimulationNode::get_camera_rail() const
 {
+    sync_step();
     PackedVector3Array out;
     const auto* actor = m_world.GetActor();
     if (!actor || actor->ar_camera_rail.empty()) return out;
@@ -3016,6 +3212,7 @@ PackedVector3Array RoRSimulationNode::get_camera_rail() const
 
 Vector3 RoRSimulationNode::get_orbit_center() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     if (!a) return Vector3();
     const auto pos = a->GetOrbitCenter();
@@ -3024,6 +3221,7 @@ Vector3 RoRSimulationNode::get_orbit_center() const
 
 Dictionary RoRSimulationNode::get_first_person_camera(int index) const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActor();
     if (!a || a->ar_num_nodes <= 0)
@@ -3329,11 +3527,13 @@ static float ComputeFlareHealth(const RoR::Actor* a, const RoR::Actor::FlareDef&
 
 Array RoRSimulationNode::get_headlight_transforms() const
 {
+    sync_step();
     return get_headlight_transforms_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
@@ -3478,11 +3678,13 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
 
 Array RoRSimulationNode::get_flare_states() const
 {
+    sync_step();
     return get_flare_states_for(m_world.GetActiveActorIndex());
 }
 
 Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
@@ -3622,6 +3824,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
 
 Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
@@ -3889,6 +4092,7 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
 
 Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_wheels <= 0) return out;
@@ -3976,30 +4180,35 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
 
 double RoRSimulationNode::get_speed_kmh() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? static_cast<double>(a->GetSpeedKmh()) : 0.0;
 }
 
 double RoRSimulationNode::get_engine_rpm() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getRPM()) : 0.0;
 }
 
 double RoRSimulationNode::get_engine_redline_rpm() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getShiftUpRPM()) : 5500.0;
 }
 
 int RoRSimulationNode::get_current_gear() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return (a && a->ar_engine) ? a->ar_engine->getGear() : 0;
 }
 
 String RoRSimulationNode::get_gear_string() const
 {
+    sync_step();
     int g = get_current_gear();
     if (g < 0) return String("R");
     if (g == 0) return String("N");
@@ -4008,30 +4217,35 @@ String RoRSimulationNode::get_gear_string() const
 
 int RoRSimulationNode::get_node_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->ar_num_nodes : 0;
 }
 
 int RoRSimulationNode::get_beam_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->ar_num_beams : 0;
 }
 
 int RoRSimulationNode::get_deformed_beam_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetDeformedBeamCount() : 0;
 }
 
 int RoRSimulationNode::get_broken_beam_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetBrokenBeamCount() : 0;
 }
 
 String RoRSimulationNode::get_cab_material_for(int actor_idx) const
 {
+    sync_step();
     const auto* actor = m_world.GetActorAt(actor_idx);
     if (!actor) return String();
     if (actor->HasFlexBodies() && std::none_of(actor->ar_submesh_tris.begin(), actor->ar_submesh_tris.end(),
@@ -4042,45 +4256,53 @@ String RoRSimulationNode::get_cab_material_for(int actor_idx) const
 
 int RoRSimulationNode::get_wheel_count_for(int actor_idx) const
 {
+    sync_step();
     const auto* actor = m_world.GetActorAt(actor_idx);
     return actor ? actor->ar_num_wheels : 0;
 }
 
 int RoRSimulationNode::get_wheel_count() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->ar_num_wheels : 0;
 }
 
 int RoRSimulationNode::get_active_ground_contacts() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->GetActiveGroundContacts() : 0;
 }
 
 double RoRSimulationNode::get_total_mass_kg() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_total_mass) : 0.0;
 }
 
 double RoRSimulationNode::get_physics_step_time_ms() const
 {
+    sync_step();
     return m_world.GetPhysicsStepTimeMs();
 }
 
 double RoRSimulationNode::get_substep_time_us() const
 {
+    sync_step();
     return m_world.GetSubstepTimeUs();
 }
 
 int RoRSimulationNode::get_last_substep_count() const
 {
+    sync_step();
     return m_world.GetLastSubstepCount();
 }
 
 Dictionary RoRSimulationNode::get_telemetry_dict() const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActor();
     d["name"] = get_vehicle_name();
@@ -4203,6 +4425,7 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
 
 Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     const auto* a = (actor_idx < 0) ? m_world.GetActor() : m_world.GetActorAt(actor_idx);
     if (!a || !a->ar_nodes || a->ar_num_nodes <= 0) return d;
@@ -4416,12 +4639,14 @@ Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
 
 bool RoRSimulationNode::has_engine() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? a->HasEngine() : false;
 }
 
 Dictionary RoRSimulationNode::get_flare_material_types(int actor_idx) const
 {
+    sync_step();
     Dictionary types;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return types;
@@ -4472,6 +4697,7 @@ static void DetectVehicleAuxLights(const RoR::Actor* a, bool& outHasFog, bool& o
 
 Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return d;
@@ -4531,6 +4757,7 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
 
 Array RoRSimulationNode::get_coupler_infos() const
 {
+    sync_step();
     Array out;
     const int nActors = m_world.GetActorCount();
     const int activeIdx = m_world.GetActiveActorIndex();
@@ -4627,21 +4854,25 @@ Array RoRSimulationNode::get_coupler_infos() const
 
 bool RoRSimulationNode::toggle_coupler(int actor_idx, int coupler_idx)
 {
+    sync_step();
     return m_world.ToggleCoupler(actor_idx, coupler_idx);
 }
 
 int RoRSimulationNode::arm_or_lock_all_couplers()
 {
+    sync_step();
     return m_world.ArmOrLockAllCouplers(m_world.GetActiveActorIndex());
 }
 
 int RoRSimulationNode::unlock_all_couplers()
 {
+    sync_step();
     return m_world.UnlockAllCouplers(m_world.GetActiveActorIndex());
 }
 
 PackedByteArray RoRSimulationNode::convert_ogre_mesh_bytes(const PackedByteArray& ogre_mesh_bytes, bool preserve_submeshes)
 {
+    sync_step();
     PackedByteArray out;
     if (ogre_mesh_bytes.is_empty())
         return out;
@@ -4662,6 +4893,7 @@ PackedByteArray RoRSimulationNode::convert_ogre_mesh_bytes(const PackedByteArray
 
 Dictionary RoRSimulationNode::get_damage_zones() const
 {
+    sync_step();
     Dictionary out;
     const auto* a = m_world.GetActor();
     if (!a || a->ar_num_nodes <= 0 || a->ar_initial_node_positions.size() < static_cast<size_t>(a->ar_num_nodes))
@@ -4983,60 +5215,70 @@ Dictionary RoRSimulationNode::get_damage_zones() const
 
 double RoRSimulationNode::get_engine_damage() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_engine_damage) : 0.0;
 }
 
 double RoRSimulationNode::get_radiator_damage() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_radiator_damage) : 0.0;
 }
 
 double RoRSimulationNode::get_engine_temp_c() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_engine_temp_c) : 22.0;
 }
 
 double RoRSimulationNode::get_fuel_level() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_fuel_level) : 1.0;
 }
 
 double RoRSimulationNode::get_oil_level() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_oil_level) : 1.0;
 }
 
 double RoRSimulationNode::get_coolant_level() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? static_cast<double>(a->ar_coolant_level) : 1.0;
 }
 
 bool RoRSimulationNode::is_oil_pressure_low() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? a->ar_oil_pressure_low : false;
 }
 
 bool RoRSimulationNode::is_engine_seized() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return a ? a->ar_engine_seized : false;
 }
 
 bool RoRSimulationNode::is_engine_destroyed() const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActor();
     return (a && a->ar_engine) ? a->ar_engine->isEngineDestroyed() : false;
 }
 
 bool RoRSimulationNode::pop_engine_seize_event()
 {
+    sync_step();
     RoR::Actor* a = m_world.GetActor();
     if (!a || !a->ar_seize_sound_pending) return false;
     a->ar_seize_sound_pending = false;
@@ -5045,6 +5287,7 @@ bool RoRSimulationNode::pop_engine_seize_event()
 
 void RoRSimulationNode::set_fire_enabled(bool enabled)
 {
+    sync_step();
     m_fire_enabled = enabled;
     const int n = m_world.GetActorCount();
     for (int i = 0; i < n; ++i)
@@ -5056,11 +5299,13 @@ void RoRSimulationNode::set_fire_enabled(bool enabled)
 
 bool RoRSimulationNode::is_fire_enabled() const
 {
+    sync_step();
     return m_fire_enabled;
 }
 
 Dictionary RoRSimulationNode::get_fire_state_for(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     d["active"] = false;
     d["intensity"] = 0.0;
@@ -5086,6 +5331,7 @@ Dictionary RoRSimulationNode::get_fire_state_for(int actor_idx) const
 
 Array RoRSimulationNode::drain_explosion_events()
 {
+    sync_step();
     Array out;
     const int nActors = m_world.GetActorCount();
     for (int ai = 0; ai < nActors; ++ai)
@@ -5117,6 +5363,7 @@ Array RoRSimulationNode::drain_explosion_events()
 
 void RoRSimulationNode::ignite_active_vehicle()
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
     {
         a->ar_fire_enabled = true;
@@ -5126,6 +5373,7 @@ void RoRSimulationNode::ignite_active_vehicle()
 
 Dictionary RoRSimulationNode::get_radiator_steam_for(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     d["active"] = false;
     d["intensity"] = 0.0;
@@ -5160,6 +5408,7 @@ Dictionary RoRSimulationNode::get_radiator_steam_for(int actor_idx) const
 
 Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->HasEngine() || (a->ar_engine && a->ar_engine->isElectric()))
@@ -5213,6 +5462,7 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
 
 PackedVector3Array RoRSimulationNode::get_grabbable_nodes_for(int actor_idx) const
 {
+    sync_step();
     PackedVector3Array out;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->ar_nodes || a->ar_num_nodes <= 0)
@@ -5229,6 +5479,7 @@ PackedVector3Array RoRSimulationNode::get_grabbable_nodes_for(int actor_idx) con
 
 Dictionary RoRSimulationNode::pick_nearest_node(const Vector3& ray_origin, const Vector3& ray_dir, double max_dist) const
 {
+    sync_step();
     Dictionary d;
     d["found"] = false;
     int actorIdx = -1;
@@ -5249,17 +5500,20 @@ Dictionary RoRSimulationNode::pick_nearest_node(const Vector3& ray_origin, const
 
 bool RoRSimulationNode::set_node_grab(int actor_idx, int node_idx, const Vector3& target_pos, double strength)
 {
+    sync_step();
     return m_world.SetNodeGrab(actor_idx, static_cast<RoR::NodeNum_t>(node_idx),
         Ogre::Vector3(target_pos.x, target_pos.y, target_pos.z), static_cast<float>(strength));
 }
 
 void RoRSimulationNode::clear_node_grab()
 {
+    sync_step();
     m_world.ClearNodeGrab();
 }
 
 Dictionary RoRSimulationNode::get_node_grab_info() const
 {
+    sync_step();
     Dictionary d;
     const auto& g = m_world.GetNodeGrab();
     d["active"] = g.active;
@@ -5279,33 +5533,39 @@ Dictionary RoRSimulationNode::get_node_grab_info() const
 
 int RoRSimulationNode::add_world_pin_tether(int actor_idx, int node_idx, const Vector3& anchor_pos)
 {
+    sync_step();
     return m_world.AddWorldPinTether(actor_idx, static_cast<RoR::NodeNum_t>(node_idx),
         Ogre::Vector3(anchor_pos.x, anchor_pos.y, anchor_pos.z));
 }
 
 int RoRSimulationNode::add_vehicle_tether(int actor_a, int node_a, int actor_b, int node_b, double custom_rest_len, int kind)
 {
+    sync_step();
     return m_world.AddVehicleTether(actor_a, static_cast<RoR::NodeNum_t>(node_a),
         actor_b, static_cast<RoR::NodeNum_t>(node_b), static_cast<float>(custom_rest_len), kind);
 }
 
 bool RoRSimulationNode::adjust_tether_length(int tether_id, double delta_m)
 {
+    sync_step();
     return m_world.AdjustTetherLength(tether_id, static_cast<float>(delta_m));
 }
 
 bool RoRSimulationNode::remove_tether(int tether_id)
 {
+    sync_step();
     return m_world.RemoveTether(tether_id);
 }
 
 int RoRSimulationNode::toggle_ties(int group)
 {
+    sync_step();
     return m_world.ToggleTiesForActor(m_world.GetActiveActorIndex(), group);
 }
 
 Dictionary RoRSimulationNode::get_tie_status() const
 {
+    sync_step();
     auto st = m_world.GetTieStatusForActor(m_world.GetActiveActorIndex());
     Dictionary d;
     d["total"] = st.totalCount;
@@ -5316,21 +5576,25 @@ Dictionary RoRSimulationNode::get_tie_status() const
 
 int RoRSimulationNode::toggle_lockgroups(int group)
 {
+    sync_step();
     return m_world.ToggleLockGroupsForActor(m_world.GetActiveActorIndex(), group);
 }
 
 int RoRSimulationNode::toggle_quick_tow_rope()
 {
+    sync_step();
     return m_world.ToggleQuickTowRope(m_world.GetActiveActorIndex());
 }
 
 int RoRSimulationNode::toggle_hooks(int group)
 {
+    sync_step();
     return m_world.ToggleHooksForActor(m_world.GetActiveActorIndex(), group);
 }
 
 Array RoRSimulationNode::get_hook_infos() const
 {
+    sync_step();
     Array out;
     const int activeIdx = m_world.GetActiveActorIndex();
     const auto* a = m_world.GetActorAt(activeIdx);
@@ -5359,6 +5623,7 @@ Array RoRSimulationNode::get_hook_infos() const
 
 Array RoRSimulationNode::get_active_rope_cables() const
 {
+    sync_step();
     Array out;
     auto cables = m_world.GetActiveRopeCables();
     for (const auto& cv : cables)
@@ -5375,6 +5640,7 @@ Array RoRSimulationNode::get_active_rope_cables() const
 
 Array RoRSimulationNode::get_active_tethers() const
 {
+    sync_step();
     Array out;
     for (const auto& t : m_world.GetTethers())
     {
@@ -5406,6 +5672,7 @@ Array RoRSimulationNode::get_active_tethers() const
 
 Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->ar_engine || !a->ar_engine->isRunning() || a->ar_num_nodes <= 0) return out;
@@ -5440,6 +5707,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
 
 Array RoRSimulationNode::drain_spark_events()
 {
+    sync_step();
     Array out;
     const int nActors = m_world.GetActorCount();
     for (int ai = 0; ai < nActors; ++ai)
@@ -5463,6 +5731,7 @@ Array RoRSimulationNode::drain_spark_events()
 
 Array RoRSimulationNode::get_sound_sources_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
@@ -5479,38 +5748,45 @@ Array RoRSimulationNode::get_sound_sources_for(int actor_idx) const
 
 void RoRSimulationNode::set_tyre_pressure(double psi)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->SetTyrePressure(static_cast<float>(psi));
 }
 
 void RoRSimulationNode::adjust_tyre_pressure(double delta_psi)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->AdjustTyrePressure(static_cast<float>(delta_psi));
 }
 
 double RoRSimulationNode::get_tyre_pressure() const
 {
+    sync_step();
     const auto* a = m_world.GetActor();
     return a ? static_cast<double>(a->GetTyrePressure()) : 50.0;
 }
 
 void RoRSimulationNode::toggle_cruise_control()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->ToggleCruiseControl();
 }
 
 void RoRSimulationNode::set_cruise_control(bool enabled, double target_kmh)
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
         a->SetCruiseControl(enabled, (target_kmh > 0.0) ? static_cast<float>(target_kmh / 3.6) : -1.0f);
 }
 
 void RoRSimulationNode::adjust_cruise_speed(double delta_kmh)
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->AdjustCruiseSpeed(static_cast<float>(delta_kmh));
 }
 
 Dictionary RoRSimulationNode::get_cruise_control_state() const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActor();
     d["enabled"] = a ? a->IsCruiseControlActive() : false;
@@ -5520,23 +5796,27 @@ Dictionary RoRSimulationNode::get_cruise_control_state() const
 
 bool RoRSimulationNode::puncture_wheel(int wheel_idx)
 {
+    sync_step();
     auto* a = m_world.GetActor();
     return a ? a->PunctureWheel(wheel_idx) : false;
 }
 
 bool RoRSimulationNode::shred_wheel(int wheel_idx)
 {
+    sync_step();
     auto* a = m_world.GetActor();
     return a ? a->ShredWheel(wheel_idx) : false;
 }
 
 void RoRSimulationNode::repair_tyres()
 {
+    sync_step();
     if (auto* a = m_world.GetActor()) a->RepairTyres();
 }
 
 Array RoRSimulationNode::get_wheel_states() const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActor();
     if (!a || a->ar_num_wheels <= 0) return out;
@@ -5571,18 +5851,21 @@ Array RoRSimulationNode::get_wheel_states() const
 
 void RoRSimulationNode::refuel_vehicle(double amount_frac)
 {
+    sync_step();
     if (auto* a = m_world.GetActor())
         a->Refuel(static_cast<float>(amount_frac));
 }
 
 bool RoRSimulationNode::set_trailer_legs(int actor_idx, bool extended)
 {
+    sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     return a ? a->SetLandingLegsExtended(extended) : false;
 }
 
 bool RoRSimulationNode::toggle_trailer_legs(int actor_idx)
 {
+    sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->FindLandingLegCommandPair() < 0) return false;
     return a->SetLandingLegsExtended(!a->AreLandingLegsExtended());
@@ -5590,11 +5873,13 @@ bool RoRSimulationNode::toggle_trailer_legs(int actor_idx)
 
 bool RoRSimulationNode::repair_active_vehicle_step(double dt_sec)
 {
+    sync_step();
     return m_world.RepairActorInPlaceStep(m_world.GetActiveActorIndex(), static_cast<float>(dt_sec));
 }
 
 Dictionary RoRSimulationNode::get_actor_audio_state_for(int actor_idx) const
 {
+    sync_step();
     Dictionary d;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return d;
@@ -5628,6 +5913,7 @@ Dictionary RoRSimulationNode::get_actor_audio_state_for(int actor_idx) const
 
 Array RoRSimulationNode::get_videocameras_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_videocameras.empty() || a->ar_num_nodes <= 0) return out;
@@ -5693,6 +5979,7 @@ Array RoRSimulationNode::get_videocameras_for(int actor_idx) const
 
 Array RoRSimulationNode::get_vehicle_seats_for(int actor_idx) const
 {
+    sync_step();
     Array out;
     const auto seats = m_world.GetVehicleSeatsFor(actor_idx);
     for (const auto& s : seats)
@@ -5710,41 +5997,49 @@ Array RoRSimulationNode::get_vehicle_seats_for(int actor_idx) const
 
 int RoRSimulationNode::spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin)
 {
+    sync_step();
     return m_world.SpawnDummy(actor_idx, seat_slot, stay_in_cabin);
 }
 
 bool RoRSimulationNode::remove_dummy(int dummy_id)
 {
+    sync_step();
     return m_world.RemoveDummy(dummy_id);
 }
 
 void RoRSimulationNode::clear_dummies_for(int actor_idx)
 {
+    sync_step();
     m_world.ClearDummiesForActor(actor_idx, false);
 }
 
 bool RoRSimulationNode::set_dummy_stay_in_cabin(int dummy_id, bool stay_in_cabin)
 {
+    sync_step();
     return m_world.SetDummyStayInCabin(dummy_id, stay_in_cabin);
 }
 
 void RoRSimulationNode::set_vehicle_dummies_stay_in_cabin(int actor_idx, bool stay_in_cabin)
 {
+    sync_step();
     m_world.SetVehicleDummiesStayInCabin(actor_idx, stay_in_cabin);
 }
 
 bool RoRSimulationNode::set_dummy_seat_offset(int dummy_id, const Vector3& local_offset)
 {
+    sync_step();
     return m_world.SetDummySeatOffset(dummy_id, Ogre::Vector3(local_offset.x, local_offset.y, local_offset.z));
 }
 
 void RoRSimulationNode::reset_dummies_for(int actor_idx)
 {
+    sync_step();
     m_world.ResetDummiesForActor(actor_idx);
 }
 
 Array RoRSimulationNode::get_dummy_states() const
 {
+    sync_step();
     Array out;
     const auto& dummies = m_world.GetDummies();
     for (const auto& dm : dummies)

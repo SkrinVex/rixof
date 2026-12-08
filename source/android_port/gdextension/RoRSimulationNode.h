@@ -29,6 +29,11 @@
 
 #include "../core/RoRWorld.h"
 
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
 namespace godot {
 
 class RoRSimulationNode : public Node3D
@@ -40,7 +45,13 @@ protected:
 
 public:
     RoRSimulationNode() = default;
-    ~RoRSimulationNode() override = default;
+    ~RoRSimulationNode() override;
+
+    // Pipelined stepping: step_simulation_async() runs one StepFrame on a worker thread so it overlaps
+    // rendering; every other method waits for it first (sync_step), so callers never see a half step.
+    void step_simulation_async(double delta);
+    void sync_step() const;
+    bool is_step_running() const;
 
     // Lifecycle & asset loading
     bool init_world(const String& ground_models_cfg, const String& torque_models_cfg, const String& inertia_models_cfg);
@@ -391,6 +402,15 @@ private:
         int last_broken_count = -1;
         bool flex_preskinned = false;
     };
+
+    void step_worker_loop();
+    mutable std::mutex m_step_mutex;
+    mutable std::condition_variable m_step_cv;
+    std::thread m_step_thread;
+    std::atomic<bool> m_step_busy{false};
+    bool m_step_pending = false;
+    bool m_step_quit = false;
+    double m_step_dt = 0.0;
 
     RoR::RoRWorld m_world;
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;
