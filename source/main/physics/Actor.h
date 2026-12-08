@@ -667,6 +667,7 @@ private:
     int               m_num_proped_wheels = 0;          //!< Physics attr, filled at spawn - Number of propelled wheels.
     float             m_avg_proped_wheel_radius = 0.f;    //!< Physics attr, filled at spawn - Average proped wheel radius.
     float             m_avionic_chatter_timer = 11.f;      //!< Sound fx state (some pseudo random number,  doesn't matter)
+    bool              m_avionic_chatter_active = false;    //!< Sound fx state: radio chatter was enabled (player sat in this airplane)
     PointColDetector* m_inter_point_col_detector = nullptr;   //!< Physics
     PointColDetector* m_intra_point_col_detector = nullptr;   //!< Physics
     
@@ -699,8 +700,8 @@ private:
     node_t*           m_fusealge_front = nullptr;        //!< Physics attr; defined in truckfile
     node_t*           m_fusealge_back = nullptr;         //!< Physics attr; defined in truckfile
     float             m_fusealge_width = 0.f;        //!< Physics attr; defined in truckfile
-    float             m_odometer_total = 0.f;        //!< GUI state
-    float             m_odometer_user = 0.f;         //!< GUI state
+    double            m_odometer_total = 0.0;        //!< Sim state; driven distance [m]. Double: in a float the tiny per-step increments get lost after a few hundred km
+    double            m_odometer_user = 0.0;         //!< Sim state; trip meter [m]
     int               m_num_command_beams = 0;     //!< TODO: Remove! Spawner context only; likely unused feature
 
     Skidmark*         m_skid_trails[MAX_WHEELS*2] = {};

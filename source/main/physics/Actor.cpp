@@ -3425,15 +3425,35 @@ void Actor::updateVisual(float dt)
     updateSoundSources();
 
 #ifdef USE_OPENAL
-    //airplane radio chatter
-    if (ar_driveable == AIRPLANE && ar_state != ActorState::LOCAL_SLEEPING)
+    // airplane radio chatter - cockpit radio, only for the airplane the player sits in
+    if (ar_driveable == AIRPLANE)
     {
-        // play random chatter at random time
-        m_avionic_chatter_timer -= dt;
-        if (m_avionic_chatter_timer < 0)
+        ActorPtr player_actor = App::GetGameContext()->GetPlayerActor();
+        const bool is_player_actor = player_actor != nullptr && player_actor->ar_instance_id == ar_instance_id;
+        if (is_player_actor && ar_state != ActorState::LOCAL_SLEEPING)
         {
-            SOUND_PLAY_ONCE(ar_instance_id, SS_TRIG_AVICHAT01 + Math::RangeRandom(0, 12));
-            m_avionic_chatter_timer = Math::RangeRandom(11, 30);
+            // play random chatter at random time
+            m_avionic_chatter_timer -= dt;
+            if (m_avionic_chatter_timer < 0)
+            {
+                SOUND_PLAY_ONCE(ar_instance_id, SS_TRIG_AVICHAT01 + Math::RangeRandom(0, 12));
+                m_avionic_chatter_timer = Math::RangeRandom(11, 30);
+            }
+            m_avionic_chatter_active = true;
+        }
+        else if (m_avionic_chatter_active)
+        {
+            // player left the airplane: cut off the message that is still playing
+            for (int i = 0; i < ar_num_soundsources; i++)
+            {
+                const SoundScriptInstancePtr& ssi = ar_soundsources[i].ssi;
+                if (ssi && ssi->getTemplate()->getTriggerSource() >= SS_TRIG_AVICHAT01
+                        && ssi->getTemplate()->getTriggerSource() <= SS_TRIG_AVICHAT13)
+                {
+                    ssi->kill();
+                }
+            }
+            m_avionic_chatter_active = false;
         }
     }
 #endif //openAL
@@ -4349,8 +4369,8 @@ void Actor::updateDashBoards(float dt)
         }
     }
 
-    ar_dashboard->setFloat(DD_ODOMETER_TOTAL, m_odometer_total);
-    ar_dashboard->setFloat(DD_ODOMETER_USER, m_odometer_user);
+    ar_dashboard->setFloat(DD_ODOMETER_TOTAL, static_cast<float>(m_odometer_total));
+    ar_dashboard->setFloat(DD_ODOMETER_USER, static_cast<float>(m_odometer_user));
 
     // set the features of this vehicle once
     if (!m_hud_features_ok)
