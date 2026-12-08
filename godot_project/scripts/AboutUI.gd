@@ -119,7 +119,7 @@ func switch_tab(id: String) -> void:
 
 func refresh_localization() -> void:
 	_built_lang = Loc.lang
-	_title_lbl.text = Loc.t("ABOUT RIXOF", "О ПРОЕКТЕ")
+	_title_lbl.text = Loc.t("INFORMATION", "ИНФОРМАЦИЯ")
 	(tab_buttons["about"] as Button).text = Loc.t("ABOUT", "О ПРОЕКТЕ")
 	(tab_buttons["licenses"] as Button).text = Loc.t("LICENSES", "ЛИЦЕНЗИИ")
 	_back_btn.text = Loc.t("BACK", "НАЗАД")
@@ -218,8 +218,8 @@ func _build_about() -> void:
 func _build_licenses() -> void:
 	_clear(_licenses_vb)
 	_para(_licenses_vb, Loc.t(
-		"Rixof includes the following software and content. Each entry lists its authors, what it covers in this build and the license it is distributed under. Tap an entry to read the full license text.",
-		"В состав Rixof входят перечисленные ниже программы и материалы. Для каждого указаны авторы, к чему он относится в этой сборке и лицензия. Нажмите на пункт, чтобы прочитать полный текст лицензии."))
+		"Rixof includes the following software and content. Each entry lists its authors, what it covers in this build and the license it is distributed under. Use \"Show license text\" to read the full terms.",
+		"В состав Rixof входят перечисленные ниже программы и материалы. Для каждого указаны авторы, к чему он относится в этой сборке и лицензия. Полный текст открывается кнопкой «Показать текст лицензии»."))
 
 	var godot_lic := Engine.get_license_info()
 	var gpl := ""
@@ -458,9 +458,8 @@ func _section(parent: Control, text: String) -> void:
 	_spacer(parent, 8)
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_font_size_override("font_size", 13)
 	l.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
-	RixofUI.apply_mono(l, true)
 	parent.add_child(l)
 	var line := ColorRect.new()
 	line.custom_minimum_size = Vector2(0, 1)
