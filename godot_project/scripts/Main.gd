@@ -11175,6 +11175,14 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	# Gear buttons are driven by InputEventScreenTouch below. Godot also synthesizes a mouse event from every touch
+	# (input_devices/pointing/emulate_mouse_from_touch), which would reach BtnGearUp/BtnGearDown and fire `pressed`
+	# a second time -> N to 2, 2 to 4. Swallow those emulated mouse clicks; real desktop mouse clicks still work.
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION \
+			and manual_gears_box.visible and manual_gears_box.get_global_rect().has_point(event.position):
+		get_viewport().set_input_as_handled()
+		return
+
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:

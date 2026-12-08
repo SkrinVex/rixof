@@ -493,7 +493,69 @@ end
 	var dds_img: Image = ModImporter._decode_image_bytes(dds_buf, "defaultnouvs.dds")
 	check(dds_img != null and dds_img.get_width() == 8 and dds_img.get_height() == 8, "Legacy RoR DXT1 DDS with truncated mipmap tail decodes cleanly")
 
+	# Manual gearbox: one tap on the touch HUD gear button must shift exactly ONE gear, even though Godot also
+	# synthesizes an emulated mouse click from the same touch (tester report: N->2, 2->4).
+	await _test_touch_gear_single_shift(main, sim)
+
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
 	print("============================================================")
 	quit(0 if failed == 0 else 1)
+
+func _tap_like_android(vp: Viewport, pos: Vector2, sim: Node = null) -> void:
+	if sim != null:
+		sim.set_clutch(1.0) # hardcore manual: clutch pedal fully pressed while tapping
+	# Exact event sequence Android delivers for one finger tap with emulate_mouse_from_touch=true
+	var t_down := InputEventScreenTouch.new()
+	t_down.index = 0; t_down.position = pos; t_down.pressed = true
+	vp.push_input(t_down, true)
+	var m_down := InputEventMouseButton.new()
+	m_down.device = InputEvent.DEVICE_ID_EMULATION
+	m_down.button_index = MOUSE_BUTTON_LEFT; m_down.position = pos; m_down.global_position = pos; m_down.pressed = true
+	vp.push_input(m_down, true)
+	var t_up := InputEventScreenTouch.new()
+	t_up.index = 0; t_up.position = pos; t_up.pressed = false
+	vp.push_input(t_up, true)
+	var m_up := m_down.duplicate() as InputEventMouseButton
+	m_up.pressed = false
+	vp.push_input(m_up, true)
+	await process_frame
+
+func _test_touch_gear_single_shift(main: Node, sim: Node) -> void:
+	main._set_app_state(main.AppState.PLAYING)
+	main.gearbox_mode = 2
+	sim.set_gearbox_mode(2)
+	var box: Control = main.manual_gears_box
+	var c: CanvasItem = box
+	while c != null:
+		c.visible = true
+		c = c.get_parent() as CanvasItem
+	await _wait(3)
+	var btn_up: Button = main.btn_gear_up
+	var btn_dn: Button = main.btn_gear_down
+	var vp := main.get_viewport()
+	# Start from Neutral regardless of where earlier suites left the gearbox
+	sim.set_clutch(1.0)
+	for _k in range(12):
+		if sim.get_current_gear() <= 0:
+			break
+		sim.shift_down()
+	if sim.get_current_gear() < 0:
+		sim.shift_up()
+	var g0: int = sim.get_current_gear()
+	await _tap_like_android(vp, btn_up.get_global_rect().get_center(), sim)
+	var g1: int = sim.get_current_gear()
+	await _tap_like_android(vp, btn_up.get_global_rect().get_center(), sim)
+	var g2: int = sim.get_current_gear()
+	await _tap_like_android(vp, btn_dn.get_global_rect().get_center(), sim)
+	var g3: int = sim.get_current_gear()
+	check(g1 == g0 + 1 and g2 == g0 + 2 and g3 == g0 + 1,
+		"Touch gear buttons shift exactly one gear per tap (%d -> %d -> %d -> %d)" % [g0, g1, g2, g3])
+	# Real desktop mouse click (device 0) must still work through Button.pressed
+	var m := InputEventMouseButton.new()
+	m.button_index = MOUSE_BUTTON_LEFT; m.position = btn_up.get_global_rect().get_center(); m.global_position = m.position
+	m.pressed = true; sim.set_clutch(1.0); vp.push_input(m, true)
+	var mu := m.duplicate() as InputEventMouseButton
+	mu.pressed = false; vp.push_input(mu, true)
+	await process_frame
+	check(sim.get_current_gear() == g3 + 1, "Desktop mouse click on gear button still shifts once (%d -> %d)" % [g3, sim.get_current_gear()])
