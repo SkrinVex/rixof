@@ -92,9 +92,22 @@ void Differential::CalcLockedDiff(DifferentialData& diff_data)
     diff_data.out_torque[0] = diff_data.out_torque[1] = diff_data.in_torque / 2.0f;
     diff_data.delta_rotation += delta_speed * diff_data.dt;
 
-    diff_data.out_torque[0] -= diff_data.delta_rotation * m_torsion_rate;
-    diff_data.out_torque[0] -= delta_speed * m_torsion_damp;
-
-    diff_data.out_torque[1] += diff_data.delta_rotation * m_torsion_rate;
-    diff_data.out_torque[1] += delta_speed * m_torsion_damp;
+    float coupling = diff_data.delta_rotation * m_torsion_rate + delta_speed * m_torsion_damp;
+    if (diff_data.wheel_mass_radius > 0.0f)
+    {
+        // Upstream's explicit 1e6 / 1e4 torsion spring overshoots on light wheels (e.g. 22 kg at 2000 Hz): the damper
+        // alone reverses the relative speed every step and the axle shakes the car apart. Cap the coupling at half the
+        // torque that would cancel the relative speed and wind-up in one step; normal driving never reaches the cap.
+        const float cap = 0.5f * diff_data.wheel_mass_radius *
+            (std::fabs(delta_speed) + std::fabs(diff_data.delta_rotation) / diff_data.dt) / (2.0f * diff_data.dt);
+        if (std::fabs(coupling) > cap)
+        {
+            coupling = std::copysign(cap, coupling);
+            // keep the stored wind-up consistent with the torque actually transmitted
+            const float maxWind = cap / m_torsion_rate;
+            diff_data.delta_rotation = std::clamp(diff_data.delta_rotation, -maxWind, maxWind);
+        }
+    }
+    diff_data.out_torque[0] -= coupling;
+    diff_data.out_torque[1] += coupling;
 }

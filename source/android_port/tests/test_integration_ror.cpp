@@ -268,6 +268,29 @@ int main()
         assert(poweredTurn->GetBrokenBeamCount() == 0);
     }
 
+    // Locked rear diff on light 22 kg wheels without traction control: upstream's explicit 1e6/1e4 torsion spring used
+    // to over-correct every step and shake the car apart at rest (16 broken beams in 0.3 s). Must settle and drive.
+    {
+        std::string lockedDrift = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_drift.truck");
+        const size_t dpos = lockedDrift.find(", d(so)");
+        assert(dpos != std::string::npos);
+        lockedDrift.replace(dpos, 7, ", d(l)");
+        assert(world.LoadVehicleFromText(lockedDrift, "kurogane_s86_drift_locked.truck"));
+        Actor* locked = world.GetActor();
+        assert(locked && locked->ar_engine && !locked->tc_mode);
+        world.StepExactSubsteps(2000);
+        assert(locked->GetBrokenBeamCount() == 0);
+        assert(locked->GetSpeedMs() < 0.3f);
+        locked->SetBrake(0.0f);
+        locked->SetParkingBrake(false);
+        locked->SetThrottle(1.0f);
+        world.StepExactSubsteps(8000);
+        std::cout << "  Locked-diff Kurogane S86 Drift: broken=" << locked->GetBrokenBeamCount()
+                  << ", 4 s full throttle -> " << locked->GetSpeedKmh() << " km/h\n";
+        assert(locked->GetBrokenBeamCount() == 0);
+        assert(locked->GetSpeedKmh() > 30.0f);
+    }
+
     {
         std::string rallyDefaultDiff = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_rally.truck");
         for (size_t pos = rallyDefaultDiff.find(", d(so)"); pos != std::string::npos; pos = rallyDefaultDiff.find(", d(so)"))

@@ -5432,7 +5432,8 @@ void Actor::CalcDifferentials()
             m_wheel_diffs[i]->di_delta_rotation,
             {0.0f, 0.0f},
             axle_wheels[0]->wh_torque + axle_wheels[1]->wh_torque,
-            m_step_dt
+            m_step_dt,
+            std::min(axle_wheels[0]->wh_mass * axle_wheels[0]->wh_radius, axle_wheels[1]->wh_mass * axle_wheels[1]->wh_radius)
         };
         m_wheel_diffs[i]->CalcAxleTorque(diff_data);
         m_wheel_diffs[i]->di_delta_rotation = diff_data.delta_rotation;

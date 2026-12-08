@@ -22,6 +22,9 @@ struct DifferentialData
     float out_torque[2];
     float in_torque;
     float dt;
+    // mass * radius of the lighter coupled wheel (0 = unknown). Lets the locked diff cap its coupling torque at
+    // the value that equalises both wheel speeds within one step, so light wheels can't be over-corrected.
+    float wheel_mass_radius = 0.0f;
 };
 
 class TransferCase
