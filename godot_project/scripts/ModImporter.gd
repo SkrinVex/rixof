@@ -368,33 +368,43 @@ static func _stage_archive_to_local(src_path: String) -> Dictionary:
 	fa.close()
 	return {"ok": true, "open_path": staging_path, "cleanup_path": staging_path}
 
-# Legacy 2D DXT files can end partway through the last 4x4 block.
-# Decode the complete blocks with Godot, then trim their padding.
-static func _decode_partial_dds_blocks(bytes: PackedByteArray) -> Image:
+# Fallback decoder for legacy RoR/Ogre 2D DDS files with truncated mipmap tails (e.g. missing 2x2/1x1
+# mips, common in Paint.NET / legacy NVIDIA DDS exports) or non-multiple-of-4 dimensions.
+# Extracts mip 0 directly and lets Godot generate clean mipmaps on load.
+static func _decode_dds_mip0_fallback(bytes: PackedByteArray) -> Image:
 	if bytes.size() < 128 or bytes.decode_u32(0) != 0x20534444 or bytes.decode_u32(4) != 124:
-		return null
-	if bytes.decode_u32(28) > 1 or bytes.decode_u32(112) != 0:
 		return null
 	var width := bytes.decode_u32(16)
 	var height := bytes.decode_u32(12)
-	if width == 0 or height == 0 or width > Image.MAX_WIDTH or height > Image.MAX_HEIGHT or (width % 4 == 0 and height % 4 == 0):
+	if width == 0 or height == 0 or width > Image.MAX_WIDTH or height > Image.MAX_HEIGHT:
 		return null
-	var format: Image.Format
-	match bytes.slice(84, 88).get_string_from_ascii():
-		"DXT1": format = Image.FORMAT_DXT1
-		"DXT3": format = Image.FORMAT_DXT3
-		"DXT5": format = Image.FORMAT_DXT5
-		_: return null
-	var padded_width := (width + 3) & ~3
-	var padded_height := (height + 3) & ~3
-	var block_bytes := 8 if format == Image.FORMAT_DXT1 else 16
-	var payload_size := (padded_width >> 2) * (padded_height >> 2) * block_bytes
-	if bytes.size() - 128 != payload_size:
+	var pf_flags := bytes.decode_u32(80)
+	var format := Image.FORMAT_MAX
+	var padded_width := width
+	var padded_height := height
+	var payload_size := 0
+	if (pf_flags & 0x4) != 0: # DDPF_FOURCC
+		match bytes.slice(84, 88).get_string_from_ascii():
+			"DXT1": format = Image.FORMAT_DXT1
+			"DXT3": format = Image.FORMAT_DXT3
+			"DXT5": format = Image.FORMAT_DXT5
+			"ATI1", "BC4U": format = Image.FORMAT_RGTC_R
+			"ATI2", "BC5U": format = Image.FORMAT_RGTC_RG
+			_: return null
+		padded_width = (width + 3) & ~3
+		padded_height = (height + 3) & ~3
+		var block_bytes := 8 if (format == Image.FORMAT_DXT1 or format == Image.FORMAT_RGTC_R) else 16
+		payload_size = (padded_width >> 2) * (padded_height >> 2) * block_bytes
+	else:
 		return null
-	var img := Image.create_from_data(padded_width, padded_height, false, format, bytes.slice(128))
+	if payload_size <= 0 or bytes.size() < 128 + payload_size:
+		return null
+	var img := Image.create_from_data(padded_width, padded_height, false, format, bytes.slice(128, 128 + payload_size))
 	if img == null or img.decompress() != OK:
 		return null
-	return img.get_region(Rect2i(0, 0, width, height))
+	if padded_width != width or padded_height != height:
+		return img.get_region(Rect2i(0, 0, width, height))
+	return img
 
 static func _decode_image_bytes(bytes: PackedByteArray, filename: String) -> Image:
 	if bytes.is_empty():
@@ -407,9 +417,11 @@ static func _decode_image_bytes(bytes: PackedByteArray, filename: String) -> Ima
 	elif ext == "jpg" or ext == "jpeg":
 		err = img.load_jpg_from_buffer(bytes)
 	elif ext == "dds":
-		var partial := _decode_partial_dds_blocks(bytes)
-		if partial != null:
-			return partial
+		# Try mip-0 decoder first for legacy RoR DDS files with non-4x4 sizes or truncated mipmap chains
+		if bytes.size() >= 128 and bytes.decode_u32(0) == 0x20534444:
+			var mip0 := _decode_dds_mip0_fallback(bytes)
+			if mip0 != null:
+				return mip0
 		err = img.load_dds_from_buffer(bytes)
 		if err == OK and img.is_compressed():
 			img.decompress()
@@ -2841,18 +2853,30 @@ func _import_terrain_zip(
 		var raw_texs: Array = m_info.get("textures", [])
 		if raw_texs.is_empty() and not str(m_info.get("albedo", "")).is_empty():
 			raw_texs = [str(m_info.get("albedo", ""))]
-		for tname in raw_texs:
-			var saved_t: String = resolve_and_save_tex.call(str(tname), map_tex_max)
-			if not saved_t.is_empty():
-				tex_list.append(saved_t)
-		if tex_list.is_empty() and mat_name.find("/") != -1:
+		var albedo_saved := ""
+		var ao_candidate := ""
+		for ti in range(raw_texs.size()):
+			var tname := str(raw_texs[ti])
+			var saved_t: String = resolve_and_save_tex.call(tname, map_tex_max)
+			if saved_t.is_empty():
+				continue
+			tex_list.append(saved_t)
+			if ti == 0:
+				albedo_saved = saved_t
+			elif ao_candidate.is_empty():
+				var t2l := saved_t.to_lower()
+				if t2l.find("ao") != -1 or t2l.find("lightmap") != -1 or t2l.find("shadow") != -1 or t2l.find("occ") != -1 or t2l.find("_lm") != -1:
+					ao_candidate = saved_t
+		if albedo_saved.is_empty() and not tex_list.is_empty() and tex_list[0] != ao_candidate:
+			albedo_saved = tex_list[0]
+		if albedo_saved.is_empty() and mat_name.find("/") != -1:
 			var segs := mat_name.split("/")
 			for si in range(segs.size() - 1, -1, -1):
 				var seg := segs[si]
 				if seg.find(".") != -1:
 					var saved_t: String = resolve_and_save_tex.call(seg, map_tex_max)
 					if not saved_t.is_empty():
-						tex_list.append(saved_t)
+						albedo_saved = saved_t
 						break
 		var ml_n := mat_name.to_lower()
 		var is_twoside := bool(m_info.get("double_sided", false)) or (ml_n.find("twoside") != -1)
@@ -2860,13 +2884,8 @@ func _import_terrain_zip(
 		var is_blend := bool(m_info.get("alpha_blend", false))
 		if is_cutout and is_blend and ml_n.find("shadow") == -1 and ml_n.find("water") == -1 and ml_n.find("glass") == -1 and ml_n.find("chain") == -1:
 			is_blend = false
-		var ao_candidate := ""
-		if tex_list.size() >= 2:
-			var t2l := tex_list[1].to_lower()
-			if t2l.find("ao") != -1 or t2l.find("lightmap") != -1 or t2l.find("shadow") != -1 or t2l.find("occ") != -1 or t2l.find("_lm") != -1:
-				ao_candidate = tex_list[1]
 		var mat_entry: Dictionary = {
-			"albedo": tex_list[0] if tex_list.size() >= 1 else "",
+			"albedo": albedo_saved,
 			"ao": ao_candidate,
 			"double_sided": is_twoside,
 			"alpha_cutout": is_cutout,

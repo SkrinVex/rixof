@@ -480,6 +480,18 @@ end
 	# Verify FreeCam right button bar stays completely inside viewport bounds (never clipped below bottom edge!)
 	var fc_pad_chk: Control = main.get("fc_right_pad")
 	check(fc_pad_chk != null and fc_pad_chk.offset_bottom <= -24.0 and (fc_pad_chk.offset_bottom - fc_pad_chk.offset_top) >= 330.0, "FreeCam right button pad sits cleanly above bottom screen edge")
+	# Verify legacy RoR DXT1 DDS with truncated mipmap tail (e.g. CM_0.5 defaultnouvs.dds) decodes cleanly!
+	var dds_buf := PackedByteArray()
+	dds_buf.resize(128 + 32) # 8x8 DXT1 mip0 = 32 bytes, claiming 4 mipmaps (truncated tail!)
+	dds_buf.encode_u32(0, 0x20534444) # "DDS "
+	dds_buf.encode_u32(4, 124)
+	dds_buf.encode_u32(12, 8) # height
+	dds_buf.encode_u32(16, 8) # width
+	dds_buf.encode_u32(28, 4) # dwMipMapCount = 4 (truncated!)
+	dds_buf.encode_u32(80, 0x4) # DDPF_FOURCC
+	dds_buf[84] = 68; dds_buf[85] = 88; dds_buf[86] = 84; dds_buf[87] = 49 # "DXT1"
+	var dds_img: Image = ModImporter._decode_image_bytes(dds_buf, "defaultnouvs.dds")
+	check(dds_img != null and dds_img.get_width() == 8 and dds_img.get_height() == 8, "Legacy RoR DXT1 DDS with truncated mipmap tail decodes cleanly")
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
