@@ -496,6 +496,7 @@ end
 	# Manual gearbox: one tap on the touch HUD gear button must shift exactly ONE gear, even though Godot also
 	# synthesizes an emulated mouse click from the same touch (tester report: N->2, 2->4).
 	await _test_touch_gear_single_shift(main, sim)
+	await _test_about_and_licenses(main)
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
@@ -520,6 +521,28 @@ func _tap_like_android(vp: Viewport, pos: Vector2, sim: Node = null) -> void:
 	m_up.pressed = false
 	vp.push_input(m_up, true)
 	await process_frame
+
+func _test_about_and_licenses(main: Node) -> void:
+	main._set_app_state(main.AppState.MENU)
+	var about_btn: Button = main.btn_menu_about
+	check(about_btn != null and about_btn.get_parent() == main.main_menu_panel.get_node("VBox"), "Main menu has an ABOUT entry")
+	about_btn.pressed.emit()
+	await _wait(2)
+	var ui: Control = main.about_ui
+	check(main.app_state == main.AppState.ABOUT and ui.visible and not main.main_menu_panel.visible, "ABOUT opens as its own screen")
+	check(ui.find_child("BtnGitHub", true, false) != null and (ui.find_child("BtnGitHub", true, false) as Button).icon != null, "About page has a GitHub link with icon")
+	ui.switch_tab("licenses")
+	await _wait(1)
+	var lic_text := ""
+	for l in ui.licenses_scroll.find_children("*", "Label", true, false):
+		lic_text += (l as Label).text + "\n"
+	check(lic_text.find("GNU General Public License v3.0") != -1 and lic_text.find("Creative Commons Attribution 4.0") != -1
+		and lic_text.find("SIL Open Font License 1.1") != -1 and lic_text.find("FreeType") != -1, "Licenses page lists GPL, CC BY, OFL and Godot third-party components")
+	var gpl_ok := FileAccess.file_exists("res://assets/LICENSE_CONTENT.txt") and FileAccess.get_file_as_string("res://assets/LICENSE_CONTENT.txt").find("GNU GENERAL PUBLIC LICENSE") != -1
+	check(gpl_ok, "Full GPL text is bundled for the Licenses page")
+	main._menu_back(main._menu_scope())
+	await _wait(1)
+	check(main.app_state == main.AppState.MENU and not ui.visible, "Back from ABOUT returns to the main menu")
 
 func _test_touch_gear_single_shift(main: Node, sim: Node) -> void:
 	main._set_app_state(main.AppState.PLAYING)

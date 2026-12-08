@@ -10,6 +10,7 @@ const MOD_DL_MGR_SCRIPT := preload("res://scripts/ModDownloadManager.gd")
 const MOD_HUB_UI_SCRIPT := preload("res://scripts/ModHubUI.gd")
 const MULTIPLAYER_CLIENT_SCRIPT := preload("res://scripts/MultiplayerClient.gd")
 const MULTIPLAYER_UI_SCRIPT := preload("res://scripts/MultiplayerUI.gd")
+const ABOUT_UI_SCRIPT := preload("res://scripts/AboutUI.gd")
 const CONFIGURATOR_UI_SCRIPT := preload("res://scripts/ConfiguratorUI.gd")
 const CRASH_DUMMY_RIG_SCRIPT := preload("res://scripts/CrashDummyRig.gd")
 const HUD_LAYOUT_EDITOR_SCRIPT := preload("res://scripts/HudLayoutEditor.gd")
@@ -687,7 +688,7 @@ void fragment() {
 }
 """
 
-enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, PLAYING, PAUSED }
+enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, PLAYING, PAUSED, ABOUT }
 
 @onready var sim_node: RoRSimulationNode = $RoRSimulationNode
 @onready var world_env: WorldEnvironment = $WorldEnvironment
@@ -879,6 +880,8 @@ var mp_nickname: String = ""
 var mp_nickname_set: bool = false
 var mp_client: MultiplayerClient = null
 var mp_ui: MultiplayerUI = null
+var about_ui: ABOUT_UI_SCRIPT = null
+var btn_menu_about: Button = null
 var btn_menu_multiplayer: Button = null
 
 var loaded_terrain_idx: int = -1
@@ -1535,6 +1538,7 @@ func _ready() -> void:
 	_build_sandbox_overlays()
 	_build_garage_filters_and_mods_ui()
 	_build_multiplayer_ui()
+	_build_about_ui()
 	_build_pc_controls_tab()
 	_build_display_controls()
 	_build_profiler_overlay()
@@ -5409,6 +5413,24 @@ func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
 	RixofUI.apply_mono(lbl, true)
 	pill.add_child(lbl)
 	btn.add_child(pill)
+
+func _build_about_ui() -> void:
+	about_ui = ABOUT_UI_SCRIPT.new()
+	about_ui.back_requested.connect(func(): _set_app_state(AppState.MENU))
+	ui_layer.add_child(about_ui)
+	var menu_vbox := main_menu_panel.get_node_or_null("VBox") as VBoxContainer
+	if menu_vbox != null:
+		btn_menu_about = Button.new()
+		btn_menu_about.name = "BtnAbout"
+		btn_menu_about.text = "ABOUT"
+		btn_menu_about.custom_minimum_size = Vector2(0, 52)
+		btn_menu_about.add_theme_font_size_override("font_size", 18)
+		RixofUI.style_sidebar_item(btn_menu_about, false)
+		btn_menu_about.pressed.connect(func(): _set_app_state(AppState.ABOUT))
+		menu_vbox.add_child(btn_menu_about)
+		var exit_btn := menu_vbox.get_node_or_null("BtnExit")
+		if exit_btn != null:
+			menu_vbox.move_child(btn_menu_about, exit_btn.get_index())
 
 func _build_multiplayer_ui() -> void:
 	# Add MULTIPLAYER button to Main Menu right below PLAY (frameless sidebar item + solid BETA plate)
@@ -10598,6 +10620,8 @@ func apply_language_live() -> void:
 		mod_hub_ui.refresh_localization()
 	if mp_ui != null and mp_ui.has_method("refresh_localization"):
 		mp_ui.refresh_localization()
+	if about_ui != null:
+		about_ui.refresh_localization()
 	if configurator_ui != null:
 		Loc.apply_tree(configurator_ui)
 
@@ -10760,6 +10784,11 @@ func _set_app_state(new_state: AppState) -> void:
 			mp_ui.set_terrains(TERRAIN_CATALOG)
 			mp_ui.on_opened()
 			call_deferred("_enforce_mp_neutral_borders", mp_ui)
+	if about_ui != null:
+		var opening_about := (app_state == AppState.ABOUT) and not about_ui.visible
+		about_ui.visible = (app_state == AppState.ABOUT)
+		if opening_about:
+			about_ui.on_opened()
 	settings_panel.visible = (app_state == AppState.SETTINGS)
 	if app_state == AppState.SETTINGS and settings_panel != null:
 		var bg_a: float = 0.78 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.92
@@ -10884,6 +10913,8 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 		var mpsc: ScrollContainer = mp_ui.get_active_scroll()
 		if mpsc != null:
 			cands.append(mpsc)
+	elif app_state == AppState.ABOUT and about_ui != null and about_ui.visible:
+		cands.append(about_ui.get_active_scroll())
 	elif app_state == AppState.SETTINGS and settings_panel.visible:
 		if _tab_gameplay_scroll != null and _tab_gameplay_scroll.visible:
 			cands.append(_tab_gameplay_scroll)
@@ -10921,6 +10952,7 @@ func _menu_scope() -> Control:
 		AppState.VEHICLE_SELECT: return vehicle_selector_panel
 		AppState.PAUSED: return pause_panel
 		AppState.SETTINGS: return settings_panel
+		AppState.ABOUT: return about_ui
 		AppState.MODS:
 			if mod_hub_ui._confirm_backdrop and mod_hub_ui._confirm_backdrop.visible:
 				return mod_hub_ui._confirm_backdrop
@@ -10955,6 +10987,7 @@ func _menu_back(scope: Control) -> void:
 	elif app_state == AppState.VEHICLE_SELECT: btn_vehicle_back.pressed.emit()
 	elif app_state == AppState.MAP_SELECT: btn_map_back.pressed.emit()
 	elif app_state == AppState.SETTINGS: settings_back_btn.pressed.emit()
+	elif app_state == AppState.ABOUT: _set_app_state(AppState.MENU)
 	elif app_state == AppState.PAUSED: _set_app_state(AppState.PLAYING)
 	elif app_state == AppState.PLAYING: scope.hide()
 

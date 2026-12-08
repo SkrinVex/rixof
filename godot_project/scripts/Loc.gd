@@ -58,6 +58,7 @@ const EN_TO_RU := {
 	"MOD HUB": "МОДЫ",
 	"SETTINGS": "НАСТРОЙКИ",
 	"EXIT": "ВЫХОД",
+	"ABOUT": "О ПРОЕКТЕ",
 	"BACK": "НАЗАД",
 	"CLOSE": "ЗАКРЫТЬ",
 	"CANCEL": "ОТМЕНА",
