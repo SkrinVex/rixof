@@ -652,7 +652,7 @@ bool RoRWorld::LoadVehicleFromText(const std::string& truckText, const std::stri
 
 int RoRWorld::SpawnAdditionalVehicleFromText(const std::string& truckText, const std::string& filename)
 {
-    if (static_cast<int>(m_actors.size()) >= MAX_ACTORS)
+    if (static_cast<int>(m_actors.size()) >= MAX_WORLD_ACTORS)
         return -1;
 
     float sx = m_terrain_start_pos.x;
@@ -701,7 +701,7 @@ int RoRWorld::SpawnAdditionalVehicleFromText(const std::string& truckText, const
 
 int RoRWorld::SpawnAdditionalVehicleAt(const std::string& truckText, const std::string& filename, const Vector3& worldPos, float yawRad)
 {
-    if (static_cast<int>(m_actors.size()) >= MAX_ACTORS)
+    if (static_cast<int>(m_actors.size()) >= MAX_WORLD_ACTORS)
         return -1;
 
     if (auto* cur = GetActor())
@@ -729,7 +729,7 @@ int RoRWorld::SpawnAdditionalVehicleAt(const std::string& truckText, const std::
 
 int RoRWorld::SpawnRemoteVehicleAt(const std::string& truckText, const std::string& filename, const Vector3& worldPos, float yawRad)
 {
-    if (static_cast<int>(m_actors.size()) >= MAX_ACTORS)
+    if (static_cast<int>(m_actors.size()) >= MAX_WORLD_ACTORS)
         return -1;
 
     Vector3 dummyPos;
@@ -1334,7 +1334,7 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
 
     // 2. Propagate brakes, parking brake, headlights, blinkers & reverse lights from powered trucks
     //    across the entire coupled chain (supports 3-unit Road Trains: Semi -> Semi-Trailer -> Drawbar Trailer!)
-    int grp[MAX_ACTORS];
+    int grp[MAX_WORLD_ACTORS];
     for (int i = 0; i < nActors; ++i)
     {
         grp[i] = i;
@@ -2699,11 +2699,11 @@ void RoRWorld::RunSubsteps(int numSteps)
     UpdateArmedCouplersAndTrailerSync();
     UpdateAutoLockHooks(batchTime);
 
-    // Partition actors into connected components of potentially colliding or coupled pairs (nActors <= MAX_ACTORS).
+    // Partition actors into connected components of potentially colliding or coupled pairs (nActors <= MAX_WORLD_ACTORS).
     // Independent vehicles AND separate crash/road-train clusters run in parallel across CPU cores with
     // ONE single thread-pool dispatch per frame — zero per-substep futex overhead and 100% bit-exact physics!
-    int parent[MAX_ACTORS];
-    float actorSpeed[MAX_ACTORS];
+    int parent[MAX_WORLD_ACTORS];
+    float actorSpeed[MAX_WORLD_ACTORS];
     for (int i = 0; i < nActors; ++i)
     {
         parent[i] = i;
@@ -2784,9 +2784,9 @@ void RoRWorld::RunSubsteps(int numSteps)
     }
 
     int compCount = 0;
-    int compIds[MAX_ACTORS][MAX_ACTORS];
-    int compSize[MAX_ACTORS] = {};
-    int rootToComp[MAX_ACTORS];
+    int compIds[MAX_WORLD_ACTORS][MAX_WORLD_ACTORS];
+    int compSize[MAX_WORLD_ACTORS] = {};
+    int rootToComp[MAX_WORLD_ACTORS];
     for (int i = 0; i < nActors; ++i) rootToComp[i] = -1;
     for (int i = 0; i < nActors; ++i)
     {
@@ -2800,7 +2800,7 @@ void RoRWorld::RunSubsteps(int numSteps)
         compIds[ci][compSize[ci]++] = i;
     }
 
-    int activeCompList[MAX_ACTORS];
+    int activeCompList[MAX_WORLD_ACTORS];
     int activeCompCount = 0;
     for (int ci = 0; ci < compCount; ++ci)
     {
@@ -2865,7 +2865,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                 float attackerMass = 1500.0f;
                 int hitCount = 0;
             };
-            CompImpactRec compImpacts[MAX_ACTORS];
+            CompImpactRec compImpacts[MAX_WORLD_ACTORS];
 
             int subCounter = 0;
             for (int s = 0; s < numSteps; ++s)
@@ -2923,7 +2923,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                         {
                             InterActorImpactAccum liteImp;
                             a.ResolveLiteInterActorCollision(b, m_step_dt, recordToB ? &liteImp : nullptr);
-                            if (recordToB && liteImp.hitCount > 0 && idB >= 0 && idB < MAX_ACTORS)
+                            if (recordToB && liteImp.hitCount > 0 && idB >= 0 && idB < MAX_WORLD_ACTORS)
                             {
                                 auto& rec = compImpacts[idB];
                                 rec.sourceActor = idA;
@@ -2939,7 +2939,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                         {
                             InterActorImpactAccum liteImp;
                             b.ResolveLiteInterActorCollision(a, m_step_dt, recordToA ? &liteImp : nullptr);
-                            if (recordToA && liteImp.hitCount > 0 && idA >= 0 && idA < MAX_ACTORS)
+                            if (recordToA && liteImp.hitCount > 0 && idA >= 0 && idA < MAX_WORLD_ACTORS)
                             {
                                 auto& rec = compImpacts[idA];
                                 rec.sourceActor = idB;
@@ -3009,7 +3009,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                             };
                             if (impAB.scrapeCount > 0) applyCarContacts(a, b, impAB, aSoft, bSoft);
                             if (impBA.scrapeCount > 0) applyCarContacts(b, a, impBA, bSoft, aSoft);
-                            if (recordToB && (impAB.hitCount > 0 || impBA.hitCount > 0) && idB >= 0 && idB < MAX_ACTORS)
+                            if (recordToB && (impAB.hitCount > 0 || impBA.hitCount > 0) && idB >= 0 && idB < MAX_WORLD_ACTORS)
                             {
                                 auto& rec = compImpacts[idB];
                                 rec.sourceActor = idA;
@@ -3020,7 +3020,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 rec.attackerMass = std::max(350.0f, a.ar_total_mass);
                                 rec.hitCount += impAB.hitCount + impBA.hitCount;
                             }
-                            else if (recordToA && (impAB.hitCount > 0 || impBA.hitCount > 0) && idA >= 0 && idA < MAX_ACTORS)
+                            else if (recordToA && (impAB.hitCount > 0 || impBA.hitCount > 0) && idA >= 0 && idA < MAX_WORLD_ACTORS)
                             {
                                 auto& rec = compImpacts[idA];
                                 rec.sourceActor = idB;
@@ -3038,7 +3038,7 @@ void RoRWorld::RunSubsteps(int numSteps)
             }
 
             // Flush accumulated local->remote crash impulses for multiplayer relay
-            for (int tid = 0; tid < MAX_ACTORS; ++tid)
+            for (int tid = 0; tid < MAX_WORLD_ACTORS; ++tid)
             {
                 const auto& rec = compImpacts[tid];
                 if (rec.hitCount > 0 && rec.weightSum > 350.0f && rec.maxClosingSpeed > 2.0f && rec.impulse.squaredLength() > 40000.0f)

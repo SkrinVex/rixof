@@ -188,6 +188,20 @@ int main()
     RoRWorld world;
     assert(world.Initialize(gmCfg, tqCfg, inCfg));
 
+    {
+        // World actor capacity: 10 (5 MP players + their trailers, or 10 local vehicles); the 11th is refused.
+        RoRWorld cap;
+        assert(cap.Initialize(gmCfg, tqCfg, inCfg));
+        const std::string s86 = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
+        assert(cap.LoadVehicleFromText(s86, "kurogane_s86_gt.truck"));
+        for (int i = 1; i < RoRWorld::MAX_WORLD_ACTORS; ++i)
+            assert(cap.SpawnAdditionalVehicleFromText(s86, "kurogane_s86_gt.truck") == i);
+        assert(cap.GetActorCount() == 10);
+        assert(cap.SpawnAdditionalVehicleFromText(s86, "kurogane_s86_gt.truck") == -1);
+        cap.StepExactSubsteps(200); // all 10 actors step through the component partition without overflow
+        std::cout << "  World actor capacity: " << cap.GetActorCount() << " vehicles spawned, 11th refused\n";
+    }
+
     // Authentic 2000 Hz stability regression across all Kurogane S86 variants (GT, Drift, Rally AWD):
     // progressive shocks2 & damped meshwheels2 rim defaults stay numerically rock-solid at PHYSICS_DT = 0.5 ms
     // at rest, under full-lock stationary steering, and under powered cornering/drift.

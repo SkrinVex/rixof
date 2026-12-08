@@ -162,7 +162,7 @@ public:
         const Ogre::Vector3& scale,
         const std::string& groundModelName = "concrete");
 
-    static constexpr int MAX_ACTORS = 5;
+    static constexpr int MAX_WORLD_ACTORS = 10; // local vehicles + remote MP players + trailers/loads (UI: Main.gd MAX_VEHICLES)
 
     struct CouplerLock
     {

@@ -2,7 +2,7 @@ extends Node3D
 
 enum View { ORBIT, COCKPIT, RAIL, FREE, DUMMY }
 const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden", "X-Ray + Telemetry", "Skeleton + Telemetry"]
-const MAX_VEHICLES := 5
+const MAX_VEHICLES := 10 # must match RoRWorld::MAX_WORLD_ACTORS
 const TOUCH_JOYSTICK_SCRIPT := preload("res://scripts/TouchJoystick.gd")
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
 const MOD_HUB_CLIENT_SCRIPT := preload("res://scripts/ModHubClient.gd")
