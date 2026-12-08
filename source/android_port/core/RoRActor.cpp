@@ -4188,6 +4188,7 @@ void Actor::BuildDualRingWheelNodesAndBeams(
 
 void Actor::RecalculateNodeMasses()
 {
+    m_step_limits_dirty = true;
     ar_masscount = 0;
     for (int i = 0; i < ar_num_nodes; i++)
     {
@@ -4519,15 +4520,23 @@ void Actor::SetPhysicsStep(float dt, bool simplified, bool rigidChassis)
         m_rigid_dirty = true;
     }
 
-    if (m_step_dt == dt && !liteChanged) return;
+    if (m_step_dt == dt && !liteChanged && !m_step_limits_dirty) return;
     m_step_dt = dt;
+    m_step_limits_dirty = false;
     m_beam_step_scale.clear();
     m_beam_step_cap.clear();
-    if (dt == PHYSICS_DT || rigidChassis) return;
+    if (rigidChassis) return;
+    const bool fullRate = (dt == PHYSICS_DT);
 
     // Bound the highest spring/damper frequencies at each node for semi-implicit Euler.
-    // Retain the original stability margin for rigs already above the conservative bound,
-    // and prioritize wheels, steering hydros, and suspension links before softening body panels.
+    // Coarse (LITE) step: retain the original 2000 Hz stability margin for rigs already above the conservative
+    // bound, and prioritize wheels, steering hydros, and suspension links before softening body panels.
+    // Full 2000 Hz step: upstream RoR integrates every beam explicitly as `-k*diff - d*v`. The limiter only
+    // touches nodes whose summed load dt*(dt*k + 2*d) exceeds 4*m (single-DOF explicit stability edge), e.g.
+    // sub-kilogram meshwheels2 tyre nodes with stiff rims (Kurogane K-250 free-floating energy 7 J -> 27 kJ without
+    // it). Regular chassis nodes stay bit-exact upstream; upstream-stable mods (e.g. 1988 Accord) keep the same
+    // energy behaviour as pure upstream integration.
+    const double nodeBudget = fullRate ? 4.0 : 1.8;
     m_beam_step_scale.assign(ar_num_beams, Vector2(1.f, 1.f));
     m_beam_step_cap.assign(ar_num_beams, 0.f);
     auto isDynamicShock = [](const beam_t& beam) {
@@ -4554,7 +4563,7 @@ void Actor::SetPhysicsStep(float dt, bool simplified, bool rigidChassis)
         if (!isDynamicShock(beam)) continue;
         const float m1 = beam.p1->mass, m2 = beam.p2->mass;
         const float mu = (m1 + m2 > 0.f) ? (m1 * m2 / (m1 + m2)) : 0.f;
-        m_beam_step_cap[i] = std::max(1e-4f, 1.8f * mu);
+        m_beam_step_cap[i] = std::max(1e-4f, static_cast<float>(nodeBudget) * mu);
     }
 
     auto computeWaterFillCap = [](std::vector<double>& vals, double budget) -> double {
@@ -4625,7 +4634,7 @@ void Actor::SetPhysicsStep(float dt, bool simplified, bool rigidChassis)
         }
         if (demands.empty()) continue;
         const double effMass = nodeIsRigid ? std::max<double>(ar_nodes[n].mass, 0.25 * m_rigid_mass) : static_cast<double>(ar_nodes[n].mass);
-        double available = std::max(1.8 * effMass, reference);
+        double available = fullRate ? (nodeBudget * effMass) : std::max(nodeBudget * effMass, reference);
         if (total <= available)
         {
             for (int id : links)
@@ -4656,6 +4665,28 @@ void Actor::SetPhysicsStep(float dt, bool simplified, bool rigidChassis)
             const double cap = computeWaterFillCap(demands, available);
             for (int id : links)
                 applyBeamCap(id, cap);
+        }
+    }
+
+    if (fullRate)
+    {
+        // Keep the exact upstream fast path when no static beam needed limiting and no node is anywhere near its
+        // budget (dynamic shock caps then could never engage either).
+        bool anyScaled = false;
+        for (const auto& sc : m_beam_step_scale)
+            if (sc.x < 1.f || sc.y < 1.f) { anyScaled = true; break; }
+        bool anyTightShock = false;
+        for (int i = 0; i < ar_num_beams && !anyTightShock; ++i)
+        {
+            if (!isDynamicShock(ar_beams[i])) continue;
+            const float m1 = ar_beams[i].p1->mass, m2 = ar_beams[i].p2->mass;
+            const float mu = (m1 + m2 > 0.f) ? (m1 * m2 / (m1 + m2)) : 0.f;
+            if (m_beam_step_cap[i] < static_cast<float>(nodeBudget) * mu * 0.999f) anyTightShock = true;
+        }
+        if (!anyScaled && !anyTightShock)
+        {
+            m_beam_step_scale.clear();
+            m_beam_step_cap.clear();
         }
     }
 }
@@ -6489,17 +6520,25 @@ void Actor::CalcBeams(bool trigger_hooks)
                 d *= m_beam_step_scale[i].y;
             }
         }
-        // Exact pairwise Symplectic-Euler spring CFL ceiling + backward-Euler viscous damping:
-        // Prevents extreme mod beams (high k on tiny-mass nodes or compressed SHOCK hard-stops) from
-        // oscillating exponentially at 2000 Hz while leaving every normal vehicle beam 100% untouched.
+        // Stability guards for pathological mod beams ONLY (very high k / d on very light node pairs).
+        // Regular beams use the exact upstream RoR force `-k * diff - d * v` (ActorForcesEuler.cpp CalcBeams).
+        //  - spring: symplectic-Euler CFL ceiling, k <= 0.85 / (invMu * dt^2)
+        //  - damper: explicit damping over-corrects (reverses the relative velocity within one step) once
+        //    d * dt * invMu > 1, so d is capped at the per-step critical value there. Default beams
+        //    (d = 12000, nodes >= minimass 50 kg) sit at d*dt*invMu = 0.24 and are never touched.
+        //  Whole-node overload (many stiff beams on one light node) is handled by the per-node limiter built in
+        //  SetPhysicsStep() (m_beam_step_scale / m_beam_step_cap).
         const float invMu = (p1->nd_immovable ? 0.0f : p1->inv_mass) + (p2->nd_immovable ? 0.0f : p2->inv_mass);
+        float dEff = d;
         if (invMu > 1e-6f)
         {
             const float kCflMax = 0.85f / (invMu * m_step_dt * m_step_dt);
             if (__builtin_expect(k > kCflMax, 0))
                 k = kCflMax;
+            const float dCrit = 1.0f / (m_step_dt * invMu);
+            if (__builtin_expect(dEff > dCrit, 0))
+                dEff = dCrit;
         }
-        const float dEff = (d > 0.0f) ? (d / (1.0f + d * m_step_dt * invMu)) : d;
         float slen = -k * difftoBeamL - dEff * v;
         if (__builtin_expect(trigger_hooks, 0))
             b.stress = slen;
@@ -12643,6 +12682,7 @@ void Actor::SetTuning(float powerMul, float gripMul, float suspStiffMul, float r
     m_tune_grip_mul = Math::Clamp(gripMul, 0.60f, 1.60f);
     m_tune_susp_mul = Math::Clamp(suspStiffMul, 0.60f, 1.80f);
     m_tune_ride_height = Math::Clamp(rideHeightMeters, -0.08f, 0.12f);
+    m_step_limits_dirty = true;
 
     if (!m_tune_bases_captured && ar_nodes && ar_beams)
     {

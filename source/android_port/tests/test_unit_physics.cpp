@@ -5,6 +5,7 @@
 #include "DynamicCollisions.h"
 #include "Engine.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <fstream>
@@ -61,6 +62,84 @@ static void test_hookes_law_and_damping()
     assert(actor.ar_beams[0].stress < -1950.0f && actor.ar_beams[0].stress > -2050.0f);
     assert(actor.ar_nodes[1].Forces.x < -1950.0f);
     std::cout << "[PASS] test_hookes_law_and_damping\n";
+}
+
+static void test_default_beam_damping_matches_upstream()
+{
+    // Upstream RoR CalcBeams: slen = -k * diff - d * v, no implicit damping correction.
+    // Default beam (k=9e6, d=12000) between two FREE minimass nodes (50 kg each): d*dt*invMu = 0.24,
+    // well inside the explicit stability range, so the force must match upstream exactly.
+    Actor actor;
+    const std::string truck =
+        "DampParity\n"
+        "globals\n100.0, 0.0, test\n"
+        "set_beam_defaults 9000000.0, 12000.0, 1000000000.0, 1000000000.0, 0.05\n"
+        "nodes\n"
+        "0, 0.0, 10.0, 0.0, n\n"
+        "1, 1.0, 10.0, 0.0, n\n"
+        "beams\n"
+        "0, 1\n"
+        "end\n";
+    assert(actor.LoadFromTruckText(truck, "damp_parity.truck", Vector3(512.0f, 0.0f, 512.0f)));
+    assert(actor.ar_num_nodes == 2 && actor.ar_num_beams == 1);
+    assert(actor.ar_nodes[0].mass >= 49.9f && actor.ar_nodes[1].mass >= 49.9f);
+
+    actor.ar_nodes[1].Velocity = Vector3(2.0f, 0.0f, 0.0f);
+    actor.ar_nodes[0].Velocity = Vector3::ZERO;
+    actor.ar_nodes[0].Forces = Vector3::ZERO;
+    actor.ar_nodes[1].Forces = Vector3::ZERO;
+    actor.ar_disable_aerodyn_turbulent_drag = true;
+    actor.StepPhysics(nullptr, 0.0f, true, 1);
+
+    const beam_t& b = actor.ar_beams[0];
+    const Vector3 dis = b.p1->RelPosition - b.p2->RelPosition;
+    const float diff = dis.length() - b.L;
+    const float v = (b.p1->Velocity - b.p2->Velocity).dotProduct(dis) / dis.length();
+    const float expected = -b.k * diff - b.d * v;
+    const float relErr = std::fabs(b.stress - expected) / std::fabs(expected);
+    std::cout << "  default beam stress=" << b.stress << " upstream=" << expected << " relErr=" << relErr << "\n";
+    assert(std::fabs(expected) > 20000.0f);
+    assert(relErr < 0.002f);
+    std::cout << "[PASS] test_default_beam_damping_matches_upstream\n";
+}
+
+static void test_light_tyre_nodes_stay_stable_at_2000hz()
+{
+    // Kurogane K-250 meshwheels2 tyre nodes weigh 0.81 kg with 3.8e6 N/m rim beams: with pure explicit upstream
+    // integration a free-floating K-250 rings up from ~7 J to ~27 kJ of internal energy. The per-node beam limiter
+    // (SetPhysicsStep at PHYSICS_DT) must keep it decaying.
+    std::ifstream ifs(std::string(ROR_ASSETS_DIR) + "/vehicles/kurogane_k250/kurogane_k250_stock.truck");
+    std::stringstream ss; ss << ifs.rdbuf();
+    Actor a;
+    assert(a.LoadFromTruckText(ss.str(), "kurogane_k250_stock.truck", Vector3(512.0f, 100.0f, 512.0f)));
+    a.ar_disable_aerodyn_turbulent_drag = true;
+    a.SetPhysicsStep(PHYSICS_DT, false, false);
+    unsigned seed = 12345;
+    for (int i = 0; i < a.ar_num_nodes; ++i)
+    {
+        seed = seed * 1103515245u + 12345u;
+        const float r = static_cast<float>((seed >> 16) & 1023u) / 1023.0f - 0.5f;
+        a.ar_nodes[i].Velocity = Vector3(r * 0.2f, -r * 0.1f, r * 0.15f);
+    }
+    auto internalEnergy = [&]() {
+        Vector3 p = Vector3::ZERO; double m = 0.0;
+        for (int i = 0; i < a.ar_num_nodes; ++i) { p += a.ar_nodes[i].Velocity * a.ar_nodes[i].mass; m += a.ar_nodes[i].mass; }
+        const Vector3 vc = p / static_cast<float>(m);
+        double e = 0.0;
+        for (int i = 0; i < a.ar_num_nodes; ++i) e += 0.5 * a.ar_nodes[i].mass * (a.ar_nodes[i].Velocity - vc).squaredLength();
+        return e;
+    };
+    const double e0 = internalEnergy();
+    double eMax = 0.0;
+    for (int s = 0; s < 4000; ++s)
+    {
+        a.StepPhysics(nullptr, 0.0f, (s % 33) == 0, 1);
+        eMax = std::max(eMax, internalEnergy());
+    }
+    const double e2s = internalEnergy();
+    std::cout << "  K-250 free-float internal energy: E0=" << e0 << " Emax=" << eMax << " E(2s)=" << e2s << "\n";
+    assert(std::isfinite(e2s) && eMax < 2.0 * e0 && e2s < 0.25 * e0);
+    std::cout << "[PASS] test_light_tyre_nodes_stay_stable_at_2000hz\n";
 }
 
 static void test_fixed_dt_stability()
@@ -870,6 +949,8 @@ int main()
 {
     test_vehicle_mesh_with_second_uv_channel();
     test_hookes_law_and_damping();
+    test_default_beam_damping_matches_upstream();
+    test_light_tyre_nodes_stay_stable_at_2000hz();
     test_fixed_dt_stability();
     test_beam_plastic_deformation_and_breaking();
     test_ground_collision_and_stribeck_friction();
