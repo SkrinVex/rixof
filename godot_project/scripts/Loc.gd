@@ -621,6 +621,8 @@ const KEY_PREFIX_EN_TO_RU := {
 	"WATERMARK": "ВОДЯНОЙ ЗНАК",
 	"TRACKS & FLUIDS LIFETIME": "ВРЕМЯ СЛЕДОВ И ЛУЖ",
 	"TIME OF DAY": "ВРЕМЯ СУТОК",
+	"CLOCK": "ЧАСЫ",
+	"TIME FLOW": "ХОД ВРЕМЕНИ",
 	"REFLECTIONS": "ОТРАЖЕНИЯ",
 	"MIRRORS": "ЗЕРКАЛА",
 	"FPS LIMIT": "ЛИМИТ FPS",
@@ -753,6 +755,9 @@ static func tr_text(raw: String) -> String:
 			if KEY_PREFIX_EN_TO_RU.has(k):
 				var rk: String = KEY_PREFIX_EN_TO_RU[k]
 				var rv: String = VAL_EN_TO_RU.get(v, v)
+				var sp := v.find(" ")
+				if rv == v and sp > 0 and VAL_EN_TO_RU.has(v.substr(0, sp)):
+					rv = str(VAL_EN_TO_RU[v.substr(0, sp)]) + v.substr(sp) # e.g. "DAY 13:00"
 				return rk + ": " + rv
 		return raw
 	else:

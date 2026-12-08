@@ -11,6 +11,7 @@ const MOD_HUB_UI_SCRIPT := preload("res://scripts/ModHubUI.gd")
 const MULTIPLAYER_CLIENT_SCRIPT := preload("res://scripts/MultiplayerClient.gd")
 const MULTIPLAYER_UI_SCRIPT := preload("res://scripts/MultiplayerUI.gd")
 const ABOUT_UI_SCRIPT := preload("res://scripts/AboutUI.gd")
+const LIGHTING := preload("res://scripts/LightingController.gd")
 const CONFIGURATOR_UI_SCRIPT := preload("res://scripts/ConfiguratorUI.gd")
 const CRASH_DUMMY_RIG_SCRIPT := preload("res://scripts/CrashDummyRig.gd")
 const HUD_LAYOUT_EDITOR_SCRIPT := preload("res://scripts/HudLayoutEditor.gd")
@@ -1047,7 +1048,14 @@ var tire_smoke_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var skidmarks_quality: int = 2  # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 const TIME_OF_DAY_LABELS := ["DAY", "SUNSET", "NIGHT"]
 const REFLECT_MIRROR_LABELS := ["OFF", "LOW", "MEDIUM", "HIGH"]
-var time_of_day: int = 0 # 0=DAY, 1=SUNSET, 2=NIGHT
+var time_of_day: int = 0 # derived phase of time_hours: 0=DAY, 1=SUNSET/DAWN, 2=NIGHT
+var time_hours: float = 13.0 # clock time driving the sun, sky and headlights
+var time_flow_enabled: bool = false # let the clock run (1 game hour per 2 real minutes)
+var _tod_weights: Dictionary = {"dusk": 0.0, "night": 0.0}
+var _time_flow_accum: float = 0.0
+var slider_time_of_day: HSlider = null
+var lbl_time_of_day: Label = null
+var btn_time_flow: Button = null
 var reflections_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var mirrors_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var btn_reflections: Button = null
@@ -2057,177 +2065,14 @@ func _make_ror_object_basis(rot_deg: Vector3, mode_standard: bool) -> Basis:
 	return Basis(q.normalized())
 
 func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
-	# Authentic RoR atmosphere & lighting: honors .terrn2 AmbientColor, SkyColor & SightRange 1:1!
+	# Lighting lives in LightingController.gd: terrain daylight first, then the time-of-day layer.
 	if world_env == null or world_env.environment == null or sun_light == null:
 		return
 	var env := world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if env.sky != null else null
-	var splat_d: Dictionary = t_entry.get("terrain_splat", {})
-	var has_splat := not splat_d.is_empty()
-	var is_ogre_multi := (str(splat_d.get("mode", "")) == "ogre_multi")
-	var is_terrn2 := (str(t_entry.get("type", "")) == "terrn2")
-	var is_legacy_desert := (not is_ogre_multi) and has_splat and bool(splat_d.get("desert_tint", false))
-	var ws_a: Array = t_entry.get("world_size", [512.0, 1.0, 512.0])
-	var max_w := maxf(float(ws_a[0]) if ws_a.size() >= 1 else 512.0, float(ws_a[2]) if ws_a.size() >= 3 else 512.0)
-	_is_large_terrain = has_splat or (max_w >= 1500.0)
-
-	if is_legacy_desert:
-		# Legacy desert preset (only for old pre-ogre_multi desert manifests with desert_tint=true)
-		sun_light.rotation_degrees = Vector3(-34.0, 42.0, 0.0)
-		sun_light.light_color = Color(1.0, 0.91, 0.78)
-		sun_light.light_energy = 0.98
-		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun_light.directional_shadow_max_distance = 52.0
-		sun_light.shadow_bias = 0.16
-		sun_light.shadow_normal_bias = 2.0
-		env.ambient_light_color = Color(0.54, 0.60, 0.72)
-		env.ambient_light_sky_contribution = 0.54
-		env.ambient_light_energy = 0.48
-		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 0.91
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_light_color = Color(0.74, 0.65, 0.55)
-		env.fog_light_energy = 0.86
-		env.fog_sun_scatter = 0.28
-		env.fog_density = 0.46
-		env.fog_sky_affect = 0.24
-		env.fog_depth_begin = 110.0
-		env.fog_depth_end = 1100.0
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.06
-		env.adjustment_saturation = 1.05
-		if sky_mat != null:
-			sky_mat.sky_top_color = Color(0.16, 0.30, 0.54)
-			sky_mat.sky_horizon_color = Color(0.76, 0.67, 0.56)
-			sky_mat.ground_bottom_color = Color(0.32, 0.25, 0.19)
-			sky_mat.ground_horizon_color = Color(0.64, 0.54, 0.43)
-	elif is_terrn2:
-		# Rigs of Rods daylight (Terrain::initLight / initFog, non-Caelum sky): the main light is
-		# directional along (0.785, -0.423, 0.453) and its colour is the .terrn2 AmbientColor.
-		# SkyColor is a Rixof extension that only tints the procedural sky.
-		var amb_a: Array = t_entry.get("ambient_color", [])
-		var sky_a: Array = t_entry.get("sky_color", [])
-		var sight_r := clampf(float(t_entry.get("sight_range", 2500.0)), 400.0, 5000.0)
-		var map_light := Color(1.0, 1.0, 1.0)
-		if amb_a is Array and amb_a.size() >= 3:
-			map_light = Color(clampf(float(amb_a[0]), 0.0, 1.0), clampf(float(amb_a[1]), 0.0, 1.0), clampf(float(amb_a[2]), 0.0, 1.0))
-		# Scene ambient stays a neutral sky fill (upstream uses a fixed grey), scaled by the map light
-		# so dark/tinted AmbientColor maps keep their mood.
-		var amb_col := Color(0.64, 0.68, 0.76) * Color(map_light.r, map_light.g, map_light.b).lerp(Color.WHITE, 0.25)
-		var sky_hor := Color(0.66, 0.78, 0.90)
-		var sky_top := Color(0.18, 0.38, 0.72)
-		if sky_a is Array and sky_a.size() >= 3:
-			var sr := clampf(float(sky_a[0]), 0.0, 1.0)
-			var sg := clampf(float(sky_a[1]), 0.0, 1.0)
-			var sb := clampf(float(sky_a[2]), 0.0, 1.0)
-			sky_hor = Color(sr, sg, sb)
-			sky_top = Color(sr * 0.45, sg * 0.62, minf(1.0, sb * 0.95))
-		sun_light.global_transform.basis = Basis.looking_at(Vector3(0.785, -0.423, 0.453).normalized(), Vector3.UP)
-		sun_light.light_color = map_light
-		sun_light.light_energy = 1.04
-		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_split_1 = 0.24
-		sun_light.directional_shadow_blend_splits = true
-		sun_light.directional_shadow_max_distance = 85.0
-		sun_light.shadow_bias = 0.12
-		sun_light.shadow_normal_bias = 1.8
-		env.ambient_light_color = amb_col
-		env.ambient_light_sky_contribution = 0.48
-		env.ambient_light_energy = 0.56
-		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 0.96
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_light_color = sky_hor
-		env.fog_light_energy = 0.92
-		env.fog_sun_scatter = 0.16
-		env.fog_density = 0.30
-		env.fog_sky_affect = 0.0
-		env.fog_aerial_perspective = 0.0
-		env.fog_depth_begin = clampf(sight_r * 0.20, 140.0, 480.0)
-		env.fog_depth_end = clampf(sight_r * 0.95, 850.0, 3200.0)
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.02
-		env.adjustment_saturation = 1.02
-		if sky_mat != null:
-			sky_mat.sky_top_color = sky_top
-			sky_mat.sky_horizon_color = sky_hor
-			sky_mat.ground_bottom_color = Color(0.22, 0.24, 0.26)
-			sky_mat.ground_horizon_color = sky_hor.lerp(Color(0.42, 0.45, 0.48), 0.45)
-	else:
-		# Crisp Balanced Daylight for N-Labs & Proving Ground (rich paint depth, zero overexposed milky glare!)
-		sun_light.rotation_degrees = Vector3(-38.0, 28.0, 0.0)
-		sun_light.light_color = Color(1.0, 0.96, 0.90)
-		sun_light.light_energy = 0.94
-		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_split_1 = 0.22
-		sun_light.directional_shadow_blend_splits = true
-		sun_light.directional_shadow_max_distance = 75.0
-		sun_light.shadow_bias = 0.12
-		sun_light.shadow_normal_bias = 1.8
-		env.ambient_light_color = Color(0.56, 0.62, 0.72)
-		env.ambient_light_sky_contribution = 0.56
-		env.ambient_light_energy = 0.46
-		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 0.90
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_DEPTH
-		env.fog_light_color = Color(0.56, 0.62, 0.70)
-		env.fog_light_energy = 0.88
-		env.fog_sun_scatter = 0.18
-		env.fog_density = 0.42
-		env.fog_sky_affect = 0.0
-		env.fog_aerial_perspective = 0.0
-		env.fog_depth_begin = 150.0
-		env.fog_depth_end = 1200.0
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.00
-		env.adjustment_contrast = 1.04
-		env.adjustment_saturation = 1.04
-		if sky_mat != null:
-			sky_mat.sky_top_color = Color(0.15, 0.27, 0.48)
-			sky_mat.sky_horizon_color = Color(0.56, 0.63, 0.72)
-			sky_mat.ground_bottom_color = Color(0.18, 0.20, 0.23)
-			sky_mat.ground_horizon_color = Color(0.38, 0.42, 0.47)
-
-	# Apply Time of Day override (SUNSET / NIGHT) on top of terrain daylight defaults
-	if time_of_day == 1: # SUNSET
-		sun_light.rotation_degrees = Vector3(-11.5, 48.0, 0.0)
-		sun_light.light_color = Color(1.0, 0.62, 0.34)
-		sun_light.light_energy = 1.18
-		env.ambient_light_color = Color(0.46, 0.40, 0.54)
-		env.ambient_light_sky_contribution = 0.62
-		env.ambient_light_energy = 0.56
-		env.tonemap_exposure = 1.02
-		env.fog_light_color = Color(0.76, 0.48, 0.36)
-		env.fog_light_energy = 0.78
-		env.fog_sun_scatter = 0.42
-		env.fog_density = 0.48
-		if sky_mat != null:
-			sky_mat.sky_top_color = Color(0.14, 0.15, 0.32)
-			sky_mat.sky_horizon_color = Color(0.92, 0.50, 0.28)
-			sky_mat.ground_bottom_color = Color(0.16, 0.12, 0.14)
-			sky_mat.ground_horizon_color = Color(0.54, 0.34, 0.24)
-	elif time_of_day == 2: # NIGHT
-		sun_light.rotation_degrees = Vector3(-34.0, -32.0, 0.0)
-		sun_light.light_color = Color(0.54, 0.68, 0.96)
-		sun_light.light_energy = 0.24
-		env.ambient_light_color = Color(0.16, 0.22, 0.36)
-		env.ambient_light_sky_contribution = 0.42
-		env.ambient_light_energy = 0.28
-		env.tonemap_exposure = 1.08
-		env.fog_light_color = Color(0.06, 0.09, 0.16)
-		env.fog_light_energy = 0.55
-		env.fog_sun_scatter = 0.05
-		env.fog_density = 0.55
-		if sky_mat != null:
-			sky_mat.sky_top_color = Color(0.02, 0.03, 0.08)
-			sky_mat.sky_horizon_color = Color(0.07, 0.11, 0.20)
-			sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
-			sky_mat.ground_horizon_color = Color(0.05, 0.07, 0.12)
+	_is_large_terrain = LIGHTING.apply_terrain_daylight(env, sky_mat, sun_light, t_entry)
+	_tod_weights = LIGHTING.apply_time_of_day(env, sky_mat, sun_light, time_hours)
+	time_of_day = LIGHTING.phase(_tod_weights)
 	env.adjustment_enabled = true
 	env.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
 	_sync_water_shader_atmosphere()
@@ -2248,14 +2093,47 @@ func _sync_water_shader_atmosphere() -> void:
 		wmat.set_shader_parameter("sun_dir", sdir)
 
 func set_time_of_day(mode: int) -> void:
-	time_of_day = clampi(mode, 0, 2)
-	if not TERRAIN_CATALOG.is_empty():
-		var idx := clampi(loaded_terrain_idx if loaded_terrain_idx >= 0 else selected_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)
-		_apply_terrain_atmosphere(TERRAIN_CATALOG[idx])
+	set_time_hours(LIGHTING.hour_for_mode(mode))
+
+func _time_of_day_text() -> String:
+	return "%s %s" % [TIME_OF_DAY_LABELS[clampi(time_of_day, 0, 2)], LIGHTING.format_clock(time_hours)]
+
+func set_time_hours(hours: float, persist: bool = true) -> void:
+	time_hours = fposmod(hours, 24.0)
+	_tod_weights = LIGHTING.tod_weights(time_hours)
+	time_of_day = LIGHTING.phase(_tod_weights)
+	if not persist:
+		# Running clock: only re-light the scene, skip settings I/O and probe refresh.
+		_reapply_current_atmosphere()
+		return
+	_reapply_current_atmosphere()
 	_probe_force_refresh = true
 	_apply_graphics_settings()
 	_save_persistent_settings()
 	_refresh_settings_labels()
+
+func _reapply_current_atmosphere() -> void:
+	if not TERRAIN_CATALOG.is_empty():
+		var idx := clampi(loaded_terrain_idx if loaded_terrain_idx >= 0 else selected_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)
+		_apply_terrain_atmosphere(TERRAIN_CATALOG[idx])
+
+func _process_time_flow(delta: float) -> void:
+	if not time_flow_enabled or app_state != AppState.PLAYING:
+		return
+	_time_flow_accum += delta
+	if _time_flow_accum < 1.0:
+		return
+	# 1 game hour per 120 s; re-light once per second (sky radiance updates are not free on phones).
+	var step := _time_flow_accum / 120.0
+	_time_flow_accum = 0.0
+	var prev_phase := time_of_day
+	set_time_hours(time_hours + step, false)
+	if time_of_day != prev_phase:
+		_apply_graphics_settings()
+	if lbl_time_of_day != null:
+		lbl_time_of_day.text = Loc.tr_text("CLOCK: " + LIGHTING.format_clock(time_hours))
+	if slider_time_of_day != null:
+		slider_time_of_day.set_value_no_signal(time_hours)
 
 func _load_selected_terrain() -> void:
 	if TERRAIN_CATALOG.is_empty():
@@ -5071,7 +4949,10 @@ func _load_persistent_settings() -> void:
 		audio_acoustics_enabled = bool(cfg.get_value("audio", "acoustics_enabled", true))
 		tracks_lifetime_idx = clampi(int(cfg.get_value("graphics", "tracks_lifetime_idx", 1)), 0, 3)
 		frame_limit = int(cfg.get_value("graphics", "frame_limit", 60))
-		time_of_day = clampi(int(cfg.get_value("graphics", "time_of_day", 0)), 0, 2)
+		time_hours = fposmod(float(cfg.get_value("graphics", "time_hours", LIGHTING.hour_for_mode(int(cfg.get_value("graphics", "time_of_day", 0))))), 24.0)
+		time_flow_enabled = bool(cfg.get_value("graphics", "time_flow_enabled", false))
+		_tod_weights = LIGHTING.tod_weights(time_hours)
+		time_of_day = LIGHTING.phase(_tod_weights)
 		light_exposure_scale = clampf(float(cfg.get_value("graphics", "light_exposure_scale", 1.0)), 0.70, 1.35)
 		light_shadow_dist_idx = clampi(int(cfg.get_value("graphics", "light_shadow_dist_idx", 1)), 0, 2)
 		light_dynamic_headlights = bool(cfg.get_value("graphics", "light_dynamic_headlights", true))
@@ -5167,6 +5048,8 @@ func _save_persistent_settings() -> void:
 		cfg.erase_section_key("gameplay", "simplified_physics")
 	cfg.set_value("graphics", "frame_limit", frame_limit)
 	cfg.set_value("graphics", "time_of_day", time_of_day)
+	cfg.set_value("graphics", "time_hours", time_hours)
+	cfg.set_value("graphics", "time_flow_enabled", time_flow_enabled)
 	cfg.set_value("graphics", "gfx_schema_v", GFX_SCHEMA_VERSION)
 	cfg.set_value("graphics", "gfx_preset", gfx_preset)
 	cfg.set_value("graphics", "render_scale_idx", render_scale_idx)
@@ -6451,7 +6334,7 @@ func _sync_radial_state() -> void:
 		bool(cc_st.get("enabled", false)),
 		float(cc_st.get("target_kmh", 0.0)),
 		sim_node.get_tyre_pressure(),
-		TIME_OF_DAY_LABELS[clampi(time_of_day, 0, 2)],
+		_time_of_day_text(),
 		sim_node.get_active_tethers().size(),
 		sim_node.get_headlight_mode(),
 		bool(act_lst.get("fog_lights", false)),
@@ -8434,7 +8317,7 @@ func _on_radial_action(action_id: String) -> void:
 			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
 		"time_of_day":
 			set_time_of_day((time_of_day + 1) % 3)
-			_show_hud_toast("TIME OF DAY: %s" % TIME_OF_DAY_LABELS[time_of_day])
+			_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
 		"live_repair":
 			if live_repair_enabled:
 				_live_repair_auto_timer = 1.6
@@ -9990,14 +9873,14 @@ func _apply_graphics_settings() -> void:
 		if gfx_preset <= 1 and reflections_quality <= 0:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if gfx_preset == 0 else Environment.TONE_MAPPER_ACES
+			LIGHTING.apply_tonemap(env, gfx_preset)
 			# Compensate for disabled sky radiance IBL so shaded sides of dark cars stay crisp & readable
-			env.ambient_light_energy = 0.90 if time_of_day == 0 else (0.58 if time_of_day == 1 else 0.24)
+			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.90, 0.58, 0.24)
 		else:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-			env.tonemap_mode = Environment.TONE_MAPPER_ACES
-			env.ambient_light_energy = 0.62 if time_of_day == 0 else (0.48 if time_of_day == 1 else 0.22)
+			LIGHTING.apply_tonemap(env, gfx_preset)
+			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.62, 0.48, 0.22)
 	var scr_f := 1.0 if scratches_enabled else 0.0
 	var fast_sh := (gfx_preset <= 2)
 	for s in vehicle_slots:
@@ -10442,7 +10325,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		btn_time_of_day.name = "BtnTimeOfDay"
 		btn_time_of_day.custom_minimum_size = Vector2(0, 44)
 		btn_time_of_day.add_theme_font_size_override("font_size", 14)
-		btn_time_of_day.text = "TIME OF DAY: " + TIME_OF_DAY_LABELS[clampi(time_of_day, 0, 2)]
+		btn_time_of_day.text = "TIME OF DAY: " + _time_of_day_text()
 		_style_button(btn_time_of_day, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
 		btn_time_of_day.pressed.connect(func():
 			set_time_of_day((time_of_day + 1) % 3)
@@ -10538,6 +10421,41 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		tab_graphics.add_child(btn_gfx_scratches)
+
+		var tod_card := PanelContainer.new()
+		_style_panel(tod_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
+		tab_graphics.add_child(tod_card)
+		var tod_vb := VBoxContainer.new()
+		tod_vb.add_theme_constant_override("separation", 6)
+		tod_card.add_child(tod_vb)
+		lbl_time_of_day = Label.new()
+		lbl_time_of_day.text = Loc.tr_text("CLOCK: " + LIGHTING.format_clock(time_hours))
+		lbl_time_of_day.add_theme_font_size_override("font_size", 14)
+		tod_vb.add_child(lbl_time_of_day)
+		slider_time_of_day = HSlider.new()
+		slider_time_of_day.name = "SliderTimeOfDay"
+		slider_time_of_day.min_value = 0.0
+		slider_time_of_day.max_value = 23.75
+		slider_time_of_day.step = 0.25
+		slider_time_of_day.value = time_hours
+		slider_time_of_day.custom_minimum_size = Vector2(0, 28)
+		slider_time_of_day.value_changed.connect(func(v: float):
+			set_time_hours(v)
+		)
+		tod_vb.add_child(slider_time_of_day)
+		btn_time_flow = Button.new()
+		btn_time_flow.name = "BtnTimeFlow"
+		btn_time_flow.custom_minimum_size = Vector2(0, 40)
+		btn_time_flow.add_theme_font_size_override("font_size", 14)
+		btn_time_flow.text = Loc.tr_text("TIME FLOW: " + ("ON" if time_flow_enabled else "OFF"))
+		_style_button(btn_time_flow, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		btn_time_flow.pressed.connect(func():
+			time_flow_enabled = not time_flow_enabled
+			_time_flow_accum = 0.0
+			_save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tod_vb.add_child(btn_time_flow)
 
 		var exp_card := PanelContainer.new()
 		_style_panel(exp_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.24, 0.30, 0.38, 0.55), 10, 14, 10, 1)
@@ -10668,7 +10586,13 @@ func _refresh_settings_labels() -> void:
 	if photo_btn_wm != null:
 		photo_btn_wm.text = "WATERMARK: " + ("ON" if photo_watermark_enabled else "OFF")
 	if btn_time_of_day != null:
-		btn_time_of_day.text = "TIME OF DAY: " + TIME_OF_DAY_LABELS[clampi(time_of_day, 0, 2)]
+		btn_time_of_day.text = "TIME OF DAY: " + _time_of_day_text()
+	if lbl_time_of_day != null:
+		lbl_time_of_day.text = Loc.tr_text("CLOCK: " + LIGHTING.format_clock(time_hours))
+	if slider_time_of_day != null and absf(slider_time_of_day.value - time_hours) > 0.01:
+		slider_time_of_day.set_value_no_signal(time_hours)
+	if btn_time_flow != null:
+		btn_time_flow.text = Loc.tr_text("TIME FLOW: " + ("ON" if time_flow_enabled else "OFF"))
 	if btn_reflections != null:
 		btn_reflections.text = "REFLECTIONS: " + REFLECT_MIRROR_LABELS[clampi(reflections_quality, 0, 3)]
 	if btn_mirrors != null:
@@ -11426,7 +11350,7 @@ func _input(event: InputEvent) -> void:
 				_on_radial_action("cruise")
 			elif ke.keycode == KEY_Y:
 				set_time_of_day((time_of_day + 1) % 3)
-				_show_hud_toast("TIME OF DAY: %s" % TIME_OF_DAY_LABELS[time_of_day])
+				_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
 			elif ke.keycode == KEY_O:
 				_trigger_ties_or_slings()
 			elif ke.keycode == KEY_L:
@@ -12003,6 +11927,7 @@ func _update_camera(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not _startup_ready:
 		return
+	_process_time_flow(delta)
 	var menu_scope := _menu_scope()
 	if menu_scope and using_gamepad_hud:
 		menu_nav.tick(menu_scope, delta)
@@ -12537,7 +12462,7 @@ func _update_other_headlights() -> void:
 		sp.spot_attenuation = 1.25
 		add_child(sp)
 		_other_headlight_spots.append(sp)
-	var energy := 6.5 if time_of_day == 1 else 10.5
+	var energy := maxf(6.5, LIGHTING.headlight_energy(_tod_weights))
 	for i in range(_other_headlight_spots.size()):
 		var sp := _other_headlight_spots[i]
 		if i >= cands.size() or i >= max_spots:
@@ -12569,7 +12494,7 @@ func _update_road_headlights() -> void:
 			if is_instance_valid(sp): sp.visible = false
 		return
 	_ensure_headlight_spots()
-	var base_energy := 3.0 if time_of_day == 0 else (6.5 if time_of_day == 1 else 10.5)
+	var base_energy := LIGHTING.headlight_energy(_tod_weights)
 	var energy := base_energy * (1.50 if hl_mode >= 2 else (1.0 if hl_mode == 1 else 0.72))
 	if fog_on and hl_mode >= 1:
 		energy *= 1.15
@@ -12883,7 +12808,7 @@ func _update_dynamic_reflections(delta: float) -> void:
 
 	_ensure_reflection_probe()
 	_car_reflection_probe.visible = true
-	var day_scale := 0.62 if time_of_day == 0 else 1.0
+	var day_scale: float = LIGHTING.blend(_tod_weights, 0.62, 1.0, 1.0)
 	var center := sim_node.get_orbit_center() + Vector3(0.0, 0.85, 0.0)
 
 	if reflections_quality >= 3 and OS.get_name() != "Android":

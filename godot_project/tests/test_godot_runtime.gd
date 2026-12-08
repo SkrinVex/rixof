@@ -497,6 +497,7 @@ end
 	# synthesizes an emulated mouse click from the same touch (tester report: N->2, 2->4).
 	await _test_touch_gear_single_shift(main, sim)
 	await _test_about_and_licenses(main)
+	await _test_time_of_day(main)
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
@@ -521,6 +522,25 @@ func _tap_like_android(vp: Viewport, pos: Vector2, sim: Node = null) -> void:
 	m_up.pressed = false
 	vp.push_input(m_up, true)
 	await process_frame
+
+func _test_time_of_day(main: Node) -> void:
+	var L = main.LIGHTING
+	check(L.phase(L.tod_weights(13.0)) == 0 and L.phase(L.tod_weights(19.0)) == 1 and L.phase(L.tod_weights(23.0)) == 2 and L.phase(L.tod_weights(3.0)) == 2, "Clock hours map to day / sunset / night")
+	var prev_h: float = main.time_hours
+	var env: Environment = main.world_env.environment
+	main.set_time_hours(13.0)
+	var day_sun: float = main.sun_light.light_energy
+	var day_dir: Vector3 = main.sun_light.global_transform.basis.z
+	main.set_time_hours(17.0)
+	var noon_amb: float = env.ambient_light_energy
+	check(main.time_of_day == 0 and main.sun_light.global_transform.basis.z.y < day_dir.y, "Afternoon sun is lower than at 13:00")
+	main.set_time_hours(23.0)
+	check(main.time_of_day == 2 and main.sun_light.light_energy < day_sun * 0.5 and env.ambient_light_energy < noon_amb, "Night is darker than day")
+	main.set_time_of_day(1)
+	check(is_equal_approx(main.time_hours, 19.0) and main.time_of_day == 1, "Legacy SUNSET mode maps to 19:00")
+	check(env.tonemap_mode == (Environment.TONE_MAPPER_LINEAR if main.gfx_preset == 0 else Environment.TONE_MAPPER_AGX), "AgX tonemapper outside the lowest preset")
+	main.set_time_hours(prev_h)
+	await _wait(1)
 
 func _test_about_and_licenses(main: Node) -> void:
 	main._set_app_state(main.AppState.MENU)
