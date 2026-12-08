@@ -23,6 +23,11 @@ add_library(ror_core STATIC
     core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
+    core/RoRActorLite.cpp
+    core/RoRActorLoader.cpp
+    core/RoRActorNetwork.cpp
+    core/RoRActorParts.cpp
+    core/RoRActorPhysics.cpp
     core/RoRDummy.cpp
     core/RoRWorld.cpp
     core/TorqueCurve.cpp
