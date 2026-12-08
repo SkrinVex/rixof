@@ -1,7 +1,7 @@
 extends Node3D
 class_name CrashDummyRig
 
-# Sculpted CC0 Quaternius Articulated Crash-Test Dummy (res://assets/models/crash_dummy.glb)
+# Quaternius "Mannequin" (Universal Animation Library, CC0) used as the crash-test dummy (res://assets/models/crash_dummy.glb)
 # Driven via exact hierarchical Skeleton3D bone aiming from the 12-node native C++ dummy solver,
 # styled as EuroNCAP Hybrid III (matte yellow armor plates + dark titanium joints + fiducial targets).
 

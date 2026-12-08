@@ -5,6 +5,7 @@
   "description": "Body-on-frame 4.0L V6 King Cab pickup truck with full 4x4 transfer case, openable doors, hood, drop-down tailgate, and animated cockpit controls.",
   "description_ru": "Рамный пикап King Cab с двигателем 4.0L V6, полным приводом 4x4 и понижающей передачей, открывающимися дверьми, капотом и откидным бортом, а также анимированными рулём, педалями и селектором КПП.",
   "truck_file": "kurogane_k250_stock.truck",
+  "requires_file": "meshes/kurogane_k250_body_paint.rormesh",
   "preview": "preview.png",
   "has_flexbodies": true,
   "submesh_material": "",
@@ -241,6 +242,7 @@
       "description": "Factory 4.0L V6 4x4 King Cab pickup with switchable 2WD/4WD-Hi/4WD-Lo transfer case, locking differentials, and balanced highway/trail suspension.",
       "description_ru": "Заводской рамный пикап 4.0L V6 с подключаемым 4x4, понижающей передачей, блокировками дифференциалов и сбалансированной подвеской.",
       "truck_file": "kurogane_k250_stock.truck",
+  "requires_file": "meshes/kurogane_k250_body_paint.rormesh",
       "preview": "preview.png",
       "has_flexbodies": true,
       "meshes": [

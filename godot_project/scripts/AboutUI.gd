@@ -272,11 +272,11 @@ func _build_licenses() -> void:
 		"https://creativecommons.org/licenses/by/4.0/")
 	_license_card(
 		Loc.t("Crash test dummy", "Краш-тест манекен"),
-		[Loc.t("Original author not yet identified. If this is your work, please contact us via GitHub.", "Автор пока не установлен. Если это ваша работа, свяжитесь с нами через GitHub.")],
+		[Loc.t("\"Mannequin\" from the Universal Animation Library by Quaternius", "«Mannequin» из Universal Animation Library, автор Quaternius")],
 		Loc.t("3D model", "3D-модель"),
-		Loc.t("License unknown", "Лицензия не известна"),
-		"",
-		"")
+		"CC0 1.0 Universal",
+		str(godot_lic.get("CC0-1.0", "")),
+		"https://creativecommons.org/publicdomain/zero/1.0/")
 	_license_card(
 		Loc.t("Engine seizure sound", "Звук заклинивания двигателя"),
 		[Loc.t("Public domain dedication", "Передан в общественное достояние")],

@@ -25,6 +25,7 @@ Soft-body vehicle simulator powered by the [Rigs of Rods](https://www.rigsofrods
 ## Included Content
 
 - **Kurogane S86** (`godot_project/assets/vehicles/kurogane_s86/`) — lightweight rear/all-wheel-drive coupe in three configs (**GT**, **Drift**, **Rally AWD**) with opening panels, pop-up headlights, rotating steering wheel, and live mirrors.
+- **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`) — body-on-frame 4x4 pickup in three configs. Its body model is licensed for use in official builds only, so the public repository contains the physics configs and sounds but not the meshes and textures; builds made from this repository simply don't list the K-250.
 - **Rixof Proving Grounds** (`godot_project/assets/terrains/rixof_proving_grounds/`, `godot_project/scenes/RixofProvingGrounds.tscn`) — 1024×1024m test map with crash barriers, Euro NCAP pole, ramps, bridge, suspension tracks, 8 surface traction pads, skidpad, runway, hills, and fuel station.
 
 ## Project Structure

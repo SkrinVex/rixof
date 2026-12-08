@@ -40,15 +40,20 @@ func _run_all() -> void:
 	# SUITE 1: Default Asset Catalog
 	# -------------------------------------------------------------------------
 	print("\n--- SUITE 1: Asset Catalog ---")
-	check(main.VEHICLE_CATALOG.size() == 2, "Default vehicle catalog count == 2 (found %d)" % main.VEHICLE_CATALOG.size())
+	# K-250 body meshes are licensed for official builds only (private assets repo); public checkouts ship without them.
+	var k250_present := FileAccess.file_exists("res://assets/vehicles/kurogane_k250/meshes/kurogane_k250_body_paint.rormesh")
+	check(main.VEHICLE_CATALOG.size() == (2 if k250_present else 1), "Default vehicle catalog count == %d (found %d)" % [2 if k250_present else 1, main.VEHICLE_CATALOG.size()])
 	check(main.TERRAIN_CATALOG.size() == 1, "Default terrain catalog count == 1 (found %d)" % main.TERRAIN_CATALOG.size())
 	var v0: Dictionary = main.VEHICLE_CATALOG[0]
-	var v1: Dictionary = main.VEHICLE_CATALOG[1]
+	var v1: Dictionary = main.VEHICLE_CATALOG[1] if k250_present else {}
 	var t0: Dictionary = main.TERRAIN_CATALOG[0]
 	check(str(v0.get("id", "")) == "kurogane_s86", "Default vehicle is kurogane_s86")
 	check((v0.get("configs", []) as Array).size() == 3, "Kurogane S86 exposes 3 configs (GT, Drift, Rally AWD)")
-	check(str(v1.get("id", "")) == "kurogane_k250", "Second bundled vehicle is kurogane_k250")
-	check((v1.get("configs", []) as Array).size() == 3, "Kurogane K-250 exposes 3 configs (Stock 4x4, Off-Road 4x4, Street Drift)")
+	if k250_present:
+		check(str(v1.get("id", "")) == "kurogane_k250", "Second bundled vehicle is kurogane_k250")
+		check((v1.get("configs", []) as Array).size() == 3, "Kurogane K-250 exposes 3 configs (Stock 4x4, Off-Road 4x4, Street Drift)")
+	else:
+		check(main.VEHICLE_CATALOG.all(func(v): return str(v.get("id", "")) != "kurogane_k250"), "Public checkout: K-250 hidden without its licensed meshes")
 	check(str(t0.get("id", "")) == "rixof_proving_grounds", "Default terrain is rixof_proving_grounds")
 	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/LICENSE.txt"), "Kurogane S86 LICENSE.txt present")
 	check(FileAccess.file_exists("res://assets/vehicles/kurogane_s86/preview.png"), "Kurogane S86 preview.png present")
@@ -270,7 +275,9 @@ func _run_all() -> void:
 	# SUITE 9: Kurogane K-250 King Cab (3 Configs, Animated Props & Triggers)
 	# -------------------------------------------------------------------------
 	print("\n--- SUITE 9: Kurogane K-250 King Cab ---")
-	for ci in [0, 1, 2]:
+	if not k250_present:
+		print("  (skipped: K-250 meshes are not in public checkouts)")
+	for ci in ([0, 1, 2] if k250_present else []):
 		check(main._replace_active_vehicle(1, ci), "Loaded Kurogane K-250 config %d" % ci)
 		_step(sim, 1.4)
 		var ctk: Dictionary = sim.get_chassis_telemetry_for(0)

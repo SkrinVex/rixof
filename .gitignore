@@ -88,3 +88,7 @@ Thumbs.db
 
 # Local asset tooling (not tracked in public repo)
 .local_tools/
+
+# Build-only licensed vehicle assets (private SkrinVex/rixof-assets, synced at release time)
+godot_project/assets/vehicles/kurogane_k250/meshes/
+godot_project/assets/vehicles/kurogane_k250/textures/

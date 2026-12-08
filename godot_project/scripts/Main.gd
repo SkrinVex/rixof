@@ -1369,6 +1369,12 @@ func _discover_catalogs() -> void:
 		var m := _read_json_dict(mpath)
 		if m.is_empty():
 			return
+		# Some bundled models are licensed for official builds only and are not in the public
+		# repository; skip the vehicle when they were not supplied at build time.
+		var req_file := str(m.get("requires_file", ""))
+		if not req_file.is_empty() and not (FileAccess.file_exists(vdir.path_join(req_file)) or ResourceLoader.exists(vdir.path_join(req_file))):
+			print("[Catalog] %s skipped: %s not present (official builds only)" % [str(m.get("id", fallback_id)), req_file])
+			return
 		var extra_mats: Dictionary = m.get("extra_materials", {})
 		var raw_configs: Array = m.get("configs", [])
 		var configs_list: Array = []

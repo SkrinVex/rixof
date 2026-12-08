@@ -18,9 +18,10 @@
 - **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`):
   - Base 3D pickup mesh: "lowpoly Nissan Frontier 2016" by **car-bag** ([CGTrader](https://www.cgtrader.com/), model #6073458), CGTrader Royalty Free License (no AI) — not covered by the CC BY 4.0 / GPL terms of this repository. Adapted by SkrinVex / Rixof (debadged, separated lamps, paintable body, articulated hood/doors/tailgate and controls)
   - Rixof work on this vehicle (frame, suspension, lighting, configs, mesh adaptation): CC BY 4.0
+  - The meshes and textures are not in this repository: the license allows use in the game but not redistribution of the model files. They are included in official builds only.
   - Engine & FX audio: qopsinonstudios / SkrinVex (CC0 / CC-BY)
   - Frame, suspension, lighting, and configs: SkrinVex / Rixof
-- **Crash test dummy model** (`godot_project/assets/models/crash_dummy.glb`) — found online, original author and license not yet identified. If you are the author, please open an issue so we can credit you or remove the model.
+- **Crash test dummy model** (`godot_project/assets/models/crash_dummy.glb`) — "Mannequin" from the [Universal Animation Library](https://opengameart.org/content/universal-animation-library) by **Quaternius**, CC0-1.0
 - **Engine seizure sound** (`godot_project/assets/sounds/engine_seize.wav`) — CC0-1.0
 - **Turn signal sound and particle textures** (`godot_project/assets/sounds/default_turn_signal.wav`, `godot_project/assets/effects/`) — Rigs of Rods resources, GPL-3.0
 - **Noto Sans Mono** (`godot_project/assets/fonts/`) — Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1
