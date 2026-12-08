@@ -261,12 +261,12 @@ func _build_licenses() -> void:
 	_license_card(
 		"Kurogane K-250",
 		[
-			Loc.t("Body model: original author not yet identified; adapted by SkrinVex (debadged, separated lamps, paintable body, working hood, doors, tailgate and controls)",
-				"Модель кузова: автор оригинала пока не установлен; адаптирована SkrinVex (убраны эмблемы, отделены фары, окрашиваемый кузов, открывающиеся капот, двери и борт, анимированные органы управления)"),
+			Loc.t("Body model: \"lowpoly Nissan Frontier 2016\" by car-bag (CGTrader, Royalty Free License), adapted by SkrinVex (debadged, separated lamps, paintable body, working hood, doors, tailgate and controls)",
+				"Модель кузова: «lowpoly Nissan Frontier 2016», автор car-bag (CGTrader, Royalty Free License), адаптирована SkrinVex (убраны эмблемы, отделены фары, окрашиваемый кузов, открывающиеся капот, двери и борт, анимированные органы управления)"),
 			Loc.t("Engine and effect sounds: qopsinonstudios, SkrinVex", "Звуки двигателя и эффектов: qopsinonstudios, SkrinVex"),
 			Loc.t("Frame, suspension, lighting and configurations: SkrinVex", "Рама, подвеска, свет и комплектации: SkrinVex"),
 		],
-		Loc.t("Vehicle. CC BY 4.0 covers the Rixof work on it; the license of the original body model is not yet known", "Автомобиль. CC BY 4.0 относится к работе Rixof; лицензия исходной модели кузова пока не известна"),
+		Loc.t("Vehicle. CC BY 4.0 covers the Rixof work on it; the body model is used under the CGTrader Royalty Free License", "Автомобиль. CC BY 4.0 относится к работе Rixof; модель кузова используется по лицензии CGTrader Royalty Free"),
 		"Creative Commons Attribution 4.0 International",
 		str(godot_lic.get("CC-BY-4.0", "")),
 		"https://creativecommons.org/licenses/by/4.0/")
