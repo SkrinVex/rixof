@@ -1492,6 +1492,8 @@ func _discover_catalogs() -> void:
 			"ground_palette": m.get("ground_palette", []),
 			"terrain_splat": m.get("terrain_splat", {}),
 			"grass_layers": m.get("grass_layers", []),
+			"map_bounds": m.get("map_bounds", []),
+			"scripts": m.get("scripts", []),
 			"preview": tdir.path_join(prev_rel) if not prev_rel.is_empty() else "",
 			"materials": m.get("materials", {}),
 			"objects": m.get("objects", []),
@@ -2902,6 +2904,10 @@ func _load_selected_terrain() -> void:
 	for oc in obstacles_root.get_children():
 		oc.queue_free()
 	_apply_graphics_settings()
+	# Map AngelScript (races, missions, triggers) is not executed; say so instead of failing silently.
+	var map_scripts: Array = t_entry.get("scripts", []) if t_entry.get("scripts", []) is Array else []
+	if not map_scripts.is_empty():
+		_show_hud_toast(Loc.tr_text("MAP SCRIPTS ARE NOT SUPPORTED YET"), 4.5)
 
 func _update_terrain_chunk_lod(force: bool = false) -> void:
 	if _terrain_chunk_records.is_empty():
@@ -2987,6 +2993,18 @@ func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: f
 	if layers.is_empty():
 		return
 	var tex_dir: String = str(t_entry.get("dir", "")).path_join("textures")
+	# Grass density/colour maps cover the original RoR map rectangle, which on stitched
+	# multi-page terrains is only part of the terrain (see ModImporter "map_bounds").
+	var bx0 := 0.0
+	var bz0 := 0.0
+	var bx1 := world_x
+	var bz1 := world_z
+	var mb: Array = t_entry.get("map_bounds", []) if t_entry.get("map_bounds", []) is Array else []
+	if mb.size() >= 4 and float(mb[2]) > float(mb[0]) and float(mb[3]) > float(mb[1]):
+		bx0 = float(mb[0])
+		bz0 = float(mb[1])
+		bx1 = float(mb[2])
+		bz1 = float(mb[3])
 	var tuft_mesh := _make_grass_tuft_mesh()
 	var grass_sh := Shader.new()
 	grass_sh.code = GRASS_TUFT_SHADER_CODE
@@ -3027,7 +3045,7 @@ func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: f
 		gmat.set_shader_parameter("fade_dist", g_range)
 
 		# Deterministic spatial-chunked MultiMesh scatter (100m cells, capped for smooth 60-90 FPS on mobile!)
-		var area_m2 := maxf(1.0, world_x * world_z)
+		var area_m2 := maxf(1.0, (bx1 - bx0) * (bz1 - bz0))
 		var max_tufts := 20000
 		var desired := mini(max_tufts, int(round(clampf(area_m2 * 0.014 * g_dens, 800.0, float(max_tufts)))))
 		var grid_n := clampi(int(round(sqrt(float(desired)))), 28, 142)
@@ -3047,8 +3065,10 @@ func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: f
 					var dval := maxf(dp.r, maxf(dp.g, dp.b))
 					if dval < 0.14 or h3 > dval:
 						continue
-				var wx := u * world_x
-				var wz := v * world_z
+				var wx := lerpf(bx0, bx1, u)
+				var wz := lerpf(bz0, bz1, v)
+				if wx < 0.0 or wz < 0.0 or wx > world_x or wz > world_z:
+					continue
 				var wy := float(sim_node.get_terrain_height_at(wx, wz))
 				if wy < min_h or wy > max_h:
 					continue
@@ -5748,8 +5768,13 @@ func import_mod_zip(zip_path: String) -> Dictionary:
 			if not mdir.is_empty():
 				generate_missing_mod_previews(mdir, mid)
 		reload_catalogs_live()
+		var missing_packs: Array = res.get("missing_assetpacks", []) if res.get("missing_assetpacks", []) is Array else []
 		if mod_hub_ui != null:
-			if is_map:
+			if str(res.get("category", "")) == "assetpack":
+				mod_hub_ui.set_import_progress(100.0, Loc.rf("Пакет ресурсов '%s' установлен. Карты, которым он нужен, импортируйте после него.") % str(res.get("name", "")), false)
+			elif is_map and not missing_packs.is_empty():
+				mod_hub_ui.set_import_progress(100.0, Loc.rf("Карта '%s' установлена, но не найдены пакеты ресурсов: %s. Установите их и импортируйте карту заново.") % [str(res.get("name", "")), ", ".join(PackedStringArray(missing_packs))], true)
+			elif is_map:
 				mod_hub_ui.set_import_progress(100.0, Loc.rf("Карта '%s' установлена (%d объектов) — доступна в выборе карты без перезапуска!") % [str(res.get("name", "")), int(res.get("objects", 0))], false)
 			else:
 				mod_hub_ui.set_import_progress(100.0, Loc.rf("Установлено '%s' (%d конф.) — доступно в гараже без перезапуска!") % [str(res.get("name", "")), int(res.get("configs", 1))], false)

@@ -154,6 +154,7 @@ const EN_TO_RU := {
 	"PHOTO": "ФОТО",
 	"PHOTO MODE": "ФОТОРЕЖИМ",
 	"PHOTO SAVE FAILED": "ОШИБКА СОХРАНЕНИЯ ФОТО",
+	"MAP SCRIPTS ARE NOT SUPPORTED YET": "СКРИПТЫ КАРТЫ ПОКА НЕ ПОДДЕРЖИВАЮТСЯ",
 
 	# Free Cam / Lift Car / Walk Mode
 	"TP CAR": "АВТО СЮДА",
@@ -325,6 +326,8 @@ const RU_TO_EN := {
 	"Некорректный архив модификации": "Invalid mod archive",
 	"ОШИБКА: ": "ERROR: ",
 	"Установлено '%s' (%d конф.) — доступно в гараже без перезапуска!": "Installed '%s' (%d cfg) — ready in Garage!",
+	"Пакет ресурсов '%s' установлен. Карты, которым он нужен, импортируйте после него.": "Asset pack '%s' installed. Import maps that need it after this pack.",
+	"Карта '%s' установлена, но не найдены пакеты ресурсов: %s. Установите их и импортируйте карту заново.": "Map '%s' installed, but asset packs are missing: %s. Install them and import the map again.",
 
 	# ModHubUI
 	"  •  Обновлено: ": "  •  Updated: ",

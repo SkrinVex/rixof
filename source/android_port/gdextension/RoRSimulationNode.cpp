@@ -1152,9 +1152,15 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
     if (isFlatOrLow && wx < 256.0f && wz < 256.0f)
         return out;
 
-    const int hm_segs = isFlatOrLow ? 32 : std::max(64, std::min(ct.GetGridW() - 1, 1024));
+    // Square maps: segment counts follow the physics grid exactly (513 -> 8x64, 1025 -> 16x64).
+    // Non-square (stitched multi-page) maps: the shorter axis picks div/sub_segs the same way and
+    // the longer axis gets proportionally more chunks of the same size, so vertices stay on grid.
+    const int gw = ct.GetGridW();
+    const int gh = ct.GetGridH();
+    const bool zShort = (gh > 1 && gh < gw);
+    const int shortGrid = zShort ? gh : gw;
+    const int hm_segs = isFlatOrLow ? 32 : std::max(64, std::min(shortGrid - 1, 1024));
     // Exact 1:1 alignment between visual chunk vertices and physics heightmap grid!
-    // 513x513 -> div=8 (64x64/chunk = 512 total); 1025x1025 -> div=16 (64x64/chunk = 1024 total).
     // Flat/low-relief maps >= 256m -> 8x8 ultra-light frustum-culled chunks (4x4 quads/chunk) for mobile GPUs!
     int div = isFlatOrLow ? 8 : ((hm_segs >= 1024) ? 16 : ((hm_segs >= 256) ? 8 : std::clamp(grid_div, 2, 8)));
     if (!isFlatOrLow && hm_segs % div != 0)
@@ -1170,10 +1176,15 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
     }
     int sub_segs = isFlatOrLow ? 4 : std::max(16, hm_segs / div);
     if ((sub_segs % 2) != 0) sub_segs += 1;
+    const float shortSize = zShort ? wz : wx;
+    const float longSize = zShort ? wx : wz;
+    const int divLong = std::max(1, static_cast<int>(std::lround(longSize / shortSize * static_cast<float>(div))));
+    const int div_x = zShort ? divLong : div;
+    const int div_z = zShort ? div : divLong;
     const int lod_step = 2; // Crisp 2x LOD1 (never coarse 30m triangles!)
     const int lod_segs = sub_segs / lod_step;
-    const int total_segs = div * sub_segs;
-    const float inv_total = 1.0f / static_cast<float>(total_segs);
+    const float inv_total_x = 1.0f / static_cast<float>(div_x * sub_segs);
+    const float inv_total_z = 1.0f / static_cast<float>(div_z * sub_segs);
     const int side = sub_segs + 1;
     const int lod_side = lod_segs + 1;
     const int64_t vcnt = static_cast<int64_t>(side) * static_cast<int64_t>(side);
@@ -1203,12 +1214,12 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
     PackedInt32Array shared_indices = build_grid_indices(sub_segs, side);
     PackedInt32Array shared_lod_indices = build_grid_indices(lod_segs, lod_side);
 
-    const float chunk_w = wx / static_cast<float>(div);
-    const float chunk_d = wz / static_cast<float>(div);
+    const float chunk_w = wx / static_cast<float>(div_x);
+    const float chunk_d = wz / static_cast<float>(div_z);
 
-    for (int cz = 0; cz < div; ++cz)
+    for (int cz = 0; cz < div_z; ++cz)
     {
-        for (int cx = 0; cx < div; ++cx)
+        for (int cx = 0; cx < div_x; ++cx)
         {
             const float center_x = (static_cast<float>(cx) + 0.5f) * chunk_w;
             const float center_z = (static_cast<float>(cz) + 0.5f) * chunk_d;
@@ -1233,12 +1244,12 @@ Array RoRSimulationNode::build_terrain_chunks(int grid_div)
             for (int iz = 0; iz <= sub_segs; ++iz)
             {
                 const int giz = cz * sub_segs + iz;
-                const float v = static_cast<float>(giz) * inv_total;
+                const float v = static_cast<float>(giz) * inv_total_z;
                 const float z = v * wz;
                 for (int ix = 0; ix <= sub_segs; ++ix)
                 {
                     const int gix = cx * sub_segs + ix;
-                    const float u = static_cast<float>(gix) * inv_total;
+                    const float u = static_cast<float>(gix) * inv_total_x;
                     const float x = u * wx;
                     const float y = ct.getHeightAt(x, z);
                     if (y < min_y) min_y = y;
