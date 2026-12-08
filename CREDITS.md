@@ -9,16 +9,17 @@
 
 ## Assets
 
-- **Rixof Proving Grounds** (`godot_project/assets/terrains/rixof_proving_grounds/`, `godot_project/scenes/RixofProvingGrounds.tscn`) — SkrinVex / Rixof
+- **Rixof Proving Grounds** (`godot_project/assets/terrains/rixof_proving_grounds/`, `godot_project/scenes/RixofProvingGrounds.tscn`) — built by hand by SkrinVex / Rixof
 - **UI & Artwork** (`docs/banner.png`, `godot_project/assets/ui/`) — SkrinVex / Rixof
 - **Kurogane S86** (`godot_project/assets/vehicles/kurogane_s86/`):
   - Base 3D coupe mesh: **Martin Trafas** ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, custom plates, steering wheel alignment, separated lamps and mirrors)
   - 4A-GE engine audio: **qopsinonstudios** (CC0 / CC-BY)
   - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
-- **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`) — CC-BY-4.0:
-  - Base 3D pickup mesh: adapted by SkrinVex / Rixof (debadged, separated lamps, paintable body, articulated hood/doors/tailgate and controls)
+- **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`):
+  - Base 3D pickup mesh: original author and license not yet identified; adapted by SkrinVex / Rixof (debadged, separated lamps, paintable body, articulated hood/doors/tailgate and controls). If you are the author, please open an issue so we can credit you or remove the model.
   - Engine & FX audio: qopsinonstudios / SkrinVex (CC0 / CC-BY)
   - Frame, suspension, lighting, and configs: SkrinVex / Rixof
+- **Crash test dummy model** (`godot_project/assets/models/crash_dummy.glb`) — original author and license not yet identified. If you are the author, please open an issue so we can credit you or remove the model.
 - **Engine seizure sound** (`godot_project/assets/sounds/engine_seize.wav`) — CC0-1.0
 - **Turn signal sound and particle textures** (`godot_project/assets/sounds/default_turn_signal.wav`, `godot_project/assets/effects/`) — Rigs of Rods resources, GPL-3.0
 - **Noto Sans Mono** (`godot_project/assets/fonts/`) — Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1

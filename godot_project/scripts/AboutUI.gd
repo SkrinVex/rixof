@@ -261,15 +261,22 @@ func _build_licenses() -> void:
 	_license_card(
 		"Kurogane K-250",
 		[
-			Loc.t("Body model adapted by SkrinVex (debadged, separated lamps, paintable body, working hood, doors, tailgate and controls)",
-				"Модель кузова адаптирована SkrinVex (убраны эмблемы, отделены фары, окрашиваемый кузов, открывающиеся капот, двери и борт, анимированные органы управления)"),
+			Loc.t("Body model: original author not yet identified; adapted by SkrinVex (debadged, separated lamps, paintable body, working hood, doors, tailgate and controls)",
+				"Модель кузова: автор оригинала пока не установлен; адаптирована SkrinVex (убраны эмблемы, отделены фары, окрашиваемый кузов, открывающиеся капот, двери и борт, анимированные органы управления)"),
 			Loc.t("Engine and effect sounds: qopsinonstudios, SkrinVex", "Звуки двигателя и эффектов: qopsinonstudios, SkrinVex"),
 			Loc.t("Frame, suspension, lighting and configurations: SkrinVex", "Рама, подвеска, свет и комплектации: SkrinVex"),
 		],
-		Loc.t("Vehicle", "Автомобиль"),
+		Loc.t("Vehicle. CC BY 4.0 covers the Rixof work on it; the license of the original body model is not yet known", "Автомобиль. CC BY 4.0 относится к работе Rixof; лицензия исходной модели кузова пока не известна"),
 		"Creative Commons Attribution 4.0 International",
 		str(godot_lic.get("CC-BY-4.0", "")),
 		"https://creativecommons.org/licenses/by/4.0/")
+	_license_card(
+		Loc.t("Crash test dummy", "Краш-тест манекен"),
+		[Loc.t("Original author not yet identified. If this is your work, please contact us via GitHub.", "Автор пока не установлен. Если это ваша работа, свяжитесь с нами через GitHub.")],
+		Loc.t("3D model", "3D-модель"),
+		Loc.t("License unknown", "Лицензия не известна"),
+		"",
+		"")
 	_license_card(
 		Loc.t("Engine seizure sound", "Звук заклинивания двигателя"),
 		[Loc.t("Public domain dedication", "Передан в общественное достояние")],
@@ -300,7 +307,7 @@ func _build_licenses() -> void:
 		"https://github.com/godotengine/godot-cpp")
 	_license_card(
 		"SkrinVex",
-		[Loc.t("Rixof Proving Grounds map, logo, splash screen and interface artwork", "Карта Rixof Proving Grounds, логотип, заставка и графика интерфейса")],
+		[Loc.t("Rixof Proving Grounds map (built by hand), logo, splash screen and interface artwork", "Карта Rixof Proving Grounds (собрана вручную), логотип, заставка и графика интерфейса")],
 		Loc.t("Original Rixof content", "Собственные материалы Rixof"),
 		"© 2026 SkrinVex",
 		"",
