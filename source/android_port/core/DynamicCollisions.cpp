@@ -246,7 +246,8 @@ void RoR::ResolveInterActorCollisions(
     bool applyToOther,
     InterActorImpactAccum* outImpact,
     const std::vector<std::vector<int>>* hitNodeConnections,
-    collcab_rate_t* interCollcabRate)
+    collcab_rate_t* interCollcabRate,
+    bool contactersOnly)
 {
     if (!hitNodes || !otherNodes || numHitNodes <= 0 || otherNumCollcabs <= 0 || (!applyToHit && !applyToOther))
         return;
@@ -303,6 +304,8 @@ void RoR::ResolveInterActorCollisions(
         const node_t& hn = hitNodes[ni];
         if (hn.nd_no_ground_contact) continue;
         if (!hn.nd_contacter && !hn.nd_contactable) continue;
+        // Upstream PointColDetector: linked actors only test their explicit contacter nodes against each other.
+        if (contactersOnly && !hn.nd_contacter) continue;
         const Vector3& p = hn.AbsPosition;
         if (p.x < ovMin.x || p.x > ovMax.x ||
             p.z < ovMin.z || p.z > ovMax.z ||

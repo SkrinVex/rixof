@@ -2895,8 +2895,9 @@ void RoRWorld::RunSubsteps(int numSteps)
                         Actor& b = *m_actors[idB];
                         if (!a.ar_bounding_box.intersects(b.ar_bounding_box))
                             continue;
-                        // Skip cab-vs-node contact between directly coupled truck/trailer pairs so the 5th-wheel / drawbar
-                        // saddle rests cleanly on its ball joint without colliding against the tractor's rear fenders
+                        // Directly coupled truck/trailer pairs: like upstream PointColDetector for linked actors, only
+                        // contacter nodes (wheels, "contacters" section) collide, so the 5th-wheel / drawbar saddle rests on
+                        // its joint instead of fighting the tractor's rear cab, while a jackknifed trailer still hits it.
                         bool directlyCoupled = false;
                         for (const auto& lk : m_coupler_locks)
                         {
@@ -2906,8 +2907,6 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 break;
                             }
                         }
-                        if (directlyCoupled)
-                            continue;
                         const bool isPropPair = (a.ar_driveable == NOT_DRIVEABLE && a.ar_num_wheels == 0) ||
                                                 (b.ar_driveable == NOT_DRIVEABLE && b.ar_num_wheels == 0);
                         const float interRangeB = isPropPair ? std::max(b.ar_collision_range, 0.045f) : b.ar_collision_range;
@@ -2919,7 +2918,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                         const bool recordToB = aLocal && bNet;
                         const bool recordToA = bLocal && aNet;
 
-                        if (aLocal && a.IsLitePhysicsActive())
+                        if (aLocal && a.IsLitePhysicsActive() && !directlyCoupled)
                         {
                             InterActorImpactAccum liteImp;
                             a.ResolveLiteInterActorCollision(b, m_step_dt, recordToB ? &liteImp : nullptr);
@@ -2935,7 +2934,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 rec.hitCount += liteImp.hitCount;
                             }
                         }
-                        if (bLocal && b.IsLitePhysicsActive())
+                        if (bLocal && b.IsLitePhysicsActive() && !directlyCoupled)
                         {
                             InterActorImpactAccum liteImp;
                             b.ResolveLiteInterActorCollision(a, m_step_dt, recordToA ? &liteImp : nullptr);
@@ -2975,7 +2974,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 aSoft, bSoft,
                                 &impAB,
                                 &a.ar_node_to_node_connections,
-                                b.ar_inter_collcabrate);
+                                b.ar_inter_collcabrate,
+                                directlyCoupled);
                             ResolveInterActorCollisions(
                                 m_step_dt,
                                 b.ar_nodes, b.ar_num_nodes,
@@ -2985,7 +2985,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 bSoft, aSoft,
                                 &impBA,
                                 &b.ar_node_to_node_connections,
-                                a.ar_inter_collcabrate);
+                                a.ar_inter_collcabrate,
+                                directlyCoupled);
                             // Stamp EXACT 3D contact scratches & emit paint/glass/spark crash debris onto BOTH vehicles!
                             auto applyCarContacts = [](Actor& hitAct, Actor& otherAct, const InterActorImpactAccum& imp, bool hitSoft, bool otherSoft) {
                                 for (int si = 0; si < imp.scrapeCount; ++si)
