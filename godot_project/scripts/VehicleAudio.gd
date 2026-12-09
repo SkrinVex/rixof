@@ -131,7 +131,7 @@ func _make_pcm16_wav(samples: PackedFloat32Array, mix_rate: int, looped: bool) -
 	if looped:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		wav.loop_end = n
+		wav.loop_end = maxi(n - 1, 0) # inclusive end, see wav_safe_loop_end()
 	else:
 		wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	return wav
@@ -248,6 +248,13 @@ func set_master_volume(vol: float) -> void:
 		if master_volume > 0.005:
 			AudioServer.set_bus_volume_db(bus, linear_to_db(master_volume))
 
+# Godot mixes WAV loops up to and including loop_end, so the last valid value is frames - 1.
+# loop_end == frames reads one sample past the buffer; on Android that faults whenever the
+# buffer ends on a page boundary (native crash in the AudioTrack thread with some mod sounds).
+static func wav_safe_loop_end(wav: AudioStreamWAV) -> int:
+	var frames := int(round(wav.get_length() * float(wav.mix_rate)))
+	return maxi(frames - 1, 0)
+
 func _load_wav(path: String, looped: bool) -> AudioStream:
 	if path.is_empty():
 		return null
@@ -278,9 +285,7 @@ func _load_wav(path: String, looped: bool) -> AudioStream:
 		if looped:
 			dup.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			dup.loop_begin = 0
-			var est_samples := int(round(dup.get_length() * float(dup.mix_rate)))
-			if est_samples > 0:
-				dup.loop_end = est_samples
+			dup.loop_end = wav_safe_loop_end(dup)
 		else:
 			dup.loop_mode = AudioStreamWAV.LOOP_DISABLED
 		st = dup

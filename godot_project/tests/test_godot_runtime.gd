@@ -505,6 +505,7 @@ end
 	await _test_touch_gear_single_shift(main, sim)
 	await _test_about_and_licenses(main)
 	await _test_time_of_day(main)
+	_test_wav_loop_bounds()
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
@@ -529,6 +530,23 @@ func _tap_like_android(vp: Viewport, pos: Vector2, sim: Node = null) -> void:
 	m_up.pressed = false
 	vp.push_input(m_up, true)
 	await process_frame
+
+func _test_wav_loop_bounds() -> void:
+	# Godot mixes loops through loop_end inclusive: loop_end == frames reads past the sample buffer
+	# (native SIGSEGV in the Android AudioTrack thread). Looped WAVs must end on the last frame.
+	var VA = load("res://scripts/VehicleAudio.gd")
+	var ok := true
+	for spec in [[1000, false, AudioStreamWAV.FORMAT_16_BITS], [118392, false, AudioStreamWAV.FORMAT_16_BITS], [4410, true, AudioStreamWAV.FORMAT_16_BITS], [777, false, AudioStreamWAV.FORMAT_8_BITS]]:
+		var frames: int = spec[0]
+		var w := AudioStreamWAV.new()
+		w.format = spec[2]
+		w.stereo = spec[1]
+		w.mix_rate = 22050
+		var bps := (2 if spec[2] == AudioStreamWAV.FORMAT_16_BITS else 1) * (2 if spec[1] else 1)
+		var d := PackedByteArray(); d.resize(frames * bps); w.data = d
+		if VA.wav_safe_loop_end(w) != frames - 1:
+			ok = false
+	check(ok, "Looped WAV loop_end stays inside the sample data (frames - 1)")
 
 func _test_time_of_day(main: Node) -> void:
 	var L = main.LIGHTING
