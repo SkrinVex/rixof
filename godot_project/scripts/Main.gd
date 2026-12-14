@@ -2340,9 +2340,6 @@ func _load_selected_terrain() -> void:
 		elif is_alpha:
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			std.alpha_scissor_threshold = clampf(float(mdef.get("alpha_threshold", 0.45)), 0.05, 0.95)
-			# With MSAA the cutout edge of foliage and fences resolves to coverage instead of a hard, crawling step.
-			std.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
-			std.alpha_antialiasing_edge = 0.3
 		if is_unshaded:
 			std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var alb_file: String = str(mdef.get("albedo", ""))
