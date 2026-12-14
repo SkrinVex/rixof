@@ -118,7 +118,8 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 			sky_top = Color(sr * 0.45, sg * 0.62, minf(1.0, sb * 0.95))
 		sun.global_transform.basis = Basis.looking_at(Vector3(0.785, -0.423, 0.453).normalized(), Vector3.UP)
 		sun.light_color = map_light
-		sun.light_energy = 1.04
+		# Upstream pairs this light with a dim 0.3 grey scene ambient, so sunlit and shaded sides differ strongly.
+		sun.light_energy = 1.32
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_split_1 = 0.24
 		sun.directional_shadow_blend_splits = true
@@ -127,8 +128,8 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		sun.shadow_normal_bias = 1.8
 		env.ambient_light_color = amb_col
 		env.ambient_light_sky_contribution = 0.48
-		env.ambient_light_energy = 0.56
-		env.tonemap_exposure = 0.96
+		env.ambient_light_energy = 0.44
+		env.tonemap_exposure = 0.98
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
 		env.fog_light_color = sky_hor
@@ -137,7 +138,7 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		env.fog_density = 0.30
 		env.fog_sky_affect = 0.0
 		env.fog_aerial_perspective = 0.0
-		env.fog_depth_begin = clampf(sight_r * 0.20, 140.0, 480.0)
+		env.fog_depth_begin = clampf(sight_r * 0.65, 140.0, 2100.0)
 		env.fog_depth_end = clampf(sight_r * 0.95, 850.0, 3200.0)
 		env.adjustment_enabled = true
 		env.adjustment_brightness = 1.00
@@ -152,7 +153,7 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		# Crisp Balanced Daylight for N-Labs & Proving Ground (rich paint depth, zero overexposed milky glare!)
 		sun.rotation_degrees = Vector3(-38.0, 28.0, 0.0)
 		sun.light_color = Color(1.0, 0.96, 0.90)
-		sun.light_energy = 0.94
+		sun.light_energy = 1.28
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.directional_shadow_split_1 = 0.22
 		sun.directional_shadow_blend_splits = true
@@ -161,8 +162,8 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		sun.shadow_normal_bias = 1.8
 		env.ambient_light_color = Color(0.56, 0.62, 0.72)
 		env.ambient_light_sky_contribution = 0.56
-		env.ambient_light_energy = 0.46
-		env.tonemap_exposure = 0.90
+		env.ambient_light_energy = 0.40
+		env.tonemap_exposure = 0.94
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
 		env.fog_light_color = Color(0.56, 0.62, 0.70)

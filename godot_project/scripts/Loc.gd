@@ -655,6 +655,7 @@ const KEY_PREFIX_EN_TO_RU := {
 	"VEHICLE NAME HUD": "НАЗВАНИЕ АВТО В HUD",
 	"DAMAGE COUNTER": "СЧЁТЧИК ПОВРЕЖДЕНИЙ",
 	"SHADOW DISTANCE": "ДАЛЬНОСТЬ ТЕНЕЙ",
+	"ANTI-ALIASING": "СГЛАЖИВАНИЕ",
 	"DYNAMIC HEADLIGHTS": "ДИНАМИЧЕСКИЕ ФАРЫ",
 	"BLOOM / GLOW": "СВЕЧЕНИЕ (BLOOM)",
 	"UNIVERSAL SCRATCHES": "УНИВЕРСАЛЬНЫЕ ЦАРАПИНЫ",
@@ -666,6 +667,7 @@ const KEY_PREFIX_EN_TO_RU := {
 const VAL_EN_TO_RU := {
 	"ON": "ВКЛ",
 	"OFF": "ВЫКЛ",
+	"AUTO": "АВТО",
 	"NEAR (40m)": "БЛИЗКО (40м)",
 	"MEDIUM (75m)": "СРЕДНЕ (75м)",
 	"FAR (130m)": "ДАЛЕКО (130м)",

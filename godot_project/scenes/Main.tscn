@@ -509,6 +509,11 @@ custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 text = "RENDER SCALE: 85%"
 
+[node name="BtnAntiAliasing" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+text = "ANTI-ALIASING: AUTO"
+
 [node name="BtnShadows" type="Button" parent="UILayer/SettingsPanel/VBox/TabGraphics"]
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2

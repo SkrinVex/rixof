@@ -829,6 +829,7 @@ enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, P
 @onready var btn_auto_start: Button = $UILayer/SettingsPanel/VBox/TabGameplay/BtnAutoStart
 @onready var btn_gfx_preset: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnGfxPreset
 @onready var btn_render_scale: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnRenderScale
+@onready var btn_anti_aliasing: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnAntiAliasing
 @onready var btn_shadows: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnShadows
 @onready var btn_view_dist: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnViewDist
 @onready var btn_beam_mode: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnBeamOverlay
@@ -1042,6 +1043,8 @@ const GFX_PRESET_LABELS := ["VERY LOW", "LOW", "MEDIUM", "HIGH", "CUSTOM"]
 var gfx_preset: int = 3 # 0=VERY LOW, 1=LOW, 2=MEDIUM, 3=HIGH, 4=CUSTOM
 var render_scale_idx: int = 4 # 0=50%, 1=65%, 2=75%, 3=85%, 4=100%
 var shadow_quality: int = 2 # 0=OFF, 1=LOW, 2=HIGH
+const AA_LABELS := ["AUTO", "OFF", "FXAA", "MSAA 2X", "MSAA 4X"]
+var aa_mode: int = 0 # 0=AUTO (by preset), 1=OFF, 2=FXAA, 3=MSAA 2X, 4=MSAA 4X
 var view_distance_idx: int = 3 # 0=VERY NEAR, 1=NEAR, 2=MEDIUM, 3=FAR
 var _has_saved_gfx_settings: bool = false
 var tire_smoke_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
@@ -1833,7 +1836,7 @@ func _apply_safe_area_and_theme() -> void:
 	for b in [
 		btn_tab_gameplay, btn_tab_graphics, btn_tab_audio, btn_tab_gamepad,
 		btn_sens_down, btn_sens_up, btn_scale_down, btn_scale_up, btn_gearbox_mode, btn_auto_start,
-		btn_gfx_preset, btn_render_scale, btn_shadows, btn_view_dist,
+		btn_gfx_preset, btn_render_scale, btn_anti_aliasing, btn_shadows, btn_view_dist,
 		btn_beam_mode, btn_tire_smoke, btn_skidmarks,
 		btn_dz_down, btn_dz_up, btn_lin_down, btn_lin_up,
 		btn_gp_layout, btn_gp_autohide, btn_gp_rumble,
@@ -2079,8 +2082,7 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 	_is_large_terrain = LIGHTING.apply_terrain_daylight(env, sky_mat, sun_light, t_entry)
 	_tod_weights = LIGHTING.apply_time_of_day(env, sky_mat, sun_light, time_hours)
 	time_of_day = LIGHTING.phase(_tod_weights)
-	env.adjustment_enabled = true
-	env.adjustment_brightness = clampf(light_exposure_scale, 0.70, 1.35)
+	_apply_env_quality()
 	_sync_water_shader_atmosphere()
 
 func _sync_water_shader_atmosphere() -> void:
@@ -2329,6 +2331,9 @@ func _load_selected_terrain() -> void:
 		elif is_alpha:
 			std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			std.alpha_scissor_threshold = clampf(float(mdef.get("alpha_threshold", 0.45)), 0.05, 0.95)
+			# With MSAA the cutout edge of foliage and fences resolves to coverage instead of a hard, crawling step.
+			std.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
+			std.alpha_antialiasing_edge = 0.3
 		if is_unshaded:
 			std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		var alb_file: String = str(mdef.get("albedo", ""))
@@ -4966,6 +4971,7 @@ func _load_persistent_settings() -> void:
 		scratches_enabled = bool(cfg.get_value("graphics", "scratches_enabled", true))
 		if not FRAME_LIMITS.has(frame_limit):
 			frame_limit = 60
+		aa_mode = clampi(int(cfg.get_value("graphics", "aa_mode", 0)), 0, AA_LABELS.size() - 1)
 		if cfg.has_section_key("graphics", "gfx_preset"):
 			_has_saved_gfx_settings = true
 			var saved_schema := int(cfg.get_value("graphics", "gfx_schema_v", 1))
@@ -5059,6 +5065,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("graphics", "gfx_schema_v", GFX_SCHEMA_VERSION)
 	cfg.set_value("graphics", "gfx_preset", gfx_preset)
 	cfg.set_value("graphics", "render_scale_idx", render_scale_idx)
+	cfg.set_value("graphics", "aa_mode", aa_mode)
 	cfg.set_value("graphics", "shadow_quality", shadow_quality)
 	cfg.set_value("graphics", "view_distance_idx", view_distance_idx)
 	cfg.set_value("graphics", "tire_smoke_quality", tire_smoke_quality)
@@ -9627,6 +9634,12 @@ func _connect_ui_signals() -> void:
 		_save_persistent_settings()
 		_refresh_settings_labels()
 	)
+	btn_anti_aliasing.pressed.connect(func():
+		aa_mode = (aa_mode + 1) % AA_LABELS.size()
+		_apply_graphics_settings()
+		_save_persistent_settings()
+		_refresh_settings_labels()
+	)
 	btn_shadows.pressed.connect(func():
 		shadow_quality = (shadow_quality + 1) % 3
 		_sync_gfx_preset_state()
@@ -9815,59 +9828,15 @@ func _sync_gfx_preset_state() -> void:
 	else:
 		gfx_preset = 4 # CUSTOM
 
-func _apply_graphics_settings() -> void:
-	# 1. 3D Viewport Render Scale (2D HUD stays 100% crisp native resolution!)
-	var vp := get_viewport()
-	if vp != null:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = float(RENDER_SCALE_VALUES[clampi(render_scale_idx, 0, RENDER_SCALE_VALUES.size() - 1)])
-
-	# 2. Directional Sun Shadows (ZERO effect on physics or vehicle sky reflections!)
-	const SHADOW_DIST_VALUES := [40.0, 75.0, 130.0]
-	var sh_dist_base: float = float(SHADOW_DIST_VALUES[clampi(light_shadow_dist_idx, 0, 2)])
-	if sun_light != null:
-		if shadow_quality <= 0:
-			sun_light.shadow_enabled = false
-		elif shadow_quality == 1:
-			# LOW/MED shadows: tight vehicle-focused 16-bit orthogonal atlas (768px 1-tap HARD on Android -> 4x faster pixel sampling!)
-			var is_mob_low := (OS.get_name() == "Android")
-			RenderingServer.directional_shadow_atlas_set_size(768 if is_mob_low else 1024, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(
-				RenderingServer.SHADOW_QUALITY_HARD if is_mob_low else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW
-			)
-			sun_light.shadow_enabled = true
-			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-			sun_light.directional_shadow_blend_splits = false
-			sun_light.directional_shadow_max_distance = clampf(sh_dist_base * (0.45 if is_mob_low else 0.55), 22.0, 65.0)
-			sun_light.directional_shadow_fade_start = 0.78
-			sun_light.shadow_bias = 0.12
-			sun_light.shadow_normal_bias = 1.75
-			sun_light.shadow_blur = 0.9 if is_mob_low else 1.1
-		else:
-			# HIGH shadows: crisp 2048 2-split cascades + smooth PCF filtering on BOTH Android and Desktop!
-			var is_mob_sh := OS.get_name() == "Android"
-			RenderingServer.directional_shadow_atlas_set_size(2048, is_mob_sh)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-			sun_light.shadow_enabled = true
-			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun_light.directional_shadow_split_1 = 0.18
-			sun_light.directional_shadow_blend_splits = true
-			sun_light.directional_shadow_max_distance = sh_dist_base * (0.80 if is_mob_sh else 1.0)
-			sun_light.directional_shadow_fade_start = 0.80
-			sun_light.shadow_bias = 0.12
-			sun_light.shadow_normal_bias = 1.75
-			sun_light.shadow_blur = 1.15
-
-	# 3. View Distance: Camera far plane, depth fog, terrain chunk culling & terrain object culling
-	var vidx := clampi(view_distance_idx, 0, VIEW_DIST_FAR.size() - 1)
-	var far_d: float = float(VIEW_DIST_FAR[vidx])
-	var obj_scale: float = float(VIEW_DIST_OBJ_SCALE[vidx])
-	if camera != null:
-		camera.far = far_d
+## Preset-dependent environment values. Runs after every atmosphere update, so the running clock
+## cannot undo them (fog range, ambient level, skipped post-process pass) between two settings changes.
+func _apply_env_quality() -> void:
+	var far_q: float = float(VIEW_DIST_FAR[clampi(view_distance_idx, 0, VIEW_DIST_FAR.size() - 1)])
 	if world_env != null and world_env.environment != null:
 		var env := world_env.environment
-		env.fog_depth_end = far_d * 0.98
-		env.fog_depth_begin = maxf(135.0, far_d * 0.30) if far_d >= 400.0 else (far_d * 0.24)
+		env.fog_depth_end = far_q * 0.98
+		# Like upstream initFog, the fog only covers the last stretch before the far plane instead of hazing the whole map.
+		env.fog_depth_begin = far_q * 0.58 if far_q >= 400.0 else (far_q * 0.45)
 		env.glow_enabled = light_bloom_enabled
 		env.fog_enabled = (gfx_preset >= 1)
 		# CRITICAL MOBILE GPU WIN: skip full-screen HDR color-adjustment post-process pass on VERY LOW / LOW / MEDIUM
@@ -9881,12 +9850,98 @@ func _apply_graphics_settings() -> void:
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 			LIGHTING.apply_tonemap(env, gfx_preset)
 			# Compensate for disabled sky radiance IBL so shaded sides of dark cars stay crisp & readable
-			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.90, 0.58, 0.24)
+			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.74, 0.58, 0.24)
 		else:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 			LIGHTING.apply_tonemap(env, gfx_preset)
-			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.62, 0.48, 0.22)
+			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.48, 0.46, 0.22)
+
+func _apply_graphics_settings() -> void:
+	# 1. 3D Viewport Render Scale (2D HUD stays 100% crisp native resolution!)
+	var vp := get_viewport()
+	if vp != null:
+		var is_mob_vp := (OS.get_name() == "Android" or OS.get_name() == "iOS")
+		var rs: float = float(RENDER_SCALE_VALUES[clampi(render_scale_idx, 0, RENDER_SCALE_VALUES.size() - 1)])
+		# Below 100% the desktop upscales with edge-adaptive FSR 1 instead of a plain bilinear stretch.
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (rs < 0.999 and not is_mob_vp) else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = rs
+		# Anti-aliasing: without it every edge, fence and distant tree crawls and reads as grain.
+		var aa := aa_mode
+		if aa == 0:
+			if gfx_preset == 0:
+				aa = 1
+			elif gfx_preset == 1:
+				aa = 2
+			elif gfx_preset <= 3:
+				aa = 3 # 2x MSAA costs next to nothing; 4x stays a manual choice
+			else:
+				aa = 2 if rs < 0.999 else 3
+		vp.msaa_3d = Viewport.MSAA_4X if aa == 4 else (Viewport.MSAA_2X if aa == 3 else Viewport.MSAA_DISABLED)
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_debanding = (gfx_preset >= 1)
+
+	# 2. Directional Sun Shadows (ZERO effect on physics or vehicle sky reflections!)
+	var is_mob_sh := (OS.get_name() == "Android" or OS.get_name() == "iOS")
+	# Desktop HIGH follows Rigs of Rods PSSM: the whole visible scene is shadowed, not only the car's surroundings.
+	var sh_dist_values: Array = [40.0, 75.0, 130.0]
+	if shadow_quality >= 2 and not is_mob_sh:
+		sh_dist_values = [70.0, 150.0, 320.0]
+	var sh_dist_base: float = float(sh_dist_values[clampi(light_shadow_dist_idx, 0, 2)])
+	if sun_light != null:
+		if shadow_quality <= 0:
+			sun_light.shadow_enabled = false
+		elif shadow_quality == 1:
+			# LOW: one tight vehicle-focused orthogonal map. Mobile keeps the 1-tap hard filter; the desktop uses
+			# enough PCF taps that the per-pixel sample rotation no longer shows as noise.
+			RenderingServer.directional_shadow_atlas_set_size(768 if is_mob_sh else 2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(
+				RenderingServer.SHADOW_QUALITY_HARD if is_mob_sh else RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM
+			)
+			sun_light.shadow_enabled = true
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			sun_light.directional_shadow_blend_splits = false
+			sun_light.directional_shadow_max_distance = clampf(sh_dist_base * (0.45 if is_mob_sh else 0.55), 22.0, 65.0)
+			sun_light.directional_shadow_fade_start = 0.78
+			sun_light.shadow_bias = 0.12
+			sun_light.shadow_normal_bias = 1.75
+			sun_light.shadow_blur = 0.9 if is_mob_sh else 0.8
+		elif is_mob_sh:
+			# HIGH on mobile: 2048 2-split cascades. A narrow penumbra keeps the 4-tap filter from looking grainy.
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+			sun_light.shadow_enabled = true
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun_light.directional_shadow_split_1 = 0.18
+			sun_light.directional_shadow_blend_splits = true
+			sun_light.directional_shadow_max_distance = sh_dist_base * 0.80
+			sun_light.directional_shadow_fade_start = 0.80
+			sun_light.shadow_bias = 0.12
+			sun_light.shadow_normal_bias = 1.75
+			sun_light.shadow_blur = 0.7
+		else:
+			# HIGH on desktop: 4096 atlas, 4 cascades, 16-tap filter.
+			RenderingServer.directional_shadow_atlas_set_size(4096, false)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+			sun_light.shadow_enabled = true
+			sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun_light.directional_shadow_split_1 = 0.06
+			sun_light.directional_shadow_split_2 = 0.17
+			sun_light.directional_shadow_split_3 = 0.42
+			sun_light.directional_shadow_blend_splits = true
+			sun_light.directional_shadow_max_distance = sh_dist_base
+			sun_light.directional_shadow_fade_start = 0.85
+			sun_light.shadow_bias = 0.10
+			sun_light.shadow_normal_bias = 1.6
+			sun_light.shadow_blur = 1.0
+
+	# 3. View Distance: Camera far plane, depth fog, terrain chunk culling & terrain object culling
+	var vidx := clampi(view_distance_idx, 0, VIEW_DIST_FAR.size() - 1)
+	var far_d: float = float(VIEW_DIST_FAR[vidx])
+	var obj_scale: float = float(VIEW_DIST_OBJ_SCALE[vidx])
+	if camera != null:
+		camera.far = far_d
+	_apply_env_quality()
 	var scr_f := 1.0 if scratches_enabled else 0.0
 	var fast_sh := (gfx_preset <= 2)
 	for s in vehicle_slots:
@@ -10612,7 +10667,7 @@ func _refresh_settings_labels() -> void:
 	if slider_fov_fpv != null and absf(slider_fov_fpv.value - camera_fov_cockpit) > 0.5:
 		slider_fov_fpv.set_value_no_signal(camera_fov_cockpit)
 	if btn_light_shadow_dist != null:
-		const SD_LABELS := ["NEAR (40m)", "MEDIUM (75m)", "FAR (130m)"]
+		const SD_LABELS := ["NEAR", "MEDIUM", "FAR"]
 		btn_light_shadow_dist.text = "SHADOW DISTANCE: " + SD_LABELS[clampi(light_shadow_dist_idx, 0, 2)]
 	if btn_light_headlights != null:
 		btn_light_headlights.text = "DYNAMIC HEADLIGHTS: " + ("ON" if light_dynamic_headlights else "OFF")
@@ -10631,6 +10686,7 @@ func _refresh_settings_labels() -> void:
 	_apply_analog_pedals_mode()
 	btn_gfx_preset.text = "QUALITY PRESET: " + GFX_PRESET_LABELS[clampi(gfx_preset, 0, GFX_PRESET_LABELS.size() - 1)]
 	btn_render_scale.text = "RENDER SCALE: " + RENDER_SCALE_LABELS[clampi(render_scale_idx, 0, RENDER_SCALE_LABELS.size() - 1)]
+	btn_anti_aliasing.text = "ANTI-ALIASING: " + AA_LABELS[clampi(aa_mode, 0, AA_LABELS.size() - 1)]
 	btn_shadows.text = "SHADOWS: " + SHADOW_LABELS[clampi(shadow_quality, 0, SHADOW_LABELS.size() - 1)]
 	btn_view_dist.text = "VIEW DISTANCE: " + VIEW_DIST_LABELS[clampi(view_distance_idx, 0, VIEW_DIST_LABELS.size() - 1)]
 	btn_beam_mode.text = "SKELETON: " + OVERLAY_MODES[overlay_mode]
@@ -12187,7 +12243,7 @@ func _process(delta: float) -> void:
 						r_sc = vp.scaling_3d_scale
 					var shd_str := "OFF"
 					if sun_light != null and sun_light.shadow_enabled:
-						shd_str = "2SPL" if sun_light.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS else "ORTH"
+						shd_str = "ORTH" if sun_light.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL else ("4SPL" if sun_light.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS else "2SPL")
 					var glow_i := 1 if (world_env != null and world_env.environment != null and world_env.environment.glow_enabled) else 0
 					var p_names: PackedStringArray = PackedStringArray(["VL", "LOW", "MED", "HI", "CST"])
 					var p_lbl: String = p_names[clampi(gfx_preset, 0, 4)]
