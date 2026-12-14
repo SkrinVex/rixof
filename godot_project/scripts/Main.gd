@@ -509,33 +509,37 @@ void vertex() {
 
 void fragment() {
 	float cut = fast_terrain ? 0.02 : 0.004;
+	// Layers are sampled inside branches, where implicit derivatives are undefined: take them once up here
+	// so every layer picks the right mip level along blend borders.
+	vec2 gdx = dFdx(v_world_xz);
+	vec2 gdy = dFdy(v_world_xz);
 	vec3 col = texture(layer_0, v_world_xz / max(tile_sizes_0.x, 0.5)).rgb;
 
 	if (has_mask_0 && layer_count > 1) {
 		vec4 m0 = texture(mask_0, UV);
 		if (m0.r > cut) {
-			col = mix(col, texture(layer_1, v_world_xz / max(tile_sizes_0.y, 0.5)).rgb, m0.r);
+			col = mix(col, textureGrad(layer_1, v_world_xz / max(tile_sizes_0.y, 0.5), gdx / max(tile_sizes_0.y, 0.5), gdy / max(tile_sizes_0.y, 0.5)).rgb, m0.r);
 		}
 		if (layer_count > 2 && m0.g > cut) {
-			col = mix(col, texture(layer_2, v_world_xz / max(tile_sizes_0.z, 0.5)).rgb, m0.g);
+			col = mix(col, textureGrad(layer_2, v_world_xz / max(tile_sizes_0.z, 0.5), gdx / max(tile_sizes_0.z, 0.5), gdy / max(tile_sizes_0.z, 0.5)).rgb, m0.g);
 		}
 		if (layer_count > 3 && m0.b > cut) {
-			col = mix(col, texture(layer_3, v_world_xz / max(tile_sizes_0.w, 0.5)).rgb, m0.b);
+			col = mix(col, textureGrad(layer_3, v_world_xz / max(tile_sizes_0.w, 0.5), gdx / max(tile_sizes_0.w, 0.5), gdy / max(tile_sizes_0.w, 0.5)).rgb, m0.b);
 		}
 		if (layer_count > 4 && m0.a > cut) {
-			col = mix(col, texture(layer_4, v_world_xz / max(tile_sizes_1.x, 0.5)).rgb, m0.a);
+			col = mix(col, textureGrad(layer_4, v_world_xz / max(tile_sizes_1.x, 0.5), gdx / max(tile_sizes_1.x, 0.5), gdy / max(tile_sizes_1.x, 0.5)).rgb, m0.a);
 		}
 	}
 	if (has_mask_1 && layer_count > 5) {
 		vec4 m1 = texture(mask_1, UV);
 		if (m1.r > cut) {
-			col = mix(col, texture(layer_5, v_world_xz / max(tile_sizes_1.y, 0.5)).rgb, m1.r);
+			col = mix(col, textureGrad(layer_5, v_world_xz / max(tile_sizes_1.y, 0.5), gdx / max(tile_sizes_1.y, 0.5), gdy / max(tile_sizes_1.y, 0.5)).rgb, m1.r);
 		}
 		if (layer_count > 6 && m1.g > cut) {
-			col = mix(col, texture(layer_6, v_world_xz / max(tile_sizes_1.z, 0.5)).rgb, m1.g);
+			col = mix(col, textureGrad(layer_6, v_world_xz / max(tile_sizes_1.z, 0.5), gdx / max(tile_sizes_1.z, 0.5), gdy / max(tile_sizes_1.z, 0.5)).rgb, m1.g);
 		}
 		if (layer_count > 7 && m1.b > cut) {
-			col = mix(col, texture(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5)).rgb, m1.b);
+			col = mix(col, textureGrad(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5), gdx / max(tile_sizes_1.w, 0.5), gdy / max(tile_sizes_1.w, 0.5)).rgb, m1.b);
 		}
 	}
 
@@ -595,9 +599,9 @@ shader_type spatial;
 render_mode specular_disabled, diffuse_lambert;
 
 uniform sampler2D mask_tex : filter_linear_mipmap;
-uniform sampler2D layer_r : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D layer_g : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D layer_b : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D layer_r : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_g : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D layer_b : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D macro_tex : source_color, filter_linear_mipmap;
 uniform bool has_macro = false;
 uniform bool use_macro = true;
@@ -639,11 +643,16 @@ void fragment() {
 	float cut = fast_terrain ? 0.045 : 0.015;
 	vec3 detail_col = vec3(0.0);
 	float w_acc = 0.0;
-	if (w.r > cut) { detail_col += texture(layer_r, v_uv_r).rgb * w.r; w_acc += w.r; }
-	if (w.g > cut) { detail_col += texture(layer_g, v_uv_g).rgb * w.g; w_acc += w.g; }
+	// Layers are sampled inside branches, where implicit derivatives are undefined: take them once up here
+	// so every layer picks the right mip level along blend borders.
+	vec2 dx_r = dFdx(v_uv_r); vec2 dy_r = dFdy(v_uv_r);
+	vec2 dx_g = dFdx(v_uv_g); vec2 dy_g = dFdy(v_uv_g);
+	vec2 dx_b = dFdx(v_uv_b); vec2 dy_b = dFdy(v_uv_b);
+	if (w.r > cut) { detail_col += textureGrad(layer_r, v_uv_r, dx_r, dy_r).rgb * w.r; w_acc += w.r; }
+	if (w.g > cut) { detail_col += textureGrad(layer_g, v_uv_g, dx_g, dy_g).rgb * w.g; w_acc += w.g; }
 	vec3 cb = vec3(0.48, 0.42, 0.36);
 	if (w.b > cut || v_cliff_mask > 0.03) {
-		cb = texture(layer_b, v_uv_b).rgb;
+		cb = textureGrad(layer_b, v_uv_b, dx_b, dy_b).rgb;
 		if (w.b > cut) { detail_col += cb * w.b; w_acc += w.b; }
 	}
 	if (w_acc > 0.001 && w_acc < 0.999) {
