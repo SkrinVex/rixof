@@ -23,6 +23,104 @@ func _wait(n: int) -> void:
 func _initialize() -> void:
 	call_deferred("_run_all")
 
+func _check_vehicle_graphics(main: Node) -> void:
+	var slot: Dictionary = main.vehicle_slots[0]
+	var body: ShaderMaterial = slot.mats["kurogane_s86_primary"]
+	var glass: ShaderMaterial = slot.mats["kurogane_s86_windows_glass"]
+	var lens: ShaderMaterial = slot.mats["kurogane_s86_headlight_lens"]
+	var albedo: Texture2D = body.get_shader_parameter("albedo_tex")
+	var damage: Texture2D = glass.get_shader_parameter("damage_tex")
+	var panel: MeshInstance3D = slot.flex_instances[0]
+	var trim: StandardMaterial3D = slot.mats.kurogane_s86_interiorplastic
+	var rims: Array = slot.rim_instances
+	var reference: Mesh = main.sim_node.get_wheel_rim_infos_for(0)[0].static_mesh
+	check(rims.size() == 4 and rims.all(func(r): return r.mesh == rims[0].mesh)
+		and rims[0].mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] == reference.surface_get_arrays(0)[Mesh.ARRAY_INDEX],
+		"Rims share one mesh and preserve full-resolution indices")
+	check(panel.extra_cull_margin < 0.1 and panel.custom_aabb.has_volume()
+		and rims.all(func(r): return r.extra_cull_margin < 0.1), "Live panel bounds and tight rim culling")
+	var old_camera: int = main.camera_mode
+	var old_preset: int = main.gfx_preset
+	main.camera_mode = main.View.ORBIT
+	for preset in [2, 3, 1, 0, 2]:
+		panel.visible = false
+		main._apply_graphics_preset(preset)
+		var low := int(preset) <= 1
+		check(trim.specular_mode == (BaseMaterial3D.SPECULAR_DISABLED if low else BaseMaterial3D.SPECULAR_SCHLICK_GGX)
+			and trim.texture_filter == (BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if low else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC)
+			and is_equal_approx(rims[0].lod_bias, 0.30 if preset == 0 else (0.50 if low else 1.0)),
+			"Preset %d applies and restores matte trim and wheel LOD" % preset)
+		check(glass.render_priority == 0 and lens.render_priority == 0
+			and (body.render_priority < trim.render_priority if low else body.render_priority == 0 and trim.render_priority == 0),
+			"Preset %d keeps glass order and prioritizes opaque panels on low" % preset)
+		check(panel.visible and panel.mesh != null, "Preset %d restores a stale hidden body panel" % preset)
+		check(body.shader == (main.flex_std_low if low else main.flex_std_shader)
+			and glass.shader == (main.flex_panes_low if low else main.flex_glass_shader)
+			and lens.shader == (main.flex_glass_low if low else main.flex_glass_shader),
+			"Preset %d selects paint, paired windows and two-sided lens shaders" % preset)
+		check(albedo != null and damage != null and body.get_shader_parameter("albedo_tex") == albedo
+			and glass.get_shader_parameter("damage_tex") == damage, "Preset %d keeps paint and damage textures" % preset)
+	main.apply_vehicle_custom_for(0, {"hidden_parts": [str(panel.name)]})
+	main.set_xray_mode(2)
+	main._apply_graphics_preset(1)
+	check(slot.flex_instances.all(func(mi): return not mi.visible), "Low preset respects skeleton-only mode")
+	main.set_xray_mode(0)
+	check(not panel.visible, "Exiting skeleton mode preserves configurator selection")
+	main.apply_vehicle_custom_for(0, {"hidden_parts": []})
+	panel.set_meta("ror_shred_hidden", true)
+	main._apply_graphics_preset(0)
+	check(not panel.visible, "Preset change preserves shredded part visibility")
+	panel.remove_meta("ror_shred_hidden")
+	main.camera_mode = main.View.COCKPIT
+	main._update_vehicle_lod_visibility()
+	check(trim.render_priority < body.render_priority, "Cockpit renders dashboard before exterior")
+	check(panel.visible and main._active_videocams.is_empty() and main.dash_viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"S86 cockpit without renderdash or mirrors skips all auxiliary viewports")
+	check(main._uses_dashboard_texture(slot.mats["renderdash"]) and not main._uses_dashboard_texture(body),
+		"Dashboard detection uses the bound texture")
+	slot.has_dashboard = true
+	main._update_vehicle_lod_visibility()
+	check(main.dash_viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "Cockpit with renderdash keeps gauges live")
+	slot.has_dashboard = false
+	main.camera_mode = old_camera
+	main._apply_graphics_preset(old_preset)
+
+func _check_dynamic_resolution(main: Node) -> void:
+	var target: int = main.dynamic_target_fps
+	var limit: int = main.frame_limit
+	var old_scale: int = main.render_scale_idx
+	main.render_scale_idx = 0
+	main._reset_dynamic_resolution()
+	main.frame_limit = 60
+	main.dynamic_target_fps = 0
+	for i in 40: main._sample_dynamic_resolution(0.1, 57.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.5), "Disabled adaptive scale stays fixed")
+	main.dynamic_target_fps = 30
+	main._sample_dynamic_resolution(1.0, 1000.0)
+	for i in 30: main._sample_dynamic_resolution(0.1, 0.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.5), "No resize on a hitch or missing GPU timing")
+	for i in 15: main._sample_dynamic_resolution(0.1, 57.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.45), "Sustained overload lowers 3D scale by one step")
+	for i in 80: main._sample_dynamic_resolution(0.1, 57.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.40), "Very low never goes below 40 percent")
+	for i in 80: main._sample_dynamic_resolution(0.1, 29.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.40), "Hysteresis avoids repeated render buffer changes")
+	for i in 100: main._sample_dynamic_resolution(0.1, 13.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.50), "Sustained GPU headroom restores user scale")
+	main.dynamic_target_fps = 60
+	main.frame_limit = 30
+	for i in 60: main._sample_dynamic_resolution(0.1, 25.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.50), "Adaptive target respects FPS cap")
+	main.frame_limit = 60
+	main.render_scale_idx = 4
+	main._reset_dynamic_resolution()
+	for i in 90: main._sample_dynamic_resolution(0.1, 25.0)
+	check(is_equal_approx(root.scaling_3d_scale, 0.80), "60 FPS target limits drop to 20 percentage points")
+	main.render_scale_idx = old_scale
+	main.dynamic_target_fps = target
+	main.frame_limit = limit
+	main._reset_dynamic_resolution()
+
 func _run_all() -> void:
 	print("=== Rixof Headless Runtime Integration Suite ===")
 	var scene := load("res://scenes/Main.tscn") as PackedScene
@@ -115,6 +213,9 @@ func _run_all() -> void:
 		if fi is MeshInstance3D and (fi as MeshInstance3D).visible:
 			any_flex_visible = true
 	check(any_flex_visible and not main.xray_telemetry_panel.visible, "Restoring X-Ray OFF brings body meshes back cleanly")
+
+	_check_vehicle_graphics(main)
+	_check_dynamic_resolution(main)
 
 	# -------------------------------------------------------------------------
 	# SUITE 4: Rixof Proving Grounds Fuel Station & 8-Surface Traction Pads

@@ -135,6 +135,17 @@ void fragment() {
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
 	if (scratches_enabled > 0.5 && allow_scratches > 0.5 && scr_strength > 0.025) {
+#ifdef LOW_DETAIL
+		// One panel-locked projection. Keep real scrape strength and exposed metal.
+		vec3 an = abs(v_local_norm);
+		vec2 uv = (an.y > an.x && an.y > an.z) ? v_local_pos.xz : ((an.x > an.z) ? v_local_pos.zy : v_local_pos.xy);
+		vec4 mark = texture(scratch_tex, uv * vec2(1.15, 1.85));
+		float edge = 0.90 - scr_strength * 0.80;
+		float line = mark.r * smoothstep(edge, edge + 0.11, mark.g) * smoothstep(0.025, 0.12, scr_strength);
+		scr_metal = line * smoothstep(0.42, 0.86, scr_strength);
+		scr_rough_add = line * 0.40 - scr_metal * 0.30;
+		col = mix(col, vec3(OUTPUT_IS_SRGB ? 0.58 : 0.32), line * 0.80);
+#else
 		vec4 s1;
 		vec4 s2;
 		float breakup;
@@ -212,6 +223,7 @@ void fragment() {
 		scr_metal = bare_metal_mask * 0.92;
 		// Scuffs & exposed primer kill clearcoat gloss; bare scraped steel stays gleaming!
 		scr_rough_add = scuff_paint * mix(0.32, 0.48, eff_s) + clearcoat_line * 0.30 + primer_mask * 0.40 + plastic_scuff * 0.24 - bare_metal_mask * 0.32;
+#endif
 	}
 
 	vec3 lamp_emit = vec3(0.0);
@@ -270,7 +282,13 @@ void fragment() {
 
 const FLEX_GLASS_SHADER_CODE := """
 shader_type spatial;
+#ifdef PAIRED_PANES
+render_mode blend_mix, cull_back, vertex_lighting, diffuse_lambert, specular_disabled;
+#elif defined(LOW_DETAIL)
+render_mode blend_mix, cull_disabled, vertex_lighting, diffuse_lambert, specular_disabled;
+#else
 render_mode blend_mix, depth_prepass_alpha, cull_disabled;
+#endif
 
 uniform sampler2D albedo_tex : source_color;
 uniform sampler2D damage_tex : source_color;
@@ -297,6 +315,7 @@ void vertex() {
 	v_damage = COLOR.r;
 	v_scrape = COLOR.g;
 	v_local_pos = VERTEX;
+#ifndef PAIRED_PANES
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_pos = wp;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -310,6 +329,7 @@ void vertex() {
 		}
 	}
 	v_near_lamp = near_l;
+#endif
 }
 
 void fragment() {
@@ -337,6 +357,7 @@ void fragment() {
 	// Tinted red/amber taillight/blinker plastic covers glow through their real colored lens;
 	// Clear cabin windows & clear headlamp covers NEVER get painted with circular lamp spots!
 	float tinted_lens = smoothstep(0.14, 0.32, base_sat);
+#ifndef PAIRED_PANES
 	if (lamp_count > 0 && v_near_lamp > 0.001) {
 		vec3 wn_g = normalize(v_world_norm);
 		for (int li = 0; li < lamp_count; li++) {
@@ -361,23 +382,26 @@ void fragment() {
 			}
 		}
 	}
+#endif
 	vec3 dmg_tint = mix(dmg_c.rgb, base_c.rgb * 0.62 + dmg_c.rgb * 0.38, tinted_lens * 0.75);
 	vec3 clean_albedo = mix(mix(tint_clean, vec3(0.76, 0.80, 0.84), glass_scuff * 0.55), dmg_tint, dmg_w);
 	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.45 + clean_albedo * 0.55, 0.0, 1.0), tinted_glow * 0.18);
 	vec3 mat_emit = (has_emission && emission_strength > 0.001) ? (max(base_c.rgb, vec3(0.35)) * emission_tint * emission_strength) : vec3(0.0);
 	EMISSION = (lamp_emit + mat_emit) * (1.0 - dmg_w * tinted_lens * 0.55);
 	float lit_alpha = alpha_clean * (1.0 - clear_hl_scatter * 0.82);
-	// Clear cabin shattered glass writes to depth_prepass_alpha (0.995) so farther windshields NEVER erase broken door glass;
-	// colored plastic taillight covers stay crisp translucent cracked red/amber (~0.62) instead of milky white fog!
+	// Keep broken windows nearly opaque and colored lenses translucent.
+	// Medium and High also use this alpha for their depth prepass.
 	float target_dmg_alpha = mix(0.995, 0.62, tinted_lens);
 	float shattered_alpha = mix(lit_alpha, target_dmg_alpha, smoothstep(0.25, 0.65, dmg_w));
 	ALPHA = clamp(shattered_alpha + tinted_glow * 0.12, 0.04, 1.0);
+#ifndef LOW_DETAIL
 	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42, 0.58, dmg_w);
 	// Dielectric automotive glass (NEVER 0.42 metallic, which makes clear headlamp covers look cloudy grey in daytime!)
 	METALLIC = mix(mix(0.04, 0.10, probe_reflect_boost), 0.02, dmg_w);
 	SPECULAR = 0.95;
 	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6) * (1.0 - clear_hl_scatter * 0.65), 0.0, dmg_w);
 	CLEARCOAT_ROUGHNESS = 0.03 + glass_scuff * 0.25;
+#endif
 }
 """
 
@@ -838,6 +862,7 @@ enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, P
 @onready var btn_auto_start: Button = $UILayer/SettingsPanel/VBox/TabGameplay/BtnAutoStart
 @onready var btn_gfx_preset: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnGfxPreset
 @onready var btn_render_scale: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnRenderScale
+@onready var btn_dynamic_resolution: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnDynamicResolution
 @onready var btn_anti_aliasing: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnAntiAliasing
 @onready var btn_shadows: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnShadows
 @onready var btn_view_dist: Button = $UILayer/SettingsPanel/VBox/TabGraphics/BtnViewDist
@@ -1009,6 +1034,10 @@ var vehicle_slots: Array = []
 var texture_cache: Dictionary = {}
 var flex_std_shader: Shader
 var flex_glass_shader: Shader
+var flex_std_low: Shader
+var flex_glass_low: Shader
+var flex_panes_low: Shader
+var _lod_in_cockpit := false
 var fallback_body_mat: StandardMaterial3D
 var fallback_wheel_mat: StandardMaterial3D
 var fallback_beam_mat: StandardMaterial3D
@@ -1039,6 +1068,9 @@ var _prof_fx_ms: float = 0.0
 var _prof_hud_ms: float = 0.0
 var _prof_frame_ms: float = 16.7
 var _prof_measure_enabled: bool = false
+const DYNAMIC_TARGETS := [0, 30, 60]
+var dynamic_target_fps := 0
+var _scale_pressure := 0.0
 var _prof_hi_chunks: int = 0
 # Graphics settings (zero impact on 2000 Hz soft-body physics!)
 const RENDER_SCALE_VALUES := [0.50, 0.65, 0.75, 0.85, 1.00]
@@ -1643,6 +1675,40 @@ func _setup_shaders() -> void:
 	flex_std_shader.code = FLEX_STANDARD_SHADER_CODE
 	flex_glass_shader = Shader.new()
 	flex_glass_shader.code = FLEX_GLASS_SHADER_CODE
+	# Separate programs let the driver omit expensive branches entirely on low presets.
+	flex_std_low = Shader.new()
+	flex_std_low.code = "#define LOW_DETAIL\n" + FLEX_STANDARD_SHADER_CODE
+	flex_glass_low = Shader.new()
+	flex_glass_low.code = "#define LOW_DETAIL\n" + FLEX_GLASS_SHADER_CODE
+	flex_panes_low = Shader.new()
+	flex_panes_low.code = "#define LOW_DETAIL\n#define PAIRED_PANES\n" + FLEX_GLASS_SHADER_CODE
+
+func _apply_vehicle_material_quality(slot: Dictionary) -> void:
+	var low := gfx_preset <= 1
+	for rim: MeshInstance3D in slot.rim_instances:
+		# Godot chooses indices from projected size, independently for each camera.
+		rim.lod_bias = 0.30 if gfx_preset == 0 else (0.50 if low else 1.0)
+	for mat: StandardMaterial3D in slot.matte_mats:
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if low else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT if low else BaseMaterial3D.DIFFUSE_BURLEY
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED if low else BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	for sm: ShaderMaterial in slot.get("shader_mats", []):
+		var target: Shader
+		if sm.shader == flex_std_shader or sm.shader == flex_std_low:
+			target = flex_std_low if low else flex_std_shader
+			# Mobile has no opaque depth prepass. Fill depth with the outer panels first.
+			sm.render_priority = (-3 if sm in slot.paintable_mats else -2) if low else 0
+			sm.set_shader_parameter("fast_shading", gfx_preset <= 2)
+		elif sm.shader == flex_glass_shader or sm.shader == flex_glass_low or sm.shader == flex_panes_low:
+			target = flex_glass_shader
+			if low:
+				target = flex_panes_low if sm.has_meta("paired_panes") else flex_glass_low
+		else:
+			continue
+		# Keep the same material and uniforms (paint, damage textures and lights).
+		if sm.shader != target:
+			sm.shader = target
+		sm.set_shader_parameter("scratches_enabled", 1.0 if scratches_enabled else 0.0)
 
 func _style_panel(panel: PanelContainer, bg: Color, _border: Color, radius: int = 2, pad_h: int = 18, pad_v: int = 14, _border_w: int = 0) -> void:
 	var use_bg := bg
@@ -1845,7 +1911,7 @@ func _apply_safe_area_and_theme() -> void:
 	for b in [
 		btn_tab_gameplay, btn_tab_graphics, btn_tab_audio, btn_tab_gamepad,
 		btn_sens_down, btn_sens_up, btn_scale_down, btn_scale_up, btn_gearbox_mode, btn_auto_start,
-		btn_gfx_preset, btn_render_scale, btn_anti_aliasing, btn_shadows, btn_view_dist,
+		btn_gfx_preset, btn_render_scale, btn_dynamic_resolution, btn_anti_aliasing, btn_shadows, btn_view_dist,
 		btn_beam_mode, btn_tire_smoke, btn_skidmarks,
 		btn_dz_down, btn_dz_up, btn_lin_down, btn_lin_up,
 		btn_gp_layout, btn_gp_autohide, btn_gp_rumble,
@@ -3295,6 +3361,10 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			else:
 				var sm := ShaderMaterial.new()
 				sm.shader = flex_glass_shader
+				# Only these bundled windows have opposing inner/outer faces.
+				# A mod can use a single sheet or share glass with its lamps.
+				if tex_dir.begins_with("res://assets/vehicles/") and m_name in ["kurogane_s86_windows_glass", "kurogane_k250_glass"]:
+					sm.set_meta("paired_panes", true)
 				if tex1 != null: sm.set_shader_parameter("albedo_tex", tex1)
 				if scr_tex != null: sm.set_shader_parameter("scratch_tex", scr_tex)
 				sm.set_shader_parameter("scratches_enabled", 1.0 if scratches_enabled else 0.0)
@@ -3346,7 +3416,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 			mats[m_name] = std
 		else:
 			var low_n := m_name.to_lower()
-			var is_interior_or_rubber := (low_n.find("interior") != -1 or low_n.find("band") != -1 or low_n.find("tacho") != -1 or low_n.find("speedo") != -1 or low_n.find("wheel") != -1 or low_n.find("brake") != -1)
+			var is_interior_or_rubber := ("dash" in low_n or low_n.find("interior") != -1 or low_n.find("band") != -1 or low_n.find("tacho") != -1 or low_n.find("speedo") != -1 or low_n.find("wheel") != -1 or low_n.find("brake") != -1)
 			if effect == "mesh_standard" and not is_interior_or_rubber and tex1 != null:
 				# Route exterior painted body materials through unified PBR flex_std_shader for real surface emission!
 				var sm := ShaderMaterial.new()
@@ -3367,6 +3437,8 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 				if tex1 != null:
 					std.albedo_texture = tex1
 					std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				if is_interior_or_rubber and tex1 != null:
+					std.set_meta("matte_trim", true)
 				std.roughness = 0.68 if is_interior_or_rubber else (0.42 if effect == "mesh_standard" else 0.72)
 				std.metallic = 0.06 if is_interior_or_rubber else (0.30 if effect == "mesh_standard" else 0.08)
 				mats[m_name] = std
@@ -3724,6 +3796,26 @@ func _resolve_material(mats: Dictionary, mat_name: String) -> Material:
 		fallback.roughness = 0.55
 	return fallback
 
+func _uses_dashboard_texture(mat: Material) -> bool:
+	return mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture == dash_viewport.get_texture()
+
+# Rims are rigid. Keep the original vertices and surface order for per-wheel material
+# overrides. Never simplify flexbodies, tire bands or other deformable geometry.
+func _build_rim_lods(source: Mesh) -> Mesh:
+	if not source is ArrayMesh or source.get_surface_count() == 0:
+		return source
+	var indices := 0
+	for i in source.get_surface_count():
+		indices += source.surface_get_array_index_len(i)
+	# Bound spawn time and scratch memory for very detailed imported models.
+	if indices < 3000 or indices > 90000:
+		return source
+	var builder := ImporterMesh.new()
+	for i in source.get_surface_count():
+		builder.add_surface(Mesh.PRIMITIVE_TRIANGLES, source.surface_get_arrays(i))
+	builder.generate_lods(60.0, 25.0, [])
+	return builder.get_mesh()
+
 func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	var root_n := Node3D.new()
 	root_n.name = "VehicleSlot_%d" % actor_idx
@@ -3756,6 +3848,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 		"rim_instances": [],
 		"prop_instances": [],
 		"shader_mats": [],
+		"matte_mats": [],
 		"paintable_mats": [],
 		"anim_light_mats": [],
 		"had_lamps": false,
@@ -3792,6 +3885,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	body_mi.visible = not _is_ror_transparent_material_name(cab_material) if not cab_material.is_empty() else not detailed
 	if body_mi.visible and not cab_material.is_empty():
 		body_mi.material_override = _resolve_material(mats, cab_material)
+		slot["has_dashboard"] = _uses_dashboard_texture(body_mi.material_override)
 	if detailed:
 		# Detect whether this vehicle cleanly separates exterior paint from baked headlights/taillights/trim!
 		# Monolithic atlases (e.g. accord.dds, mv4.dds) have lights baked into the single body texture,
@@ -3804,6 +3898,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				break
 		for mk in mats.keys():
 			var mval = mats[mk]
+			if mval is StandardMaterial3D and mval.has_meta("matte_trim"):
+				slot.matte_mats.append(mval)
 			if mval is ShaderMaterial:
 				slot["shader_mats"].append(mval)
 				if has_separate_light_mat and (mval as ShaderMaterial).shader == flex_std_shader:
@@ -3830,8 +3926,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var mi := MeshInstance3D.new()
 			var stem_name := str(fb_info.get("mesh", "part")).get_basename()
 			mi.name = "Flex_" + stem_name
-			# Prevent frustum/occlusion pop-in on large articulated vehicles (crane booms, trailers, flexing cabs!)
-			mi.extra_cull_margin = 2.0
+			# The extension updates bounds from live flex and tire vertices with 35 cm padding.
+			# Another two metres kept wheels behind the cockpit camera in the draw list.
 			mi.ignore_occlusion_culling = true
 			var fb_mat_name := str(fb_info.get("material", ""))
 			mi.material_override = _resolve_material(mats, fb_mat_name)
@@ -3859,7 +3955,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if not fb_mat_name.is_empty():
 				slot["mat_bindings"].append({"mi": mi, "surf": -1, "mat_name": fb_mat_name})
-			if mi.material_override == mats["renderdash"]:
+			if _uses_dashboard_texture(mi.material_override):
 				slot["has_dashboard"] = true
 			# Prune shadow passes for interior, glass, underbody & tiny trim (-7..10 shadow DC & -18K shadow tris/car!)
 			var low_m := stem_name.to_lower()
@@ -3874,21 +3970,19 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				low_m.find("emblem") != -1 or low_m.find("trim") != -1
 			):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if (
-				low_m.find("shock") != -1 or low_m.find("runninggear") != -1 or low_m.find("doorpanel") != -1 or
-				low_m.find("intglass") != -1 or low_m.find("windint") != -1
-			):
-				mi.set_meta("is_low_lod_part", true)
+			# A mod may combine structural panels and small details in one flexbody.
+			# Never hide the whole mesh based on a substring in its filename.
 			root_n.add_child(mi)
 			slot["flex_instances"].append(mi)
 
+		# Mesh names are local to the vehicle. Do not share across mods.
+		var rim_meshes := {}
 		for wr_info in sim_node.get_wheel_rim_infos_for(actor_idx):
 			var widx := int(wr_info.get("wheel_idx", 0))
 			var band_mat_name := str(wr_info.get("band_material", ""))
 			var band_mat := _resolve_material(mats, band_mat_name)
 			var tire_mi := MeshInstance3D.new()
 			tire_mi.name = "Tire_%d" % widx
-			tire_mi.extra_cull_margin = 2.0
 			tire_mi.ignore_occlusion_culling = true
 			tire_mi.material_override = band_mat
 			tire_mi.set_instance_shader_parameter("allow_scratches", 0.0)
@@ -3905,13 +3999,16 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 
 			var rim_mi := MeshInstance3D.new()
 			rim_mi.name = "Rim_%d" % widx
-			rim_mi.extra_cull_margin = 2.0
+			rim_mi.extra_cull_margin = 0.05
 			rim_mi.ignore_occlusion_culling = true
 			# Tire_N already casts the full wheel silhouette shadow; skipping inner Rim shadow saves 4 shadow draws/car!
 			rim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var static_rim: Mesh = wr_info.get("static_mesh", null)
 			if static_rim != null:
-				rim_mi.mesh = static_rim
+				var rim_key := str(wr_info.get("rim_mesh", ""))
+				if not rim_meshes.has(rim_key):
+					rim_meshes[rim_key] = _build_rim_lods(static_rim)
+				rim_mi.mesh = rim_meshes[rim_key]
 			var rim_mats: PackedStringArray = wr_info.get("materials", PackedStringArray())
 			if rim_mats.size() > 1 and static_rim != null:
 				for si in range(mini(rim_mats.size(), static_rim.get_surface_count())):
@@ -3925,7 +4022,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var prop_mi := MeshInstance3D.new()
 			var p_stem: String = str(p_info.get("mesh", "prop")).get_basename()
 			prop_mi.name = "Prop_" + p_stem
-			prop_mi.extra_cull_margin = 2.5
+			prop_mi.extra_cull_margin = 0.05
 			prop_mi.ignore_occlusion_culling = true
 			var static_prop: Mesh = p_info.get("static_mesh", null)
 			if static_prop != null:
@@ -3933,19 +4030,20 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var prop_mats: PackedStringArray = p_info.get("materials", PackedStringArray())
 			if prop_mats.size() > 1 and static_prop != null:
 				for si in range(mini(prop_mats.size(), static_prop.get_surface_count())):
-					prop_mi.set_surface_override_material(si, _resolve_material(mats, prop_mats[si]))
+					var surface_mat := _resolve_material(mats, prop_mats[si])
+					prop_mi.set_surface_override_material(si, surface_mat)
+					if _uses_dashboard_texture(surface_mat):
+						slot["has_dashboard"] = true
 					slot["mat_bindings"].append({"mi": prop_mi, "surf": si, "mat_name": str(prop_mats[si])})
 			else:
 				var pm_name := str(p_info.get("material", ""))
 				if pm_name.is_empty() and prop_mats.size() == 1:
 					pm_name = str(prop_mats[0])
 				prop_mi.material_override = _resolve_material(mats, pm_name)
+				if _uses_dashboard_texture(prop_mi.material_override):
+					slot["has_dashboard"] = true
 				if not pm_name.is_empty():
 					slot["mat_bindings"].append({"mi": prop_mi, "surf": -1, "mat_name": pm_name})
-			for material_name in prop_mats:
-				var m_low := material_name.to_lower()
-				if m_low == "renderdash" or m_low.find("guage") != -1 or m_low.find("gauge") != -1:
-					slot["has_dashboard"] = true
 			var low_p: String = p_stem.to_lower()
 			var is_prop_pack: bool = (str(entry.get("category", "")) == "prop")
 			var is_structural_prop: bool = (
@@ -3981,17 +4079,14 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 
 
 	wheel_mi.visible = sim_node.get_wheel_count_for(actor_idx) > slot["tire_instances"].size()
-	var fast_sh := (gfx_preset <= 2)
 	var base_paint_col := Color(0.42, 0.44, 0.48, 1.0)
-	var sampled_paint := false
 	for sm in slot.get("shader_mats", []):
 		if sm is ShaderMaterial and (sm as ShaderMaterial).shader == flex_std_shader:
-			(sm as ShaderMaterial).set_shader_parameter("fast_shading", fast_sh)
-			if not sampled_paint:
-				var atex = (sm as ShaderMaterial).get_shader_parameter("albedo_tex")
-				if atex is Texture2D:
-					base_paint_col = _sample_vehicle_paint_color(atex)
-					sampled_paint = true
+			var atex = (sm as ShaderMaterial).get_shader_parameter("albedo_tex")
+			if atex is Texture2D:
+				base_paint_col = _sample_vehicle_paint_color(atex)
+				break
+	_apply_vehicle_material_quality(slot)
 	slot["base_paint_color"] = base_paint_col
 	if tire_effects != null:
 		tire_effects.set_actor_paint_color(actor_idx, base_paint_col)
@@ -4002,30 +4097,33 @@ func _update_vehicle_lod_visibility() -> void:
 		return
 	var active_idx := sim_node.get_active_vehicle_index()
 	var in_cockpit := (camera_mode == View.COCKPIT) and not is_walking
-	var cull_low_lod := (gfx_preset <= 1) and not in_cockpit
+	_lod_in_cockpit = in_cockpit
+	var show_dash := in_cockpit and active_idx >= 0 and active_idx < vehicle_slots.size() and bool(vehicle_slots[active_idx].get("has_dashboard", false))
+	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_dash else SubViewport.UPDATE_DISABLED
 	for i in range(vehicle_slots.size()):
 		var s: Dictionary = vehicle_slots[i]
+		# The dashboard is in front of the body only in the active cockpit.
+		for mat: StandardMaterial3D in s.matte_mats:
+			mat.render_priority = (-4 if in_cockpit and i == active_idx else -1) if gfx_preset <= 1 else 0
+		var show_skin := not (overlay_mode == 4 and i == active_idx)
 		var show_cabin := (i == active_idx) and (in_cockpit or camera_mode == View.FREE or is_walking or gfx_preset >= 2)
-		for pmi in s.get("prop_instances", []):
-			if pmi is MeshInstance3D and is_instance_valid(pmi):
-				var mi := pmi as MeshInstance3D
-				var cfg_hid_p := mi.has_meta("configurator_hidden") and bool(mi.get_meta("configurator_hidden"))
-				if cfg_hid_p:
-					mi.visible = false
-				elif mi.has_meta("is_cabin_detail") and bool(mi.get_meta("is_cabin_detail")):
-					mi.visible = show_cabin
-				elif mi.has_meta("is_low_lod_part") and bool(mi.get_meta("is_low_lod_part")):
-					mi.visible = not cull_low_lod
-		for fmi in s.get("flex_instances", []):
-			if fmi is MeshInstance3D and is_instance_valid(fmi):
-				var mi := fmi as MeshInstance3D
-				var cfg_hid := mi.has_meta("configurator_hidden") and bool(mi.get_meta("configurator_hidden"))
-				var sh_hid := mi.has_meta("ror_shred_hidden") and bool(mi.get_meta("ror_shred_hidden"))
-				var mat_inv := mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))
-				if cfg_hid or sh_hid or mat_inv:
-					mi.visible = false
-				elif mi.has_meta("is_low_lod_part") and bool(mi.get_meta("is_low_lod_part")):
-					mi.visible = not cull_low_lod
+		for mi: MeshInstance3D in s.get("prop_instances", []):
+			if not is_instance_valid(mi):
+				continue
+			var show_prop := show_skin and not bool(mi.get_meta("configurator_hidden", false))
+			if mi.has_meta("is_cabin_detail"):
+				show_prop = show_prop and show_cabin
+			elif mi.has_meta("is_low_lod_part"):
+				show_prop = show_prop and (gfx_preset >= 2 or (i == active_idx and in_cockpit))
+			mi.visible = show_prop
+		for mi: MeshInstance3D in s.get("flex_instances", []):
+			if not is_instance_valid(mi):
+				continue
+			# Recompute both ways on spawn, preset/camera changes and leaving X-ray.
+			mi.visible = (show_skin
+				and not bool(mi.get_meta("configurator_hidden", false))
+				and not bool(mi.get_meta("ror_shred_hidden", false))
+				and not (mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))))
 
 func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	var active_idx := sim_node.get_active_vehicle_index()
@@ -4033,7 +4131,6 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 		return
 	var entry: Dictionary = vehicle_slots[active_idx]["entry"]
 	_sync_vehicle_reflection_layers()
-	_update_vehicle_lod_visibility()
 	_probe_force_refresh = true
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
@@ -4209,23 +4306,12 @@ func _apply_overlay_mode() -> void:
 		sim_node.set_beam_overlay_mode(cpp_mode)
 	var active_idx := sim_node.get_active_vehicle_index() if sim_node != null else -1
 	var is_xray := (overlay_mode == 3 or overlay_mode == 4)
-	var skeleton_only := (overlay_mode == 4)
 	for i in range(vehicle_slots.size()):
 		var s: Dictionary = vehicle_slots[i]
 		var beam_mi: MeshInstance3D = s["beam_mesh_inst"]
 		if beam_mi != null:
 			beam_mi.material_override = xray_beam_mat if (is_xray and i == active_idx) else fallback_beam_mat
-		var hide_skin := skeleton_only and (i == active_idx)
-		for fi in (s["flex_instances"] as Array):
-			if fi is MeshInstance3D:
-				var mi := fi as MeshInstance3D
-				var cfg_hid := mi.has_meta("ror_cfg_hidden") and bool(mi.get_meta("ror_cfg_hidden"))
-				var sh_hid := mi.has_meta("ror_shred_hidden") and bool(mi.get_meta("ror_shred_hidden"))
-				var mat_inv := mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))
-				mi.visible = (not hide_skin) and (not cfg_hid) and (not sh_hid) and (not mat_inv)
-		for pi in (s["prop_instances"] as Array):
-			if pi is MeshInstance3D:
-				(pi as MeshInstance3D).visible = not hide_skin
+	_update_vehicle_lod_visibility()
 	if xray_telemetry_panel != null:
 		xray_telemetry_panel.visible = is_xray and (app_state == AppState.PLAYING) and (not photo_mode_active)
 
@@ -4965,6 +5051,9 @@ func _load_persistent_settings() -> void:
 		camera_fov_cockpit = clampf(float(cfg.get_value("camera", "fov_cockpit", 76.0)), 50.0, 115.0)
 		audio_acoustics_enabled = bool(cfg.get_value("audio", "acoustics_enabled", true))
 		tracks_lifetime_idx = clampi(int(cfg.get_value("graphics", "tracks_lifetime_idx", 1)), 0, 3)
+		dynamic_target_fps = int(cfg.get_value("graphics", "dynamic_target_fps", 0))
+		if dynamic_target_fps not in DYNAMIC_TARGETS:
+			dynamic_target_fps = 0
 		frame_limit = int(cfg.get_value("graphics", "frame_limit", 60))
 		time_hours = fposmod(float(cfg.get_value("graphics", "time_hours", LIGHTING.hour_for_mode(int(cfg.get_value("graphics", "time_of_day", 0))))), 24.0)
 		time_flow_enabled = bool(cfg.get_value("graphics", "time_flow_enabled", false))
@@ -5065,6 +5154,7 @@ func _save_persistent_settings() -> void:
 	if cfg.has_section_key("gameplay", "simplified_physics"):
 		cfg.erase_section_key("gameplay", "simplified_physics")
 	cfg.set_value("graphics", "frame_limit", frame_limit)
+	cfg.set_value("graphics", "dynamic_target_fps", dynamic_target_fps)
 	cfg.set_value("graphics", "time_of_day", time_of_day)
 	cfg.set_value("graphics", "time_hours", time_hours)
 	cfg.set_value("graphics", "time_flow_enabled", time_flow_enabled)
@@ -9640,6 +9730,13 @@ func _connect_ui_signals() -> void:
 		_save_persistent_settings()
 		_refresh_settings_labels()
 	)
+	btn_dynamic_resolution.pressed.connect(func():
+		var idx := DYNAMIC_TARGETS.find(dynamic_target_fps)
+		dynamic_target_fps = DYNAMIC_TARGETS[(idx + 1) % DYNAMIC_TARGETS.size()]
+		_reset_dynamic_resolution()
+		_save_persistent_settings()
+		_refresh_settings_labels()
+	)
 	btn_anti_aliasing.pressed.connect(func():
 		aa_mode = (aa_mode + 1) % AA_LABELS.size()
 		_apply_graphics_settings()
@@ -9863,14 +9960,53 @@ func _apply_env_quality() -> void:
 			LIGHTING.apply_tonemap(env, gfx_preset)
 			env.ambient_light_energy = LIGHTING.blend(_tod_weights, 0.48, 0.46, 0.22)
 
+func _reset_dynamic_resolution() -> void:
+	_scale_pressure = 0.0
+	get_viewport().scaling_3d_scale = RENDER_SCALE_VALUES[render_scale_idx]
+
+# Only react to sustained GPU pressure. Resizing the render targets is expensive,
+# so require longer headroom for recovery and allow for the next step's pixel cost.
+func _sample_dynamic_resolution(delta: float, gpu_ms: float) -> void:
+	if dynamic_target_fps == 0 or not is_finite(gpu_ms) or gpu_ms <= 0.0:
+		_scale_pressure = 0.0
+		return
+	var vp := get_viewport()
+	var ceiling: float = RENDER_SCALE_VALUES[render_scale_idx]
+	var floor_scale := maxf(0.40, ceiling - 0.20)
+	var current := vp.scaling_3d_scale
+	var target := mini(dynamic_target_fps, frame_limit) if frame_limit > 0 else dynamic_target_fps
+	var budget := 1000.0 / target
+	var step_time := minf(delta, 0.10)
+	if gpu_ms > budget * 1.07 and current > floor_scale + 0.001:
+		_scale_pressure = maxf(0.0, _scale_pressure) + step_time
+	elif current < ceiling - 0.001 and gpu_ms * (current + 0.05) ** 2 < budget * 0.90 * current * current:
+		_scale_pressure = minf(0.0, _scale_pressure) - step_time
+	else:
+		_scale_pressure = move_toward(_scale_pressure, 0.0, step_time)
+	if _scale_pressure >= 1.25 or _scale_pressure <= -3.50:
+		var next := current - 0.05 if _scale_pressure > 0.0 else current + 0.05
+		vp.scaling_3d_scale = clampf(next, floor_scale, ceiling)
+		_scale_pressure = 0.0
+
+func _update_render_timing(delta: float) -> void:
+	var playing := app_state == AppState.PLAYING and not photo_mode_active
+	var adaptive := playing and dynamic_target_fps > 0
+	var measure := adaptive or (playing and (profiler_overlay_enabled or developer_mode))
+	if measure != _prof_measure_enabled:
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), measure)
+		_prof_measure_enabled = measure
+	if adaptive:
+		_sample_dynamic_resolution(delta, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
+
 func _apply_graphics_settings() -> void:
+	_scale_pressure = 0.0
 	# 1. 3D Viewport Render Scale (2D HUD stays 100% crisp native resolution!)
 	var vp := get_viewport()
 	if vp != null:
 		var is_mob_vp := (OS.get_name() == "Android" or OS.get_name() == "iOS")
 		var rs: float = float(RENDER_SCALE_VALUES[clampi(render_scale_idx, 0, RENDER_SCALE_VALUES.size() - 1)])
-		# Below 100% the desktop upscales with edge-adaptive FSR 1 instead of a plain bilinear stretch.
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (rs < 0.999 and not is_mob_vp) else Viewport.SCALING_3D_MODE_BILINEAR
+		# FSR 1 is only available in Forward+, including on desktop.
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (rs < 0.999 and not is_mob_vp and RenderingServer.get_current_rendering_method() == "forward_plus") else Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = rs
 		# Anti-aliasing: without it every edge, fence and distant tree crawls and reads as grain.
 		var aa := aa_mode
@@ -9948,15 +10084,8 @@ func _apply_graphics_settings() -> void:
 	if camera != null:
 		camera.far = far_d
 	_apply_env_quality()
-	var scr_f := 1.0 if scratches_enabled else 0.0
-	var fast_sh := (gfx_preset <= 2)
 	for s in vehicle_slots:
-		for sm in s.get("shader_mats", []):
-			if sm is ShaderMaterial:
-				var shm := sm as ShaderMaterial
-				shm.set_shader_parameter("scratches_enabled", scr_f)
-				if shm.shader == flex_std_shader:
-					shm.set_shader_parameter("fast_shading", fast_sh)
+		_apply_vehicle_material_quality(s)
 	_update_vehicle_lod_visibility()
 	var use_fast_t: bool = (gfx_preset <= 2)
 	var use_mac_t: bool = (gfx_preset >= 2)
@@ -9966,14 +10095,10 @@ func _apply_graphics_settings() -> void:
 		tmi_sm.set_shader_parameter("use_macro", use_mac_t)
 	if terrain_chunks_root != null:
 		var chunk_vis_end: float = far_d + _terrain_chunk_radius
-		# Skip heavy per-pixel dFdx/dFdy terrain micro-bump on VERY LOW / LOW / MEDIUM (saves ~6-10ms/frame on mobile!)
+		# All chunks share the material configured above.
 		for ch in terrain_chunks_root.get_children():
 			if ch is GeometryInstance3D:
 				(ch as GeometryInstance3D).visibility_range_end = chunk_vis_end
-				var tmat := (ch as GeometryInstance3D).material_override
-				if tmat is ShaderMaterial:
-					(tmat as ShaderMaterial).set_shader_parameter("fast_terrain", use_fast_t)
-					(tmat as ShaderMaterial).set_shader_parameter("use_macro", use_mac_t)
 		_update_terrain_chunk_lod(true)
 	if water_mesh_inst != null and is_instance_valid(water_mesh_inst):
 		water_mesh_inst.visibility_range_end = far_d + 1600.0
@@ -10692,6 +10817,7 @@ func _refresh_settings_labels() -> void:
 	_apply_analog_pedals_mode()
 	btn_gfx_preset.text = "QUALITY PRESET: " + GFX_PRESET_LABELS[clampi(gfx_preset, 0, GFX_PRESET_LABELS.size() - 1)]
 	btn_render_scale.text = "RENDER SCALE: " + RENDER_SCALE_LABELS[clampi(render_scale_idx, 0, RENDER_SCALE_LABELS.size() - 1)]
+	btn_dynamic_resolution.text = "DYNAMIC RESOLUTION: " + ("OFF" if dynamic_target_fps == 0 else "%d FPS" % dynamic_target_fps)
 	btn_anti_aliasing.text = "ANTI-ALIASING: " + AA_LABELS[clampi(aa_mode, 0, AA_LABELS.size() - 1)]
 	btn_shadows.text = "SHADOWS: " + SHADOW_LABELS[clampi(shadow_quality, 0, SHADOW_LABELS.size() - 1)]
 	btn_view_dist.text = "VIEW DISTANCE: " + VIEW_DIST_LABELS[clampi(view_distance_idx, 0, VIEW_DIST_LABELS.size() - 1)]
@@ -10718,7 +10844,6 @@ func _refresh_settings_labels() -> void:
 
 	_update_gauge_cluster_visibility()
 	_update_status_pill_display()
-	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if (camera_mode == View.COCKPIT) else SubViewport.UPDATE_DISABLED
 	_update_vehicle_lod_visibility()
 	if radial_menu.visible:
 		_sync_radial_state()
@@ -10731,6 +10856,8 @@ func _refresh_settings_labels() -> void:
 
 func _set_app_state(new_state: AppState) -> void:
 	app_state = new_state
+	if dynamic_target_fps > 0 and app_state != AppState.PLAYING:
+		_reset_dynamic_resolution()
 	active_touches.clear()
 	_orbit_touch_positions.clear()
 	_pinch_prev_dist = 0.0
@@ -11996,6 +12123,7 @@ func _process(delta: float) -> void:
 	if not _startup_ready:
 		return
 	_process_time_flow(delta)
+	_update_render_timing(delta)
 	var menu_scope := _menu_scope()
 	if menu_scope and using_gamepad_hud:
 		menu_nav.tick(menu_scope, delta)
@@ -12148,7 +12276,7 @@ func _process(delta: float) -> void:
 			gauge_cluster.set_indicators(brake_on, signals, hl_mode, fog_on, bcn_on)
 			gauge_cluster.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice)
 			gauge_cluster.set_values(spd, rpm, gear)
-			if camera_mode == View.COCKPIT:
+			if dash_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 				dash_gauges.set_indicators(brake_on, signals, hl_mode, fog_on, bcn_on)
 				dash_gauges.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice)
 				dash_gauges.set_values(spd, rpm, gear)
@@ -12170,11 +12298,8 @@ func _process(delta: float) -> void:
 			_photo_flash_timer = maxf(0.0, _photo_flash_timer - delta)
 			photo_flash_rect.color.a = clampf(_photo_flash_timer / 0.28, 0.0, 1.0) * 0.85
 			photo_flash_rect.visible = _photo_flash_timer > 0.005
-		if dash_viewport != null:
-			var want_dash_upd := SubViewport.UPDATE_ALWAYS if (camera_mode == View.COCKPIT) else SubViewport.UPDATE_DISABLED
-			if dash_viewport.render_target_update_mode != want_dash_upd:
-				dash_viewport.render_target_update_mode = want_dash_upd
-				_update_vehicle_lod_visibility()
+		if _lod_in_cockpit != (camera_mode == View.COCKPIT and not is_walking):
+			_update_vehicle_lod_visibility()
 		vehicle_audio.update_from_telemetry(t, time_scale, delta, camera_mode == View.COCKPIT)
 		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
@@ -12228,9 +12353,6 @@ func _process(delta: float) -> void:
 				var show_prof := (profiler_overlay_enabled or developer_mode) and (not photo_mode_active)
 				profiler_panel.visible = show_prof
 				var vp := get_viewport()
-				if vp != null and _prof_measure_enabled != show_prof:
-					_prof_measure_enabled = show_prof
-					RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), show_prof)
 				if show_prof and profiler_label != null:
 					var dc := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 					var objs := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
@@ -13079,7 +13201,7 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 		3: # CHROME
 			met_add = 0.65; rgh_ovr = 0.08
 	for sm in slot.get("paintable_mats", []):
-		if sm is ShaderMaterial and (sm as ShaderMaterial).shader == flex_std_shader:
+		if sm is ShaderMaterial:
 			(sm as ShaderMaterial).set_shader_parameter("paint_tint", tint)
 			(sm as ShaderMaterial).set_shader_parameter("paint_metallic_add", met_add)
 			(sm as ShaderMaterial).set_shader_parameter("paint_roughness_override", rgh_ovr)
@@ -13097,8 +13219,6 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 			continue
 		var is_cfg_hid: bool = hidden_map.has(mi.name)
 		mi.set_meta("configurator_hidden", is_cfg_hid)
-		var is_shred_hid: bool = mi.has_meta("ror_shred_hidden") and bool(mi.get_meta("ror_shred_hidden"))
-		mi.visible = (not is_cfg_hid) and (not is_shred_hid)
 	_update_vehicle_lod_visibility()
 
 	if cur.has("panel_mask") and sim_node != null:
@@ -13532,6 +13652,8 @@ func _enter_photo_mode() -> void:
 	if is_walking or app_state != AppState.PLAYING:
 		return
 	photo_mode_active = true
+	if dynamic_target_fps > 0:
+		_reset_dynamic_resolution()
 	_photo_prev_frozen = physics_frozen
 	if not physics_frozen:
 		physics_frozen = true

@@ -627,6 +627,7 @@ const KEY_PREFIX_EN_TO_RU := {
 	"MIRRORS": "ЗЕРКАЛА",
 	"FPS LIMIT": "ЛИМИТ FPS",
 	"QUALITY PRESET": "ПРЕСЕТ ГРАФИКИ",
+	"DYNAMIC RESOLUTION": "ДИНАМИЧЕСКОЕ РАЗРЕШЕНИЕ",
 	"RENDER SCALE": "МАСШТАБ РЕНДЕРА",
 	"SHADOWS": "ТЕНИ",
 	"VIEW DISTANCE": "ДАЛЬНОСТЬ ПРОРИСОВКИ",
