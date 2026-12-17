@@ -900,6 +900,11 @@ func _on_install_complete(hub_id: String, res: Dictionary) -> void:
 			t["progress"] = 1.0
 			t["error"] = ""
 			task_updated.emit(hub_id, t.duplicate())
+			# Compatibility analysis runs here, on the main thread, after the worker finished:
+			# RoRSimulationNode calls are not thread-safe. Result is cached in vehicle.json.
+			var cat := str(res.get("category", "")).to_lower()
+			if cat not in ["map", "assetpack"] and not str(res.get("dir", "")).is_empty():
+				res["compat_summary"] = ModImporter.analyze_installed_vehicle_mod(str(res.get("dir", "")), sim_node)
 			if on_mod_installed_cb.is_valid():
 				on_mod_installed_cb.call(res)
 			mod_installed.emit(hub_id, str(res.get("id", "")), res)

@@ -56,6 +56,7 @@ struct FlexBodyDef
     Ogre::Vector3 rotDeg = Ogre::Vector3::ZERO;
     std::string meshName;
     std::vector<NodeNum_t> forsetNodes;
+    int cameraMode = -2; // flexbody_camera_mode: -2 always, -1 exterior only, >=0 cinecam index
 };
 
 struct PropDef
@@ -70,6 +71,7 @@ struct PropDef
     std::string steerMeshName;
     Ogre::Vector3 steerOffset = Ogre::Vector3::ZERO;
     float steerMaxAngle = 450.0f;
+    int cameraMode = -2; // prop_camera_mode: -2 always, -1 exterior only, >=0 cinecam index
 };
 
 struct FlexLocator

@@ -18,6 +18,7 @@
 #include "Engine.h"
 #include "FlexBody.h"
 #include "PointColDetector.h"
+#include "RoRTruckCompat.h"
 
 #include <memory>
 #include <string>
@@ -28,6 +29,18 @@ namespace RoR {
 
 class Collisions;
 struct InterActorImpactAccum;
+
+// Render-only inputs copied before the workers start. No scene objects on workers.
+struct FlexRenderOptions
+{
+    std::vector<uint8_t> hidden;
+    float tolerance = 0.f;
+    bool skip = false;
+};
+
+// Where the steering command comes from. Keyboard and Analog follow RoR's
+// CalcHydros; Touch is a faster button response for mobile screen zones.
+enum class SteerInput : uint8_t { Keyboard = 0, Analog = 1, Touch = 2 };
 
 class Actor
 {
@@ -41,7 +54,8 @@ public:
         const Ogre::Vector3& spawnPos,
         const Ogre::Quaternion& spawnRot = Ogre::Quaternion::IDENTITY,
         const std::string& torqueModelsText = "",
-        const std::string& inertiaModelsText = "");
+        const std::string& inertiaModelsText = "",
+        const std::string& sectionConfig = "");
 
     bool LoadFromTruckFile(
         const std::string& filePath,
@@ -103,14 +117,14 @@ public:
     void ApplyExternalBlastImpulse(const Ogre::Vector3& blastOrigin, float blastRadius = 16.0f, float blastStrength = 26.0f);
     std::string GetDrivetrainString() const;
     void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
-    void UpdateFlexBodies();
+    void UpdateFlexBodies(const FlexRenderOptions* options = nullptr);
     bool HasFlexBodies() const { return !ar_flexbodies.empty() || !ar_wheel_visuals.empty() || !ar_prop_defs.empty(); }
     bool HasEngine() const { return ar_engine != nullptr; }
 
     // Control inputs
     void SetThrottle(float throttle);
     void SetBrake(float brake);
-    void SetSteering(float steer);
+    void SetSteering(float steer, SteerInput src = SteerInput::Keyboard);
     void SetParkingBrake(bool engaged);
     void ToggleParkingBrake();
     void SetReverse(bool reverse);
@@ -237,6 +251,8 @@ public:
         mutable bool  smoothInit = false;
         mutable int   prevGear = 0;
         mutable float shiftTimer = 0.0f;
+        std::string eventName;   // source:event -> upper-case input event name (e.g. COMMANDS_05)
+        int eventCmdKey = -1;    // command key for COMMANDS_NN events, -1 = other event
     };
 
     struct CommandBeamRef
@@ -260,6 +276,12 @@ public:
         float longBound = 1.0f;
         std::vector<int> beamIndices;
         std::vector<CommandBeamRef> beamRefs;
+        // Metadata for adaptive mechanism menus (computed at load)
+        std::string rawDescription;      // description field exactly as in commands2/rotators2
+        std::string motion = "mixed";    // vertical | lateral | longitudinal | rotation | mixed
+        int group = -1;                  // pairs sharing nodes share a group index
+        float lengthMin = 0.0f;          // metres (beam length range; 0 for rotators)
+        float lengthMax = 0.0f;
     };
 
     struct SlideNodeDef
@@ -313,6 +335,10 @@ public:
         float maxStress = 100000.0f;
         int group = -1;
         bool invisible = false;
+        // upstream ActorSpawner::ProcessTie: the tie beam uses the active set_beam_defaults
+        float beamSpring = 9000000.0f;
+        float beamDamp = 12000.0f;
+        float beamBreak = 1000000.0f;
     };
 
     struct RopeDef
@@ -362,12 +388,23 @@ public:
         int shortBoundKey = 0;
         int longBoundKey = 0;
         bool engineTrigger = false;
-        bool hookToggle = false;
+        bool hookToggle = false;  // 'h' or 'H'
+        bool hookUnlock = false;  // 'h': unlocks hook group <short/long action> when the bound is passed
+        bool hookLock = false;    // 'H': locks hook group <short/long action> when the bound is passed
         bool blocker = false;
         bool autoLock = false;
         float boundaryTimer = 0.0f;
         bool triggered = false;
     };
+
+    // Hook lock/unlock requested by 'H'/'h' triggers (upstream MSG_SIM_ACTOR_LINKING_REQUESTED HOOK_LOCK/UNLOCK)
+    struct PendingHookRequest
+    {
+        int group = -1;
+        bool lock = false;
+        bool operator==(const PendingHookRequest& o) const { return group == o.group && lock == o.lock; }
+    };
+    std::vector<PendingHookRequest> m_pending_hook_requests;
 
     struct AnimatorDef
     {
@@ -425,6 +462,7 @@ public:
     float ComputeCommandPairProgress(const CommandPairInfo& cp) const;
     int   GetCommandPairMovingDir(const CommandPairInfo& cp) const;
 
+    float GetMinGroundContactHeight() const; // upstream getMinHeight(skip_virtual_nodes=true)
     Ogre::Vector3 ComputeSpawnPosForTarget(const Ogre::Vector3& targetGroundPos, const Ogre::Quaternion& targetRot) const;
     void  TranslateAndRotateInPlace(const Ogre::Vector3& deltaPos, float deltaYawRad, bool levelUpright = false);
     void  TeleportTo(const Ogre::Vector3& targetGroundPos, float targetYawRad, bool resetDamage = false);
@@ -455,6 +493,13 @@ public:
     void  RecalculateNodeMasses();
     void  CalculateAveragePosition();
     void  UpdateBoundingBoxes();
+    // Upstream `collisionboxes`: per-box AABBs used to cull actor-actor collision pairs
+    // (ActorManager::CheckActorCollAabbIntersect). Boxes are refreshed on demand.
+    bool  HasCollisionBoxes() const { return !ar_collision_box_nodes.empty(); }
+    void  UpdateCollisionBoundingBoxes();
+    static bool CheckCollAabbIntersect(Actor& a, Actor& b);
+    // End of LoadFromTruckText: collision box node lists, command-pair metadata, report notes.
+    void  FinalizeTruckMetadata(int numCollisionBoxes);
     void  UpdatePhysicsOrigin();
     void  CalcNodeConnectivityGraph();
 
@@ -559,6 +604,9 @@ public:
     float                      ar_hydro_dir_command = 0.0f;
     float                      ar_hydro_dir_state = 0.0f;
     float                      ar_hydro_dir_wheel_display = 0.0f;
+    // Effective source of the last command. Partial deflection is always Analog.
+    SteerInput                 ar_steer_input = SteerInput::Keyboard;
+    // True for button sources (Keyboard, Touch); derived from ar_steer_input.
     bool                       ar_hydro_speed_coupling_active = true;
     bool                       ar_hydro_speed_coupling_enabled = true;
     float                      ar_steering_sensitivity = 1.0f;
@@ -615,6 +663,11 @@ public:
     std::vector<std::vector<int>> ar_node_to_beam_connections;
 
     Ogre::AxisAlignedBox       ar_bounding_box;
+    std::vector<std::vector<NodeNum_t>> ar_collision_box_nodes;      // collisionboxes: nodes per box
+    std::vector<Ogre::AxisAlignedBox>   ar_collision_bounding_boxes; // collisionboxes: current padded AABBs
+    // Truck-file compatibility report produced by LoadFromTruckText (truth of what was consumed)
+    TruckCompatReport          ar_compat;
+    std::string                ar_section_config;               // active section config ("" = none)
     bool                       ar_simplified_physics = false;
     bool                       ar_disable_aerodyn_turbulent_drag = false;
     bool                       m_has_fusedrag = false;
@@ -649,6 +702,9 @@ public:
     bool                            ar_import_commands = false;
     bool                            ar_lockgroup_default_nolock = false;
     float                           ar_tyre_pressure = 50.0f;
+    // Non-upstream tread pressure limit on tyre contact force. Off by default
+    // so RoR mods handle as upstream; kept across SoftReset.
+    bool                            ar_tyre_load_sensitivity = false;
     float                           ar_speedo_max_kph = 140.0f;
     std::vector<float>              ar_wheel_pressure;
     std::vector<bool>               ar_wheel_punctured;
@@ -815,6 +871,15 @@ public:
     void                       RepairTyres();
     void                       Refuel(float amountFrac = 1.0f);
     int                        GetPuncturedWheelCount() const;
+    struct LandingLegPair
+    {
+        int pairIdx = -1;
+        int retractKey = 0; // key that lifts the support feet off the ground
+        int extendKey = 0;
+    };
+    // Trailer support legs / jacks: command pairs whose description names them (leg/stand/support/...), or - for
+    // undescribed commands on non-driveable actors - pairs whose beams end on a low non-tyre ground-contact node.
+    std::vector<LandingLegPair> FindLandingLegPairs() const;
     int                        FindLandingLegCommandPair() const;
     bool                       SetLandingLegsExtended(bool extended);
     bool                       AreLandingLegsExtended() const;
@@ -838,6 +903,7 @@ private:
     void ApplyTransferDrive();
     void CalcWheels(bool doUpdate, int num_steps);
     void CalcShocks(bool doUpdate, int num_steps);
+    void UpdateSteering();
     void CalcHydros();
     void CalcCommands(bool doUpdate);
     void CalcSlideNodes();

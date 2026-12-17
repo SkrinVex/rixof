@@ -475,6 +475,10 @@ func announce_local_vehicle(spawn_pos: Vector3 = Vector3.ZERO, spawn_yaw: float 
 		"spawn_pos": [pos.x, pos.y, pos.z],
 		"spawn_yaw": spawn_yaw,
 	}
+	# RoR sectionconfig variant. Older clients ignore the extra key.
+	var sec_cfg := str(info.get("section_config", ""))
+	if not sec_cfg.is_empty():
+		vdesc["section_config"] = sec_cfg
 	_send_json({"type": "vehicle_spawn", "vehicle": vdesc})
 	_send_local_state_now()
 
@@ -909,6 +913,10 @@ func _spawn_or_replace_peer_vehicle(peer_id: int, vdesc: Dictionary) -> void:
 
 	p["is_proxy"] = bool(res.get("is_proxy", false))
 	p["pending_hub_id"] = str(res.get("need_hub_download", ""))
+	if not p["is_proxy"]:
+		# Same RoR section config as the sender; proxies keep their own default.
+		entry = entry.duplicate()
+		entry["_section_config"] = str(vdesc.get("section_config", ""))
 	p["status_tag"] = str(res.get("status_tag", ""))
 
 	var sp_arr: Array = vdesc.get("spawn_pos", [0.0, 0.0, 0.0])

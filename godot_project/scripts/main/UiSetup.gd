@@ -1,0 +1,605 @@
+extends RefCounted
+## One-shot UI wiring at startup: theme/safe-area styling, connecting all scene UI signals,
+## and the photo-mode overlay.
+## Functions moved out of Main.gd verbatim; Main keeps thin forwarding stubs with the same names.
+## All scene state still lives on Main and is accessed through `main`.
+
+var main: Main
+
+
+func _init(m: Main) -> void:
+	main = m
+
+
+func _apply_safe_area_and_theme() -> void:
+	# Apply global industrial theme across UILayer (excluding BootSplashOverlay!)
+	var ui_theme := RixofUI.get_theme()
+	for child in main.ui_layer.get_children():
+		if child is Control and child.name != "BootSplashOverlay":
+			(child as Control).theme = ui_theme
+
+	main._apply_safe_area_margins()
+
+	main._style_panel(main.gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 12, 10, 0)
+	main._style_panel(main.map_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
+	main._style_panel(main.vehicle_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
+	main._style_panel(main.specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 14, 12, 0)
+	main._style_panel(main.settings_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	main._style_panel(main.pause_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	for modal_p in [main.map_selector_panel, main.vehicle_selector_panel, main.settings_panel, main.pause_panel]:
+		RixofUI.add_edge_accent(modal_p, "top", RixofUI.COL_ACCENT, 3.0)
+
+	# Industrial HUD TopBar: flat graphite StatusPill + monolithic right-docked ActionPill
+	main.status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 2, 10, 14, 6, 6))
+	main.damage_panel.add_theme_stylebox_override("panel", RixofUI.box(Color(0, 0, 0, 0), 0, 0, 0, 0, 0))
+	for drawer in [main.slowmo_dropdown, main.signals_dropdown, main.vehicle_panel, main.commands_panel]:
+		drawer.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.92), 2, 0, 0, 2, 14, 14, 12, 12))
+		RixofUI.add_edge_accent(drawer, "top", RixofUI.COL_ACCENT, 3.0)
+
+	# Tabular monospace typography on all live numeric HUD readouts
+	RixofUI.apply_mono(main.telemetry_label, false)
+	RixofUI.apply_mono(main.damage_badge, true)
+	RixofUI.apply_mono(main.slowmo_btn, true)
+	RixofUI.apply_mono(main.switch_car_btn, true)
+	RixofUI.apply_mono(main.slowmo_label, true)
+	var author_badge := main.main_menu_panel.get_node_or_null("VBox/AuthorBadge") as Control
+	if author_badge != null:
+		RixofUI.apply_mono(author_badge, true)
+
+	var accent := RixofUI.COL_ACCENT
+	var accent_h := RixofUI.COL_ACCENT_HOVER
+	var neutral := RixofUI.COL_ASPHALT
+	var neutral_h := RixofUI.COL_ASPHALT_HOVER
+
+	# Main Menu: primary amber PLAY + frameless transparent sidebar items with 3px hover accent bar
+	RixofUI.style_accent_button(main.get_node("UILayer/MainMenuPanel/VBox/BtnPlay"), 2, 18, 12)
+	RixofUI.style_sidebar_item(main.btn_menu_garage, false)
+	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnSettings"), false)
+	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnExit"), true)
+
+	RixofUI.style_accent_button(main.btn_map_load, 2)
+	main._style_button(main.btn_map_back, neutral, neutral_h, 2)
+	RixofUI.style_accent_button(main.btn_vehicle_spawn_new, 2)
+	main._style_button(main.btn_vehicle_replace, neutral, neutral_h, 2)
+	main._style_button(main.btn_vehicle_back, neutral, neutral_h, 2)
+
+	for b in [
+		main.btn_tab_gameplay, main.btn_tab_graphics, main.btn_tab_audio, main.btn_tab_gamepad,
+		main.btn_sens_down, main.btn_sens_up, main.btn_scale_down, main.btn_scale_up, main.btn_gearbox_mode, main.btn_auto_start,
+		main.btn_gfx_preset, main.btn_render_scale, main.btn_dynamic_resolution, main.btn_anti_aliasing, main.btn_shadows, main.btn_view_dist,
+		main.btn_beam_mode, main.btn_tire_smoke, main.btn_skidmarks,
+		main.btn_dz_down, main.btn_dz_up, main.btn_lin_down, main.btn_lin_up,
+		main.btn_gp_layout, main.btn_gp_autohide, main.btn_gp_rumble,
+		main.settings_back_btn
+	]:
+		main._style_button(b, neutral, neutral_h, 2)
+	RixofUI.style_accent_button(main.get_node("UILayer/PausePanel/VBox/BtnResume"), 2)
+	for b in [
+		main.get_node("UILayer/PausePanel/VBox/BtnPauseReset"),
+		main.get_node("UILayer/PausePanel/VBox/BtnPauseVehicles"),
+		main.get_node("UILayer/PausePanel/VBox/BtnPauseMaps"),
+		main.get_node("UILayer/PausePanel/VBox/BtnPauseSettings"),
+	]:
+		main._style_button(b, neutral, neutral_h, 2)
+	RixofUI.style_danger_button(main.get_node("UILayer/PausePanel/VBox/BtnPauseMenu"), 2)
+
+	# Monolithic right-docked TopBar buttons + thin low-alpha vertical dividers
+	main._style_topbar_btn(main.radial_btn, false, true)
+	for b in [main.cam_btn, main.switch_car_btn, main.slowmo_btn, main.signals_btn, main.reset_btn, main.pause_btn, main.menu_btn]:
+		main._style_topbar_btn(b, false, false)
+	main._rebuild_topbar_separators()
+	for b in [
+		main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn01"),
+		main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn025"),
+		main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn05"),
+		main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn10"),
+		main.btn_sig_left,
+		main.btn_sig_hazard,
+		main.btn_sig_right,
+		main.btn_veh_close,
+		main.btn_power_toggle,
+		main.btn_engine_toggle,
+		main.btn_cmd_close,
+		main.btn_cmd_all_close,
+	]:
+		main._style_button(b, neutral, neutral_h, 2, 6, 4)
+	RixofUI.style_accent_button(main.btn_cmd_all_open, 2, 6, 4)
+	# Translucent borderless mobile touch controls (34% idle alpha, 85% amber/red pressed)
+	main._style_button(main.btn_gear_up, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
+	main._style_button(main.btn_gear_down, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
+
+	main._style_pad(main.btn_steer_left, 3)
+	main._style_pad(main.btn_steer_right, 3)
+	main._style_pad(main.btn_handbrake, 3)
+	main._style_pad(main.btn_clutch, 3)
+	main._style_pad(main.btn_reverse, 3)
+	main._style_pad(main.btn_brake, 3)
+	main._style_pad(main.btn_gas, 3)
+	for rib_parent in [main.btn_brake.get_node_or_null("VBox"), main.btn_gas.get_node_or_null("VBox")]:
+		if rib_parent != null:
+			for r in rib_parent.get_children():
+				if r is ColorRect:
+					(r as ColorRect).color = Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.62)
+	main._select_settings_tab(0)
+
+func _connect_ui_signals() -> void:
+	# BeamNG Main Menu flow: PLAY -> Map Selector -> Load & Drive!
+	main.get_node("UILayer/MainMenuPanel/VBox/BtnPlay").pressed.connect(func():
+		main.return_state = Main.AppState.MENU
+		main.pending_terrain_idx = main.selected_terrain_idx
+		main._refresh_selector_highlights()
+		main._set_app_state(Main.AppState.MAP_SELECT)
+	)
+	main.btn_menu_garage.pressed.connect(func():
+		main.return_state = Main.AppState.MENU
+		main.pending_vehicle_idx = main.selected_vehicle_idx
+		main.pending_config_idx = main.selected_config_idx
+		main.garage_showing_configs = false
+		main._rebuild_vehicle_grid()
+		main._refresh_selector_highlights()
+		main._set_app_state(Main.AppState.VEHICLE_SELECT)
+	)
+	main.get_node("UILayer/MainMenuPanel/VBox/BtnSettings").pressed.connect(func():
+		main.return_state = Main.AppState.MENU
+		main._refresh_gamepad_presence()
+		main._set_app_state(Main.AppState.SETTINGS)
+	)
+	main.get_node("UILayer/MainMenuPanel/VBox/BtnExit").pressed.connect(func(): main.get_tree().quit())
+
+	# Map selector actions
+	main.btn_map_back.pressed.connect(func(): main._set_app_state(main.return_state))
+	main.btn_map_load.pressed.connect(func():
+		var need_reload := (main.pending_terrain_idx != main.loaded_terrain_idx) or (main.sim_node.get_vehicle_count() == 0)
+		main.selected_terrain_idx = main.pending_terrain_idx
+		if need_reload:
+			main._load_selected_terrain()
+			main._load_initial_vehicle()
+			main.sim_node.step_exact_substeps(700)
+			main._update_all_vehicle_visuals()
+		main.cam_orbit_yaw = 0.0
+		main.cam_orbit_pitch = 0.22
+		main._set_app_state(Main.AppState.PLAYING)
+	)
+
+	# Vehicle selector actions (BeamNG 2-step Garage: Models -> Configurations -> Replace / Spawn New!)
+	main.btn_vehicle_back.pressed.connect(func():
+		if main.garage_showing_configs:
+			main.garage_showing_configs = false
+			main._rebuild_vehicle_grid()
+			main._refresh_selector_highlights()
+		else:
+			main._set_app_state(main.return_state)
+	)
+	main.btn_vehicle_replace.pressed.connect(func():
+		if main._replace_active_vehicle(main.pending_vehicle_idx, main.pending_config_idx):
+			main.cam_orbit_yaw = 0.0
+			main.cam_orbit_pitch = 0.22
+			main._set_app_state(Main.AppState.PLAYING)
+	)
+	main.btn_vehicle_spawn_new.pressed.connect(func():
+		var was_fc_spawn: bool = main._pending_spawn_at_freecam
+		if main._spawn_additional_vehicle(main.pending_vehicle_idx, main.pending_config_idx):
+			if not was_fc_spawn:
+				main.cam_orbit_yaw = 0.0
+				main.cam_orbit_pitch = 0.22
+			main._set_app_state(Main.AppState.PLAYING)
+			if was_fc_spawn:
+				main._show_hud_toast("VEHICLE SPAWNED AT CROSSHAIR")
+	)
+
+	# Floating Commands & Vehicle Panels + Pull-Out Signals Bar actions
+	main.btn_cmd_close.pressed.connect(func(): main.commands_panel.visible = false)
+	main.btn_cmd_all_open.pressed.connect(func(): main._set_all_onepress_commands(true))
+	main.btn_cmd_all_close.pressed.connect(func(): main._set_all_onepress_commands(false))
+
+	main.btn_veh_close.pressed.connect(func(): main.vehicle_panel.visible = false)
+	main.btn_power_toggle.pressed.connect(func():
+		var next_pwr: bool = not main.sim_node.has_ignition_contact()
+		main.sim_node.set_ignition_contact(next_pwr)
+		if not next_pwr:
+			main.vehicle_audio.stop_engine_audio()
+		main._last_blinker_ui_state = -1
+		main._refresh_signals_ui()
+		main._refresh_vehicle_panel()
+	)
+	main.btn_engine_toggle.pressed.connect(func():
+		if not main.sim_node.has_ignition_contact():
+			return
+		if main.sim_node.is_engine_running():
+			main.sim_node.stop_engine_keep_power()
+			main.vehicle_audio.stop_engine_audio()
+		else:
+			# Authentic RoR 2-stage starter crank (spins real m_starter torque until RPM catches idle!)
+			main.sim_node.set_starter(true)
+			main.vehicle_audio.play_starter()
+		main._refresh_vehicle_panel()
+	)
+
+	main.signals_btn.pressed.connect(func():
+		main.signals_dropdown.visible = not main.signals_dropdown.visible
+		if main.signals_dropdown.visible:
+			main.slowmo_dropdown.visible = false
+			main.commands_panel.visible = false
+			main.vehicle_panel.visible = false
+			main.radial_menu.visible = false
+			main._last_blinker_ui_state = -1
+			main._refresh_signals_ui()
+	)
+	main.btn_headlights.pressed.connect(func():
+		main.sim_node.cycle_headlight_mode()
+		main._update_all_vehicle_visuals()
+		main._update_road_headlights()
+		main._last_blinker_ui_state = -1
+		main._refresh_signals_ui()
+	)
+	if main.btn_fog_lights == null and main.signals_dropdown != null:
+		var sig_hbox := main.signals_dropdown.get_node_or_null("HBox")
+		if sig_hbox != null:
+			main.signals_dropdown.offset_left = -388.0
+			main.btn_headlights.custom_minimum_size = Vector2(72, 44)
+			main.btn_fog_lights = Button.new()
+			main.btn_fog_lights.name = "BtnFogLights"
+			main.btn_fog_lights.custom_minimum_size = Vector2(56, 44)
+			main.btn_fog_lights.add_theme_font_size_override("font_size", 12)
+			main.btn_fog_lights.text = "FOG"
+			main.btn_fog_lights.pressed.connect(func():
+				main.sim_node.toggle_fog_lights()
+				main._update_all_vehicle_visuals()
+				main._update_road_headlights()
+				main._last_blinker_ui_state = -1
+				main._refresh_signals_ui()
+			)
+			sig_hbox.add_child(main.btn_fog_lights)
+			sig_hbox.move_child(main.btn_fog_lights, 1)
+
+			main.btn_beacons = Button.new()
+			main.btn_beacons.name = "BtnBeacons"
+			main.btn_beacons.custom_minimum_size = Vector2(56, 44)
+			main.btn_beacons.add_theme_font_size_override("font_size", 12)
+			main.btn_beacons.text = "BCN"
+			main.btn_beacons.pressed.connect(func():
+				main.sim_node.toggle_beacons()
+				main._update_all_vehicle_visuals()
+				main._last_blinker_ui_state = -1
+				main._refresh_signals_ui()
+			)
+			sig_hbox.add_child(main.btn_beacons)
+			sig_hbox.move_child(main.btn_beacons, 2)
+	main.btn_sig_left.pressed.connect(func():
+		main.sim_node.toggle_blinker_mode(1)
+		main._update_all_vehicle_visuals()
+		main._last_blinker_ui_state = -1
+		main._refresh_signals_ui()
+	)
+	main.btn_sig_hazard.pressed.connect(func():
+		main.sim_node.toggle_blinker_mode(3)
+		main._update_all_vehicle_visuals()
+		main._last_blinker_ui_state = -1
+		main._refresh_signals_ui()
+	)
+	main.btn_sig_right.pressed.connect(func():
+		main.sim_node.toggle_blinker_mode(2)
+		main._update_all_vehicle_visuals()
+		main._last_blinker_ui_state = -1
+		main._refresh_signals_ui()
+	)
+
+	# Settings tabs & options
+	main.btn_tab_gameplay.pressed.connect(func(): main._select_settings_tab(0))
+	main.btn_tab_graphics.pressed.connect(func(): main._select_settings_tab(1))
+	main.btn_tab_audio.pressed.connect(func(): main._select_settings_tab(2))
+	main.btn_tab_gamepad.pressed.connect(func(): main._select_settings_tab(3))
+	main.btn_dz_down.pressed.connect(func():
+		main.gamepad_deadzone = clampf(main.gamepad_deadzone - 0.02, 0.02, 0.35)
+		main._refresh_gamepad_labels()
+	)
+	main.btn_dz_up.pressed.connect(func():
+		main.gamepad_deadzone = clampf(main.gamepad_deadzone + 0.02, 0.02, 0.35)
+		main._refresh_gamepad_labels()
+	)
+	main.btn_lin_down.pressed.connect(func():
+		main.gamepad_linearity = clampf(main.gamepad_linearity - 0.1, 0.6, 2.2)
+		main._refresh_gamepad_labels()
+	)
+	main.btn_lin_up.pressed.connect(func():
+		main.gamepad_linearity = clampf(main.gamepad_linearity + 0.1, 0.6, 2.2)
+		main._refresh_gamepad_labels()
+	)
+	main.btn_gp_layout.pressed.connect(func():
+		main.gamepad_layout = (main.gamepad_layout + 1) % 2
+		main._refresh_gamepad_labels()
+	)
+	main.btn_gp_autohide.pressed.connect(func():
+		main.gamepad_auto_hide_touch = not main.gamepad_auto_hide_touch
+		main._refresh_gamepad_labels()
+		main._update_touch_controls_visibility()
+	)
+	main.btn_gp_rumble.pressed.connect(func():
+		main.gamepad_rumble = not main.gamepad_rumble
+		main._refresh_gamepad_labels()
+	)
+	main.btn_auto_start.pressed.connect(func():
+		main.auto_start_engine = not main.auto_start_engine
+		main._refresh_settings_labels()
+	)
+	main._build_analog_pedals_ui_and_toggle()
+	main.btn_sens_down.pressed.connect(func():
+		main.steering_sensitivity = clampf(main.steering_sensitivity - 0.1, 0.5, 2.0)
+		main.sim_node.set_steering_sensitivity(main.steering_sensitivity)
+		main._refresh_settings_labels()
+	)
+	main.btn_sens_up.pressed.connect(func():
+		main.steering_sensitivity = clampf(main.steering_sensitivity + 0.1, 0.5, 2.0)
+		main.sim_node.set_steering_sensitivity(main.steering_sensitivity)
+		main._refresh_settings_labels()
+	)
+	main.btn_scale_down.pressed.connect(func():
+		if main.ui_scale_auto:
+			main.ui_scale_auto = false
+			main.ui_scale_manual = clampf(snappedf(main.ui_scale_effective - 0.05, 0.05), 0.75, 1.35)
+		else:
+			var next_s := snappedf(main.ui_scale_manual - 0.05, 0.05)
+			if next_s < 0.75:
+				main.ui_scale_auto = true
+			else:
+				main.ui_scale_manual = next_s
+		main._apply_hud_scale()
+		main._refresh_settings_labels()
+	)
+	main.btn_scale_up.pressed.connect(func():
+		if main.ui_scale_auto:
+			main.ui_scale_auto = false
+			main.ui_scale_manual = clampf(snappedf(main.ui_scale_effective + 0.05, 0.05), 0.75, 1.35)
+		else:
+			var next_s := snappedf(main.ui_scale_manual + 0.05, 0.05)
+			if next_s > 1.35:
+				main.ui_scale_auto = true
+			else:
+				main.ui_scale_manual = next_s
+		main._apply_hud_scale()
+		main._refresh_settings_labels()
+	)
+	main.vol_slider.value_changed.connect(func(v: float):
+		main.sound_volume = clampf(v / 100.0, 0.0, 1.0)
+		main.vehicle_audio.set_master_volume(main.sound_volume)
+		main.vol_val_label.text = "%d%%" % int(round(main.sound_volume * 100.0))
+	)
+	main.btn_gearbox_mode.pressed.connect(func():
+		main.gearbox_mode = 2 if main.gearbox_mode == 0 else 0
+		main.sim_node.set_gearbox_mode(main.gearbox_mode)
+		main._refresh_settings_labels()
+	)
+	main.btn_gfx_preset.pressed.connect(func():
+		var next_preset: int = (main.gfx_preset + 1) % 4 if main.gfx_preset < 4 else 2
+		main._apply_graphics_preset(next_preset)
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_render_scale.pressed.connect(func():
+		main.render_scale_idx = (main.render_scale_idx + 1) % Main.RENDER_SCALE_VALUES.size()
+		main._sync_gfx_preset_state()
+		main._apply_graphics_settings()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_dynamic_resolution.pressed.connect(func():
+		var idx := Main.DYNAMIC_TARGETS.find(main.dynamic_target_fps)
+		main.dynamic_target_fps = Main.DYNAMIC_TARGETS[(idx + 1) % Main.DYNAMIC_TARGETS.size()]
+		main._reset_dynamic_resolution()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_anti_aliasing.pressed.connect(func():
+		main.aa_mode = (main.aa_mode + 1) % Main.AA_LABELS.size()
+		main._apply_graphics_settings()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_shadows.pressed.connect(func():
+		main.shadow_quality = (main.shadow_quality + 1) % 3
+		main._sync_gfx_preset_state()
+		main._apply_graphics_settings()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_view_dist.pressed.connect(func():
+		main.view_distance_idx = (main.view_distance_idx + 1) % Main.VIEW_DIST_FAR.size()
+		main._sync_gfx_preset_state()
+		main._apply_graphics_settings()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_beam_mode.pressed.connect(func():
+		main.overlay_mode = (main.overlay_mode + 1) % Main.OVERLAY_MODES.size()
+		main._apply_overlay_mode()
+		main._update_all_vehicle_visuals()
+		main._update_xray_telemetry_hud()
+		main._refresh_settings_labels()
+	)
+	main.btn_tire_smoke.pressed.connect(func():
+		main.tire_smoke_quality = (main.tire_smoke_quality + 1) % 4
+		main.tire_effects.set_smoke_quality(main.tire_smoke_quality)
+		main._sync_gfx_preset_state()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.btn_skidmarks.pressed.connect(func():
+		main.skidmarks_quality = (main.skidmarks_quality + 1) % 4
+		main.tire_effects.set_skid_quality(main.skidmarks_quality)
+		main._sync_gfx_preset_state()
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	main.settings_back_btn.pressed.connect(func(): main._set_app_state(main.return_state))
+
+	# Radial menu signals
+	main.radial_menu.action_selected.connect(main._on_radial_action)
+	main.radial_menu.menu_closed.connect(func(): main._toggle_radial_menu(false))
+
+	# HUD TopBar buttons (Vehicle & Map spawning live inside Radial Menu!)
+	main.radial_btn.pressed.connect(func(): main._toggle_radial_menu(not main.radial_menu.visible))
+	main.cam_btn.pressed.connect(main._cycle_camera)
+	main.switch_car_btn.pressed.connect(func(): main._switch_next_vehicle())
+	main.slowmo_btn.pressed.connect(func():
+		main.slowmo_dropdown.visible = not main.slowmo_dropdown.visible
+		if main.slowmo_dropdown.visible:
+			main.radial_menu.visible = false
+	)
+	main.slowmo_slider.value_changed.connect(func(v: float): main._set_time_scale(v))
+	main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn01").pressed.connect(func(): main._set_time_scale(0.10))
+	main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn025").pressed.connect(func(): main._set_time_scale(0.25))
+	main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn05").pressed.connect(func(): main._set_time_scale(0.50))
+	main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn10").pressed.connect(func(): main._set_time_scale(1.00))
+	var sm_vbox := main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox") as VBoxContainer
+	if sm_vbox != null and main.btn_slowmo_pause == null:
+		main.btn_slowmo_pause = Button.new()
+		main.btn_slowmo_pause.name = "BtnSlowMoPause"
+		main.btn_slowmo_pause.custom_minimum_size = Vector2(0, 34)
+		main.btn_slowmo_pause.add_theme_font_size_override("font_size", 12)
+		main.btn_slowmo_pause.text = "ПАУЗА ФИЗИКИ (0x)" if main.language_code == "ru" else "PAUSE PHYSICS (0x)"
+		main._style_button(main.btn_slowmo_pause, Color(0.18, 0.22, 0.29, 0.96), Color(0.26, 0.32, 0.42, 1.0), 7, 8, 5)
+		main.btn_slowmo_pause.pressed.connect(func(): main._toggle_physics_freeze())
+		sm_vbox.add_child(main.btn_slowmo_pause)
+	main.reset_btn.pressed.connect(func():
+		main._reset_active_vehicle()
+	)
+	main.pause_btn.pressed.connect(func():
+		main._toggle_radial_menu(false)
+		main.slowmo_dropdown.visible = false
+		main._set_app_state(Main.AppState.PAUSED if main.app_state == Main.AppState.PLAYING else Main.AppState.PLAYING)
+	)
+	main.menu_btn.pressed.connect(func():
+		main._toggle_radial_menu(false)
+		main.slowmo_dropdown.visible = false
+		if main.mp_client != null and main.mp_client.in_room:
+			main.mp_client.leave_room("")
+		main._set_app_state(Main.AppState.MENU)
+	)
+
+	# Pause menu
+	main.get_node("UILayer/PausePanel/VBox/BtnResume").pressed.connect(func(): main._set_app_state(Main.AppState.PLAYING))
+	main.get_node("UILayer/PausePanel/VBox/BtnPauseReset").pressed.connect(func():
+		main._set_app_state(Main.AppState.PLAYING)
+		main._reset_active_vehicle()
+	)
+	main.get_node("UILayer/PausePanel/VBox/BtnPauseVehicles").pressed.connect(func():
+		main.return_state = Main.AppState.PAUSED
+		main.pending_vehicle_idx = main.selected_vehicle_idx
+		main.pending_config_idx = main.selected_config_idx
+		main.garage_showing_configs = false
+		main._rebuild_vehicle_grid()
+		main._refresh_selector_highlights()
+		main._set_app_state(Main.AppState.VEHICLE_SELECT)
+	)
+	main.get_node("UILayer/PausePanel/VBox/BtnPauseMaps").pressed.connect(func():
+		main.return_state = Main.AppState.PAUSED
+		main.pending_terrain_idx = main.selected_terrain_idx
+		main._refresh_selector_highlights()
+		main._set_app_state(Main.AppState.MAP_SELECT)
+	)
+	main.get_node("UILayer/PausePanel/VBox/BtnPauseSettings").pressed.connect(func():
+		main.return_state = Main.AppState.PAUSED
+		main._set_app_state(Main.AppState.SETTINGS)
+	)
+	main.get_node("UILayer/PausePanel/VBox/BtnPauseMenu").pressed.connect(func():
+		if main.mp_client != null and main.mp_client.in_room:
+			main.mp_client.leave_room("")
+		main._set_app_state(Main.AppState.MENU)
+	)
+
+	main.btn_gear_up.pressed.connect(func():
+		main.sim_node.shift_up()
+		main.is_reverse_engaged = (main.sim_node.get_current_gear() < 0)
+	)
+	main.btn_gear_down.pressed.connect(func():
+		main.sim_node.shift_down()
+		main.is_reverse_engaged = (main.sim_node.get_current_gear() < 0)
+	)
+
+# ----------------------------------------------------------------------------
+# Photo Mode + Optional RIXOF Watermark Frame + Gallery Export
+# ----------------------------------------------------------------------------
+func _build_photo_mode_overlay() -> void:
+	if main.photo_overlay != null or main.hud_root == null:
+		return
+	main.photo_overlay = Control.new()
+	main.photo_overlay.name = "PhotoModeOverlay"
+	main.photo_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.photo_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.photo_overlay.visible = false
+	main.hud_root.add_child(main.photo_overlay)
+
+	var bar := PanelContainer.new()
+	bar.name = "PhotoBar"
+	bar.anchor_left = 0.5
+	bar.anchor_right = 0.5
+	bar.anchor_top = 1.0
+	bar.anchor_bottom = 1.0
+	bar.offset_left = -250.0
+	bar.offset_right = 250.0
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.offset_top = -74.0
+	bar.offset_bottom = -16.0
+	main._style_panel(bar, Color(0.06, 0.08, 0.12, 0.88), Color(0.32, 0.38, 0.48, 0.72), 14, 12, 8, 1)
+	main.photo_overlay.add_child(bar)
+
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 10)
+	bar.add_child(hb)
+
+	main.photo_btn_capture = Button.new()
+	main.photo_btn_capture.name = "BtnPhotoCapture"
+	main.photo_btn_capture.text = "CAPTURE PHOTO"
+	main.photo_btn_capture.custom_minimum_size = Vector2(160, 42)
+	main.photo_btn_capture.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.photo_btn_capture, Color(0.92, 0.42, 0.12, 0.96), Color(1.0, 0.50, 0.18, 1.0), 9, 10, 5)
+	main.photo_btn_capture.pressed.connect(func(): main.capture_photo())
+	hb.add_child(main.photo_btn_capture)
+
+	main.photo_btn_pause = Button.new()
+	main.photo_btn_pause.name = "BtnPhotoPauseToggle"
+	main.photo_btn_pause.text = "RESUME" if main.physics_frozen else "PAUSE"
+	main.photo_btn_pause.custom_minimum_size = Vector2(118, 42)
+	main.photo_btn_pause.add_theme_font_size_override("font_size", 13)
+	main._style_button(main.photo_btn_pause, Color(0.15, 0.19, 0.26, 0.94), Color(0.24, 0.30, 0.40, 1.0), 9, 8, 5)
+	main.photo_btn_pause.pressed.connect(func():
+		main._toggle_physics_freeze()
+	)
+	hb.add_child(main.photo_btn_pause)
+
+	main.photo_btn_wm = Button.new()
+	main.photo_btn_wm.name = "BtnPhotoWatermarkToggle"
+	main.photo_btn_wm.text = "WATERMARK: " + ("ON" if main.photo_watermark_enabled else "OFF")
+	main.photo_btn_wm.custom_minimum_size = Vector2(168, 42)
+	main.photo_btn_wm.add_theme_font_size_override("font_size", 13)
+	main._style_button(main.photo_btn_wm, Color(0.15, 0.19, 0.26, 0.94), Color(0.24, 0.30, 0.40, 1.0), 9, 8, 5)
+	main.photo_btn_wm.pressed.connect(func():
+		main.photo_watermark_enabled = not main.photo_watermark_enabled
+		main._save_persistent_settings()
+		main._refresh_settings_labels()
+	)
+	hb.add_child(main.photo_btn_wm)
+
+	main.photo_btn_close = Button.new()
+	main.photo_btn_close.name = "BtnPhotoExit"
+	main.photo_btn_close.text = "EXIT"
+	main.photo_btn_close.custom_minimum_size = Vector2(96, 42)
+	main.photo_btn_close.add_theme_font_size_override("font_size", 13)
+	main._style_button(main.photo_btn_close, Color(0.20, 0.23, 0.30, 0.94), Color(0.32, 0.36, 0.44, 1.0), 9, 8, 5)
+	main.photo_btn_close.pressed.connect(func(): main._exit_photo_mode())
+	hb.add_child(main.photo_btn_close)
+
+	main.photo_watermark_overlay = Main.PHOTO_WATERMARK_SCRIPT.new()
+	main.photo_watermark_overlay.name = "PhotoWatermarkOverlay"
+	main.photo_watermark_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.photo_watermark_overlay.visible = false
+	main.hud_root.add_child(main.photo_watermark_overlay)
+
+	main.photo_flash_rect = ColorRect.new()
+	main.photo_flash_rect.name = "PhotoFlash"
+	main.photo_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.photo_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.photo_flash_rect.color = Color(1.0, 1.0, 1.0, 0.0)
+	main.photo_flash_rect.visible = false
+	main.hud_root.add_child(main.photo_flash_rect)

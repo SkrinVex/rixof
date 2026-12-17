@@ -68,6 +68,7 @@ struct node_t
         nd_cinecam_node = false;
         nd_damaged = false;
 
+        nd_tread_load = nd_lateral_speed = 0.f;
         nd_avg_collision_slip = 0.0f;
         nd_last_collision_slip = Ogre::Vector3::ZERO;
         nd_last_collision_force = Ogre::Vector3::ZERO;
@@ -110,6 +111,8 @@ struct node_t
     Ogre::Real      buoyancy;
     Ogre::Real      surface_coef;
     Ogre::Real      volume_coef;
+    float           nd_tread_load; // pressure x nominal tread area per node (N)
+    float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
     Ogre::Vector3   nd_last_collision_force;

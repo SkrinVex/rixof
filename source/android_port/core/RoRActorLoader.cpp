@@ -16,6 +16,7 @@
 #include "ApproxMath.h"
 #include "Collisions.h"
 #include "DynamicCollisions.h"
+#include "RoRTruckCompat.h"
 
 #include <algorithm>
 #include <cstring>
@@ -267,7 +268,8 @@ bool Actor::LoadFromTruckText(
     const Vector3& spawnPos,
     const Quaternion& spawnRot,
     const std::string& torqueModelsText,
-    const std::string& inertiaModelsText)
+    const std::string& inertiaModelsText,
+    const std::string& sectionConfig)
 {
     m_step_dt = PHYSICS_DT;
     ar_rigid_chassis = false;
@@ -449,6 +451,17 @@ bool Actor::LoadFromTruckText(
 
     if (!inertiaModelsText.empty())
         m_inertia_cfg.LoadDefaultInertiaModelsFromText(inertiaModelsText);
+    if (m_inertia_cfg.IsEmpty())
+        m_inertia_cfg.LoadBuiltinDefaults();
+    for (int i = 1; i <= MAX_COMMANDS; ++i)
+    {
+        ar_command_key[i].command_inertia = CmdKeyInertia();
+        ar_command_key[i].rotator_inertia = CmdKeyInertia();
+    }
+    ar_compat.Clear();
+    ar_collision_box_nodes.clear();
+    ar_collision_bounding_boxes.clear();
+    int numCollisionBoxes = 0;
 
     ar_filename = filename;
     m_spawn_position = spawnPos;
@@ -468,7 +481,7 @@ bool Actor::LoadFromTruckText(
         COMMANDS, COMMANDS2, ROTATORS, ROTATORS2, SLIDENODES, RAILGROUPS, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS, WHEELDETACHERS,
         AXLES, INTERAXLES, TRANSFERCASE, CAMERAS, CAMERA_RAIL, CINECAM, CONTACTERS, FIXES, ROPABLES, HOOKS, FUSEDRAG, FLARES, FLARES2, FLARE_BINDINGS,
         EXHAUSTS, TIES, ROPES, LOCKGROUPS, TRIGGERS, ANIMATORS, SOUNDSOURCES, SOUNDSOURCES2, VIDEOCAMERA,
-        SUBMESH_TEXCOORDS, SUBMESH_CAB, IGNORED
+        SUBMESH_TEXCOORDS, SUBMESH_CAB, COLLISIONBOXES, IGNORED
     };
 
     Section section = Section::NONE;
@@ -513,6 +526,7 @@ bool Actor::LoadFromTruckText(
     };
     std::vector<DeferredWheel> deferredWheels;
     std::vector<wheeldetacher_t> deferredWheelDetachers;
+    struct InertiaParams { float start = 0.f, stop = 0.f; std::string startFn, stopFn; };
     struct DeferredRotator
     {
         std::string axis1, axis2;
@@ -526,6 +540,8 @@ bool Actor::LoadFromTruckText(
         std::string description;
         float engineCoupling = 1.0f;
         bool needsEngine = false;
+        bool isRot2 = false;
+        InertiaParams inertia; // effective (resolved against set_inertia_defaults at parse time)
     };
     std::vector<DeferredRotator> deferredRotators;
     std::vector<std::array<std::string, 4>> deferredAxles;
@@ -649,6 +665,7 @@ bool Actor::LoadFromTruckText(
         Vector3 rotDeg = Vector3::ZERO;
         std::string meshName;
         std::vector<std::string> forsetLines;
+        int cameraMode = -2;
     };
     struct DeferredProp
     {
@@ -661,6 +678,7 @@ bool Actor::LoadFromTruckText(
         Vector3 steerOffset = Vector3::ZERO;
         float steerMaxAngle = 450.0f;
         std::vector<PropAnimDef> anims;
+        int cameraMode = -2;
     };
     std::vector<DeferredFlexBody> deferredFlexBodies;
     std::vector<DeferredProp> deferredProps;
@@ -677,7 +695,59 @@ bool Actor::LoadFromTruckText(
     std::string namedTorqueModel;
     std::vector<NodeNum_t> fixedNodes;
 
-    std::istringstream iss(truckContent);
+    // ---- Inertia (upstream set_inertia_defaults + ActorSpawner::_ProcessKeyInertia)
+    InertiaParams inertiaDefaults;
+    auto cleanInertiaFn = [](std::string f) -> std::string {
+        StringUtil::trim(f);
+        if (f == "/" || f == "-") f.clear();
+        return f;
+    };
+    auto parseInertia = [](const std::vector<std::string>& a, size_t idx) -> InertiaParams {
+        InertiaParams p;
+        if (a.size() > idx + 0) p.start = ParseFloat(a[idx + 0], 0.f);
+        if (a.size() > idx + 1) p.stop = ParseFloat(a[idx + 1], 0.f);
+        if (a.size() > idx + 2) p.startFn = a[idx + 2];
+        if (a.size() > idx + 3) p.stopFn = a[idx + 3];
+        return p;
+    };
+    // Effective inertia for one definition, resolved at parse time (defaults may change later in the file)
+    auto effectiveInertia = [&](const InertiaParams& own) -> InertiaParams {
+        if (own.start != 0.f && own.stop != 0.f)
+        {
+            InertiaParams e = own;
+            e.startFn = cleanInertiaFn(own.startFn);
+            e.stopFn = cleanInertiaFn(own.stopFn);
+            return e;
+        }
+        if (inertiaDefaults.start > 0.f || inertiaDefaults.stop > 0.f)
+            return inertiaDefaults;
+        return InertiaParams{};
+    };
+    auto resolveInertiaFn = [&](const std::string& fn, const char* kw) -> std::string {
+        if (fn.empty() || m_inertia_cfg.HasModel(fn)) return fn;
+        // Custom .inertia models are not loaded: fall back to the simple linear ramp
+        TruckCompatReport::AddUnique(ar_compat.inertiaFunctionsMissing, fn);
+        ar_compat.Downgrade(kw, CompatStatus::Partial, "custom inertia function '" + fn + "' unavailable, using 'linear'");
+        return "linear";
+    };
+    auto applyInertia = [&](const InertiaParams& eff, CmdKeyInertia& target, const char* kw) {
+        if (eff.start == 0.f && eff.stop == 0.f) return;
+        target.SetCmdKeyDelay(m_inertia_cfg, eff.start, eff.stop,
+            resolveInertiaFn(eff.startFn, kw), resolveInertiaFn(eff.stopFn, kw));
+    };
+
+    // ---- Comment/description blocks + section configs (sectionconfig / section / end_section)
+    const TruckPreprocessResult pre = PreprocessTruckText(truckContent, sectionConfig);
+    ar_section_config = pre.activeConfig;
+    ar_compat.configs = pre.configs;
+    ar_compat.activeConfig = pre.activeConfig;
+    ar_compat.requestedConfig = sectionConfig;
+    ar_compat.requestedConfigFound = pre.requestedFound;
+    ar_compat.excludedSectionLines = pre.excludedLines;
+    ar_compat.commentBlocks = pre.commentBlocks;
+    std::string currentBlockKw;
+
+    std::istringstream iss(pre.text);
     std::string rawLine;
     bool firstLine = true;
 
@@ -705,6 +775,15 @@ bool Actor::LoadFromTruckText(
             size_t pos = line.find_first_of(" \t,");
             firstTok = (pos == std::string::npos) ? line : line.substr(0, pos);
             StringUtil::toLowerCase(firstTok);
+        }
+
+        // Compatibility report: every keyword line is recorded; block keywords own the following data lines
+        const TruckKeywordInfo* kwInfo = FindTruckKeyword(firstTok);
+        if (kwInfo)
+        {
+            ar_compat.CountKeyword(kwInfo->name);
+            if (kwInfo->kind == TruckKwKind::Block)
+                currentBlockKw = kwInfo->name;
         }
 
         // Directives that can appear anywhere
@@ -783,6 +862,48 @@ bool Actor::LoadFromTruckText(
             continue;
         }
 
+        if (firstTok == "set_inertia_defaults")
+        {
+            // Upstream RigDef::Parser::ParseDirectiveSetInertiaDefaults
+            auto args = SplitRoRTokens(line.substr(firstTok.size()));
+            if (!args.empty())
+            {
+                const float startDelay = ParseFloat(args[0], 0.f);
+                const float stopDelay = (args.size() > 1) ? ParseFloat(args[1], 0.f) : 0.f;
+                if (startDelay < 0.f || stopDelay < 0.f)
+                {
+                    inertiaDefaults = InertiaParams{};
+                }
+                else
+                {
+                    inertiaDefaults.start = startDelay;
+                    inertiaDefaults.stop = stopDelay;
+                    if (args.size() > 2) inertiaDefaults.startFn = args[2];
+                    if (args.size() > 3) inertiaDefaults.stopFn = args[3];
+                }
+            }
+            continue;
+        }
+        if (firstTok == "default_skin")
+        {
+            std::string skin = line.substr(firstTok.size());
+            StringUtil::trim(skin);
+            std::replace(skin.begin(), skin.end(), '_', ' ');
+            ar_compat.defaultSkin = skin;
+            continue;
+        }
+        if (firstTok == "flexbody_camera_mode" || firstTok == "prop_camera_mode")
+        {
+            auto args = SplitRoRTokens(line.substr(firstTok.size()));
+            const int mode = args.empty() ? -2 : ParseInt(args[0], -2);
+            if (firstTok == "flexbody_camera_mode" && !deferredFlexBodies.empty())
+                deferredFlexBodies.back().cameraMode = mode;
+            if (firstTok == "prop_camera_mode" && !deferredProps.empty())
+                deferredProps.back().cameraMode = mode;
+            continue;
+        }
+        if (firstTok == "collisionboxes") { section = Section::COLLISIONBOXES; continue; }
+
         // Section headers
         if (firstTok == "globals") { section = Section::GLOBALS; continue; }
         if (firstTok == "engine") { section = Section::ENGINE; continue; }
@@ -852,35 +973,98 @@ bool Actor::LoadFromTruckText(
 
         if (firstTok == "add_animation")
         {
+            // Upstream RigDef::Parser::ParseDirectiveAddAnimation: comma-separated
+            // "ratio, lower, upper, source: a|b, mode: x-rotation|y-offset, event: NAME, autoanimate..."
             if (section == Section::PROPS && !deferredProps.empty())
             {
-                std::string rest = line.substr(firstTok.size());
-                auto args = SplitCommaOrSpaceKeepEmpty(rest);
-                PropAnimDef anim;
-                if (args.size() >= 1) anim.factor = ParseFloat(args[0], 0.0f);
-                if (args.size() >= 2) anim.lowerLimit = ParseFloat(args[1], 0.0f);
-                if (args.size() >= 3) anim.upperLimit = ParseFloat(args[2], 0.0f);
-                for (size_t ai = 3; ai < args.size(); ++ai)
+                std::vector<std::string> toks;
                 {
-                    std::string low = args[ai];
-                    StringUtil::toLowerCase(low);
-                    auto sp = low.find("source:");
-                    if (sp != std::string::npos)
+                    std::stringstream ss(line.substr(firstTok.size()));
+                    std::string item;
+                    while (std::getline(ss, item, ',')) { StringUtil::trim(item); toks.push_back(item); }
+                }
+                if (toks.size() >= 4)
+                {
+                    PropAnimDef base;
+                    base.factor = ParseFloat(toks[0], 0.0f);
+                    base.lowerLimit = ParseFloat(toks[1], 0.0f);
+                    base.upperLimit = ParseFloat(toks[2], 0.0f);
+                    std::vector<std::string> sources, modes;
+                    auto splitPipe = [](const std::string& v) {
+                        std::vector<std::string> out;
+                        std::stringstream vs(v);
+                        std::string it;
+                        while (std::getline(vs, it, '|')) { StringUtil::trim(it); if (!it.empty()) out.push_back(it); }
+                        return out;
+                    };
+                    for (size_t ai = 3; ai < toks.size(); ++ai)
                     {
-                        std::string v = low.substr(sp + 7);
-                        StringUtil::trim(v);
-                        anim.source = v;
+                        const std::string& tk = toks[ai];
+                        const size_t colon = tk.find(':');
+                        std::string key = (colon == std::string::npos) ? tk : tk.substr(0, colon);
+                        std::string val = (colon == std::string::npos) ? "" : tk.substr(colon + 1);
+                        StringUtil::trim(key);
+                        StringUtil::trim(val);
+                        StringUtil::toLowerCase(key);
+                        if (colon == std::string::npos)
+                        {
+                            if (key == "autoanimate" || key == "noflip" || key == "bounce" || key == "eventlock")
+                                TruckCompatReport::AddUnique(ar_compat.propAnimModesMissing, key);
+                            continue;
+                        }
+                        if (key == "source")
+                        {
+                            std::string lv = val;
+                            StringUtil::toLowerCase(lv);
+                            for (auto& v : splitPipe(lv)) sources.push_back(v);
+                        }
+                        else if (key == "mode")
+                        {
+                            std::string lv = val;
+                            StringUtil::toLowerCase(lv);
+                            for (auto& v : splitPipe(lv)) modes.push_back(v);
+                        }
+                        else if (key == "event")
+                        {
+                            base.eventName = val;
+                            for (char& ch : base.eventName) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                        }
+                        else if (key == "link")
+                        {
+                            TruckCompatReport::AddUnique(ar_compat.propAnimSourcesMissing, "link:" + val);
+                        }
                     }
-                    auto mp = low.find("mode:");
-                    if (mp != std::string::npos)
+                    // Pick the first source the runtime can evaluate; record the rest.
+                    for (const auto& src : sources)
                     {
-                        std::string v = low.substr(mp + 5);
-                        StringUtil::trim(v);
-                        anim.mode = v;
+                        TruckCompatReport::AddUnique(ar_compat.propAnimSourcesUsed, src);
+                        const bool ok = IsPropAnimSourceSupported(src);
+                        if (ok && base.source.empty()) base.source = src;
+                        else if (!ok) TruckCompatReport::AddUnique(ar_compat.propAnimSourcesMissing, src);
+                    }
+                    if (base.source.empty() && !sources.empty()) base.source = sources.front();
+                    if (base.source == "event")
+                    {
+                        if (base.eventName.rfind("COMMANDS_", 0) == 0)
+                        {
+                            const int key = ParseInt(base.eventName.substr(9), -1);
+                            if (key >= 1 && key <= MAX_COMMANDS) base.eventCmdKey = key;
+                        }
+                        if (base.eventCmdKey < 0)
+                            TruckCompatReport::AddUnique(ar_compat.propAnimSourcesMissing,
+                                "event:" + (base.eventName.empty() ? std::string("?") : base.eventName));
+                    }
+                    for (const auto& m : modes)
+                    {
+                        if (m != "x-rotation" && m != "y-rotation" && m != "z-rotation" &&
+                            m != "x-offset" && m != "y-offset" && m != "z-offset")
+                            continue;
+                        PropAnimDef anim = base;
+                        anim.mode = m;
+                        if (!anim.source.empty())
+                            deferredProps.back().anims.push_back(anim);
                     }
                 }
-                if (!anim.source.empty() && !anim.mode.empty())
-                    deferredProps.back().anims.push_back(anim);
             }
             // IMPORTANT: Do NOT change `section`! Subsequent prop lines remain in Section::PROPS!
             continue;
@@ -975,37 +1159,23 @@ bool Actor::LoadFromTruckText(
             continue;
         }
 
-        if (firstTok == "particles" || firstTok == "custom_particles" ||
-            firstTok == "meshwheels_config" ||
-            firstTok == "author" || firstTok == "fileinfo" || firstTok == "guid" || firstTok == "fileformatversion" ||
-            firstTok == "description" || firstTok == "help" || firstTok == "extcamera" || firstTok == "rollon" ||
-            firstTok == "disabledefaultsounds" || firstTok == "envmap" || firstTok == "position_nodes" ||
-            firstTok == "sectionconfig" || firstTok == "section" ||
-            firstTok == "end_section" || firstTok == "collisionboxes" ||
-            firstTok == "wings" || firstTok == "airbrakes" ||
-            firstTok == "turboprops" || firstTok == "turbojets" || firstTok == "pistonprops" ||
-            firstTok == "screwprops" || firstTok == "cruisecontrol" ||
-            firstTok == "slopebrake" || firstTok == "speedlimiter" || firstTok == "guisettings" ||
-            firstTok == "set_inertia_defaults" ||
-            firstTok == "set_shadows" || firstTok == "rescuer" ||
-            firstTok == "enable_advanced_deformation" || firstTok == "set_skeleton_settings" ||
-            firstTok == "set_managedmaterials_options" || firstTok == "set_default_minimass" ||
-            firstTok == "disable_camera_reset")
+        // Every remaining truck keyword is consumed here so its data lines never leak into the
+        // previous block: block keywords open an ignored block, directives are single-line.
+        // (Status/notes for these come from the keyword table in RoRTruckCompat.cpp.)
+        if (kwInfo && firstTok != "transfercase" && firstTok != "interaxles")
         {
-            if (firstTok != "author" && firstTok != "fileinfo" && firstTok != "guid" &&
-                firstTok != "fileformatversion" &&
-                firstTok != "rollon" && firstTok != "disabledefaultsounds" && firstTok != "extcamera" &&
-                firstTok != "end_section" && firstTok != "set_inertia_defaults" &&
-                firstTok != "set_shadows" &&
-                firstTok != "rescuer" && firstTok != "enable_advanced_deformation" &&
-                firstTok != "set_managedmaterials_options" && firstTok != "set_default_minimass" &&
-                firstTok != "disable_camera_reset" &&
-                firstTok != "cruisecontrol")
-            {
+            if (kwInfo->kind == TruckKwKind::Block)
                 section = Section::IGNORED;
-            }
             continue;
         }
+        if (!kwInfo && firstTok == "disable_camera_reset")
+            continue;
+
+        // Data line: account it to the open block (or as orphan when no block is open)
+        if (section == Section::NONE)
+            ar_compat.orphanLines++;
+        else if (!currentBlockKw.empty())
+            ar_compat.CountEntry(currentBlockKw);
 
         // Section body parsing
         switch (section)
@@ -1234,50 +1404,44 @@ bool Actor::LoadFromTruckText(
                     HookDef hd;
                     hd.node = hn;
                     hd.fromHooksSection = true;
-                    for (size_t ai = 1; ai < args.size(); ++ai)
+                    // Upstream RigDef::Parser::ParseHook: tokens are separated by whitespace, ',', ':' and '|';
+                    // value options take the next token ("hookgroup: -840" == "hookgroup -840").
+                    const auto toks = SplitArgs(line, ", \t:|");
+                    for (size_t ai = 1; ai < toks.size(); ++ai)
                     {
-                        std::string tok = args[ai];
-                        StringUtil::trim(tok);
-                        if (tok.empty()) continue;
-                        std::string low = tok;
+                        std::string low = toks[ai];
+                        StringUtil::trim(low);
                         StringUtil::toLowerCase(low);
-                        auto parseKV = [&](const char* key, float& outVal) -> bool {
-                            size_t kl = std::strlen(key);
-                            if (low.rfind(key, 0) == 0 && low.size() > kl && (low[kl] == ':' || low[kl] == '='))
-                            {
-                                std::string val = tok.substr(kl + 1);
-                                StringUtil::trim(val);
-                                if (!val.empty()) outVal = ParseFloat(val, outVal);
-                                return true;
-                            }
-                            return false;
+                        // tolerate "key=value" written as one token
+                        std::string inlineVal;
+                        const size_t eq = low.find('=');
+                        if (eq != std::string::npos)
+                        {
+                            inlineVal = low.substr(eq + 1);
+                            low = low.substr(0, eq);
+                        }
+                        const bool hasValue = !inlineVal.empty() || (ai + 1 < toks.size());
+                        auto takeValue = [&]() -> std::string {
+                            if (!inlineVal.empty()) return inlineVal;
+                            return toks[++ai];
                         };
-                        auto parseKVI = [&](const char* key, int& outVal) -> bool {
-                            size_t kl = std::strlen(key);
-                            if (low.rfind(key, 0) == 0 && low.size() > kl && (low[kl] == ':' || low[kl] == '='))
-                            {
-                                std::string val = tok.substr(kl + 1);
-                                StringUtil::trim(val);
-                                if (!val.empty()) outVal = ParseInt(val, outVal);
-                                return true;
-                            }
-                            return false;
-                        };
-                        if (parseKV("hookrange", hd.lockRange)) continue;
-                        if (parseKV("speedcoef", hd.speedCoef)) continue;
-                        if (parseKV("maxforce", hd.maxForce)) continue;
-                        if (parseKV("shortlimit", hd.minLength)) continue;
-                        if (parseKV("timer", hd.timerPreset)) continue;
-                        if (parseKVI("group", hd.hookGroup)) continue;
-                        if (parseKVI("hgroup", hd.hookGroup)) continue;
-                        if (parseKVI("lockgroup", hd.lockGroup)) continue;
-                        if (low == "self-lock" || low == "selflock") { hd.selfLock = true; continue; }
-                        if (low == "auto-lock" || low == "autolock") { hd.autoLock = true; continue; }
-                        if (low == "nodisable") { hd.noDisable = true; continue; }
-                        if (low == "norope") { hd.noRope = true; continue; }
-                        if (low == "visible") { hd.visible = true; continue; }
-                        if (low == "invisible") { hd.visible = false; continue; }
+                        if (hasValue && low == "hookrange") hd.lockRange = ParseFloat(takeValue(), hd.lockRange);
+                        else if (hasValue && low == "speedcoef") hd.speedCoef = ParseFloat(takeValue(), hd.speedCoef);
+                        else if (hasValue && low == "maxforce") hd.maxForce = ParseFloat(takeValue(), hd.maxForce);
+                        else if (hasValue && low == "timer") hd.timerPreset = ParseFloat(takeValue(), hd.timerPreset);
+                        else if (hasValue && (low == "hookgroup" || low == "hgroup")) hd.hookGroup = ParseInt(takeValue(), hd.hookGroup);
+                        else if (hasValue && (low == "lockgroup" || low == "lgroup")) hd.lockGroup = ParseInt(takeValue(), hd.lockGroup);
+                        else if (hasValue && (low == "shortlimit" || low == "short_limit")) hd.minLength = ParseFloat(takeValue(), hd.minLength);
+                        else if (low == "selflock" || low == "self-lock" || low == "self_lock") hd.selfLock = true;
+                        else if (low == "autolock" || low == "auto-lock" || low == "auto_lock") hd.autoLock = true;
+                        else if (low == "nodisable" || low == "no-disable" || low == "no_disable") hd.noDisable = true;
+                        else if (low == "norope" || low == "no-rope" || low == "no_rope") hd.noRope = true;
+                        else if (low == "visible" || low == "vis") hd.visible = true;
+                        else if (low == "invisible") hd.visible = false;
                     }
+                    // Upstream ActorSpawner::ProcessHook: auto-lock hooks left in the default group move to group -2
+                    if (hd.autoLock && hd.hookGroup == -1)
+                        hd.hookGroup = -2;
                     hd.lockRange = std::max(0.15f, hd.lockRange);
                     hd.speedCoef = std::max(0.05f, hd.speedCoef);
                     hd.minLength = std::max(0.0f, hd.minLength);
@@ -1531,8 +1695,8 @@ bool Actor::LoadFromTruckText(
                     if (opts.find('s') != std::string::npos) hb.hb_flags |= HYDRO_FLAG_SPEED;
                     if (opts.find('n') != std::string::npos || opts.find('i') != std::string::npos || hb.hb_flags == 0)
                         hb.hb_flags |= HYDRO_FLAG_DIR;
-                    if (args.size() >= 7)
-                        hb.hb_inertia.SetCmdKeyDelay(m_inertia_cfg, ParseFloat(args[4]), ParseFloat(args[5]), args[6], args.size() >= 8 ? args[7] : args[6]);
+                    // Upstream ParseHydros: optional inertia at args 4..7; ActorSpawner::_ProcessKeyInertia
+                    applyInertia(effectiveInertia(parseInertia(args, 4)), hb.hb_inertia, "hydros");
                     ar_hydros.push_back(hb);
                 }
             }
@@ -1542,26 +1706,12 @@ bool Actor::LoadFromTruckText(
         case Section::COMMANDS2:
         {
             const bool isCmd2 = (section == Section::COMMANDS2);
-            auto rawArgs = SplitCommaOrSpaceKeepEmpty(line);
             const size_t minArgs = isCmd2 ? 8 : 7;
-            // Handle real-world RoR mod typos with a missing comma between numeric fields
-            // (e.g. Terex-RT-130.truck line 1716: "181,185, 0.12, 0.12   1.0, 9000000000, 5, 6, i").
-            std::vector<std::string> args;
-            args.reserve(rawArgs.size() + 2);
-            for (size_t ri = 0; ri < rawArgs.size(); ++ri)
-            {
-                if (args.size() < minArgs && !rawArgs[ri].empty() &&
-                    rawArgs[ri].find_first_of(" \t") != std::string::npos)
-                {
-                    auto sub = SplitArgs(rawArgs[ri]);
-                    for (auto& st : sub)
-                        args.push_back(std::move(st));
-                }
-                else
-                {
-                    args.push_back(rawArgs[ri]);
-                }
-            }
+            // Upstream RigDef::Parser::TokenizeCurrentLine: commas and whitespace both separate tokens, so
+            // "ip lock_container 0.0, 0.0, smoothcrane revprogressiv 0 1" is options, description, 4 inertia
+            // fields, affect_engine, needs_engine (also covers missing commas, e.g. Terex-RT-130 line 1716).
+            // Explicit empty ",," slots are kept (empty options field before a description).
+            std::vector<std::string> args = SplitRoRTokens(line);
             if (args.size() >= 2)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -1584,27 +1734,15 @@ bool Actor::LoadFromTruckText(
 
                         std::string opts;
                         std::string desc;
-                        if (args.size() > off + 4 && !args[off + 4].empty())
-                        {
-                            // RoR allows either "ifp Front_Left_Door" in one comma field or separated by comma.
-                            // NEVER swallow args[off + 5] (description) into opts when args[off + 4] is empty!
-                            auto otoks = SplitArgs(args[off + 4]);
-                            if (!otoks.empty()) opts = otoks[0];
-                            for (size_t di = 1; di < otoks.size(); ++di)
-                            {
-                                if (!desc.empty()) desc += " ";
-                                desc += otoks[di];
-                            }
-                        }
+                        const size_t fieldShift = 0;
+                        if (args.size() > off + 4) opts = args[off + 4];
                         if (args.size() > off + 5 && !args[off + 5].empty())
                         {
                             const std::string& dfield = args[off + 5];
-                            char c0 = dfield[0];
+                            const char c0 = dfield[0];
+                            // upstream takes this token as the description unconditionally; a bare number is not shown
                             if (!((c0 >= '0' && c0 <= '9') || c0 == '-' || c0 == '.'))
-                            {
-                                if (!desc.empty()) desc += " ";
-                                desc += dfield;
-                            }
+                                desc = dfield;
                         }
                         if (opts.find('i') == std::string::npos)
                             ar_beams_invisible[bi] = false;
@@ -1630,19 +1768,23 @@ bool Actor::LoadFromTruckText(
                             const bool isAuto = (opts.find('c') != std::string::npos);
                             const bool isForceRest = (opts.find('f') != std::string::npos);
                             // In upstream RoR, 'n' in command options means "normal / no special flags" (NOT needsEngine!).
-                            // Real needsEngine in commands2 is the separate boolean field at args[off + 11].
+                            // Upstream RigDef::Command2 defaults: affect_engine = 1, needs_engine = true; both
+                            // 'commands' and 'commands2' parse them after the inertia fields
+                            // (RigDef_Parser.cpp ParseCommandsUnified, ActorSpawner.cpp:3765-3769).
                             float engCoupling = 1.0f;
-                            bool needsEng = false;
-                            if (isCmd2)
+                            bool needsEng = true;
+                            const size_t inertiaIdx = off + 6 - fieldShift;
+                            const InertiaParams cmdInertia = effectiveInertia(parseInertia(args, inertiaIdx));
+                            if (validShort) applyInertia(cmdInertia, ar_command_key[keyShort].command_inertia, isCmd2 ? "commands2" : "commands");
+                            if (validLong) applyInertia(cmdInertia, ar_command_key[keyLong].command_inertia, isCmd2 ? "commands2" : "commands");
+                            if (args.size() > inertiaIdx + 4 && !args[inertiaIdx + 4].empty())
+                                engCoupling = ParseFloat(args[inertiaIdx + 4], 1.0f);
+                            if (args.size() > inertiaIdx + 5 && !args[inertiaIdx + 5].empty())
                             {
-                                if (args.size() > off + 10 && !args[off + 10].empty())
-                                    engCoupling = ParseFloat(args[off + 10], 1.0f);
-                                if (args.size() > off + 11 && !args[off + 11].empty())
-                                {
-                                    std::string nb = args[off + 11];
-                                    StringUtil::toLowerCase(nb);
-                                    needsEng = (nb == "true" || nb == "1" || nb == "yes");
-                                }
+                                // Ogre::StringConverter::parseBool: true/yes/1 -> true, anything else -> false
+                                std::string nb = args[inertiaIdx + 5];
+                                StringUtil::toLowerCase(nb);
+                                needsEng = (nb.rfind("true", 0) == 0 || nb.rfind("yes", 0) == 0 || nb.rfind("1", 0) == 0);
                             }
 
                             commandbeam_t cbShort;
@@ -1650,7 +1792,7 @@ bool Actor::LoadFromTruckText(
                             cbShort.cmb_speed = std::fabs(rateShort);
                             cbShort.cmb_boundary_length = shortLim;
                             cbShort.cmb_center_length = 1.0f;
-                            cbShort.cmb_engine_coupling = needsEng ? engCoupling : 0.0f;
+                            cbShort.cmb_engine_coupling = engCoupling;
                             cbShort.cmb_is_contraction = true;
                             cbShort.cmb_is_force_restricted = isForceRest;
                             cbShort.cmb_needs_engine = needsEng;
@@ -1702,6 +1844,8 @@ bool Actor::LoadFromTruckText(
                                     existing->beamRefs.push_back({bi, shortLim, longLim, swapped});
                                     if (existing->description.empty() && !desc.empty())
                                         existing->description = desc;
+                                    if (existing->rawDescription.empty() && !desc.empty())
+                                        existing->rawDescription = desc;
                                     if (is1p || is1pc)
                                         existing->is1Press = true;
                                 }
@@ -1711,6 +1855,7 @@ bool Actor::LoadFromTruckText(
                                     cp.shortKey = keyShort;
                                     cp.longKey = keyLong;
                                     cp.description = desc;
+                                    cp.rawDescription = desc;
                                     cp.is1Press = (is1p || is1pc);
                                     cp.shortBound = shortLim;
                                     cp.longBound = longLim;
@@ -1728,7 +1873,7 @@ bool Actor::LoadFromTruckText(
         case Section::ROTATORS:
         case Section::ROTATORS2:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            auto args = SplitRoRTokens(line); // upstream tokenizer parity (comma + whitespace separators)
             const bool isRot2 = (section == Section::ROTATORS2);
             const size_t minArgs = isRot2 ? 16u : 13u;
             if (args.size() >= minArgs)
@@ -1753,13 +1898,15 @@ bool Actor::LoadFromTruckText(
                     StringUtil::trim(dr.description);
                     off = 3;
                 }
+                dr.isRot2 = isRot2;
+                dr.inertia = effectiveInertia(parseInertia(args, 13 + off));
                 if (args.size() > 17 + off && !args[17 + off].empty())
                     dr.engineCoupling = ParseFloat(args[17 + off], 1.0f);
                 if (args.size() > 18 + off && !args[18 + off].empty())
                 {
                     std::string nb = args[18 + off];
                     StringUtil::toLowerCase(nb);
-                    dr.needsEngine = (nb == "true" || nb == "1" || nb == "yes");
+                    dr.needsEngine = (nb.rfind("true", 0) == 0 || nb.rfind("yes", 0) == 0 || nb.rfind("1", 0) == 0);
                 }
                 deferredRotators.push_back(std::move(dr));
             }
@@ -2306,9 +2453,12 @@ bool Actor::LoadFromTruckText(
                         td.invisible = (args[5].find('i') != std::string::npos);
                     }
                     if (args.size() >= 7 && !args[6].empty())
-                        td.maxStress = std::max(10000.0f, ParseFloat(args[6], 100000.0f));
+                        td.maxStress = std::max(0.0f, ParseFloat(args[6], 100000.0f)); // upstream: no clamp
                     if (args.size() >= 8 && !args[7].empty())
                         td.group = ParseInt(args[7], -1);
+                    td.beamSpring = beamDef.spring * beamDef.scale_spring;
+                    td.beamDamp = beamDef.damp * beamDef.scale_damp;
+                    td.beamBreak = beamDef.breaking * beamDef.scale_break;
                     ar_ties.push_back(td);
                 }
             }
@@ -2407,9 +2557,18 @@ bool Actor::LoadFromTruckText(
                     {
                         const std::string& opts = args[6];
                         tr.engineTrigger = (opts.find('E') != std::string::npos);
-                        tr.hookToggle = (opts.find('H') != std::string::npos || opts.find('h') != std::string::npos);
+                        tr.hookUnlock = (opts.find('h') != std::string::npos);
+                        tr.hookLock = (opts.find('H') != std::string::npos);
+                        tr.hookToggle = tr.hookLock || tr.hookUnlock;
                         tr.blocker = (opts.find('B') != std::string::npos || opts.find('b') != std::string::npos);
                         tr.autoLock = (opts.find('A') != std::string::npos);
+                        // Upstream ActorSpawner::ProcessTrigger OPTION_c_COMMAND_STYLE: limits are given as length ratios
+                        // like command beams -> convert to shock-style delta fractions.
+                        if (opts.find('c') != std::string::npos)
+                        {
+                            tr.contractionLimit = std::fabs(tr.contractionLimit - 1.0f);
+                            tr.expansionLimit = tr.expansionLimit - 1.0f;
+                        }
                     }
                     ar_triggers.push_back(tr);
                 }
@@ -2418,7 +2577,13 @@ bool Actor::LoadFromTruckText(
         }
         case Section::ANIMATORS:
         {
-            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            // Upstream RigDef::Parser::ParseAnimator: "n1, n2, factor, opt1 | opt2 | shortlimit:x ..."
+            std::vector<std::string> args;
+            {
+                std::stringstream ss(line);
+                std::string item;
+                while (std::getline(ss, item, ',')) { StringUtil::trim(item); args.push_back(item); }
+            }
             if (args.size() >= 4)
             {
                 NodeNum_t n1 = resolveNode(args[0]);
@@ -2429,10 +2594,16 @@ bool Actor::LoadFromTruckText(
                     ad.nodeA = n1;
                     ad.nodeB = n2;
                     ad.rate = ParseFloat(args[2], 1.0f);
+                    bool invisible = false;
+                    std::vector<std::string> opts;
                     for (size_t ai = 3; ai < args.size(); ++ai)
                     {
-                        std::string tok = args[ai];
-                        StringUtil::trim(tok);
+                        std::stringstream os(args[ai]);
+                        std::string o;
+                        while (std::getline(os, o, '|')) { StringUtil::trim(o); if (!o.empty()) opts.push_back(o); }
+                    }
+                    for (const auto& tok : opts)
+                    {
                         std::string low = tok;
                         StringUtil::toLowerCase(low);
                         auto parseKV = [&](const char* key, float& outVal) -> bool {
@@ -2448,24 +2619,40 @@ bool Actor::LoadFromTruckText(
                         if (parseKV("longlimit", ad.longLimit)) continue;
                         if (parseKV("upperlimit", ad.upperLimit)) continue;
                         if (parseKV("lowerlimit", ad.lowerLimit)) continue;
-                        if (low == "throttle" || low == "brake" || low == "steering" ||
-                            low == "speedo" || low == "rpm" || low == "clutch" ||
-                            low == "gear" || low == "lights" || low == "airspeed" ||
-                            low == "wheelspeed" || low == "turbopsi")
+                        if (low == "vis") { invisible = false; continue; }
+                        if (low == "inv") { invisible = true; continue; }
+                        // Upstream animator sources -> Rixof runtime sources (RoRActor.cpp animator update)
+                        std::string mapped;
+                        if (low == "accel" || low == "throttle") mapped = "throttle";
+                        else if (low == "brakes" || low == "brake") mapped = "brake";
+                        else if (low == "speedo" || low == "wheelspeed") mapped = "speedo";
+                        else if (low == "tacho" || low == "rpm") mapped = "rpm";
+                        else if (low == "clutch") mapped = "clutch";
+                        else if (low == "shifterlin" || low == "gear") mapped = "gear";
+                        else if (low == "turbo" || low == "turbopsi") mapped = "turbopsi";
+                        else if (low == "airspeed") mapped = "airspeed";
+                        else if (low == "steering" || low == "lights") mapped = low;
+                        if (!mapped.empty())
                         {
-                            ad.source = low;
+                            if (ad.source.empty()) ad.source = mapped;
+                        }
+                        else
+                        {
+                            TruckCompatReport::AddUnique(ar_compat.animatorOptionsMissing, low);
                         }
                     }
-                    if (!ad.source.empty())
+                    int bi = addBeam(n1, n2, beamDef, currentDetacherGroup);
+                    if (bi >= 0 && bi < ar_num_beams)
                     {
-                        int bi = addBeam(n1, n2, beamDef, currentDetacherGroup);
-                        if (bi >= 0 && bi < ar_num_beams)
+                        ar_beams_invisible[bi] = invisible;
+                        if (!ad.source.empty())
                         {
                             ar_beams_storage[bi].bm_type = BEAM_HYDRO;
                             ad.beamIndex = bi;
                             ad.refLength = ar_beams_storage[bi].refL;
                             ar_animators.push_back(std::move(ad));
                         }
+                        // else: unsupported source -> keep the structural beam (static), like a disabled animator
                     }
                 }
             }
@@ -2523,6 +2710,18 @@ bool Actor::LoadFromTruckText(
                     if (!vc.materialName.empty())
                         ar_videocameras.push_back(std::move(vc));
                 }
+            }
+            break;
+        }
+        case Section::COLLISIONBOXES:
+        {
+            // Upstream RigDef::Parser::ParseCollisionBox + ActorSpawner::ProcessCollisionBox
+            const int16_t boxId = static_cast<int16_t>(numCollisionBoxes++);
+            for (const auto& tok : SplitRoRTokens(line))
+            {
+                NodeNum_t n = resolveNode(tok);
+                if (n != NODENUM_INVALID)
+                    ar_nodes_storage[n].nd_coll_bbox_id = boxId; // later boxes re-assign (upstream)
             }
             break;
         }
@@ -2748,6 +2947,7 @@ bool Actor::LoadFromTruckText(
         if (fb.refNode == NODENUM_INVALID) { int id = ParseInt(dfb.refStr, -1); if (id >= 0 && id < ar_num_nodes) fb.refNode = static_cast<NodeNum_t>(id); }
         if (fb.xNode == NODENUM_INVALID)   { int id = ParseInt(dfb.xStr, -1);   if (id >= 0 && id < ar_num_nodes) fb.xNode = static_cast<NodeNum_t>(id); }
         if (fb.yNode == NODENUM_INVALID)   { int id = ParseInt(dfb.yStr, -1);   if (id >= 0 && id < ar_num_nodes) fb.yNode = static_cast<NodeNum_t>(id); }
+        fb.cameraMode = dfb.cameraMode;
         if (fb.refNode != NODENUM_INVALID && fb.xNode != NODENUM_INVALID && fb.yNode != NODENUM_INVALID)
             ar_flexbody_defs.push_back(std::move(fb));
     }
@@ -2770,6 +2970,7 @@ bool Actor::LoadFromTruckText(
         pd.steerMeshName = dp.steerMeshName;
         pd.steerOffset = dp.steerOffset;
         pd.steerMaxAngle = dp.steerMaxAngle;
+        pd.cameraMode = dp.cameraMode;
         ar_prop_defs.push_back(std::move(pd));
         ar_prop_anims.push_back(dp.anims);
     }
@@ -2910,6 +3111,10 @@ bool Actor::LoadFromTruckText(
         int rotIdx = static_cast<int>(ar_rotators_storage.size());
         ar_rotators_storage.push_back(r);
         if (dr.keyLeft >= 1 && dr.keyLeft <= MAX_COMMANDS)
+            applyInertia(dr.inertia, ar_command_key[dr.keyLeft].rotator_inertia, dr.isRot2 ? "rotators2" : "rotators");
+        if (dr.keyRight >= 1 && dr.keyRight <= MAX_COMMANDS)
+            applyInertia(dr.inertia, ar_command_key[dr.keyRight].rotator_inertia, dr.isRot2 ? "rotators2" : "rotators");
+        if (dr.keyLeft >= 1 && dr.keyLeft <= MAX_COMMANDS)
         {
             ar_command_key[dr.keyLeft].rotators.push_back(-(rotIdx + 1));
             if (ar_command_key[dr.keyLeft].description.empty())
@@ -2927,6 +3132,7 @@ bool Actor::LoadFromTruckText(
             cp.shortKey = dr.keyLeft;
             cp.longKey = dr.keyRight;
             cp.description = dr.description.empty() ? "Rotate" : dr.description;
+            cp.rawDescription = dr.description;
             cp.isRotator = true;
             cp.rotatorIndex = rotIdx;
             ar_command_pairs.push_back(std::move(cp));
@@ -3663,6 +3869,7 @@ bool Actor::LoadFromTruckText(
                 cp.description += " " + std::to_string(++nameSeen[cp.description]);
         }
     }
+    FinalizeTruckMetadata(numCollisionBoxes);
     return true;
 }
 

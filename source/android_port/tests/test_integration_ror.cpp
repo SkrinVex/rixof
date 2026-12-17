@@ -178,6 +178,229 @@ static void verifyTransferCases(RoRWorld& world, const std::string& rig)
         assert(a->m_wheel_diffs[i]->GetActiveDiffType() == VISCOUS_DIFF);
 }
 
+// Small turntable machine: box base, rotator (keys 3/4) turning a plate, command beam (keys 1/2) swinging an arm.
+static std::string MiniTurntableTruck(const std::string& extraSections, const std::string& cmdTail, const std::string& rotTail)
+{
+    return std::string("MiniTurntable\n"
+        "globals\n2000, 0, metal\n"
+        "set_beam_defaults 2000000, 20000, 1000000, 1000000\n"
+        "nodes\n"
+        "0, -1.0, 0.3, -1.0\n1, 1.0, 0.3, -1.0\n2, -1.0, 0.3, 1.0\n3, 1.0, 0.3, 1.0\n"
+        "4, -1.0, 0.8, -1.0\n5, 1.0, 0.8, -1.0\n6, -1.0, 0.8, 1.0\n7, 1.0, 0.8, 1.0\n"
+        "8, 0.0, 0.8, 0.0\n9, 0.0, 1.4, 0.0\n"
+        "10, -0.5, 1.0, -0.5\n11, 0.5, 1.0, -0.5\n12, -0.5, 1.0, 0.5\n13, 0.5, 1.0, 0.5\n"
+        "14, 1.2, 1.0, 0.0\n"
+        "beams\n"
+        "0,1\n1,3\n3,2\n2,0\n4,5\n5,7\n7,6\n6,4\n0,4\n1,5\n2,6\n3,7\n0,3\n1,2\n4,7\n5,6\n"
+        "0,5\n1,4\n1,7\n3,5\n3,6\n2,7\n2,4\n0,6\n0,7\n1,6\n2,5\n3,4\n"
+        "8,4\n8,5\n8,6\n8,7\n8,0\n8,1\n8,2\n8,3\n9,4\n9,5\n9,6\n9,7\n"
+        "10,11\n11,13\n13,12\n12,10\n10,13\n11,12\n"
+        "10,8\n11,8\n12,8\n13,8\n10,9\n11,9\n12,9\n13,9\n"
+        "14,11\n14,13\n")
+        + extraSections +
+        "commands2\n9, 14, 0.3, 0.3, 0.8, 1.2, 1, 2, n Arm" + cmdTail + "\n"
+        "rotators\n8, 9, 4, 5, 7, 6, 10, 11, 13, 12, 1.0, 3, 4" + rotTail + "\n"
+        "end\n";
+}
+
+static void verifyEnginePrimedCommands(RoRWorld& world)
+{
+    const std::string engine = "engine\n800, 2500, 1500, 3.5, 3.0, 1.0, 3.0, 2.0, 1.0, -1.0\nengoption\n2.0, t\n";
+    struct Res { float armL, rotAngle, rpmDuring, idleRpm; };
+    auto run = [&](const std::string& text, bool engineOn) -> Res {
+        assert(world.LoadVehicleFromText(text, "mini_turntable.truck", Vector3(70.0f, 0.0f, 30.0f)));
+        Actor* a = world.GetActorAt(0);
+        assert(a && a->ar_num_rotators == 1);
+        if (a->ar_engine) a->SetEngineRunning(engineOn);
+        world.StepExactSubsteps(2000);
+        assert(a->ar_command_key[2].beams.size() == 1);
+        const int bi = a->ar_command_key[2].beams[0].cmb_beam_index;
+        const float L0 = a->ar_beams[bi].L;
+        const float r0 = a->ar_rotators[0].angle;
+        a->SetCommandInput(2, 1.0f);
+        a->SetCommandInput(3, 1.0f);
+        world.StepExactSubsteps(4000);
+        const float rpm = a->ar_engine ? a->ar_engine->getRPM() : 0.0f;
+        const float idle = a->ar_engine ? a->ar_engine->getIdleRPM() : 0.0f;
+        a->SetCommandInput(2, 0.0f);
+        a->SetCommandInput(3, 0.0f);
+        world.StepExactSubsteps(200);
+        return {a->ar_beams[bi].L - L0, std::fabs(a->ar_rotators[0].angle - r0), rpm, idle};
+    };
+    // a) engine running at idle (default coupling/needs_engine): engine primes, both move
+    const Res on = run(MiniTurntableTruck(engine, "", ""), true);
+    // b) engine off: the command (needs_engine default true) and the engine-coupled rotator stay put
+    const Res off = run(MiniTurntableTruck(engine, "", ""), false);
+    // c) engine off, but command authored with affect_engine=0, needs_engine=false (doors) and rotator with coupling 0
+    const Res offFree = run(MiniTurntableTruck(engine, ", 0, 0, /, /, 0, false", ", 0, 0, /, /, 0, false"), false);
+    // d) no engine at all: upstream crankfactor=1, hydraulics always ready
+    const Res noEng = run(MiniTurntableTruck("", "", ""), false);
+    std::cout << "  Engine-primed commands: idle-running arm dL=" << on.armL << " rot=" << on.rotAngle << " rpm=" << on.rpmDuring << "/idle " << on.idleRpm
+              << "; engine-off arm dL=" << off.armL << " rot=" << off.rotAngle
+              << "; engine-off uncoupled arm dL=" << offFree.armL << " rot=" << offFree.rotAngle
+              << "; no-engine arm dL=" << noEng.armL << " rot=" << noEng.rotAngle << std::endl;
+    assert(on.armL > 0.1f && on.rotAngle > 1.0f && on.rpmDuring > on.idleRpm * 1.1f);
+    assert(std::fabs(off.armL) < 1e-4f && std::fabs(off.rotAngle) < 1e-4f);
+    assert(offFree.armL > 0.1f && offFree.rotAngle > 1.0f);
+    assert(noEng.armL > 0.1f && noEng.rotAngle > 1.0f);
+}
+
+// Small 0.4 m box (a ".load": NOT_DRIVEABLE) used as hook/tie target. `extra` adds lockgroups/ropables.
+static std::string MiniBoxLoad(const std::string& extra)
+{
+    return std::string("MiniBox\n"
+        "globals\n100, 0, metal\n"
+        "set_beam_defaults 2000000, 20000, 1000000, 1000000\n"
+        "nodes\n"
+        "0, 0.0, 0.0, 0.0\n1, 0.4, 0.0, 0.0\n2, 0.0, 0.0, 0.4\n3, 0.4, 0.0, 0.4\n"
+        "4, 0.0, 0.4, 0.0\n5, 0.4, 0.4, 0.0\n6, 0.0, 0.4, 0.4\n7, 0.4, 0.4, 0.4\n"
+        "beams\n"
+        "0,1\n1,3\n3,2\n2,0\n4,5\n5,7\n7,6\n6,4\n0,4\n1,5\n2,6\n3,7\n0,3\n1,2\n4,7\n5,6\n"
+        "0,5\n1,4\n1,7\n3,5\n3,6\n2,7\n2,4\n0,6\n0,7\n1,6\n2,5\n3,4\n")
+        + extra + "end\n";
+}
+
+static std::string V3(const Vector3& v) { std::ostringstream o; o << "(" << v.x << "," << v.y << "," << v.z << ")"; return o.str(); }
+
+static void MoveNodeTo(Actor* b, int node, const Vector3& target)
+{
+    b->TranslateAndRotateInPlace(target - b->ar_nodes[node].AbsPosition, 0.0f, false);
+}
+
+// Fleet P2 regression: upstream hook parsing (tokens split on whitespace , : |) and per-hook hookToggle semantics.
+static void verifyHookSemantics(RoRWorld& world)
+{
+    const std::string hooks =
+        "hooks\n"
+        "14, hookrange: 0.5, speedcoef: 2.0 | hookgroup: -1, lockgroup: 7, shortlimit 0.1\n"
+        "13, autolock\n"
+        "12, hookgroup -5 timer 2.0\n";
+    const std::string truck = MiniTurntableTruck(hooks, "", "");
+    auto setup = [&](const std::string& loadExtra) -> std::pair<Actor*, Actor*> {
+        assert(world.LoadVehicleFromText(truck, "mini_hooks.truck", Vector3(70.0f, 0.0f, 30.0f)));
+        Actor* a = world.GetActorAt(0);
+        const int bi = world.SpawnAdditionalVehicleAt(MiniBoxLoad(loadExtra), "mini_box.load", a->GetPosition() + Vector3(0, 0, 8), 0.0f);
+        assert(bi == 1);
+        Actor* b = world.GetActorAt(bi);
+        MoveNodeTo(b, 0, a->ar_nodes[a->ar_hooks[0].node].AbsPosition + Vector3(0.3f, 0.0f, 0.0f));
+        return {a, b};
+    };
+
+    auto [a, b] = setup("");
+    assert(a->ar_hooks.size() == 3);
+    const auto& h0 = a->ar_hooks[0];
+    const auto& h1 = a->ar_hooks[1];
+    const auto& h2 = a->ar_hooks[2];
+    std::cout << "  Hooks parse: h0 range=" << h0.lockRange << " speed=" << h0.speedCoef << " group=" << h0.hookGroup
+              << " lockgroup=" << h0.lockGroup << " short=" << h0.minLength << "; h1(autolock) group=" << h1.hookGroup
+              << "; h2 group=" << h2.hookGroup << " timer=" << h2.timerPreset << std::endl;
+    assert(std::fabs(h0.lockRange - 0.5f) < 1e-4f && std::fabs(h0.speedCoef - 2.0f) < 1e-4f);
+    assert(h0.hookGroup == -1 && h0.lockGroup == 7 && std::fabs(h0.minLength - 0.1f) < 1e-4f);
+    assert(h1.autoLock && h1.hookGroup == -2);          // upstream: autolock hooks in group -1 move to -2
+    assert(h2.hookGroup == -5 && std::fabs(h2.timerPreset - 2.0f) < 1e-4f);
+
+    // strict lockgroup: hook lockgroup 7 does not take a node of the default lockgroup
+    const int r0 = world.ToggleHooksForActor(0, -1);
+    // lockgroup 7 node in range: only hook 0 locks (keyboard toggle skips groups <= -2); second toggle releases it
+    auto [a2, b2] = setup("lockgroups\n7, 0\n");
+    const int r1 = world.ToggleHooksForActor(0, -1);
+    int locks = 0, lockedHook = -1, lockedNode = -1;
+    for (const auto& lk : world.GetHookLocks())
+        if (lk.state >= 1) { locks++; lockedHook = lk.hookIdx; lockedNode = lk.targetNode; }
+    const int r2 = world.ToggleHooksForActor(0, -1);
+    int locksAfter = 0;
+    for (const auto& lk : world.GetHookLocks()) if (lk.state >= 1) locksAfter++;
+    // lockgroup 9999 nodes never accept hooks
+    auto [a3, b3] = setup("lockgroups\n9999, 0, 1, 2, 3, 4, 5, 6, 7\n");
+    world.GetActorAt(0)->ar_hooks[0].lockGroup = -1;
+    const int r3 = world.ToggleHooksForActor(0, -1);
+    std::cout << "  Hook toggle: lockgroup mismatch=" << r0 << ", matching lock=" << r1 << " (hook " << lockedHook
+              << " -> node " << lockedNode << ", " << locks << " lock), re-toggle=" << r2 << " (" << locksAfter
+              << " left), lockgroup 9999=" << r3 << std::endl;
+    assert(r0 == 0);
+    assert(r1 == 1 && locks == 1 && lockedHook == 0 && lockedNode == 0);
+    assert(r2 == -1 && locksAfter == 0);
+    assert(r3 == 0);
+    (void)a; (void)b; (void)a2; (void)b2; (void)a3; (void)b3;
+}
+
+// Fleet P3 regression: spawn height ignores nd_no_ground_contact ('c') nodes (upstream getMinHeight(skip_virtual_nodes)).
+static void verifySpawnIgnoresNoContactNodes(RoRWorld& world)
+{
+    auto contactMinY = [&](const std::string& extra) {
+        assert(world.LoadVehicleFromText(MiniTurntableTruck(extra, "", ""), "mini_spawn.truck", Vector3(70.0f, 0.0f, 30.0f)));
+        Actor* a = world.GetActorAt(0);
+        float m = 1e9f;
+        if (!extra.empty()) { assert(a->ar_num_nodes == 16 && a->ar_nodes[15].nd_no_ground_contact); }
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+            if (!a->ar_nodes[i].nd_no_ground_contact) m = std::min(m, a->ar_nodes[i].AbsPosition.y);
+        return m;
+    };
+    const float plain = contactMinY("");
+    // a contact-less node hanging 1.3 m below the chassis (antenna/cable/marker) must not lift the spawn
+    const float withC = contactMinY("nodes\n15, 0.0, -1.0, 0.0, c\nbeams\n15, 0\n15, 3\n15, 8\n");
+    std::cout << "  Spawn height: contact minY plain=" << plain << " with low 'c' node=" << withC << std::endl;
+    assert(std::fabs(withC - plain) < 0.05f);
+}
+
+// Fleet P6/P7 regression: upstream tieToggle/CalcTies semantics - ties grab only ropables (nearest free within
+// max_reach), min_length is a ratio of max_reach, the rope contracts at auto_shorten_rate and pulls the target in.
+static void verifyTieSemantics(RoRWorld& world)
+{
+    const std::string ties =
+        "ties\n"
+        "14, 2.0, 0.5, 0.25, 1.0, n, 100000, 1\n"
+        "14, 2.0, 0.5, 0.25, 1.0, n, 5000, 2\n";
+    const std::string truck = MiniTurntableTruck(ties, "", "");
+    assert(world.LoadVehicleFromText(truck, "mini_ties.truck", Vector3(70.0f, 0.0f, 30.0f)));
+    Actor* a = world.GetActorAt(0);
+    assert(a->ar_ties.size() == 2);
+    assert(std::fabs(a->ar_ties[1].maxStress - 5000.0f) < 1.0f); // upstream: no clamp on max_stress
+    a->SetParkingBrake(true);
+    world.StepExactSubsteps(1000);
+    const Vector3 root = a->ar_nodes[a->ar_ties[0].rootNode].AbsPosition;
+    Vector3 side = root - a->GetPosition();
+    side.y = 0.0f;
+    side.normalise();
+
+    // box on the ground beside the root; the ropable is its FAR corner (node 7), all other nodes are nearer
+    const int bi = world.SpawnAdditionalVehicleAt(MiniBoxLoad("ropables\n7\n"), "mini_box.load", a->GetPosition() + Vector3(0, 0, 8), 0.0f);
+    Actor* b = world.GetActorAt(bi);
+    world.StepExactSubsteps(1000);
+    Vector3 c(0, 0, 0);
+    for (int i = 0; i < b->ar_num_nodes; ++i) c += b->ar_nodes[i].AbsPosition;
+    c /= static_cast<float>(b->ar_num_nodes);
+    b->TranslateAndRotateInPlace(Vector3(root.x - c.x, 0.0f, root.z - c.z) + side * 1.3f, 0.0f, false);
+    // make node 7 the far corner as seen from the root
+    float d7 = (b->ar_nodes[7].AbsPosition - root).length();
+    float dMin = 1e9f;
+    for (int i = 0; i < 7; ++i) dMin = std::min(dMin, (b->ar_nodes[i].AbsPosition - root).length());
+    world.StepExactSubsteps(500);
+    d7 = (b->ar_nodes[7].AbsPosition - root).length();
+
+    const int tied = world.ToggleTiesForActor(0, 1);
+    if (tied != 1) std::cout << "  Ties: toggle returned " << tied << ", ropable distance " << d7 << " ropables=" << b->ar_ropables.size() << std::endl;
+    assert(tied == 1);
+    const RoRWorld::WorldTether& t = world.GetTethers().back();
+    const float startLen = t.restLength;
+    std::cout << "  Ties: ropable n7 at " << d7 << " m (other nodes from " << dMin << " m) -> tied node " << t.nodeB
+              << ", min=" << t.minLength << " start=" << startLen << " rate=" << t.autoShrinkRate << std::endl;
+    assert(t.actorB == bi && t.nodeB == 7);                       // only ropables, never the nearer body nodes
+    assert(std::fabs(t.minLength - 0.5f) < 1e-3f);                // 0.25 * max_reach 2.0
+    assert(startLen <= 2.0f + 1e-3f && t.tying);
+    world.StepExactSubsteps(8000);                                // 4 s at 0.5 m/s
+    const RoRWorld::WorldTether& t2 = world.GetTethers().back();
+    const float dEnd = (b->ar_nodes[7].AbsPosition - a->ar_nodes[a->ar_ties[0].rootNode].AbsPosition).length();
+    std::cout << "  Ties: after 4 s rope L=" << t2.restLength << " node distance " << d7 << " -> " << dEnd
+              << " tying=" << t2.tying << std::endl;
+    assert(t2.restLength < startLen - 0.25f);                     // auto-shorten pulled the rope in
+    assert(dEnd < d7 - 0.4f);                                     // ... and the load came with it
+    // toggling again releases; a target with ropables none of which is in reach is not tied at all (no body-node fallback)
+    assert(world.ToggleTiesForActor(0, 1) < 0);
+    b->TranslateAndRotateInPlace(side * 3.0f, 0.0f, false);
+    assert(world.ToggleTiesForActor(0, 1) == 0);
+}
+
 int main()
 {
     const std::string assetsDir = ROR_ASSETS_DIR;
@@ -356,6 +579,90 @@ int main()
         assert(manSpdKmh > 25.0f);
         assert(a->ar_engine->getGear() == 2); // Must NOT auto-shift in MANUAL mode
     }
+
+    // At highway speed both solvers should allow small corrections by key,
+    // but an axis at full travel should still reach the hydraulic rate limit.
+    for (int detail : {0, 1})
+    {
+        world.SetPhysicsDetail(detail);
+        assert(world.LoadVehicleFromFile(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck",
+                                         Vector3(55.0f, 0.0f, 30.0f)));
+        Actor* a = world.GetActor();
+        world.StepExactSubsteps(2000);
+        a->SetParkingBrake(false);
+        a->SetThrottle(1.0f);
+        world.StepExactSubsteps(12000);
+        assert(a->IsLitePhysicsActive() == (detail == 1));
+        assert(a->GetSpeedKmh() > 58.0f);
+        a->SetSteering(1.0f);
+        world.StepExactSubsteps(400);
+        const float button = a->ar_hydro_dir_state;
+        assert(button > 0.03f && button < 0.17f);
+        a->SetSteering(1.0f, SteerInput::Analog);
+        world.StepExactSubsteps(400);
+        assert(a->ar_hydro_dir_state > 0.65f && a->ar_hydro_dir_state < 1.0f);
+        assert(a->GetBrokenBeamCount() == 0);
+        // ar_wheel_speed must keep tracking the spinning wheels through the
+        // proving-ground ramp jump just ahead (all wheels airborne at ~105 km/h),
+        // as upstream RoR does; LITE used to drop airborne wheels and report 0.
+        float minWheelSpeedAtSpeed = 1e9f, maxY = 0.0f;
+        for (int i = 0; i < 160; ++i)
+        {
+            world.StepExactSubsteps(10);
+            maxY = std::max(maxY, a->GetPosition().y);
+            if (a->GetSpeedKmh() > 60.0f)
+                minWheelSpeedAtSpeed = std::min(minWheelSpeedAtSpeed, std::fabs(a->ar_wheel_speed));
+        }
+        std::cout << "  Lock+jump (detail " << detail << "): minWheelSpeed=" << minWheelSpeedAtSpeed
+                  << " m/s, maxY=" << maxY << "\n";
+        assert(minWheelSpeedAtSpeed > 10.0f);
+
+        // Touch zones are buttons too, but must turn clearly faster than RoR
+        // keys at speed and center once released. Fresh run so both inputs
+        // start from the same speed and position (the lock above ends after a jump).
+        assert(world.LoadVehicleFromFile(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck",
+                                         Vector3(55.0f, 0.0f, 30.0f)));
+        a = world.GetActor();
+        world.StepExactSubsteps(2000);
+        a->SetParkingBrake(false);
+        a->SetThrottle(1.0f);
+        world.StepExactSubsteps(12000);
+        assert(a->IsLitePhysicsActive() == (detail == 1));
+        assert(a->GetSpeedKmh() > 58.0f);
+        a->SetSteering(1.0f, SteerInput::Touch);
+        world.StepExactSubsteps(400);
+        const float touch = a->ar_hydro_dir_state;
+        std::cout << "  Steering 0.2s at speed (detail " << detail << "): keyboard=" << button << " touch=" << touch
+                  << " wheelSpeed=" << a->ar_wheel_speed << " kmh=" << a->GetSpeedKmh() << "\n";
+        assert(touch > 0.25f && touch > button * 2.0f && touch <= 1.0f);
+        a->SetSteering(0.0f, SteerInput::Touch);
+        world.StepExactSubsteps(1000);
+        assert(a->ar_hydro_dir_state == 0.0f);
+        assert(a->GetBrokenBeamCount() == 0);
+
+        if (detail == 0)
+        {
+            // Tread load sensitivity is opt-in per actor.
+            auto maxTreadLoad = [a] {
+                float m = 0.0f;
+                for (int w = 0; w < a->ar_num_wheels; ++w)
+                    for (int j = 0; j < a->ar_wheels[w].wh_num_nodes; ++j)
+                        m = std::max(m, a->ar_wheels[w].wh_nodes[j]->nd_tread_load);
+                return m;
+            };
+            assert(!a->ar_tyre_load_sensitivity && a->ar_num_wheels > 0);
+            assert(maxTreadLoad() == 0.0f);
+            a->ar_tyre_load_sensitivity = true;
+            world.StepExactSubsteps(10);
+            assert(maxTreadLoad() > 0.0f);
+            a->SoftReset();
+            assert(a->ar_tyre_load_sensitivity);
+            a->ar_tyre_load_sensitivity = false;
+            world.StepExactSubsteps(10);
+            assert(maxTreadLoad() == 0.0f);
+        }
+    }
+    world.SetPhysicsDetail(0);
 
     verifyBarrierImpactDeformation(world, assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
 
@@ -745,6 +1052,16 @@ int main()
         assert(dyaw < 0.12f);
         assert(a->GetSpeedKmh() < 0.35f);
     }
+
+    // 9. Fleet P1 regression: engine-coupled commands/rotators prime the engine (upstream ActorForcesEuler.cpp
+    //    setHydroPump/setPrime) so they move at idle; with the engine off, needs_engine commands stay put.
+    //    Upstream defaults: commands needs_engine=true, affect_engine=1; rotators needs_engine=false, coupling=1.
+    verifyEnginePrimedCommands(world);
+
+    // 10. Fleet P2/P3/P6/P7 regressions (hooks, spawn height, ties) on small inline rigs.
+    verifyHookSemantics(world);
+    verifySpawnIgnoresNoContactNodes(world);
+    verifyTieSemantics(world);
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
     return 0;

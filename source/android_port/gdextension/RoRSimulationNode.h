@@ -110,10 +110,19 @@ public:
     int  spawn_remote_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
     bool replace_active_vehicle(const String& truck_text, const String& filename);
     bool replace_vehicle_at_from_text(int actor_idx, const String& truck_text, const String& filename);
+    // Section configs (sectionconfig/section) + loader compatibility report
+    PackedStringArray get_section_configs(const String& truck_text) const;
+    void       set_pending_section_config(const String& name);
+    String     get_pending_section_config() const;
+    String     get_active_section_config(int actor_idx) const;
+    Dictionary analyze_vehicle_text(const String& truck_text, const String& truck_path, const String& section_config = "") const;
+    Dictionary get_vehicle_compatibility(int actor_idx) const;
     bool remove_active_vehicle();
     bool remove_vehicle_at(int actor_idx);
     bool set_actor_networked(int actor_idx, bool networked);
     bool is_actor_networked(int actor_idx) const;
+    void set_actor_tyre_load_sensitivity(int actor_idx, bool enabled);
+    bool get_actor_tyre_load_sensitivity(int actor_idx) const;
     bool is_actor_network_proxy(int actor_idx) const;
     Dictionary get_actor_net_signature(int actor_idx) const;
     PackedByteArray pack_actor_net_state(int actor_idx, int timestamp_ms) const;
@@ -160,12 +169,12 @@ public:
     Array get_prop_infos_for(int actor_idx) const;
     void update_flexbody_visuals(const Array& flex_instances, const Array& tire_instances, const Array& rim_instances, const Array& prop_instances);
     void update_flexbody_visuals_for(int actor_idx, const Array& flex_instances, const Array& tire_instances, const Array& rim_instances, const Array& prop_instances);
-    void prepare_all_flexbodies_parallel();
+    void prepare_all_flexbodies_parallel(const Array& slots, Vector3 eye, double angular_tolerance);
 
     // Driving & simulation controls
     void set_throttle(double value);
     void set_brake(double value);
-    void set_steering(double value);
+    void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
     void set_reverse(bool reverse);
     void toggle_reverse();
@@ -346,9 +355,12 @@ public:
     Dictionary get_damage_zones() const;
 
 private:
+    std::string m_pending_section_config; // consumed by the next load/spawn/replace call
+    void consume_pending_section_config();
     struct DynamicMeshSlot
     {
         Ref<ArrayMesh> mesh;
+        AABB bounds;
         PackedByteArray vertex_buf;
         PackedByteArray attr_buf;
         std::vector<float> last_damage;
@@ -422,6 +434,7 @@ private:
     std::vector<RoR::RenderLineVertex> m_scratch_beam_verts;
 
     std::vector<ActorVisualCache> m_actor_visuals;
+    std::vector<RoR::FlexRenderOptions> m_flex_options;
 };
 
 } // namespace godot

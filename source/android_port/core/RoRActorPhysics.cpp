@@ -581,6 +581,28 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         }
     }
 
+    // A tyre node represents a strip of the tread. Estimate its area from
+    // the circumference and physical hub width (wh_width can be normalized).
+    // Project hub velocity onto the axle to exclude spin and forward braking.
+    // Sample all hubs before integration so node order cannot affect grip.
+    constexpr float pascalsPerPsi = 6894.757f;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        const auto& w = ar_wheels[i];
+        if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_num_nodes <= 0) continue;
+        const float psi = static_cast<size_t>(i) < ar_wheel_pressure.size() ? ar_wheel_pressure[i] : ar_tyre_pressure;
+        const float area = 6.2831853f * w.wh_radius * w.wh_phys_width / w.wh_num_nodes;
+        const float treadLoad = !ar_tyre_load_sensitivity || w.wh_is_detached || ar_exploded ? 0.f : area * psi * pascalsPerPsi;
+        const Vector3 axle = (w.wh_axis_node_1->RelPosition - w.wh_axis_node_0->RelPosition).normalisedCopy();
+        const Vector3 hub = w.wh_axis_node_0->Velocity.midPoint(w.wh_axis_node_1->Velocity);
+        const float lateral = std::fabs(hub.dotProduct(axle));
+        for (int j = 0; j < w.wh_num_nodes; ++j)
+        {
+            w.wh_nodes[j]->nd_tread_load = treadLoad;
+            w.wh_nodes[j]->nd_lateral_speed = lateral;
+        }
+    }
+
     // CalcNodes fuses UpdateBoundingBoxes() in the same L1-hot pass over ar_nodes!
     this->CalcNodes(collisions, gravity, hasWater, waterLine, waterTime);
     this->CalcFuseDrag();
@@ -1677,45 +1699,63 @@ void Actor::CalcShocks(bool doUpdate, int num_steps)
     }
 }
 
-void Actor::CalcHydros()
+// Same input response in both solvers. Only button steering depends on wheel speed.
+void Actor::UpdateSteering()
 {
-    if (ar_hydro_dir_state != 0.0f || ar_hydro_dir_command != 0.0f)
+    const float target = ar_hydro_dir_command;
+    const float state = ar_hydro_dir_state;
+    if (state == target)
+        return;
+
+    const float sensitivity = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
+    if (ar_steer_input == SteerInput::Touch)
     {
-        if (!ar_hydro_speed_coupling_active)
+        // Mobile screen zones: drive toward a held target without centering,
+        // and self-center once released.
+        float next = state;
+        if (target != 0.0f)
         {
-            float smoothing = 1.0f;
-            float sensitivity = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
-            float diff = ar_hydro_dir_command - ar_hydro_dir_state;
-            float rate = std::exp(-std::min(std::abs(diff), 1.0f) / sensitivity) * diff;
-            ar_hydro_dir_state += (10.0f / smoothing) * m_step_dt * rate;
+            const float speed = std::abs(ar_wheel_speed);
+            const float rate = ar_hydro_speed_coupling_enabled ? std::max(1.35f, 3.4f / (1.0f + speed * 0.045f)) : 3.4f;
+            const float step = m_step_dt * rate * sensitivity;
+            next = target > state ? std::min(state + step, target) : std::max(state - step, target);
         }
         else
         {
-            const float sens = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
-            if (ar_hydro_dir_command != 0.0f)
-            {
-                // Responsive touch/keyboard steering with smooth speed damping (never stalls at highway speed)
-                float rate = ar_hydro_speed_coupling_enabled
-                    ? std::max(1.35f, 3.4f / (1.0f + std::abs(ar_wheel_speed) * 0.045f))
-                    : 3.4f;
-                rate *= sens;
-                const float step = m_step_dt * rate;
-                if (ar_hydro_dir_state > ar_hydro_dir_command)
-                    ar_hydro_dir_state = std::max(ar_hydro_dir_command, ar_hydro_dir_state - step);
-                else
-                    ar_hydro_dir_state = std::min(ar_hydro_dir_command, ar_hydro_dir_state + step);
-            }
-            else
-            {
-                // Smooth self-centering only when steering input is released
-                const float dirdelta = m_step_dt * (2.4f * sens);
-                if (ar_hydro_dir_state > dirdelta) ar_hydro_dir_state -= dirdelta;
-                else if (ar_hydro_dir_state < -dirdelta) ar_hydro_dir_state += dirdelta;
-                else ar_hydro_dir_state = 0.0f;
-            }
+            const float step = m_step_dt * 2.4f * sensitivity;
+            next = std::abs(state) <= step ? 0.0f : state - std::copysign(step, state);
         }
-        ar_hydro_dir_state = Math::Clamp(ar_hydro_dir_state, -1.0f, 1.0f);
+        ar_hydro_dir_state = Math::Clamp(next, -1.0f, 1.0f);
+        return;
     }
+
+    if (ar_steer_input == SteerInput::Analog)
+    {
+        // RoR limits the analog response to protect the steering hydros.
+        const float diff = target - state;
+        const float gain = 10.0f * m_step_dt * std::exp(-std::min(std::abs(diff), 1.0f) / sensitivity);
+        ar_hydro_dir_state += std::min(gain, 1.0f) * diff;
+        return;
+    }
+
+    // RoR applies self-centering even with a key held. Scale both terms
+    // together so low sensitivity still permits steering at high speed.
+    const float step = m_step_dt * sensitivity;
+    float next = state;
+    if (target != 0.0f)
+    {
+        const float speed = ar_hydro_speed_coupling_enabled ? std::abs(ar_wheel_speed) : 0.0f;
+        const float rate = std::max(1.2f, 30.0f / (10.0f + speed * 0.5f));
+        next += std::copysign(step * rate, target - state);
+    }
+    next -= Math::Clamp(next, -step, step);
+    // Stop at the command instead of oscillating across it on successive steps.
+    ar_hydro_dir_state = target > state ? std::min(next, target) : std::max(next, target);
+}
+
+void Actor::CalcHydros()
+{
+    UpdateSteering();
 
     for (auto& hydrobeam : ar_hydros)
     {
@@ -1843,15 +1883,24 @@ void Actor::CalcCommands(bool /*doUpdate*/)
                 cmd_beam.cmb_state->auto_move_lock = true;
                 if (cmd_beam.cmb_is_autocentering)
                     cmd_beam.cmb_state->auto_moving_mode = 0;
+                // Rixof: a scripted auto move of a normal (non-1press) command (Actor::SetLandingLegsExtended) is
+                // cancelled as soon as the player drives that command himself.
+                if (!cmd_beam.cmb_is_1press && !cmd_beam.cmb_is_1press_center && !cmd_beam.cmb_is_autocentering)
+                    cmd_beam.cmb_state->auto_moving_mode = 0;
             }
         }
     }
 
     // 2. Process command beams & rotators with authentic upstream RoR physics
+    // Upstream ActorForcesEuler.cpp:1032-1061: any driven engine-coupled command/rotator primes the engine
+    // (raises RPM above idle via Engine::getPrimeMixture) and loads the hydraulic pump with the work done.
+    bool requested = false;
+    float work = 0.0f;
     for (int i = 1; i <= MAX_COMMANDS; i++)
     {
         auto& ck = ar_command_key[i];
         if (ck.beams.empty() && ck.rotators.empty()) continue;
+        bool requestpower = false;
 
         for (auto& cmd_beam : ck.beams)
         {
@@ -1926,16 +1975,23 @@ void Actor::CalcCommands(bool /*doUpdate*/)
                 if (cmd_beam.cmb_needs_engine && ((ar_engine && !ar_engine->isRunning()) || !ar_engine_hydraulics_ready))
                     continue;
 
+                if (v > 0.0f && cmd_beam.cmb_engine_coupling > 0.0f)
+                    requestpower = true;
+
                 if (v > 0.0f)
                 {
+                    const float dl0 = ar_beams[bbeam].L;
                     float cf = (cmd_beam.cmb_engine_coupling > 0.0f) ? cf_local : 1.0f;
                     ar_beams[bbeam].L *= (1.0f + static_cast<float>(bbeam_dir) * cmd_beam.cmb_speed * v * cf * m_step_dt / ar_beams[bbeam].L);
                     ar_beams[bbeam].L = std::max(MIN_BEAM_LENGTH, ar_beams[bbeam].L);
+                    if (requestpower)
+                        work += std::fabs(ar_beams[bbeam].stress) * std::fabs(dl0 - ar_beams[bbeam].L) * cmd_beam.cmb_engine_coupling;
                 }
             }
-            else if ((cmd_beam.cmb_is_1press || cmd_beam.cmb_is_1press_center) &&
-                     bbeam_dir * cmd_beam.cmb_state->auto_moving_mode > 0)
+            else if (bbeam_dir * cmd_beam.cmb_state->auto_moving_mode > 0 &&
+                     (cmd_beam.cmb_is_1press || cmd_beam.cmb_is_1press_center || !cmd_beam.cmb_is_autocentering))
             {
+                // beyond length: upstream ends 1-press moves here; Rixof scripted moves of normal commands end too
                 cmd_beam.cmb_state->auto_moving_mode = 0;
             }
 
@@ -2097,6 +2153,8 @@ void Actor::CalcCommands(bool /*doUpdate*/)
             if (ar_rotators[rota].needs_engine && ((ar_engine && !ar_engine->isRunning()) || !ar_engine_hydraulics_ready))
                 continue;
             float v = ck.rotator_inertia.CalcCmdKeyDelay(ck.commandValue, m_step_dt);
+            if (v > 0.0f && ar_rotators[rota].engine_coupling > 0.0f)
+                requestpower = true;
             float cf = (ar_rotators[rota].engine_coupling > 0.0f) ? crankfactor : 1.0f;
             if (rotRef > 0)
                 ar_rotators[rota].angle += ar_rotators[rota].rate * v * cf * m_step_dt;
@@ -2104,6 +2162,14 @@ void Actor::CalcCommands(bool /*doUpdate*/)
                 ar_rotators[rota].angle -= ar_rotators[rota].rate * v * cf * m_step_dt;
             ar_rotators[rota].debug_rate = ar_rotators[rota].rate * v * cf;
         }
+        if (requestpower)
+            requested = true;
+    }
+
+    if (ar_engine)
+    {
+        ar_engine->setHydroPump(work);
+        ar_engine->setPrime(requested);
     }
 
     // 3. Authentic upstream RoR rotator torque forces (ActorForcesEuler.cpp:1078-1118)
