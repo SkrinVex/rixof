@@ -14,6 +14,7 @@ const MODS_TERRAINS_DIR := "user://mods/terrains"
 const MODS_ASSETPACKS_DIR := "user://mods/assetpacks"
 const ASSETPACK_PREFIX := "assetpack://"
 const MODS_INDEX_PATH := "user://mods/installed_mods.json"
+const COMPAT_REPORT_SCRIPT := preload("res://scripts/CompatReport.gd")
 
 const MAX_ZIP_FILES := 4000
 const MAX_ZIP_DEPTH := 12
@@ -199,6 +200,84 @@ static func load_mod_offline_meta(mod_record: Dictionary) -> Dictionary:
 		},
 		"configurations": cfgs_out,
 	}
+
+## RoR `sectionconfig <version> <name> [<name>...]` names in file order (GDScript fallback for
+## sim_node.get_section_configs when the native analyzer is not available).
+static func parse_section_configs(truck_text: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	for raw in truck_text.split("\n"):
+		var ln := raw.strip_edges()
+		if ln.length() < 14 or not ln.substr(0, 13).to_lower() == "sectionconfig":
+			continue
+		var sc := ln.find(";")
+		if sc != -1:
+			ln = ln.substr(0, sc)
+		var toks := ln.replace(",", " ").replace("\t", " ").replace("\r", " ").split(" ", false)
+		for ti in range(2, toks.size()):
+			var nm := str(toks[ti]).strip_edges()
+			if not nm.is_empty() and not out.has(nm):
+				out.append(nm)
+	return out
+
+## Section-config names of a truck text, native parser first.
+static func section_configs_for_text(truck_text: String, sim_node: Object) -> PackedStringArray:
+	if sim_node != null and sim_node.has_method("get_section_configs"):
+		var res: Variant = sim_node.get_section_configs(truck_text)
+		if res is PackedStringArray or res is Array:
+			return PackedStringArray(res)
+	return parse_section_configs(truck_text)
+
+## MAIN THREAD ONLY (RoRSimulationNode is not thread-safe; import workers must not call it for this).
+## Runs the native compatibility analyzer for every vehicle config of an installed mod and caches a
+## compact report ("compat") plus the RoR section-config names ("section_configs") in vehicle.json,
+## so nothing is recomputed on later launches. Returns {"name", "reports": [{"label","truck_file","compat","section_configs"}], "analyzed"}.
+static func analyze_installed_vehicle_mod(mod_dir: String, sim_node: Object, force: bool = false) -> Dictionary:
+	var man_path := mod_dir.path_join("vehicle.json")
+	if mod_dir.is_empty() or not FileAccess.file_exists(man_path):
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(man_path))
+	if not (parsed is Dictionary):
+		return {}
+	var man: Dictionary = parsed
+	var can_analyze := sim_node != null and sim_node.has_method("analyze_vehicle_text")
+	var native_sections := sim_node != null and sim_node.has_method("get_section_configs")
+	var changed := false
+	var reports: Array = []
+	var cfgs: Array = man.get("configs", [])
+	if cfgs.is_empty():
+		cfgs = [man]
+	for cfg in cfgs:
+		if not (cfg is Dictionary):
+			continue
+		var tf := str(cfg.get("truck_file", man.get("truck_file", "")))
+		if tf.is_empty():
+			continue
+		var tpath := mod_dir.path_join(tf)
+		var text := FileAccess.get_file_as_string(tpath)
+		if text.is_empty():
+			continue
+		if force or not cfg.has("section_configs") or (native_sections and not bool(cfg.get("section_configs_native", false))):
+			cfg["section_configs"] = Array(section_configs_for_text(text, sim_node))
+			cfg["section_configs_native"] = native_sections
+			changed = true
+		var have: Dictionary = cfg.get("compat", {}) if cfg.get("compat", {}) is Dictionary else {}
+		if can_analyze and (force or int(have.get("v", 0)) < COMPAT_REPORT_SCRIPT.REPORT_VERSION):
+			var rep: Variant = sim_node.analyze_vehicle_text(text, tpath, "")
+			if rep is Dictionary and not (rep as Dictionary).is_empty():
+				cfg["compat"] = COMPAT_REPORT_SCRIPT.compact_report(rep)
+				changed = true
+		reports.append({
+			"label": str(cfg.get("name", man.get("name", ""))),
+			"truck_file": tf,
+			"compat": cfg.get("compat", {}),
+			"section_configs": cfg.get("section_configs", []),
+		})
+	if changed:
+		var fa := FileAccess.open(man_path, FileAccess.WRITE)
+		if fa != null:
+			fa.store_string(JSON.stringify(man, "\t"))
+			fa.close()
+	return {"name": str(man.get("name", "")), "reports": reports, "analyzed": can_analyze, "changed": changed}
 
 static func ensure_mod_dirs() -> void:
 	DirAccess.make_dir_recursive_absolute(MODS_VEHICLES_DIR)

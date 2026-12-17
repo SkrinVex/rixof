@@ -132,6 +132,37 @@ void CmdKeyInertiaConfig::LoadDefaultInertiaModelsFromText(const std::string& co
     }
 }
 
+void CmdKeyInertiaConfig::LoadBuiltinDefaults()
+{
+    // Verbatim copy of resources/skeleton/config/inertia_models.cfg
+    static const char* kDefaults =
+        "constant\n0,1\n1,1\n"
+        "linear\n0,0.0\n1.0,1.0\n"
+        "degressiv\n0,0.0\n0.25,0.5\n0.5,0.701\n0.75,0.866\n1.0,1.0\n"
+        "progressiv\n0,0.0\n0.25,0.063\n0.5,0.25\n0.75,0.564\n1.0,1.0\n"
+        "smooth\n0,0.0\n0.2,0.032\n0.4,0.256\n0.6,0.743\n0.8,0.968\n1.0,1.0\n"
+        "revprogressiv\n0,1.0\n0.25,0.564\n0.5,0.25\n0.75,0.163\n1.0,0.1\n"
+        "smoothcrane\n0,0.9\n0.05,0.9\n0.1,0.9\n0.15,0.1\n0.2,0.332\n0.4,0.556\n0.6,0.743\n0.8,0.968\n1.0,1.0\n"
+        "slow01\n0,0.01\n1,0.01\n"
+        "slow02\n0,0.02\n1,0.02\n"
+        "slow04\n0,0.04\n1,0.04\n"
+        "slow08\n0,0.08\n1,0.08\n"
+        "slow10\n0,0.1\n1,0.1\n"
+        "slow15\n0,0.15\n1,0.15\n"
+        "slow20\n0,0.20\n1,0.20\n"
+        "slow25\n0,0.25\n1,0.25\n"
+        "slow30\n0,0.30\n1,0.30\n"
+        "slow35\n0,0.35\n1,0.35\n"
+        "slow40\n0,0.40\n1,0.40\n"
+        "slow45\n0,0.45\n1,0.45\n"
+        "slow50\n0,0.50\n1,0.50\n"
+        "slow60\n0,0.60\n1,0.60\n"
+        "slow70\n0,0.70\n1,0.70\n"
+        "slow80\n0,0.80\n1,0.80\n"
+        "slow90\n0,0.90\n1,0.90\n";
+    LoadDefaultInertiaModelsFromText(kDefaults);
+}
+
 void CmdKeyInertiaConfig::LoadDefaultInertiaModelsFromFile(const std::string& path)
 {
     std::ifstream ifs(path);

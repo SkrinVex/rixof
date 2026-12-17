@@ -199,6 +199,7 @@ public:
         float damp = 1800.0f;
         float breakForce = 650000.0f;
         float autoShrinkRate = 0.0f;
+        float tieMaxStress = 100000.0f; // ties: tying stops above this tension (upstream ti_max_stress)
         int kind = 0; // 0 = tow rope / winch, 1 = cargo tie-down / crane sling, 2 = lockgroup rigid pin, 3 = world pin
         int group = -1;
         bool active = true;
@@ -247,6 +248,11 @@ public:
     };
 
     bool LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
+    // Section config ("sectionconfig") used by the NEXT actor creation (load/spawn/replace); reset after use.
+    void SetPendingSectionConfig(const std::string& config) { m_pending_section_config = config; }
+    const std::string& GetPendingSectionConfig() const { return m_pending_section_config; }
+    const std::string& GetInertiaModelsText() const { return m_inertia_models_text; }
+    const std::string& GetTorqueModelsText() const { return m_torque_models_text; }
     bool LoadVehicleFromFile(const std::string& filePath, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
     int  SpawnAdditionalVehicleFromText(const std::string& truckText, const std::string& filename);
     int  SpawnAdditionalVehicleAt(const std::string& truckText, const std::string& filename, const Ogre::Vector3& worldPos, float yawRad);
@@ -301,6 +307,9 @@ public:
     int  ToggleLockGroupsForActor(int actorIdx, int group = -1);
     int  ToggleQuickTowRope(int actorIdx);
     int  ToggleHooksForActor(int actorIdx, int group = -1);
+    // Upstream HOOK_LOCK / HOOK_UNLOCK requests: group -2 = autolock hooks, group <= -3 = exactly that (trigger) group
+    int  LockHooksForActor(int actorIdx, int group);
+    int  UnlockHooksForActor(int actorIdx, int group);
     std::vector<HookStatusInfo> GetHookInfosForActor(int actorIdx) const;
     std::vector<RopeCableVisual> GetActiveRopeCables() const;
     const std::vector<WorldTether>& GetTethers() const { return m_tethers; }
@@ -311,7 +320,7 @@ public:
 
     void StepFrame(float frameDeltaSeconds);
     void StepExactSubsteps(int numSteps);
-    void UpdateAllFlexBodiesParallel();
+    void UpdateAllFlexBodiesParallel(const std::vector<FlexRenderOptions>& options = {});
     void ResetVehicle();
     void DisassembleActiveVehicle();
     void ExplodeActiveVehicle();
@@ -395,6 +404,10 @@ private:
     void ClearHookLocksForActor(int actorIdx, bool reindexAfterRemove = false);
     void UpdateArmedCouplersAndTrailerSync();
     void UpdateAutoLockHooks(float frameDt);
+    ActiveHookLock* FindHookLock(int actorIdx, int hookIdx);
+    bool TryLockHook(int actorIdx, int hookIdx, bool manual);
+    void UnlockHook(ActiveHookLock& lk, const Actor::HookDef& hd);
+    void PruneIdleHookLocks();
     void CalcCouplerLocksForActors(const int* actorIds, int count);
     void CalcHooksForActors(const int* actorIds, int count);
     void CalcTethersForActors(const int* actorIds, int count);
@@ -426,6 +439,7 @@ private:
     std::string m_ground_models_text;
     std::string m_torque_models_text;
     std::string m_inertia_models_text;
+    std::string m_pending_section_config;
 
     int m_physics_detail = 0;
     bool m_force_full_physics = false;

@@ -1106,6 +1106,20 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
                     fricLimit = (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction;
                 }
 
+                // Lateral tyre load sensitivity. Above the nominal tread load
+                // the available force still increases, but less per extra N.
+                // Blend over the existing adhesion interval. The slope reduction
+                // is an empirical tyre parameter, not a change to normal support.
+                if (node->nd_tyre_node && node->nd_tread_load > 0.f && Freaction > node->nd_tread_load &&
+                    node->nd_lateral_speed > 0.85f && gm->va > 1.f)
+                {
+                    constexpr float loadSensitivity = 0.40f;
+                    const float t = Math::Clamp((node->nd_lateral_speed - 0.85f) / (gm->va - 0.85f), 0.f, 1.f);
+                    const float sliding = t * t * (3.f - 2.f * t);
+                    const float excessFraction = (Freaction - node->nd_tread_load) / Freaction;
+                    fricLimit *= 1.f - loadSensitivity * sliding * excessFraction;
+                }
+
                 if (maxStopF <= fricLimit)
                 {
                     force += Freaction * normal - vPred * (mass / dt);

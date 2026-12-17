@@ -31,6 +31,7 @@ add_library(ror_core STATIC
     core/RoRDummy.cpp
     core/RoRWorld.cpp
     core/TorqueCurve.cpp
+    core/RoRTruckCompat.cpp
 )
 
 target_include_directories(ror_core PUBLIC
@@ -165,4 +166,25 @@ if(ROR_BUILD_TESTS)
     target_link_libraries(test_integration_ror PRIVATE ror_core)
     target_compile_definitions(test_integration_ror PRIVATE ROR_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/assets")
     add_test(NAME LevelB_IntegrationTests COMMAND test_integration_ror)
+
+    # Truck-file compatibility layer (section configs, comment blocks, inertia, report). Real mods optional.
+    add_executable(test_truck_compat tests/test_truck_compat.cpp)
+    target_link_libraries(test_truck_compat PRIVATE ror_core)
+    target_compile_definitions(test_truck_compat PRIVATE
+        ROR_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/assets"
+        ROR_DEFAULT_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../../test-mods")
+    add_test(NAME LevelB_TruckCompat COMMAND test_truck_compat)
+
+    # Level C: third-party RoR mod fleet (local content only, never committed). Prints SKIP and passes when
+    # RIXOF_TEST_MODS_DIR is unset and the default directory does not exist.
+    set(ROR_TEST_MODS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../test-mods" CACHE PATH "Default local RoR mod fleet directory for test_mod_fleet")
+    set(ROR_TEST_MODS_EXTRA "${CMAKE_CURRENT_SOURCE_DIR}/../../../ror-content/dafsemi" CACHE STRING "Extra ':'-separated mod dirs scanned by test_mod_fleet")
+    add_executable(test_mod_fleet tests/test_mod_fleet.cpp)
+    target_link_libraries(test_mod_fleet PRIVATE ror_core)
+    target_compile_definitions(test_mod_fleet PRIVATE
+        ROR_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/assets"
+        ROR_DEFAULT_TEST_MODS_DIR="${ROR_TEST_MODS_DIR}"
+        ROR_DEFAULT_TEST_MODS_EXTRA="${ROR_TEST_MODS_EXTRA}")
+    add_test(NAME LevelC_ModFleet COMMAND test_mod_fleet)
+    set_tests_properties(LevelC_ModFleet PROPERTIES TIMEOUT 7200)
 endif()

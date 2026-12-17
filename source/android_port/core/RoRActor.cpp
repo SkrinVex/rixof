@@ -114,7 +114,7 @@ void Actor::SoftReset()
     ar_explosion_events.clear();
     std::fill_n(ar_intra_collcabrate, MAX_CABS, collcab_rate_t{});
     std::fill_n(ar_inter_collcabrate, MAX_CABS, collcab_rate_t{});
-    ar_hydro_dir_command = 0.0f;
+    SetSteering(0.0f);
     ar_hydro_dir_state = 0.0f;
     ar_brake = 0.0f;
     ar_cc_enabled = false;
@@ -1142,6 +1142,21 @@ void Actor::GetRadiatorLeakSource(Vector3& outPos, Vector3& outDir) const
     outPos = AverageIntactNodes(*this, list, fallback, -0.06f);
 }
 
+float Actor::GetMinGroundContactHeight() const
+{
+    // Upstream Actor::getMinHeight(skip_virtual_nodes = true), also skipping cinecam nodes
+    float h = std::numeric_limits<float>::max();
+    float hAll = std::numeric_limits<float>::max();
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const node_t& n = ar_nodes[i];
+        hAll = std::min(hAll, n.AbsPosition.y);
+        if (!n.nd_no_ground_contact && !n.nd_cinecam_node)
+            h = std::min(h, n.AbsPosition.y);
+    }
+    return (h < std::numeric_limits<float>::max()) ? h : hAll;
+}
+
 Vector3 Actor::ComputeSpawnPosForTarget(const Vector3& targetGroundPos, const Quaternion& targetRot) const
 {
     if (ar_num_nodes <= 0 || ar_initial_node_positions.empty())
@@ -1149,13 +1164,17 @@ Vector3 Actor::ComputeSpawnPosForTarget(const Vector3& targetGroundPos, const Qu
 
     Vector3 rotSum = Vector3::ZERO;
     float rotMinY = std::numeric_limits<float>::max();
+    float rotMinYAll = std::numeric_limits<float>::max();
     const int n = std::min(ar_num_nodes, static_cast<int>(ar_initial_node_positions.size()));
     for (int i = 0; i < n; ++i)
     {
         Vector3 rp = targetRot * ar_initial_node_positions[i];
         rotSum += rp;
-        if (rp.y < rotMinY) rotMinY = rp.y;
+        rotMinYAll = std::min(rotMinYAll, rp.y);
+        // upstream getMinHeight(skip_virtual_nodes): ignore no-ground-contact and cinecam nodes
+        if (!ar_nodes[i].nd_no_ground_contact && !ar_nodes[i].nd_cinecam_node && rp.y < rotMinY) rotMinY = rp.y;
     }
+    if (rotMinY == std::numeric_limits<float>::max()) rotMinY = rotMinYAll;
     Vector3 rotCenter = rotSum / static_cast<float>(n);
     return Vector3(
         targetGroundPos.x - rotCenter.x,
@@ -1260,13 +1279,10 @@ void Actor::TeleportTo(const Vector3& targetGroundPos, float targetYawRad, bool 
     float deltaYaw = targetYawRad - curYaw;
     TranslateAndRotateInPlace(Vector3::ZERO, deltaYaw, true);
 
-    float minY = ar_nodes[0].AbsPosition.y;
+    const float minY = GetMinGroundContactHeight();
     Vector3 geomCenter = Vector3::ZERO;
     for (int i = 0; i < ar_num_nodes; ++i)
-    {
         geomCenter += ar_nodes[i].AbsPosition;
-        if (ar_nodes[i].AbsPosition.y < minY) minY = ar_nodes[i].AbsPosition.y;
-    }
     geomCenter /= static_cast<float>(ar_num_nodes);
 
     Vector3 delta(
@@ -1350,7 +1366,7 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
     }
 }
 
-void Actor::UpdateFlexBodies()
+void Actor::UpdateFlexBodies(const FlexRenderOptions* options)
 {
     if (m_lite.active && ar_state == ActorState::LOCAL_SIMULATED)
     {
@@ -1363,10 +1379,16 @@ void Actor::UpdateFlexBodies()
     const float deformThresh = (ar_state == ActorState::NETWORKED_OK)
         ? 0.0040f
         : (ar_simplified_physics ? 0.006f : 0.0025f);
+    // Scrape stamps need current local coordinates even on hidden parts.
+    const bool adaptive = options && m_pending_scrapes.empty() && m_panel_open_mask == 0;
     int reskinned = 0;
-    for (auto& fb : ar_flexbodies)
+    for (size_t i = 0; i < ar_flexbodies.size(); ++i)
     {
-        if (fb.ComputeAdaptive(*this, deformThresh))
+        auto& fb = ar_flexbodies[i];
+        const bool panel = adaptive && fb.GetWheelIndex() < 0;
+        if (panel && i < options->hidden.size() && options->hidden[i]) continue;
+        const float threshold = panel ? std::max(deformThresh, options->tolerance) : deformThresh;
+        if (fb.ComputeAdaptive(*this, threshold))
             ++reskinned;
     }
     if (!m_pending_scrapes.empty())
@@ -1406,9 +1428,16 @@ void Actor::SetBrake(float brake)
     ar_brake = Math::Clamp(brake, 0.0f, 1.0f);
 }
 
-void Actor::SetSteering(float steer)
+void Actor::SetSteering(float steer, SteerInput src)
 {
     ar_hydro_dir_command = Math::Clamp(steer, -1.0f, 1.0f);
+    // Partial deflection always requires an axis, while full lock can come
+    // from any source.
+    const bool partial = ar_hydro_dir_command != 0.0f && std::abs(ar_hydro_dir_command) < 1.0f;
+    if (partial || (src != SteerInput::Touch && src != SteerInput::Keyboard))
+        src = SteerInput::Analog;
+    ar_steer_input = src;
+    ar_hydro_speed_coupling_active = src != SteerInput::Analog;
 }
 
 void Actor::SetParkingBrake(bool engaged)
@@ -2066,10 +2095,34 @@ void Actor::CalcTriggersAndAnimators()
     //    longbound  = expansion delta fraction   (fires when curLen - restLen >  expansionLimit  * restLen)
     for (auto& tr : ar_triggers)
     {
-        if (tr.hookToggle || tr.blocker || tr.autoLock || tr.engineTrigger)
+        if (tr.blocker || tr.autoLock || tr.engineTrigger)
             continue;
         if (tr.nodeA < 0 || tr.nodeA >= ar_num_nodes || tr.nodeB < 0 || tr.nodeB >= ar_num_nodes)
             continue;
+        if (tr.hookToggle)
+        {
+            // Upstream Actor::CalcTriggers: 'H'/'h' triggers request HOOK_LOCK / HOOK_UNLOCK of the hook group given as
+            // long-bound (past longbound) or short-bound (past shortbound) action. Processed by RoRWorld once per frame.
+            if (tr.nodeA >= static_cast<int>(ar_initial_node_positions.size()) ||
+                tr.nodeB >= static_cast<int>(ar_initial_node_positions.size()))
+                continue;
+            const float restLenH = (ar_initial_node_positions[tr.nodeA] - ar_initial_node_positions[tr.nodeB]).length();
+            if (restLenH < 1e-4f) continue;
+            const float diffH = (ar_nodes[tr.nodeA].RelPosition - ar_nodes[tr.nodeB].RelPosition).length() - restLenH;
+            const bool longH = diffH > tr.expansionLimit * restLenH;
+            const bool shortH = !longH && diffH < -tr.contractionLimit * restLenH;
+            tr.triggered = longH || shortH;
+            if (tr.triggered)
+            {
+                const int grp = longH ? tr.longBoundKey : tr.shortBoundKey;
+                const bool lock = tr.hookLock; // 'h' takes precedence upstream (checked first)
+                const bool unlock = tr.hookUnlock;
+                PendingHookRequest rq{grp, unlock ? false : lock};
+                if (std::find(m_pending_hook_requests.begin(), m_pending_hook_requests.end(), rq) == m_pending_hook_requests.end())
+                    m_pending_hook_requests.push_back(rq);
+            }
+            continue;
+        }
         if (tr.nodeA >= static_cast<int>(ar_initial_node_positions.size()) ||
             tr.nodeB >= static_cast<int>(ar_initial_node_positions.size()))
             continue;
@@ -2604,44 +2657,104 @@ void Actor::Refuel(float amountFrac)
     }
 }
 
-int Actor::FindLandingLegCommandPair() const
+std::vector<Actor::LandingLegPair> Actor::FindLandingLegPairs() const
 {
+    std::vector<LandingLegPair> out;
     for (int i = 0; i < static_cast<int>(ar_command_pairs.size()); ++i)
     {
-        std::string low = ar_command_pairs[static_cast<size_t>(i)].description;
+        const auto& cp = ar_command_pairs[static_cast<size_t>(i)];
+        std::string low = cp.description;
         StringUtil::toLowerCase(low);
         if (low.find("leg") != std::string::npos || low.find("feet") != std::string::npos ||
             low.find("foot") != std::string::npos || low.find("support") != std::string::npos ||
             low.find("stand") != std::string::npos || low.find("jack") != std::string::npos ||
             low.find("landing") != std::string::npos)
         {
-            return i;
+            // described pairs: shortKey retracts (progress -> 0), longKey extends (matches RoRWorld coupling code)
+            out.push_back({i, cp.shortKey, cp.longKey});
+            return out;
         }
     }
-    return -1;
+
+    // Geometric fallback for undescribed commands (old `commands` format, e.g. the DAF semitrailers): only for
+    // non-driveable actors so crane outriggers / tipper beds of trucks are never touched.
+    if (ar_driveable != NOT_DRIVEABLE || ar_num_nodes <= 0 ||
+        static_cast<int>(ar_initial_node_positions.size()) < ar_num_nodes)
+        return out;
+    float minGC = std::numeric_limits<float>::max();
+    for (int i = 0; i < ar_num_nodes; ++i)
+        if (!ar_nodes[i].nd_no_ground_contact && !ar_nodes[i].nd_cinecam_node)
+            minGC = std::min(minGC, ar_initial_node_positions[i].y);
+    if (minGC == std::numeric_limits<float>::max()) return out;
+    std::vector<uint8_t> isWheelNode(static_cast<size_t>(ar_num_nodes), 0);
+    for (int wi = 0; wi < ar_num_wheels; ++wi)
+    {
+        const auto& wh = ar_wheels[wi];
+        if (wh.wh_axis_node_0) isWheelNode[wh.wh_axis_node_0->pos] = 1;
+        if (wh.wh_axis_node_1) isWheelNode[wh.wh_axis_node_1->pos] = 1;
+    }
+    auto isFoot = [&](const node_t* n) {
+        return n && !n->nd_tyre_node && !n->nd_rim_node && !n->nd_no_ground_contact && !n->nd_cinecam_node &&
+               !isWheelNode[static_cast<size_t>(n->pos)] && ar_initial_node_positions[n->pos].y <= minGC + 0.25f;
+    };
+    for (int i = 0; i < static_cast<int>(ar_command_pairs.size()); ++i)
+    {
+        const auto& cp = ar_command_pairs[static_cast<size_t>(i)];
+        if (cp.isRotator) continue;
+        for (int bi : cp.beamIndices)
+        {
+            if (bi < 0 || bi >= ar_num_beams) continue;
+            const beam_t& b = ar_beams[bi];
+            const bool f1 = isFoot(b.p1), f2 = isFoot(b.p2);
+            if (f1 == f2) continue;
+            const node_t* foot = f1 ? b.p1 : b.p2;
+            const node_t* other = f1 ? b.p2 : b.p1;
+            const float rise = ar_initial_node_positions[other->pos].y - ar_initial_node_positions[foot->pos].y;
+            if (std::fabs(rise) < 0.3f) continue;
+            // the key that contracts this beam lifts the foot when the other node sits above it
+            int contractKey = 0, extendKey = 0;
+            for (int k : {cp.shortKey, cp.longKey})
+            {
+                if (k < 1 || k > MAX_COMMANDS) continue;
+                for (const auto& cb : ar_command_key[k].beams)
+                    if (cb.cmb_beam_index == bi) (cb.cmb_is_contraction ? contractKey : extendKey) = k;
+            }
+            if (!contractKey || !extendKey) continue;
+            out.push_back(rise > 0.0f ? LandingLegPair{i, contractKey, extendKey} : LandingLegPair{i, extendKey, contractKey});
+            break;
+        }
+    }
+    return out;
+}
+
+int Actor::FindLandingLegCommandPair() const
+{
+    const auto legs = FindLandingLegPairs();
+    return legs.empty() ? -1 : legs.front().pairIdx;
 }
 
 bool Actor::SetLandingLegsExtended(bool extended)
 {
-    const int pairIdx = FindLandingLegCommandPair();
-    if (pairIdx < 0 || pairIdx >= static_cast<int>(ar_command_pairs.size()))
+    const auto legs = FindLandingLegPairs();
+    if (legs.empty())
         return false;
-    const auto& cp = ar_command_pairs[static_cast<size_t>(pairIdx)];
-    // Matches RoRWorld.cpp:1348: shortKey retracts landing gear (progress -> 0), longKey extends landing gear (progress -> 1)!
-    const int targetKey = extended ? cp.longKey : cp.shortKey;
-    const int otherKey = extended ? cp.shortKey : cp.longKey;
-    if (otherKey >= 1 && otherKey <= MAX_COMMANDS)
+    for (const auto& leg : legs)
     {
-        ar_command_key[otherKey].playerInputValue = 0.0f;
-        for (auto& cb : ar_command_key[otherKey].beams)
-            if (cb.cmb_state) cb.cmb_state->auto_moving_mode = 0;
-    }
-    if (targetKey >= 1 && targetKey <= MAX_COMMANDS)
-    {
-        for (auto& cb : ar_command_key[targetKey].beams)
+        const int targetKey = extended ? leg.extendKey : leg.retractKey;
+        const int otherKey = extended ? leg.retractKey : leg.extendKey;
+        if (otherKey >= 1 && otherKey <= MAX_COMMANDS)
         {
-            if (cb.cmb_state)
-                cb.cmb_state->auto_moving_mode = static_cast<int8_t>(cb.cmb_is_contraction ? -2 : 2);
+            ar_command_key[otherKey].playerInputValue = 0.0f;
+            for (auto& cb : ar_command_key[otherKey].beams)
+                if (cb.cmb_state) cb.cmb_state->auto_moving_mode = 0;
+        }
+        if (targetKey >= 1 && targetKey <= MAX_COMMANDS)
+        {
+            for (auto& cb : ar_command_key[targetKey].beams)
+            {
+                if (cb.cmb_state)
+                    cb.cmb_state->auto_moving_mode = static_cast<int8_t>(cb.cmb_is_contraction ? -2 : 2);
+            }
         }
     }
     return true;
@@ -2649,10 +2762,13 @@ bool Actor::SetLandingLegsExtended(bool extended)
 
 bool Actor::AreLandingLegsExtended() const
 {
-    const int pairIdx = FindLandingLegCommandPair();
-    if (pairIdx < 0 || pairIdx >= static_cast<int>(ar_command_pairs.size()))
+    const auto legs = FindLandingLegPairs();
+    if (legs.empty())
         return false;
-    return ComputeCommandPairProgress(ar_command_pairs[static_cast<size_t>(pairIdx)]) > 0.55f;
+    const auto& leg = legs.front();
+    const auto& cp = ar_command_pairs[static_cast<size_t>(leg.pairIdx)];
+    const float progress = ComputeCommandPairProgress(cp); // 0 at shortBound .. 1 at longBound
+    return ((leg.retractKey == cp.shortKey) ? progress : 1.0f - progress) > 0.55f;
 }
 
 void Actor::ToggleCruiseControl()

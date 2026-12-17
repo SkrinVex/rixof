@@ -135,7 +135,9 @@ void Actor::BuildLitePhysics()
         const Vector3 rel = ar_initial_node_positions[i] - m_lite.initCm;
         const Vector3 loc(rel.dotProduct(fwd), rel.dotProduct(up), rel.dotProduct(right));
         m_lite.nodeLocalRest[i] = loc;
-        if (!m_lite.nodeIsWheel[i] && !ar_nodes[i].nd_tyre_node && !ar_nodes[i].nd_cinecam_node)
+        // No-ground-contact ('c') nodes never touch the ground in FULL physics either (e.g. the F-250's 50 kg ballast
+        // nodes 1.4 m below the frame), so they must not define the chassis hull / ride height.
+        if (!m_lite.nodeIsWheel[i] && !ar_nodes[i].nd_tyre_node && !ar_nodes[i].nd_cinecam_node && !ar_nodes[i].nd_no_ground_contact)
         {
             if (loc.x < bmin.x) bmin.x = loc.x;
             if (loc.x > bmax.x) bmax.x = loc.x;
@@ -166,14 +168,21 @@ void Actor::BuildLitePhysics()
 
     // 5. Build 14 chassis perimeter collision hull points (kept safely above wheel resting bottom so flat ground never snags)
     float lowestWheelHubY = bmin.y;
+    float lowestWheelBottomY = 1e9f;
     for (int wi = 0; wi < ar_num_wheels; ++wi)
     {
         const auto& wh = ar_wheels[wi];
         if (!wh.wh_axis_node_0 || !wh.wh_axis_node_1) continue;
         const Vector3 hub = 0.5f * (m_lite.nodeLocalRest[wh.wh_axis_node_0->pos] + m_lite.nodeLocalRest[wh.wh_axis_node_1->pos]);
         if (hub.y < lowestWheelHubY) lowestWheelHubY = hub.y;
+        const float r = (wh.wh_radius > 0.08f) ? wh.wh_radius : 0.34f;
+        lowestWheelBottomY = std::min(lowestWheelBottomY, hub.y - r);
     }
-    const float hullBotY = std::max(bmin.y + 0.22f, lowestWheelHubY + 0.16f);
+    float hullBotY = std::max(bmin.y + 0.22f, lowestWheelHubY + 0.16f);
+    // Never let the bumper/sill probes reach down to the tyre contact plane: the hull would carry the chassis and
+    // the suspension rays would never reach the ground (no traction).
+    if (lowestWheelBottomY < 1e8f)
+        hullBotY = std::max(hullBotY, lowestWheelBottomY + 0.08f);
     const float hullMidY = 0.5f * (hullBotY + bmax.y);
     const float hullTopY = bmax.y - 0.04f;
     const float xFront = bmax.x - 0.06f;
@@ -907,30 +916,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     if (m_lite.hitCooldown > 0.0f)
         m_lite.hitCooldown = std::max(0.0f, m_lite.hitCooldown - dt);
 
-    // 1. Responsive steering state (exact same feel & speed coupling as FULL mode)
-    if (ar_hydro_dir_state != 0.0f || ar_hydro_dir_command != 0.0f)
-    {
-        const float sens = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
-        if (ar_hydro_dir_command != 0.0f)
-        {
-            const float rate = (ar_hydro_speed_coupling_enabled
-                ? std::max(1.55f, 3.6f / (1.0f + std::abs(ar_wheel_speed) * 0.042f))
-                : 3.6f) * sens;
-            const float step = dt * rate;
-            if (ar_hydro_dir_state > ar_hydro_dir_command)
-                ar_hydro_dir_state = std::max(ar_hydro_dir_command, ar_hydro_dir_state - step);
-            else
-                ar_hydro_dir_state = std::min(ar_hydro_dir_command, ar_hydro_dir_state + step);
-        }
-        else
-        {
-            const float dirdelta = dt * (2.8f * sens);
-            if (ar_hydro_dir_state > dirdelta) ar_hydro_dir_state -= dirdelta;
-            else if (ar_hydro_dir_state < -dirdelta) ar_hydro_dir_state += dirdelta;
-            else ar_hydro_dir_state = 0.0f;
-        }
-        ar_hydro_dir_state = Math::Clamp(ar_hydro_dir_state, -1.0f, 1.0f);
-    }
+    UpdateSteering();
 
     // 2. Engine & transmission step (8x micro-substeps at ~960 Hz -> crisp clutch & torque at <0.001 ms!)
     if (ar_engine)
@@ -1067,6 +1053,9 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             lw.spinAngle += lw.omega * dt;
             lw.slipMag = 0.0f;
             lw.avgSlip *= 0.94f;
+            // Upstream RoR derives wheel speed from wheel rotation regardless of ground
+            // contact, so airborne wheels still count (otherwise jumps report 0).
+            sumWheelSpeed += lw.omega * lw.radius;
             continue;
         }
 

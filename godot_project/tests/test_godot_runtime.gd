@@ -23,6 +23,54 @@ func _wait(n: int) -> void:
 func _initialize() -> void:
 	call_deferred("_run_all")
 
+func _check_steering(main: Node) -> void:
+	var sim: Node = main.sim_node
+	check(is_equal_approx(main._apply_steering_input(false, false, 0.4, 0.6), 0.6),
+		"Mobile and gamepad axes use the strongest input in each direction")
+	check(is_equal_approx(main._apply_steering_input(false, true, -0.3, 0.0), 0.7),
+		"Opposing button and analog inputs subtract")
+	check(main._apply_steering_input(true, true, -0.5, 0.2) == 0.0,
+		"Opposing buttons cancel even with a stick held")
+	sim.set_steering_sensitivity(1.0)
+	main._apply_steering_input(false, true, 0.0, 1.0)
+	sim.step_exact_substeps(100)
+	var key: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(key > 0.09 and key <= 0.101, "Button wins a tie with a full analog axis")
+	main._apply_steering_input(false, false, 0.0, 1.0)
+	sim.step_exact_substeps(100)
+	var stick: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(stick > key + 0.16 and stick < 0.31, "Full stick switches to proportional steering in motion")
+	main._apply_steering_input(false, false, -0.25, 0.0)
+	sim.step_exact_substeps(1200)
+	var wheel: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(wheel >= -0.25 and wheel < -0.24, "Mobile axis tracks a partial command without overshoot")
+	sim.set_steering(0.0)
+	sim.step_exact_substeps(600)
+	check(sim.get_chassis_telemetry_for(0).steer_input == 0.0, "One-argument neutral returns to center")
+	var old_mode: int = main.steering_mode
+	main.steering_mode = 2
+	main._sim_tilt_override = 1.0
+	main._gather_driving_inputs(0.1)
+	sim.step_exact_substeps(100)
+	var tilt: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(tilt > 0.16 and tilt < 0.20, "Full phone tilt reaches the analog solver")
+	main._sim_tilt_override = -99.0
+	main._tilt_steer_smooth = 0.0
+	main.steering_mode = 1
+	var wheel_ui: Control = main.touch_steering_wheel
+	wheel_ui.active = true
+	wheel_ui.steer_value = -1.0
+	main._gather_driving_inputs(1.0 / 60.0)
+	sim.step_exact_substeps(100)
+	var counter: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(counter < 0.0 and counter > -0.05, "Touch wheel can countersteer from full tilt")
+	wheel_ui.release_touch()
+	main._gather_driving_inputs(0.2)
+	sim.step_exact_substeps(200)
+	check(sim.get_chassis_telemetry_for(0).steer_input == 0.0, "Released touch wheel centers the steering")
+	main.steering_mode = old_mode
+	sim.set_steering_sensitivity(main.steering_sensitivity)
+
 func _check_vehicle_graphics(main: Node) -> void:
 	var slot: Dictionary = main.vehicle_slots[0]
 	var body: ShaderMaterial = slot.mats["kurogane_s86_primary"]
@@ -64,9 +112,19 @@ func _check_vehicle_graphics(main: Node) -> void:
 	main.set_xray_mode(2)
 	main._apply_graphics_preset(1)
 	check(slot.flex_instances.all(func(mi): return not mi.visible), "Low preset respects skeleton-only mode")
+	var original_pos := panel.global_position
+	var sim: Node = main.sim_node
+	var detail: int = sim.get_physics_detail()
+	sim.teleport_active_vehicle(sim.get_vehicle_position() + Vector3(0, 0, 12), 0.0, false)
+	main._update_all_vehicle_visuals()
+	check(panel.global_position.is_equal_approx(original_pos), "Hidden panels skip visual updates")
 	main.set_xray_mode(0)
 	check(not panel.visible, "Exiting skeleton mode preserves configurator selection")
 	main.apply_vehicle_custom_for(0, {"hidden_parts": []})
+	main._update_all_vehicle_visuals()
+	check(panel.visible and panel.global_position.distance_to(original_pos) > 5.0,
+		"Revealed panels follow the current vehicle pose immediately")
+	check(sim.get_physics_detail() == detail, "Visual LOD leaves physics detail untouched")
 	panel.set_meta("ror_shred_hidden", true)
 	main._apply_graphics_preset(0)
 	check(not panel.visible, "Preset change preserves shredded part visibility")
@@ -214,6 +272,7 @@ func _run_all() -> void:
 			any_flex_visible = true
 	check(any_flex_visible and not main.xray_telemetry_panel.visible, "Restoring X-Ray OFF brings body meshes back cleanly")
 
+	_check_steering(main)
 	_check_vehicle_graphics(main)
 	_check_dynamic_resolution(main)
 
@@ -575,9 +634,18 @@ end
 		if int(btd.get("deformed_beams", 0)) > def0 + 2 or int(btd.get("broken_beams", 0)) > 0:
 			box_hit = true
 			break
+	# Keep full throttle for another second. A solid box must hold the vehicle in place;
+	# a slow vehicle that merely ran out of time would keep moving towards it.
+	var hold_x0: float = sim.get_vehicle_position().x
+	for _hi in range(60):
+		sim.step_simulation(0.016)
+		min_x_box = minf(min_x_box, sim.get_vehicle_position().x)
+	var hold_dx := absf(sim.get_vehicle_position().x - hold_x0)
+	var hold_kmh := float(sim.get_telemetry_dict().get("speed_kmh", 0.0))
+	var box_blocked := hold_dx < 0.6 and hold_kmh < 6.0
 	sim.set_throttle(0.0)
 	check(min_x_box < 124.0, "Vehicle passed cleanly through virtual collision box at x=128 (reached x=%.2fm)" % min_x_box)
-	check((box_hit or peak_kmh_box > 35.0) and min_x_box > 106.5 and min_x_box < 114.0, "Vehicle impacted native rotated solid beginbox cleanly (x=%.2fm peak=%.1fkm/h hit=%s)" % [min_x_box, peak_kmh_box, str(box_hit)])
+	check(peak_kmh_box > 20.0 and box_blocked and min_x_box > 106.5 and min_x_box < 114.0, "Vehicle impacted native rotated solid beginbox cleanly (x=%.2fm peak=%.1fkm/h hit=%s held_dx=%.2fm held=%.1fkm/h)" % [min_x_box, peak_kmh_box, str(box_hit), hold_dx, hold_kmh])
 
 	# Verify ModHub UI cleanup (no Scan Inbox button, non-blocking background ZIP import API present)
 	check(main.mod_hub_ui != null and main.mod_hub_ui.find_child("BtnScanInbox", true, false) == null, "ModHubUI has no redundant Scan Inbox button")
@@ -607,6 +675,7 @@ end
 	await _test_about_and_licenses(main)
 	await _test_time_of_day(main)
 	_test_wav_loop_bounds()
+	await _test_compat_mechanisms_sections(main, sim)
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
@@ -728,3 +797,369 @@ func _test_touch_gear_single_shift(main: Node, sim: Node) -> void:
 	mu.pressed = false; vp.push_input(mu, true)
 	await process_frame
 	check(sim.get_current_gear() == g3 + 1, "Desktop mouse click on gear button still shifts once (%d -> %d)" % [g3, sim.get_current_gear()])
+
+
+# -----------------------------------------------------------------------------
+# Compatibility report card, adaptive mechanism menu, RoR section configs
+# -----------------------------------------------------------------------------
+const TEST_MODS_DIR := "/home/komari/projects/rixof/test-mods/hub"
+const MECH_TEST_TRUCKS := {
+	"terex-rt-130 (crane)": "terex-rt-130/Terex-RT-130.truck",
+	"komatsu-pc450 (excavator)": "komatsu-pc450lc8-grapple-poli/Komatsu-PC450LC-8-grapple.truck",
+	"reachstacker-hrs-50": "reachstacker-hrs-50/6r49UID_reachstacker.truck",
+	"komatsu-gd655 (grader)": "komatsu-gd655/komatsu-GD655.truck",
+}
+
+## Minimal commands / commands2 / rotators / rotators2 reader producing get_vehicle_commands()-like entries
+## (description from the truck file, one entry per key pair) so the classifier is tested on real mod wording
+## independently of the native library.
+func _read_truck_commands(text: String) -> Array:
+	var out: Array = []
+	var by_pair: Dictionary = {}
+	var section := ""
+	for raw in text.split("\n"):
+		var ln := raw.strip_edges()
+		if ln.is_empty() or ln.begins_with(";") or ln.begins_with("//"):
+			continue
+		var toks := ln.replace(",", " ").replace("\t", " ").split(" ", false)
+		if toks.size() == 1 and not toks[0].is_valid_float():
+			section = toks[0].to_lower()
+			continue
+		if not toks[0].is_valid_int():
+			if not (toks[0].begins_with("set_") or toks[0].begins_with("add_")):
+				section = toks[0].to_lower()
+			continue
+		var ki := -1
+		var di := -1
+		var opt_i := -1
+		var kind := "command"
+		match section:
+			"commands2":
+				ki = 6; opt_i = 8; di = 9
+			"commands":
+				ki = 5; opt_i = 7; di = 8
+			"rotators", "rotators2":
+				ki = 11; kind = "rotator"
+			_:
+				continue
+		if toks.size() <= ki + 1:
+			continue
+		var sk := int(toks[ki])
+		var lk := int(toks[ki + 1])
+		var desc := ""
+		if kind == "rotator":
+			for ti in range(toks.size() - 1, ki + 1, -1):
+				var tk := str(toks[ti])
+				if not tk.is_valid_float() and not tk.to_lower() in ["true", "false", "smooth"]:
+					desc = tk
+					break
+		elif di < toks.size() and not str(toks[di]).is_valid_float():
+			desc = str(toks[di])
+		var opts := str(toks[opt_i]) if opt_i >= 0 and opt_i < toks.size() else ""
+		var pid := "%d_%d" % [mini(sk, lk), maxi(sk, lk)]
+		if by_pair.has(pid):
+			var prev: Dictionary = by_pair[pid]
+			if str(prev["description"]).is_empty() and not desc.is_empty():
+				prev["description"] = desc
+				prev["label"] = desc.replace("_", " ").capitalize()
+			continue
+		var e := {"short_key": sk, "long_key": lk, "description": desc, "label": desc.replace("_", " ").capitalize(),
+			"is_1press": opts.find("p") != -1 or opts.find("o") != -1, "kind": kind, "progress": 0.0, "moving": 0}
+		by_pair[pid] = e
+		out.append(e)
+	return out
+
+func _layout_roles(layout: Dictionary) -> Dictionary:
+	var roles: Dictionary = {}
+	for e in layout.get("entries", []):
+		roles[str(e["cls"]["role"])] = true
+	return roles
+
+func _test_compat_mechanisms_sections(main: Node, sim: Node) -> void:
+	print("\n--- SUITE: Compatibility report / mechanism menu / section configs ---")
+	var CR = main.COMPAT_REPORT_SCRIPT
+	var ML = main.MECH_LAYOUT_SCRIPT
+	var prev_lang := Loc.lang
+
+	# 1. Russian plurals
+	check(Loc.ru_plural(1, "секция", "секции", "секций") == "секция" and Loc.ru_plural(2, "секция", "секции", "секций") == "секции"
+		and Loc.ru_plural(5, "секция", "секции", "секций") == "секций" and Loc.ru_plural(11, "секция", "секции", "секций") == "секций"
+		and Loc.ru_plural(21, "секция", "секции", "секций") == "секция" and Loc.ru_plural(24, "секция", "секции", "секций") == "секции"
+		and Loc.ru_plural(112, "секция", "секции", "секций") == "секций" and Loc.ru_plural(0, "секция", "секции", "секций") == "секций",
+		"Russian plural forms: 1/2/5/11/21/24/112/0")
+	check(Loc.ru_count(1, "секция", "секции", "секций") == "одна секция" and Loc.ru_count(2, "секция", "секции", "секций") == "две секции"
+		and Loc.ru_count(5, "секция", "секции", "секций") == "пять секций" and Loc.ru_count(21, "секция", "секции", "секций") == "21 секция",
+		"ru_count spells small numbers: одна секция / две секции / пять секций / 21 секция")
+	check(CR.skipped_sections_text(1, true) == "Пропущена одна секция" and CR.skipped_sections_text(2, true) == "Пропущены две секции"
+		and CR.skipped_sections_text(5, true) == "Пропущено пять секций" and CR.skipped_sections_text(2, false) == "2 sections skipped"
+		and CR.skipped_sections_text(1, false) == "1 section skipped",
+		"Skipped-sections line agrees verb and noun with the count (RU + EN)")
+
+	# 2. Command classifier on real mod wording (truck files) + printed layouts for review
+	if DirAccess.dir_exists_absolute(TEST_MODS_DIR):
+		var layouts: Dictionary = {}
+		for nm in MECH_TEST_TRUCKS.keys():
+			var tpath: String = TEST_MODS_DIR.path_join(MECH_TEST_TRUCKS[nm])
+			var cmds := _read_truck_commands(FileAccess.get_file_as_string(tpath))
+			var lay: Dictionary = ML.build_layout(cmds, true)
+			layouts[nm] = lay
+			print("  [layout] %s (%d command pairs from truck file):\n%s" % [nm, cmds.size(), ML.layout_to_text(lay)])
+		var r_terex := _layout_roles(layouts["terex-rt-130 (crane)"])
+		check(str(layouts["terex-rt-130 (crane)"]["vehicle_type"]) == "crane" and r_terex.has("boom") and r_terex.has("winch")
+			and r_terex.has("telescope") and r_terex.has("slew") and r_terex.has("outriggers") and not r_terex.has("other"),
+			"Terex RT-130: crane with boom / hook winch / telescope / slew / outriggers, nothing unclassified")
+		var t_rows: Array = layouts["terex-rt-130 (crane)"]["groups"][0]["rows"]
+		check(t_rows.size() >= 3 and str(t_rows[0][0]["text"]) == "Поднять стрелу" and str(t_rows[1][0]["text"]) == "Поворот ←"
+			and str(t_rows[1][1]["text"]) == "Поворот →" and str(t_rows[2][0]["text"]) == "Опустить стрелу",
+			"Crane layout starts with the boom / slew cross")
+		var hook_up_key := -1
+		for row in t_rows:
+			for cell in row:
+				if str(cell.get("text", "")) == "Лебёдка ↑":
+					hook_up_key = int(cell["key"])
+		check(hook_up_key == 5, "Winch ↑ drives the rope-shortening key (hook_up_down 5/6 -> 5)")
+		var r_kom := _layout_roles(layouts["komatsu-pc450 (excavator)"])
+		check(str(layouts["komatsu-pc450 (excavator)"]["vehicle_type"]) == "excavator" and r_kom.has("boom") and r_kom.has("arm")
+			and r_kom.has("grab") and r_kom.has("slew") and r_kom.has("tracks"),
+			"Komatsu PC450: excavator with boom / arm (second_boom) / grapple / slew / tracks")
+		var r_rs := _layout_roles(layouts["reachstacker-hrs-50"])
+		check(str(layouts["reachstacker-hrs-50"]["vehicle_type"]) == "loader" and r_rs.has("boom") and r_rs.has("telescope") and r_rs.has("spreader"),
+			"Reachstacker: loader with boom / telescopic boom_in/out / spreader")
+		var r_gd := _layout_roles(layouts["komatsu-gd655 (grader)"])
+		check(str(layouts["komatsu-gd655 (grader)"]["vehicle_type"]) == "grader" and r_gd.has("blade") and r_gd.has("ripper"),
+			"Komatsu GD655: grader with moldboard / blade / ripper")
+		var caps: Dictionary = {}
+		var dup := false
+		for e in layouts["komatsu-gd655 (grader)"]["entries"]:
+			var cap := str(e["texts"]["pos"])
+			if str(e["cls"]["role"]) != "other" and caps.has(cap):
+				dup = true
+			caps[cap] = true
+		check(not dup, "Grader: two blade side-shift commands keep distinguishable captions")
+	else:
+		print("  [SKIP] test mods directory not found: ", TEST_MODS_DIR)
+	var motion_cls: Dictionary = ML.classify({"description": "left_cylinder", "label": "Left Cylinder", "motion": "vertical", "short_key": 1, "long_key": 2})
+	check(str(motion_cls["role"]) == "motion" and str(motion_cls["aspect"]) == "vertical" and str(motion_cls["source"]) == "motion",
+		"Unknown wording falls back to the native motion hint")
+	var ru_cls: Dictionary = ML.classify({"description": "стрела_вверх_вниз", "short_key": 1, "long_key": 2})
+	var ru_cls2: Dictionary = ML.classify({"description": "лебёдка", "short_key": 3, "long_key": 4})
+	var ru_cls3: Dictionary = ML.classify({"description": "tipper_bed", "short_key": 5, "long_key": 6})
+	check(str(ru_cls["role"]) == "boom" and str(ru_cls2["role"]) == "winch" and str(ru_cls3["role"]) == "tilt", "Russian / tipper wording classified (стрела, лебёдка, tipper bed)")
+	var doors_only: Dictionary = ML.build_layout([{"description": "door_left", "short_key": 1, "long_key": 2, "is_1press": true}, {"description": "hood", "short_key": 3, "long_key": 4, "is_1press": true}], true)
+	check(not bool(doors_only["has_mechanisms"]) and str(doors_only["vehicle_type"]) == "generic", "Doors / hood only: no mechanism panel auto-open")
+
+	# 3. Report card from a fake native report + persistence round trip
+	var fake := {
+		"name": "ETK I-Series", "configs": PackedStringArray(["base"]), "active_config": "base",
+		"sections": [
+			{"keyword": "nodes", "count": 312, "status": "supported", "note": ""},
+			{"keyword": "flexbodies", "count": 40, "status": "supported", "note": ""},
+			{"keyword": "animators", "count": 4, "status": "partial", "note": "only rotation modes"},
+			{"keyword": "scripts", "count": 1, "status": "skipped", "note": "AngelScript"},
+			{"keyword": "guisettings", "count": 1, "status": "skipped", "note": ""},
+		],
+		"categories": [
+			{"id": "geometry", "status": "ok", "details": ""}, {"id": "physics", "status": "ok", "details": "312 nodes"},
+			{"id": "engine", "status": "ok", "details": ""}, {"id": "suspension", "status": "ok", "details": ""},
+			{"id": "materials", "status": "ok", "details": ""}, {"id": "interior", "status": "ok", "details": ""},
+			{"id": "animations", "status": "partial", "details": "4 animators, rotation only"},
+			{"id": "aero", "status": "none", "details": ""}, {"id": "marine", "status": "none", "details": ""},
+		],
+		"skipped_count": 2, "partial_count": 1, "stats": {"nodes": 312, "beams": 1200, "wheels": 4},
+	}
+	var card_txt: String = CR.card_text(fake, true)
+	print("  [card]\n", card_txt)
+	check(card_txt == "ETK I-Series\n✓ Геометрия  ✓ Физика (узлы и балки)  ✓ Двигатель  ✓ Подвеска  ✓ Материалы  ✓ Салон\n⚠ Частичная поддержка анимаций\n⚠ Пропущены две секции",
+		"Summary card text matches the spec (✓ categories, partial animations, two skipped sections; 'none' hidden)")
+	var stored: Dictionary = CR.compact_report(fake)
+	var reparsed: Variant = JSON.parse_string(JSON.stringify(stored))
+	check(reparsed is Dictionary and CR.card_text(reparsed, true) == card_txt and int((reparsed as Dictionary).get("v", 0)) == CR.REPORT_VERSION,
+		"Compact report survives the vehicle.json round trip")
+	Loc.set_lang("ru")
+	var card_ui: Control = CR.build_card(fake, func(): pass, false, "ETK I-Series")
+	root.add_child(card_ui)
+	await process_frame
+	check(card_ui.find_child("BtnCompatDetails", true, false) != null and (card_ui.find_child("BtnCompatDetails", true, false) as Button).text == "Показать подробный отчёт",
+		"Card has a localized [Показать подробный отчёт] button")
+	card_ui.queue_free()
+
+	main._set_app_state(main.AppState.VEHICLE_SELECT)
+	await _wait(2)
+	main.open_compat_report(fake, "ETK I-Series")
+	await _wait(2)
+	var ov: Control = main.compat_overlay
+	check(ov != null and ov.visible and main._menu_scope() == ov, "Compatibility popup opens as a modal menu scope (gamepad navigable)")
+	var det_btn := ov.find_child("BtnCompatDetails", true, false) as Button
+	check(det_btn != null, "Popup shows the summary card with the details button")
+	if det_btn != null:
+		det_btn.pressed.emit()
+	await _wait(2)
+	var table := ov.find_child("CompatSectionTable", true, false) as GridContainer
+	check(ov.showing_details and table != null and table.get_child_count() == 3 + 5 * 3, "Detailed report lists every section keyword (keyword / count / status)")
+	var osc: ScrollContainer = ov.get_active_scroll()
+	check(osc != null and main._find_scroll_container_at(osc.get_global_rect().get_center()) == osc, "Detailed report is touch-scrollable via the universal scroller")
+	var vp_sz: Vector2 = main.get_viewport().get_visible_rect().size
+	var panel_r: Rect2 = (ov.find_child("CompatPanel", true, false) as Control).get_global_rect()
+	check(panel_r.position.x >= 0.0 and panel_r.end.x <= vp_sz.x + 0.5 and panel_r.end.y <= vp_sz.y + 0.5, "Report panel fits inside the screen (safe area)")
+	main._menu_back(main._menu_scope())
+	await process_frame
+	check(ov.visible and not ov.showing_details, "Back (B / Esc) from details returns to the summary")
+	main._menu_back(main._menu_scope())
+	await process_frame
+	check(not ov.visible and main._menu_scope() != ov, "Back again closes the popup")
+
+	# 4. Section configs: fallback parser, importer cache, garage sub-option cards, persistence
+	var kom_path := TEST_MODS_DIR.path_join("komatsu-pc450lc8-grapple-poli/Komatsu-PC450LC-8-grapple.truck")
+	if FileAccess.file_exists(kom_path):
+		var kom_text := FileAccess.get_file_as_string(kom_path)
+		check(ModImporter.parse_section_configs(kom_text) == PackedStringArray(["komatsu_Dirty", "komatsu_Clean"]), "sectionconfig names parsed in file order")
+		var tdir := "user://test_compat_mod"
+		DirAccess.make_dir_recursive_absolute(tdir)
+		var tf := FileAccess.open(tdir.path_join("k.truck"), FileAccess.WRITE)
+		tf.store_string(kom_text)
+		tf.close()
+		var mf := FileAccess.open(tdir.path_join("vehicle.json"), FileAccess.WRITE)
+		mf.store_string(JSON.stringify({"id": "test_compat_mod", "name": "Komatsu", "truck_file": "k.truck", "configs": [{"id": "k", "name": "Komatsu", "truck_file": "k.truck"}]}))
+		mf.close()
+		var summ: Dictionary = ModImporter.analyze_installed_vehicle_mod(tdir, sim)
+		var man: Variant = JSON.parse_string(FileAccess.get_file_as_string(tdir.path_join("vehicle.json")))
+		var man_cfg: Dictionary = (man as Dictionary)["configs"][0] if man is Dictionary else {}
+		check((summ.get("reports", []) as Array).size() == 1 and (man_cfg.get("section_configs", []) as Array).size() == 2,
+			"Importer caches section configs (and the native report when available) in vehicle.json")
+		if sim.has_method("analyze_vehicle_text"):
+			check(not (man_cfg.get("compat", {}) as Dictionary).is_empty(), "Native compatibility report cached in vehicle.json")
+		DirAccess.remove_absolute(tdir.path_join("k.truck"))
+		DirAccess.remove_absolute(tdir.path_join("vehicle.json"))
+		DirAccess.remove_absolute(tdir)
+
+	var fam0: Dictionary = main.VEHICLE_CATALOG[0]
+	var cfgs0: Array = fam0.get("configs", [])
+	var e0: Dictionary = cfgs0[0]
+	var had_secs: Variant = e0.get("section_configs", null)
+	e0["section_configs"] = ["kurogane_clean", "kurogane_dirty"]
+	main.section_config_choice.erase(str(e0.get("path", "")))
+	main.pending_vehicle_idx = 0
+	main.pending_config_idx = 0
+	main.garage_showing_configs = true
+	main._rebuild_vehicle_grid()
+	main._refresh_selector_highlights()
+	check(main.vehicle_card_panels.size() == cfgs0.size() + 1 and main.garage_config_cards.size() == cfgs0.size() + 1
+		and str(main.garage_config_cards[1]["section"]) == "kurogane_dirty" and int(main.garage_config_cards[2]["c_idx"]) == 1,
+		"Config with 2 section configs shows 2 sub-option cards; other configs keep one card")
+	var sel_col := func(i: int) -> Color:
+		return ((main.vehicle_card_panels[i] as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat).bg_color
+	check(sel_col.call(0) == RixofUI.COL_ASPHALT_HOVER and sel_col.call(1) != RixofUI.COL_ASPHALT_HOVER, "Default (first) variant highlighted initially")
+	main._on_vehicle_config_selected(0, "kurogane_dirty")
+	check(str(main.section_config_choice.get(str(e0["path"]), "")) == "kurogane_dirty" and main._effective_section_config(e0) == "kurogane_dirty"
+		and sel_col.call(1) == RixofUI.COL_ASPHALT_HOVER and sel_col.call(0) != RixofUI.COL_ASPHALT_HOVER,
+		"Selecting the second variant card stores the choice and moves the highlight")
+	var variant_row := false
+	for row in main.specs_list.get_children():
+		for l in row.find_children("*", "Label", true, false):
+			if (l as Label).text == "kurogane dirty":
+				variant_row = true
+	check(variant_row, "Specs panel shows the chosen variant")
+	var cfgf := ConfigFile.new()
+	cfgf.load(main.SETTINGS_CFG_PATH)
+	var saved_choice: Variant = cfgf.get_value("garage", "section_configs", {})
+	check(saved_choice is Dictionary and str((saved_choice as Dictionary).get(str(e0["path"]), "")) == "kurogane_dirty", "Section-config choice persisted in settings")
+	check(main._apply_pending_section_config(e0) == "kurogane_dirty" and main._apply_pending_section_config(e0, "") == "", "Pending section config resolved for local / remote loads")
+	main._on_vehicle_config_selected(0, "kurogane_clean")
+	check(not main.section_config_choice.has(str(e0["path"])) and main._effective_section_config(e0) == "kurogane_clean", "Picking the first variant stores the truck default")
+	if had_secs == null:
+		e0.erase("section_configs")
+	else:
+		e0["section_configs"] = had_secs
+	main.garage_showing_configs = false
+	main._rebuild_vehicle_grid()
+	main._save_persistent_settings()
+
+	# 5. Grouped mechanism panel: multi-touch hold buttons, gamepad, toggles
+	main._set_app_state(main.AppState.PLAYING)
+	await _wait(2)
+	var crane_cmds: Array = []
+	if DirAccess.dir_exists_absolute(TEST_MODS_DIR):
+		crane_cmds = _read_truck_commands(FileAccess.get_file_as_string(TEST_MODS_DIR.path_join(MECH_TEST_TRUCKS["terex-rt-130 (crane)"])))
+	if not crane_cmds.is_empty():
+		main.commands_panel.visible = true
+		main._rebuild_commands_panel()
+		main._sandbox_panels._release_all_mech_holds()
+		for c in main.commands_list.get_children():
+			c.free()
+		main.mech_widgets.clear()
+		main.command_row_widgets.clear()
+		main._sandbox_panels._build_mechanism_layout(ML.build_layout(crane_cmds, true, "Terex RT 130"), crane_cmds)
+		await _wait(3)
+		var holds: Array = []
+		var toggles := 0
+		for w in main.mech_widgets:
+			if str(w["kind"]) == "hold":
+				holds.append(w)
+			else:
+				toggles += 1
+		var title_lbl := main.commands_panel.get_node("VBox/Header/TitleLabel") as Label
+		check(title_lbl.text == "АВТОКРАН" and holds.size() == 10 and toggles == 2, "Crane panel: title, 10 hold buttons, 2 toggles (%s, %d, %d)" % [title_lbl.text, holds.size(), toggles])
+		var vp := main.get_viewport()
+		var b_a: Button = holds[0]["btn"]
+		var b_b: Button = holds[6]["btn"]
+		main.commands_scroll.ensure_control_visible(b_b)
+		await _wait(2)
+		var t0 := InputEventScreenTouch.new()
+		t0.index = 0; t0.position = b_a.get_global_rect().get_center(); t0.pressed = true
+		vp.push_input(t0, true)
+		var m0 := InputEventMouseButton.new()
+		m0.device = InputEvent.DEVICE_ID_EMULATION; m0.button_index = MOUSE_BUTTON_LEFT; m0.position = t0.position; m0.global_position = t0.position; m0.pressed = true
+		vp.push_input(m0, true)
+		var t1 := InputEventScreenTouch.new()
+		t1.index = 1; t1.position = b_b.get_global_rect().get_center(); t1.pressed = true
+		vp.push_input(t1, true)
+		await process_frame
+		check(main._mech_hold_keys.size() == 2 and int(main._mech_hold_keys.get(0, -1)) == int(holds[0]["key"]) and int(main._mech_hold_keys.get(1, -1)) == int(holds[6]["key"]),
+			"Two fingers hold two mechanisms at once (keys %s)" % str(main._mech_hold_keys))
+		check(bool(holds[0]["held"]) and bool(holds[6]["held"]), "Held buttons are highlighted")
+		var t0u := t0.duplicate() as InputEventScreenTouch
+		t0u.pressed = false
+		vp.push_input(t0u, true)
+		var m0u := m0.duplicate() as InputEventMouseButton
+		m0u.pressed = false
+		vp.push_input(m0u, true)
+		await process_frame
+		check(main._mech_hold_keys.size() == 1 and main._mech_hold_keys.has(1), "Releasing one finger keeps the other mechanism moving")
+		var t1u := t1.duplicate() as InputEventScreenTouch
+		t1u.pressed = false
+		vp.push_input(t1u, true)
+		await process_frame
+		check(main._mech_hold_keys.is_empty(), "All mechanism keys released")
+		check(main._ui_scroll_target == null or main._ui_scroll_target != main.commands_scroll, "Holding a mechanism button does not start panel scrolling")
+		b_a.grab_focus()
+		var acc := InputEventAction.new()
+		acc.action = &"ui_accept"; acc.pressed = true
+		vp.push_input(acc, true)
+		await process_frame
+		check(int(main._mech_hold_keys.get(-1, -99)) == int(holds[0]["key"]), "Gamepad A holds the focused mechanism button")
+		var acc_u := acc.duplicate() as InputEventAction
+		acc_u.pressed = false
+		vp.push_input(acc_u, true)
+		await process_frame
+		check(main._mech_hold_keys.is_empty(), "Gamepad A release stops the mechanism")
+		main._mech_hold_keys[5] = 3
+		main.commands_panel.visible = false
+		check(main._mech_hold_keys.is_empty(), "Closing the panel releases held mechanism keys")
+		main._rebuild_commands_panel()
+	main.commands_panel.visible = false
+
+	# 6. Native analyzer on the real Terex crane (only once agent A's API is in the GDExtension)
+	var terex_path := TEST_MODS_DIR.path_join(MECH_TEST_TRUCKS["terex-rt-130 (crane)"])
+	if sim.has_method("analyze_vehicle_text") and FileAccess.file_exists(terex_path):
+		var rep: Variant = sim.analyze_vehicle_text(FileAccess.get_file_as_string(terex_path), terex_path, "")
+		check(rep is Dictionary and not (rep as Dictionary).is_empty(), "Native analyze_vehicle_text returns a report for the Terex crane")
+		if rep is Dictionary:
+			var ids: Array = []
+			for c in (rep as Dictionary).get("categories", []):
+				ids.append(str(c.get("id", "")))
+			check(ids.has("geometry") and ids.has("physics") and ids.has("mechanisms"), "Native report has geometry / physics / mechanisms categories")
+			check(int(((rep as Dictionary).get("stats", {}) as Dictionary).get("commands", 0)) >= 5, "Native report counts the crane commands")
+			print("  [native card]\n", CR.card_text(rep, true))
+	else:
+		print("  [PENDING] native analyze_vehicle_text not in this GDExtension build yet - real-report test skipped")
+	Loc.set_lang(prev_lang)

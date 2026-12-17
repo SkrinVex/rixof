@@ -591,7 +591,9 @@ std::unique_ptr<Actor> RoRWorld::CreateGroundedActor(
                                  : (m_use_custom_terrain ? m_custom_terrain.getHeightAt(worldX, worldZ) : m_terrain.getHeightAt(worldX, worldZ));
     Vector3 spawnPos(worldX, groundY + 0.55f + yOffset, worldZ);
 
-    if (!actor->LoadFromTruckText(truckText, filename, spawnPos, Quaternion::IDENTITY, m_torque_models_text, m_inertia_models_text))
+    const std::string sectionConfig = m_pending_section_config;
+    m_pending_section_config.clear();
+    if (!actor->LoadFromTruckText(truckText, filename, spawnPos, Quaternion::IDENTITY, m_torque_models_text, m_inertia_models_text, sectionConfig))
         return nullptr;
 
     // Bind actor's submesh ground model from terrain Collisions (matches upstream ActorSpawner.cpp:390 & submesh_groundmodel)
@@ -609,10 +611,9 @@ std::unique_ptr<Actor> RoRWorld::CreateGroundedActor(
     // Auto-place lowest node cleanly 8cm above terrain/floor surface so every vehicle settles gently
     if (actor->ar_num_nodes > 0)
     {
-        float minY = actor->ar_nodes[0].AbsPosition.y;
-        for (int i = 1; i < actor->ar_num_nodes; ++i)
-            if (actor->ar_nodes[i].AbsPosition.y < minY)
-                minY = actor->ar_nodes[i].AbsPosition.y;
+        // Upstream Actor::getMinHeight(skip_virtual_nodes=true): no-ground-contact ('c') and cinecam nodes may sit
+        // below the wheels by design (tow truck booms, chains) and must not lift the spawn.
+        const float minY = actor->GetMinGroundContactHeight();
         float desiredBottomY = groundY + 0.08f + yOffset;
         spawnPos.y += (desiredBottomY - minY);
         actor->ResetPosition(spawnPos, Quaternion::IDENTITY);
@@ -1775,19 +1776,7 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
             {
                 if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
                 if (!r.multilock && isTargetUsed(oi, r.node)) continue;
-                if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
-                // Avoid clustering multiple crane slings onto adjacent ropables (< 0.65m apart)
-                bool tooClose = false;
-                for (const auto& ut : usedTargets)
-                {
-                    if (ut.first == oi && ut.second >= 0 && ut.second < b->ar_num_nodes &&
-                        (b->ar_nodes[r.node].AbsPosition - b->ar_nodes[ut.second].AbsPosition).squaredLength() < 0.65f * 0.65f)
-                    {
-                        tooClose = true;
-                        break;
-                    }
-                }
-                if (tooClose) continue;
+                // (upstream Actor::tieToggle: nearest free ropable within reach, no other filtering)
                 const float d = (b->ar_nodes[r.node].AbsPosition - rootPos).length();
                 if (d < bestDist)
                 {
@@ -1798,11 +1787,15 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
             }
         }
 
-        // Pass 2: Universal vehicle/object lifting — distribute slings across strong well-separated chassis corners!
+        // Pass 2 (Rixof extension): objects WITHOUT any authored ropables (crates, cars converted without tow points)
+        // can still be lifted - distribute slings across strong well-separated chassis corners. Actors that have
+        // ropables are only tied at their ropables, like upstream (ties never grab bumpers or roof skins).
         if (bestActor < 0)
         {
             int targetActor = preferredActor;
-            if (targetActor < 0 || targetActor >= nActors || targetActor == actorIdx || !m_actors[targetActor])
+            if (targetActor >= 0 && targetActor < nActors && m_actors[targetActor] && !m_actors[targetActor]->ar_ropables.empty())
+                targetActor = -2; // preferred target has ropables but none is free/in reach: leave this tie untied
+            if (targetActor == -1 || targetActor >= nActors || targetActor == actorIdx || (targetActor >= 0 && !m_actors[targetActor]))
             {
                 float nearestActDist = td.maxReachLength;
                 targetActor = -1;
@@ -1810,6 +1803,7 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
                 {
                     if (oi == actorIdx || !m_actors[oi]) continue;
                     const Actor* b = m_actors[oi].get();
+                    if (!b->ar_ropables.empty()) continue;
                     NodeNum_t cand = b->FindNearestNodeTo(rootPos, nearestActDist, true);
                     if (cand != NODENUM_INVALID)
                     {
@@ -1899,22 +1893,26 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
             if (preferredActor < 0) preferredActor = bestActor;
             usedTargets.push_back({bestActor, bestNode});
 
-            // Interpret RoR minLength cleanly: >1.0 means meters (e.g. Terex-RT-130 "2.0"), <=1.0 means ratio of maxReachLength
-            const float minLenM = (td.minLength > 1.0f)
-                ? std::min(bestDist, td.minLength)
-                : std::min(bestDist, std::max(0.35f, td.minLength * td.maxReachLength));
-            // Start at exact current distance (zero violent snap!) and smoothly tighten via autoShrinkRate
-            const float startLen = std::max(minLenM, bestDist);
-            const float breakF = std::max(380000.0f, td.maxStress * 4.0f);
+            // upstream Actor::tieToggle/CalcTies: the tie rope starts at L = refL = max_reach_length and contracts at
+            // auto_shorten_rate (m/s) while L/refL > min_length (a RATIO of max reach) and |stress| <= max_stress.
+            // A slack rope (L > current distance) exerts no force, so starting at the current distance is equivalent
+            // to upstream minus the dead time; it is clamped so it never exceeds refL or undercuts the ratio limit.
+            const float minLenM = std::max(0.0f, td.minLength) * td.maxReachLength;
+            const float startLen = std::min(td.maxReachLength, std::max(minLenM, bestDist));
+            const float breakF = std::max(1.0f, td.beamBreak); // upstream: SetBeamStrength(breaking_threshold)
             int tid = AddVehicleTether(actorIdx, td.rootNode, bestActor, bestNode, startLen, 1, breakF, td.group);
             if (tid > 0 && !m_tethers.empty())
             {
                 WorldTether& wt = m_tethers.back();
-                wt.minLength = minLenM;
+                wt.breakForce = breakF; // (AddVehicleTether floors at 50 kN; ties use the beam threshold verbatim)
+                wt.minLength = std::min(minLenM, startLen);
+                wt.maxLength = td.maxReachLength;
                 wt.autoShrinkRate = std::max(0.0f, td.autoShrinkRate);
-                wt.tying = (wt.autoShrinkRate > 0.01f && startLen > minLenM + 0.05f);
+                wt.tying = (wt.autoShrinkRate > 0.0f && startLen > minLenM);
                 wt.invisible = td.invisible;
-                wt.spring = 140000.0f;
+                // beam_defaults spring (stability-capped by the reduced-mass limit in CalcTethersForActors)
+                wt.spring = std::max(1000.0f, td.beamSpring);
+                wt.tieMaxStress = td.maxStress;
                 added++;
             }
         }
@@ -2135,7 +2133,10 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
                 const float ext = dist - t.restLength;
                 const float vRad = relVel.dotProduct(dir);
                 float mag = std::max(0.0f, ext * k + vRad * d);
-                if (t.kind == 1 && t.tying && mag > std::max(12000.0f, t.breakForce * 0.15f))
+                // upstream Actor::CalcTies: tying stops once the tie stress exceeds the tie's max_stress
+                // The stability cap (kMax) softens the rope on light nodes, so judge the stop against the stress the
+                // UNCAPPED tie beam (beam_defaults spring, ~1 cm stretch at 100 kN) would report, like upstream does.
+                if (t.kind == 1 && t.tying && std::max(0.0f, ext * std::max(k, t.spring) + vRad * d) > t.tieMaxStress)
                     t.tying = false;
                 if (isNetTether && t.kind == 0)
                 {
@@ -2199,146 +2200,192 @@ static bool IsNodeAlreadyHooked(const std::vector<RoRWorld::ActiveHookLock>& loc
 }
 } // namespace
 
-int RoRWorld::ToggleHooksForActor(int actorIdx, int group)
+RoRWorld::ActiveHookLock* RoRWorld::FindHookLock(int actorIdx, int hookIdx)
+{
+    for (auto& lk : m_hook_locks)
+        if (lk.actorA == actorIdx && lk.hookIdx == hookIdx)
+            return &lk;
+    return nullptr;
+}
+
+bool RoRWorld::TryLockHook(int actorIdx, int hi, bool manual)
 {
     Actor* a = GetActorAt(actorIdx);
-    if (!a || a->ar_hooks.empty()) return 0;
+    if (!a || hi < 0 || hi >= static_cast<int>(a->ar_hooks.size())) return false;
+    const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+    if (hd.node < 0 || hd.node >= a->ar_num_nodes) return false;
 
-    // 1. If any matching hook on this actor is currently PRELOCK or LOCKED, release all matching hooks (upstream RoR `L` toggle)
-    int unlocked = 0;
-    for (auto& lk : m_hook_locks)
+    const Vector3 pHook = a->ar_nodes[hd.node].AbsPosition;
+    // Authentic RoR lockRange: bare 'h' nodes (e.g. Terex boom-tip jib locks 178-180) strictly stay at 0.4m
+    // so they NEVER grab a car roof from meters away; explicit `hooks` section entries keep their authored hookrange
+    // (manual L-toggle gives them a little extra reach for touch controls).
+    const float maxRange = (manual && hd.fromHooksSection) ? std::max(hd.lockRange, 1.2f) : hd.lockRange;
+    // Upstream Actor::hookToggle: a hook with a lockgroup (!= -1) only locks to nodes of the same lockgroup;
+    // nodes with lockgroup 9999 (lockgroup_default_nolock) never accept hooks.
+    auto nodeAccepted = [&](const node_t& nb) {
+        if (nb.nd_lockgroup == 9999) return false;
+        if (hd.lockGroup != -1 && nb.nd_lockgroup != hd.lockGroup) return false;
+        return true;
+    };
+
+    const int nActors = static_cast<int>(m_actors.size());
+    int bestActor = -1;
+    NodeNum_t bestNode = NODENUM_INVALID;
+    float bestDist = maxRange;
+
+    // Pass 1: explicit RoR `ropables` first (Rixof UX priority: cables grab the authored tow points)
+    for (int oi = 0; oi < nActors; ++oi)
     {
-        if (lk.actorA == actorIdx && lk.state >= 1)
+        if (oi == actorIdx && !hd.selfLock) continue;
+        const Actor* b = GetActorAt(oi);
+        if (!b || b->ar_ropables.empty() || b->ar_state == ActorState::LOCAL_SLEEPING) continue;
+        for (const auto& r : b->ar_ropables)
         {
-            if (lk.hookIdx >= 0 && lk.hookIdx < static_cast<int>(a->ar_hooks.size()))
+            if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
+            if (oi == actorIdx && r.node == hd.node) continue;
+            if (!nodeAccepted(b->ar_nodes[r.node])) continue;
+            if (!r.multilock && IsNodeAlreadyHooked(m_hook_locks, oi, r.node)) continue;
+            const float d = (b->ar_nodes[r.node].AbsPosition - pHook).length();
+            if (d < bestDist)
             {
-                const auto& hd = a->ar_hooks[static_cast<size_t>(lk.hookIdx)];
-                if (group < 0 || hd.hookGroup == group)
-                {
-                    lk.state = 0;
-                    lk.actorB = -1;
-                    lk.targetNode = NODENUM_INVALID;
-                    lk.timer = hd.autoLock ? hd.timerPreset : 0.0f;
-                    unlocked++;
-                }
-            }
-            else
-            {
-                lk.state = 0;
-                unlocked++;
+                bestDist = d;
+                bestActor = oi;
+                bestNode = r.node;
             }
         }
     }
-    // Prune unlocked hooks that don't need an autolock cooldown timer
+
+    // Pass 2: upstream semantics - nearest node of any actor (body nodes first, then tyre/rim nodes)
+    for (int pass = 0; pass < 2 && bestActor < 0; ++pass)
+    {
+        const bool skipTyres = (pass == 0);
+        for (int oi = 0; oi < nActors; ++oi)
+        {
+            if (oi == actorIdx && !hd.selfLock) continue;
+            const Actor* b = GetActorAt(oi);
+            if (!b || !b->ar_nodes || b->ar_state == ActorState::LOCAL_SLEEPING) continue;
+            for (int ni = 0; ni < b->ar_num_nodes; ++ni)
+            {
+                if (oi == actorIdx && ni == hd.node) continue;
+                const node_t& nb = b->ar_nodes[ni];
+                if (nb.nd_cinecam_node) continue;
+                if (skipTyres && (nb.nd_tyre_node || nb.nd_rim_node)) continue;
+                if (!nodeAccepted(nb)) continue;
+                if (IsNodeAlreadyHooked(m_hook_locks, oi, static_cast<NodeNum_t>(ni))) continue;
+                const float d = (nb.AbsPosition - pHook).length();
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestActor = oi;
+                    bestNode = static_cast<NodeNum_t>(ni);
+                }
+            }
+        }
+    }
+
+    if (bestActor < 0 || bestNode == NODENUM_INVALID) return false;
+
+    ActiveHookLock* slot = FindHookLock(actorIdx, hi);
+    if (!slot)
+    {
+        m_hook_locks.emplace_back();
+        slot = &m_hook_locks.back();
+    }
+    slot->actorA = actorIdx;
+    slot->hookIdx = hi;
+    slot->hookNode = hd.node;
+    slot->actorB = bestActor;
+    slot->targetNode = bestNode;
+    slot->currentLength = bestDist;
+    slot->state = (bestDist <= std::max(0.08f, hd.minLength + 0.05f)) ? 2 : 1;
+    slot->timer = 0.0f;
+    return true;
+}
+
+void RoRWorld::UnlockHook(ActiveHookLock& lk, const Actor::HookDef& hd)
+{
+    lk.state = 0;
+    lk.actorB = -1;
+    lk.targetNode = NODENUM_INVALID;
+    // Upstream: only trigger/autolock hooks (group <= -2) restart their relock delay
+    lk.timer = (hd.hookGroup <= -2) ? hd.timerPreset : 0.0f;
+}
+
+void RoRWorld::PruneIdleHookLocks()
+{
     for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
     {
         if (it->state == 0 && it->timer <= 0.0f) it = m_hook_locks.erase(it);
         else ++it;
     }
-    if (unlocked > 0) return -unlocked;
+}
 
-    // 2. Otherwise lock every matching hook onto the closest compatible ropable OR any vehicle/object node in range
-    int locked = 0;
-    const int nActors = static_cast<int>(m_actors.size());
+int RoRWorld::ToggleHooksForActor(int actorIdx, int group)
+{
+    // Upstream Actor::hookToggle(group, HOOK_TOGGLE): every matching hook toggles on its own (locked/prelocked ->
+    // unlocked, unlocked -> lock attempt). The keyboard toggle (group -1) skips trigger/autolock-only hooks (group <= -2).
+    // Rixof API extension: any other group value toggles exactly that hook group.
+    Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_hooks.empty()) return 0;
+
+    int unlocked = 0, locked = 0;
     for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
     {
         const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
-        if (group >= 0 && hd.hookGroup != group) continue;
-        if (hd.node < 0 || hd.node >= a->ar_num_nodes) continue;
-
-        const Vector3 pHook = a->ar_nodes[hd.node].AbsPosition;
-        // Authentic RoR lockRange: bare 'h' nodes (e.g. Terex boom-tip jib locks 178-180) strictly stay at 0.4m
-        // so they NEVER grab a car roof from meters away; explicit `hooks` section entries keep their authored hookrange.
-        const float maxRange = hd.fromHooksSection ? std::max(hd.lockRange, 1.2f) : hd.lockRange;
-
-        int bestActor = -1;
-        NodeNum_t bestNode = NODENUM_INVALID;
-        float bestDist = maxRange;
-
-        // Pass 1: Explicit RoR `ropables` (authentic RoR priority)
-        for (int oi = 0; oi < nActors; ++oi)
+        if (group == -1 ? (hd.hookGroup <= -2) : (hd.hookGroup != group)) continue;
+        ActiveHookLock* lk = FindHookLock(actorIdx, hi);
+        if (lk && lk->state >= 1)
         {
-            if (oi == actorIdx && !hd.selfLock) continue;
-            const Actor* b = GetActorAt(oi);
-            if (!b || b->ar_ropables.empty()) continue;
-            for (const auto& r : b->ar_ropables)
-            {
-                if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
-                if (oi == actorIdx && r.node == hd.node) continue;
-                if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
-                if (hd.lockGroup >= 0 && r.group >= 0 && r.group != hd.lockGroup) continue;
-                if (!r.multilock && IsNodeAlreadyHooked(m_hook_locks, oi, r.node)) continue;
-                const float d = (b->ar_nodes[r.node].AbsPosition - pHook).length();
-                if (d < bestDist)
-                {
-                    bestDist = d;
-                    bestActor = oi;
-                    bestNode = r.node;
-                }
-            }
+            UnlockHook(*lk, hd);
+            unlocked++;
         }
-
-        // Pass 2: Universal fallback — attach to ANY vehicle/object chassis/body node (cars, trucks, crates, mods)
-        if (bestActor < 0)
+        else if (TryLockHook(actorIdx, hi, true))
         {
-            for (int pass = 0; pass < 2 && bestActor < 0; ++pass)
-            {
-                const bool skipTyres = (pass == 0);
-                for (int oi = 0; oi < nActors; ++oi)
-                {
-                    if (oi == actorIdx && !hd.selfLock) continue;
-                    const Actor* b = GetActorAt(oi);
-                    if (!b || !b->ar_nodes) continue;
-                    for (int ni = 0; ni < b->ar_num_nodes; ++ni)
-                    {
-                        if (oi == actorIdx && ni == hd.node) continue;
-                        const node_t& nb = b->ar_nodes[ni];
-                        if (nb.nd_cinecam_node) continue;
-                        if (skipTyres && (nb.nd_tyre_node || nb.nd_rim_node)) continue;
-                        if (nb.nd_lockgroup == 9999) continue;
-                        if (hd.lockGroup >= 0 && nb.nd_lockgroup >= 0 && nb.nd_lockgroup != hd.lockGroup) continue;
-                        if (IsNodeAlreadyHooked(m_hook_locks, oi, static_cast<NodeNum_t>(ni))) continue;
-                        const float d = (nb.AbsPosition - pHook).length();
-                        if (d < bestDist)
-                        {
-                            bestDist = d;
-                            bestActor = oi;
-                            bestNode = static_cast<NodeNum_t>(ni);
-                        }
-                    }
-                }
-            }
-        }
-
-        if (bestActor >= 0 && bestNode != NODENUM_INVALID)
-        {
-            // Reuse cooldown slot if present, else push new ActiveHookLock
-            ActiveHookLock* slot = nullptr;
-            for (auto& lk : m_hook_locks)
-            {
-                if (lk.actorA == actorIdx && lk.hookIdx == hi)
-                {
-                    slot = &lk;
-                    break;
-                }
-            }
-            if (!slot)
-            {
-                m_hook_locks.emplace_back();
-                slot = &m_hook_locks.back();
-            }
-            slot->actorA = actorIdx;
-            slot->hookIdx = hi;
-            slot->hookNode = hd.node;
-            slot->actorB = bestActor;
-            slot->targetNode = bestNode;
-            slot->currentLength = bestDist;
-            slot->state = (bestDist <= std::max(0.08f, hd.minLength + 0.05f)) ? 2 : 1;
-            slot->timer = 0.0f;
             locked++;
         }
     }
+    PruneIdleHookLocks();
+    if (locked > 0) return locked;
+    return -unlocked;
+}
+
+int RoRWorld::LockHooksForActor(int actorIdx, int group)
+{
+    // Upstream Actor::hookToggle(group, HOOK_LOCK): group -2 = autolock pass (autolock hooks of group <= -2),
+    // group <= -3 = trigger lock of exactly that group. Hooks still in their relock delay are skipped.
+    Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_hooks.empty() || group >= -1) return 0;
+    int locked = 0;
+    for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+    {
+        const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+        if (group == -2 ? (hd.hookGroup >= -1 || !hd.autoLock) : (hd.hookGroup != group)) continue;
+        const ActiveHookLock* lk = FindHookLock(actorIdx, hi);
+        if (lk && (lk->state >= 1 || lk->timer > 0.0f)) continue;
+        if (TryLockHook(actorIdx, hi, false)) locked++;
+    }
     return locked;
+}
+
+int RoRWorld::UnlockHooksForActor(int actorIdx, int group)
+{
+    // Upstream Actor::hookToggle(group, HOOK_UNLOCK): group -2 = all autolock hooks, group <= -3 = that trigger group.
+    Actor* a = GetActorAt(actorIdx);
+    if (!a || a->ar_hooks.empty() || group >= -1) return 0;
+    int unlocked = 0;
+    for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+    {
+        const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
+        if (group == -2 ? (hd.hookGroup >= -1 || !hd.autoLock) : (hd.hookGroup != group)) continue;
+        ActiveHookLock* lk = FindHookLock(actorIdx, hi);
+        if (lk && lk->state >= 1)
+        {
+            UnlockHook(*lk, hd);
+            unlocked++;
+        }
+    }
+    PruneIdleHookLocks();
+    return unlocked;
 }
 
 std::vector<RoRWorld::HookStatusInfo> RoRWorld::GetHookInfosForActor(int actorIdx) const
@@ -2421,7 +2468,7 @@ std::vector<RoRWorld::RopeCableVisual> RoRWorld::GetActiveRopeCables() const
 
 void RoRWorld::UpdateAutoLockHooks(float frameDt)
 {
-    // Decrement autolock re-arm timers and prune expired unlocked entries
+    // Decrement relock delay timers (upstream hk_timer) and prune expired unlocked entries
     for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
     {
         if (it->state == 0)
@@ -2439,63 +2486,26 @@ void RoRWorld::UpdateAutoLockHooks(float frameDt)
     const int nActors = static_cast<int>(m_actors.size());
     for (int ai = 0; ai < nActors; ++ai)
     {
-        const Actor* a = GetActorAt(ai);
-        if (!a || a->ar_state != ActorState::LOCAL_SIMULATED || a->ar_hooks.empty()) continue;
-        for (int hi = 0; hi < static_cast<int>(a->ar_hooks.size()); ++hi)
+        Actor* a = GetActorAt(ai);
+        if (!a || a->ar_hooks.empty())
         {
-            const auto& hd = a->ar_hooks[static_cast<size_t>(hi)];
-            if (!hd.autoLock || hd.node < 0 || hd.node >= a->ar_num_nodes) continue;
-            bool busyOrCooling = false;
-            for (const auto& lk : m_hook_locks)
+            if (a) a->m_pending_hook_requests.clear();
+            continue;
+        }
+        // 'H'/'h' trigger requests collected during the last physics batch (upstream MSG_SIM_ACTOR_LINKING_REQUESTED)
+        if (!a->m_pending_hook_requests.empty())
+        {
+            const auto reqs = a->m_pending_hook_requests;
+            a->m_pending_hook_requests.clear();
+            for (const auto& rq : reqs)
             {
-                if (lk.actorA == ai && lk.hookIdx == hi && (lk.state >= 1 || lk.timer > 0.0f))
-                {
-                    busyOrCooling = true;
-                    break;
-                }
-            }
-            if (busyOrCooling) continue;
-
-            const Vector3 pHook = a->ar_nodes[hd.node].AbsPosition;
-            int bestActor = -1;
-            NodeNum_t bestNode = NODENUM_INVALID;
-            float bestDist = hd.lockRange;
-
-            for (int oi = 0; oi < nActors; ++oi)
-            {
-                if (oi == ai && !hd.selfLock) continue;
-                const Actor* b = GetActorAt(oi);
-                if (!b || b->ar_ropables.empty()) continue;
-                for (const auto& r : b->ar_ropables)
-                {
-                    if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
-                    if (oi == ai && r.node == hd.node) continue;
-                    if (b->ar_nodes[r.node].nd_lockgroup == 9999) continue;
-                    if (hd.lockGroup >= 0 && r.group >= 0 && r.group != hd.lockGroup) continue;
-                    if (!r.multilock && IsNodeAlreadyHooked(m_hook_locks, oi, r.node)) continue;
-                    const float d = (b->ar_nodes[r.node].AbsPosition - pHook).length();
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        bestActor = oi;
-                        bestNode = r.node;
-                    }
-                }
-            }
-            if (bestActor >= 0 && bestNode != NODENUM_INVALID)
-            {
-                ActiveHookLock lk;
-                lk.actorA = ai;
-                lk.hookIdx = hi;
-                lk.hookNode = hd.node;
-                lk.actorB = bestActor;
-                lk.targetNode = bestNode;
-                lk.currentLength = bestDist;
-                lk.state = (bestDist <= std::max(0.08f, hd.minLength + 0.05f)) ? 2 : 1;
-                lk.timer = 0.0f;
-                m_hook_locks.push_back(lk);
+                if (rq.lock) LockHooksForActor(ai, rq.group);
+                else UnlockHooksForActor(ai, rq.group);
             }
         }
+        // Upstream CalcForcesEulerPrepare: hookToggle(-2, HOOK_LOCK) every frame for local actors
+        if (a->ar_state == ActorState::LOCAL_SIMULATED)
+            LockHooksForActor(ai, -2);
     }
 }
 
@@ -2895,6 +2905,9 @@ void RoRWorld::RunSubsteps(int numSteps)
                         Actor& b = *m_actors[idB];
                         if (!a.ar_bounding_box.intersects(b.ar_bounding_box))
                             continue;
+                        // Upstream `collisionboxes`: when defined, only the listed node groups' boxes can start a contact pair
+                        if ((a.HasCollisionBoxes() || b.HasCollisionBoxes()) && !Actor::CheckCollAabbIntersect(a, b))
+                            continue;
                         // Directly coupled truck/trailer pairs: like upstream PointColDetector for linked actors, only
                         // contacter nodes (wheels, "contacters" section) collide, so the 5th-wheel / drawbar saddle rests on
                         // its joint instead of fighting the tractor's rear cab, while a jackknifed trailer still hits it.
@@ -3085,13 +3098,14 @@ void RoRWorld::RunSubsteps(int numSteps)
     m_last_substep_count = numSteps;
 }
 
-void RoRWorld::UpdateAllFlexBodiesParallel()
+void RoRWorld::UpdateAllFlexBodiesParallel(const std::vector<FlexRenderOptions>& options)
 {
     const int nActors = static_cast<int>(m_actors.size());
     if (nActors <= 0) return;
     DispatchParallel(nActors, [&](int ai) {
-        if (m_actors[ai] && m_actors[ai]->HasFlexBodies())
-            m_actors[ai]->UpdateFlexBodies();
+        const auto* opt = static_cast<size_t>(ai) < options.size() ? &options[ai] : nullptr;
+        if ((!opt || !opt->skip) && m_actors[ai] && m_actors[ai]->HasFlexBodies())
+            m_actors[ai]->UpdateFlexBodies(opt);
     });
 }
 

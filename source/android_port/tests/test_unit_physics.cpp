@@ -259,6 +259,36 @@ static void test_ground_collision_and_stribeck_friction()
     std::cout << "[PASS] test_ground_collision_and_stribeck_friction\n";
 }
 
+static void test_tyre_load_sensitivity()
+{
+    Collisions coll(Vector3(1024.f, 256.f, 1024.f));
+    auto* asphalt = coll.getGroundModelByString("asphalt");
+    node_t tread;
+    tread.nd_tyre_node = true;
+    tread.mass = tread.friction_coef = 1.f;
+    tread.nd_tread_load = 2500.f;
+    auto hit = [&](float load, float lateral) {
+        tread.nd_lateral_speed = lateral;
+        tread.Forces = Vector3(0.f, -load, 0.f);
+        const Vector3 force = primitiveCollision(&tread, Vector3(12.f, 0.f, 0.f), 1.f,
+                                                 Vector3::UNIT_Y, PHYSICS_DT, asphalt, 0.f);
+        assert(force.y == load && force.x < 0.f && force.z == 0.f);
+        return -force.x;
+    };
+    const float nominal = hit(2500.f, 6.f);
+    const float loaded = hit(5000.f, 6.f);
+    const float braking = hit(5000.f, 0.f);
+    assert(nominal < loaded && loaded < braking);
+    assert(hit(2500.f, 0.f) == nominal);
+    assert(hit(5000.f, 1.5f) > loaded && hit(5000.f, 1.5f) < braking);
+    assert(hit(10000.f, 6.f) > loaded);
+    tread.nd_tread_load = 0.f;
+    assert(hit(5000.f, 6.f) == braking);
+    tread.nd_tread_load = 2500.f;
+    tread.nd_tyre_node = false;
+    assert(hit(5000.f, 6.f) == braking);
+}
+
 static void test_shocks_and_hydros()
 {
     const std::string truck =
@@ -291,6 +321,55 @@ static void test_shocks_and_hydros()
     // Steering hydro state > 0 => beam length L = refL * (1 - cstate * 0.25) < origHydroL
     assert(actor.ar_hydro_dir_state > 0.1f);
     assert(actor.ar_beams[1].L < origHydroL * 0.97f);
+
+    // Zero wheel speed: 3 units/s of button input minus 1 unit/s of centering.
+    assert(std::fabs(actor.ar_hydro_dir_state - 0.4f) < 1e-4f);
+    actor.SetSteering(-1.0f);
+    actor.StepPhysics(nullptr, 0.0f, true, 1);
+    assert(std::fabs(actor.ar_hydro_dir_state - 0.398f) < 1e-4f);
+
+    actor.SetSteering(1.0f, SteerInput::Analog);
+    assert(!actor.ar_hydro_speed_coupling_active);
+    const float prev = actor.ar_hydro_dir_state;
+    actor.StepPhysics(nullptr, 0.0f, true, 1);
+    const float diff = 1.0f - prev;
+    assert(std::fabs(actor.ar_hydro_dir_state - (prev + 0.005f * std::exp(-diff) * diff)) < 1e-6f);
+    actor.SetSteering(0.75f);
+    assert(!actor.ar_hydro_speed_coupling_active);
+    actor.SetSteering(0.0f);
+    assert(actor.ar_hydro_speed_coupling_active);
+    for (int i = 0; i < 1000; ++i)
+        actor.StepPhysics(nullptr, 0.0f, i == 999, 1000);
+    assert(actor.ar_hydro_dir_state == 0.0f);
+    assert(actor.ar_steer_input == SteerInput::Keyboard);
+
+    // Touch: 3.4/s toward a held target at rest with no centering, then
+    // 2.4/s self-centering on release, snapping to zero.
+    actor.SetSteering(1.0f, SteerInput::Touch);
+    assert(actor.ar_steer_input == SteerInput::Touch && actor.ar_hydro_speed_coupling_active);
+    for (int i = 0; i < 100; ++i)
+        actor.StepPhysics(nullptr, 0.0f, i == 99, 100);
+    assert(std::fabs(actor.ar_hydro_dir_state - 0.17f) < 1e-3f);
+    for (int i = 0; i < 1000; ++i)
+        actor.StepPhysics(nullptr, 0.0f, i == 999, 1000);
+    assert(actor.ar_hydro_dir_state == 1.0f);
+    actor.SetSteering(0.0f, SteerInput::Touch);
+    for (int i = 0; i < 100; ++i)
+        actor.StepPhysics(nullptr, 0.0f, i == 99, 100);
+    assert(std::fabs(actor.ar_hydro_dir_state - 0.88f) < 1e-3f);
+    for (int i = 0; i < 1000; ++i)
+        actor.StepPhysics(nullptr, 0.0f, i == 999, 1000);
+    assert(actor.ar_hydro_dir_state == 0.0f);
+    actor.SetSteering(0.5f, SteerInput::Touch);
+    assert(actor.ar_steer_input == SteerInput::Analog && !actor.ar_hydro_speed_coupling_active);
+
+    actor.SetSteering(1.0f, SteerInput::Analog);
+    actor.SoftReset();
+    assert(actor.ar_hydro_speed_coupling_active && actor.ar_hydro_dir_command == 0.0f);
+    assert(actor.ar_steer_input == SteerInput::Keyboard);
+    actor.ar_tyre_load_sensitivity = true;
+    actor.SoftReset();
+    assert(actor.ar_tyre_load_sensitivity);
     std::cout << "[PASS] test_shocks_and_hydros\n";
 }
 
@@ -954,6 +1033,7 @@ int main()
     test_fixed_dt_stability();
     test_beam_plastic_deformation_and_breaking();
     test_ground_collision_and_stribeck_friction();
+    test_tyre_load_sensitivity();
     test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();
     test_engine_and_differentials();

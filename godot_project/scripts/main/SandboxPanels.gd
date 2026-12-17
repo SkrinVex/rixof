@@ -1,0 +1,1600 @@
+extends RefCounted
+## In-game sandbox panels: sandbox overlays/HUD pads, commands panel, couplers panel + 3D markers,
+## tyres panel, crash-dummy panel, refuel UI.
+## Functions moved out of Main.gd verbatim; Main keeps thin forwarding stubs with the same names.
+## All scene state still lives on Main and is accessed through `main`.
+
+var main: Main
+
+
+func _init(m: Main) -> void:
+	main = m
+
+
+func _build_sandbox_overlays() -> void:
+	var accent := Color(0.92, 0.40, 0.12, 0.96)
+	var accent_h := Color(1.0, 0.49, 0.19, 1.0)
+	var neutral := Color(0.14, 0.17, 0.22, 0.92)
+	var neutral_h := Color(0.24, 0.30, 0.38, 1.0)
+
+	# 1. BeamNG-style Status Feed & Toast Stack (left side directly under DamageDiagram — never overlaps top gauges!)
+	main._status_feed_box = VBoxContainer.new()
+	main._status_feed_box.name = "StatusFeedUnderDiagram"
+	main._status_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main._status_feed_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	main._status_feed_box.offset_left = 10.0
+	main._status_feed_box.offset_top = 266.0
+	main._status_feed_box.offset_right = 316.0
+	main._status_feed_box.offset_bottom = 520.0
+	main._status_feed_box.add_theme_constant_override("separation", 5)
+	main.hud_root.add_child(main._status_feed_box)
+
+	main.hud_toast_panel = PanelContainer.new()
+	main.hud_toast_panel.name = "HudToast"
+	main.hud_toast_panel.visible = false
+	main.hud_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.hud_toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	main.hud_toast_panel.custom_minimum_size = Vector2(180.0, 0.0)
+	main._style_panel(main.hud_toast_panel, Color(0.05, 0.07, 0.10, 0.80), Color(0.0, 0.0, 0.0, 0.0), 8, 12, 6, 0)
+	main.hud_toast_label = Label.new()
+	main.hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	main.hud_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	main.hud_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	main.hud_toast_label.custom_minimum_size = Vector2(220.0, 0.0)
+	main.hud_toast_label.add_theme_font_size_override("font_size", 12)
+	main.hud_toast_label.add_theme_color_override("font_color", Color(0.94, 0.96, 0.99, 0.96))
+	main.hud_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.hud_toast_panel.add_child(main.hud_toast_label)
+	main._status_feed_box.add_child(main.hud_toast_panel)
+
+	# 2. Free Camera Overlay (Left analog fly joystick, center crosshair, Right UP/DOWN/SPEED/TO CAR)
+	main.freecam_overlay = Control.new()
+	main.freecam_overlay.name = "FreeCamOverlay"
+	main.freecam_overlay.visible = false
+	main.freecam_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.freecam_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.hud_root.add_child(main.freecam_overlay)
+
+	# Subtle center crosshair reticle
+	var cross_h := ColorRect.new()
+	cross_h.color = Color(1.0, 1.0, 1.0, 0.70)
+	cross_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cross_h.set_anchors_preset(Control.PRESET_CENTER)
+	cross_h.offset_left = -8.0; cross_h.offset_right = 8.0
+	cross_h.offset_top = -1.0; cross_h.offset_bottom = 1.0
+	main.freecam_overlay.add_child(cross_h)
+	var cross_v := ColorRect.new()
+	cross_v.color = Color(1.0, 1.0, 1.0, 0.70)
+	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cross_v.set_anchors_preset(Control.PRESET_CENTER)
+	cross_v.offset_left = -1.0; cross_v.offset_right = 1.0
+	cross_v.offset_top = -8.0; cross_v.offset_bottom = 8.0
+	main.freecam_overlay.add_child(cross_v)
+
+	main.fc_joystick = Main.TOUCH_JOYSTICK_SCRIPT.new()
+	main.fc_joystick.name = "FreeCamJoystick"
+	main.fc_joystick.label_text = "FLY"
+	main.fc_joystick.custom_minimum_size = Vector2(204, 204)
+	main.fc_joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	main.fc_joystick.offset_left = 14.0; main.fc_joystick.offset_right = 218.0
+	main.fc_joystick.offset_top = -218.0; main.fc_joystick.offset_bottom = -14.0
+	main.freecam_overlay.add_child(main.fc_joystick)
+
+	var fc_right := VBoxContainer.new()
+	fc_right.name = "FreeCamRightPad"
+	fc_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fc_right.add_theme_constant_override("separation", 7)
+	fc_right.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	fc_right.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	fc_right.offset_left = -162.0; fc_right.offset_right = -14.0
+	fc_right.offset_top = -384.0; fc_right.offset_bottom = -36.0
+	main.freecam_overlay.add_child(fc_right)
+	main.fc_right_pad = fc_right
+
+	main.fc_btn_speed = Button.new()
+	main.fc_btn_speed.text = "SPEED 3x"
+	main.fc_btn_speed.custom_minimum_size = Vector2(148, 42)
+	main.fc_btn_speed.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.fc_btn_speed, neutral, neutral_h, 10, 10, 6)
+	main.fc_btn_speed.pressed.connect(func():
+		main.freecam_speed_idx = (main.freecam_speed_idx + 1) % Main.FREECAM_SPEEDS.size()
+		main.fc_btn_speed.text = "SPEED " + Main.FREECAM_SPEED_LABELS[main.freecam_speed_idx]
+	)
+	fc_right.add_child(main.fc_btn_speed)
+
+	main.fc_btn_photo = Button.new()
+	main.fc_btn_photo.name = "BtnFreeCamPhoto"
+	main.fc_btn_photo.text = "PHOTO"
+	main.fc_btn_photo.custom_minimum_size = Vector2(148, 42)
+	main.fc_btn_photo.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.fc_btn_photo, Color(0.72, 0.48, 0.14, 0.94), Color(0.86, 0.58, 0.18, 1.0), 10, 10, 6)
+	main.fc_btn_photo.pressed.connect(func(): main._enter_photo_mode())
+	fc_right.add_child(main.fc_btn_photo)
+
+	main.fc_btn_tp_car = Button.new()
+	main.fc_btn_tp_car.name = "BtnFreeCamTpCar"
+	main.fc_btn_tp_car.text = "TP CAR"
+	main.fc_btn_tp_car.custom_minimum_size = Vector2(148, 48)
+	main.fc_btn_tp_car.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.fc_btn_tp_car, neutral, neutral_h, 10, 10, 6)
+	main.fc_btn_tp_car.pressed.connect(func():
+		# Teleport active vehicle directly to current Free Cam position & look heading WITHOUT repairing damage!
+		var fwd_v: Vector3 = -main.camera.global_transform.basis.z
+		var cam_yaw: float = atan2(fwd_v.z, -fwd_v.x)
+		var surf_y: float = float(main.sim_node.get_surface_height_at(main.freecam_pos.x, main.freecam_pos.z))
+		var drop_y: float = maxf(main.freecam_pos.y - 0.85, surf_y)
+		main.sim_node.teleport_active_vehicle(Vector3(main.freecam_pos.x, drop_y, main.freecam_pos.z), cam_yaw, false)
+		main._update_all_vehicle_visuals()
+		main._show_hud_toast("TP CAR  •  MOVED HERE (NO REPAIR)")
+	)
+	fc_right.add_child(main.fc_btn_tp_car)
+
+	main.fc_btn_up = _make_hold_pad("UP", Vector2(148, 58), 15)
+	main.fc_btn_down = _make_hold_pad("DOWN", Vector2(148, 58), 15)
+	fc_right.add_child(main.fc_btn_up)
+	fc_right.add_child(main.fc_btn_down)
+
+	main.fc_btn_return = Button.new()
+	main.fc_btn_return.text = "TO CAR"
+	main.fc_btn_return.custom_minimum_size = Vector2(148, 46)
+	main.fc_btn_return.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.fc_btn_return, accent, accent_h, 10, 10, 6)
+	main.fc_btn_return.pressed.connect(func(): main._exit_freecam())
+	fc_right.add_child(main.fc_btn_return)
+
+	# 3. Precision Vehicle Lift / Place Overlay (RoR Backspace-style multi-touch!)
+	main.move_car_overlay = Control.new()
+	main.move_car_overlay.name = "MoveCarOverlay"
+	main.move_car_overlay.visible = false
+	main.move_car_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.move_car_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.hud_root.add_child(main.move_car_overlay)
+
+	main.mv_action_bar = PanelContainer.new()
+	main.mv_action_bar.name = "MoveActionBar"
+	main.mv_action_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	main.mv_action_bar.offset_left = -336.0; main.mv_action_bar.offset_right = 336.0
+	main.mv_action_bar.offset_top = 60.0; main.mv_action_bar.offset_bottom = 122.0
+	main._style_panel(main.mv_action_bar, Color(0.07, 0.09, 0.13, 0.92), Color(0.24, 0.29, 0.36, 0.65), 12, 10, 7, 1)
+	main.move_car_overlay.add_child(main.mv_action_bar)
+
+	var mv_hb := HBoxContainer.new()
+	mv_hb.add_theme_constant_override("separation", 8)
+	main.mv_action_bar.add_child(mv_hb)
+
+	var btn_mv_level := Button.new()
+	btn_mv_level.text = "UPRIGHT"
+	btn_mv_level.custom_minimum_size = Vector2(0, 48)
+	btn_mv_level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_mv_level.add_theme_font_size_override("font_size", 14)
+	main._style_button(btn_mv_level, neutral, neutral_h, 8, 10, 6)
+	btn_mv_level.pressed.connect(func():
+		main.sim_node.move_active_vehicle(Vector3.ZERO, 0.0, true)
+		main._update_all_vehicle_visuals()
+		main._show_hud_toast("VEHICLE UPRIGHTED (NO REPAIR)")
+	)
+	mv_hb.add_child(btn_mv_level)
+
+	main.mv_btn_fine = Button.new()
+	main.mv_btn_fine.text = "FAST"
+	main.mv_btn_fine.custom_minimum_size = Vector2(0, 48)
+	main.mv_btn_fine.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.mv_btn_fine.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.mv_btn_fine, neutral, neutral_h, 8, 10, 6)
+	main.mv_btn_fine.pressed.connect(func():
+		main._move_car_fine_mode = not main._move_car_fine_mode
+		main.mv_btn_fine.text = "FINE" if main._move_car_fine_mode else "FAST"
+	)
+	mv_hb.add_child(main.mv_btn_fine)
+
+	var btn_mv_spawn := Button.new()
+	btn_mv_spawn.text = "SET SPAWN"
+	btn_mv_spawn.custom_minimum_size = Vector2(0, 48)
+	btn_mv_spawn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_mv_spawn.add_theme_font_size_override("font_size", 14)
+	main._style_button(btn_mv_spawn, neutral, neutral_h, 8, 10, 6)
+	btn_mv_spawn.pressed.connect(func():
+		var p: Vector3 = main.sim_node.get_vehicle_position()
+		var d: Vector3 = main.sim_node.get_vehicle_direction()
+		var yaw: float = atan2(d.z, -d.x)
+		main.sim_node.set_vehicle_spawn_point(p, yaw)
+		main._show_hud_toast("SPAWN POINT SAVED  •  CAR %d" % (main.sim_node.get_active_vehicle_index() + 1))
+	)
+	mv_hb.add_child(btn_mv_spawn)
+
+	var btn_mv_drop := Button.new()
+	btn_mv_drop.text = "DROP HERE"
+	btn_mv_drop.custom_minimum_size = Vector2(0, 48)
+	btn_mv_drop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_mv_drop.add_theme_font_size_override("font_size", 14)
+	main._style_button(btn_mv_drop, accent, accent_h, 8, 12, 6)
+	btn_mv_drop.pressed.connect(func(): main._exit_move_vehicle_mode(false))
+	mv_hb.add_child(btn_mv_drop)
+
+	var btn_mv_cancel := Button.new()
+	btn_mv_cancel.text = "CANCEL"
+	btn_mv_cancel.custom_minimum_size = Vector2(0, 48)
+	btn_mv_cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_mv_cancel.add_theme_font_size_override("font_size", 14)
+	main._style_button(btn_mv_cancel, Color(0.18, 0.14, 0.16, 0.92), Color(0.32, 0.20, 0.22, 0.98), 8, 10, 6)
+	btn_mv_cancel.pressed.connect(func(): main._exit_move_vehicle_mode(true))
+	mv_hb.add_child(btn_mv_cancel)
+
+	main.mv_joystick = Main.TOUCH_JOYSTICK_SCRIPT.new()
+	main.mv_joystick.name = "MoveCarJoystick"
+	main.mv_joystick.label_text = "MOVE"
+	main.mv_joystick.custom_minimum_size = Vector2(204, 204)
+	main.mv_joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	main.mv_joystick.offset_left = 14.0; main.mv_joystick.offset_right = 218.0
+	main.mv_joystick.offset_top = -218.0; main.mv_joystick.offset_bottom = -14.0
+	main.move_car_overlay.add_child(main.mv_joystick)
+
+	var mv_grid := GridContainer.new()
+	mv_grid.name = "MoveRightGrid"
+	mv_grid.columns = 2
+	mv_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mv_grid.add_theme_constant_override("h_separation", 12)
+	mv_grid.add_theme_constant_override("v_separation", 12)
+	mv_grid.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	mv_grid.offset_left = -254.0; mv_grid.offset_right = -14.0
+	mv_grid.offset_top = -198.0; mv_grid.offset_bottom = -14.0
+	main.move_car_overlay.add_child(mv_grid)
+	main.mv_right_grid = mv_grid
+
+	main.mv_btn_rot_l = _make_hold_pad("ROT L", Vector2(114, 86), 16)
+	main.mv_btn_rot_r = _make_hold_pad("ROT R", Vector2(114, 86), 16)
+	main.mv_btn_up = _make_hold_pad("UP +", Vector2(114, 86), 16)
+	main.mv_btn_down = _make_hold_pad("DOWN -", Vector2(114, 86), 16)
+	mv_grid.add_child(main.mv_btn_rot_l)
+	mv_grid.add_child(main.mv_btn_rot_r)
+	mv_grid.add_child(main.mv_btn_up)
+	mv_grid.add_child(main.mv_btn_down)
+
+	# 4. BeamNG-Style Floating Couplers Panel + Glowing 3D Lock Markers
+	main.couplers_viz_root = Node3D.new()
+	main.couplers_viz_root.name = "CouplersVizRoot"
+	main.add_child(main.couplers_viz_root)
+
+	main.couplers_panel = PanelContainer.new()
+	main.couplers_panel.name = "CouplersPanel"
+	main.couplers_panel.visible = false
+	main.couplers_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	main.couplers_panel.offset_left = -396.0
+	main.couplers_panel.offset_right = 0.0
+	main.couplers_panel.offset_top = 68.0
+	main.couplers_panel.offset_bottom = 410.0
+	main._style_panel(main.couplers_panel, Color(0.07, 0.09, 0.13, 0.92), Color(0.24, 0.29, 0.36, 0.65), 12, 12, 10, 1)
+	main.hud_root.add_child(main.couplers_panel)
+
+	var cp_vbox := VBoxContainer.new()
+	cp_vbox.add_theme_constant_override("separation", 10)
+	main.couplers_panel.add_child(cp_vbox)
+
+	var cp_hdr := HBoxContainer.new()
+	cp_hdr.add_theme_constant_override("separation", 8)
+	cp_vbox.add_child(cp_hdr)
+
+	var cp_title := Label.new()
+	cp_title.text = "COUPLERS"
+	cp_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cp_title.add_theme_font_size_override("font_size", 16)
+	cp_title.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	cp_hdr.add_child(cp_title)
+
+	var cp_close := Button.new()
+	cp_close.text = "X"
+	cp_close.custom_minimum_size = Vector2(42, 36)
+	cp_close.add_theme_font_size_override("font_size", 15)
+	main._style_button(cp_close, neutral, neutral_h, 6, 6, 2)
+	cp_close.pressed.connect(func():
+		main.couplers_panel.visible = false
+		main._update_couplers_panel_and_3d_markers(0.0)
+	)
+	cp_hdr.add_child(cp_close)
+
+	var cp_hint := Label.new()
+	cp_hint.text = "Glowing markers show hitches & lock pins in 3D"
+	cp_hint.add_theme_font_size_override("font_size", 11)
+	cp_hint.add_theme_color_override("font_color", Color(0.62, 0.69, 0.78))
+	cp_vbox.add_child(cp_hint)
+
+	var cp_scroll := ScrollContainer.new()
+	cp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cp_scroll.custom_minimum_size = Vector2(0, 175)
+	cp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cp_vbox.add_child(cp_scroll)
+	main.couplers_scroll = cp_scroll
+
+	main.couplers_list = VBoxContainer.new()
+	main.couplers_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.couplers_list.add_theme_constant_override("separation", 6)
+	cp_scroll.add_child(main.couplers_list)
+
+	var cp_bulk := HBoxContainer.new()
+	cp_bulk.add_theme_constant_override("separation", 8)
+	cp_vbox.add_child(cp_bulk)
+
+	var btn_cpl_arm_all := Button.new()
+	btn_cpl_arm_all.text = "LOCK / ARM ALL"
+	btn_cpl_arm_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_cpl_arm_all.custom_minimum_size = Vector2(0, 32)
+	btn_cpl_arm_all.add_theme_font_size_override("font_size", 11)
+	main._style_button(btn_cpl_arm_all, accent, accent_h, 7, 8, 4)
+	btn_cpl_arm_all.pressed.connect(func():
+		main.sim_node.arm_or_lock_all_couplers()
+		_rebuild_couplers_panel()
+		main._update_couplers_panel_and_3d_markers(0.0)
+		main._show_hud_toast("COUPLERS ARMED / LOCKED")
+	)
+	cp_bulk.add_child(btn_cpl_arm_all)
+
+	var btn_cpl_unlock_all := Button.new()
+	btn_cpl_unlock_all.text = "UNLOCK ALL"
+	btn_cpl_unlock_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_cpl_unlock_all.custom_minimum_size = Vector2(0, 32)
+	btn_cpl_unlock_all.add_theme_font_size_override("font_size", 11)
+	main._style_button(btn_cpl_unlock_all, neutral, neutral_h, 7, 8, 4)
+	btn_cpl_unlock_all.pressed.connect(func():
+		main.sim_node.unlock_all_couplers()
+		_rebuild_couplers_panel()
+		main._update_couplers_panel_and_3d_markers(0.0)
+		main._show_hud_toast("COUPLERS UNLOCKED")
+	)
+	cp_bulk.add_child(btn_cpl_unlock_all)
+
+	# 5. Build 19: BeamNG-style Vehicle Configurator Drawer
+	main.configurator_ui = Main.CONFIGURATOR_UI_SCRIPT.new()
+	main.configurator_ui.config_selected.connect(func(c_idx: int):
+		if main._replace_active_vehicle(main.selected_vehicle_idx, c_idx):
+			main.open_configurator()
+	)
+	main.configurator_ui.open_garage_requested.connect(func():
+		main._on_radial_action("garage")
+	)
+	main.configurator_ui.paint_changed.connect(func(rgba: Array, finish_idx: int):
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if ai >= 0 and ai < main.vehicle_slots.size():
+			var cust: Dictionary = main.vehicle_slots[ai].get("custom", {}).duplicate(true)
+			cust["paint"] = rgba
+			cust["finish"] = finish_idx
+			main.apply_vehicle_custom_for(ai, cust)
+			if main.mp_client != null and main.mp_client.in_room:
+				main.mp_client.send_vehicle_custom(cust)
+	)
+	main.configurator_ui.parts_changed.connect(func(hidden_parts: Array):
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if ai >= 0 and ai < main.vehicle_slots.size():
+			var cust: Dictionary = main.vehicle_slots[ai].get("custom", {}).duplicate(true)
+			cust["hidden_parts"] = hidden_parts
+			main.apply_vehicle_custom_for(ai, cust)
+			if main.mp_client != null and main.mp_client.in_room:
+				main.mp_client.send_vehicle_custom(cust)
+	)
+	main.configurator_ui.tuning_changed.connect(func(pwr: float, grip: float, susp: float, ride_h: float, psi: float):
+		main.sim_node.set_vehicle_tuning(pwr, grip, susp, ride_h)
+		main.sim_node.set_tyre_pressure(psi)
+	)
+	main.configurator_ui.drivetrain_action.connect(func(act: String):
+		match act:
+			"drive_mode": main.sim_node.toggle_transfer_mode()
+			"drive_range": main.sim_node.toggle_transfer_range()
+			"drive_wheels": main.sim_node.cycle_differentials(false)
+			"drive_axles": main.sim_node.cycle_differentials(true)
+		main.configurator_ui.refresh_drivetrain(main.sim_node.get_drivetrain_state())
+		main.radial_menu.set_drivetrain_state(main.sim_node.get_drivetrain_state())
+	)
+	main.hud_root.add_child(main.configurator_ui)
+
+	# 6. Build 19: BeamNG-style Walk Mode Overlay + Floating 3D Door/Hood/Trunk Handle Buttons
+	main.walk_overlay = Control.new()
+	main.walk_overlay.name = "WalkOverlay"
+	main.walk_overlay.visible = false
+	main.walk_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.walk_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.hud_root.add_child(main.walk_overlay)
+
+	main.walk_handles_layer = Control.new()
+	main.walk_handles_layer.name = "WalkHandlesLayer"
+	main.walk_handles_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main.walk_handles_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Parented directly under hud_root so interactive 3D door triggers work BOTH in Walk Mode AND First-Person (COCKPIT / DUMMY)!
+	main.hud_root.add_child(main.walk_handles_layer)
+
+	main._walk_handle_buttons.clear()
+	for hi in range(12):
+		var hbtn := Button.new()
+		hbtn.name = "WalkHandle_%d" % hi
+		hbtn.visible = false
+		hbtn.text = ""
+		hbtn.focus_mode = Control.FOCUS_NONE
+		hbtn.custom_minimum_size = Vector2(38, 38)
+		var dot := Panel.new()
+		dot.name = "Dot"
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.set_anchors_preset(Control.PRESET_CENTER)
+		dot.offset_left = -6.0; dot.offset_right = 6.0
+		dot.offset_top = -6.0; dot.offset_bottom = 6.0
+		hbtn.add_child(dot)
+		main._style_walk_trigger(hbtn, false)
+		hbtn.set_meta("styled_open", false)
+		var cap_btn := hbtn
+		hbtn.pressed.connect(func():
+			var a_i: int = int(cap_btn.get_meta("actor_idx", -1))
+			var pid: String = str(cap_btn.get_meta("part_id", ""))
+			if a_i >= 0 and not pid.is_empty():
+				if main.sim_node.toggle_interactive_part(a_i, pid):
+					var pmask: int = main.sim_node.get_panel_open_mask_for(a_i)
+					if a_i < main.vehicle_slots.size():
+						var cust: Dictionary = main.vehicle_slots[a_i].get("custom", {}).duplicate(true)
+						cust["panel_mask"] = pmask
+						main.vehicle_slots[a_i]["custom"] = cust
+						if main.mp_client != null and main.mp_client.in_room and a_i == main.sim_node.get_active_vehicle_index():
+							main.mp_client.send_vehicle_custom(cust)
+		)
+		main.walk_handles_layer.add_child(hbtn)
+		main._walk_handle_buttons.append(hbtn)
+
+	main.walk_joystick = Main.TOUCH_JOYSTICK_SCRIPT.new()
+	main.walk_joystick.name = "WalkJoystick"
+	main.walk_joystick.label_text = "WALK"
+	main.walk_joystick.custom_minimum_size = Vector2(204, 204)
+	main.walk_joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	main.walk_joystick.offset_left = 16.0; main.walk_joystick.offset_right = 220.0
+	main.walk_joystick.offset_top = -220.0; main.walk_joystick.offset_bottom = -16.0
+	main.walk_overlay.add_child(main.walk_joystick)
+
+	main.walk_right_pad = VBoxContainer.new()
+	main.walk_right_pad.name = "WalkRightPad"
+	main.walk_right_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.walk_right_pad.add_theme_constant_override("separation", 10)
+	main.walk_right_pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	main.walk_right_pad.offset_left = -138.0; main.walk_right_pad.offset_right = -16.0
+	main.walk_right_pad.offset_top = -196.0; main.walk_right_pad.offset_bottom = -16.0
+	main.walk_overlay.add_child(main.walk_right_pad)
+
+	main.walk_btn_sprint = Button.new()
+	main.walk_btn_sprint.name = "WalkSprintBtn"
+	main.walk_btn_sprint.text = "SPRINT"
+	main.walk_btn_sprint.focus_mode = Control.FOCUS_NONE
+	main.walk_btn_sprint.custom_minimum_size = Vector2(122, 48)
+	main.walk_btn_sprint.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.walk_btn_sprint, neutral, neutral_h, 10, 10, 6)
+	main.walk_btn_sprint.pressed.connect(func():
+		main.walk_sprint = not main.walk_sprint
+		main._style_button(main.walk_btn_sprint, accent if main.walk_sprint else neutral, accent_h if main.walk_sprint else neutral_h, 10, 10, 6)
+	)
+	main.walk_right_pad.add_child(main.walk_btn_sprint)
+
+	main.walk_btn_jump = _make_hold_pad("JUMP", Vector2(122, 92), 16)
+	main.walk_right_pad.add_child(main.walk_btn_jump)
+
+	main.walk_btn_enter = Button.new()
+	main.walk_btn_enter.name = "WalkEnterCarBtn"
+	main.walk_btn_enter.text = "ENTER CAR (F)"
+	main.walk_btn_enter.focus_mode = Control.FOCUS_NONE
+	main.walk_btn_enter.custom_minimum_size = Vector2(180, 48)
+	main.walk_btn_enter.add_theme_font_size_override("font_size", 14)
+	main.walk_btn_enter.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	main.walk_btn_enter.offset_left = -96.0; main.walk_btn_enter.offset_right = 96.0
+	main.walk_btn_enter.offset_top = -66.0; main.walk_btn_enter.offset_bottom = -18.0
+	main._style_button(main.walk_btn_enter, accent, accent_h, 10, 14, 8)
+	main.walk_btn_enter.pressed.connect(func(): main.exit_walk_mode())
+	main.walk_overlay.add_child(main.walk_btn_enter)
+
+# ----------------------------------------------------------------------------
+# Free Camera + Precision Vehicle Lift / Place (RoR Backspace-style)
+# ----------------------------------------------------------------------------
+func _make_hold_pad(label_txt: String, min_sz: Vector2, font_sz: int = 13) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.custom_minimum_size = min_sz
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main._style_pad(pc, 12, Color(0.26, 0.30, 0.36, 0.55))
+	var lbl := Label.new()
+	lbl.text = label_txt
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", font_sz)
+	lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99, 0.96))
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.add_child(lbl)
+	return pc
+
+func _ensure_vehicle_refuel_ui() -> void:
+	if main._veh_refuel_box != null or main.vehicle_panel == null:
+		return
+	var vb := main.vehicle_panel.get_node_or_null("VBox") as VBoxContainer
+	if vb == null:
+		return
+	var sep := HSeparator.new()
+	vb.add_child(sep)
+	main._veh_refuel_box = VBoxContainer.new()
+	main._veh_refuel_box.name = "RefuelBox"
+	main._veh_refuel_box.add_theme_constant_override("separation", 6)
+	vb.add_child(main._veh_refuel_box)
+
+	main._veh_fuel_lbl = Label.new()
+	main._veh_fuel_lbl.text = "FUEL: 100%"
+	main._veh_fuel_lbl.add_theme_font_size_override("font_size", 12)
+	main._veh_fuel_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
+	main._veh_refuel_box.add_child(main._veh_fuel_lbl)
+
+	main._veh_fuel_bar = ProgressBar.new()
+	main._veh_fuel_bar.custom_minimum_size = Vector2(0, 10)
+	main._veh_fuel_bar.min_value = 0.0
+	main._veh_fuel_bar.max_value = 100.0
+	main._veh_fuel_bar.value = 100.0
+	main._veh_fuel_bar.show_percentage = false
+	var fbg := StyleBoxFlat.new()
+	fbg.bg_color = Color(0.13, 0.16, 0.22, 0.96)
+	fbg.set_corner_radius_all(5)
+	var ffill := StyleBoxFlat.new()
+	ffill.bg_color = Color(0.92, 0.40, 0.12, 0.98)
+	ffill.set_corner_radius_all(5)
+	main._veh_fuel_bar.add_theme_stylebox_override("background", fbg)
+	main._veh_fuel_bar.add_theme_stylebox_override("fill", ffill)
+	main._veh_refuel_box.add_child(main._veh_fuel_bar)
+
+	var r_hb := HBoxContainer.new()
+	r_hb.add_theme_constant_override("separation", 6)
+	main._veh_refuel_box.add_child(r_hb)
+	for pair in [[0.25, "+25%"], [0.50, "+50%"], [1.00, "100%"]]:
+		var amt: float = float(pair[0])
+		var lbl: String = str(pair[1])
+		var b := Button.new()
+		b.name = "BtnRefuel_" + lbl.replace("%", "").replace("+", "")
+		b.text = lbl
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 32)
+		b.add_theme_font_size_override("font_size", 12)
+		if amt >= 0.99:
+			main._style_button(b, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 6, 3)
+		else:
+			main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 3)
+		b.pressed.connect(func():
+			main._refuel_active_vehicle(amt)
+		)
+		r_hb.add_child(b)
+
+func _ensure_tyres_panel() -> void:
+	if main.tyres_panel != null or main.hud_root == null:
+		return
+	main.tyres_panel = PanelContainer.new()
+	main.tyres_panel.name = "TyresPanel"
+	main.tyres_panel.visible = false
+	main.tyres_panel.anchor_left = 1.0
+	main.tyres_panel.anchor_right = 1.0
+	main.tyres_panel.anchor_top = 0.0
+	main.tyres_panel.anchor_bottom = 0.0
+	main.tyres_panel.offset_left = -316.0
+	main.tyres_panel.offset_right = -14.0
+	main.tyres_panel.offset_top = 66.0
+	main.tyres_panel.offset_bottom = 350.0
+	main._style_panel(main.tyres_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	main.hud_root.add_child(main.tyres_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	main.tyres_panel.add_child(vb)
+
+	var hdr_hb := HBoxContainer.new()
+	vb.add_child(hdr_hb)
+	main.tyres_psi_lbl = Label.new()
+	main.tyres_psi_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.tyres_psi_lbl.text = "TYRES  •  34 PSI"
+	main.tyres_psi_lbl.add_theme_font_size_override("font_size", 14)
+	main.tyres_psi_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	hdr_hb.add_child(main.tyres_psi_lbl)
+
+	var btn_x := Button.new()
+	btn_x.text = "X"
+	btn_x.custom_minimum_size = Vector2(32, 28)
+	main._style_button(btn_x, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
+	btn_x.pressed.connect(func(): main.tyres_panel.visible = false)
+	hdr_hb.add_child(btn_x)
+
+	main.tyres_psi_slider = HSlider.new()
+	main.tyres_psi_slider.min_value = 10.0
+	main.tyres_psi_slider.max_value = 100.0
+	main.tyres_psi_slider.step = 1.0
+	main.tyres_psi_slider.value = 34.0
+	main.tyres_psi_slider.value_changed.connect(func(v: float):
+		main.sim_node.set_tyre_pressure(v)
+		_refresh_tyres_panel()
+	)
+	vb.add_child(main.tyres_psi_slider)
+
+	var p_hb := HBoxContainer.new()
+	p_hb.add_theme_constant_override("separation", 6)
+	vb.add_child(p_hb)
+	for pr in [[18.0, "18 PSI"], [34.0, "34 PSI"], [55.0, "55 PSI"], [80.0, "80 PSI"]]:
+		var pv: float = float(pr[0])
+		var pb := Button.new()
+		pb.text = str(pr[1])
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.custom_minimum_size = Vector2(0, 28)
+		pb.add_theme_font_size_override("font_size", 11)
+		main._style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
+		pb.pressed.connect(func():
+			main.sim_node.set_tyre_pressure(pv)
+			_refresh_tyres_panel()
+		)
+		p_hb.add_child(pb)
+
+	main.tyres_scroll = ScrollContainer.new()
+	main.tyres_scroll.name = "TyresScroll"
+	main.tyres_scroll.custom_minimum_size = Vector2(0, 128)
+	main.tyres_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.tyres_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(main.tyres_scroll)
+
+	main.tyres_wheels_box = VBoxContainer.new()
+	main.tyres_wheels_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main.tyres_wheels_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	main.tyres_wheels_box.add_theme_constant_override("separation", 5)
+	main.tyres_scroll.add_child(main.tyres_wheels_box)
+
+	var btn_rep := Button.new()
+	btn_rep.name = "BtnRepairTyres"
+	btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if main.language_code == "ru" else "REPAIR ALL TYRES"
+	btn_rep.custom_minimum_size = Vector2(0, 36)
+	btn_rep.add_theme_font_size_override("font_size", 12)
+	main._style_button(btn_rep, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 7, 8, 4)
+	btn_rep.pressed.connect(func():
+		main.sim_node.repair_tyres()
+		main._show_hud_toast("ШИНЫ ВОССТАНОВЛЕНЫ" if main.language_code == "ru" else "TYRES REPAIRED", 1.8)
+		_refresh_tyres_panel()
+	)
+	vb.add_child(btn_rep)
+
+func _refresh_tyres_panel() -> void:
+	_ensure_tyres_panel()
+	if main.tyres_panel == null or main.sim_node == null:
+		return
+	var cur_psi: float = main.sim_node.get_tyre_pressure()
+	var bar_v := cur_psi * 0.0689476
+	main.tyres_psi_lbl.text = ("%s  •  %d PSI (%.1f BAR)" % ["ШИНЫ" if main.language_code == "ru" else "TYRES", int(round(cur_psi)), bar_v])
+	if absf(main.tyres_psi_slider.value - cur_psi) > 0.5:
+		main.tyres_psi_slider.set_value_no_signal(cur_psi)
+	var btn_rep := main.tyres_panel.find_child("BtnRepairTyres", true, false) as Button
+	if btn_rep != null:
+		btn_rep.text = "ПОЧИНИТЬ ШИНЫ" if main.language_code == "ru" else "REPAIR ALL TYRES"
+	var ws: Array = main.sim_node.get_wheel_states()
+	# Rebuild row widgets ONLY when wheel count changes (NEVER queue_free buttons every 8 frames, which kills clicks mid-press!)
+	if main._tyre_row_widgets.size() != ws.size():
+		main._tyre_row_widgets.clear()
+		for c in main.tyres_wheels_box.get_children():
+			c.queue_free()
+		for idx in range(ws.size()):
+			var row_card := PanelContainer.new()
+			row_card.mouse_filter = Control.MOUSE_FILTER_PASS
+			main._style_panel(row_card, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.27, 0.34, 0.55), 7, 8, 5, 1)
+			var row := HBoxContainer.new()
+			row.mouse_filter = Control.MOUSE_FILTER_PASS
+			row.add_theme_constant_override("separation", 6)
+			row_card.add_child(row)
+			var l := Label.new()
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.add_theme_font_size_override("font_size", 11)
+			row.add_child(l)
+			var pb := Button.new()
+			pb.mouse_filter = Control.MOUSE_FILTER_PASS
+			pb.custom_minimum_size = Vector2(96, 26)
+			pb.add_theme_font_size_override("font_size", 11)
+			var cap_slot := idx
+			pb.pressed.connect(func():
+				if main._ui_scroll_accum > 12.0 or main.sim_node == null:
+					return
+				var cur_ws: Array = main.sim_node.get_wheel_states()
+				if cap_slot < 0 or cap_slot >= cur_ws.size():
+					return
+				var wdict: Dictionary = cur_ws[cap_slot]
+				var wid: int = int(wdict.get("index", cap_slot))
+				var is_flat: bool = bool(wdict.get("punctured", false))
+				var ok: bool = main.sim_node.shred_wheel(wid) if is_flat else main.sim_node.puncture_wheel(wid)
+				if ok:
+					main.vehicle_audio.play_tyre_puncture()
+					_refresh_tyres_panel()
+			)
+			row.add_child(pb)
+			main.tyres_wheels_box.add_child(row_card)
+			main._tyre_row_widgets.append({"card": row_card, "label": l, "btn": pb, "sig": ""})
+
+	for idx in range(ws.size()):
+		var w: Dictionary = ws[idx]
+		var wi: int = int(w.get("index", idx))
+		var wlbl: String = str(w.get("label", "W%d" % (wi + 1)))
+		var wpsi: int = int(round(float(w.get("pressure", cur_psi))))
+		var wflat: bool = bool(w.get("punctured", false))
+		var wshred: bool = bool(w.get("shredded", false))
+		var sig := "%s|%d|%d|%d|%s" % [wlbl, wpsi, 1 if wflat else 0, 1 if wshred else 0, main.language_code]
+		var wd: Dictionary = main._tyre_row_widgets[idx]
+		if str(wd.get("sig", "")) == sig:
+			continue
+		wd["sig"] = sig
+		var l: Label = wd["label"]
+		var pb: Button = wd["btn"]
+		if wshred:
+			l.text = "%s  •  %s" % [wlbl, "ГОЛЫЙ ДИСК" if main.language_code == "ru" else "BARE RIM"]
+			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+		elif wflat:
+			l.text = "%s  •  %s" % [wlbl, "СПУЩЕНО (0 PSI)" if main.language_code == "ru" else "FLAT (0 PSI)"]
+			l.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+		else:
+			l.text = "%s  •  %d PSI" % [wlbl, wpsi]
+			l.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
+		pb.disabled = wshred
+		if wshred:
+			pb.text = "РАЗОРВАНО" if main.language_code == "ru" else "BLOWN"
+			main._style_button(pb, Color(0.12, 0.14, 0.18, 0.80), Color(0.12, 0.14, 0.18, 0.80), 6, 6, 2)
+		elif wflat:
+			pb.text = "СОРВАТЬ" if main.language_code == "ru" else "SHRED"
+			main._style_button(pb, Color(0.26, 0.18, 0.14, 0.95), Color(0.36, 0.24, 0.16, 1.0), 6, 6, 2)
+		else:
+			pb.text = "ПРОКОЛОТЬ" if main.language_code == "ru" else "PUNCTURE"
+			main._style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 2)
+
+func _ensure_dummies_panel() -> void:
+	if main.dummies_panel != null or main.hud_root == null:
+		return
+	main.dummies_panel = PanelContainer.new()
+	main.dummies_panel.name = "DummiesPanel"
+	main.dummies_panel.visible = false
+	main.dummies_panel.anchor_left = 1.0
+	main.dummies_panel.anchor_right = 1.0
+	main.dummies_panel.anchor_top = 0.0
+	main.dummies_panel.anchor_bottom = 0.0
+	main.dummies_panel.offset_left = -332.0
+	main.dummies_panel.offset_right = -14.0
+	main.dummies_panel.offset_top = 66.0
+	main.dummies_panel.offset_bottom = 532.0
+	main._style_panel(main.dummies_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	main.hud_root.add_child(main.dummies_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	main.dummies_panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	var ttl := Label.new()
+	ttl.name = "LblTitle"
+	ttl.text = "МАНЕКЕНЫ" if main.language_code == "ru" else "CRASH DUMMIES"
+	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl.add_theme_font_size_override("font_size", 14)
+	ttl.add_theme_color_override("font_color", Color(0.96, 0.78, 0.18))
+	hdr.add_child(ttl)
+	var btn_x := Button.new()
+	btn_x.text = "X"
+	btn_x.custom_minimum_size = Vector2(30, 28)
+	main._style_button(btn_x, Color(0.16, 0.19, 0.25, 0.95), Color(0.26, 0.31, 0.40, 1.0), 6, 4, 2)
+	btn_x.pressed.connect(func(): main.dummies_panel.visible = false)
+	hdr.add_child(btn_x)
+	vb.add_child(hdr)
+
+	main._dummy_info_lbl = Label.new()
+	main._dummy_info_lbl.add_theme_font_size_override("font_size", 11)
+	main._dummy_info_lbl.add_theme_color_override("font_color", Color(0.68, 0.75, 0.84))
+	vb.add_child(main._dummy_info_lbl)
+
+	# Crash behavior mode toggle (Stay in cabin vs Eject with solid car collision)
+	main._dummy_mode_btn = Button.new()
+	main._dummy_mode_btn.name = "BtnCrashMode"
+	main._dummy_mode_btn.custom_minimum_size = Vector2(0, 34)
+	main._dummy_mode_btn.add_theme_font_size_override("font_size", 12)
+	main._dummy_mode_btn.pressed.connect(func(): main._toggle_vehicle_dummy_stay_in_cabin())
+	vb.add_child(main._dummy_mode_btn)
+
+	# Dummy Head-Cam row
+	var cam_row := HBoxContainer.new()
+	cam_row.add_theme_constant_override("separation", 6)
+	main._dummy_cam_btn = Button.new()
+	main._dummy_cam_btn.name = "BtnDummyCam"
+	main._dummy_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main._dummy_cam_btn.custom_minimum_size = Vector2(0, 34)
+	main._dummy_cam_btn.add_theme_font_size_override("font_size", 12)
+	main._dummy_cam_btn.pressed.connect(func():
+		if main.camera_mode == Main.View.DUMMY:
+			main.camera_mode = Main.View.ORBIT
+			main._update_all_dummy_visuals()
+			main._refresh_settings_labels()
+			_refresh_dummies_panel()
+		else:
+			main._enter_dummy_camera()
+	)
+	cam_row.add_child(main._dummy_cam_btn)
+
+	main._dummy_next_btn = Button.new()
+	main._dummy_next_btn.name = "BtnDummyNext"
+	main._dummy_next_btn.custom_minimum_size = Vector2(68, 34)
+	main._dummy_next_btn.add_theme_font_size_override("font_size", 11)
+	main._style_button(main._dummy_next_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 6, 4)
+	main._dummy_next_btn.pressed.connect(func(): main._cycle_dummy_camera_target())
+	cam_row.add_child(main._dummy_next_btn)
+	vb.add_child(cam_row)
+
+	# Scrollable seat buttons + manual position sliders
+	var sc := ScrollContainer.new()
+	sc.name = "DummiesScroll"
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(sc)
+
+	var inner := VBoxContainer.new()
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_theme_constant_override("separation", 6)
+	sc.add_child(inner)
+
+	main._dummy_seat_box = VBoxContainer.new()
+	main._dummy_seat_box.add_theme_constant_override("separation", 5)
+	inner.add_child(main._dummy_seat_box)
+
+	# Manual 3-axis seat offset sliders (for any custom mod, crane, pickup bed, roof!)
+	main._dummy_off_lbl = Label.new()
+	main._dummy_off_lbl.add_theme_font_size_override("font_size", 11)
+	main._dummy_off_lbl.add_theme_color_override("font_color", Color(0.76, 0.82, 0.90))
+	inner.add_child(main._dummy_off_lbl)
+
+	var make_off_row := func(lbl_txt: String, min_v: float, max_v: float) -> HSlider:
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 6)
+		var l := Label.new()
+		l.text = lbl_txt
+		l.custom_minimum_size = Vector2(54, 0)
+		l.add_theme_font_size_override("font_size", 11)
+		l.add_theme_color_override("font_color", Color(0.78, 0.84, 0.92))
+		r.add_child(l)
+		var sl := HSlider.new()
+		sl.min_value = min_v
+		sl.max_value = max_v
+		sl.step = 0.04
+		sl.value = 0.0
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.value_changed.connect(func(_v: float): main._apply_selected_dummy_offset_from_sliders())
+		r.add_child(sl)
+		inner.add_child(r)
+		return sl
+
+	main._dummy_sl_z = make_off_row.call("Z (Впер)", -1.6, 1.6)
+	main._dummy_sl_x = make_off_row.call("X (Бок)", -1.4, 1.4)
+	main._dummy_sl_y = make_off_row.call("Y (Выс)", -0.8, 1.6)
+
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 6)
+	var btn_reseat := Button.new()
+	btn_reseat.name = "BtnReseatDummies"
+	btn_reseat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_reseat.custom_minimum_size = Vector2(0, 32)
+	btn_reseat.add_theme_font_size_override("font_size", 11)
+	main._style_button(btn_reseat, Color(0.16, 0.22, 0.30, 0.95), Color(0.24, 0.32, 0.44, 1.0), 7, 6, 4)
+	btn_reseat.pressed.connect(func():
+		if main.sim_node == null: return
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if main._selected_dummy_id >= 0:
+			main.sim_node.set_dummy_seat_offset(main._selected_dummy_id, Vector3.ZERO)
+		main.sim_node.reset_dummies_for(ai)
+		main._update_all_dummy_visuals()
+		_refresh_dummies_panel()
+	)
+	act_row.add_child(btn_reseat)
+
+	var btn_clear := Button.new()
+	btn_clear.name = "BtnClearDummies"
+	btn_clear.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_clear.custom_minimum_size = Vector2(0, 32)
+	btn_clear.add_theme_font_size_override("font_size", 11)
+	main._style_button(btn_clear, Color(0.32, 0.14, 0.14, 0.95), Color(0.46, 0.18, 0.18, 1.0), 7, 6, 4)
+	btn_clear.pressed.connect(func():
+		if main.sim_node == null: return
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		main.sim_node.clear_dummies_for(ai)
+		main._selected_dummy_id = -1
+		main._dummy_cam_id = -1
+		main._update_all_dummy_visuals()
+		_refresh_dummies_panel()
+	)
+	act_row.add_child(btn_clear)
+	vb.add_child(act_row)
+
+func _refresh_dummies_panel() -> void:
+	_ensure_dummies_panel()
+	if main.dummies_panel == null or main.sim_node == null:
+		return
+	var is_ru := (main.language_code == "ru")
+	var ai: int = main.sim_node.get_active_vehicle_index()
+	var seats: Array = main.sim_node.get_vehicle_seats_for(ai)
+	main._dummy_cached_states = main.sim_node.get_dummy_states()
+
+	var ttl := main.dummies_panel.find_child("LblTitle", true, false) as Label
+	if ttl != null:
+		ttl.text = "МАНЕКЕНЫ" if is_ru else "CRASH DUMMIES"
+
+	var is_single := (seats.size() == 1 and bool(seats[0].get("is_single_seat", false)))
+	var active_for_car: Dictionary = {} # slot -> state dict
+	var active_ids_for_car: Array[int] = []
+	for st in main._dummy_cached_states:
+		if int(st.get("actor_idx", -1)) == ai:
+			var sl_i: int = int(st.get("seat_slot", 0))
+			active_for_car[sl_i] = st
+			active_ids_for_car.append(int(st.get("id", -1)))
+
+	if main._dummy_info_lbl != null:
+		if is_single:
+			main._dummy_info_lbl.text = ("1 место (спецтехника) • Активно: %d" if is_ru else "1-seat cab (special) • Active: %d") % active_ids_for_car.size()
+		else:
+			main._dummy_info_lbl.text = ("Мест в салоне: %d • Активно: %d" if is_ru else "Cabin seats: %d • Active: %d") % [seats.size(), active_ids_for_car.size()]
+
+	var stay_in := main._is_vehicle_dummy_stay_in_cabin(ai)
+	if main._dummy_mode_btn != null:
+		main._dummy_mode_btn.text = ("ПРИ ДТП: В САЛОНЕ" if stay_in else "ПРИ ДТП: ВЫЛЕТАЕТ") if is_ru else ("ON CRASH: STAY IN CABIN" if stay_in else "ON CRASH: EJECT")
+		if stay_in:
+			main._style_button(main._dummy_mode_btn, Color(0.14, 0.34, 0.22, 0.96), Color(0.18, 0.44, 0.28, 1.0), 8, 8, 4)
+		else:
+			main._style_button(main._dummy_mode_btn, Color(0.42, 0.20, 0.12, 0.96), Color(0.56, 0.26, 0.14, 1.0), 8, 8, 4)
+
+	if main._dummy_cam_btn != null:
+		var in_dcam := (main.camera_mode == Main.View.DUMMY)
+		main._dummy_cam_btn.text = ("ВЫЙТИ ИЗ КАМ. МАНЕКЕНА" if in_dcam else "КАМЕРА ОТ МАНЕКЕНА") if is_ru else ("EXIT DUMMY CAM" if in_dcam else "DUMMY HEAD CAM")
+		if in_dcam:
+			main._style_button(main._dummy_cam_btn, Color(0.90, 0.46, 0.12, 0.98), Color(1.0, 0.56, 0.18, 1.0), 8, 8, 4)
+		else:
+			main._style_button(main._dummy_cam_btn, Color(0.16, 0.24, 0.34, 0.96), Color(0.24, 0.36, 0.48, 1.0), 8, 8, 4)
+	if main._dummy_next_btn != null:
+		main._dummy_next_btn.text = "СЛЕД." if is_ru else "NEXT"
+		main._dummy_next_btn.disabled = (active_ids_for_car.size() < 2)
+
+	for ch in main._dummy_seat_box.get_children():
+		ch.queue_free()
+
+	var seat_label_ru := {
+		"Driver": "Водитель",
+		"Passenger": "Пассажир",
+		"Rear Left": "Задний левый",
+		"Rear Right": "Задний правый",
+		"Custom": "Своё место",
+	}
+	for s in seats:
+		var slot_i: int = int(s.get("slot", 0))
+		var raw_lbl: String = str(s.get("label", "Driver"))
+		var disp_lbl: String = seat_label_ru.get(raw_lbl, raw_lbl) if is_ru else raw_lbl
+		var is_present := active_for_car.has(slot_i)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(0, 32)
+		b.add_theme_font_size_override("font_size", 12)
+		b.text = ("✓ " + disp_lbl + (" (Убрать)" if is_ru else " (Remove)")) if is_present else ("+ " + disp_lbl)
+		if is_present:
+			main._style_button(b, Color(0.28, 0.24, 0.10, 0.96), Color(0.38, 0.32, 0.14, 1.0), 7, 8, 4)
+		else:
+			main._style_button(b, Color(0.13, 0.16, 0.21, 0.94), Color(0.20, 0.26, 0.34, 1.0), 7, 8, 4)
+		var cap_slot := slot_i
+		b.pressed.connect(func():
+			if main.sim_node == null: return
+			var cur_ai: int = main.sim_node.get_active_vehicle_index()
+			var existing_id := -1
+			for st2 in main.sim_node.get_dummy_states():
+				if int(st2.get("actor_idx", -1)) == cur_ai and int(st2.get("seat_slot", -1)) == cap_slot:
+					existing_id = int(st2.get("id", -1))
+					break
+			if existing_id >= 0:
+				main.sim_node.remove_dummy(existing_id)
+				if main._selected_dummy_id == existing_id:
+					main._selected_dummy_id = -1
+			else:
+				var new_id: int = main.sim_node.spawn_dummy(cur_ai, cap_slot, main._is_vehicle_dummy_stay_in_cabin(cur_ai))
+				if new_id >= 0:
+					main._selected_dummy_id = new_id
+			main._update_all_dummy_visuals()
+			_refresh_dummies_panel()
+		)
+		main._dummy_seat_box.add_child(b)
+
+	# Always allow spawning a custom/manual dummy (for roof/hood/bed or any weird mod!)
+	var btn_cust := Button.new()
+	btn_cust.custom_minimum_size = Vector2(0, 30)
+	btn_cust.add_theme_font_size_override("font_size", 11)
+	btn_cust.text = "+ Посадить вручную (крыша / мод)" if is_ru else "+ Spawn Custom Dummy (Roof / Mod)"
+	main._style_button(btn_cust, Color(0.12, 0.18, 0.24, 0.92), Color(0.18, 0.26, 0.34, 1.0), 7, 8, 4)
+	btn_cust.pressed.connect(func():
+		if main.sim_node == null: return
+		var cur_ai: int = main.sim_node.get_active_vehicle_index()
+		var new_id: int = main.sim_node.spawn_dummy(cur_ai, 4, main._is_vehicle_dummy_stay_in_cabin(cur_ai))
+		if new_id >= 0:
+			main._selected_dummy_id = new_id
+		main._update_all_dummy_visuals()
+		_refresh_dummies_panel()
+	)
+	main._dummy_seat_box.add_child(btn_cust)
+
+	# Sync manual offset sliders to selected dummy
+	if main._selected_dummy_id < 0 or main._get_dummy_state_by_id(main._selected_dummy_id).is_empty() or int(main._get_dummy_state_by_id(main._selected_dummy_id).get("actor_idx", -1)) != ai:
+		main._selected_dummy_id = active_ids_for_car[0] if not active_ids_for_car.is_empty() else -1
+	var sel_st := main._get_dummy_state_by_id(main._selected_dummy_id)
+	var has_sel := not sel_st.is_empty()
+	main._dummy_ui_syncing = true
+	var off: Vector3 = sel_st.get("manual_offset", Vector3.ZERO) if has_sel else Vector3.ZERO
+	if main._dummy_sl_x != null: main._dummy_sl_x.editable = has_sel; main._dummy_sl_x.value = off.x
+	if main._dummy_sl_y != null: main._dummy_sl_y.editable = has_sel; main._dummy_sl_y.value = off.y
+	if main._dummy_sl_z != null: main._dummy_sl_z.editable = has_sel; main._dummy_sl_z.value = off.z
+	main._dummy_ui_syncing = false
+	if main._dummy_off_lbl != null:
+		if has_sel:
+			main._dummy_off_lbl.text = ("ПОЗИЦИЯ: X %.2f  Y %.2f  Z %.2f" if is_ru else "OFFSET: X %.2f  Y %.2f  Z %.2f") % [off.x, off.y, off.z]
+		else:
+			main._dummy_off_lbl.text = "Добавьте манекена для подгонки позиции" if is_ru else "Spawn a dummy to adjust seat position"
+
+	var btn_rs := main.dummies_panel.find_child("BtnReseatDummies", true, false) as Button
+	if btn_rs != null: btn_rs.text = "ПОСАДИТЬ / СБРОС" if is_ru else "RE-SEAT / RESET"
+	var btn_cl := main.dummies_panel.find_child("BtnClearDummies", true, false) as Button
+	if btn_cl != null: btn_cl.text = "УБРАТЬ ВСЕХ" if is_ru else "CLEAR ALL"
+
+func _rebuild_couplers_panel() -> void:
+	if main.couplers_list == null:
+		return
+	for c in main.couplers_list.get_children():
+		c.queue_free()
+	main.coupler_row_widgets.clear()
+
+	var infos: Array = main.sim_node.get_coupler_infos()
+	if infos.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "No hitches / couplers on current vehicles"
+		empty_lbl.add_theme_font_size_override("font_size", 12)
+		empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+		main.couplers_list.add_child(empty_lbl)
+		return
+
+	# Show active vehicle couplers first, followed by other vehicles (so you can chain 2 trailers directly!)
+	var ordered: Array = []
+	for info in infos:
+		if bool(info.get("is_active_actor", false)):
+			ordered.append(info)
+	for info in infos:
+		if not bool(info.get("is_active_actor", false)):
+			ordered.append(info)
+
+	for info in ordered:
+		var a_idx: int = int(info.get("actor_idx", 0))
+		var c_idx: int = int(info.get("coupler_idx", 0))
+		var is_act: bool = bool(info.get("is_active_actor", false))
+		var lbl_txt: String = str(info.get("label", "Coupler"))
+		var veh_name: String = str(info.get("actor_name", "Vehicle"))
+		var st: String = str(info.get("state", "open"))
+
+		var row_panel := PanelContainer.new()
+		row_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		main._style_panel(row_panel, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.28, 0.36, 0.65), 8, 9, 7, 1)
+
+		var hb := HBoxContainer.new()
+		hb.mouse_filter = Control.MOUSE_FILTER_PASS
+		hb.add_theme_constant_override("separation", 8)
+		row_panel.add_child(hb)
+
+		var vb := VBoxContainer.new()
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vb.add_theme_constant_override("separation", 2)
+		hb.add_child(vb)
+
+		var title_l := Label.new()
+		title_l.text = lbl_txt if is_act else ("%s  •  %s" % [lbl_txt, veh_name])
+		title_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_l.add_theme_font_size_override("font_size", 12)
+		title_l.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0) if is_act else Color(0.80, 0.85, 0.92))
+		title_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vb.add_child(title_l)
+
+		var sub_l := Label.new()
+		sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sub_l.add_theme_font_size_override("font_size", 10)
+		sub_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vb.add_child(sub_l)
+
+		var act_btn := Button.new()
+		act_btn.custom_minimum_size = Vector2(78, 30)
+		act_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		act_btn.add_theme_font_size_override("font_size", 11)
+		act_btn.pressed.connect(func():
+			if main._ui_scroll_accum >= 14.0:
+				return
+			main.sim_node.toggle_coupler(a_idx, c_idx)
+			_rebuild_couplers_panel()
+			main._update_couplers_panel_and_3d_markers(0.0)
+			if main.radial_menu.visible:
+				main._sync_radial_state()
+		)
+		hb.add_child(act_btn)
+
+		if bool(info.get("has_landing_legs", false)):
+			var legs_btn := Button.new()
+			legs_btn.custom_minimum_size = Vector2(72, 30)
+			legs_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+			legs_btn.add_theme_font_size_override("font_size", 11)
+			var ext_now: bool = bool(info.get("legs_extended", false))
+			legs_btn.text = ("ОПОРЫ ▲" if ext_now else "ОПОРЫ ▼") if main.language_code == "ru" else ("LEGS UP" if ext_now else "LEGS DN")
+			if ext_now:
+				main._style_button(legs_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 6, 3)
+			else:
+				main._style_button(legs_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 3)
+			legs_btn.pressed.connect(func():
+				if main._ui_scroll_accum >= 14.0:
+					return
+				main.sim_node.toggle_trailer_legs(a_idx)
+				_rebuild_couplers_panel()
+			)
+			hb.add_child(legs_btn)
+
+		main.couplers_list.add_child(row_panel)
+		var rec := {"actor_idx": a_idx, "coupler_idx": c_idx, "sub": sub_l, "btn": act_btn, "last_state": ""}
+		main._apply_coupler_row_state(rec, info)
+		main.coupler_row_widgets.append(rec)
+
+# ----------------------------------------------------------------------------
+# Floating RoR Vehicle Commands Panel (doors, hood, trunk, crane booms, etc.)
+# ----------------------------------------------------------------------------
+func _rebuild_commands_panel() -> void:
+	_release_all_mech_holds()
+	_ensure_commands_header()
+	for c in main.commands_list.get_children():
+		c.queue_free()
+	main.command_row_widgets.clear()
+	main.mech_widgets.clear()
+	main._mech_layout = {}
+	main._hook_toggle_btn = null
+	main._hook_last_locked = -1
+	main._tie_toggle_btn = null
+	main._tie_last_count = -1
+
+	var tie_st: Dictionary = main.sim_node.get_tie_status() if (main.sim_node != null and main.sim_node.has_method("get_tie_status")) else {}
+	var has_crane_ties := bool(tie_st.get("is_crane_ties", false)) and int(tie_st.get("total", 0)) > 0
+	var tied_cnt := int(tie_st.get("tied", 0))
+
+	if has_crane_ties:
+		var tie_panel := PanelContainer.new()
+		tie_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		main._style_panel(tie_panel, Color(0.14, 0.17, 0.23, 0.95), Color(0.94, 0.48, 0.14, 0.80), 10, 12, 9, 1)
+		var trow := HBoxContainer.new()
+		trow.mouse_filter = Control.MOUSE_FILTER_PASS
+		trow.add_theme_constant_override("separation", 8)
+		tie_panel.add_child(trow)
+
+		var tlbl := Label.new()
+		tlbl.text = "Crane Slings (O / L)"
+		tlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tlbl.add_theme_font_size_override("font_size", 15)
+		tlbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.80))
+		trow.add_child(tlbl)
+
+		var tbtn := Button.new()
+		tbtn.custom_minimum_size = Vector2(126, 44)
+		tbtn.mouse_filter = Control.MOUSE_FILTER_PASS
+		tbtn.add_theme_font_size_override("font_size", 14)
+		tbtn.text = ("RELEASE (%d)" % tied_cnt) if tied_cnt > 0 else "ATTACH (O)"
+		if tied_cnt > 0:
+			main._style_button(tbtn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
+		else:
+			main._style_button(tbtn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
+		tbtn.pressed.connect(func():
+			if main._cmd_scroll_accum < 12.0:
+				main._trigger_ties_or_slings()
+		)
+		trow.add_child(tbtn)
+		main.commands_list.add_child(tie_panel)
+		main._tie_toggle_btn = tbtn
+		main._tie_last_count = tied_cnt
+
+	var hook_infos: Array = main.sim_node.get_hook_infos() if (main.sim_node != null and main.sim_node.has_method("get_hook_infos")) else []
+	var has_crane_hook := false
+	var locked_hooks := 0
+	for hi in hook_infos:
+		if bool(hi.get("is_crane_hook", false)):
+			has_crane_hook = true
+		if bool(hi.get("locked", false)):
+			locked_hooks += 1
+
+	if has_crane_hook:
+		var hook_panel := PanelContainer.new()
+		hook_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		main._style_panel(hook_panel, Color(0.14, 0.17, 0.23, 0.95), Color(0.94, 0.48, 0.14, 0.80), 10, 12, 9, 1)
+		var hrow := HBoxContainer.new()
+		hrow.mouse_filter = Control.MOUSE_FILTER_PASS
+		hrow.add_theme_constant_override("separation", 8)
+		hook_panel.add_child(hrow)
+
+		var hlbl := Label.new()
+		hlbl.text = "Crane Hook (L)"
+		hlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hlbl.add_theme_font_size_override("font_size", 15)
+		hlbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.80))
+		hrow.add_child(hlbl)
+
+		var hbtn := Button.new()
+		hbtn.custom_minimum_size = Vector2(126, 44)
+		hbtn.mouse_filter = Control.MOUSE_FILTER_PASS
+		hbtn.add_theme_font_size_override("font_size", 14)
+		hbtn.text = ("RELEASE (%d)" % locked_hooks) if locked_hooks > 0 else "HOOK (L)"
+		if locked_hooks > 0:
+			main._style_button(hbtn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
+		else:
+			main._style_button(hbtn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
+		hbtn.pressed.connect(func():
+			if main._cmd_scroll_accum < 12.0:
+				main._trigger_hooks_or_ropes()
+		)
+		hrow.add_child(hbtn)
+		main.commands_list.add_child(hook_panel)
+		main._hook_toggle_btn = hbtn
+		main._hook_last_locked = locked_hooks
+
+	var cmds: Array = main.sim_node.get_vehicle_commands()
+	_set_commands_title(Loc.tr_text("VEHICLE COMMANDS"))
+	if main._btn_cmd_view_mode != null:
+		main._btn_cmd_view_mode.visible = false
+	if not cmds.is_empty():
+		var layout: Dictionary = Main.MECH_LAYOUT_SCRIPT.build_layout(cmds, Loc.is_ru(), main.sim_node.get_vehicle_name())
+		if bool(layout.get("has_mechanisms", false)):
+			if main._btn_cmd_view_mode != null:
+				main._btn_cmd_view_mode.visible = true
+				main._btn_cmd_view_mode.text = Loc.t("LAYOUT", "СХЕМА") if main.commands_view_list else Loc.t("LIST", "СПИСОК")
+			if not main.commands_view_list:
+				_build_mechanism_layout(layout, cmds)
+				return
+	if cmds.is_empty():
+		main.commands_bulk_row.visible = false
+		if not has_crane_hook and not has_crane_ties:
+			var empty_lbl := Label.new()
+			empty_lbl.text = "No interactive commands on this vehicle"
+			empty_lbl.add_theme_font_size_override("font_size", 12)
+			empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+			main.commands_list.add_child(empty_lbl)
+		return
+
+	var one_press_count := 0
+	for cmd in cmds:
+		var sk: int = int(cmd.get("short_key", 0))
+		var lk: int = int(cmd.get("long_key", 0))
+		var lbl_txt: String = str(cmd.get("label", "Command"))
+		var is_1p: bool = bool(cmd.get("is_1press", false))
+		var prog: float = float(cmd.get("progress", 0.0))
+		if is_1p:
+			one_press_count += 1
+
+		var row_panel := PanelContainer.new()
+		row_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		main._style_panel(row_panel, Color(0.11, 0.14, 0.19, 0.92), Color(0.22, 0.28, 0.36, 0.68), 10, 12, 9, 1)
+
+		var vbx := VBoxContainer.new()
+		vbx.mouse_filter = Control.MOUSE_FILTER_PASS
+		vbx.add_theme_constant_override("separation", 6)
+		row_panel.add_child(vbx)
+
+		var top_r := HBoxContainer.new()
+		top_r.mouse_filter = Control.MOUSE_FILTER_PASS
+		top_r.add_theme_constant_override("separation", 8)
+		vbx.add_child(top_r)
+
+		var lbl := Label.new()
+		lbl.text = lbl_txt
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		top_r.add_child(lbl)
+
+		var toggle_btn: Button = null
+		if is_1p:
+			toggle_btn = Button.new()
+			toggle_btn.custom_minimum_size = Vector2(102, 44)
+			toggle_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+			toggle_btn.add_theme_font_size_override("font_size", 14)
+			toggle_btn.text = "CLOSE" if prog > 0.5 else "OPEN"
+			main._style_button(toggle_btn, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 12, 5)
+			toggle_btn.pressed.connect(func():
+				if main._cmd_scroll_accum < 12.0:
+					main.sim_node.toggle_command_pair(sk, lk)
+			)
+			top_r.add_child(toggle_btn)
+		else:
+			var btn_m := Button.new()
+			btn_m.custom_minimum_size = Vector2(56, 44)
+			btn_m.mouse_filter = Control.MOUSE_FILTER_PASS
+			btn_m.text = "-"
+			btn_m.add_theme_font_size_override("font_size", 22)
+			main._style_button(btn_m, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 6, 3)
+			btn_m.button_down.connect(func(): main.sim_node.set_command_key(sk, 1.0))
+			btn_m.button_up.connect(func(): main.sim_node.set_command_key(sk, 0.0))
+			top_r.add_child(btn_m)
+
+			var btn_p := Button.new()
+			btn_p.custom_minimum_size = Vector2(56, 44)
+			btn_p.mouse_filter = Control.MOUSE_FILTER_PASS
+			btn_p.text = "+"
+			btn_p.add_theme_font_size_override("font_size", 22)
+			main._style_button(btn_p, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 6, 3)
+			btn_p.button_down.connect(func(): main.sim_node.set_command_key(lk, 1.0))
+			btn_p.button_up.connect(func(): main.sim_node.set_command_key(lk, 0.0))
+			top_r.add_child(btn_p)
+
+		var pb := ProgressBar.new()
+		pb.custom_minimum_size = Vector2(0, 7)
+		pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pb.min_value = 0.0
+		pb.max_value = 100.0
+		pb.value = prog * 100.0
+		pb.show_percentage = false
+		vbx.add_child(pb)
+
+		main.commands_list.add_child(row_panel)
+		main.command_row_widgets.append({"sk": sk, "lk": lk, "is_1p": is_1p, "btn": toggle_btn, "pb": pb, "last_open": prog > 0.5})
+
+	main.commands_bulk_row.visible = (one_press_count >= 2)
+
+
+# ----------------------------------------------------------------------------
+# Adaptive mechanism menu (grouped layout built by MechanismLayout.gd)
+# Rebuilt only on vehicle change / panel open; live state refreshed by update_mechanism_live() (~12 Hz).
+# Hold buttons: press = set_command_key(key, 1), release = 0. Every touch index is tracked separately
+# (InputEventScreenTouch via gui_input), so two mechanisms can be moved at once with two fingers;
+# Godot's emulated mouse click from the first finger is swallowed. Mouse and gamepad (ui_accept) use
+# button_down / button_up. Keyboard bindings are untouched.
+# ----------------------------------------------------------------------------
+const MECH_PTR_MOUSE := -1
+
+func _ensure_commands_header() -> void:
+	if main._btn_cmd_view_mode != null and is_instance_valid(main._btn_cmd_view_mode):
+		return
+	var hdr := main.commands_panel.get_node_or_null("VBox/Header") as HBoxContainer
+	if hdr == null:
+		return
+	var b := Button.new()
+	b.name = "BtnCmdViewMode"
+	b.custom_minimum_size = Vector2(86, 36)
+	b.add_theme_font_size_override("font_size", 12)
+	b.visible = false
+	main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 8, 3)
+	b.pressed.connect(func():
+		main.commands_view_list = not main.commands_view_list
+		main._save_persistent_settings()
+		_rebuild_commands_panel()
+	)
+	hdr.add_child(b)
+	var close_btn := hdr.get_node_or_null("BtnClose")
+	if close_btn != null:
+		hdr.move_child(b, close_btn.get_index())
+	main._btn_cmd_view_mode = b
+	if not main.commands_panel.visibility_changed.is_connected(_on_commands_panel_visibility):
+		main.commands_panel.visibility_changed.connect(_on_commands_panel_visibility)
+
+func _on_commands_panel_visibility() -> void:
+	if not main.commands_panel.visible:
+		_release_all_mech_holds()
+
+func _set_commands_title(t: String) -> void:
+	var tl := main.commands_panel.get_node_or_null("VBox/Header/TitleLabel") as Label
+	if tl != null:
+		tl.text = t
+
+func _release_all_mech_holds() -> void:
+	if main.sim_node != null:
+		for ptr in main._mech_hold_keys.keys():
+			main.sim_node.set_command_key(int(main._mech_hold_keys[ptr]), 0.0)
+	main._mech_hold_keys.clear()
+	for w in main.mech_widgets:
+		if str(w.get("kind", "")) == "hold":
+			w["held"] = false
+
+func _mech_press(ptr: int, key: int) -> void:
+	if main._mech_hold_keys.has(ptr):
+		_mech_release(ptr)
+	main._mech_hold_keys[ptr] = key
+	main.sim_node.set_command_key(key, 1.0)
+	_refresh_hold_visuals(key)
+
+func _mech_release(ptr: int) -> void:
+	if not main._mech_hold_keys.has(ptr):
+		return
+	var key := int(main._mech_hold_keys[ptr])
+	main._mech_hold_keys.erase(ptr)
+	if not main._mech_hold_keys.values().has(key):
+		main.sim_node.set_command_key(key, 0.0)
+	_refresh_hold_visuals(key)
+
+func _refresh_hold_visuals(key: int) -> void:
+	var held := main._mech_hold_keys.values().has(key)
+	for w in main.mech_widgets:
+		if str(w.get("kind", "")) == "hold" and int(w.get("key", -1)) == key:
+			w["held"] = held
+			_apply_hold_style(w)
+
+func _apply_hold_style(w: Dictionary) -> void:
+	var b: Button = w.get("btn", null)
+	if not is_instance_valid(b):
+		return
+	var active := bool(w.get("held", false)) or bool(w.get("moving", false))
+	if w.has("styled_active") and bool(w["styled_active"]) == active:
+		return
+	w["styled_active"] = active
+	if active:
+		main._style_button(b, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 8, 4)
+	else:
+		main._style_button(b, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 8, 4)
+
+func _mech_progress_bar(parent: Control) -> ProgressBar:
+	var pb := ProgressBar.new()
+	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pb.show_percentage = false
+	pb.min_value = 0.0
+	pb.max_value = 100.0
+	pb.custom_minimum_size = Vector2(0, 4)
+	pb.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	pb.offset_left = 6.0
+	pb.offset_right = -6.0
+	pb.offset_top = -7.0
+	pb.offset_bottom = -3.0
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.0, 0.0, 0.0, 0.35)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.85)
+	pb.add_theme_stylebox_override("background", bg)
+	pb.add_theme_stylebox_override("fill", fg)
+	parent.add_child(pb)
+	return pb
+
+func _make_mech_hold(text: String, key: int, cmd_i: int, cmd: Dictionary, font_sz: int = 13) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 52)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_theme_font_size_override("font_size", font_sz)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	RixofUI.apply_mono(b, false)
+	main._style_button(b, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 8, 4)
+	b.focus_mode = Control.FOCUS_ALL
+	b.set_meta("mech_key", key)
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch:
+			var st := ev as InputEventScreenTouch
+			if st.pressed:
+				_mech_press(st.index, key)
+			else:
+				_mech_release(st.index)
+			b.accept_event()
+		elif ev is InputEventMouseButton and (ev as InputEventMouseButton).device == InputEvent.DEVICE_ID_EMULATION:
+			b.accept_event() # the touch above already drove it
+	)
+	b.button_down.connect(func(): _mech_press(MECH_PTR_MOUSE, key))
+	b.button_up.connect(func(): _mech_release(MECH_PTR_MOUSE))
+	var pb := _mech_progress_bar(b)
+	pb.value = float(cmd.get("progress", 0.0)) * 100.0
+	var sk := int(cmd.get("short_key", 0))
+	var lk := int(cmd.get("long_key", 0))
+	main.mech_widgets.append({"kind": "hold", "cmd": cmd_i, "key": key, "dir": (1 if key == lk else (-1 if key == sk else 0)), "btn": b, "pb": pb, "held": false, "moving": false})
+	return b
+
+func _make_mech_toggle(text: String, sk: int, lk: int, cmd_i: int, cmd: Dictionary, font_sz: int = 13) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 48)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_theme_font_size_override("font_size", font_sz)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	RixofUI.apply_mono(b, false)
+	b.focus_mode = Control.FOCUS_ALL
+	b.pressed.connect(func():
+		if main._cmd_scroll_accum < 12.0:
+			main.sim_node.toggle_command_pair(sk, lk)
+	)
+	var prog := float(cmd.get("progress", 0.0))
+	var moving := int(cmd.get("moving", 0))
+	var is_open := (moving > 0) or (moving == 0 and prog > 0.5)
+	var rec := {"kind": "toggle", "cmd": cmd_i, "btn": b, "last_open": not is_open}
+	main.mech_widgets.append(rec)
+	_apply_toggle_style(rec, is_open)
+	return b
+
+func _apply_toggle_style(rec: Dictionary, is_open: bool) -> void:
+	if bool(rec.get("last_open", false)) == is_open:
+		return
+	rec["last_open"] = is_open
+	var b: Button = rec["btn"]
+	if not is_instance_valid(b):
+		return
+	if is_open:
+		main._style_button(b, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 8, 4)
+	else:
+		main._style_button(b, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 8, 4)
+
+func _build_mechanism_layout(layout: Dictionary, cmds: Array) -> void:
+	main._mech_layout = layout
+	main.commands_bulk_row.visible = false
+	_set_commands_title(str(layout.get("title", "")))
+	for g in layout.get("groups", []):
+		var gid := str(g.get("id", ""))
+		var box := VBoxContainer.new()
+		box.name = "MechGroup_" + gid
+		box.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_theme_constant_override("separation", 8)
+		var gt := str(g.get("title", ""))
+		if not gt.is_empty():
+			var gl := Label.new()
+			gl.text = gt.to_upper()
+			gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			gl.add_theme_font_size_override("font_size", 12)
+			gl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+			RixofUI.apply_mono(gl, true)
+			box.add_child(gl)
+		for row in g.get("rows", []):
+			var hb := HBoxContainer.new()
+			hb.mouse_filter = Control.MOUSE_FILTER_PASS
+			hb.add_theme_constant_override("separation", 8)
+			var cells: Array = row
+			var centered := cells.size() == 1 and str(cells[0].get("kind", "")) == "hold"
+			if centered:
+				var sp_l := Control.new()
+				sp_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				sp_l.size_flags_stretch_ratio = 0.5
+				hb.add_child(sp_l)
+			for cell in cells:
+				var ci := int(cell.get("cmd", 0))
+				var cmd: Dictionary = cmds[ci] if ci >= 0 and ci < cmds.size() else {}
+				match str(cell.get("kind", "")):
+					"hold":
+						hb.add_child(_make_mech_hold(str(cell["text"]), int(cell["key"]), ci, cmd))
+					"toggle":
+						hb.add_child(_make_mech_toggle(str(cell["text"]), int(cell["short_key"]), int(cell["long_key"]), ci, cmd))
+					"pair":
+						var sk := int(cell["short_key"])
+						var lk := int(cell["long_key"])
+						if bool(cell.get("is_1press", false)):
+							hb.add_child(_make_mech_toggle(str(cell["text"]), sk, lk, ci, cmd))
+						else:
+							var lbl := Label.new()
+							lbl.text = str(cell["text"])
+							lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+							lbl.size_flags_stretch_ratio = 1.6
+							lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+							lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+							lbl.add_theme_font_size_override("font_size", 13)
+							lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+							hb.add_child(lbl)
+							var bm := _make_mech_hold("−", sk, ci, cmd, 20)
+							bm.size_flags_stretch_ratio = 0.7
+							hb.add_child(bm)
+							var bp := _make_mech_hold("+", lk, ci, cmd, 20)
+							bp.size_flags_stretch_ratio = 0.7
+							hb.add_child(bp)
+			if centered:
+				var sp_r := Control.new()
+				sp_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				sp_r.size_flags_stretch_ratio = 0.5
+				hb.add_child(sp_r)
+			box.add_child(hb)
+		main.commands_list.add_child(box)
+
+## Live progress / moving / toggle state (throttled by Main, no node creation).
+func update_mechanism_live() -> void:
+	if main.mech_widgets.is_empty() or main.sim_node == null:
+		return
+	var cmds: Array = main.sim_node.get_vehicle_commands()
+	for w in main.mech_widgets:
+		var ci := int(w.get("cmd", -1))
+		if ci < 0 or ci >= cmds.size():
+			continue
+		var c: Dictionary = cmds[ci]
+		var prog := float(c.get("progress", 0.0))
+		var moving := int(c.get("moving", 0))
+		if str(w["kind"]) == "hold":
+			var pb: ProgressBar = w.get("pb", null)
+			if is_instance_valid(pb):
+				pb.value = prog * 100.0
+			var mv := moving != 0 and int(w.get("dir", 0)) != 0 and signi(moving) == int(w["dir"])
+			if mv != bool(w.get("moving", false)):
+				w["moving"] = mv
+				_apply_hold_style(w)
+		else:
+			_apply_toggle_style(w, (moving > 0) or (moving == 0 and prog > 0.5))

@@ -39,6 +39,36 @@ static func is_ru() -> bool:
 static func t(en_text: String, ru_text: String) -> String:
 	return ru_text if lang == "ru" else en_text
 
+# Russian plural form picker: ru_plural(1, "секция", "секции", "секций") -> "секция",
+# 2..4 -> "секции", 5..20 / 11..14 -> "секций", 21 -> "секция", 22 -> "секции", 111 -> "секций".
+static func ru_plural(n: int, one: String, few: String, many: String) -> String:
+	var a := absi(n)
+	var m100 := a % 100
+	var m10 := a % 10
+	if m100 >= 11 and m100 <= 14:
+		return many
+	if m10 == 1:
+		return one
+	if m10 >= 2 and m10 <= 4:
+		return few
+	return many
+
+const _RU_NUM_FEM := ["ноль", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять"]
+const _RU_NUM_MASC := ["ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять"]
+
+# "две секции" / "пять секций" / "21 секция" (small numbers spelled out, gender-aware).
+static func ru_count(n: int, one: String, few: String, many: String, feminine: bool = true, spell_out: bool = true) -> String:
+	var num := str(n)
+	if spell_out and n >= 0 and n <= 10:
+		num = _RU_NUM_FEM[n] if feminine else _RU_NUM_MASC[n]
+	return "%s %s" % [num, ru_plural(n, one, few, many)]
+
+# Language-aware counted noun: count_text(2, "section", "sections", ["секция","секции","секций"]) -> "2 sections" / "две секции"
+static func count_text(n: int, en_one: String, en_many: String, ru_forms: Array, feminine: bool = true) -> String:
+	if lang == "ru" and ru_forms.size() >= 3:
+		return ru_count(n, str(ru_forms[0]), str(ru_forms[1]), str(ru_forms[2]), feminine)
+	return "%d %s" % [n, en_one if n == 1 else en_many]
+
 # Format-string helper for Russian-authored modules (ModHub, Multiplayer, Downloads):
 # returns exact Russian template in RU mode, or translated English template in EN mode!
 static func rf(ru_template: String) -> String:

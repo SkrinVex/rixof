@@ -969,17 +969,17 @@ hydros
 set_beam_defaults 2200000, 620, 140000, 99999999, 0.02, tracks/beamblack, 0.10
 commands2
 detacher_group -3
-0, 108, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood
-1, 109, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood
+0, 108, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood, 0, 0, /, /, 0, false
+1, 109, 0.720, 0.720, 1.000, 2.420, 1, 2, ifp Hood, 0, 0, /, /, 0, false
 detacher_group -4
-8, 115, 0.800, 0.800, 1.000, 2.150, 3, 4, ifp Left_Door
-37, 116, 0.800, 0.800, 1.000, 1.480, 3, 4, ifp Left_Door
+8, 115, 0.800, 0.800, 1.000, 2.150, 3, 4, ifp Left_Door, 0, 0, /, /, 0, false
+37, 116, 0.800, 0.800, 1.000, 1.480, 3, 4, ifp Left_Door, 0, 0, /, /, 0, false
 detacher_group -5
-9, 121, 0.800, 0.800, 1.000, 2.150, 5, 6, ifp Right_Door
-36, 122, 0.800, 0.800, 1.000, 1.480, 5, 6, ifp Right_Door
+9, 121, 0.800, 0.800, 1.000, 2.150, 5, 6, ifp Right_Door, 0, 0, /, /, 0, false
+36, 122, 0.800, 0.800, 1.000, 1.480, 5, 6, ifp Right_Door, 0, 0, /, /, 0, false
 detacher_group -6
-26, 127, 0.720, 0.720, 0.718, 1.000, 7, 8, if Tailgate
-27, 128, 0.720, 0.720, 0.718, 1.000, 7, 8, if Tailgate
+26, 127, 0.720, 0.720, 0.718, 1.000, 7, 8, if Tailgate, 0, 0, /, /, 0, false
+27, 128, 0.720, 0.720, 0.718, 1.000, 7, 8, if Tailgate, 0, 0, /, /, 0, false
 detacher_group 0
 
 set_beam_defaults 3800000, 280, 3200000, 28000000, 0.02, tracks/beamblack, 0.0

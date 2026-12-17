@@ -27,6 +27,15 @@ using namespace godot;
 
 namespace {
 
+namespace {
+// Makes sure a pending section config never leaks into a later, unrelated spawn (e.g. when the world refuses the spawn).
+struct PendingSectionConfigGuard
+{
+    RoR::RoRWorld& world;
+    ~PendingSectionConfigGuard() { world.SetPendingSectionConfig(""); }
+};
+} // namespace
+
 static std::string to_std_string(const String& s)
 {
     CharString utf8 = s.utf8();
@@ -95,6 +104,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("remove_vehicle_at", "actor_idx"), &RoRSimulationNode::remove_vehicle_at);
     ClassDB::bind_method(D_METHOD("set_actor_networked", "actor_idx", "networked"), &RoRSimulationNode::set_actor_networked);
     ClassDB::bind_method(D_METHOD("is_actor_networked", "actor_idx"), &RoRSimulationNode::is_actor_networked);
+    ClassDB::bind_method(D_METHOD("set_actor_tyre_load_sensitivity", "actor_idx", "enabled"), &RoRSimulationNode::set_actor_tyre_load_sensitivity);
+    ClassDB::bind_method(D_METHOD("get_actor_tyre_load_sensitivity", "actor_idx"), &RoRSimulationNode::get_actor_tyre_load_sensitivity);
     ClassDB::bind_method(D_METHOD("is_actor_network_proxy", "actor_idx"), &RoRSimulationNode::is_actor_network_proxy);
     ClassDB::bind_method(D_METHOD("get_actor_net_signature", "actor_idx"), &RoRSimulationNode::get_actor_net_signature);
     ClassDB::bind_method(D_METHOD("pack_actor_net_state", "actor_idx", "timestamp_ms"), &RoRSimulationNode::pack_actor_net_state);
@@ -140,11 +151,12 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_prop_infos_for", "actor_idx"), &RoRSimulationNode::get_prop_infos_for);
     ClassDB::bind_method(D_METHOD("update_flexbody_visuals", "flex_instances", "tire_instances", "rim_instances", "prop_instances"), &RoRSimulationNode::update_flexbody_visuals);
     ClassDB::bind_method(D_METHOD("update_flexbody_visuals_for", "actor_idx", "flex_instances", "tire_instances", "rim_instances", "prop_instances"), &RoRSimulationNode::update_flexbody_visuals_for);
-    ClassDB::bind_method(D_METHOD("prepare_all_flexbodies_parallel"), &RoRSimulationNode::prepare_all_flexbodies_parallel);
+    ClassDB::bind_method(D_METHOD("prepare_all_flexbodies_parallel", "slots", "eye", "angular_tolerance"),
+                         &RoRSimulationNode::prepare_all_flexbodies_parallel, DEFVAL(Array()), DEFVAL(Vector3()), DEFVAL(0.0));
 
     ClassDB::bind_method(D_METHOD("set_throttle", "value"), &RoRSimulationNode::set_throttle);
     ClassDB::bind_method(D_METHOD("set_brake", "value"), &RoRSimulationNode::set_brake);
-    ClassDB::bind_method(D_METHOD("set_steering", "value"), &RoRSimulationNode::set_steering);
+    ClassDB::bind_method(D_METHOD("set_steering", "value", "source"), &RoRSimulationNode::set_steering, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_steering_sensitivity", "value"), &RoRSimulationNode::set_steering_sensitivity);
     ClassDB::bind_method(D_METHOD("set_reverse", "reverse"), &RoRSimulationNode::set_reverse);
     ClassDB::bind_method(D_METHOD("toggle_reverse"), &RoRSimulationNode::toggle_reverse);
@@ -191,6 +203,12 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_blinker_mode"), &RoRSimulationNode::get_blinker_mode);
     ClassDB::bind_method(D_METHOD("get_blinker_phase"), &RoRSimulationNode::get_blinker_phase);
     ClassDB::bind_method(D_METHOD("get_vehicle_commands"), &RoRSimulationNode::get_vehicle_commands);
+    ClassDB::bind_method(D_METHOD("get_section_configs", "truck_text"), &RoRSimulationNode::get_section_configs);
+    ClassDB::bind_method(D_METHOD("set_pending_section_config", "name"), &RoRSimulationNode::set_pending_section_config);
+    ClassDB::bind_method(D_METHOD("get_pending_section_config"), &RoRSimulationNode::get_pending_section_config);
+    ClassDB::bind_method(D_METHOD("get_active_section_config", "actor_idx"), &RoRSimulationNode::get_active_section_config);
+    ClassDB::bind_method(D_METHOD("analyze_vehicle_text", "truck_text", "truck_path", "section_config"), &RoRSimulationNode::analyze_vehicle_text, DEFVAL(String()));
+    ClassDB::bind_method(D_METHOD("get_vehicle_compatibility", "actor_idx"), &RoRSimulationNode::get_vehicle_compatibility);
     ClassDB::bind_method(D_METHOD("set_command_key", "cmd_key", "val"), &RoRSimulationNode::set_command_key);
     ClassDB::bind_method(D_METHOD("toggle_command_pair", "short_key", "long_key"), &RoRSimulationNode::toggle_command_pair);
     ClassDB::bind_method(D_METHOD("set_vehicle_tuning", "power_mul", "grip_mul", "susp_stiff_mul", "ride_height_m"), &RoRSimulationNode::set_vehicle_tuning);
@@ -744,6 +762,8 @@ bool RoRSimulationNode::load_vehicle_from_text(const String& truck_text, const S
     sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     bool ok = m_world.LoadVehicleFromText(
         to_std_string(truck_text),
         to_std_string(filename),
@@ -761,6 +781,8 @@ int RoRSimulationNode::spawn_additional_vehicle(const String& truck_text, const 
     sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     int idx = m_world.SpawnAdditionalVehicleFromText(to_std_string(truck_text), to_std_string(filename));
     if (idx >= 0)
     {
@@ -777,6 +799,8 @@ bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const S
     sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     bool ok = m_world.ReplaceActiveVehicleFromText(to_std_string(truck_text), to_std_string(filename));
     if (ok)
     {
@@ -831,6 +855,19 @@ bool RoRSimulationNode::is_actor_networked(int actor_idx) const
     sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->IsNetworked();
+}
+
+void RoRSimulationNode::set_actor_tyre_load_sensitivity(int actor_idx, bool enabled)
+{
+    sync_step();
+    if (auto* a = m_world.GetActorAt(actor_idx)) a->ar_tyre_load_sensitivity = enabled;
+}
+
+bool RoRSimulationNode::get_actor_tyre_load_sensitivity(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_tyre_load_sensitivity;
 }
 
 bool RoRSimulationNode::is_actor_network_proxy(int actor_idx) const
@@ -953,6 +990,8 @@ int RoRSimulationNode::spawn_additional_vehicle_at(const String& truck_text, con
     sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     int idx = m_world.SpawnAdditionalVehicleAt(
         to_std_string(truck_text),
         to_std_string(filename),
@@ -1674,13 +1713,11 @@ void RoRSimulationNode::update_dynamic_mesh(
             if (p.y < minY) minY = p.y; else if (p.y > maxY) maxY = p.y;
             if (p.z < minZ) minZ = p.z; else if (p.z > maxZ) maxZ = p.z;
         }
-        const AABB initAabb(
-            Vector3(minX - 0.35f, minY - 0.35f, minZ - 0.35f),
-            Vector3((maxX - minX) + 0.70f, (maxY - minY) + 0.70f, (maxZ - minZ) + 0.70f));
+        slot.bounds = AABB(Vector3(minX, minY, minZ), Vector3(maxX-minX, maxY-minY, maxZ-minZ)).grow(0.08f);
         if (slot.mesh.is_valid())
-            slot.mesh->set_custom_aabb(initAabb);
+            slot.mesh->set_custom_aabb(slot.bounds);
         if (target_mi)
-            target_mi->set_custom_aabb(initAabb);
+            target_mi->set_custom_aabb(slot.bounds);
 
         if (rs && slot.mesh.is_valid() && slot.mesh->get_surface_count() > 0)
         {
@@ -1764,14 +1801,16 @@ void RoRSimulationNode::update_dynamic_mesh(
             rs->mesh_surface_update_attribute_region(rid, 0, 0, slot.attr_buf);
     }
 
-    // Keep BOTH ArrayMesh AND MeshInstance3D BVH frustum-culling AABBs synchronized with live vertices!
-    // Without target_mi->set_custom_aabb(), world-space Tire_N and extending crane booms keep a stale BVH box at spawn!
-    const AABB liveAabb(
-        Vector3(minX - 0.35f, minY - 0.35f, minZ - 0.35f),
-        Vector3((maxX - minX) + 0.70f, (maxY - minY) + 0.70f, (maxZ - minZ) + 0.70f));
-    slot.mesh->set_custom_aabb(liveAabb);
-    if (target_mi)
-        target_mi->set_custom_aabb(liveAabb);
+    // Refit both culling boxes only when geometry approaches a face or
+    // shrinks significantly. World-space tyres still follow every movement.
+    const AABB live(Vector3(minX, minY, minZ), Vector3(maxX-minX, maxY-minY, maxZ-minZ));
+    if (!slot.bounds.encloses(live.grow(0.02f)) || !live.grow(0.16f).encloses(slot.bounds))
+    {
+        slot.bounds = live.grow(0.08f);
+        slot.mesh->set_custom_aabb(slot.bounds);
+        if (target_mi)
+            target_mi->set_custom_aabb(slot.bounds);
+    }
 }
 
 void RoRSimulationNode::load_flexbody_meshes(const Dictionary& mesh_buffers)
@@ -1966,12 +2005,61 @@ void RoRSimulationNode::update_flexbody_visuals(
     update_flexbody_visuals_for(m_world.GetActiveActorIndex(), flex_instances, tire_instances, rim_instances, prop_instances);
 }
 
-void RoRSimulationNode::prepare_all_flexbodies_parallel()
+void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vector3 eye, double angular_tolerance)
 {
     sync_step();
-    m_world.UpdateAllFlexBodiesParallel();
-    for (auto& c : m_actor_visuals)
-        c.flex_preskinned = true;
+    const int count = m_world.GetActorCount();
+    m_actor_visuals.resize(count);
+    m_flex_options.resize(count);
+    for (int i = 0; i < count; ++i)
+    {
+        const auto* a = m_world.GetActorAt(i);
+        auto& cache = m_actor_visuals[i];
+        auto& opt = m_flex_options[i];
+        cache.flex_preskinned = false;
+        opt.skip = false;
+        opt.tolerance = 0.f;
+        opt.hidden.clear();
+        if (!a || !a->HasFlexBodies()) continue;
+
+        // Apply the parked-car throttle before skinning as well as before upload.
+        if (i != m_world.GetActiveActorIndex() && !a->IsNetworked() && !m_world.IsActorCoupled(i))
+        {
+            const bool ready = !cache.flex_meshes.empty() ? cache.flex_meshes[0].initialized
+                : (!cache.tire_meshes.empty() && cache.tire_meshes[0].initialized);
+            const int broken = a->GetBrokenBeamCount();
+            opt.skip = ready && broken == cache.last_broken_count && a->GetSpeedMs() < 0.03f &&
+                std::fabs(a->ar_wheel_speed) < 0.05f && (++cache.idle_skip_counter & 3u) != 0u;
+            cache.last_broken_count = broken;
+        }
+        else cache.last_broken_count = -1;
+        cache.flex_preskinned = true;
+        if (opt.skip) continue;
+
+        // Use the nearest bounding-box point so a long vehicle stays detailed
+        // when the camera is close to either end. Cap error at 15 mm.
+        if (angular_tolerance > 0.0)
+        {
+            const auto& lo = a->ar_bounding_box.getMinimum();
+            const auto& hi = a->ar_bounding_box.getMaximum();
+            const Vector3 nearest = eye.clamp(Vector3(lo.x, lo.y, lo.z), Vector3(hi.x, hi.y, hi.z));
+            const float distance = eye.distance_to(nearest);
+            opt.tolerance = std::clamp((distance - 6.f) * static_cast<float>(angular_tolerance), 0.f, 0.015f);
+        }
+        if (i >= slots.size()) continue;
+        const Dictionary slot = slots[i];
+        // GDScript rebuilds this list on visibility changes, not per frame.
+        const PackedInt32Array hidden = slot.get("hidden_panels", PackedInt32Array());
+        if (hidden.is_empty()) continue;
+        opt.hidden.resize(cache.flex_meshes.size());
+        for (int j = 0; j < hidden.size(); ++j)
+        {
+            const size_t index = static_cast<size_t>(hidden[j]);
+            if (index < opt.hidden.size() && cache.flex_meshes[index].initialized)
+                opt.hidden[index] = 1;
+        }
+    }
+    m_world.UpdateAllFlexBodiesParallel(m_flex_options);
 }
 
 void RoRSimulationNode::update_flexbody_visuals_for(
@@ -1989,25 +2077,12 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         m_actor_visuals.resize(static_cast<size_t>(actor_idx + 1));
     auto& cache = m_actor_visuals[static_cast<size_t>(actor_idx)];
 
-    // Smart stationary-actor visual VBO throttle (100% zero physics loss!):
-    // If an inactive parked car is completely motionless (<0.03 m/s) and already initialized,
-    // skip redundant GPU glBufferSubData uploads on 3 out of 4 frames (snaps instantly to 60Hz on any motion/impact!).
-    const bool isActive = (actor_idx == m_world.GetActiveActorIndex());
-    const int brokenNow = a->GetBrokenBeamCount();
-    const bool allInit = (!cache.flex_meshes.empty() && cache.flex_meshes[0].initialized) ||
-                         (cache.flex_meshes.empty() && !cache.tire_meshes.empty() && cache.tire_meshes[0].initialized);
-    if (!isActive && !a->IsNetworked() && allInit && brokenNow == cache.last_broken_count &&
-        a->GetSpeedMs() < 0.03f && std::fabs(a->ar_wheel_speed) < 0.05f && !m_world.IsActorCoupled(actor_idx))
+    if (cache.flex_preskinned)
     {
         cache.flex_preskinned = false;
-        if ((++cache.idle_skip_counter & 3u) != 0u)
-            return;
+        if (m_flex_options[actor_idx].skip) return;
     }
-    cache.last_broken_count = brokenNow;
-
-    if (!cache.flex_preskinned)
-        a->UpdateFlexBodies();
-    cache.flex_preskinned = false;
+    else a->UpdateFlexBodies();
 
     const size_t nFlex = a->ar_flexbodies.size();
     if (cache.flex_meshes.size() != nFlex) cache.flex_meshes.resize(nFlex);
@@ -2068,7 +2143,8 @@ void RoRSimulationNode::update_flexbody_visuals_for(
 
     const size_t nWheels = a->ar_wheel_visuals.size();
     if (cache.tire_meshes.size() != nWheels) cache.tire_meshes.resize(nWheels);
-    const bool wheelMoving = (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f);
+    const bool isActive = actor_idx == m_world.GetActiveActorIndex();
+    const bool wheelMoving = isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f);
     for (size_t i = 0; i < nWheels; ++i)
     {
         const auto& wv = a->ar_wheel_visuals[i];
@@ -2094,7 +2170,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
             {
                 const bool was_init = cache.tire_meshes[i].initialized;
                 // Always keep active vehicle tires 100% locked to rims (stationary steering, suspension articulation & spin!)
-                if (!was_init || isActive || wheelMoving)
+                if (!was_init || wheelMoving)
                 {
                     update_dynamic_mesh(
                         cache.tire_meshes[i], wv.GetTirePositions(), wv.GetTireNormals(), wv.GetTireUVs(), nullptr, wv.GetTireIndices(),
@@ -2237,7 +2313,50 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                     else anim.smoothVal += (target - anim.smoothVal) * 0.25f;
                     srcVal = anim.smoothVal;
                 }
-                else if (anim.source == "shifterseq")
+                else if (anim.source == "event")
+                {
+                    // Upstream PROP_ANIM_FLAG_EVENT: +1 while the bound input event is active (COMMANDS_NN only)
+                    if (anim.eventCmdKey >= 1 && anim.eventCmdKey <= RoR::MAX_COMMANDS)
+                        srcVal = (a->ar_command_key[anim.eventCmdKey].playerInputValue > 0.5f) ? 1.0f : 0.0f;
+                }
+                else if (anim.source == "gearreverse") srcVal = (a->ar_engine && a->ar_engine->getGear() < 0) ? 1.0f : 0.0f;
+                else if (anim.source == "gearneutral") srcVal = (a->ar_engine && a->ar_engine->getGear() == 0) ? 1.0f : 0.0f;
+                else if (anim.source == "heading") srcVal = (a->GetRotation() * 57.29578f) / 360.0f;
+                else if (anim.source == "difflock")
+                {
+                    srcVal = 0.5f; // upstream: split when no diffs
+                    if (a->m_num_wheel_diffs > 0 && a->m_wheel_diffs[0])
+                    {
+                        switch (a->m_wheel_diffs[0]->GetActiveDiffType())
+                        {
+                        case RoR::OPEN_DIFF: srcVal = 0.0f; break;
+                        case RoR::LOCKED_DIFF: srcVal = 1.0f; break;
+                        default: srcVal = 0.5f; break;
+                        }
+                    }
+                }
+                else if (anim.source == "roll" || anim.source == "pitch")
+                {
+                    // Upstream GfxActor::CalcPropAnimation roll/pitch from the main camera nodes
+                    const Ogre::Vector3 cp = a->ar_nodes[a->ar_main_camera_node_pos].AbsPosition;
+                    const Ogre::Vector3 cr = a->ar_nodes[a->ar_main_camera_node_roll].AbsPosition;
+                    const Ogre::Vector3 cd = a->ar_nodes[a->ar_main_camera_node_dir].AbsPosition;
+                    const Ogre::Vector3 dirv = (cp - cd).normalisedCopy();
+                    if (anim.source == "pitch")
+                    {
+                        srcVal = Ogre::Math::RadiansToDegrees(std::asin(Ogre::Math::Clamp(dirv.dotProduct(Ogre::Vector3::UNIT_Y), -1.0f, 1.0f))) / 90.0f;
+                    }
+                    else
+                    {
+                        const Ogre::Vector3 rollv = (cp - cr).normalisedCopy();
+                        const Ogre::Vector3 upv = dirv.crossProduct(-rollv);
+                        float ra = Ogre::Math::RadiansToDegrees(std::asin(Ogre::Math::Clamp(rollv.dotProduct(Ogre::Vector3::UNIT_Y), -1.0f, 1.0f)));
+                        if (upv.y < 0) ra = 180.0f - ra;
+                        srcVal = ra / 180.0f;
+                        if (srcVal >= 1.0f) srcVal -= 2.0f;
+                    }
+                }
+                else if (anim.source == "shifterseq" || anim.source == "sequential")
                 {
                     float target = 0.0f;
                     if (a->ar_engine)
@@ -2322,10 +2441,12 @@ void RoRSimulationNode::set_brake(double value)
     if (auto* a = m_world.GetActor()) a->SetBrake(static_cast<float>(value));
 }
 
-void RoRSimulationNode::set_steering(double value)
+void RoRSimulationNode::set_steering(double value, int source)
 {
     sync_step();
-    if (auto* a = m_world.GetActor()) a->SetSteering(static_cast<float>(value));
+    // 0 keyboard, 1 analog, 2 touch. A bool from older scripts maps to 0/1.
+    const RoR::SteerInput src = source == 1 ? RoR::SteerInput::Analog : source == 2 ? RoR::SteerInput::Touch : RoR::SteerInput::Keyboard;
+    if (auto* a = m_world.GetActor()) a->SetSteering(static_cast<float>(value), src);
 }
 
 void RoRSimulationNode::set_steering_sensitivity(double value)
@@ -2675,9 +2796,135 @@ Array RoRSimulationNode::get_vehicle_commands() const
         d["is_1press"] = cp.is1Press;
         d["progress"] = static_cast<double>(progress);
         d["moving"] = moving;
+        // Adaptive mechanism menu metadata (computed at load, see Actor::FinalizeTruckMetadata)
+        d["kind"] = cp.isRotator ? "rotator" : (cp.beamIndices.size() >= 2 ? "hydro_pair" : "command");
+        d["motion"] = String(cp.motion.c_str());
+        d["group"] = cp.group;
+        d["description"] = String(cp.rawDescription.c_str());
+        Array lr;
+        lr.append(static_cast<double>(cp.lengthMin));
+        lr.append(static_cast<double>(cp.lengthMax));
+        d["length_range"] = lr;
         out.append(d);
     }
     return out;
+}
+
+static Dictionary compat_report_to_dict(const RoR::Actor& a)
+{
+    const RoR::TruckCompatReport& r = a.ar_compat;
+    Dictionary d;
+    d["name"] = String::utf8(r.name.c_str());
+    PackedStringArray cfgs;
+    for (const auto& c : r.configs) cfgs.append(String::utf8(c.c_str()));
+    d["configs"] = cfgs;
+    d["active_config"] = String::utf8(r.activeConfig.c_str());
+    d["requested_config_found"] = r.requestedConfigFound;
+    d["default_skin"] = String::utf8(r.defaultSkin.c_str());
+
+    Array sections;
+    for (const auto& e : r.keywords)
+    {
+        Dictionary k;
+        k["keyword"] = String(e.keyword.c_str());
+        k["count"] = e.count;
+        k["entries"] = e.entries;
+        k["status"] = String(RoR::CompatStatusName(e.status));
+        k["note"] = String::utf8(e.note.c_str());
+        sections.append(k);
+    }
+    d["sections"] = sections;
+
+    Array cats;
+    for (const auto& c : RoR::BuildCompatCategories(r))
+    {
+        Dictionary k;
+        k["id"] = String(c.id.c_str());
+        k["status"] = String(c.status.c_str());
+        k["details"] = String::utf8(c.details.c_str());
+        cats.append(k);
+    }
+    d["categories"] = cats;
+    d["skipped_count"] = RoR::CountCompatStatus(r, RoR::CompatStatus::Skipped);
+    d["partial_count"] = RoR::CountCompatStatus(r, RoR::CompatStatus::Partial);
+
+    Dictionary stats;
+    for (const auto& st : RoR::BuildCompatStats(a))
+    {
+        const double v = st.second;
+        if (v == std::floor(v) && std::fabs(v) < 2.0e9) stats[String(st.first.c_str())] = static_cast<int64_t>(v);
+        else stats[String(st.first.c_str())] = v;
+    }
+    d["stats"] = stats;
+
+    auto toArr = [](const std::vector<std::string>& v) {
+        PackedStringArray out;
+        for (const auto& x : v) out.append(String::utf8(x.c_str()));
+        return out;
+    };
+    d["animation_sources_used"] = toArr(r.propAnimSourcesUsed);
+    d["animation_sources_missing"] = toArr(r.propAnimSourcesMissing);
+    d["animation_modes_missing"] = toArr(r.propAnimModesMissing);
+    d["animator_options_missing"] = toArr(r.animatorOptionsMissing);
+    d["inertia_functions_missing"] = toArr(r.inertiaFunctionsMissing);
+    d["orphan_lines"] = r.orphanLines;
+    d["excluded_section_lines"] = r.excludedSectionLines;
+    return d;
+}
+
+PackedStringArray RoRSimulationNode::get_section_configs(const String& truck_text) const
+{
+    PackedStringArray out;
+    for (const auto& c : RoR::GetTruckSectionConfigs(to_std_string(truck_text)))
+        out.append(String::utf8(c.c_str()));
+    return out;
+}
+
+void RoRSimulationNode::set_pending_section_config(const String& name)
+{
+    m_pending_section_config = to_std_string(name);
+}
+
+String RoRSimulationNode::get_pending_section_config() const
+{
+    return String::utf8(m_pending_section_config.c_str());
+}
+
+void RoRSimulationNode::consume_pending_section_config()
+{
+    m_world.SetPendingSectionConfig(m_pending_section_config);
+    m_pending_section_config.clear();
+}
+
+String RoRSimulationNode::get_active_section_config(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a ? String::utf8(a->ar_section_config.c_str()) : String();
+}
+
+Dictionary RoRSimulationNode::analyze_vehicle_text(const String& truck_text, const String& truck_path, const String& section_config) const
+{
+    // Parse-only: a temporary actor is built off-world (no meshes, no world registration).
+    RoR::Actor tmp;
+    const bool ok = tmp.LoadFromTruckText(
+        to_std_string(truck_text), to_std_string(truck_path),
+        Ogre::Vector3::ZERO, Ogre::Quaternion::IDENTITY,
+        m_world.GetTorqueModelsText(), m_world.GetInertiaModelsText(),
+        to_std_string(section_config));
+    Dictionary d = compat_report_to_dict(tmp);
+    d["load_ok"] = ok;
+    return d;
+}
+
+Dictionary RoRSimulationNode::get_vehicle_compatibility(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return Dictionary();
+    Dictionary d = compat_report_to_dict(*a);
+    d["load_ok"] = true;
+    return d;
 }
 
 void RoRSimulationNode::set_command_key(int cmd_key, double val)
