@@ -22,6 +22,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cctype>
+#include <string>
+#include <vector>
 #include <unordered_map>
 
 using namespace godot;
@@ -134,6 +137,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("step_exact_substeps", "num_steps"), &RoRSimulationNode::step_exact_substeps);
 
     ClassDB::bind_method(D_METHOD("build_terrain_mesh"), &RoRSimulationNode::build_terrain_mesh);
+    ClassDB::bind_method(D_METHOD("get_terrain_world_rect"), &RoRSimulationNode::get_terrain_world_rect);
+    ClassDB::bind_method(D_METHOD("render_minimap_image", "size_px"), &RoRSimulationNode::render_minimap_image);
     ClassDB::bind_method(D_METHOD("build_terrain_chunks", "grid_div"), &RoRSimulationNode::build_terrain_chunks, DEFVAL(6));
     ClassDB::bind_method(D_METHOD("get_obstacle_boxes"), &RoRSimulationNode::get_obstacle_boxes);
     ClassDB::bind_method(D_METHOD("update_vehicle_meshes", "body_mesh_inst", "wheel_mesh_inst", "beam_mesh_inst"), &RoRSimulationNode::update_vehicle_meshes);
@@ -234,6 +239,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_name"), &RoRSimulationNode::get_vehicle_name);
     ClassDB::bind_method(D_METHOD("get_vehicle_position"), &RoRSimulationNode::get_vehicle_position);
     ClassDB::bind_method(D_METHOD("get_vehicle_position_for", "actor_idx"), &RoRSimulationNode::get_vehicle_position_for);
+    ClassDB::bind_method(D_METHOD("get_vehicle_direction_for", "actor_idx"), &RoRSimulationNode::get_vehicle_direction_for);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction"), &RoRSimulationNode::get_vehicle_direction);
     ClassDB::bind_method(D_METHOD("get_vehicle_up"), &RoRSimulationNode::get_vehicle_up);
     ClassDB::bind_method(D_METHOD("get_first_person_camera", "index"), &RoRSimulationNode::get_first_person_camera, DEFVAL(0));
@@ -1217,6 +1223,122 @@ Ref<ArrayMesh> RoRSimulationNode::build_line_mesh_from_vertices(const std::vecto
 
     mesh->add_surface_from_arrays(Mesh::PRIMITIVE_LINES, arrays);
     return mesh;
+}
+
+Rect2 RoRSimulationNode::get_terrain_world_rect() const
+{
+    sync_step();
+    if (m_world.IsUsingCustomTerrain())
+    {
+        const auto& ct = m_world.GetCustomTerrain();
+        return Rect2(0.0f, 0.0f, ct.GetWorldSizeX(), ct.GetWorldSizeZ());
+    }
+    // Proving ground: the interesting part is the pad around the spawn point.
+    const float half = 220.0f;
+    return Rect2(RoR::ProvingGroundTerrain::SPAWN_X - half, RoR::ProvingGroundTerrain::SPAWN_Z - half, half * 2.0f, half * 2.0f);
+}
+
+namespace
+{
+// Survey-map tint for a ground model name (upstream ground_models.cfg names).
+Color MinimapGroundTint(const char* gm, bool& outIsRoad)
+{
+    outIsRoad = false;
+    std::string n = gm ? gm : "";
+    std::transform(n.begin(), n.end(), n.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
+    if (has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("metal"))
+    {
+        outIsRoad = true;
+        return Color(0.36f, 0.37f, 0.40f);
+    }
+    if (has("gravel")) return Color(0.58f, 0.55f, 0.48f);
+    if (has("sand") || has("beach")) return Color(0.82f, 0.76f, 0.56f);
+    if (has("mud")) return Color(0.42f, 0.33f, 0.22f);
+    if (has("dirt") || has("earth")) return Color(0.55f, 0.44f, 0.30f);
+    if (has("rock") || has("stone")) return Color(0.52f, 0.50f, 0.47f);
+    if (has("snow") || has("ice")) return Color(0.90f, 0.92f, 0.95f);
+    if (has("forest") || has("wood")) return Color(0.22f, 0.38f, 0.18f);
+    return Color(0.36f, 0.52f, 0.26f); // grass / unknown
+}
+}
+
+Ref<Image> RoRSimulationNode::render_minimap_image(int64_t size_px) const
+{
+    const Rect2 r = get_terrain_world_rect();
+    const int n = static_cast<int>(std::clamp<int64_t>(size_px, 32, 2048));
+    const bool hasWater = m_world.HasWater();
+    const float waterY = m_world.GetWaterLevel();
+    const float sx = r.size.x / static_cast<float>(n);
+    const float sz = r.size.y / static_cast<float>(n);
+
+    // Pass 1: heights at pixel centres (+1 border for the slope kernel).
+    const int m = n + 2;
+    std::vector<float> hts(static_cast<size_t>(m) * static_cast<size_t>(m));
+    float hmin = 1e30f, hmax = -1e30f;
+    for (int iz = 0; iz < m; ++iz)
+        for (int ix = 0; ix < m; ++ix)
+        {
+            const float wx = std::clamp(r.position.x + (static_cast<float>(ix - 1) + 0.5f) * sx, r.position.x, r.position.x + r.size.x);
+            const float wz = std::clamp(r.position.y + (static_cast<float>(iz - 1) + 0.5f) * sz, r.position.y, r.position.y + r.size.y);
+            const float h = m_world.GetTerrainHeightAt(wx, wz);
+            hts[static_cast<size_t>(iz) * m + ix] = h;
+            if (ix > 0 && iz > 0 && ix <= n && iz <= n)
+            {
+                hmin = std::min(hmin, h);
+                hmax = std::max(hmax, h);
+            }
+        }
+    const float hrange = std::max(1.0f, hmax - hmin);
+
+    // Pass 2: ground tint x hillshade (light from north-west), water overlay.
+    PackedByteArray px;
+    px.resize(static_cast<int64_t>(n) * n * 3);
+    uint8_t* out = px.ptrw();
+    const char* lastGm = nullptr;
+    Color lastTint;
+    bool lastRoad = false;
+    const float lx = -0.5f, ly = 0.75f, lz = -0.45f; // normalised-ish light dir
+    const float llen = std::sqrt(lx * lx + ly * ly + lz * lz);
+    for (int iz = 0; iz < n; ++iz)
+        for (int ix = 0; ix < n; ++ix)
+        {
+            const size_t c = static_cast<size_t>(iz + 1) * m + (ix + 1);
+            const float h = hts[c];
+            const float dhx = (hts[c + 1] - hts[c - 1]) / (2.0f * sx);
+            const float dhz = (hts[c + m] - hts[c - m]) / (2.0f * sz);
+            float nx = -dhx, ny = 1.0f, nz = -dhz;
+            const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+            nx /= nl; ny /= nl; nz /= nl;
+            const float shade = std::clamp((nx * lx + ny * ly + nz * lz) / llen, 0.0f, 1.0f);
+
+            const float wx = r.position.x + (static_cast<float>(ix) + 0.5f) * sx;
+            const float wz = r.position.y + (static_cast<float>(iz) + 0.5f) * sz;
+            const char* gm = m_world.IsUsingCustomTerrain()
+                ? m_world.GetCustomTerrain().getGroundModelCStringAt(wx, wz)
+                : m_world.GetTerrain().getGroundModelCStringAt(wx, wz);
+            if (gm != lastGm)
+            {
+                lastTint = MinimapGroundTint(gm, lastRoad);
+                lastGm = gm;
+            }
+            Color col = lastTint;
+            // Gentle hypsometric lift so high ground reads lighter.
+            const float elev = (h - hmin) / hrange;
+            col = col.lerp(Color(0.80f, 0.78f, 0.72f), lastRoad ? 0.0f : elev * 0.25f);
+            const float lit = 0.45f + 0.75f * shade;
+            col = Color(col.r * lit, col.g * lit, col.b * lit);
+            if (hasWater && h < waterY)
+            {
+                const float depth = std::clamp((waterY - h) / 12.0f, 0.0f, 1.0f);
+                col = Color(0.20f, 0.42f, 0.62f).lerp(Color(0.07f, 0.20f, 0.38f), depth);
+            }
+            const size_t o = (static_cast<size_t>(iz) * n + ix) * 3;
+            out[o + 0] = static_cast<uint8_t>(std::clamp(col.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+            out[o + 1] = static_cast<uint8_t>(std::clamp(col.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+            out[o + 2] = static_cast<uint8_t>(std::clamp(col.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+    return Image::create_from_data(n, n, false, Image::FORMAT_RGB8, px);
 }
 
 Ref<ArrayMesh> RoRSimulationNode::build_terrain_mesh()
@@ -3514,6 +3636,15 @@ Vector3 RoRSimulationNode::get_vehicle_position_for(int actor_idx) const
     if (!a) return Vector3();
     Ogre::Vector3 p = a->GetPosition();
     return Vector3(p.x, p.y, p.z);
+}
+
+Vector3 RoRSimulationNode::get_vehicle_direction_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return Vector3(1, 0, 0);
+    Ogre::Vector3 d = a->GetDirection();
+    return Vector3(d.x, d.y, d.z);
 }
 
 Vector3 RoRSimulationNode::get_vehicle_direction() const

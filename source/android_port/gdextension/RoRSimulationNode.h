@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/node3d.hpp>
@@ -149,6 +150,8 @@ public:
 
     // Geometry generation from live soft-body state
     Ref<ArrayMesh> build_terrain_mesh();
+    Rect2 get_terrain_world_rect() const;
+    Ref<Image> render_minimap_image(int64_t size_px) const;
     Array build_terrain_chunks(int grid_div = 6);
     Array get_obstacle_boxes() const;
     void update_vehicle_meshes(MeshInstance3D* body_mesh_inst, MeshInstance3D* wheel_mesh_inst, MeshInstance3D* beam_mesh_inst);
@@ -325,6 +328,7 @@ public:
     String  get_vehicle_name() const;
     Vector3 get_vehicle_position() const;
     Vector3 get_vehicle_position_for(int actor_idx) const;
+    Vector3 get_vehicle_direction_for(int actor_idx) const;
     Vector3 get_vehicle_direction() const;
     Vector3 get_vehicle_up() const;
     Dictionary get_first_person_camera(int index = 0) const;

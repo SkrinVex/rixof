@@ -59,6 +59,7 @@ var fun_items: Array = [
 ]
 
 var world_items: Array = [
+	{"id": "survey_map",    "label": "MAP",           "accent": Color(0.36, 0.78, 0.52), "enabled": true},
 	{"id": "time_of_day",   "label": "SKY: DAY",      "accent": Color(0.95, 0.56, 0.26), "enabled": true},
 	{"id": "fc_slowmo",     "label": "SLOW-MO",       "accent": Color(0.46, 0.62, 0.88), "enabled": true},
 	{"id": "pause_physics", "label": "PAUSE PHYSICS", "accent": Color(0.92, 0.36, 0.16), "enabled": true},
@@ -294,7 +295,7 @@ func has_icon_for(id: String) -> bool:
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
-		"time_of_day", "fc_slowmo", "pause_physics",
+		"time_of_day", "fc_slowmo", "pause_physics", "survey_map",
 		"fc_teleport_car", "fc_set_spawn", "fc_spawn_here", "fc_lift_car", "fc_switch_car", "fc_return_car",
 	]
 
@@ -491,6 +492,13 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			for k in range(8):
 				var a := float(k) * (TAU / 8.0)
 				draw_line(p + Vector2(cos(a), sin(a)) * 7.2, p + Vector2(cos(a), sin(a)) * 10.0, col, sw - 0.3, true)
+		"survey_map":
+			# Folded map with a location pin
+			var fold := PackedVector2Array([p + Vector2(-10, -6), p + Vector2(-4, -9), p + Vector2(3, -6), p + Vector2(10, -9), p + Vector2(10, 7), p + Vector2(3, 10), p + Vector2(-4, 7), p + Vector2(-10, 10), p + Vector2(-10, -6)])
+			draw_polyline(fold, col, sw, true)
+			draw_line(p + Vector2(-4, -9), p + Vector2(-4, 7), col, sw - 0.6, true)
+			draw_line(p + Vector2(3, -6), p + Vector2(3, 10), col, sw - 0.6, true)
+			draw_circle(p + Vector2(-0.5, -0.5), 2.4, col)
 		"pause_physics":
 			# Crisp double-bar physics pause icon inside outer ring
 			draw_circle(p, 9.0, col, false, sw - 0.2)

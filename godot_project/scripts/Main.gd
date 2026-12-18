@@ -44,6 +44,8 @@ const MECH_LAYOUT_SCRIPT := preload("res://scripts/MechanismLayout.gd")
 var configurator_ui: PanelContainer = null
 var is_walking: bool = false
 var walk_pos: Vector3 = Vector3.ZERO
+var survey_map: SurveyMap = null
+var _survey_map_mode_before_big: int = 0
 var walk_vel: Vector3 = Vector3.ZERO
 var walk_yaw: float = 0.0
 var walk_pitch: float = -0.06
@@ -1149,6 +1151,78 @@ func _process_time_flow(delta: float) -> void:
 
 func _load_selected_terrain() -> void:
 	_terrain_builder._load_selected_terrain()
+	_rebuild_survey_map()
+
+func _ensure_survey_map() -> void:
+	if survey_map != null and is_instance_valid(survey_map):
+		return
+	if hud_root == null:
+		return
+	survey_map = SurveyMap.new()
+	survey_map.name = "SurveyMap"
+	survey_map.main_ref = self
+	hud_root.add_child(survey_map)
+	hud_root.move_child(survey_map, 0)
+
+func _rebuild_survey_map() -> void:
+	_ensure_survey_map()
+	if survey_map != null:
+		survey_map.rebuild(sim_node)
+
+func _set_survey_map_mode(m: int, announce: bool = true) -> void:
+	_ensure_survey_map()
+	if survey_map == null:
+		return
+	if survey_map.map_texture == null and m != SurveyMap.Mode.OFF:
+		survey_map.rebuild(sim_node)
+	if m == SurveyMap.Mode.BIG and survey_map.mode != SurveyMap.Mode.BIG:
+		_survey_map_mode_before_big = survey_map.mode
+	survey_map.set_mode(m)
+	# Small view sits under the rest of the HUD, the overview above it.
+	if m == SurveyMap.Mode.BIG:
+		hud_root.move_child(survey_map, hud_root.get_child_count() - 1)
+	else:
+		hud_root.move_child(survey_map, 0)
+	if announce:
+		_show_hud_toast("MAP: " + survey_map.mode_name(), 1.0)
+
+## Tap the corner map to open the overview; any tap on the overview closes it.
+func _survey_map_input(event: InputEvent) -> bool:
+	if survey_map == null or not survey_map.visible or not hud_root.is_visible_in_tree():
+		return false
+	var pressed := false
+	var pos := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		pressed = event.pressed
+		pos = event.position
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			if survey_map.mode == SurveyMap.Mode.SMALL and survey_map.is_point_in_small_map(event.position) and event.pressed:
+				if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+					survey_map.zoom_small(0.8)
+					return true
+				if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					survey_map.zoom_small(1.25)
+					return true
+			return false
+		pressed = event.pressed
+		pos = event.position
+	else:
+		return false
+	if not pressed:
+		return false
+	if survey_map.mode == SurveyMap.Mode.BIG:
+		_set_survey_map_mode(_survey_map_mode_before_big, false)
+		return true
+	if survey_map.is_point_in_small_map(pos):
+		_set_survey_map_mode(SurveyMap.Mode.BIG, false)
+		return true
+	return false
+
+func _cycle_survey_map() -> void:
+	_ensure_survey_map()
+	if survey_map != null:
+		_set_survey_map_mode((survey_map.mode + 1) % 3)
 
 func _update_terrain_chunk_lod(force: bool = false) -> void:
 	if _terrain_chunk_records.is_empty():
@@ -3376,6 +3450,8 @@ func _on_radial_action(action_id: String) -> void:
 		"pause_physics":
 			_toggle_physics_freeze()
 			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
+		"survey_map":
+			_cycle_survey_map()
 		"time_of_day":
 			set_time_of_day((time_of_day + 1) % 3)
 			_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
@@ -4277,6 +4353,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if is_instance_valid(gauge_editor):
 		return
+	if _survey_map_input(event):
+		get_viewport().set_input_as_handled()
+		return
 
 	# Native-mobile scrolling for EVERY ScrollContainer (garage, tuning, settings, Mod Hub, commands, couplers...):
 	# swipe = scroll with inertia (the button under the finger never fires), tap = click, see TouchScroll.gd.
@@ -4562,6 +4641,8 @@ func _input(event: InputEvent) -> void:
 					_enter_freecam()
 			elif ke.keycode == KEY_J:
 				_toggle_physics_freeze()
+			elif ke.keycode == KEY_U and not photo_mode_active:
+				_cycle_survey_map()
 			elif ke.alt_pressed and ke.keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 				if ke.keycode == KEY_LEFT: _set_time_scale(time_scale * 0.5)
 				elif ke.keycode == KEY_RIGHT: _set_time_scale(time_scale * 2)

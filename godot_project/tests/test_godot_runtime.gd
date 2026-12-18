@@ -679,6 +679,7 @@ end
 	_test_camera_mode_visibility(main)
 	_test_particle_templates(main)
 	await _test_lamp_signature(main, sim)
+	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
 	await _test_paint_and_skins(main)
@@ -792,6 +793,60 @@ func _test_lamp_signature(main: Node, sim: Node) -> void:
 	await _wait(1)
 	check(sim.get_lamp_signature_for(idx) == sig_dark, "Lamp signature returns to its dark value after switching lights off")
 	sim.set_paused(was_paused)
+
+func _test_survey_map(main: Node, sim: Node) -> void:
+	var r: Rect2 = sim.get_terrain_world_rect()
+	check(r.size.x > 16.0 and r.size.y > 16.0, "Terrain world rect is sane (%s)" % str(r))
+	var img: Image = sim.render_minimap_image(128)
+	check(img != null and img.get_width() == 128 and img.get_height() == 128, "Minimap image renders at the requested size")
+	if img != null:
+		# Relief must not be a flat fill: sample a grid and require some variety.
+		var seen := {}
+		for y in range(0, 128, 16):
+			for x in range(0, 128, 16):
+				seen[img.get_pixel(x, y).to_html(false)] = true
+		var hs: Array[float] = []
+		for k in range(9):
+			hs.append(float(sim.get_terrain_height_at(r.position.x + r.size.x * (0.1 + 0.1 * k), r.position.y + r.size.y * (0.9 - 0.1 * k))))
+		var relief: float = hs.max() - hs.min()
+		var c0: Color = img.get_pixel(64, 64)
+		check(c0.get_luminance() > 0.05, "Minimap image is not black (centre %s)" % c0.to_html(false))
+		if relief > 2.0:
+			check(seen.size() > 3, "Hilly terrain gives a shaded minimap (%d distinct samples)" % seen.size())
+	var uv := SurveyMap.world_to_uv(Vector3(r.position.x + r.size.x * 0.25, 0, r.position.y + r.size.y * 0.75), r)
+	check(uv.distance_to(Vector2(0.25, 0.75)) < 1e-4, "Survey map world->uv mapping (north = -Z up)")
+	var idx: int = sim.get_active_vehicle_index()
+	var d: Vector3 = sim.get_vehicle_direction_for(idx)
+	check(absf(d.length() - 1.0) < 0.05 and d.is_equal_approx(sim.get_vehicle_direction()), "Per-actor direction matches the active vehicle direction")
+	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
+	var sm: SurveyMap = main.survey_map
+	check(sm != null and sm.map_texture != null and not sm.visible, "Survey map exists with a texture after terrain load")
+	main._cycle_survey_map()
+	await _wait(2)
+	check(sm.mode == SurveyMap.Mode.SMALL and sm.visible and sm.is_point_in_small_map(sm._small_rect.get_center()), "U cycles map to the corner view")
+	# Tap on the corner map opens the overview; next tap returns to the corner view.
+	var hud_was_visible: bool = main.hud_root.visible
+	main.hud_root.visible = true
+	var hidden_tap := InputEventScreenTouch.new()
+	hidden_tap.pressed = true
+	hidden_tap.position = sm._small_rect.get_center()
+	var tap := InputEventScreenTouch.new()
+	tap.pressed = true
+	tap.position = sm._small_rect.get_center()
+	check(main._survey_map_input(tap) and sm.mode == SurveyMap.Mode.BIG, "Tapping the corner map opens the overview")
+	await _wait(2)
+	tap.position = Vector2(5, 5)
+	check(main._survey_map_input(tap) and sm.mode == SurveyMap.Mode.SMALL, "Tapping the overview returns to the corner view")
+	tap.position = Vector2(5, 5)
+	check(not main._survey_map_input(tap), "Taps outside the corner map pass through to the game")
+	main._cycle_survey_map()
+	main._cycle_survey_map()
+	check(sm.mode == SurveyMap.Mode.OFF and not sm.visible, "Map cycle wraps back to off")
+	main.hud_root.visible = false
+	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+	check(not main._survey_map_input(hidden_tap) and sm.mode == SurveyMap.Mode.SMALL, "Map ignores taps while the HUD is hidden (menus)")
+	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
+	main.hud_root.visible = hud_was_visible
 
 func _test_time_of_day(main: Node) -> void:
 	var L = main.LIGHTING
