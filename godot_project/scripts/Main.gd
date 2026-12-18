@@ -46,6 +46,8 @@ var is_walking: bool = false
 var walk_pos: Vector3 = Vector3.ZERO
 var survey_map: SurveyMap = null
 var _survey_map_mode_before_big: int = 0
+var survey_map_pref: int = 1          # corner map shown by default (0 = off), persisted in settings
+var survey_map_small_zoom: int = 2    # corner map zoom step, persisted
 var walk_vel: Vector3 = Vector3.ZERO
 var walk_yaw: float = 0.0
 var walk_pitch: float = -0.06
@@ -1161,6 +1163,7 @@ func _ensure_survey_map() -> void:
 	survey_map = SurveyMap.new()
 	survey_map.name = "SurveyMap"
 	survey_map.main_ref = self
+	survey_map.small_range_idx = survey_map_small_zoom
 	survey_map.teleport_requested.connect(_on_survey_map_teleport)
 	hud_root.add_child(survey_map)
 	hud_root.move_child(survey_map, 0)
@@ -1169,6 +1172,8 @@ func _rebuild_survey_map() -> void:
 	_ensure_survey_map()
 	if survey_map != null:
 		survey_map.rebuild(sim_node, _current_terrain_id())
+		if survey_map.mode != SurveyMap.Mode.BIG:
+			_set_survey_map_mode(survey_map_pref, false)
 
 func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	_ensure_survey_map()
@@ -1179,6 +1184,9 @@ func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	if m == SurveyMap.Mode.BIG and survey_map.mode != SurveyMap.Mode.BIG:
 		_survey_map_mode_before_big = survey_map.mode
 	survey_map.set_mode(m)
+	if m != SurveyMap.Mode.BIG and m != survey_map_pref:
+		survey_map_pref = m
+		_save_persistent_settings()
 	# Small view sits under the rest of the HUD, the overview above it.
 	if m == SurveyMap.Mode.BIG:
 		hud_root.move_child(survey_map, hud_root.get_child_count() - 1)

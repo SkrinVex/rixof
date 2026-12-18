@@ -119,6 +119,10 @@ func small_range() -> float:
 
 func zoom_small(steps: int) -> void:
 	small_range_idx = clampi(small_range_idx + steps, 0, SMALL_RANGES.size() - 1)
+	if main_ref != null and main_ref.get("survey_map_small_zoom") != null and int(main_ref.survey_map_small_zoom) != small_range_idx:
+		main_ref.survey_map_small_zoom = small_range_idx
+		if main_ref.has_method("_save_persistent_settings"):
+			main_ref._save_persistent_settings()
 	queue_redraw()
 
 

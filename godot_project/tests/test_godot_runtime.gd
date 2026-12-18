@@ -818,7 +818,11 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	var idx: int = sim.get_active_vehicle_index()
 	var d: Vector3 = sim.get_vehicle_direction_for(idx)
 	check(absf(d.length() - 1.0) < 0.05 and d.is_equal_approx(sim.get_vehicle_direction()), "Per-actor direction matches the active vehicle direction")
+	var pref_before: int = main.survey_map_pref
+	var zoom_before: int = main.survey_map_small_zoom
+	check(main.survey_map != null and main.survey_map.mode == pref_before, "Corner map follows the saved preference after terrain load (pref=%d)" % pref_before)
 	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
+	check(main.survey_map_pref == 0, "Turning the map off is remembered")
 	var sm: SurveyMap = main.survey_map
 	check(sm != null and sm.map_texture != null and not sm.visible, "Survey map exists with a texture after terrain load")
 	main._cycle_survey_map()
@@ -909,6 +913,14 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
 	main.hud_root.visible = hud_was_visible
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(sm.markers_file))
+	# Leave the player's real settings as they were
+	main._set_survey_map_mode(pref_before, false)
+	sm.small_range_idx = zoom_before
+	main.survey_map_small_zoom = zoom_before
+	main._save_persistent_settings()
+	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
+	main.survey_map_pref = pref_before
+	main._save_persistent_settings()
 
 func _touch(pos: Vector2, pressed: bool, index: int = 0) -> InputEventScreenTouch:
 	var e := InputEventScreenTouch.new()

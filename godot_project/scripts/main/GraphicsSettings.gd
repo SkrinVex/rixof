@@ -99,6 +99,8 @@ func _load_persistent_settings() -> void:
 					if a_v is Vector2 and a_v.is_finite():
 						main.hud_custom_layout[item_id] = {"anchor": (a_v as Vector2).clamp(Vector2.ZERO, Vector2.ONE), "scale": s_v}
 		main.show_fps_counter = bool(cfg.get_value("hud", "show_fps_counter", false))
+		main.survey_map_pref = clampi(int(cfg.get_value("hud", "survey_map_mode", 1)), 0, 1)
+		main.survey_map_small_zoom = clampi(int(cfg.get_value("hud", "survey_map_small_zoom", 2)), 0, 4)
 		main.show_vehicle_name = bool(cfg.get_value("hud", "show_vehicle_name", false))
 		main.show_damage_counter = bool(cfg.get_value("hud", "show_damage_counter", true))
 		main.developer_mode = bool(cfg.get_value("mods", "developer_mode", false))
@@ -130,6 +132,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "fire_enabled", main.fire_enabled)
 	cfg.set_value("gameplay", "show_cockpit_hud_gauges", main.show_cockpit_hud_gauges)
 	cfg.set_value("hud", "show_fps_counter", main.show_fps_counter)
+	cfg.set_value("hud", "survey_map_mode", main.survey_map_pref)
+	cfg.set_value("hud", "survey_map_small_zoom", main.survey_map_small_zoom)
 	cfg.set_value("hud", "show_vehicle_name", main.show_vehicle_name)
 	cfg.set_value("hud", "show_damage_counter", main.show_damage_counter)
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
