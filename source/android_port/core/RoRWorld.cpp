@@ -1377,9 +1377,12 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
             tr.ar_brake = poweredTruck->ar_brake;
             tr.ar_parking_brake = poweredTruck->ar_parking_brake;
             tr.ar_headlights_on = poweredTruck->ar_headlights_on;
+            tr.ar_headlight_mode = poweredTruck->ar_headlight_mode;
+            tr.ar_fog_lights_on = poweredTruck->ar_fog_lights_on;
             tr.ar_blinker_mode = poweredTruck->ar_blinker_mode;
             tr.ar_blinker_phase = poweredTruck->ar_blinker_phase;
             tr.ar_blinker_timer = poweredTruck->ar_blinker_timer;
+            tr.ar_blinker_half_period = poweredTruck->ar_blinker_half_period;
             tr.ar_trailer_has_power = poweredTruck->HasIgnitionContact();
             tr.ar_trailer_reverse_light = (poweredTruck->ar_engine && poweredTruck->ar_engine->getGear() < 0);
 
@@ -1410,6 +1413,23 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
                 }
             }
         }
+    }
+
+    // Dashboard lamps that depend on world-owned link state (upstream Actor::isLocked() / isTied()).
+    for (int i = 0; i < nActors; ++i)
+    {
+        if (!m_actors[i]) continue;
+        bool locked = false;
+        for (const auto& hl : m_hook_locks)
+            if (hl.actorA == i && hl.state == 2) { locked = true; break; }
+        int tiesMode = 0;
+        for (const auto& t : m_tethers)
+        {
+            if (!t.active || t.broken || t.kind != 1 || t.actorA != i) continue;
+            tiesMode = std::max(tiesMode, t.tying ? 1 : 2);
+        }
+        m_actors[i]->ar_dash_locked = locked;
+        m_actors[i]->ar_dash_ties_mode = tiesMode;
     }
 }
 

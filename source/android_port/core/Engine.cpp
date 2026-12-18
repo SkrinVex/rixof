@@ -125,6 +125,18 @@ void Engine::SetEngineOptions(float einertia, char etype, float eclutch, float c
 
 void Engine::UpdateEngine(float dt, int doUpdate)
 {
+    // Speed limiter ceiling: cap the throttle while it is active; once it lifts (and no gear change is
+    // shaping the throttle) hand the requested throttle back instead of waiting for the next input event.
+    if (m_cur_acc > m_acc_limit)
+    {
+        m_cur_acc = std::max(0.0f, m_acc_limit);
+        m_acc_limited = true;
+    }
+    else if (m_acc_limited && !m_shifting && !m_post_shifting)
+    {
+        m_cur_acc = std::min(m_auto_cur_acc, m_acc_limit);
+        if (m_acc_limit >= 1.0f) m_acc_limited = false;
+    }
     float acc = m_cur_acc;
     acc = std::max(getIdleMixture(), acc);
     acc = std::max(getPrimeMixture(), acc);

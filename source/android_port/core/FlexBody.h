@@ -121,6 +121,7 @@ public:
     bool IsAnchored() const { return m_has_anchor; }
     int GetWheelIndex() const { return m_wheel_index; }
     void SetWheelIndex(int wi) { m_wheel_index = wi; }
+    int GetCameraMode() const { return m_camera_mode; }   // flexbody_camera_mode (see FlexBodyDef)
     const std::vector<NodeNum_t>& GetUsedNodes() const { return m_used_nodes; }
 
     void SetFrameTransform(const Ogre::Vector3& origin, const Ogre::Matrix3& basis)
@@ -185,6 +186,7 @@ private:
     bool m_mesh_baked = false;
     uint64_t m_mesh_revision = 0;
     uint64_t m_index_revision = 0;
+    int m_camera_mode = -2;
     int m_wheel_index = -1;
 };
 

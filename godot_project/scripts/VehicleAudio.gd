@@ -15,6 +15,8 @@ var _rollin_player: AudioStreamPlayer = null
 var _wind_player: AudioStreamPlayer = null
 var _horn_player: AudioStreamPlayer = null
 var _turbo_player: AudioStreamPlayer = null
+var _turbo_cfg: Dictionary = {}    # soundscript of the turbo sound (pitch/gain source + factors)
+var _turbo_ref_pitch: float = 0.0   # ref pitch of the layer that plays (0 = unpitched)
 var _airbrake_player: AudioStreamPlayer = null
 var _reverse_beep_player: AudioStreamPlayer = null
 var _hydraulics_player: AudioStreamPlayer = null
@@ -330,6 +332,8 @@ func clear_sounds() -> void:
 	_wind_player = null
 	_horn_player = null
 	_turbo_player = null
+	_turbo_cfg = {}
+	_turbo_ref_pitch = 0.0
 	_airbrake_player = null
 	_reverse_beep_player = null
 	_hydraulics_player = null
@@ -504,6 +508,12 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 		var st := _load_wav(snd_dir.path_join(wf), true)
 		if st != null:
 			_turbo_player = _make_player(st, -80.0)
+			_turbo_cfg = sounds["turbo"] if sounds["turbo"] is Dictionary else {}
+			_turbo_ref_pitch = 0.0
+			for it in (_turbo_cfg.get("sounds", []) as Array):
+				if it is Dictionary and str((it as Dictionary).get("file", "")) == wf:
+					_turbo_ref_pitch = maxf(0.0, float((it as Dictionary).get("ref_pitch", 0.0)))
+					break
 	if sounds.has("airbrake"):
 		var wf: String = pick_sound_file.call(sounds["airbrake"], true)
 		var st := _load_wav(snd_dir.path_join(wf), false)
@@ -626,6 +636,44 @@ func set_paused(paused: bool) -> void:
 	elif _pending_starter:
 		_pending_starter = false
 		play_starter()
+
+## Mix level of a soundscript-driven turbo relative to the other loops (engine groups peak at 0.8).
+const TURBO_MIX := 0.55
+
+## Upstream SoundScriptManager::modulate + SoundScriptInstance::setPitch for a turbo soundscript driven by
+## "turbo_rpm": value -> square*v^2 + multiplier*v + offset (factors are [offset, multiplier, square]);
+## pitch scale = value / ref pitch; below ref/3 the sound fades out and is cut at ref/5. Returns {} when the
+## script is not turbo-driven or the native library gives no turbo speed (older build).
+static func turbo_modulation(cfg: Dictionary, ref_pitch: float, turbo_rpm: float) -> Dictionary:
+	if cfg.is_empty() or turbo_rpm < 0.0:
+		return {}
+	var p_src := str(cfg.get("pitch_source", ""))
+	var g_src := str(cfg.get("gain_source", ""))
+	if p_src != "turbo_rpm" and g_src != "turbo_rpm":
+		return {}
+	var v := turbo_rpm
+	var pitch_scale := 1.0
+	var cutoff := 1.0
+	if p_src == "turbo_rpm":
+		var pf: Array = cfg.get("pitch_factors", [0.0, 1.0])
+		var pv := maxf(0.0, _poly(pf, v, 0.0, 1.0))
+		if ref_pitch > 0.0:
+			pitch_scale = pv / ref_pitch
+			if pv < ref_pitch / 5.0:
+				cutoff = 0.0
+			elif pv < ref_pitch / 3.0:
+				cutoff = (pv - ref_pitch / 5.0) / (ref_pitch / 3.0 - ref_pitch / 5.0)
+	var gain := 1.0
+	if g_src == "turbo_rpm":
+		var gf: Array = cfg.get("gain_factors", [0.0, 1.0])
+		gain = clampf(_poly(gf, v, 0.0, 1.0), 0.0, 1.0)
+	return {"gain": gain * cutoff, "pitch": pitch_scale}
+
+static func _poly(f: Array, v: float, def_offset: float, def_mul: float) -> float:
+	var off := float(f[0]) if f.size() >= 1 else def_offset
+	var mul := float(f[1]) if f.size() >= 2 else def_mul
+	var sq := float(f[2]) if f.size() >= 3 else 0.0
+	return v * v * sq + v * mul + off
 
 func _set_loop_player(p: AudioStreamPlayer, gain: float, pitch: float) -> void:
 	if p == null or not is_instance_valid(p):
@@ -767,11 +815,17 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	_airbrake_cooldown = maxf(0.0, _airbrake_cooldown - delta)
 	_set_loop_player(_horn_player, 0.55 if (_horn_active and has_contact) else 0.0, 1.0 * ts)
 
-	var turbo_gain := 0.0
 	var redline := maxf(1800.0, float(t.get("redline_rpm", 5500.0)))
-	if eng_running and _starter_mute_timer <= 0.0 and throttle > 0.25 and rpm > redline * 0.35:
-		turbo_gain = clampf((rpm / redline - 0.30) * throttle * 0.45, 0.0, 0.38)
-	_set_loop_player(_turbo_player, turbo_gain, clampf((0.65 + (rpm / redline) * 0.95) * ts, 0.4, 2.2))
+	var turbo_mod := turbo_modulation(_turbo_cfg, _turbo_ref_pitch, float(t.get("turbo_rpm", -1.0)))
+	if not turbo_mod.is_empty():
+		# Upstream soundscript modulation by the simulated turbo speed (pitch_source / gain_source turbo_rpm).
+		var on := eng_running and _starter_mute_timer <= 0.0
+		_set_loop_player(_turbo_player, float(turbo_mod["gain"]) * TURBO_MIX if on else 0.0, float(turbo_mod["pitch"]) * ts)
+	else:
+		var turbo_gain := 0.0
+		if eng_running and _starter_mute_timer <= 0.0 and throttle > 0.25 and rpm > redline * 0.35:
+			turbo_gain = clampf((rpm / redline - 0.30) * throttle * 0.45, 0.0, 0.38)
+		_set_loop_player(_turbo_player, turbo_gain, clampf((0.65 + (rpm / redline) * 0.95) * ts, 0.4, 2.2))
 
 	var cur_brake := float(t.get("brake", 0.0))
 	if _last_brake_val > 0.45 and cur_brake < 0.10 and _airbrake_cooldown <= 0.0:

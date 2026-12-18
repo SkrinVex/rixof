@@ -1035,9 +1035,10 @@ static func _parse_soundscripts_from_zip(zr: ZIPReader, ss_entries: Array) -> Di
 				elif k == "pitch_source": scripts[cur]["pitch_source"] = toks[1].to_lower()
 				elif k == "gain_source": scripts[cur]["gain_source"] = toks[1].to_lower()
 				elif k == "pitch_factors" and toks.size() >= 3:
-					scripts[cur]["pitch_factors"] = [float(toks[1]), float(toks[2])]
+					# offset, multiplier [, square] (upstream SoundScriptTemplate::setParameter)
+					scripts[cur]["pitch_factors"] = [float(toks[1]), float(toks[2])] + ([float(toks[3])] if toks.size() >= 4 else [])
 				elif k == "gain_factors" and toks.size() >= 3:
-					scripts[cur]["gain_factors"] = [float(toks[1]), float(toks[2])]
+					scripts[cur]["gain_factors"] = [float(toks[1]), float(toks[2])] + ([float(toks[3])] if toks.size() >= 4 else [])
 				elif k == "sound" and toks.size() >= 3:
 					var rp := 0.0 if toks[1].to_lower() == "unpitched" else float(toks[1])
 					(scripts[cur]["sounds"] as Array).append({"ref_pitch": rp, "file": toks[2]})

@@ -420,6 +420,9 @@ bool Actor::LoadFromTruckText(
     ar_lockgroups.clear();
     ar_triggers.clear();
     ar_animators.clear();
+    m_anim_previous_crank = 0.f;
+    m_anim_shift_timer = 0.f;
+    m_anim_previous_gear = 0;
     ar_soundsources.clear();
     ar_spark_events.clear();
     ar_spark_events.reserve(16);
@@ -430,6 +433,13 @@ bool Actor::LoadFromTruckText(
     ar_tyre_pressure = 50.0f;
     ar_cc_enabled = false;
     ar_cc_target_speed_ms = 0.0f;
+    ar_cc_has_directive = false;
+    ar_cc_min_speed_ms = 0.0f;
+    ar_cc_can_brake = false;
+    m_cc_brake = 0.0f;
+    m_user_brake = 0.0f;
+    ar_sl_enabled = false;
+    ar_sl_speed_limit_ms = 0.0f;
     m_wheel_beam_base_k.clear();
     m_net_cmd_progress.clear();
     ar_command_pairs.clear();
@@ -492,10 +502,13 @@ bool Actor::LoadFromTruckText(
         COMMANDS, COMMANDS2, ROTATORS, ROTATORS2, SLIDENODES, RAILGROUPS, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS, WHEELDETACHERS,
         AXLES, INTERAXLES, TRANSFERCASE, CAMERAS, CAMERA_RAIL, CINECAM, CONTACTERS, FIXES, ROPABLES, HOOKS, FUSEDRAG, FLARES, FLARES2, FLARE_BINDINGS,
         EXHAUSTS, TIES, ROPES, LOCKGROUPS, TRIGGERS, ANIMATORS, SOUNDSOURCES, SOUNDSOURCES2, VIDEOCAMERA,
-        SUBMESH_TEXCOORDS, SUBMESH_CAB, COLLISIONBOXES, IGNORED
+        SUBMESH_TEXCOORDS, SUBMESH_CAB, COLLISIONBOXES, CUSTOM_DASH_INPUTS, IGNORED
     };
 
     Section section = Section::NONE;
+    bool flares3Section = false;
+    std::vector<std::pair<size_t, FlareRuntime>> flareInertia; // flares3 inertia, applied after parsing // FLARES2 section opened by 'flares3' (inertia-enabled flares)
+    std::vector<std::pair<std::string, int>> customDashInputs; // 'customdashboardinputs' (name, DC_* type)
     ParserBeamDefaults beamDef;
     ParserNodeDefaults nodeDef;
     float globalMinimass = DEFAULT_MINIMASS;
@@ -699,6 +712,11 @@ bool Actor::LoadFromTruckText(
     float engRev = 8.0f, engNeut = 0.0f;
     std::vector<float> engGears;
     bool hasEngOption = false;
+    // engturbo: version, tinertiaFactor, nturbos, param1 [, param2..param11]; 9999 = "not given" like upstream RigDef::Engturbo
+    bool hasEngTurbo = false;
+    int etVersion = 1, etNTurbos = 1;
+    float etInertia = 1.0f;
+    float etParams[11] = {9999, 9999, 9999, 9999, 9999, 9999, 9999, 9999, 9999, 9999, 9999};
     float eoInertia = 10.f, eoClutch = -1.f, eoCtime = 0.2f, eoStime = 0.5f, eoPstime = 0.2f;
     float eoIrpm = 800.f, eoSrpm = 300.f, eoMaxMix = 0.1f, eoMinMix = 0.0f, eoBrake = -1.f;
     char eoType = 't';
@@ -1125,7 +1143,8 @@ bool Actor::LoadFromTruckText(
         if (firstTok == "fusedrag") { section = Section::FUSEDRAG; continue; }
         if (firstTok == "flares") { section = Section::FLARES; continue; }
         if (firstTok == "materialflarebindings") { section = Section::FLARE_BINDINGS; continue; }
-        if (firstTok == "flares2" || firstTok == "flares3") { section = Section::FLARES2; continue; }
+        if (firstTok == "flares2" || firstTok == "flares3") { section = Section::FLARES2; flares3Section = (firstTok == "flares3"); continue; }
+        if (firstTok == "customdashboardinputs") { section = Section::CUSTOM_DASH_INPUTS; continue; }
         if (firstTok == "hooks") { section = Section::HOOKS; continue; }
         if (firstTok == "forwardcommands") { ar_forward_commands = true; continue; }
         if (firstTok == "importcommands") { ar_import_commands = true; continue; }
@@ -1154,6 +1173,34 @@ bool Actor::LoadFromTruckText(
             {
                 float r = ParseFloat(args[0], DEFAULT_COLLISION_RANGE);
                 if (r > 0.0f) ar_collision_range = r;
+            }
+            continue;
+        }
+
+        // 'cruisecontrol <min speed m/s>, <autobrake 0/1>' (upstream Parser::ParseCruiseControl: both required)
+        if (firstTok == "cruisecontrol")
+        {
+            auto a = SplitRoRTokens(line);
+            if (a.size() >= 3)
+            {
+                ar_cc_has_directive = true;
+                ar_cc_min_speed_ms = ParseFloat(a[1], 0.0f);
+                ar_cc_can_brake = ParseFloat(a[2], 0.0f) != 0.0f;
+            }
+            continue;
+        }
+        // 'speedlimiter <max speed m/s>' (upstream Parser::ParseSpeedLimiter; compared with wheel speed in m/s)
+        if (firstTok == "speedlimiter")
+        {
+            auto a = SplitRoRTokens(line);
+            if (a.size() >= 2)
+            {
+                const float v = ParseFloat(a[1], 0.0f);
+                if (v > 0.0f)
+                {
+                    ar_sl_enabled = true;
+                    ar_sl_speed_limit_ms = v;
+                }
             }
             continue;
         }
@@ -1338,6 +1385,21 @@ bool Actor::LoadFromTruckText(
             if (args.size() >= 10) eoMinMix = ParseFloat(args[9], 0.0f);
             if (args.size() >= 11) eoBrake = ParseFloat(args[10], -1.f);
             section = Section::NONE;
+            break;
+        }
+        case Section::ENGTURBO:
+        {
+            // upstream Parser::ParseEngturbo: at least 4 values; the last valid line wins (ProcessEngturbo per line)
+            auto args = SplitRoRTokens(line);
+            if (args.size() >= 4)
+            {
+                hasEngTurbo = true;
+                etVersion = static_cast<int>(ParseFloat(args[0], 1.0f));
+                etInertia = ParseFloat(args[1], 1.0f);
+                etNTurbos = std::min(static_cast<int>(ParseFloat(args[2], 1.0f)), 4);
+                for (int pi = 0; pi < 11; ++pi)
+                    etParams[pi] = (static_cast<size_t>(3 + pi) < args.size() && !args[3 + pi].empty()) ? ParseFloat(args[3 + pi], 9999.0f) : 9999.0f;
+            }
             break;
         }
         case Section::TORQUECURVE:
@@ -2327,7 +2389,23 @@ bool Actor::LoadFromTruckText(
                     if (args.size() > ti && !args[ti].empty())
                         fd.type = args[ti][0];
                     if (args.size() > ti + 1 && !args[ti + 1].empty())
-                        fd.controlNumber = ParseInt(args[ti + 1], -1);
+                    {
+                        // Upstream: the 'control number' column is the custom light number for 'u' and the
+                        // dashboard input name for 'd'; it is ignored for every other type.
+                        std::string cn = args[ti + 1];
+                        StringUtil::trim(cn);
+                        if (fd.type == 'd') fd.dashLinkName = cn;
+                        else fd.controlNumber = ParseInt(cn, -1);
+                    }
+                    if (args.size() > ti + 2 && !args[ti + 2].empty())
+                        fd.blinkDelayMs = ParseInt(args[ti + 2], -2);
+                    // Legacy parking-brake indicator: 'u' flare with control number 12 (upstream special case)
+                    if (fd.type == 'u' && fd.controlNumber == 12)
+                    {
+                        fd.type = 'd';
+                        fd.dashLinkName = "parkingbrake";
+                    }
+                    fd.isFlares3 = isF2 && flares3Section;
                     size_t si = ti + 3;
                     if (args.size() > si)
                     {
@@ -2338,7 +2416,38 @@ bool Actor::LoadFromTruckText(
                     if (args.size() > si + 1 && fd.material.empty())
                         fd.material = args[si + 1];
                     ar_flares.push_back(fd);
+                    if (fd.isFlares3)
+                    {
+                        // upstream Parser::ParseFlares3 snapshots set_inertia_defaults at this point
+                        FlareRuntime rt;
+                        const InertiaParams& in = inertiaDefaults;
+                        if (in.start > 0.f || in.stop > 0.f)
+                        {
+                            rt.inertia.SetSimpleDelay(m_inertia_cfg, in.start, in.stop,
+                                resolveInertiaFn(cleanInertiaFn(in.startFn), "flares3"),
+                                resolveInertiaFn(cleanInertiaFn(in.stopFn), "flares3"));
+                        }
+                        rt.usesInertia = true;
+                        flareInertia.emplace_back(ar_flares.size() - 1, rt);
+                    }
                 }
+            }
+            break;
+        }
+        case Section::CUSTOM_DASH_INPUTS:
+        {
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            if (args.size() >= 2)
+            {
+                std::string name = args[0], type = args[1];
+                StringUtil::trim(name);
+                StringUtil::trim(type);
+                int dc = DC_INVALID;
+                if (type == "bool") dc = DC_BOOL;
+                else if (type == "int") dc = DC_INT;
+                else if (type == "float") dc = DC_FLOAT;
+                else if (type == "string") dc = DC_CHAR;
+                if (dc != DC_INVALID && !name.empty()) customDashInputs.emplace_back(name, dc);
             }
             break;
         }
@@ -2588,7 +2697,10 @@ bool Actor::LoadFromTruckText(
         }
         case Section::ANIMATORS:
         {
-            // Upstream RigDef::Parser::ParseAnimator: "n1, n2, factor, opt1 | opt2 | shortlimit:x ..."
+            // Upstream RigDef::Parser::ParseAnimator + ActorSpawner::ProcessAnimator:
+            // "n1, n2, lengthening factor, opt1 | opt2 | shortlimit:x | longlimit:y"
+            // An animator is a hydro beam driven by vehicle state (Actor::CalcAnimators). Upstream reads the
+            // options from the 4th field only; extra comma fields are accepted here too (lenient superset).
             std::vector<std::string> args;
             {
                 std::stringstream ss(line);
@@ -2604,8 +2716,12 @@ bool Actor::LoadFromTruckText(
                     AnimatorDef ad;
                     ad.nodeA = n1;
                     ad.nodeB = n2;
-                    ad.rate = ParseFloat(args[2], 1.0f);
+                    ad.rate = ParseFloat(args[2], 0.0f);
                     bool invisible = false;
+                    bool hasShort = false, hasLong = false;
+                    float shortLimit = 0.f, longLimit = 0.f;
+                    BitMask_t animFlags = 0;
+                    float animParam = 0.f;
                     std::vector<std::string> opts;
                     for (size_t ai = 3; ai < args.size(); ++ai)
                     {
@@ -2615,55 +2731,98 @@ bool Actor::LoadFromTruckText(
                     }
                     for (const auto& tok : opts)
                     {
-                        std::string low = tok;
-                        StringUtil::toLowerCase(low);
-                        auto parseKV = [&](const char* key, float& outVal) -> bool {
-                            size_t kl = std::strlen(key);
-                            if (low.rfind(key, 0) == 0 && low.size() > kl + 1 && (low[kl] == ':' || low[kl] == '='))
+                        // Numbered aero keywords (throttle1, rpm2, aerotorq1, aeropit1, aerostatus1): air vehicles
+                        // only; parsed so they don't count as unknown, inert on land vehicles (no aeroengines).
+                        {
+                            size_t d = 0;
+                            while (d < tok.size() && !std::isdigit(static_cast<unsigned char>(tok[d]))) ++d;
+                            const std::string kw = tok.substr(0, d);
+                            if (d < tok.size() && d > 0 &&
+                                (kw == "throttle" || kw == "rpm" || kw == "aerotorq" || kw == "aeropit" || kw == "aerostatus"))
                             {
-                                outVal = ParseFloat(tok.substr(kl + 1), outVal);
-                                return true;
+                                animParam = static_cast<float>(std::max(0, ParseInt(tok.substr(d), 1) - 1));
+                                if (kw == "throttle") animFlags |= ANIM_FLAG_THROTTLE;
+                                else if (kw == "rpm") animFlags |= ANIM_FLAG_RPM;
+                                else if (kw == "aerotorq") animFlags |= ANIM_FLAG_AETORQUE;
+                                else if (kw == "aeropit") animFlags |= ANIM_FLAG_AEPITCH;
+                                else animFlags |= ANIM_FLAG_AESTATUS;
+                                continue;
                             }
-                            return false;
-                        };
-                        if (parseKV("shortlimit", ad.shortLimit)) continue;
-                        if (parseKV("longlimit", ad.longLimit)) continue;
-                        if (parseKV("upperlimit", ad.upperLimit)) continue;
-                        if (parseKV("lowerlimit", ad.lowerLimit)) continue;
-                        if (low == "vis") { invisible = false; continue; }
-                        if (low == "inv") { invisible = true; continue; }
-                        // Upstream animator sources -> Rixof runtime sources (RoRActor.cpp animator update)
-                        std::string mapped;
-                        if (low == "accel" || low == "throttle") mapped = "throttle";
-                        else if (low == "brakes" || low == "brake") mapped = "brake";
-                        else if (low == "speedo" || low == "wheelspeed") mapped = "speedo";
-                        else if (low == "tacho" || low == "rpm") mapped = "rpm";
-                        else if (low == "clutch") mapped = "clutch";
-                        else if (low == "shifterlin" || low == "gear") mapped = "gear";
-                        else if (low == "turbo" || low == "turbopsi") mapped = "turbopsi";
-                        else if (low == "airspeed") mapped = "airspeed";
-                        else if (low == "steering" || low == "lights") mapped = low;
-                        if (!mapped.empty())
-                        {
-                            if (ad.source.empty()) ad.source = mapped;
                         }
-                        else
+                        if (tok.compare(0, 10, "shortlimit") == 0 || tok.compare(0, 9, "longlimit") == 0)
                         {
+                            const size_t c = tok.find(':');
+                            if (c != std::string::npos)
+                            {
+                                const float v = static_cast<float>(std::strtod(tok.c_str() + c + 1, nullptr));
+                                if (tok[0] == 's') { shortLimit = v; hasShort = true; }
+                                else { longLimit = v; hasLong = true; }
+                            }
+                            continue;
+                        }
+                        if (tok == "vis") { invisible = false; continue; }
+                        if (tok == "inv") { invisible = true; continue; }
+                        struct Opt { const char* name; BitMask_t flag; float param; };
+                        static const Opt kOpts[] = {
+                            {"airspeed", ANIM_FLAG_AIRSPEED, -1.f}, {"vvi", ANIM_FLAG_VVI, -1.f},
+                            {"altimeter100k", ANIM_FLAG_ALTIMETER, 1.f}, {"altimeter10k", ANIM_FLAG_ALTIMETER, 2.f},
+                            {"altimeter1k", ANIM_FLAG_ALTIMETER, 3.f}, {"aoa", ANIM_FLAG_AOA, -1.f},
+                            {"flap", ANIM_FLAG_FLAP, -1.f}, {"airbrake", ANIM_FLAG_AIRBRAKE, -1.f},
+                            {"roll", ANIM_FLAG_ROLL, -1.f}, {"pitch", ANIM_FLAG_PITCH, -1.f},
+                            {"brakes", ANIM_FLAG_BRAKE, -1.f}, {"accel", ANIM_FLAG_ACCEL, -1.f},
+                            {"clutch", ANIM_FLAG_CLUTCH, -1.f}, {"speedo", ANIM_FLAG_SPEEDO, -1.f},
+                            {"tacho", ANIM_FLAG_TACHO, -1.f}, {"turbo", ANIM_FLAG_TURBO, -1.f},
+                            {"parking", ANIM_FLAG_PBRAKE, -1.f}, {"shifterman1", ANIM_FLAG_SHIFTER, 1.f},
+                            {"shifterman2", ANIM_FLAG_SHIFTER, 2.f}, {"sequential", ANIM_FLAG_SHIFTER, 3.f},
+                            {"shifterlin", ANIM_FLAG_SHIFTER, 4.f}, {"torque", ANIM_FLAG_TORQUE, -1.f},
+                            {"rudderboat", ANIM_FLAG_BRUDDER, -1.f}, {"throttleboat", ANIM_FLAG_BTHROTTLE, -1.f},
+                            // upstream parses 'difflock' but never maps it to an animation flag (no effect)
+                            {"difflock", 0, -1.f},
+                        };
+                        bool known = false;
+                        for (const auto& o : kOpts)
+                        {
+                            if (tok != o.name) continue;
+                            animFlags |= o.flag;
+                            if (o.param >= 0.f) animParam = o.param;
+                            known = true;
+                            break;
+                        }
+                        if (!known)
+                        {
+                            std::string low = tok;
+                            StringUtil::toLowerCase(low);
                             TruckCompatReport::AddUnique(ar_compat.animatorOptionsMissing, low);
                         }
                     }
                     int bi = addBeam(n1, n2, beamDef, currentDetacherGroup);
-                    if (bi >= 0 && bi < ar_num_beams)
+                    if (bi >= 0 && bi < static_cast<int>(ar_beams_storage.size()))
                     {
+                        beam_t& b = ar_beams_storage[bi];
+                        // upstream: "set the limits to something with sense by default"
+                        b.shortbound = hasShort ? shortLimit : 0.99999f;
+                        b.longbound = hasLong ? longLimit : 1000000.0f;
+                        b.bm_type = BEAM_HYDRO;
                         ar_beams_invisible[bi] = invisible;
-                        if (!ad.source.empty())
-                        {
-                            ar_beams_storage[bi].bm_type = BEAM_HYDRO;
-                            ad.beamIndex = bi;
-                            ad.refLength = ar_beams_storage[bi].refL;
-                            ar_animators.push_back(std::move(ad));
-                        }
-                        // else: unsupported source -> keep the structural beam (static), like a disabled animator
+
+                        hydrobeam_t hb;
+                        hb.hb_beam_index = static_cast<uint16_t>(bi);
+                        hb.hb_speed = ad.rate;
+                        hb.hb_ref_length = b.L;
+                        hb.hb_flags = 0;
+                        hb.hb_anim_flags = animFlags;
+                        hb.hb_anim_param = animParam;
+                        if (inertiaDefaults.start > 0.f && inertiaDefaults.stop > 0.f)
+                            applyInertia(inertiaDefaults, hb.hb_inertia, "animators");
+                        ar_hydros.push_back(hb);
+
+                        ad.beamIndex = bi;
+                        ad.refLength = b.L;
+                        ad.animFlags = animFlags;
+                        ad.animParam = animParam;
+                        ad.shortLimit = b.shortbound;
+                        ad.longLimit = b.longbound;
+                        ar_animators.push_back(std::move(ad));
                     }
                 }
             }
@@ -3174,6 +3333,9 @@ bool Actor::LoadFromTruckText(
         }
         if (hasEngOption)
             ar_engine->SetEngineOptions(eoInertia, eoType, eoClutch, eoCtime, eoStime, eoPstime, eoIrpm, eoSrpm, eoMaxMix, eoMinMix, eoBrake);
+        if (hasEngTurbo) // upstream order: engine, engoption, engturbo
+            ar_engine->SetTurboOptions(etVersion, etInertia, etNTurbos, etParams[0], etParams[1], etParams[2], etParams[3], etParams[4],
+                                       etParams[5], etParams[6], etParams[7], etParams[8], etParams[9], etParams[10]);
         ar_engine->startEngine();
     }
     else
@@ -3181,6 +3343,30 @@ bool Actor::LoadFromTruckText(
         // Trailers spawn with parking brakes engaged until coupled to a truck
         ar_parking_brake = true;
     }
+
+    // Dashboard inputs: upstream registers 'customdashboardinputs' before any flare is processed,
+    // so 'd' flares may reference custom inputs regardless of section order in the file.
+    ar_dashboard.Reset();
+    for (const auto& [name, dc] : customDashInputs)
+        ar_dashboard.RegisterCustomInput(name, dc);
+    for (auto& fl : ar_flares)
+    {
+        if (fl.type != 'd') continue;
+        fl.dashLink = ar_dashboard.GetLinkIDForName(fl.dashLinkName);
+        if (fl.dashLink >= 0 && ar_dashboard.GetDataType(fl.dashLink) != DC_BOOL)
+            fl.dashLink = -1; // upstream reads _getBool(): only bool inputs can light a flare
+    }
+    InitFlareRuntime();
+    for (auto& [idx, rt] : flareInertia)
+    {
+        if (idx >= ar_flare_rt.size()) continue;
+        ar_flare_rt[idx].usesInertia = rt.usesInertia;
+        ar_flare_rt[idx].inertia = rt.inertia;
+    }
+    m_odometer_total = 0.0;
+    m_odometer_user = 0.0;
+    ar_dash_locked = false;
+    ar_dash_ties_mode = 0;
 
     // Recalculate node masses exactly like Actor::recalculateNodeMasses()
     RecalculateNodeMasses();

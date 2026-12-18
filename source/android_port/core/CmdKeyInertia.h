@@ -56,4 +56,22 @@ private:
     std::string m_stop_function;
 };
 
+/// Upstream SimpleInertia: smooths an on/off input through start/stop splines (used by 'flares3'
+/// for incandescent-bulb fade). Without valid splines it degrades to a plain 0/1 output.
+class SimpleInertia
+{
+public:
+    void  SetSimpleDelay(CmdKeyInertiaConfig& cfg, float start_delay, float stop_delay, std::string start_function, std::string stop_function);
+    float CalcSimpleDelay(bool input, float dt);
+    void  Reset() { m_spline_time = 0.f; }
+    bool  IsConfigured() const { return m_start_spline != nullptr || m_stop_spline != nullptr; }
+
+private:
+    float               m_start_delay = 0.f;
+    float               m_stop_delay = 0.f;
+    float               m_spline_time = 0.f;
+    Ogre::SimpleSpline* m_start_spline = nullptr;
+    Ogre::SimpleSpline* m_stop_spline = nullptr;
+};
+
 } // namespace RoR

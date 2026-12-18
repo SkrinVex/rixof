@@ -251,6 +251,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_flare_states"), &RoRSimulationNode::get_flare_states);
     ClassDB::bind_method(D_METHOD("get_flare_states_for", "actor_idx"), &RoRSimulationNode::get_flare_states_for);
     ClassDB::bind_method(D_METHOD("get_lamp_emitters_for", "actor_idx"), &RoRSimulationNode::get_lamp_emitters_for);
+    ClassDB::bind_method(D_METHOD("get_lamp_signature_for", "actor_idx"), &RoRSimulationNode::get_lamp_signature_for);
     ClassDB::bind_method(D_METHOD("get_wheel_contacts_for", "actor_idx"), &RoRSimulationNode::get_wheel_contacts_for);
     ClassDB::bind_method(D_METHOD("get_speed_kmh"), &RoRSimulationNode::get_speed_kmh);
     ClassDB::bind_method(D_METHOD("get_engine_rpm"), &RoRSimulationNode::get_engine_rpm);
@@ -1914,6 +1915,7 @@ Array RoRSimulationNode::get_flexbody_infos_for(int actor_idx) const
         d["rest_up"] = Vector3(ru.x, ru.y, ru.z);
         d["index_count"] = static_cast<int>(fb.GetIndices().size());
         d["wheel_index"] = fb.GetWheelIndex();
+        d["camera_mode"] = fb.GetCameraMode();
         out.append(d);
     }
     return out;
@@ -1969,7 +1971,7 @@ Array RoRSimulationNode::get_prop_infos_for(int actor_idx) const
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return out;
-    auto appendProp = [&](const std::string& mname, bool isSteer) {
+    auto appendProp = [&](const std::string& mname, bool isSteer, int cameraMode) {
         auto it = a->ar_loaded_submeshes.find(mname);
         if (it == a->ar_loaded_submeshes.end() || it->second.empty()) return;
         PackedStringArray smats;
@@ -1980,6 +1982,7 @@ Array RoRSimulationNode::get_prop_infos_for(int actor_idx) const
         d["material"] = String(it->second[0].materialName.c_str());
         d["materials"] = smats;
         d["is_steering"] = isSteer;
+        d["camera_mode"] = cameraMode; // prop_camera_mode: -3 hidden, -2 always, -1 exterior, >=0 cinecam
         d["static_mesh"] = build_multi_surface_mesh(it->second);
         out.append(d);
     };
@@ -1989,12 +1992,12 @@ Array RoRSimulationNode::get_prop_infos_for(int actor_idx) const
         {
             // Authentic RoR dashboard+steeringwheel prop: render BOTH static dashboard (if present!) AND rotating wheel!
             if (!pd.meshName.empty() && pd.meshName != pd.steerMeshName)
-                appendProp(pd.meshName, false);
-            appendProp(pd.steerMeshName, true);
+                appendProp(pd.meshName, false, pd.cameraMode);
+            appendProp(pd.steerMeshName, true, pd.cameraMode);
         }
         else
         {
-            appendProp(pd.meshName, false);
+            appendProp(pd.meshName, false, pd.cameraMode);
         }
     }
     return out;
@@ -3727,62 +3730,18 @@ static std::string ToLowerAscii(std::string s)
 
 static bool ActorHasFrontHeadlightFlares(const RoR::Actor* a)
 {
-    if (!a || a->ar_num_nodes <= 0) return false;
-    const Ogre::Vector3 center = a->GetPosition();
-    Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
-    if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
-    for (const auto& fl : a->ar_flares)
-    {
-        if (fl.type != 'f') continue;
-        if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
-        const std::string lowMat = ToLowerAscii(fl.material);
-        if (lowMat.find("red") != std::string::npos || lowMat.find("tail") != std::string::npos ||
-            lowMat.find("brake") != std::string::npos || lowMat.find("amber") != std::string::npos ||
-            lowMat.find("blink") != std::string::npos)
-            continue;
-        const Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
-        const Ogre::Vector3 dx = a->ar_nodes[fl.xNode].AbsPosition - pRef;
-        const Ogre::Vector3 dy = a->ar_nodes[fl.yNode].AbsPosition - pRef;
-        const Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy;
-        if ((pos - center).dotProduct(fwd) > 0.15f)
-            return true;
-    }
-    return false;
+    return a && a->HasFrontHeadlightFlares();
 }
 
-static AuxLightRole ClassifyUserFlareRole(const RoR::Actor* a, size_t flareIdx, const RoR::Actor::FlareDef& fl, bool hasMainF)
+static AuxLightRole ClassifyUserFlareRole(const RoR::Actor* a, size_t flareIdx, const RoR::Actor::FlareDef& /*fl*/, bool hasMainF)
 {
-    std::string combined = ToLowerAscii(fl.material);
-    if (a)
+    switch (a->ClassifyUserFlare(flareIdx, hasMainF))
     {
-        for (const auto& [idx, mat] : a->ar_flare_materials)
-        {
-            if (idx == static_cast<int>(flareIdx))
-            {
-                combined += " ";
-                combined += ToLowerAscii(mat);
-            }
-        }
+    case RoR::Actor::UserFlareRole::BEACON:    return AuxLightRole::BEACON;
+    case RoR::Actor::UserFlareRole::MAIN_HIGH: return AuxLightRole::MAIN_HIGH;
+    case RoR::Actor::UserFlareRole::MAIN_LOW:  return AuxLightRole::MAIN_LOW;
+    case RoR::Actor::UserFlareRole::FOG:       return AuxLightRole::FOG;
     }
-    if (combined.find("beacon") != std::string::npos || combined.find("strobe") != std::string::npos ||
-        combined.find("police") != std::string::npos || combined.find("emergency") != std::string::npos ||
-        fl.controlNumber == 4 || fl.controlNumber == 5)
-        return AuxLightRole::BEACON;
-    if (combined.find("fog") != std::string::npos || combined.find("worklight") != std::string::npos)
-        return AuxLightRole::FOG;
-    if (combined.find("highbeam") != std::string::npos || combined.find("hibeam") != std::string::npos ||
-        combined.find("high_beam") != std::string::npos)
-        return AuxLightRole::MAIN_HIGH;
-    // Authentic RoR convention: 'u' flares are independent user auxiliary lights (Fog/Aux)!
-    // When a vehicle ALREADY has standard 'f' headlights, ALL non-beacon 'u' flares (u:1, u:2, u:3, u:6+)
-    // belong to the independent Fog/Aux Lights toggle rather than turning on with headlights!
-    // Only legacy trucks with ZERO 'f' front headlights map u:1/u:2 to low/high beams.
-    if (hasMainF)
-        return AuxLightRole::FOG;
-    if (fl.controlNumber == 1)
-        return AuxLightRole::MAIN_LOW;
-    if (fl.controlNumber == 2 || fl.controlNumber == 3)
-        return AuxLightRole::MAIN_HIGH;
     return AuxLightRole::FOG;
 }
 
@@ -3947,7 +3906,9 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
         const auto& fl = a->ar_flares[fi];
         const bool isMainType = (fl.type == 'f');
         const bool isUserType = (fl.type == 'u');
-        if (!isMainType && !isUserType) continue;
+        const bool isHighType = (fl.type == 'h'); // flares2/3 dedicated high beam
+        const bool isFogType = (fl.type == 'g');  // flares2/3 dedicated fog light
+        if (!isMainType && !isUserType && !isHighType && !isFogType) continue;
         const std::string lowMat = ToLowerAscii(fl.material);
         if (lowMat.find("red") != std::string::npos || lowMat.find("tail") != std::string::npos ||
             lowMat.find("brake") != std::string::npos || lowMat.find("beacon") != std::string::npos ||
@@ -3968,7 +3929,9 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
         if (ComputeFlareHealth(a, fl) <= 0.05f)
             continue;
         const float relUp = rel.dotProduct(up);
-        if (isUserType)
+        if (isHighType) { if (highOn) highFront.push_back(pos); }
+        else if (isFogType) { if (fogOn) fogFront.push_back(pos); }
+        else if (isUserType)
         {
             const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
             if (role == AuxLightRole::BEACON) continue;
@@ -4054,13 +4017,6 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
     if (!a || a->ar_num_nodes <= 0) return out;
 
     const bool headlights = a->AreHeadlightsOn();
-    const bool hasPower = a->HasIgnitionContact();
-    const bool braking = hasPower && (a->ar_brake > 0.1f);
-    const bool reversing = hasPower && (a->HasEngine() ? a->ar_engine->getGear() < 0 : a->ar_trailer_reverse_light);
-    const int  bMode = hasPower ? a->GetBlinkerMode() : 0;
-    const bool bPhase = a->GetBlinkerPhase();
-    const bool leftBlink = ((bMode == 1 || bMode == 3) && bPhase);
-    const bool rightBlink = ((bMode == 2 || bMode == 3) && bPhase);
     const Ogre::Vector3 center = a->GetPosition();
     Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
     if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
@@ -4083,24 +4039,15 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         Ogre::Vector3 outward = -nrm;
         Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.1f * fl.offsetZ * nrm;
 
-        bool active = false;
+        const float intensity = a->GetFlareIntensity(fi);
+        const bool active = intensity > 0.004f;
         Color col(1.0f, 1.0f, 0.9f, 1.0f);
-        String ftype;
-        if (fl.type == 'l')
+        String ftype = String::chr(fl.type);
+        switch (fl.type)
         {
-            active = leftBlink;
-            col = Color(1.0f, 0.42f, 0.0f, 1.0f);
-            ftype = "l";
-        }
-        else if (fl.type == 'r')
+        case 'l': case 'r': col = Color(1.0f, 0.42f, 0.0f, 1.0f); break;
+        case 'f':
         {
-            active = rightBlink;
-            col = Color(1.0f, 0.42f, 0.0f, 1.0f);
-            ftype = "r";
-        }
-        else if (fl.type == 'f')
-        {
-            active = headlights;
             std::string lowMat = ToLowerAscii(fl.material);
             bool isRear = ((pos - center).dotProduct(fwd) < 0.0f) || (lowMat.find("red") != std::string::npos);
             if (isRear)
@@ -4110,52 +4057,25 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
                 col = Color(1.0f, 0.96f, 0.84f, 1.0f);
                 hasFrontFlare = true;
             }
-            ftype = "f";
+            break;
         }
-        else if (fl.type == 'b')
-        {
-            active = braking;
-            col = Color(1.0f, 0.08f, 0.05f, 1.0f);
-            ftype = "b";
-        }
-        else if (fl.type == 'R')
-        {
-            active = reversing;
-            col = Color(0.96f, 0.98f, 1.0f, 1.0f);
-            ftype = "R";
-        }
-        else if (fl.type == 'u')
+        case 'h': col = Color(0.94f, 0.97f, 1.0f, 1.0f); hasFrontFlare = true; break;
+        case 'g': col = Color(1.0f, 0.92f, 0.74f, 1.0f); break;
+        case 't': col = Color(1.0f, 0.12f, 0.08f, 1.0f); break;
+        case 's': col = Color(1.0f, 0.95f, 0.85f, 1.0f); break;
+        case 'b': col = Color(1.0f, 0.08f, 0.05f, 1.0f); break;
+        case 'R': col = Color(0.96f, 0.98f, 1.0f, 1.0f); break;
+        case 'd': col = Color(1.0f, 0.55f, 0.08f, 1.0f); break;
+        case 'u':
         {
             const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
-            if (role == AuxLightRole::BEACON)
-            {
-                const bool strobeBlink = (fl.controlNumber == 5) ? (std::fmod(a->ar_beacon_timer, 0.42f) < 0.21f) : true;
-                active = hasPower && a->ar_beacons_on && strobeBlink;
-                col = Color(1.0f, 0.54f, 0.04f, 1.0f);
-                ftype = "s";
-            }
-            else if (role == AuxLightRole::FOG)
-            {
-                active = hasPower && a->ar_fog_lights_on;
-                col = Color(1.0f, 0.92f, 0.74f, 1.0f);
-                ftype = "u";
-            }
-            else if (role == AuxLightRole::MAIN_HIGH)
-            {
-                active = hasPower && (a->ar_headlight_mode >= 2);
-                col = Color(0.94f, 0.97f, 1.0f, 1.0f);
-                ftype = "f";
-            }
-            else
-            {
-                active = headlights;
-                col = Color(1.0f, 0.96f, 0.84f, 1.0f);
-                ftype = "f";
-            }
+            if (role == AuxLightRole::BEACON) { col = Color(1.0f, 0.54f, 0.04f, 1.0f); ftype = "s"; }
+            else if (role == AuxLightRole::FOG) { col = Color(1.0f, 0.92f, 0.74f, 1.0f); ftype = "u"; }
+            else if (role == AuxLightRole::MAIN_HIGH) { col = Color(0.94f, 0.97f, 1.0f, 1.0f); ftype = "f"; }
+            else { col = Color(1.0f, 0.96f, 0.84f, 1.0f); ftype = "f"; }
+            break;
         }
-        else
-        {
-            continue;
+        default: continue;
         }
 
         if (!active) continue;
@@ -4164,6 +4084,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         d["dir"] = Vector3(outward.x, outward.y, outward.z);
         d["color"] = col;
         d["size"] = static_cast<double>(fl.size);
+        d["intensity"] = static_cast<double>(intensity);
         d["type"] = ftype;
         out.append(d);
     }
@@ -4186,6 +4107,25 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
     return out;
 }
 
+int64_t RoRSimulationNode::get_lamp_signature_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return 0;
+    uint64_t h = 1469598103934665603ull; // FNV-1a over (index, quantised intensity) of lit flares
+    bool any = false;
+    for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
+    {
+        const int q = static_cast<int>(a->GetFlareIntensity(fi) * 31.0f + 0.5f);
+        if (q <= 0) continue;
+        any = true;
+        h = (h ^ static_cast<uint64_t>(fi * 64 + q)) * 1099511628211ull;
+    }
+    if (!any) return 0;
+    h = (h ^ static_cast<uint64_t>(a->ar_headlight_mode + 7)) * 1099511628211ull;
+    return static_cast<int64_t>(h & 0x3fffffffffffffffull) | 1;
+}
+
 Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
 {
     sync_step();
@@ -4193,13 +4133,6 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
 
-    const bool hasPower = a->HasEngine() ? a->HasIgnitionContact() : a->ar_trailer_has_power;
-    const bool braking = hasPower && (a->ar_brake > 0.1f);
-    const bool reversing = hasPower && (a->HasEngine() ? a->ar_engine->getGear() < 0 : a->ar_trailer_reverse_light);
-    const int  bMode = hasPower ? a->GetBlinkerMode() : 0;
-    const bool bPhase = a->GetBlinkerPhase();
-    const bool leftBlink = ((bMode == 1 || bMode == 3) && bPhase);
-    const bool rightBlink = ((bMode == 2 || bMode == 3) && bPhase);
 
     struct LampCluster
     {
@@ -4255,14 +4188,15 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         Ogre::Vector3 nrm = dy.crossProduct(dx).normalisedCopy();
         Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.05f * fl.offsetZ * nrm;
 
-        bool active = false;
+        // Lit state, blinking and flares3 fade come from the core (Actor::UpdateFlareRuntime).
+        const float intensity = a->GetFlareIntensity(fi);
+        bool active = intensity > 0.004f;
         char effType = fl.type;
         Color col(1.0f, 0.44f, 0.0f, 1.0f);
         float energy = 2.6f;
 
         if (fl.type == 'f' || fl.type == 't' || fl.type == 's')
         {
-            active = hasPower && a->ar_headlights_on;
             const bool isRearPos = (pos - actorCtr).dotProduct(actorFwd) < -0.35f;
             const bool isRedMat = (matLow.find("brake") != std::string::npos ||
                                    matLow.find("red") != std::string::npos ||
@@ -4277,11 +4211,11 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 col = Color(1.0f, 0.05f, 0.02f, 1.0f);
                 energy = 1.65f;
             }
-            else if (isAmberMat)
+            else if (isAmberMat || fl.type == 's')
             {
                 effType = 's';
-                col = Color(1.0f, 0.50f, 0.05f, 1.0f);
-                energy = 1.45f;
+                col = isAmberMat ? Color(1.0f, 0.50f, 0.05f, 1.0f) : Color(1.0f, 0.95f, 0.85f, 1.0f);
+                energy = isAmberMat ? 1.45f : 0.9f;
             }
             else
             {
@@ -4291,7 +4225,7 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 const bool isInnerAuxBulb = (fl.size > 0.01f && fl.size < 0.45f);
                 if (isInnerAuxBulb && hasOuterMainBulb)
                 {
-                    active = hasPower && (a->ar_headlight_mode >= 2);
+                    active = active && (a->ar_headlight_mode >= 2);
                     col = Color(0.92f, 0.97f, 1.0f, 1.0f);
                     energy = 4.60f;
                 }
@@ -4307,27 +4241,45 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
                 }
             }
         }
+        else if (fl.type == 'h')
+        {
+            effType = 'f';
+            col = Color(0.92f, 0.97f, 1.0f, 1.0f);
+            energy = 4.60f;
+        }
+        else if (fl.type == 'g')
+        {
+            effType = 'u';
+            col = Color(1.0f, 0.92f, 0.74f, 1.0f);
+            energy = 2.2f;
+        }
+        else if (fl.type == 'd')
+        {
+            // Dashboard-linked indicator lamp: colour follows its material name, default amber
+            effType = 'd';
+            if (matLow.find("red") != std::string::npos) col = Color(1.0f, 0.08f, 0.04f, 1.0f);
+            else if (matLow.find("green") != std::string::npos) col = Color(0.15f, 1.0f, 0.25f, 1.0f);
+            else if (matLow.find("blue") != std::string::npos) col = Color(0.2f, 0.45f, 1.0f, 1.0f);
+            else col = Color(1.0f, 0.55f, 0.08f, 1.0f);
+            energy = 1.2f;
+        }
         else if (fl.type == 'u')
         {
             const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
             if (role == AuxLightRole::BEACON)
             {
-                const bool strobeBlink = (fl.controlNumber == 5) ? (std::fmod(a->ar_beacon_timer, 0.42f) < 0.21f) : true;
-                active = hasPower && a->ar_beacons_on && strobeBlink;
                 effType = 's';
                 col = Color(1.0f, 0.54f, 0.04f, 1.0f);
                 energy = 2.4f;
             }
             else if (role == AuxLightRole::MAIN_HIGH)
             {
-                active = hasPower && (a->ar_headlight_mode >= 2);
                 effType = 'f';
                 col = Color(0.94f, 0.97f, 1.0f, 1.0f);
                 energy = 3.2f;
             }
             else if (role == AuxLightRole::MAIN_LOW)
             {
-                active = hasPower && (a->ar_headlight_mode >= 1);
                 effType = 'f';
                 const bool isAmberPark = (matLow.find("blink") != std::string::npos || matLow.find("amber") != std::string::npos);
                 col = isAmberPark ? Color(1.0f, 0.62f, 0.16f, 1.0f) : Color(1.0f, 0.96f, 0.90f, 1.0f);
@@ -4336,38 +4288,32 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
             else
             {
                 // Independent RoR Fog / Aux Light ('u' flare) — toggled ONLY by Fog Lights, distinct effType='u'!
-                active = hasPower && a->ar_fog_lights_on;
                 effType = 'u';
                 col = Color(1.0f, 0.92f, 0.74f, 1.0f);
                 energy = 2.2f;
             }
         }
-        else if (fl.type == 'l')
+        else if (fl.type == 'l' || fl.type == 'r')
         {
-            active = leftBlink;
-            col = Color(1.0f, 0.45f, 0.0f, 1.0f);
-            energy = 4.2f;
-        }
-        else if (fl.type == 'r')
-        {
-            active = rightBlink;
             col = Color(1.0f, 0.45f, 0.0f, 1.0f);
             energy = 4.2f;
         }
         else if (fl.type == 'b')
         {
-            active = braking;
             col = Color(1.0f, 0.05f, 0.02f, 1.0f);
             energy = 3.4f;
         }
         else if (fl.type == 'R')
         {
-            active = reversing;
             col = Color(0.95f, 0.98f, 1.0f, 1.0f);
             energy = 2.0f;
         }
+        else
+        {
+            active = false;
+        }
         if (!active) continue;
-        energy *= lampHealth;
+        energy *= lampHealth * intensity;
 
         int merged = -1;
         // Keep front headlight bulbs SEPARATE (6cm merge threshold) so dual-projector optics (e.g. MV4 outer+inner rings)
@@ -4676,6 +4622,11 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["redline_rpm"] = get_engine_redline_rpm();
     d["throttle"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getAcc()) : 0.0;
     d["brake"] = a ? static_cast<double>(a->ar_brake) : 0.0;
+    // Turbo: speed of the (last) turbo, like upstream SS_MOD_TURBO "turbo_rpm"; psi for the gauge; engturbo present
+    d["turbo_rpm"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getTurboRPM()) : 0.0;
+    d["turbo_psi"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getTurboPSI()) : 0.0;
+    d["has_engturbo"] = (a && a->ar_engine) ? a->ar_engine->isNewTurbo() : false;
+    d["speed_limit_kmh"] = a ? static_cast<double>(a->GetSpeedLimitKmh()) : 0.0;
     d["headlights"] = get_headlights_on();
     d["engine_running"] = is_engine_running();
     d["has_contact"] = has_ignition_contact();
@@ -6159,6 +6110,10 @@ Dictionary RoRSimulationNode::get_cruise_control_state() const
     const auto* a = m_world.GetActor();
     d["enabled"] = a ? a->IsCruiseControlActive() : false;
     d["target_kmh"] = a ? static_cast<double>(a->GetCruiseControlSpeedKmh()) : 0.0;
+    d["min_kmh"] = a ? static_cast<double>(a->CruiseMinSpeedMs() * 3.6f) : 20.0;
+    d["max_kmh"] = a ? static_cast<double>(a->CruiseMaxSpeedMs() * 3.6f) : 200.0;
+    d["autobrake"] = a ? a->ar_cc_can_brake : false;
+    d["speed_limit_kmh"] = a ? static_cast<double>(a->GetSpeedLimitKmh()) : 0.0;
     return d;
 }
 

@@ -15,6 +15,7 @@
 #include "SimConstants.h"
 #include "TorqueCurve.h"
 
+#include <algorithm>
 #include <deque>
 #include <vector>
 
@@ -86,6 +87,17 @@ public:
     float getWheelSpin() const { return m_cur_wheel_revolutions; }
 
     void setAcc(float val);
+    // Speed limiter ceiling for the throttle (1 = no limit), re-applied at the start of every engine update.
+    void  setAccLimit(float lim) { m_acc_limit = lim; }
+    float getAccLimit() const { return m_acc_limit; }
+    bool  isNewTurbo() const { return m_engine_has_turbo && m_engine_turbo_mode == NEW; }
+    // Like upstream SS_MOD_TURBO: the speed of the last turbo (upstream modulates the sound once per turbo, the last one wins).
+    float getTurboRPM() const
+    {
+        if (!m_engine_has_turbo) return 0.0f;
+        const int n = (m_engine_turbo_mode == NEW) ? std::clamp(m_num_turbos, 1, MAXTURBO) : 1;
+        return m_cur_turbo_rpm[n - 1];
+    }
     void autoSetAcc(float val);
     void setClutch(float clutch) { m_cur_clutch = clutch; }
     void setRPM(float rpm);
@@ -168,6 +180,8 @@ private:
     char  m_engine_type = 't';
     float m_braking_torque = 0.0f;
     float m_cur_acc = 0.0f;
+    float m_acc_limit = 1.0f;
+    bool  m_acc_limited = false;
     float m_cur_engine_rpm = 0.0f;
     float m_cur_engine_torque = 0.0f;
     float m_diff_ratio = 1.0f;

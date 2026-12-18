@@ -508,13 +508,15 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
     if (ar_blinker_mode != 0)
     {
         ar_blinker_timer += static_cast<float>(std::max(0.0, dtSec));
-        ar_blinker_phase = (std::fmod(ar_blinker_timer, 0.76f) < 0.38f);
+        ar_blinker_phase = (std::fmod(ar_blinker_timer, 2.0f * ar_blinker_half_period) < ar_blinker_half_period);
     }
     else
     {
         ar_blinker_timer = 0.0f;
         ar_blinker_phase = false;
     }
+    UpdateDashboardData(static_cast<float>(std::max(0.0, dtSec)));
+    UpdateFlareRuntime(static_cast<float>(std::max(0.0, dtSec)));
 
     if (ar_engine)
     {

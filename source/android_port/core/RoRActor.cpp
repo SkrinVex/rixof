@@ -119,7 +119,10 @@ void Actor::SoftReset()
     ar_brake = 0.0f;
     ar_cc_enabled = false;
     ar_cc_integral = 0.0f;
+    m_cc_brake = 0.0f;
     m_user_throttle = 0.0f;
+    m_user_brake = 0.0f;
+    if (ar_engine) ar_engine->setAccLimit(1.0f);
     for (int i = 0; i < ar_num_nodes; ++i)
     {
         ar_nodes[i].nd_scrape = 0.0f;
@@ -1425,7 +1428,8 @@ void Actor::SetThrottle(float throttle)
 
 void Actor::SetBrake(float brake)
 {
-    ar_brake = Math::Clamp(brake, 0.0f, 1.0f);
+    m_user_brake = Math::Clamp(brake, 0.0f, 1.0f);
+    ar_brake = std::max(m_user_brake, m_cc_brake);
 }
 
 void Actor::SetSteering(float steer, SteerInput src)
@@ -2142,42 +2146,143 @@ void Actor::CalcTriggersAndAnimators()
             ar_command_key[tr.longBoundKey].triggerInputValue = 1.0f;
     }
 
-    // 2. Evaluate RoR animators (telemetry-driven actuator beams)
-    for (auto& ad : ar_animators)
+    // Animators run as hydros with animation flags (Actor::CalcAnimators, called from CalcHydros).
+}
+
+
+// Upstream Actor::CalcAnimators (land-vehicle sources ported 1:1; aero/boat sources evaluate to their idle
+// values because Rixof vehicles have no aeroengines, wings or screwprops).
+void Actor::CalcAnimators(const hydrobeam_t& hydrobeam, float& cstate, int& div)
+{
+    const BitMask_t f = hydrobeam.hb_anim_flags;
+    const float param = hydrobeam.hb_anim_param;
+
+    // boat rudder / throttle (no screwprops -> 0)
+    if (f & ANIM_FLAG_BRUDDER) { cstate = 0.0f; div++; }
+    if (f & ANIM_FLAG_BTHROTTLE) { cstate = 0.0f; div++; }
+
+    if (ar_engine && (f & ANIM_FLAG_TORQUE))
     {
-        if (ad.beamIndex < 0 || ad.beamIndex >= ar_num_beams) continue;
-        beam_t& b = ar_beams[ad.beamIndex];
-        if (b.bm_disabled || b.bm_broken || ad.refLength < 1e-4f) continue;
-
-        float val = 0.0f;
-        if (ad.source == "throttle")
-            val = ar_engine ? ar_engine->getAcc() : 0.0f;
-        else if (ad.source == "brake")
-            val = ar_brake;
-        else if (ad.source == "steering")
-            val = ar_hydro_dir_state;
-        else if (ad.source == "speedo" || ad.source == "wheelspeed" || ad.source == "airspeed")
-            val = std::fabs(ar_wheel_speed);
-        else if (ad.source == "rpm")
-            val = ar_engine ? (ar_engine->getRPM() / std::max(1000.0f, ar_engine->getShiftUpRPM())) : 0.0f;
-        else if (ad.source == "clutch")
-            val = ar_engine ? ar_engine->getClutch() : 0.0f;
-        else if (ad.source == "gear")
-            val = ar_engine ? static_cast<float>(ar_engine->getGear()) : 0.0f;
-        else if (ad.source == "lights")
-            val = ar_headlights_on ? 1.0f : 0.0f;
-        else if (ad.source == "turbopsi")
-            val = ar_engine ? Math::Clamp(ar_engine->getAcc() * (ar_engine->getRPM() / std::max(1000.0f, ar_engine->getShiftUpRPM())), 0.0f, 1.0f) : 0.0f;
-
-        const float span = std::max(1e-4f, ad.upperLimit - ad.lowerLimit);
-        const float norm = Math::Clamp((val - ad.lowerLimit) / span, 0.0f, 1.0f);
-        const float targetRatio = ad.shortLimit + norm * (ad.longLimit - ad.shortLimit);
-        const float targetL = ad.refLength * Math::Clamp(targetRatio, 0.05f, 4.0f);
-        const float maxStep = std::max(0.0005f, std::fabs(ad.rate) * m_step_dt * ad.refLength);
-        const float diff = targetL - b.L;
-        if (std::fabs(diff) <= maxStep) b.L = targetL;
-        else b.L += (diff > 0.0f ? maxStep : -maxStep);
+        float torque = ar_engine->getCrankFactor();
+        if (torque <= 0.0f) torque = 0.0f;
+        if (torque >= m_anim_previous_crank) cstate -= torque / 10.0f;
+        else cstate = 0.0f;
+        if (cstate <= -1.0f) cstate = -1.0f;
+        m_anim_previous_crank = torque;
+        div++;
     }
+
+    if (ar_engine && (f & ANIM_FLAG_SHIFTER) && param == 3.0f) // sequential
+    {
+        const int shifter = ar_engine->getGear();
+        if (shifter > m_anim_previous_gear) { cstate = 1.0f; m_anim_shift_timer = 0.2f; }
+        if (shifter < m_anim_previous_gear) { cstate = -1.0f; m_anim_shift_timer = -0.2f; }
+        m_anim_previous_gear = shifter;
+        if (m_anim_shift_timer > 0.0f)
+        {
+            cstate = 1.0f;
+            m_anim_shift_timer = std::max(0.0f, m_anim_shift_timer - m_step_dt);
+        }
+        if (m_anim_shift_timer < 0.0f)
+        {
+            cstate = -1.0f;
+            m_anim_shift_timer = std::min(0.0f, m_anim_shift_timer + m_step_dt);
+        }
+        div++;
+    }
+    if (ar_engine && (f & ANIM_FLAG_SHIFTER) && param == 1.0f) // shifterman1, left/right
+    {
+        const int shifter = ar_engine->getGear();
+        if (!shifter) cstate = -0.5f;
+        else if (shifter < 0) cstate = 1.0f;
+        else cstate -= static_cast<int>((shifter - 1.0) / 2.0);
+        div++;
+    }
+    if (ar_engine && (f & ANIM_FLAG_SHIFTER) && param == 2.0f) // shifterman2, up/down
+    {
+        const int shifter = ar_engine->getGear();
+        cstate = 0.5f;
+        if (shifter < 0) cstate = 1.0f;
+        if (shifter > 0) cstate = static_cast<float>(shifter % 2);
+        div++;
+    }
+    if (ar_engine && (f & ANIM_FLAG_SHIFTER) && param == 4.0f) // shifterlin
+    {
+        const int shifter = ar_engine->getGear();
+        const int numgears = ar_engine->getNumGears();
+        cstate -= (shifter + 2.0f) / (numgears + 2.0f);
+        div++;
+    }
+    if (f & ANIM_FLAG_PBRAKE) { cstate -= ar_parking_brake ? 1.0f : 0.0f; div++; }
+    if (f & ANIM_FLAG_SPEEDO)
+    {
+        // upstream divides the wheel speed (m/s) by the speedo max (km/h) - kept as-is for identical motion
+        cstate -= ar_wheel_speed / ar_speedo_max_kph * 3.0f;
+        div++;
+    }
+    if (ar_engine && (f & ANIM_FLAG_TACHO)) { cstate -= ar_engine->getRPM() / ar_engine->getShiftUpRPM(); div++; }
+    if (ar_engine && (f & ANIM_FLAG_TURBO)) { cstate -= ar_engine->getTurboPSI() * 3.34f / 67.0f; div++; }
+    if (f & ANIM_FLAG_BRAKE) { cstate -= ar_brake; div++; }
+    if (ar_engine && (f & ANIM_FLAG_ACCEL)) { cstate -= ar_engine->getAcc() + 0.06f; div++; }
+    if (ar_engine && (f & ANIM_FLAG_CLUTCH)) { cstate -= std::fabs(1.0f - ar_engine->getClutch()); div++; }
+    // aeroengine sources (ANIM_FLAG_RPM/THROTTLE/AETORQUE/AEPITCH/AESTATUS) need an aeroengine: none here
+
+    const Vector3 n0vel = ar_nodes[0].Velocity;
+    const float n0y = ar_nodes[0].AbsPosition.y;
+    if (f & ANIM_FLAG_AIRSPEED)
+    {
+        const float groundKt = n0vel.length() * 1.9438f;
+        const float airpressure = 101325.0f * std::pow(1.0f - 0.0065f * n0y / 288.15f, 5.24947f);
+        const float airdensity = airpressure * 0.0000120896f;
+        cstate -= groundKt * std::sqrt(airdensity / 1.225f) / 100.0f;
+        div++;
+    }
+    if (f & ANIM_FLAG_VVI)
+    {
+        cstate -= n0vel.y * 196.85f / 6000.0f;
+        cstate = Math::Clamp(cstate, -1.0f, 1.0f);
+        div++;
+    }
+    if (f & ANIM_FLAG_ALTIMETER)
+    {
+        if (param == 3.0f)
+        {
+            const float alt = (n0y * 1.1811f) / 360.0f;
+            cstate -= alt - static_cast<int>(alt);
+        }
+        if (param == 2.0f)
+        {
+            const float alt = n0y * 1.1811f / 3600.0f;
+            cstate -= alt - static_cast<int>(alt);
+            if (cstate <= -1.0f) cstate = -1.0f;
+        }
+        if (param == 1.0f)
+        {
+            cstate -= n0y * 1.1811f / 36000.0f;
+            if (cstate <= -1.0f) cstate = -1.0f;
+        }
+        div++;
+    }
+    if (f & ANIM_FLAG_AOA) { cstate = Math::Clamp(cstate, -1.0f, 1.0f); div++; } // no wings -> aoa 0
+    if (f & ANIM_FLAG_ROLL)
+    {
+        const Vector3 rollv = GetCameraRoll();
+        const Vector3 dirv = GetCameraDir();
+        const Vector3 upv = dirv.crossProduct(-rollv);
+        float rollangle = Radian(std::asin(Math::Clamp(rollv.dotProduct(Vector3::UNIT_Y), -1.0f, 1.0f))).valueDegrees();
+        if (upv.y < 0) rollangle = 180.0f - rollangle;
+        cstate = rollangle / 180.0f;
+        if (cstate >= 1.0f) cstate = cstate - 2.0f;
+        div++;
+    }
+    if (f & ANIM_FLAG_PITCH)
+    {
+        const Vector3 dirv = GetCameraDir();
+        cstate = Radian(std::asin(Math::Clamp(dirv.dotProduct(Vector3::UNIT_Y), -1.0f, 1.0f))).valueDegrees() / 90.0f;
+        div++;
+    }
+    if (f & ANIM_FLAG_AIRBRAKE) { div++; }               // airbrake intensity 0
+    if (f & ANIM_FLAG_FLAP) { cstate = 0.0f; div++; }   // FLAP_ANGLES[0]
 }
 
 void Actor::RecordLocalScrape(NodeNum_t nodeIdx, const Vector3& worldPos, const Vector3& worldVel, float intensity, float radius)
@@ -2788,7 +2893,9 @@ void Actor::ToggleCruiseControl()
     else
     {
         const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
-        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, 8.333f), 5.556f, 55.556f); // 20..200 km/h (default >= 30 km/h)
+        // Default: at least 30 km/h; a 'cruisecontrol' directive lets it engage down to its min speed.
+        const float floorMs = ar_cc_has_directive ? CruiseMinSpeedMs() : 8.333f;
+        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, floorMs), CruiseMinSpeedMs(), CruiseMaxSpeedMs());
         ar_cc_integral = 0.0f;
         ar_cc_enabled = true;
     }
@@ -2804,10 +2911,11 @@ void Actor::SetCruiseControl(bool enabled, float targetSpeedMs)
         return;
     }
     const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
-    if (targetSpeedMs > 0.5f)
-        ar_cc_target_speed_ms = Math::Clamp(targetSpeedMs, 5.556f, 55.556f);
-    else if (ar_cc_target_speed_ms < 5.556f)
-        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, 8.333f), 5.556f, 55.556f);
+    const float floorMs = ar_cc_has_directive ? CruiseMinSpeedMs() : 8.333f;
+    if (targetSpeedMs > 0.0f)
+        ar_cc_target_speed_ms = Math::Clamp(targetSpeedMs, CruiseMinSpeedMs(), CruiseMaxSpeedMs());
+    else if (ar_cc_target_speed_ms < CruiseMinSpeedMs())
+        ar_cc_target_speed_ms = Math::Clamp(std::max(curSpeed, floorMs), CruiseMinSpeedMs(), CruiseMaxSpeedMs());
     ar_cc_integral = 0.0f;
     ar_cc_enabled = true;
 }
@@ -2815,7 +2923,7 @@ void Actor::SetCruiseControl(bool enabled, float targetSpeedMs)
 void Actor::AdjustCruiseSpeed(float deltaKmh)
 {
     const float curKmh = ar_cc_target_speed_ms * 3.6f;
-    ar_cc_target_speed_ms = Math::Clamp((curKmh + deltaKmh) / 3.6f, 5.556f, 55.556f);
+    ar_cc_target_speed_ms = Math::Clamp((curKmh + deltaKmh) / 3.6f, CruiseMinSpeedMs(), CruiseMaxSpeedMs());
 }
 
 bool Actor::RepairInPlaceStep(float dtSec)

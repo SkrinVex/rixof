@@ -171,3 +171,38 @@ void CmdKeyInertiaConfig::LoadDefaultInertiaModelsFromFile(const std::string& pa
     oss << ifs.rdbuf();
     LoadDefaultInertiaModelsFromText(oss.str());
 }
+
+// -------------------------- Simple inertia (upstream port) --------------------------
+
+namespace RoR {
+
+void SimpleInertia::SetSimpleDelay(CmdKeyInertiaConfig& cfg, float start_delay, float stop_delay, std::string start_function, std::string stop_function)
+{
+    // Upstream keeps 0 for non-positive delays; a 0 delay means "instant" here (upstream would divide by 0).
+    m_start_delay = (start_delay > 0.f) ? start_delay : 0.f;
+    m_stop_delay = (stop_delay > 0.f) ? stop_delay : 0.f;
+    m_start_spline = cfg.GetSplineByName(start_function);
+    m_stop_spline = cfg.GetSplineByName(stop_function);
+    m_spline_time = 0.f;
+}
+
+float SimpleInertia::CalcSimpleDelay(bool input, float dt)
+{
+    if (input)
+    {
+        if (m_spline_time < 1.f)
+            m_spline_time = (m_start_delay > 0.f) ? std::min(1.f, m_spline_time + dt / m_start_delay) : 1.f;
+    }
+    else
+    {
+        if (m_spline_time > 0.f)
+            m_spline_time = (m_stop_delay > 0.f) ? std::max(0.f, m_spline_time - dt / m_stop_delay) : 0.f;
+    }
+
+    // If a spline isn't set, return plain 0/1 (no inertia) like upstream.
+    if (input)
+        return m_start_spline ? m_start_spline->interpolate(m_spline_time).y : 1.f;
+    return m_stop_spline ? m_stop_spline->interpolate(m_spline_time).y : 0.f;
+}
+
+} // namespace RoR

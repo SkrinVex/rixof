@@ -32,6 +32,8 @@ add_library(ror_core STATIC
     core/RoRWorld.cpp
     core/TorqueCurve.cpp
     core/RoRTruckCompat.cpp
+    core/RoRDashboardData.cpp
+    core/RoRActorLights.cpp
     core/MechanismProbe.cpp
 )
 

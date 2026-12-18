@@ -675,6 +675,9 @@ end
 	await _test_about_and_licenses(main)
 	await _test_time_of_day(main)
 	_test_wav_loop_bounds()
+	_test_turbo_soundscript_modulation()
+	_test_camera_mode_visibility(main)
+	await _test_lamp_signature(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
 	await _test_paint_and_skins(main)
@@ -719,6 +722,55 @@ func _test_wav_loop_bounds() -> void:
 		if VA.wav_safe_loop_end(w) != frames - 1:
 			ok = false
 	check(ok, "Looped WAV loop_end stays inside the sample data (frames - 1)")
+
+func _test_turbo_soundscript_modulation() -> void:
+	# default_turbo-style soundscript: gain = 1.852E-12 * v^2 (square term must survive parsing),
+	# pitch = v / ref with the upstream pitchgain cutoff below ref/5.
+	var VA = load("res://scripts/VehicleAudio.gd")
+	check(is_equal_approx(float("1.852E-12"), 1.852e-12), "Soundscript factors parse scientific notation (1.852E-12)")
+	var cfg := {"pitch_source": "turbo_rpm", "gain_source": "turbo_rpm", "pitch_factors": [0.0, 1.0], "gain_factors": [0.0, 0.0, 1.852e-12]}
+	var hi: Dictionary = VA.turbo_modulation(cfg, 200000.0, 400000.0)
+	check(not hi.is_empty() and is_equal_approx(float(hi["pitch"]), 2.0) and absf(float(hi["gain"]) - 0.2963) < 0.001, "Turbo soundscript modulation follows upstream (pitch=v/ref, gain=sq*v^2)")
+	var lo: Dictionary = VA.turbo_modulation(cfg, 200000.0, 30000.0)
+	check(not lo.is_empty() and float(lo["gain"]) == 0.0, "Turbo sound is cut below ref_pitch/5 (pitchgain cutoff)")
+	check(VA.turbo_modulation({"pitch_source": "engine_rpm"}, 1000.0, 5000.0).is_empty(), "Non-turbo soundscripts fall back to the heuristic turbo loop")
+
+func _test_camera_mode_visibility(main: Node) -> void:
+	# prop_camera_mode / flexbody_camera_mode semantics (upstream CAMERA_MODE_*)
+	var ok: bool = main.ror_camera_mode_visible(-2, false, 0) and main.ror_camera_mode_visible(-2, true, 1) \
+		and not main.ror_camera_mode_visible(-3, false, 0) and not main.ror_camera_mode_visible(-3, true, 0) \
+		and main.ror_camera_mode_visible(-1, false, 0) and not main.ror_camera_mode_visible(-1, true, 0) \
+		and main.ror_camera_mode_visible(1, true, 1) and not main.ror_camera_mode_visible(1, true, 0) \
+		and not main.ror_camera_mode_visible(0, false, 0)
+	check(ok, "prop/flexbody camera modes: -3 hidden, -2 always, -1 exterior only, N only in cinecam N")
+
+func _test_lamp_signature(main: Node, sim: Node) -> void:
+	# Lamp emitter uploads are gated by the core flare-intensity signature: dark -> 0, lit -> non-zero and changes.
+	var idx: int = sim.get_active_vehicle_index()
+	var was_paused: bool = sim.is_paused()
+	sim.set_paused(false)
+	sim.set_ignition_contact(true)
+	sim.set_headlight_mode(0)
+	sim.set_fog_lights(false)
+	_step(sim, 0.5)
+	await _wait(1)
+	var sig_dark: int = sim.get_lamp_signature_for(idx)
+	sim.set_headlight_mode(1)
+	_step(sim, 0.5)
+	await _wait(1)
+	var sig_low: int = sim.get_lamp_signature_for(idx)
+	sim.set_headlight_mode(2)
+	_step(sim, 0.5)
+	await _wait(1)
+	var sig_high: int = sim.get_lamp_signature_for(idx)
+	var emitters: Array = sim.get_lamp_emitters_for(idx)
+	check(sig_low != 0 and sig_high != 0 and sig_low != sig_high, "Lamp signature reacts to headlight mode (low=%d high=%d)" % [sig_low, sig_high])
+	check(not emitters.is_empty(), "Lit headlights produce lamp emitters (%d)" % emitters.size())
+	sim.set_headlight_mode(0)
+	_step(sim, 0.5)
+	await _wait(1)
+	check(sim.get_lamp_signature_for(idx) == sig_dark, "Lamp signature returns to its dark value after switching lights off")
+	sim.set_paused(was_paused)
 
 func _test_time_of_day(main: Node) -> void:
 	var L = main.LIGHTING

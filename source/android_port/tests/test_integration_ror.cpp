@@ -117,6 +117,315 @@ static void verifyVehicleDrivingCycle(RoRWorld& world, const std::string& truckP
     assert(!beamLines.empty());
 }
 
+// .truck engine directives that used to be ignored: speedlimiter, cruisecontrol (min speed + autobrake), engturbo.
+// Each one is checked against the same car without the line, on the flat pad.
+static std::string withDirectives(const std::string& truck, const std::string& extra)
+{
+    const size_t endPos = truck.rfind("\nend");
+    assert(endPos != std::string::npos);
+    return truck.substr(0, endPos + 1) + extra + "\n" + truck.substr(endPos + 1);
+}
+
+static Actor* spawnOnPad(RoRWorld& world, const std::string& text)
+{
+    assert(world.LoadVehicleFromText(text, "kurogane_s86_gt.truck", Vector3(55.0f, 0.0f, 30.0f)));
+    Actor* a = world.GetActor();
+    assert(a && a->ar_engine);
+    world.StepExactSubsteps(2000);
+    a->SetParkingBrake(false);
+    a->SetReverse(false);
+    a->SetBrake(0.0f);
+    a->SetSteering(0.0f);
+    return a;
+}
+
+static void verifyEngineDirectives(RoRWorld& world, const std::string& s86)
+{
+    // --- speedlimiter (m/s, like upstream: compared with wheel speed) ---
+    Actor* free = spawnOnPad(world, s86);
+    free->SetThrottle(1.0f);
+    world.StepExactSubsteps(16000); // 8 s
+    const float freeTop = free->GetSpeedMs();
+    assert(!free->HasSpeedLimiter());
+
+    Actor* lim = spawnOnPad(world, withDirectives(s86, "speedlimiter 12.5"));
+    assert(lim->HasSpeedLimiter() && std::fabs(lim->GetSpeedLimitKmh() - 45.0f) < 0.01f);
+    lim->SetThrottle(1.0f);
+    float limPeak = 0.0f;
+    for (int i = 0; i < 48; ++i) { world.StepExactSubsteps(500); limPeak = std::max(limPeak, lim->GetSpeedMs()); }
+    const float limTop = lim->GetSpeedMs();
+    std::cout << "  speedlimiter 12.5 m/s: free=" << freeTop << " m/s, limited=" << limTop << " m/s (peak " << limPeak
+              << "), throttle cap=" << lim->ar_engine->getAccLimit() << std::endl;
+    assert(freeTop > 15.0f);                       // the car is clearly faster without it
+    // Holds the limit (12 s). The adaptive automatic (upstream) upshifts at the part throttle the limiter
+    // leaves, and the clutch re-engaging gives a short overshoot of under 2 m/s, then it settles again.
+    assert(std::fabs(limTop - 12.5f) < 1.0f);
+    assert(limPeak < 12.5f + 2.2f);
+    // Below the limit the cap lifts again at once (does not stick after the speed drops).
+    lim->SetThrottle(0.0f);
+    lim->SetBrake(1.0f);
+    world.StepExactSubsteps(8000);
+    lim->SetBrake(0.0f);
+    lim->SetThrottle(1.0f);
+    world.StepExactSubsteps(20);
+    assert(lim->GetSpeedMs() < 6.0f && lim->ar_engine->getAccLimit() > 0.99f);
+    const auto* slc = lim->ar_compat.Find("speedlimiter");
+    assert(slc && slc->status == CompatStatus::Supported);
+
+    // --- cruisecontrol <min speed>, <autobrake> ---
+    // Default (no directive): engages at >= 30 km/h, never brakes.
+    Actor* cc0 = spawnOnPad(world, s86);
+    cc0->SetThrottle(0.5f);
+    world.StepExactSubsteps(1200);
+    cc0->SetThrottle(0.0f);
+    cc0->SetCruiseControl(true);
+    assert(cc0->IsCruiseControlActive() && cc0->ar_cc_target_speed_ms >= 8.3f);
+    cc0->SetCruiseControl(true, 3.0f);
+    assert(cc0->ar_cc_target_speed_ms > 5.5f); // clamped to the 20 km/h default floor
+
+    Actor* cc = spawnOnPad(world, withDirectives(s86, "cruisecontrol 2.0, 1"));
+    assert(cc->ar_cc_has_directive && cc->ar_cc_can_brake && std::fabs(cc->CruiseMinSpeedMs() - 2.0f) < 1e-4f);
+    cc->SetThrottle(1.0f);
+    world.StepExactSubsteps(8000); // ~4 s of full throttle
+    const float fast = cc->GetSpeedMs();
+    cc->SetThrottle(0.0f);
+    cc->SetCruiseControl(true, 4.0f);
+    assert(cc->IsCruiseControlActive() && std::fabs(cc->ar_cc_target_speed_ms - 4.0f) < 1e-4f);
+    float maxCcBrake = 0.0f;
+    for (int i = 0; i < 24; ++i) { world.StepExactSubsteps(500); maxCcBrake = std::max(maxCcBrake, cc->ar_brake); }
+    const float held = cc->GetSpeedMs();
+    std::cout << "  cruisecontrol 2.0,1: from " << fast << " m/s to target 4 -> " << held << " m/s, autobrake peak="
+              << maxCcBrake << ", still on=" << cc->IsCruiseControlActive() << std::endl;
+    assert(fast > 9.0f);
+    assert(maxCcBrake > 0.2f);               // autobrake engaged ...
+    assert(cc->IsCruiseControlActive());     // ... without cancelling the cruise control
+    assert(std::fabs(held - 4.0f) < 1.5f);   // and brought the car down to the set speed
+    // The player's own brake still cancels it and the autobrake share is released.
+    cc->SetBrake(0.5f);
+    world.StepExactSubsteps(4);
+    assert(!cc->IsCruiseControlActive());
+    cc->SetBrake(0.0f);
+    world.StepExactSubsteps(4);
+    assert(cc->ar_brake == 0.0f);
+    const auto* ccc = cc->ar_compat.Find("cruisecontrol");
+    assert(ccc && ccc->status == CompatStatus::Supported);
+    // Same car, autobrake off: no brake from the cruise control.
+    Actor* ccNb = spawnOnPad(world, withDirectives(s86, "cruisecontrol 2.0, 0"));
+    ccNb->SetThrottle(1.0f);
+    world.StepExactSubsteps(8000);
+    ccNb->SetThrottle(0.0f);
+    ccNb->SetCruiseControl(true, 4.0f);
+    float nbBrake = 0.0f;
+    for (int i = 0; i < 8; ++i) { world.StepExactSubsteps(500); nbBrake = std::max(nbBrake, ccNb->ar_brake); }
+    assert(nbBrake == 0.0f);
+
+    // --- speedlimiter caps the cruise set speed ---
+    Actor* ccl = spawnOnPad(world, withDirectives(s86, "speedlimiter 10\ncruisecontrol 2.0, 0"));
+    ccl->SetCruiseControl(true, 30.0f);
+    assert(std::fabs(ccl->ar_cc_target_speed_ms - 10.0f) < 1e-4f);
+
+    // --- engturbo ---
+    // Version 1: param1 = extra torque. The car must pull harder than without it.
+    Actor* base = spawnOnPad(world, s86);
+    assert(!base->ar_engine->isNewTurbo());
+    base->SetThrottle(1.0f);
+    world.StepExactSubsteps(5000);
+    const float baseSpeed = base->GetSpeedMs();
+    Actor* t1 = spawnOnPad(world, withDirectives(s86, "engturbo\n1, 1, 1, 120"));
+    assert(t1->ar_engine->isNewTurbo());
+    t1->SetThrottle(1.0f);
+    world.StepExactSubsteps(5000);
+    const float t1Speed = t1->GetSpeedMs();
+    const float t1Rpm = t1->ar_engine->getTurboRPM();
+    std::cout << "  engturbo v1 (+120 Nm): 2.5 s speed " << baseSpeed << " -> " << t1Speed << " m/s, turbo rpm=" << t1Rpm
+              << ", psi=" << t1->ar_engine->getTurboPSI() << std::endl;
+    assert(t1Speed > baseSpeed + 0.3f);
+    assert(t1Rpm > 1000.0f);
+    const auto* etc = t1->ar_compat.Find("engturbo");
+    assert(etc && etc->status == CompatStatus::Supported && etc->entries == 1);
+    // Version 2: pressure model (max psi, operating rpm, BOV, wastegate). Boost builds under load, is bounded.
+    Actor* t2 = spawnOnPad(world, withDirectives(s86, "engturbo\n2, 1, 1, 15, 2500, 1, 5, 1, 12, 0.05"));
+    assert(t2->ar_engine->isNewTurbo());
+    t2->SetThrottle(1.0f);
+    float maxPsi = 0.0f;
+    for (int i = 0; i < 10; ++i) { world.StepExactSubsteps(500); maxPsi = std::max(maxPsi, t2->ar_engine->getTurboPSI()); }
+    std::cout << "  engturbo v2 (15 psi, wastegate 12): peak psi=" << maxPsi << ", rpm=" << t2->ar_engine->getRPM() << std::endl;
+    assert(maxPsi > 2.0f && maxPsi < 16.0f && std::isfinite(maxPsi));
+    assert(t2->GetSpeedMs() > baseSpeed * 0.8f);
+}
+
+// flares2/flares3 light types, blink delays, 'd' (dashboard-linked) flares, flares3 inertia and the
+// dashboard input registry (customdashboardinputs), on the S86 with extra flares appended.
+static void verifyFlaresAndDashboard(RoRWorld& world, const std::string& s86)
+{
+    Actor* plain = spawnOnPad(world, s86);
+    const size_t base = plain->ar_flares.size();
+    // S86 sets its blinkers to 300 ms: the shared blinker phase follows it
+    assert(std::fabs(plain->ar_blinker_half_period - 0.30f) < 1e-4f);
+
+    const std::string extra =
+        "customdashboardinputs\n"
+        "my_lamp, bool\n"
+        "my_gauge, float\n"
+        "set_inertia_defaults 0.5, 0.5, linear, linear\n"
+        "flares3\n"
+        "5, 9, 4, -0.9, 0.5, 0.3, h, -1, 0, 0.3 default\n"        // base+0 high beam
+        "5, 9, 4, -0.9, 0.5, 0.3, g, -1, 0, 0.3 default\n"        // base+1 fog
+        "5, 9, 4, -0.9, 0.5, 0.3, d, parkingbrake, 0, 0.1 default\n" // base+2
+        "5, 9, 4, -0.9, 0.5, 0.3, d, my_lamp, 0, 0.1 default\n"   // base+3 custom input
+        "5, 9, 4, -0.9, 0.5, 0.3, d, my_gauge, 0, 0.1 default\n"  // base+4 float input -> never lit
+        "5, 9, 4, -0.9, 0.5, 0.3, d, no_such_input, 0, 0.1 default\n" // base+5 invalid -> never lit
+        "set_inertia_defaults -1\n"
+        "flares2\n"
+        "5, 9, 4, -0.9, 0.5, 0.3, b, -1, 200, 0.1 default\n"      // base+6 brake light blinking at 200 ms
+        "5, 9, 4, -0.9, 0.5, 0.3, u, 12, 0, 0.1 default\n";      // base+7 legacy parking-brake lamp -> 'd'
+    Actor* a = spawnOnPad(world, withDirectives(s86, extra));
+    assert(a->ar_flares.size() == base + 8);
+    DashboardData& dd = a->ar_dashboard;
+    assert(dd.GetLinkIDForName("rpm") == DD_ENGINE_RPM);
+    assert(dd.GetLinkIDForName("my_lamp") == DD_MAX);
+    assert(dd.GetLinkIDForName("my_gauge") == DD_MAX + 1);
+    assert(dd.GetDataType(DD_MAX + 1) == DC_FLOAT);
+    assert(dd.RegisterCustomInput("rpm", DC_FLOAT) == -1); // name conflict, like upstream
+    assert(a->ar_flares[base + 2].dashLink == DD_PARKINGBRAKE);
+    assert(a->ar_flares[base + 3].dashLink == DD_MAX);
+    assert(a->ar_flares[base + 4].dashLink == -1);
+    assert(a->ar_flares[base + 5].dashLink == -1);
+    assert(a->ar_flares[base + 7].type == 'd' && a->ar_flares[base + 7].dashLink == DD_PARKINGBRAKE);
+    assert(a->ar_flare_rt[base + 0].usesInertia && !a->ar_flare_rt[base + 6].usesInertia);
+
+    // Dashboard inputs follow the vehicle
+    world.StepExactSubsteps(200);
+    assert(dd.GetBool(DD_ENGINE_RUNNING) && !dd.GetBool(DD_ENGINE_OFF));
+    assert(std::fabs(dd.GetFloat(DD_ENGINE_RPM) - a->ar_engine->getRPM()) < 1.0f);
+    assert(dd.GetInt(DD_ENGINE_NUM_GEAR) == a->ar_engine->getNumGears());
+    assert(!dd.GetBool(DD_PARKINGBRAKE));
+
+    // flares3 inertia (0.5 s linear): parking brake lamp ramps up, the flares2 copy switches instantly
+    a->SetParkingBrake(true);
+    world.StepExactSubsteps(100); // 0.05 s
+    const float rampUp = a->GetFlareIntensity(base + 2);
+    std::cout << "  flares3 inertia: 50 ms after switch-on intensity=" << rampUp
+              << ", flares2 copy=" << a->GetFlareIntensity(base + 7) << std::endl;
+    assert(dd.GetBool(DD_PARKINGBRAKE));
+    assert(rampUp > 0.02f && rampUp < 0.3f);
+    assert(a->GetFlareIntensity(base + 7) == 1.0f);
+    world.StepExactSubsteps(1200); // 0.6 s
+    assert(a->GetFlareIntensity(base + 2) > 0.999f);
+    a->SetParkingBrake(false);
+    world.StepExactSubsteps(500); // 0.25 s
+    const float rampDown = a->GetFlareIntensity(base + 2);
+    std::cout << "  flares3 inertia: 250 ms after switch-off intensity=" << rampDown << std::endl;
+    assert(rampDown > 0.3f && rampDown < 0.7f);
+    assert(a->GetFlareIntensity(base + 7) == 0.0f);
+    world.StepExactSubsteps(800);
+    assert(a->GetFlareIntensity(base + 2) == 0.0f);
+
+    // Custom dashboard input drives its 'd' flare; float / unknown inputs never light
+    dd.SetBool(DD_MAX, true);
+    dd.SetFloat(DD_MAX + 1, 5.0f);
+    world.StepExactSubsteps(1200);
+    assert(a->GetFlareIntensity(base + 3) > 0.999f);
+    assert(a->GetFlareIntensity(base + 4) == 0.0f && a->GetFlareIntensity(base + 5) == 0.0f);
+
+    // h = high beam only, g = fog lights
+    a->SetHeadlightMode(1);
+    world.StepExactSubsteps(1200);
+    assert(a->GetFlareIntensity(base + 0) == 0.0f);
+    assert(dd.GetBool(DD_HEADLIGHTS) && !dd.GetBool(DD_HIGHBEAMS));
+    a->SetHeadlightMode(2);
+    a->SetFogLights(true);
+    world.StepExactSubsteps(1200);
+    assert(a->GetFlareIntensity(base + 0) > 0.999f && a->GetFlareIntensity(base + 1) > 0.999f);
+    assert(dd.GetBool(DD_HIGHBEAMS) && dd.GetBool(DD_FOGLIGHTS));
+
+    // Blink delay 200 ms on a brake light: toggles ~every 0.2 s while braking
+    a->SetBrake(1.0f);
+    int toggles = 0;
+    bool last = a->GetFlareIntensity(base + 6) > 0.5f;
+    for (int i = 0; i < 100; ++i) // 1 s in 10 ms frames
+    {
+        world.StepExactSubsteps(20);
+        const bool on = a->GetFlareIntensity(base + 6) > 0.5f;
+        if (on != last) toggles++;
+        last = on;
+    }
+    std::cout << "  blink 200 ms: " << toggles << " toggles in 1 s" << std::endl;
+    assert(toggles >= 4 && toggles <= 6);
+    a->SetBrake(0.0f);
+
+    // Blinkers: flare lit state follows the shared phase, dashboard lamp matches the flare
+    a->SetBlinkerMode(1);
+    int leftOnFrames = 0, mismatches = 0;
+    size_t leftIdx = SIZE_MAX;
+    for (size_t i = 0; i < base; ++i) if (a->ar_flares[i].type == 'l') { leftIdx = i; break; }
+    assert(leftIdx != SIZE_MAX);
+    for (int i = 0; i < 120; ++i)
+    {
+        world.StepExactSubsteps(20);
+        const bool on = a->GetFlareIntensity(leftIdx) > 0.5f;
+        leftOnFrames += on ? 1 : 0;
+        if (on != dd.GetBool(DD_SIGNAL_TURNLEFT)) mismatches++;
+    }
+    std::cout << "  left blinker lit in " << leftOnFrames << "/120 frames, dashboard mismatches=" << mismatches << std::endl;
+    assert(leftOnFrames > 40 && leftOnFrames < 80 && mismatches == 0);
+    a->SetBlinkerMode(0);
+
+    // No power -> every lamp dark
+    a->SetHeadlightMode(0);
+    a->SetFogLights(false);
+    world.StepExactSubsteps(1200);
+    for (size_t i = 0; i < a->ar_flares.size(); ++i)
+    {
+        if (a->ar_flares[i].type == 'd') continue; // parking-brake lamps may still be lit
+        assert(a->GetFlareIntensity(i) == 0.0f);
+    }
+
+    const auto* f3 = a->ar_compat.Find("flares3");
+    assert(f3 && f3->status == CompatStatus::Supported);
+}
+
+// Animators (upstream: hydro beams driven by vehicle state, Actor::CalcAnimators)
+static void verifyAnimators(RoRWorld& world, const std::string& s86)
+{
+    const std::string extra =
+        "set_inertia_defaults -1\n"
+        "animators\n"
+        "5, 9, 0.5, parking\n"                    // parking brake on -> cstate -1 -> L = ref * 1.5
+        "5, 4, -1.0, brakes | shortlimit:0.2\n"   // brake 1 -> factor 0 -> clamped to 1 - 0.2
+        "9, 4, 0.3, shifterlin | inv\n"           // gear selector
+        "4, 5, 0.1, tacho | bogus\n";             // unknown option is reported
+    Actor* a = spawnOnPad(world, withDirectives(s86, extra));
+    assert(a->ar_animators.size() == 4);
+    const auto& park = a->ar_animators[0];
+    const auto& brk = a->ar_animators[1];
+    const auto& lin = a->ar_animators[2];
+    assert(park.animFlags == ANIM_FLAG_PBRAKE && brk.animFlags == ANIM_FLAG_BRAKE);
+    assert(lin.animFlags == ANIM_FLAG_SHIFTER && lin.animParam == 4.0f && a->ar_beams_invisible[lin.beamIndex]);
+    assert(std::fabs(brk.shortLimit - 0.2f) < 1e-6f && park.longLimit > 1e5f);
+    assert(std::find(a->ar_compat.animatorOptionsMissing.begin(), a->ar_compat.animatorOptionsMissing.end(), "bogus")
+           != a->ar_compat.animatorOptionsMissing.end());
+
+    auto ratio = [&](const Actor::AnimatorDef& ad) { return a->ar_beams[ad.beamIndex].L / ad.refLength; };
+    world.StepExactSubsteps(200);
+    assert(std::fabs(ratio(park) - 1.0f) < 1e-3f); // parking brake released by spawnOnPad
+    a->SetParkingBrake(true);
+    a->SetBrake(1.0f);
+    world.StepExactSubsteps(200);
+    std::cout << "  animators: parking ratio=" << ratio(park) << ", brakes(shortlimit 0.2) ratio=" << ratio(brk)
+              << ", shifterlin ratio=" << ratio(lin) << std::endl;
+    assert(std::fabs(ratio(park) - 1.5f) < 1e-3f);
+    assert(std::fabs(ratio(brk) - 0.8f) < 1e-3f);
+    // shifterlin: cstate = -(gear + 2) / (numGears + 2), factor = 1 - cstate * 0.3
+    const float g = static_cast<float>(a->ar_engine->getGear());
+    const float n = static_cast<float>(a->ar_engine->getNumGears());
+    assert(std::fabs(ratio(lin) - (1.0f + 0.3f * (g + 2.0f) / (n + 2.0f))) < 1e-3f);
+    a->SetParkingBrake(false);
+    a->SetBrake(0.0f);
+    world.StepExactSubsteps(200);
+    assert(std::fabs(ratio(park) - 1.0f) < 1e-3f && std::fabs(ratio(brk) - 1.0f) < 1e-3f);
+}
+
 static void verifyBarrierImpactDeformation(RoRWorld& world, const std::string& truckPath)
 {
     assert(world.LoadVehicleFromFile(truckPath, Vector3(-24.0f, 0.0f, 0.0f)));
@@ -684,6 +993,12 @@ int main()
 
     // Official CC-BY-4.0 Kurogane S86 variants driving cycles
     verifyVehicleDrivingCycle(world, assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck", 8.0f, 10.0f);
+    verifyEngineDirectives(world, readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck"));
+    std::cout << "[PASS] engine directives" << std::endl;
+    verifyFlaresAndDashboard(world, readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck"));
+    std::cout << "[PASS] flares2/flares3 + dashboard inputs" << std::endl;
+    verifyAnimators(world, readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck"));
+    std::cout << "[PASS] animators" << std::endl;
     verifyVehicleDrivingCycle(world, assetsDir + "/vehicles/kurogane_s86/kurogane_s86_drift.truck", 8.0f, 10.0f);
     verifyVehicleDrivingCycle(world, assetsDir + "/vehicles/kurogane_s86/kurogane_s86_rally.truck", 8.0f, 10.0f);
 

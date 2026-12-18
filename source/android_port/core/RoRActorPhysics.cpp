@@ -647,7 +647,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         if (ar_blinker_mode != 0)
         {
             ar_blinker_timer += m_step_dt * static_cast<float>(std::max(1, num_steps));
-            ar_blinker_phase = (std::fmod(ar_blinker_timer, 0.76f) < 0.38f);
+            ar_blinker_phase = (std::fmod(ar_blinker_timer, 2.0f * ar_blinker_half_period) < ar_blinker_half_period);
         }
         else
         {
@@ -658,6 +658,8 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
             ar_beacon_timer += m_step_dt * static_cast<float>(std::max(1, num_steps));
         else
             ar_beacon_timer = 0.0f;
+        UpdateDashboardData(frameDt);
+        UpdateFlareRuntime(frameDt);
     }
 }
 
@@ -1977,6 +1979,9 @@ void Actor::CalcHydros()
         if (hydrobeam.hb_flags & HYDRO_FLAG_REV_ELEVATOR) { cstate -= ar_hydro_elevator_state; div++; }
 
         cstate = Math::Clamp(cstate, -1.0f, 1.0f);
+        // Animators (upstream: hydros with animation flags)
+        if (hydrobeam.hb_anim_flags)
+            CalcAnimators(hydrobeam, cstate, div);
         if (div)
         {
             cstate /= static_cast<float>(div);
@@ -1985,6 +1990,12 @@ void Actor::CalcHydros()
                 ar_hydro_dir_wheel_display = cstate;
             float factor = 1.0f - cstate * hydrobeam.hb_speed;
             beam_t& b = ar_beams[hydrobeam.hb_beam_index];
+            // check and apply animator limits
+            if (hydrobeam.hb_anim_flags)
+            {
+                if (factor < 1.0f - b.shortbound) factor = 1.0f - b.shortbound;
+                if (factor > 1.0f + b.longbound) factor = 1.0f + b.longbound;
+            }
             const float prevL = b.L;
             const float newL = hydrobeam.hb_ref_length * factor;
             b.L = newL;
@@ -2488,26 +2499,73 @@ void Actor::CalcTruckEngine(bool doUpdate)
 {
     if (ar_engine)
     {
-        if (ar_cc_enabled)
-        {
-            if (!ar_engine->isRunning() || ar_brake > 0.12f || ar_parking_brake || ar_engine->getGear() < 0)
-            {
-                ar_cc_enabled = false;
-                ar_cc_integral = 0.0f;
-                ar_engine->autoSetAcc(m_user_throttle);
-            }
-            else if (doUpdate)
-            {
-                const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
-                const float err = ar_cc_target_speed_ms - curSpeed;
-                ar_cc_integral = Math::Clamp(ar_cc_integral + err * 0.012f, -0.22f, 0.58f);
-                const float ccAcc = Math::Clamp(0.14f + err * 0.42f + ar_cc_integral, 0.0f, 1.0f);
-                ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
-            }
-        }
+        UpdateCruiseControl(doUpdate);
         if (m_drift_mode != 0) ApplyDriftThrottle();
+        ApplySpeedLimiter();
         ar_engine->UpdateEngine(m_step_dt, doUpdate ? 1 : 0);
     }
+}
+
+// Set-speed bounds: 20..200 km/h by default; a .truck 'cruisecontrol' line sets the lower bound (upstream
+// cc_target_speed_lower_limit) and a 'speedlimiter' caps the upper one (upstream clamps the set speed to it).
+float Actor::CruiseMinSpeedMs() const
+{
+    return ar_cc_has_directive ? Math::Clamp(ar_cc_min_speed_ms, 0.5f, 55.556f) : 5.556f;
+}
+
+float Actor::CruiseMaxSpeedMs() const
+{
+    float hi = 55.556f;
+    if (ar_sl_enabled && ar_sl_speed_limit_ms > 0.0f) hi = std::min(hi, ar_sl_speed_limit_ms);
+    return std::max(hi, CruiseMinSpeedMs());
+}
+
+void Actor::UpdateCruiseControl(bool doUpdate)
+{
+    if (!ar_cc_enabled)
+    {
+        if (m_cc_brake > 0.0f)
+        {
+            m_cc_brake = 0.0f;
+            ar_brake = m_user_brake;
+        }
+        return;
+    }
+    // The player's own brake input cancels it (the autobrake share of ar_brake does not).
+    if (!ar_engine->isRunning() || m_user_brake > 0.12f || ar_parking_brake || ar_engine->getGear() < 0)
+    {
+        ar_cc_enabled = false;
+        ar_cc_integral = 0.0f;
+        m_cc_brake = 0.0f;
+        ar_brake = m_user_brake;
+        ar_engine->autoSetAcc(m_user_throttle);
+        return;
+    }
+    if (!doUpdate)
+        return;
+    ar_cc_target_speed_ms = Math::Clamp(ar_cc_target_speed_ms, CruiseMinSpeedMs(), CruiseMaxSpeedMs());
+    const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
+    const float err = ar_cc_target_speed_ms - curSpeed;
+    ar_cc_integral = Math::Clamp(ar_cc_integral + err * 0.012f, -0.22f, 0.58f);
+    const float ccAcc = Math::Clamp(0.14f + err * 0.42f + ar_cc_integral, 0.0f, 1.0f);
+    ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
+    // Autobrake (upstream Actor::UpdateCruiseControl): more than 0.5 m/s over the set speed with the
+    // throttle released -> brake in proportion to the excess.
+    float ccBrake = 0.0f;
+    if (ar_cc_can_brake && m_user_throttle < 0.05f && ar_engine->getGear() > 0 && curSpeed > ar_cc_target_speed_ms + 0.5f)
+        ccBrake = std::min((curSpeed - ar_cc_target_speed_ms) * 0.5f, 1.0f);
+    m_cc_brake = ccBrake;
+    ar_brake = std::max(m_user_brake, m_cc_brake);
+}
+
+// Upstream ActorManager::UpdateTruckFeatures: in gear, the throttle is capped at (limit - |wheel speed| / 1.02) * 2.
+// Applied as a ceiling inside the engine so it is re-evaluated every step and never sticks once speed drops.
+void Actor::ApplySpeedLimiter()
+{
+    float lim = 1.0f;
+    if (ar_sl_enabled && ar_engine->getGear() != 0)
+        lim = Math::Clamp((ar_sl_speed_limit_ms - std::fabs(ar_wheel_speed) / 1.02f) * 2.0f, 0.0f, 1.0f);
+    ar_engine->setAccLimit(lim);
 }
 
 template<bool coarse, bool rigidMode>

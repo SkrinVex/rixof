@@ -337,6 +337,8 @@ public:
     Array get_flare_states() const;
     Array get_flare_states_for(int actor_idx) const;
     Array get_lamp_emitters_for(int actor_idx) const;
+    // Changes whenever any flare's quantised intensity (or the headlight mode) changes; 0 = all lamps dark.
+    int64_t get_lamp_signature_for(int actor_idx) const;
     Array get_wheel_contacts_for(int actor_idx) const;
     double  get_speed_kmh() const;
     double  get_engine_rpm() const;

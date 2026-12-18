@@ -963,6 +963,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# A mod may combine structural panels and small details in one flexbody.
 			# Never hide the whole mesh based on a substring in its filename.
+			var fb_cam_mode := int(fb_info.get("camera_mode", -2))
+			if fb_cam_mode != -2:
+				mi.set_meta("ror_camera_mode", fb_cam_mode)
 			root_n.add_child(mi)
 			slot["flex_instances"].append(mi)
 
@@ -1077,6 +1080,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				low_p.find("rotor") != -1 or low_p.find("brakedisc") != -1
 			):
 				prop_mi.set_meta("is_low_lod_part", true)
+			var p_cam_mode := int(p_info.get("camera_mode", -2))
+			if p_cam_mode != -2:
+				prop_mi.set_meta("ror_camera_mode", p_cam_mode)
 			root_n.add_child(prop_mi)
 			slot["prop_instances"].append(prop_mi)
 

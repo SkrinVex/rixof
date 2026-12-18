@@ -407,6 +407,7 @@ var flex_std_low: Shader
 var flex_glass_low: Shader
 var flex_panes_low: Shader
 var _lod_in_cockpit := false
+var _lod_cockpit_index := -1
 var fallback_body_mat: StandardMaterial3D
 var fallback_wheel_mat: StandardMaterial3D
 var fallback_beam_mat: StandardMaterial3D
@@ -1248,12 +1249,24 @@ func _build_rigid_lods(source: Mesh) -> Mesh:
 func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	return _vehicle_visuals._build_visual_slot(actor_idx, entry)
 
+## Upstream prop_camera_mode / flexbody_camera_mode: -3 never shown, -2 always, -1 only outside the cabin
+## cameras, N >= 0 only while viewing through cinecam N of that vehicle.
+static func ror_camera_mode_visible(mode: int, viewing_from_cinecam: bool, cinecam_idx: int) -> bool:
+	if mode == -2 or mode < -3:
+		return true
+	if mode == -3:
+		return false
+	if mode == -1:
+		return not viewing_from_cinecam
+	return viewing_from_cinecam and cinecam_idx == mode
+
 func _update_vehicle_lod_visibility() -> void:
 	if sim_node == null:
 		return
 	var active_idx := sim_node.get_active_vehicle_index()
 	var in_cockpit := (camera_mode == View.COCKPIT) and not is_walking
 	_lod_in_cockpit = in_cockpit
+	_lod_cockpit_index = cockpit_index
 	var show_dash := in_cockpit and active_idx >= 0 and active_idx < vehicle_slots.size() and bool(vehicle_slots[active_idx].get("has_dashboard", false))
 	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_dash else SubViewport.UPDATE_DISABLED
 	for i in range(vehicle_slots.size()):
@@ -1271,6 +1284,8 @@ func _update_vehicle_lod_visibility() -> void:
 				show_prop = show_prop and show_cabin
 			elif mi.has_meta("is_low_lod_part"):
 				show_prop = show_prop and (gfx_preset >= 2 or (i == active_idx and in_cockpit))
+			if mi.has_meta("ror_camera_mode"):
+				show_prop = show_prop and ror_camera_mode_visible(int(mi.get_meta("ror_camera_mode")), in_cockpit and i == active_idx, cockpit_index)
 			mi.visible = show_prop
 		var hidden_panels := PackedInt32Array()
 		var parts: Array = s.get("flex_instances", [])
@@ -1282,7 +1297,8 @@ func _update_vehicle_lod_visibility() -> void:
 			mi.visible = (show_skin
 				and not bool(mi.get_meta("configurator_hidden", false))
 				and not bool(mi.get_meta("ror_shred_hidden", false))
-				and not (mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false))))
+				and not (mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false)))
+				and (not mi.has_meta("ror_camera_mode") or ror_camera_mode_visible(int(mi.get_meta("ror_camera_mode")), in_cockpit and i == active_idx, cockpit_index)))
 			if not mi.visible:
 				hidden_panels.append(part_idx)
 		s["hidden_panels"] = hidden_panels
@@ -1835,7 +1851,10 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 
 	if smats.is_empty():
 		return
-	var any_lamp_on: bool = head_on or fog_on or beacon_on or braking or reversing or left_on or right_on
+	# Core-computed signature of every flare's intensity: covers 'd' (dashboard) lamps, custom blink
+	# rates and the flares3 bulb fade, which the toggle states alone can't see.
+	var lamp_sig: int = sim_node.get_lamp_signature_for(actor_idx)
+	var any_lamp_on: bool = lamp_sig != 0
 	if not any_lamp_on:
 		if bool(slot.get("had_lamps", false)):
 			slot["had_lamps"] = false
@@ -1845,7 +1864,7 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 		return
 	# Throttle lamp emitter uniform uploads when parked or unchanged (avoids 60fps C++->GDScript Dictionary churn during hazards!)
 	var cur_frame := Engine.get_physics_frames()
-	var state_sig := (1 if head_on else 0) | (2 if high_on else 0) | (4 if fog_on else 0) | (8 if beacon_on else 0) | (16 if braking else 0) | (32 if reversing else 0) | (64 if left_on else 0) | (128 if right_on else 0)
+	var state_sig := lamp_sig
 	var vpos := sim_node.get_vehicle_position_for(actor_idx)
 	var last_vpos: Vector3 = slot.get("last_lamp_vpos", Vector3(1e9, 1e9, 1e9))
 	if int(slot.get("last_lamp_sig", -1)) == state_sig and vpos.distance_squared_to(last_vpos) < 0.0004 and (cur_frame - int(slot.get("last_lamp_frame", -99))) < 6:
@@ -5363,7 +5382,7 @@ func _process(delta: float) -> void:
 			_photo_flash_timer = maxf(0.0, _photo_flash_timer - delta)
 			photo_flash_rect.color.a = clampf(_photo_flash_timer / 0.28, 0.0, 1.0) * 0.85
 			photo_flash_rect.visible = _photo_flash_timer > 0.005
-		if _lod_in_cockpit != (camera_mode == View.COCKPIT and not is_walking):
+		if _lod_in_cockpit != (camera_mode == View.COCKPIT and not is_walking) or (_lod_in_cockpit and _lod_cockpit_index != cockpit_index):
 			_update_vehicle_lod_visibility()
 		vehicle_audio.update_from_telemetry(t, time_scale, delta, camera_mode == View.COCKPIT)
 		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!

@@ -921,24 +921,9 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     // 2. Engine & transmission step (8x micro-substeps at ~960 Hz -> crisp clutch & torque at <0.001 ms!)
     if (ar_engine)
     {
-        if (ar_cc_enabled)
-        {
-            if (!ar_engine->isRunning() || ar_brake > 0.12f || ar_parking_brake || ar_engine->getGear() < 0)
-            {
-                ar_cc_enabled = false;
-                ar_cc_integral = 0.0f;
-                ar_engine->autoSetAcc(m_user_throttle);
-            }
-            else if (doUpdate)
-            {
-                const float curSpeed = std::max(GetSpeedMs(), std::fabs(ar_wheel_speed));
-                const float err = ar_cc_target_speed_ms - curSpeed;
-                ar_cc_integral = Math::Clamp(ar_cc_integral + err * 0.012f, -0.22f, 0.58f);
-                const float ccAcc = Math::Clamp(0.14f + err * 0.42f + ar_cc_integral, 0.0f, 1.0f);
-                ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
-            }
-        }
+        UpdateCruiseControl(doUpdate);
         if (m_drift_mode != 0) ApplyDriftThrottle();
+        ApplySpeedLimiter();
         const float engDt = dt * 0.125f;
         for (int es = 0; es < 8; ++es)
             ar_engine->UpdateEngine(engDt, (doUpdate && es == 7) ? 1 : 0);
@@ -1431,7 +1416,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         if (ar_blinker_mode != 0)
         {
             ar_blinker_timer += dt * static_cast<float>(std::max(1, num_steps));
-            ar_blinker_phase = (std::fmod(ar_blinker_timer, 0.76f) < 0.38f);
+            ar_blinker_phase = (std::fmod(ar_blinker_timer, 2.0f * ar_blinker_half_period) < ar_blinker_half_period);
         }
         else
         {
@@ -1442,6 +1427,9 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             ar_beacon_timer += dt * static_cast<float>(std::max(1, num_steps));
         else
             ar_beacon_timer = 0.0f;
+        const float frameDt = dt * static_cast<float>(std::max(1, num_steps));
+        UpdateDashboardData(frameDt);
+        UpdateFlareRuntime(frameDt);
     }
 }
 

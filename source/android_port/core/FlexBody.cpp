@@ -147,6 +147,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         return false;
 
     m_mesh_name = def.meshName;
+    m_camera_mode = def.cameraMode;
     m_material_name = mesh.materialName;
     m_uvs = mesh.uvs;
     m_uvs2 = mesh.uvs2;

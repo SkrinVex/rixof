@@ -83,7 +83,7 @@ const TruckKeywordInfo kKeywords[] = {
     {"flexbodies",                   K::Block,     S::Supported,     "geometry",   ""},
     {"forset",                       K::Directive, S::Supported,     "geometry",   ""},
     {"forvert",                      K::Directive, S::Skipped,       "geometry",   "Explicit vertex-to-node bindings not implemented; automatic flexbody binding is used"},
-    {"flexbody_camera_mode",         K::Directive, S::Partial,       "geometry",   "Camera mode stored but flexbodies are always visible"},
+    {"flexbody_camera_mode",         K::Directive, S::Supported,     "geometry",   ""},
     {"meshwheels",                   K::Block,     S::Supported,     "geometry",   ""},
     {"meshwheels2",                  K::Block,     S::Supported,     "geometry",   ""},
     {"flexbodywheels",               K::Block,     S::Supported,     "geometry",   ""},
@@ -92,16 +92,16 @@ const TruckKeywordInfo kKeywords[] = {
     // ---- engine / drivetrain
     {"engine",                       K::Block,     S::Supported,     "engine",     ""},
     {"engoption",                    K::Block,     S::Supported,     "engine",     ""},
-    {"engturbo",                     K::Block,     S::Skipped,       "engine",     "Turbocharger model (engturbo) not implemented"},
+    {"engturbo",                     K::Block,     S::Supported,     "engine",     ""},
     {"torquecurve",                  K::Block,     S::Supported,     "engine",     ""},
     {"brakes",                       K::Block,     S::Supported,     "engine",     ""},
     {"antilockbrakes",               K::Directive, S::Supported,     "engine",     ""},
     {"anti_lock_brakes",             K::Directive, S::Supported,     "engine",     ""},
     {"tractioncontrol",              K::Directive, S::Supported,     "engine",     ""},
     {"traction_control",             K::Directive, S::Supported,     "engine",     ""},
-    {"cruisecontrol",                K::Directive, S::Partial,       "engine",     "Rixof cruise control is used; min speed / autobrake parameters ignored"},
-    {"speedlimiter",                 K::Directive, S::Skipped,       "engine",     "Speed limiter not implemented"},
-    {"slopebrake",                   K::Directive, S::Skipped,       "engine",     "Slope brake not implemented"},
+    {"cruisecontrol",                K::Directive, S::Supported,     "engine",     ""},
+    {"speedlimiter",                 K::Directive, S::Supported,     "engine",     ""},
+    {"slopebrake",                   K::Directive, S::Informational, "engine",     "Parsed but has no effect in Rigs of Rods either"},
     {"transfercase",                 K::Block,     S::Supported,     "engine",     ""},
     {"interaxles",                   K::Block,     S::Supported,     "engine",     ""},
     {"speedomax",                    K::Directive, S::Supported,     "interior",   ""},
@@ -120,13 +120,13 @@ const TruckKeywordInfo kKeywords[] = {
 
     // ---- interior / cameras
     {"props",                        K::Block,     S::Supported,     "interior",   ""},
-    {"prop_camera_mode",             K::Directive, S::Partial,       "interior",   "Camera mode stored but props are always visible"},
+    {"prop_camera_mode",             K::Directive, S::Supported,     "interior",   ""},
     {"cinecam",                      K::Block,     S::Supported,     "interior",   ""},
     {"cameras",                      K::Block,     S::Supported,     "interior",   ""},
     {"camerarail",                   K::Block,     S::Supported,     "interior",   ""},
     {"camerarails",                  K::Block,     S::Supported,     "interior",   ""},
     {"videocamera",                  K::Block,     S::Supported,     "interior",   ""},
-    {"customdashboardinputs",        K::Block,     S::Skipped,       "interior",   "Custom dashboard inputs not implemented"},
+    {"customdashboardinputs",        K::Block,     S::Partial,       "interior",   "Inputs are registered ('d' flares can use them); values are only set by vehicle scripts"},
 
     // ---- animations
     {"animators",                    K::Block,     S::Supported,     "animations", ""},
@@ -156,7 +156,7 @@ const TruckKeywordInfo kKeywords[] = {
     // ---- lights
     {"flares",                       K::Block,     S::Supported,     "lights",     ""},
     {"flares2",                      K::Block,     S::Supported,     "lights",     ""},
-    {"flares3",                      K::Block,     S::Partial,       "lights",     "Parsed as flares2; flares3 inertia / extra fields ignored"},
+    {"flares3",                      K::Block,     S::Supported,     "lights",     ""},
     {"flaregroups_no_import",        K::Block,     S::Informational, "lights",     "Flare import filter ignored (all flares are imported)"},
 
     // ---- effects (not categorised)
@@ -559,7 +559,7 @@ std::vector<std::pair<std::string, double>> BuildCompatStats(const Actor& a)
     s.emplace_back("wheels", a.ar_num_wheels);
     s.emplace_back("commands", commands);
     s.emplace_back("command_keys", commandKeys);
-    s.emplace_back("hydros", static_cast<double>(a.ar_hydros.size()));
+    s.emplace_back("hydros", static_cast<double>(a.ar_hydros.size() - std::min(a.ar_hydros.size(), a.ar_animators.size()))); // animators run as hydros too
     s.emplace_back("rotators", a.ar_num_rotators);
     s.emplace_back("flexbodies", static_cast<double>(a.ar_flexbody_defs.size()));
     s.emplace_back("props", static_cast<double>(a.ar_prop_defs.size()));

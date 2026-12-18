@@ -19,6 +19,8 @@
 #include "FlexBody.h"
 #include "PointColDetector.h"
 #include "RoRTruckCompat.h"
+#include "RoRDashboardData.h"
+#include "CmdKeyInertia.h"
 
 #include <memory>
 #include <string>
@@ -163,8 +165,30 @@ public:
     void  ToggleCruiseControl();
     void  SetCruiseControl(bool enabled, float targetSpeedMs = -1.0f);
     void  AdjustCruiseSpeed(float deltaMs);
+    // ---- Flares (upstream Actor::updateFlareStates) & dashboard inputs (upstream Actor::updateDashBoards)
+    enum class UserFlareRole { MAIN_LOW, MAIN_HIGH, FOG, BEACON };
+    bool  HasFrontHeadlightFlares() const;
+    /// Rixof mapping of 'u' (custom light) flares onto the light toggles the player actually has.
+    UserFlareRole ClassifyUserFlare(size_t flareIdx, bool hasMainF) const;
+    bool  HasLightPower() const { return ar_engine ? HasIgnitionContact() : ar_trailer_has_power; }
+    /// Whether the flare's switch is on (before blinking and inertia).
+    bool  IsFlareBaseLit(size_t flareIdx, bool hasMainF) const;
+    /// 0..1 light output after blinking and flares3 inertia; refreshed every physics frame.
+    float GetFlareIntensity(size_t flareIdx) const
+    {
+        return flareIdx < ar_flare_rt.size() ? ar_flare_rt[flareIdx].intensity : 0.f;
+    }
+    void  InitFlareRuntime();
+    void  UpdateFlareRuntime(float dt);
+    void  UpdateDashboardData(float dt);
+    void  ResetOdometerUser() { m_odometer_user = 0.0; }
+
     bool  IsCruiseControlActive() const { return ar_cc_enabled; }
     float GetCruiseControlSpeedKmh() const { return ar_cc_target_speed_ms * 3.6f; }
+    float CruiseMinSpeedMs() const;
+    float CruiseMaxSpeedMs() const;
+    bool  HasSpeedLimiter() const { return ar_sl_enabled; }
+    float GetSpeedLimitKmh() const { return ar_sl_enabled ? ar_sl_speed_limit_ms * 3.6f : 0.0f; }
 
     bool      RepairInPlaceStep(float dtSec);
     NodeNum_t FindNearestNodeTo(const Ogre::Vector3& worldPos, float maxDist, bool excludeTyres = true) const;
@@ -302,10 +326,28 @@ public:
         float offsetX = 0.0f;
         float offsetY = 0.0f;
         float offsetZ = 0.0f;
-        char type = 'f'; // 'f'=headlight/taillight, 'b'=brake, 'R'=reverse, 'l'=left, 'r'=right, 'u'=user
+        // Upstream flare types: f=headlight t=tail h=high beam g=fog s=sidelight b=brake R=reverse
+        // l/r=blinkers u=user (custom light) d=dashboard-linked
+        char type = 'f';
         int controlNumber = -1;
         float size = 0.3f;
         std::string material;
+        int blinkDelayMs = -2;      // -2 = default (blinkers 0.5 s, others steady), -1 = 0.5 s, 0 = steady, >0 = ms
+        std::string dashLinkName;   // type 'd': dashboard input name (e.g. "parkingbrake", or a custom input)
+        int dashLink = -1;          // resolved DashboardData link ID; -1 = invalid -> never lit (upstream disables it)
+        bool isFlares3 = false;     // 'flares3': uses SimpleInertia (set_inertia_defaults) for bulb fade
+    };
+
+    // Per-flare runtime state (upstream flare_t blink/intensity part), parallel to ar_flares.
+    struct FlareRuntime
+    {
+        float blinkDelay = 0.f;     // seconds; 0 = steady
+        float blinkTimer = 0.f;
+        bool  blinkState = true;
+        bool  usesGlobalBlinkPhase = false; // l/r with default delay follow the shared blinker phase (hazards in sync)
+        bool  usesInertia = false;
+        SimpleInertia inertia;
+        float intensity = 0.f;      // 0..1, what renderers should multiply light output by
     };
 
     struct CouplerDef
@@ -407,16 +449,17 @@ public:
     };
     std::vector<PendingHookRequest> m_pending_hook_requests;
 
+    // 'animators' entry (upstream ActorSpawner::ProcessAnimator). The animation itself runs as an
+    // ar_hydros entry with hb_anim_flags (Actor::CalcAnimators); this keeps the definition for tools/UI.
     struct AnimatorDef
     {
         NodeNum_t nodeA = NODENUM_INVALID;
         NodeNum_t nodeB = NODENUM_INVALID;
-        float rate = 1.0f;
-        float shortLimit = 0.5f;
-        float longLimit = 1.5f;
-        std::string source; // throttle, brake, steering, speedo, rpm, clutch, gear, lights, airspeed, etc.
-        float upperLimit = 1.0f;
-        float lowerLimit = 0.0f;
+        float rate = 1.0f;          // lengthening factor (hydro speed)
+        float shortLimit = 0.99999f; // beam shortbound
+        float longLimit = 1000000.0f; // beam longbound
+        BitMask_t animFlags = 0;    // ANIM_FLAG_*
+        float animParam = 0.f;      // shifter / altimeter variant or aero engine index
         int beamIndex = -1;
         float refLength = 1.0f;
     };
@@ -698,6 +741,12 @@ public:
     std::vector<PropDef>            ar_prop_defs;
     std::vector<std::vector<PropAnimDef>> ar_prop_anims;
     std::vector<FlareDef>           ar_flares;
+    std::vector<FlareRuntime>       ar_flare_rt;
+    DashboardData                   ar_dashboard;
+    bool                            ar_dash_locked = false;    // set by RoRWorld: a hook of this actor is locked
+    int                             ar_dash_ties_mode = 0;     // set by RoRWorld: 0 = not tied, 1 = tying, 2 = tied
+    double                          m_odometer_total = 0.0;    // metres
+    double                          m_odometer_user = 0.0;
     std::vector<std::pair<int, std::string>> ar_flare_materials;
     std::vector<CouplerDef>         ar_couplers;
     std::vector<ExhaustDef>         ar_exhausts;
@@ -734,7 +783,17 @@ public:
     bool                            ar_cc_enabled = false;
     float                           ar_cc_target_speed_ms = 0.0f;
     float                           ar_cc_integral = 0.0f;
+    // .truck 'cruisecontrol <min speed m/s> <autobrake 0/1>': lower bound of the set speed, and whether the
+    // cruise control may brake to hold it downhill (upstream cc_target_speed_lower_limit / cc_can_brake).
+    bool                            ar_cc_has_directive = false;
+    float                           ar_cc_min_speed_ms = 0.0f;
+    bool                            ar_cc_can_brake = false;
+    float                           m_cc_brake = 0.0f;       // autobrake share of ar_brake (0 unless cruising)
+    // .truck 'speedlimiter <max speed m/s>' (upstream sl_enabled / sl_speed_limit).
+    bool                            ar_sl_enabled = false;
+    float                           ar_sl_speed_limit_ms = 0.0f;
     float                           m_user_throttle = 0.0f;
+    float                           m_user_brake = 0.0f;     // brake as last set by the player (ar_brake may add autobrake)
     // Source of the last LoadFromTruckText (re-used by the mechanism probe)
     std::shared_ptr<const std::string> m_src_text;
     std::string                     m_src_filename;
@@ -761,6 +820,7 @@ public:
     float                           ar_beacon_timer = 0.0f;
     int                             ar_blinker_mode = 0; // 0=OFF, 1=LEFT, 2=RIGHT, 3=HAZARDS
     float                           ar_blinker_timer = 0.0f;
+    float                           ar_blinker_half_period = 0.38f; // s; from the l/r flares' blink delay when set
     bool                            ar_blinker_phase = false;
     bool                            ar_trailer_has_power = false;
     bool                            ar_trailer_reverse_light = false;
@@ -943,6 +1003,8 @@ private:
     void UpdateDriftAssist();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();
+    void UpdateCruiseControl(bool doUpdate);
+    void ApplySpeedLimiter();
     void CalcHydros();
     void CalcCommands(bool doUpdate);
     void CalcSlideNodes();
@@ -1168,6 +1230,10 @@ private:
     std::vector<WheelTyreBeamRef> m_wheel_tyre_beams;
     std::vector<float> m_net_cmd_progress;
     void CalcTriggersAndAnimators();
+    void CalcAnimators(const hydrobeam_t& hydrobeam, float& cstate, int& div); // upstream Actor::CalcAnimators
+    float m_anim_previous_crank = 0.f;
+    float m_anim_shift_timer = 0.f;
+    int   m_anim_previous_gear = 0;
     void BuildNetworkNodeTable();
     void ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot& s2, float t, double dtSec);
     mutable std::vector<int> m_net_non_tyre_nodes;
