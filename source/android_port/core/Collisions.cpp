@@ -225,6 +225,14 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
     m_gm_dirt = getGroundModelByString("dirt");
     m_gm_grass = getGroundModelByString("grass");
     m_gm_mud = getGroundModelByString("mud");
+    for (auto& kv : ground_models)
+    {
+        String n = kv.first;
+        StringUtil::toLowerCase(n);
+        kv.second.winter_class = n.find("ice") != String::npos ? 3
+                               : n.find("packed") != String::npos ? 2
+                               : n.find("snow") != String::npos ? 1 : 0;
+    }
     setWinterMode(m_winter);
     return 0;
 }
@@ -1120,7 +1128,8 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
             const Vector3 vt = velocity - Vnormal * normal;
             Vector3 slip = vt;
             const float slipv = slip.normalise();
-            const float Greaction = Freaction * gm->strength * node->friction_coef;
+            const float Greaction = Freaction * gm->strength * node->friction_coef *
+                                    (node->nd_tyre_node ? TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
             const float msGreaction = gm->ms * Greaction;
 
             if (dt > 1e-6f && Greaction > 0.0f)

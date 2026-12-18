@@ -6606,6 +6606,7 @@ func open_configurator() -> void:
 		"custom": custom,
 		"tuning": tune,
 		"drivetrain": sim_node.get_drivetrain_state(),
+		"tyres": sim_node.get_tyre_info(),
 		"supports_paint": str(paint_info["mode"]) != "none",
 	})
 

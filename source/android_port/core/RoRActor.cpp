@@ -2375,6 +2375,25 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
     }
 }
 
+void Actor::SetTyreKind(int kind)
+{
+    m_tyre_kind = (GetRunningGear() == 1) ? std::clamp(kind, 0, 2) : 0;
+    for (int i = 0; i < ar_num_nodes; ++i)
+        ar_nodes[i].nd_tyre_kind = static_cast<uint8_t>(m_tyre_kind);
+}
+
+int Actor::GetRunningGear() const
+{
+    if (ar_num_wheels <= 0)
+        return 0;
+    float r = 0.0f;
+    for (int i = 0; i < ar_num_wheels; ++i)
+        r += ar_wheels[i].wh_radius;
+    r /= static_cast<float>(ar_num_wheels);
+    // Tracked machines are built from rows of small road wheels.
+    return (ar_num_wheels >= 8 && r < 0.33f) ? 2 : 1;
+}
+
 void Actor::SetTyrePressure(float psi)
 {
     ar_tyre_pressure = Math::Clamp(psi, 10.0f, 100.0f);

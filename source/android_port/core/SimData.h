@@ -113,6 +113,7 @@ struct node_t
     Ogre::Real      volume_coef;
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
+    uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
     Ogre::Vector3   nd_last_collision_force;
@@ -397,8 +398,10 @@ struct ground_model_t
     int fx_type = 0;
     Ogre::ColourValue fx_colour;
     char name[256] = {};
+
     char basename[256] = {};
     char particle_name[256] = {};
+    uint8_t winter_class = 0;   // 0 other, 1 loose snow, 2 packed snow, 3 ice (tyre compounds)
 
     int fx_particle_amount = 20;
     float fx_particle_min_velo = 5.0f;
@@ -408,6 +411,17 @@ struct ground_model_t
     float fx_particle_velo_factor = 0.7f;
     float fx_particle_ttl = 2.0f;
 };
+
+/// Tyre compounds (vehicle configurator): grip multiplier of tyre nodes per surface class.
+enum TyreKind : uint8_t { TYRE_STANDARD = 0, TYRE_WINTER = 1, TYRE_STUDDED = 2 };
+inline float TyreSurfaceGrip(uint8_t kind, uint8_t winterClass)
+{
+    //                                other  snow   packed  ice
+    static const float k[3][4] = { { 1.00f, 1.00f, 1.00f, 1.00f },    // standard (summer / all-round)
+                                   { 0.95f, 1.25f, 1.28f, 1.35f },    // winter (soft compound, sipes)
+                                   { 0.92f, 1.25f, 1.38f, 2.30f } };  // studded
+    return k[kind < 3 ? kind : 0][winterClass < 4 ? winterClass : 0];
+}
 
 struct SubmeshCabTri
 {

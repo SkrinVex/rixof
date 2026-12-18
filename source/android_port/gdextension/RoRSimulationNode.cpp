@@ -93,6 +93,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_winter_mode", "enabled"), &RoRSimulationNode::set_winter_mode);
     ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
     ClassDB::bind_method(D_METHOD("set_snow_depth", "depth"), &RoRSimulationNode::set_snow_depth);
+    ClassDB::bind_method(D_METHOD("set_tyre_kind", "kind"), &RoRSimulationNode::set_tyre_kind);
+    ClassDB::bind_method(D_METHOD("get_tyre_info"), &RoRSimulationNode::get_tyre_info);
     ClassDB::bind_method(D_METHOD("get_snow_revision"), &RoRSimulationNode::get_snow_revision);
     ClassDB::bind_method(D_METHOD("get_snow_base_info"), &RoRSimulationNode::get_snow_base_info);
     ClassDB::bind_method(D_METHOD("get_snow_base_image"), &RoRSimulationNode::get_snow_base_image);
@@ -6343,6 +6345,25 @@ Array RoRSimulationNode::get_sound_sources_for(int actor_idx) const
         out.append(d);
     }
     return out;
+}
+
+void RoRSimulationNode::set_tyre_kind(int64_t kind)
+{
+    sync_step();
+    if (auto* a = m_world.GetActor()) a->SetTyreKind(static_cast<int>(kind));
+}
+
+// {kind: 0 standard / 1 winter / 2 studded, gear: 0 none / 1 wheels / 2 tracks}
+Dictionary RoRSimulationNode::get_tyre_info() const
+{
+    sync_step();
+    Dictionary d;
+    if (const auto* a = m_world.GetActor())
+    {
+        d["kind"] = a->GetTyreKind();
+        d["gear"] = a->GetRunningGear();
+    }
+    return d;
 }
 
 void RoRSimulationNode::set_tyre_pressure(double psi)

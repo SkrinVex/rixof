@@ -384,6 +384,14 @@ func _build_sandbox_overlays() -> void:
 		main.sim_node.set_vehicle_tuning(pwr, grip, susp, ride_h)
 		main.sim_node.set_tyre_pressure(psi)
 	)
+	main.configurator_ui.tyre_kind_selected.connect(func(kind: int):
+		main.sim_node.set_tyre_kind(kind)
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if ai >= 0 and ai < main.vehicle_slots.size():
+			var cust: Dictionary = main.vehicle_slots[ai].get("custom", {})
+			cust["tyre_kind"] = kind
+			main.vehicle_slots[ai]["custom"] = cust
+	)
 	main.configurator_ui.drivetrain_action.connect(func(act: String):
 		match act:
 			"drive_mode": main.sim_node.toggle_transfer_mode()

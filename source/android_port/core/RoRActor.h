@@ -161,6 +161,11 @@ public:
     void  SetTyrePressure(float psi);
     void  AdjustTyrePressure(float deltaPsi);
     float GetTyrePressure() const { return ar_tyre_pressure; }
+    /// Tyre compound for all tyre nodes (TyreKind). Running gear: 0 none (sled / dozer blade),
+    /// 1 wheels, 2 tracks (many small road wheels) - compounds only apply to wheels.
+    void  SetTyreKind(int kind);
+    int   GetTyreKind() const { return m_tyre_kind; }
+    int   GetRunningGear() const;
 
     void  ToggleCruiseControl();
     void  SetCruiseControl(bool enabled, float targetSpeedMs = -1.0f);
@@ -624,6 +629,7 @@ public:
     // Wheels & Differentials
     wheel_t                    ar_wheels[MAX_WHEELS] = {};
     int                        ar_num_wheels = 0;
+    int                        m_tyre_kind = 0;
     int                        m_proped_wheel_pairs[MAX_WHEELS] = {};
     int                        m_num_proped_wheels = 0;
     std::vector<wheeldetacher_t> ar_wheeldetachers;

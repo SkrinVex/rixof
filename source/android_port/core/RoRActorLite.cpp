@@ -1090,6 +1090,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             if (lw.contactGm->fx_type == Collisions::FX_DUSTY) muSurf = 0.82f;
             else if (lw.contactGm->fx_type == Collisions::FX_CLUMPY) muSurf = 0.76f;
             else muSurf = Math::Clamp(lw.contactGm->ms * 0.98f, 0.72f, 1.18f);
+            muSurf *= TyreSurfaceGrip(static_cast<uint8_t>(m_tyre_kind), lw.contactGm->winter_class);
         }
 
         const bool isHandbraked = ar_parking_brake && !lw.isFront;

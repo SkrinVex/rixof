@@ -78,6 +78,8 @@ public:
         const PackedByteArray& raw16_bytes);
     void set_winter_mode(bool enabled);
     void set_snow_depth(double depth);
+    void set_tyre_kind(int64_t kind);
+    Dictionary get_tyre_info() const;
     int64_t get_snow_revision() const;
     PackedFloat32Array get_snow_base_info() const;
     Ref<Image> get_snow_base_image() const;

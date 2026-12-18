@@ -902,6 +902,21 @@ func _test_winter_mode(main: Node) -> void:
 	var ss = main.get_node_or_null("SnowSurface")
 	check(sim.get_snow_base_info().is_empty() and (ss == null or ss.is_queued_for_deletion()), "Summer: no deep snow left")
 	main._set_app_state(prev_state)
+	# Tyres in the configurator (TUNING): wheeled car gets STANDARD / WINTER / STUDDED.
+	var ti: Dictionary = sim.get_tyre_info()
+	check(int(ti.get("gear", -1)) == 1 and int(ti.get("kind", -1)) == 0, "Car: wheels, standard tyres by default")
+	main.open_configurator()
+	await process_frame
+	var b_stud = main.configurator_ui.find_child("BtnTyre2", true, false)
+	check(b_stud is Button, "Configurator offers studded tyres")
+	if b_stud is Button:
+		b_stud.emit_signal("pressed")
+	check(int(sim.get_tyre_info().get("kind", -1)) == 2, "Studded tyres applied to the car")
+	sim.set_tyre_kind(0)
+	if main.has_method("close_configurator"):
+		main.close_configurator()
+	else:
+		main.configurator_ui.visible = false
 	main.set_snowfall_level(prev_fall)
 	if prev_on:
 		main.set_winter_mode(true)

@@ -15,6 +15,7 @@ signal paint_changed(rgba: Array, finish_idx: int)
 signal parts_changed(hidden_parts: Array)
 signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float)
 signal drivetrain_action(action_id: String)
+signal tyre_kind_selected(kind: int)
 signal closed()
 
 const PAINT_PRESETS := [
@@ -86,6 +87,7 @@ var _tune_susp_val: Label
 var _tune_height_val: Label
 var _tune_psi_val: Label
 var _drivetrain_box: VBoxContainer
+var _tyres_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
 
 func _make_box(bg: Color, radius: int = 2, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
@@ -440,6 +442,11 @@ func _build_tuning_page(parent: Control) -> void:
 	for sl in [_tune_power_sl, _tune_grip_sl, _tune_susp_sl, _tune_height_sl, _tune_psi_sl]:
 		sl.value_changed.connect(on_tune)
 
+	_tyres_box = VBoxContainer.new()
+	_tyres_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tyres_box.add_theme_constant_override("separation", 6)
+	page.add_child(_tyres_box)
+
 	_drivetrain_box = VBoxContainer.new()
 	_drivetrain_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_drivetrain_box.add_theme_constant_override("separation", 6)
@@ -747,9 +754,62 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()
 
+	refresh_tyres(info.get("tyres", {}))
 	refresh_drivetrain(info.get("drivetrain", {}))
 	Loc.apply_tree(self)
 	visible = true
+
+## TYRES: standard / winter / studded for wheeled vehicles; tracked and wheel-less machines only
+## get a note (compounds do not apply to them). info = RoRSimulationNode.get_tyre_info().
+func refresh_tyres(info: Dictionary) -> void:
+	for ch in _tyres_box.get_children():
+		ch.queue_free()
+	if info.is_empty():
+		return
+	var lbl := Label.new()
+	lbl.text = Loc.t("TYRES", "ШИНЫ")
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	_tyres_box.add_child(lbl)
+	var gear := int(info.get("gear", 1))
+	if gear != 1:
+		var note := Label.new()
+		note.text = Loc.t("Tracks: grip set by the tracks themselves", "Гусеницы: сцепление задают сами гусеницы") if gear == 2 \
+			else Loc.t("No wheels: tyres do not apply", "Нет колёс: шины не применяются")
+		note.add_theme_font_size_override("font_size", 12)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_tyres_box.add_child(note)
+		return
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_tyres_box.add_child(row)
+	var kind := int(info.get("kind", 0))
+	var names := [Loc.t("STANDARD", "ОБЫЧНЫЕ"), Loc.t("WINTER", "ЗИМНИЕ"), Loc.t("STUDDED", "ШИПЫ")]
+	for k in 3:
+		var b := Button.new()
+		b.name = "BtnTyre%d" % k
+		b.text = names[k]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 36)
+		if k == kind:
+			_style_btn(b, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
+		else:
+			_style_btn(b, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		var cap := k
+		b.pressed.connect(func():
+			tyre_kind_selected.emit(cap)
+			refresh_tyres({"kind": cap, "gear": 1})
+		)
+		row.add_child(b)
+	var hint := Label.new()
+	hint.text = [Loc.t("Summer / all-round: best on dry roads", "Летние / всесезонные: лучше всего на сухом"),
+		Loc.t("Winter: +25-35% grip on snow and ice", "Зимние: +25–35% сцепления на снегу и льду"),
+		Loc.t("Studded: ice grip x2.3, a little less on dry tarmac", "Шипы: на льду ×2.3, на сухом асфальте чуть хуже")][kind]
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.58, 0.64, 0.72))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tyres_box.add_child(hint)
+
 
 func refresh_drivetrain(dt: Dictionary) -> void:
 	for ch in _drivetrain_box.get_children():

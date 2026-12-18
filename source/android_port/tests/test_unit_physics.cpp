@@ -353,6 +353,35 @@ static void test_deep_snow_field()
     std::cout << "[PASS] test_deep_snow_field\n";
 }
 
+
+static void test_tyre_compounds()
+{
+    Collisions coll(Vector3(1024.f, 256.f, 1024.f));
+    coll.loadGroundModelsFromText(
+        "[asphalt]\nstatic friction coefficient = 1.2\nsliding friction coefficient = 0.75\n"
+        "[ice]\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\n"
+        "[packed_snow]\nstatic friction coefficient = 0.62\nsliding friction coefficient = 0.45\n");
+    ground_model_t* asphalt = coll.getGroundModelByString("asphalt");
+    ground_model_t* ice = coll.getGroundModelByString("ice");
+    ground_model_t* packed = coll.getGroundModelByString("packed_snow");
+    assert(asphalt->winter_class == 0 && ice->winter_class == 3 && packed->winter_class == 2);
+    node_t tread;
+    tread.nd_tyre_node = true;
+    tread.mass = tread.friction_coef = 1.f;
+    auto grip = [&](ground_model_t* gm, uint8_t kind) {
+        tread.nd_tyre_kind = kind;
+        tread.Forces = Vector3(0.f, -2500.f, 0.f);
+        return -primitiveCollision(&tread, Vector3(12.f, 0.f, 0.f), 1.f, Vector3::UNIT_Y, PHYSICS_DT, gm, 0.f).x;
+    };
+    assert(grip(ice, TYRE_STUDDED) > 2.0f * grip(ice, TYRE_STANDARD));
+    assert(grip(ice, TYRE_WINTER) > grip(ice, TYRE_STANDARD) && grip(ice, TYRE_WINTER) < grip(ice, TYRE_STUDDED));
+    assert(grip(packed, TYRE_STUDDED) > grip(packed, TYRE_STANDARD));
+    assert(grip(asphalt, TYRE_STUDDED) < grip(asphalt, TYRE_STANDARD));      // studs lose a little on dry tarmac
+    tread.nd_tyre_node = false;                                               // body nodes are not tyres
+    assert(grip(ice, TYRE_STUDDED) == grip(ice, TYRE_STANDARD));
+    std::cout << "[PASS] test_tyre_compounds\n";
+}
+
 static void test_tyre_load_sensitivity()
 {
     Collisions coll(Vector3(1024.f, 256.f, 1024.f));
@@ -1129,6 +1158,7 @@ int main()
     test_ground_collision_and_stribeck_friction();
     test_winter_mode_ground_remap();
     test_deep_snow_field();
+    test_tyre_compounds();
     test_tyre_load_sensitivity();
     test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();

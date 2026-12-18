@@ -64,8 +64,10 @@ float snow_mask(vec3 wn, vec3 wp, float road, float foliage, out float fine) {
 
 vec3 snow_albedo(vec3 base, float road, float fine) {
 	vec3 s = mix(vec3(0.66, 0.70, 0.76), vec3(0.80, 0.83, 0.88), fine);
-	// Rolled road snow: grey, the road showing through a little.
-	return mix(s, mix(s * 0.86, base, 0.18), road);
+	// Rolled road snow: matte, slightly warm off-white with grit from the road under it; not the
+	// smooth blue-grey that reads as ice.
+	vec3 rolled = s * vec3(0.95, 0.93, 0.89) * (0.90 + 0.16 * fine);
+	return mix(s, mix(rolled, base, 0.20), road);
 }
 
 // Grey, unsaturated, not-bright ground reads as road / gravel / concrete.
@@ -127,7 +129,7 @@ const TERRAIN_SNOW_BLOCK := """
 		float sw_fine;
 		float sw_c = max(snow_mask(sw_n, sw_p, sw_road, 0.0, sw_fine), sw_deep);
 		ALBEDO = mix(ALBEDO, snow_albedo(ALBEDO, sw_road, sw_fine), sw_c);
-		ROUGHNESS = mix(ROUGHNESS, 0.62, sw_c);
+		ROUGHNESS = mix(ROUGHNESS, mix(0.62, 0.92, sw_road), sw_c);
 	}
 """
 
@@ -231,9 +233,9 @@ void fragment() {
 	float fine;
 	float cov = max(snow_mask(wn, wp, road, snow_foliage, fine), deep);
 	ALBEDO = mix(c.rgb, snow_albedo(c.rgb, road, fine), cov);
-	ROUGHNESS = mix(roughness, 0.62, cov);
+	ROUGHNESS = mix(roughness, mix(0.62, 0.92, road), cov);
 	METALLIC = metallic * (1.0 - cov);
-	SPECULAR = mix(specular, 0.35, cov);
+	SPECULAR = mix(specular, mix(0.35, 0.15, road), cov);
 }
 """
 	var sh := Shader.new()
@@ -464,8 +466,8 @@ void fragment() {
 	vec3 s = snow_albedo(vec3(0.0), 0.0, fine);
 	// Packed snow in the ruts: a little darker and bluer.
 	float packed = clamp((1.0 - v_left) / 0.7, 0.0, 1.0);
-	ALBEDO = mix(s, s * vec3(0.80, 0.84, 0.92), packed);
-	ROUGHNESS = mix(0.62, 0.45, packed);
+	ALBEDO = mix(s, s * vec3(0.86, 0.87, 0.90), packed);
+	ROUGHNESS = mix(0.62, 0.80, packed);
 	SPECULAR = 0.35;
 }
 """
