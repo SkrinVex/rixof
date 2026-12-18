@@ -26,6 +26,7 @@ const MARKERS_FILE := "user://survey_markers.cfg"
 
 var mode: int = Mode.OFF
 var main_ref: Node = null               # Main (duck-typed so tests can use a stub)
+var small_slot: Control = null          # HUD-layout placeholder: corner map position + size
 var map_texture: Texture2D = null
 var world_rect := Rect2(0, 0, 1, 1)     # x/z origin + size in world metres
 var terrain_id := ""
@@ -58,7 +59,7 @@ var _pinch_last_mid := Vector2.ZERO
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
@@ -192,16 +193,23 @@ func load_markers() -> void:
 
 func _ui() -> float:
 	# Finger-friendly unit: ~45 px at 720p, scales with the canvas.
-	return maxf(36.0, get_viewport_rect().size.y * 0.062) if is_inside_tree() else 44.0
+	return maxf(36.0, get_viewport_rect().size.y * 0.062) if is_inside_tree() else 44.0  # finger size: physical screen
 
 
 func _layout() -> void:
 	if not is_inside_tree():
 		return
-	var vp := get_viewport_rect().size
-	var s := roundf(vp.y * SMALL_SIZE_FRAC)
-	var margin := roundf(maxf(14.0, vp.y * 0.03))
-	_small_rect = Rect2(vp.x - s - margin, margin + roundf(vp.y * 0.09), s, s)
+	# Our own rect is the HUD area: on phones it is already inset from notches / rounded
+	# corners (safe area), so everything is laid out in it — never in the raw viewport.
+	var vp := size if size.x > 64.0 and size.y > 64.0 else get_viewport_rect().size
+	if small_slot != null and is_instance_valid(small_slot):
+		# Placed / scaled by the HUD layout system (and the layout editor); convert to our space.
+		var gr := small_slot.get_global_rect()
+		_small_rect = Rect2(gr.position - global_position, gr.size)
+	else:
+		var s := roundf(vp.y * SMALL_SIZE_FRAC)
+		var margin := roundf(maxf(14.0, vp.y * 0.03))
+		_small_rect = Rect2(vp.x - s - margin, margin + roundf(vp.y * 0.09), s, s)
 	var m2 := roundf(maxf(10.0, vp.y * 0.03))
 	_big_rect = Rect2(m2, m2, vp.x - m2 * 2.0, vp.y - m2 * 2.0)
 
@@ -300,6 +308,8 @@ func _process(delta: float) -> void:
 func handle_input(event: InputEvent) -> bool:
 	if mode == Mode.OFF:
 		return false
+	if global_position != Vector2.ZERO and (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag):
+		event = event.xformed_by(Transform2D(0.0, -global_position))
 	_layout()
 	if mode == Mode.SMALL:
 		return _small_input(event)
@@ -799,8 +809,8 @@ func _draw_small(focus: Dictionary) -> void:
 
 
 func _draw_big(focus: Dictionary) -> void:
-	var vp := get_viewport_rect().size
-	draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.55), true)
+	# Dim the whole screen (including the safe-area insets around the HUD).
+	draw_rect(Rect2(-global_position, get_viewport_rect().size), Color(0, 0, 0, 0.55), true)
 	var dst := _big_rect
 	var vw := _big_view_world()
 	_draw_frame(dst)

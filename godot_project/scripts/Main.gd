@@ -355,6 +355,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"reverse": Vector2(134, 70),
 	"gears": Vector2(134, 138),
 	"gauges": Vector2(284, 126),
+	"map": Vector2(176, 176),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -513,6 +514,7 @@ var show_fps_counter: bool = false
 var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var btn_show_fps: Button = null
+var survey_map_slot: Control = null  # layout placeholder the corner map draws into
 var btn_show_vehicle_name: Button = null
 var btn_show_damage_counter: Button = null
 var photo_watermark_enabled: bool = true
@@ -1160,13 +1162,21 @@ func _ensure_survey_map() -> void:
 		return
 	if hud_root == null:
 		return
+	survey_map_slot = Control.new()
+	survey_map_slot.name = "SurveyMapSlot"
+	survey_map_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	survey_map_slot.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	survey_map_slot.size = HUD_LAYOUT_BASE_SIZES["map"]
+	hud_root.add_child(survey_map_slot)
 	survey_map = SurveyMap.new()
 	survey_map.name = "SurveyMap"
+	survey_map.small_slot = survey_map_slot
 	survey_map.main_ref = self
 	survey_map.small_range_idx = survey_map_small_zoom
 	survey_map.teleport_requested.connect(_on_survey_map_teleport)
 	hud_root.add_child(survey_map)
 	hud_root.move_child(survey_map, 0)
+	_place_hud_item("map", hud_root.get_global_rect())
 
 func _rebuild_survey_map() -> void:
 	_ensure_survey_map()
@@ -2585,6 +2595,9 @@ func _get_hud_item_control(id: String) -> Control:
 		"reverse": return btn_reverse
 		"gears": return manual_gears_box
 		"gauges": return gauge_cluster
+		"map":
+			_ensure_survey_map()
+			return survey_map_slot
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
@@ -2613,6 +2626,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"reverse":     return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gears":       return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gauges":      return area.position + (area.size - base_sz * factor).max(Vector2.ZERO) * gauge_anchor
+		"map":         return Vector2(br.x - sw, area.position.y + 64.0 * s)  # top-right, under the top bar
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:

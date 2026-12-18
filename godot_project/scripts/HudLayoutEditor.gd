@@ -20,6 +20,7 @@ const ITEM_LABELS_RU := {
 	"steer_right": "ВПРАВО",
 	"wheel": "РУЛЬ",
 	"gauges": "ПРИБОРЫ",
+	"map": "КАРТА",
 }
 
 const ITEM_LABELS_EN := {
@@ -33,6 +34,7 @@ const ITEM_LABELS_EN := {
 	"steer_right": "STEER R",
 	"wheel": "WHEEL",
 	"gauges": "GAUGES",
+	"map": "MAP",
 }
 
 var _main: Node = null
@@ -215,6 +217,8 @@ func _active_item_ids() -> Array[String]:
 			ids.append("clutch")
 		else:
 			ids.append("reverse")
+		if int(_main.get("survey_map_pref")) != 0:
+			ids.append("map")
 	return ids
 
 func _rebuild_handles() -> void:

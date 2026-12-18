@@ -834,6 +834,7 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	sm.load_markers()
 	var hud_was_visible: bool = main.hud_root.visible
 	main.hud_root.visible = true
+	_sm_off = sm.global_position
 	var r0: int = sm.small_range_idx
 	check(main._survey_map_input(_touch(sm.button_rect("s_zoom_in").get_center(), true)) and sm.small_range_idx == r0 - 1 and sm.mode == SurveyMap.Mode.SMALL, "Corner map + button zooms in without opening the overview")
 	main._survey_map_input(_touch(sm.button_rect("s_zoom_out").get_center(), true))
@@ -913,6 +914,62 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
 	main.hud_root.visible = hud_was_visible
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(sm.markers_file))
+	# HUD layout slot (move / resize like the other HUD items)
+	main.hud_root.visible = true
+	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+	var had_layout: bool = main.hud_custom_layout.has("map")
+	var saved_layout = main.hud_custom_layout.get("map", {}).duplicate() if had_layout else {}
+	var area: Rect2 = main.hud_root.get_global_rect()
+	main._set_hud_item_from_global_pos("map", area.position + Vector2(40, area.size.y * 0.4))
+	sm._layout()
+	var slot_r: Rect2 = main.survey_map_slot.get_global_rect()
+	check(sm._small_rect.position.distance_to(slot_r.position - sm.global_position) < 1.0 and slot_r.position.x < area.size.x * 0.3, "Layout editor can move the mini-map (now at %s)" % str(slot_r.position))
+	var map_w0: float = sm._small_rect.size.x
+	main._set_hud_item_scale("map", 1.5)
+	sm._layout()
+	check(sm._small_rect.size.x > map_w0 * 1.3, "Layout editor can resize the mini-map (%.0f -> %.0f px)" % [map_w0, sm._small_rect.size.x])
+	var moved_hit: bool = main._survey_map_input(_touch(sm._small_rect.get_center(), true))
+	check(moved_hit and sm.mode == SurveyMap.Mode.BIG, "Tap on the moved mini-map still opens the overview")
+	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+	var ed := HudLayoutEditor.new()
+	ed.setup(main)
+	check("map" in ed._active_item_ids(), "HUD layout editor lists the mini-map")
+	main.survey_map_pref = 0
+	check(not ("map" in ed._active_item_ids()), "HUD layout editor hides the mini-map handle when it is turned off")
+	main.survey_map_pref = 1
+	ed.free()
+	if had_layout:
+		main.hud_custom_layout["map"] = saved_layout
+	else:
+		main.hud_custom_layout.erase("map")
+	main._apply_all_hud_item_layouts()
+	# Phone with a notch: the HUD area is inset (~128 px on the left like a real 20:9 device).
+	var saved_off := [main.hud_root.offset_left, main.hud_root.offset_right, main.hud_root.offset_top, main.hud_root.offset_bottom]
+	main.hud_root.offset_left = 128.0
+	main.hud_root.offset_right = -24.0
+	await _wait(2)
+	main._apply_all_hud_item_layouts()
+	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+	_sm_off = sm.global_position
+	var vpr: Rect2 = main.get_viewport().get_visible_rect()
+	var hud_r: Rect2 = main.hud_root.get_global_rect()
+	var small_g := Rect2(sm._small_rect.position + sm.global_position, sm._small_rect.size)
+	check(hud_r.encloses(small_g) and vpr.encloses(small_g), "Notched phone: corner map stays inside the safe HUD area (%s in %s)" % [str(small_g), str(hud_r)])
+	check(main._survey_map_input(_touch(sm._small_rect.get_center() - Vector2(20, 20), true)) and sm.mode == SurveyMap.Mode.BIG, "Notched phone: tapping the corner map opens the overview")
+	var big_g := Rect2(sm._big_rect.position + sm.global_position, sm._big_rect.size)
+	check(hud_r.encloses(big_g), "Notched phone: overview panel stays inside the safe HUD area (%s in %s)" % [str(big_g), str(hud_r)])
+	var close_g: Rect2 = Rect2(sm.button_rect("close").position + sm.global_position, sm.button_rect("close").size)
+	check(vpr.encloses(close_g), "Notched phone: overview close button is on screen")
+	main._survey_map_input(_touch(sm.button_rect("close").get_center(), true, 11))
+	check(sm.mode == SurveyMap.Mode.SMALL, "Notched phone: close button works")
+	main.hud_root.offset_left = saved_off[0]
+	main.hud_root.offset_right = saved_off[1]
+	main.hud_root.offset_top = saved_off[2]
+	main.hud_root.offset_bottom = saved_off[3]
+	await _wait(2)
+	main._apply_all_hud_item_layouts()
+	_sm_off = Vector2.ZERO
+	main.hud_root.visible = hud_was_visible
 	# Leave the player's real settings as they were
 	main._set_survey_map_mode(pref_before, false)
 	sm.small_range_idx = zoom_before
@@ -922,16 +979,18 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	main.survey_map_pref = pref_before
 	main._save_persistent_settings()
 
+var _sm_off := Vector2.ZERO  # SurveyMap global offset: tests give map-local points, events are screen space
+
 func _touch(pos: Vector2, pressed: bool, index: int = 0) -> InputEventScreenTouch:
 	var e := InputEventScreenTouch.new()
-	e.position = pos
+	e.position = pos + _sm_off
 	e.pressed = pressed
 	e.index = index
 	return e
 
 func _drag(pos: Vector2, index: int) -> InputEventScreenDrag:
 	var e := InputEventScreenDrag.new()
-	e.position = pos
+	e.position = pos + _sm_off
 	e.index = index
 	return e
 
