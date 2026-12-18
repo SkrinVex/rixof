@@ -11,6 +11,23 @@ set(ROR_GODOT_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../external/godot-cpp" CAC
 set(ROR_GODOT_OUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/bin" CACHE PATH "Output directory for GDExtension library")
 
 # ----------------------------------------------------------------------------
+# 0. AngelScript SDK (vendored 2.38.0) + RoR add-ons, for terrain/vehicle scripts
+# ----------------------------------------------------------------------------
+set(ROR_AS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../external/angelscript")
+file(GLOB ROR_AS_SOURCES "${ROR_AS_DIR}/source/*.cpp")
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+    enable_language(ASM)
+    list(APPEND ROR_AS_SOURCES "${ROR_AS_DIR}/source/as_callfunc_arm64_gcc.S")
+elseif(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+    enable_language(ASM)
+    list(APPEND ROR_AS_SOURCES "${ROR_AS_DIR}/source/as_callfunc_arm_gcc.S")
+endif()
+add_library(ror_angelscript STATIC ${ROR_AS_SOURCES})
+target_include_directories(ror_angelscript PUBLIC "${ROR_AS_DIR}/include")
+target_compile_options(ror_angelscript PRIVATE -O2 -w)
+set_target_properties(ror_angelscript PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# ----------------------------------------------------------------------------
 # 1. Platform-independent Rigs of Rods Soft-Body Physics Core (`ror_core`)
 # ----------------------------------------------------------------------------
 add_library(ror_core STATIC
