@@ -76,6 +76,15 @@ func _discover_catalogs() -> void:
 				"default_overlay": int(cfg.get("default_overlay", m.get("default_overlay", 2))),
 				"compat": cfg.get("compat", {}) if cfg.get("compat", {}) is Dictionary else {},
 			}
+			# RoR skins (.skin) usable by this config: matched by truck GUID like upstream SkinManager
+			var all_skins: Array = m.get("skins", [])
+			if not all_skins.is_empty():
+				var cfg_guid := str(cfg.get("guid", ""))
+				var cfg_skins := ModImporter.skins_for_guid(all_skins, cfg_guid)
+				if not cfg_skins.is_empty():
+					cfg_entry["skins"] = cfg_skins
+			if not str(cfg.get("default_skin", "")).is_empty():
+				cfg_entry["default_skin"] = str(cfg["default_skin"])
 			# Cached RoR section-config names (vehicle.json of imported mods); otherwise resolved lazily.
 			if cfg.get("section_configs") is Array:
 				cfg_entry["section_configs"] = cfg.get("section_configs")

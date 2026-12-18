@@ -32,6 +32,7 @@ add_library(ror_core STATIC
     core/RoRWorld.cpp
     core/TorqueCurve.cpp
     core/RoRTruckCompat.cpp
+    core/MechanismProbe.cpp
 )
 
 target_include_directories(ror_core PUBLIC
@@ -164,7 +165,9 @@ if(ROR_BUILD_TESTS)
 
     add_executable(test_integration_ror tests/test_integration_ror.cpp)
     target_link_libraries(test_integration_ror PRIVATE ror_core)
-    target_compile_definitions(test_integration_ror PRIVATE ROR_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/assets")
+    target_compile_definitions(test_integration_ror PRIVATE
+        ROR_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../godot_project/assets"
+        ROR_DEFAULT_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../../test-mods")
     add_test(NAME LevelB_IntegrationTests COMMAND test_integration_ror)
 
     # Truck-file compatibility layer (section configs, comment blocks, inertia, report). Real mods optional.

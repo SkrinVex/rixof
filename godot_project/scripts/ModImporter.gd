@@ -1078,6 +1078,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var node_count := 0
 	var beam_count := 0
 	var cmd_pairs: Dictionary = {}
+	var truck_guid := ""
+	var default_skin := ""
 	var min_x := 1e9; var max_x := -1e9
 	var min_y := 1e9; var max_y := -1e9
 	var min_z := 1e9; var max_z := -1e9
@@ -1105,6 +1107,12 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		if ftoks.is_empty():
 			continue
 		var first_tok := ftoks[0].to_lower()
+		if first_tok == "guid" and ftoks.size() >= 2:
+			truck_guid = ftoks[1].strip_edges().to_lower()
+			continue
+		if first_tok == "default_skin" and ftoks.size() >= 2:
+			default_skin = ftoks[1].replace("_", " ") # upstream Parser::ParseDirectiveDefaultSkin
+			continue
 		if section_names.has(first_tok):
 			sec = first_tok
 			if sec != "transfercase" or ftoks.size() == 1:
@@ -1270,6 +1278,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		"sound_sources": sound_sources,
 		"cam_dist": snappedf(maxf(4.2, bbox_len * 1.18 + 1.2) if bbox_len > 3.5 else 4.2, 0.01),
 		"cam_height": snappedf(maxf(1.25, bbox_h * 0.72) if bbox_h > 1.5 else 1.25, 0.01),
+		"guid": truck_guid,
+		"default_skin": default_skin,
 	}
 
 func import_zip(zip_path: String, sim_node: Object) -> Dictionary:
@@ -1316,6 +1326,7 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 	var terrn_entries: Array = []
 	var mat_entries: Array = []
 	var ss_entries: Array = []
+	var skin_entries: Array = []
 	var has_rormesh := false
 	var has_vehicle_json := false
 	var vehicle_json_entry := ""
@@ -1349,6 +1360,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 			mat_entries.append(fs)
 		elif fl.ends_with(".soundscript"):
 			ss_entries.append(fs)
+		elif fl.ends_with(".skin"):
+			skin_entries.append(fs)
 		elif fl.ends_with(".assetpack") and assetpack_entry.is_empty():
 			assetpack_entry = fs
 
@@ -1357,6 +1370,12 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 		var ap_res := _install_assetpack(open_path, assetpack_entry)
 		cleanup_fn.call()
 		return ap_res
+
+	if truck_entries.is_empty() and terrn_entries.is_empty() and not has_vehicle_json and not has_terrain_json and not skin_entries.is_empty():
+		var sk_res := _install_skin_pack(zr, skin_entries, entry_map)
+		zr.close()
+		cleanup_fn.call()
+		return sk_res
 
 	if truck_entries.is_empty() and terrn_entries.is_empty() and not has_vehicle_json and not has_terrain_json:
 		zr.close()
@@ -1751,6 +1770,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 			"cam_dist": float(meta["cam_dist"]),
 			"cam_height": float(meta["cam_height"]),
 			"default_overlay": 2,
+			"guid": str(meta.get("guid", "")),
+			"default_skin": str(meta.get("default_skin", "")),
 		})
 
 	if first_preview.is_empty():
@@ -1786,6 +1807,11 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 				if _save_resized_png(_decode_image_bytes(zr.read_file(zpath), zpath), dst_dir.path_join("preview.png"), 512):
 					first_preview = "preview.png"
 					break
+	# RoR SkinZip (.skin) definitions shipped inside the vehicle archive
+	var skins_out: Array = []
+	if not skin_entries.is_empty():
+		progress_changed.emit(90.0, "Importing skins...")
+		skins_out = _import_skin_defs(zr, skin_entries, entry_map, ensure_tex, dst_dir)
 	zr.close()
 	cleanup_fn.call()
 
@@ -1844,6 +1870,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 		"extra_materials": extra_mats_out,
 		"configs": configs_out,
 	}
+	if not skins_out.is_empty():
+		manifest["skins"] = skins_out
 	var saved_hub_cover := _save_hub_cover(opts, dst_dir)
 	if first_preview.is_empty() and not saved_hub_cover.is_empty():
 		first_preview = saved_hub_cover
@@ -4082,3 +4110,179 @@ static func _pack_rormesh_v1(mat_name: String, verts: PackedVector3Array, norms:
 	for ii in range(ic):
 		buf.encode_u32(io + ii * 4, idx[ii])
 	return buf
+
+
+# ---------------------------------------------------------------------------------------------------------
+# RoR SkinZip support (port of source/main/resources/skin_fileformat/SkinFileFormat.cpp)
+# ---------------------------------------------------------------------------------------------------------
+static func _split_skin_params(line: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var cur := ""
+	for ch in line:
+		if ch == "\t" or ch == "=" or ch == "," or ch == ";" or ch == "\n":
+			if not cur.is_empty():
+				out.append(cur.strip_edges())
+			cur = ""
+		else:
+			cur += ch
+	if not cur.is_empty():
+		out.append(cur.strip_edges())
+	return out
+
+## Parses a .skin file into [{name, description, author, guid, preview, replace_textures{old: new}, replace_materials{old: new}}].
+static func parse_skin_text(text: String) -> Array:
+	var result: Array = []
+	var cur: Dictionary = {}
+	var want_brace := false
+	for raw in text.replace("\r", "").split("\n"):
+		var line := raw.strip_edges()
+		if line.is_empty() or line.begins_with("//"):
+			continue
+		if cur.is_empty():
+			cur = {"name": line, "description": "", "author": "", "guid": "", "preview": "", "replace_textures": {}, "replace_materials": {}}
+			want_brace = true
+			continue
+		if want_brace:
+			want_brace = false
+			if line.begins_with("{"):
+				line = line.substr(1).strip_edges()
+				if line.is_empty():
+					continue
+		if line == "}":
+			result.append(cur)
+			cur = {}
+			continue
+		var params := _split_skin_params(line)
+		if params.is_empty():
+			continue
+		var attrib := params[0].to_lower()
+		if attrib == "replacetexture" and params.size() == 3:
+			(cur["replace_textures"] as Dictionary)[params[1]] = params[2]
+		elif attrib == "replacematerial" and params.size() == 3:
+			(cur["replace_materials"] as Dictionary)[params[1]] = params[2]
+		elif attrib == "preview" and params.size() >= 2:
+			cur["preview"] = params[1]
+		elif attrib == "description" and params.size() >= 2:
+			cur["description"] = params[1]
+		elif attrib == "authorname" and params.size() >= 2:
+			cur["author"] = params[1]
+		elif attrib == "guid" and params.size() >= 2:
+			cur["guid"] = params[1].strip_edges().to_lower()
+		elif attrib == "name" and params.size() >= 2:
+			cur["name"] = params[1].strip_edges()
+	if not cur.is_empty():
+		result.append(cur) # not closed with '}' - submit anyway (upstream behaviour)
+	return result
+
+## Converts the textures / previews referenced by the .skin files of an archive and returns the manifest
+## records. `tex_fn` converts one archive texture into `textures/` and returns the stored file name.
+static func _import_skin_defs(zr: ZIPReader, skin_entries: Array, entry_map: Dictionary, tex_fn: Callable, dst_dir: String) -> Array:
+	var out: Array = []
+	var seen: Dictionary = {}
+	for se in skin_entries:
+		for sk in parse_skin_text(zr.read_file(str(se)).get_string_from_utf8()):
+			var skd: Dictionary = sk
+			var key := str(skd["name"]).to_lower() + "|" + str(skd["guid"])
+			if seen.has(key):
+				continue
+			seen[key] = true
+			var rt: Dictionary = {}
+			for old_t in (skd["replace_textures"] as Dictionary).keys():
+				var new_png: String = tex_fn.call(str(skd["replace_textures"][old_t]))
+				if not new_png.is_empty():
+					rt[str(old_t).get_file().get_basename().to_lower()] = new_png
+			var prev_rel := ""
+			var prev_name := str(skd["preview"])
+			if not prev_name.is_empty():
+				var zent := _find_zip_entry_ci(entry_map, prev_name)
+				if not zent.is_empty():
+					var img := _decode_image_bytes(zr.read_file(zent), zent)
+					if img != null:
+						DirAccess.make_dir_recursive_absolute(dst_dir.path_join("skins"))
+						var rel := "skins/%s.png" % _sanitize_id(str(skd["name"]))
+						if _save_resized_png(img, dst_dir.path_join(rel), 256):
+							prev_rel = rel
+			if rt.is_empty() and (skd["replace_materials"] as Dictionary).is_empty():
+				continue # nothing this port can apply
+			out.append({
+				"name": str(skd["name"]),
+				"description": str(skd["description"]),
+				"author": str(skd["author"]),
+				"guid": str(skd["guid"]),
+				"preview": prev_rel,
+				"replace_textures": rt,
+				"replace_materials": skd["replace_materials"],
+			})
+	return out
+
+## Skins usable by one vehicle config (upstream matches the skin GUID with the truck GUID).
+static func skins_for_guid(skins: Array, guid: String) -> Array:
+	var g := guid.strip_edges().to_lower()
+	var out: Array = []
+	for s in skins:
+		if s is Dictionary:
+			var sg := str((s as Dictionary).get("guid", "")).to_lower()
+			if (not g.is_empty() and sg == g) or sg.is_empty():
+				out.append(s)
+	return out
+
+## A zip that only contains .skin files (+ textures): add the skins to every installed vehicle mod whose
+## config GUID matches.
+func _install_skin_pack(zr: ZIPReader, skin_entries: Array, entry_map: Dictionary) -> Dictionary:
+	var guids: Dictionary = {}
+	for se in skin_entries:
+		for sk in parse_skin_text(zr.read_file(str(se)).get_string_from_utf8()):
+			if not str(sk["guid"]).is_empty():
+				guids[str(sk["guid"])] = true
+	if guids.is_empty():
+		return {"ok": false, "error": "Skin pack has no GUID - cannot tell which vehicle it belongs to."}
+	var targets: Array = []
+	for rec in load_installed_mods():
+		var dir_p := str((rec as Dictionary).get("dir", ""))
+		var man_p := dir_p.path_join("vehicle.json")
+		if dir_p.is_empty() or not FileAccess.file_exists(man_p):
+			continue
+		var man: Variant = JSON.parse_string(FileAccess.get_file_as_string(man_p))
+		if not man is Dictionary:
+			continue
+		for c in (man as Dictionary).get("configs", []):
+			if c is Dictionary and guids.has(str((c as Dictionary).get("guid", "")).to_lower()):
+				targets.append({"rec": rec, "dir": dir_p, "man": man})
+				break
+	if targets.is_empty():
+		return {"ok": false, "error": "No installed vehicle matches this skin pack (install the vehicle first)."}
+	var total := 0
+	var first: Dictionary = targets[0]
+	for t in targets:
+		var dir_p: String = t["dir"]
+		var conv: Dictionary = {}
+		var tex_fn := func(tname: String) -> String:
+			var key := tname.get_file().to_lower()
+			if conv.has(key):
+				return str(conv[key])
+			var zent := _find_zip_entry_ci(entry_map, tname)
+			if zent.is_empty():
+				return ""
+			var img := _decode_image_bytes(zr.read_file(zent), zent)
+			var out_png := tname.get_file().get_basename() + ".png"
+			if img != null and _save_resized_png(img, dir_p.path_join("textures").path_join(out_png), 2048):
+				conv[key] = out_png
+				return out_png
+			return ""
+		var new_skins := _import_skin_defs(zr, skin_entries, entry_map, tex_fn, dir_p)
+		var man: Dictionary = t["man"]
+		var existing: Array = man.get("skins", [])
+		var names: Dictionary = {}
+		for e in existing:
+			names[str(e.get("name", "")).to_lower()] = true
+		for ns in new_skins:
+			if not names.has(str(ns["name"]).to_lower()):
+				existing.append(ns)
+				total += 1
+		man["skins"] = existing
+		var fa := FileAccess.open(dir_p.path_join("vehicle.json"), FileAccess.WRITE)
+		if fa != null:
+			fa.store_string(JSON.stringify(man, "\t"))
+			fa.close()
+	return {"ok": true, "id": str((first["rec"] as Dictionary).get("id", "")), "name": str((first["man"] as Dictionary).get("name", "")),
+		"category": "vehicle", "configs": 0, "dir": str(first["dir"]), "skins_added": total}

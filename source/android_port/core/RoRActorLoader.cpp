@@ -272,6 +272,17 @@ bool Actor::LoadFromTruckText(
     const std::string& sectionConfig)
 {
     m_step_dt = PHYSICS_DT;
+    if (!m_src_text || *m_src_text != truckContent)
+        m_src_text = std::make_shared<const std::string>(truckContent);
+    m_src_filename = filename;
+    m_src_section_config = sectionConfig;
+    m_src_torque_models = torqueModelsText;
+    m_src_inertia_models = inertiaModelsText;
+    m_mech_probe.reset();
+    m_drift_player_state = m_drift_steer_corr = 0.0f;
+    m_drift_throttle_factor = 1.0f;
+    m_drift_applied_acc = -1.0f;
+    m_drift_beta_deg = m_drift_beta_prev = m_drift_beta_rate = 0.0f;
     ar_rigid_chassis = false;
     m_rigid_active = false;
     m_rigid_partition_built = false;

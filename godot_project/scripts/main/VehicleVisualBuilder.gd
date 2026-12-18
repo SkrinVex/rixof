@@ -5,6 +5,8 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 var main: Main
+var _skin_tex_remap: Dictionary = {} # active while a skinned vehicle's materials are built: old texture stem -> new file
+const SHADER_SRC := preload("res://scripts/main/ShaderSources.gd")
 
 
 func _init(m: Main) -> void:
@@ -155,9 +157,15 @@ func _default_light_emit_color(role: String, low_n: String) -> Color:
 		return Color(1.0, 0.48, 0.12) if (low_n.find("side") != -1 or low_n.find("amber") != -1 or low_n.find("roof") != -1) else Color(0.95, 0.20, 0.12)
 	return Color(1.0, 0.95, 0.86)
 
+func _skin_tex_name(tex_name: String) -> String:
+	if _skin_tex_remap.is_empty() or tex_name.is_empty():
+		return tex_name
+	return str(_skin_tex_remap.get(tex_name.get_file().get_basename().to_lower(), tex_name))
+
 func _load_mat_tex_ref(tex_dir: String, ref_path: String) -> Texture2D:
 	if ref_path.is_empty():
 		return null
+	ref_path = _skin_tex_name(ref_path)
 	if ref_path.begins_with("res://") or ref_path.begins_with("user://"):
 		return main._load_texture(ref_path)
 	var direct := main._load_texture(tex_dir.path_join(ref_path))
@@ -325,9 +333,9 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 	for mm in main.sim_node.get_managed_materials_for(actor_idx):
 		var m_name: String = str(mm.get("name", ""))
 		var effect: String = str(mm.get("effect", "")).strip_edges().to_lower()
-		var tex1 := main._resolve_tex_png(tex_dir, str(mm.get("tex1", "")))
-		var tex2 := main._resolve_tex_png(tex_dir, str(mm.get("tex2", "")))
-		var tex3 := main._resolve_tex_png(tex_dir, str(mm.get("tex3", "")))
+		var tex1 := main._resolve_tex_png(tex_dir, _skin_tex_name(str(mm.get("tex1", ""))))
+		var tex2 := main._resolve_tex_png(tex_dir, _skin_tex_name(str(mm.get("tex2", ""))))
+		var tex3 := main._resolve_tex_png(tex_dir, _skin_tex_name(str(mm.get("tex3", ""))))
 
 		if effect == "flexmesh_transparent":
 			if _is_ror_transparent_material_name(m_name) or _is_texture_fully_transparent(tex1):
@@ -855,7 +863,13 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	slot["has_dashboard"] = false
 	var detailed := main.sim_node.has_flexbodies_for(actor_idx)
 	var anim_lights: Array = slot["anim_light_mats"]
+	var skin := find_skin(entry, str(entry.get("active_skin", entry.get("default_skin", ""))))
+	_skin_tex_remap = skin.get("replace_textures", {}) if skin.get("replace_textures") is Dictionary else {}
 	var mats := _build_managed_materials_for(actor_idx, entry, anim_lights)
+	_skin_tex_remap = {}
+	_apply_skin_material_replacements(mats, skin.get("replace_materials", {}) if skin.get("replace_materials") is Dictionary else {})
+	slot["active_skin"] = str(skin.get("name", ""))
+	(slot["custom"] as Dictionary)["skin"] = str(skin.get("name", ""))
 	slot["mats"] = mats
 	slot["mat_bindings"] = [] # [{mi, surf, mat_name}] for live 3D videocamera mirrors!
 	var cab_material := main.sim_node.get_cab_material_for(actor_idx)
@@ -897,7 +911,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 						ml.find("skin") != -1 or ml.find("livery") != -1 or ml.find("scaniared") != -1 or
 						ml.find("color") != -1 or ml.find("colour") != -1 or ml.find("primary") != -1
 					)
-					if is_body_paint and not is_excluded:
+					if is_body_paint and not is_excluded and not (slot["paintable_mats"] as Array).has(mval):
 						slot["paintable_mats"].append(mval)
 		for fb_info in main.sim_node.get_flexbody_infos_for(actor_idx):
 			var mi := MeshInstance3D.new()
@@ -1092,6 +1106,9 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 	for k in custom.keys():
 		cur[k] = custom[k]
 	slot["custom"] = cur
+	if custom.has("skin") and str(custom["skin"]) != str(slot.get("active_skin", "")):
+		_rebuild_slot_with_skin(actor_idx, str(custom["skin"]), cur)
+		return
 
 	var p_arr: Array = cur.get("paint", [1.0, 1.0, 1.0, 0.0])
 	var tint := Color(1.0, 1.0, 1.0, 0.0)
@@ -1112,6 +1129,9 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 			(sm as ShaderMaterial).set_shader_parameter("paint_tint", tint)
 			(sm as ShaderMaterial).set_shader_parameter("paint_metallic_add", met_add)
 			(sm as ShaderMaterial).set_shader_parameter("paint_roughness_override", rgh_ovr)
+	if (slot.get("paintable_mats", []) as Array).is_empty() and (tint.a > 0.001 or slot.has("mask_paint")):
+		if ensure_mask_paint(actor_idx):
+			_apply_mask_paint(slot, tint, met_add, rgh_ovr)
 	if main.tire_effects != null:
 		var eff_col: Color = tint if tint.a > 0.25 else slot.get("base_paint_color", Color(0.42, 0.44, 0.48, 1.0))
 		main.tire_effects.set_actor_paint_color(actor_idx, eff_col)
@@ -1130,3 +1150,300 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 
 	if cur.has("panel_mask") and main.sim_node != null:
 		main.sim_node.set_panel_open_mask_for(actor_idx, int(cur["panel_mask"]))
+
+
+# ----------------------------------------------------------------------------
+# RoR skins (.skin): texture / material replacement, chosen in the tuning menu (custom["skin"])
+# ----------------------------------------------------------------------------
+static func find_skin(entry: Dictionary, skin_name: String) -> Dictionary:
+	if skin_name.strip_edges().is_empty():
+		return {}
+	var low := skin_name.strip_edges().to_lower()
+	for s in entry.get("skins", []):
+		if s is Dictionary and str((s as Dictionary).get("name", "")).strip_edges().to_lower() == low:
+			return s
+	return {}
+
+func _apply_skin_material_replacements(mats: Dictionary, repl: Dictionary) -> void:
+	for old_n in repl.keys():
+		var new_mat := _resolve_material(mats, str(repl[old_n]))
+		if new_mat == null:
+			continue
+		var low_old := str(old_n).to_lower()
+		var hit := false
+		for k in mats.keys():
+			if str(k).to_lower() == low_old:
+				var use_mat := new_mat
+				var old_mat: Material = mats[k]
+				# Ogre skins often reuse alpha as a reflection mask: keep the replaced body opaque if it was
+				if old_mat is StandardMaterial3D and new_mat is StandardMaterial3D \
+						and (old_mat as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_DISABLED \
+						and (new_mat as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					use_mat = new_mat.duplicate()
+					(use_mat as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					(use_mat as StandardMaterial3D).depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
+				mats[k] = use_mat
+				hit = true
+		if not hit:
+			mats[str(old_n)] = new_mat
+
+func _rebuild_slot_with_skin(actor_idx: int, skin_name: String, custom: Dictionary) -> void:
+	var slot: Dictionary = main.vehicle_slots[actor_idx]
+	var entry: Dictionary = (slot.get("entry", {}) as Dictionary).duplicate()
+	entry["active_skin"] = skin_name
+	var old_root: Node3D = slot.get("root", null)
+	if is_instance_valid(old_root):
+		old_root.queue_free()
+	var new_slot := _build_visual_slot(actor_idx, entry)
+	main.vehicle_slots[actor_idx] = new_slot
+	var cust := custom.duplicate(true)
+	cust["skin"] = str(new_slot.get("active_skin", ""))
+	new_slot["custom"] = cust
+	apply_vehicle_custom_for(actor_idx, {})
+	main._update_all_vehicle_visuals()
+
+# ----------------------------------------------------------------------------
+# Colour-mask paint for atlas-textured mods without a dedicated paint material (e.g. ETK "etki").
+# The body material is the largest-area opaque material that is not a light / glass / chrome / interior part;
+# its dominant colour drives a hue mask in the flex shader (see ShaderSources: mask_paint / mask_src).
+# ----------------------------------------------------------------------------
+static func is_paint_excluded_name(ml: String) -> bool:
+	for kw in ["light", "lamp", "lens", "chrome", "frame", "bullbar", "deck", "wheel", "tire", "tyre", "band",
+			"interior", "inside", "glass", "window", "mirror", "dash", "black", "rubber", "grill", "engine",
+			"exhaust", "plate", "chassis", "underbody", "carpet", "seat", "gauge", "needle", "steer", "tacho",
+			"speedo", "signal", "flare", "beacon", "emblem", "badge", "letter", "decal", "hitch", "goose"]:
+		if ml.find(kw) != -1:
+			return true
+	return ml.find("rim") != -1 and ml.find("primary") == -1 and ml.find("trim") == -1
+
+## Dominant body colour of a texture. With `uvs` (texture coordinates of the body mesh) only texels the
+## body actually uses are counted; otherwise a 40x40 grid over the whole texture is used.
+func _sample_dominant_body_color(tex: Texture2D, uvs: PackedVector2Array = PackedVector2Array(), weights: PackedFloat32Array = PackedFloat32Array()) -> Dictionary:
+	if tex == null:
+		return {}
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return {}
+	if img.is_compressed():
+		img = img.duplicate()
+		img.decompress()
+	var w := img.get_width()
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return {}
+	var hue_w := PackedFloat32Array(); hue_w.resize(12)
+	var hue_c: Array = []
+	for _i in range(12):
+		hue_c.append(Color(0, 0, 0, 0))
+	var neu_w := PackedFloat32Array(); neu_w.resize(4)
+	var neu_c: Array = [Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0)]
+	var valid := 0.0
+	var chromatic := 0.0
+	var pts := PackedVector2Array()
+	var pw := PackedFloat32Array()
+	if uvs.size() >= 16:
+		for ui in range(uvs.size()):
+			var uv := uvs[ui]
+			pts.append(Vector2(clampi(int(fposmod(uv.x, 1.0) * w), 0, w - 1), clampi(int(fposmod(uv.y, 1.0) * h), 0, h - 1)))
+			pw.append(weights[ui] if ui < weights.size() else 1.0)
+	else:
+		var step_x := maxi(1, w / 40)
+		var step_y := maxi(1, h / 40)
+		for gy in range(step_y / 2, h, step_y):
+			for gx in range(step_x / 2, w, step_x):
+				pts.append(Vector2(gx, gy))
+				pw.append(1.0)
+	for pi in range(pts.size()):
+		var p := pts[pi]
+		var wt := pw[pi]
+		var c := img.get_pixel(int(p.x), int(p.y))
+		if c.a < 0.85 or c.v < 0.06 or wt <= 0.0:
+			continue # UV padding / cut-outs
+		valid += wt
+		if c.s > 0.28 and c.v > 0.14:
+			var b := int(floor(c.h * 12.0)) % 12
+			hue_w[b] += wt
+			hue_c[b] = Color(hue_c[b].r + c.r * wt, hue_c[b].g + c.g * wt, hue_c[b].b + c.b * wt, 0)
+			chromatic += wt
+		else: # low-chroma bodies (white, cream, silver, grey, black)
+			var nb := clampi(int(c.v * 4.0), 0, 3)
+			neu_w[nb] += wt
+			neu_c[nb] = Color(neu_c[nb].r + c.r * wt, neu_c[nb].g + c.g * wt, neu_c[nb].b + c.b * wt, 0)
+	if pts.size() < 8 or valid <= 0.0:
+		return {}
+	var best := -1
+	var best_w := 0.0
+	for i in range(12):
+		var tw := hue_w[i] + 0.5 * (hue_w[(i + 1) % 12] + hue_w[(i + 11) % 12])
+		if tw > best_w:
+			best_w = tw
+			best = i
+	if best >= 0 and hue_w[best] > 0.0 and best_w / valid >= 0.12:
+		var cc: Color = hue_c[best]
+		var n := hue_w[best]
+		return {"color": Color(cc.r / n, cc.g / n, cc.b / n, 1.0), "neutral": false, "coverage": best_w / valid}
+	var nbest := 0
+	for i in range(4):
+		if neu_w[i] > neu_w[nbest]:
+			nbest = i
+	if neu_w[nbest] <= 0.0:
+		return {}
+	var nc: Color = neu_c[nbest]
+	var nn := neu_w[nbest]
+	return {"color": Color(nc.r / nn, nc.g / nn, nc.b / nn, 1.0), "neutral": true, "coverage": neu_w[nbest] / valid}
+
+func _is_flex_std(m: Material) -> bool:
+	return m is ShaderMaterial and ((m as ShaderMaterial).shader == main.flex_std_shader or (m as ShaderMaterial).shader == main.flex_std_low)
+
+func _albedo_of(m: Material) -> Texture2D:
+	if _is_flex_std(m):
+		var t: Variant = (m as ShaderMaterial).get_shader_parameter("albedo_tex")
+		return t as Texture2D if t is Texture2D else null
+	if m is StandardMaterial3D:
+		return (m as StandardMaterial3D).albedo_texture
+	return null
+
+func _mask_paint_eligible(m: Material, mat_name: String, light_mats: Dictionary) -> bool:
+	if m == null or bool(m.get_meta("ror_invisible", false)) or light_mats.has(m) or _albedo_of(m) == null:
+		return false
+	if is_paint_excluded_name(mat_name.to_lower()):
+		return false
+	if m is StandardMaterial3D:
+		var st := m as StandardMaterial3D
+		if st.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA or st.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or st.emission_enabled:
+			return false
+		return true
+	return _is_flex_std(m)
+
+## Prepares colour-mask paint for a vehicle without dedicated paint materials. Returns false when no body
+## material can be identified (the tuning menu then explains why painting is unavailable).
+func ensure_mask_paint(actor_idx: int) -> bool:
+	if actor_idx < 0 or actor_idx >= main.vehicle_slots.size():
+		return false
+	var slot: Dictionary = main.vehicle_slots[actor_idx]
+	if slot.has("mask_paint"):
+		return not (slot["mask_paint"] as Dictionary).is_empty()
+	slot["mask_paint"] = {}
+	var mats: Dictionary = slot.get("mats", {})
+	var names_of: Dictionary = {} # Material -> name
+	for k in mats.keys():
+		if not names_of.has(mats[k]):
+			names_of[mats[k]] = str(k)
+	var light_mats: Dictionary = {}
+	for al in slot.get("anim_light_mats", []):
+		if al is Dictionary and al.get("mat") != null:
+			light_mats[al["mat"]] = true
+	var score: Dictionary = {}
+	var insts: Array = []
+	insts.append_array(slot.get("flex_instances", [])) # props (dashboards, axles, interiors) never count as body
+	var body_mi: Variant = slot.get("body_mesh_inst", null)
+	if body_mi is MeshInstance3D and (body_mi as MeshInstance3D).visible:
+		insts.append(body_mi)
+	for mi_v in insts:
+		var mi := mi_v as MeshInstance3D
+		if mi == null or not is_instance_valid(mi) or mi.material_override == null:
+			continue
+		var m: Material = mi.material_override
+		if not names_of.has(m) or not _mask_paint_eligible(m, str(names_of[m]), light_mats):
+			continue
+		var area := 0.05
+		if mi.mesh != null:
+			var sz := mi.mesh.get_aabb().size
+			area = sz.x * sz.y + sz.y * sz.z + sz.x * sz.z
+		score[m] = float(score.get(m, 0.0)) + area
+	var best: Material = null
+	var best_s := 0.0
+	for m in score.keys():
+		if float(score[m]) > best_s:
+			best_s = float(score[m])
+			best = m
+	if best == null:
+		return false
+	# Sample the atlas only where the biggest meshes of the body material map it (atlases also hold trim/lights)
+	var uvs := PackedVector2Array()
+	var uv_w := PackedFloat32Array()
+	var body_insts: Array = []
+	for mi_v in insts:
+		var mi := mi_v as MeshInstance3D
+		if mi != null and is_instance_valid(mi) and mi.material_override == best and mi.mesh != null:
+			body_insts.append(mi)
+	body_insts.sort_custom(func(a: MeshInstance3D, b: MeshInstance3D) -> bool:
+		var sa := a.mesh.get_aabb().size
+		var sb := b.mesh.get_aabb().size
+		return sa.x * sa.y + sa.y * sa.z + sa.x * sa.z > sb.x * sb.y + sb.y * sb.z + sb.x * sb.z)
+	for mi in body_insts.slice(0, 4):
+		var am := (mi as MeshInstance3D).mesh
+		for si in range(am.get_surface_count()):
+			var arr := am.surface_get_arrays(si)
+			if arr.size() <= Mesh.ARRAY_INDEX or not (arr[Mesh.ARRAY_TEX_UV] is PackedVector2Array) or not (arr[Mesh.ARRAY_VERTEX] is PackedVector3Array):
+				continue
+			var suv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var sv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var sidx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] is PackedInt32Array else PackedInt32Array()
+			var tri_n := (sidx.size() if not sidx.is_empty() else sv.size()) / 3
+			var stride := maxi(1, tri_n / 2000)
+			for t in range(0, tri_n, stride):
+				var i0 := sidx[t * 3] if not sidx.is_empty() else t * 3
+				var i1 := sidx[t * 3 + 1] if not sidx.is_empty() else t * 3 + 1
+				var i2 := sidx[t * 3 + 2] if not sidx.is_empty() else t * 3 + 2
+				if i2 >= suv.size() or i2 >= sv.size():
+					continue
+				# Triangle-area weighted texel at the centroid: dense trim geometry must not outvote big panels
+				uvs.append((suv[i0] + suv[i1] + suv[i2]) / 3.0)
+				uv_w.append((sv[i1] - sv[i0]).cross(sv[i2] - sv[i0]).length() * 0.5)
+	var dom := _sample_dominant_body_color(_albedo_of(best), uvs, uv_w)
+	if dom.is_empty():
+		return false
+	var src: Vector4 = SHADER_SRC.mask_src_for(dom["color"])
+	var tol: Vector4 = SHADER_SRC.mask_tol_for(dom["color"])
+	var atlas := _albedo_of(best)
+	var shader_mats: Array = []
+	var swaps: Array = []
+	for m in score.keys():
+		if _albedo_of(m) != atlas:
+			continue
+		var sm: ShaderMaterial = null
+		if _is_flex_std(m):
+			sm = m as ShaderMaterial
+		else:
+			# Opaque Ogre .material body: painted through an equivalent flex-shader copy, swapped in only while painted
+			sm = ShaderMaterial.new()
+			sm.shader = main.flex_std_shader
+			sm.set_shader_parameter("albedo_tex", atlas)
+			var scr := _get_procedural_scratch_texture()
+			if scr != null:
+				sm.set_shader_parameter("scratch_tex", scr)
+			sm.set_shader_parameter("scratches_enabled", 1.0 if main.scratches_enabled else 0.0)
+			sm.set_shader_parameter("has_damage", false)
+			sm.set_shader_parameter("has_spec", false)
+			swaps.append({"from": m, "to": sm, "insts": []})
+		sm.set_shader_parameter("mask_src", src)
+		sm.set_shader_parameter("mask_tol", tol)
+		shader_mats.append(sm)
+	slot["mask_paint"] = {"mats": shader_mats, "swaps": swaps, "src": src, "body_color": dom["color"], "material": str(names_of[best]), "coverage": dom["coverage"], "active": false}
+	return true
+
+func _apply_mask_paint(slot: Dictionary, tint: Color, met_add: float, rgh_ovr: float) -> void:
+	var mp: Dictionary = slot.get("mask_paint", {})
+	if mp.is_empty():
+		return
+	var on := tint.a > 0.001
+	for sm in mp.get("mats", []):
+		(sm as ShaderMaterial).set_shader_parameter("mask_paint", tint if on else Color(1, 1, 1, 0))
+		(sm as ShaderMaterial).set_shader_parameter("paint_metallic_add", met_add if on else 0.0)
+		(sm as ShaderMaterial).set_shader_parameter("paint_roughness_override", rgh_ovr if on else -1.0)
+	if on == bool(mp.get("active", false)):
+		return
+	mp["active"] = on
+	var insts: Array = []
+	insts.append_array(slot.get("flex_instances", []))
+	insts.append_array(slot.get("prop_instances", []))
+	if slot.get("body_mesh_inst") is MeshInstance3D:
+		insts.append(slot["body_mesh_inst"])
+	for sw in mp.get("swaps", []):
+		var from_m: Material = sw["from"]
+		var to_m: Material = sw["to"]
+		for mi_v in insts:
+			var mi := mi_v as MeshInstance3D
+			if mi != null and is_instance_valid(mi) and mi.material_override == (from_m if on else to_m):
+				mi.material_override = to_m if on else from_m

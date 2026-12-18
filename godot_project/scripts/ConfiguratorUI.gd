@@ -9,6 +9,7 @@ class_name ConfiguratorUI
 #   3: TUNING  (Engine Power, Tire Grip, Suspension Stiffness, Ride Height, Tyre PSI, Drivetrain)
 
 signal config_selected(config_idx: int)
+signal skin_selected(skin_name: String)
 signal open_garage_requested()
 signal paint_changed(rgba: Array, finish_idx: int)
 signal parts_changed(hidden_parts: Array)
@@ -58,6 +59,11 @@ var _paint_color: Color = Color(1.0, 1.0, 1.0)
 var _paint_strength: float = 0.0
 var _paint_finish: int = 0
 var _suppress_paint_emit: bool = false
+var _paint_mode: String = "material" # material | mask | none
+var _skins_box: VBoxContainer
+var _paint_note: Label
+var _paint_controls: VBoxContainer
+var _skin_buttons: Dictionary = {} # lower-case skin name ("" = factory) -> Button
 
 # Tab 2: Parts
 var _parts_search: LineEdit
@@ -221,19 +227,38 @@ func _build_paint_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
+	# RoR skins (.skin files of the mod): factory + every skin matching the truck GUID
+	_skins_box = VBoxContainer.new()
+	_skins_box.add_theme_constant_override("separation", 6)
+	_skins_box.visible = false
+	page.add_child(_skins_box)
+
+	_paint_note = Label.new()
+	_paint_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_paint_note.add_theme_font_size_override("font_size", 12)
+	_paint_note.add_theme_color_override("font_color", Color(0.86, 0.80, 0.62))
+	_paint_note.visible = false
+	page.add_child(_paint_note)
+
+	var ctl := VBoxContainer.new()
+	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctl.add_theme_constant_override("separation", 10)
+	page.add_child(ctl)
+	_paint_controls = ctl
+
 	# Swatch Grid (4 columns x 3 rows)
 	var sw_lbl := Label.new()
 	sw_lbl.text = "QUICK PAINT PRESETS"
 	sw_lbl.add_theme_font_size_override("font_size", 11)
 	sw_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	page.add_child(sw_lbl)
+	ctl.add_child(sw_lbl)
 
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	page.add_child(grid)
+	ctl.add_child(grid)
 
 	for pr in PAINT_PRESETS:
 		var btn := Button.new()
@@ -259,11 +284,11 @@ func _build_paint_page(parent: Control) -> void:
 	fin_lbl.text = "PAINT FINISH"
 	fin_lbl.add_theme_font_size_override("font_size", 11)
 	fin_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	page.add_child(fin_lbl)
+	ctl.add_child(fin_lbl)
 
 	var fin_hb := HBoxContainer.new()
 	fin_hb.add_theme_constant_override("separation", 5)
-	page.add_child(fin_hb)
+	ctl.add_child(fin_hb)
 	for fi in range(FINISH_NAMES.size()):
 		var fb := Button.new()
 		fb.text = FINISH_NAMES[fi]
@@ -283,7 +308,7 @@ func _build_paint_page(parent: Control) -> void:
 	# Custom RGB + Strength Sliders
 	var cust_hdr := HBoxContainer.new()
 	cust_hdr.add_theme_constant_override("separation", 8)
-	page.add_child(cust_hdr)
+	ctl.add_child(cust_hdr)
 
 	var cust_lbl := Label.new()
 	cust_lbl.text = "CUSTOM COLOR"
@@ -297,13 +322,13 @@ func _build_paint_page(parent: Control) -> void:
 	_paint_preview.color = Color.WHITE
 	cust_hdr.add_child(_paint_preview)
 
-	var r_row := _make_slider_row(page, "Red", 0.0, 255.0, 1.0, 255.0)
+	var r_row := _make_slider_row(ctl, "Red", 0.0, 255.0, 1.0, 255.0)
 	_paint_r_slider = r_row["slider"]; _paint_r_val = r_row["val"]
-	var g_row := _make_slider_row(page, "Green", 0.0, 255.0, 1.0, 255.0)
+	var g_row := _make_slider_row(ctl, "Green", 0.0, 255.0, 1.0, 255.0)
 	_paint_g_slider = g_row["slider"]; _paint_g_val = g_row["val"]
-	var b_row := _make_slider_row(page, "Blue", 0.0, 255.0, 1.0, 255.0)
+	var b_row := _make_slider_row(ctl, "Blue", 0.0, 255.0, 1.0, 255.0)
 	_paint_b_slider = b_row["slider"]; _paint_b_val = b_row["val"]
-	var s_row := _make_slider_row(page, "Blend", 0.0, 100.0, 1.0, 0.0)
+	var s_row := _make_slider_row(ctl, "Blend", 0.0, 100.0, 1.0, 0.0)
 	_paint_s_slider = s_row["slider"]; _paint_s_val = s_row["val"]
 
 	var on_rgb := func(_v: float):
@@ -336,7 +361,7 @@ func _build_paint_page(parent: Control) -> void:
 	reset_btn.pressed.connect(func():
 		set_paint_preset(Color(1.0, 1.0, 1.0), 0.0, 0)
 	)
-	page.add_child(reset_btn)
+	ctl.add_child(reset_btn)
 
 func _build_parts_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
@@ -461,11 +486,9 @@ func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: f
 
 func select_tab(tab_idx: int) -> void:
 	var target := clampi(tab_idx, 0, _pages.size() - 1)
-	if target == 1 and not _supports_paint:
-		target = 0
 	active_tab = target
 	for i in range(_pages.size()):
-		_pages[i].visible = (i == active_tab) and (i != 1 or _supports_paint)
+		_pages[i].visible = (i == active_tab)
 	for i in range(_tab_buttons.size()):
 		if i == active_tab:
 			_style_btn(_tab_buttons[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
@@ -609,14 +632,13 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	_subtitle_lbl.text = str(info.get("vehicle_name", "Vehicle"))
 	_supports_paint = bool(info.get("supports_paint", false))
+	_paint_mode = str(info.get("paint_mode", "material" if _supports_paint else "none"))
+	# The PAINT tab always stays visible: it lists skins and explains when paint is unavailable.
 	if _tab_buttons.size() > 1:
-		_tab_buttons[1].visible = _supports_paint
-	if _pages.size() > 1 and not _supports_paint:
-		_pages[1].visible = false
-	if not _supports_paint and active_tab == 1:
-		select_tab(0)
-	else:
-		select_tab(active_tab)
+		_tab_buttons[1].visible = true
+	_refresh_paint_mode(str(info.get("paint_reason", "")))
+	_rebuild_skins(info.get("skins", []), str(info.get("active_skin", "")), str(info.get("skin_dir", "")))
+	select_tab(active_tab)
 
 	# 1. Populate Configs
 	for ch in _configs_vbox.get_children():
@@ -787,3 +809,76 @@ func refresh_drivetrain(dt: Dictionary) -> void:
 		b_ad.pressed.connect(func(): drivetrain_action.emit("drive_axles"))
 		grid.add_child(b_ad)
 	Loc.apply_tree(_drivetrain_box)
+
+
+func _refresh_paint_mode(reason: String) -> void:
+	var ru := Loc.is_ru()
+	_paint_controls.visible = _paint_mode != "none"
+	match _paint_mode:
+		"mask":
+			_paint_note.text = ("Авто-покраска: у мода нет отдельного материала кузова, поэтому перекрашиваются участки цвета кузова (фары, стёкла, хром и наклейки другого цвета не меняются)."
+				if ru else "Auto paint: this mod has no separate body paint material, so texels matching the body colour are recoloured (lights, glass, chrome and differently coloured decals keep their colour).")
+			_paint_note.visible = true
+		"none":
+			var why := ""
+			if reason == "no_body_material":
+				why = ("Не удалось определить материал кузова (текстура не найдена или кузов сделан из стекла / хрома / освещения)."
+					if ru else "The body material could not be identified (no texture, or the body only uses glass / chrome / light materials).")
+			_paint_note.text = ("Покраска недоступна для этой машины. " if ru else "Painting is not available for this vehicle. ") + why + \
+				((" Используйте скины выше, если они есть." if ru else " Use the skins above if the mod ships any.") if not _skin_buttons.is_empty() else "")
+			_paint_note.visible = true
+		_:
+			_paint_note.visible = false
+
+func _rebuild_skins(skins: Array, active: String, skin_dir: String) -> void:
+	for ch in _skins_box.get_children():
+		ch.queue_free()
+	_skin_buttons.clear()
+	_skins_box.visible = not skins.is_empty()
+	if skins.is_empty():
+		if _paint_mode == "none":
+			_refresh_paint_mode("no_body_material")
+		return
+	var ru := Loc.is_ru()
+	var hdr := Label.new()
+	hdr.text = "СКИНЫ" if ru else "SKINS"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	_skins_box.add_child(hdr)
+	var entries: Array = [{"name": "", "label": "Заводской" if ru else "Factory", "preview": "", "description": ""}]
+	for sk in skins:
+		if sk is Dictionary:
+			entries.append({"name": str(sk.get("name", "")), "label": str(sk.get("name", "")), "preview": str(sk.get("preview", "")), "description": str(sk.get("description", ""))})
+	for e in entries:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_skins_box.add_child(row)
+		var prev_rel := str(e["preview"])
+		if not prev_rel.is_empty() and not skin_dir.is_empty():
+			var img := Image.load_from_file(skin_dir.path_join(prev_rel)) if FileAccess.file_exists(skin_dir.path_join(prev_rel)) else null
+			if img != null:
+				var tr := TextureRect.new()
+				tr.texture = ImageTexture.create_from_image(img)
+				tr.custom_minimum_size = Vector2(56, 40)
+				tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				row.add_child(tr)
+		var b := Button.new()
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 40)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.tooltip_text = str(e["description"])
+		var nm := str(e["name"])
+		var is_act := nm.to_lower() == active.to_lower()
+		b.text = ("●  " if is_act else "    ") + str(e["label"])
+		if is_act:
+			_style_btn(b, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 12)
+		else:
+			_style_btn(b, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 12)
+		b.pressed.connect(func(): skin_selected.emit(nm))
+		row.add_child(b)
+		_skin_buttons[nm.to_lower()] = b
+	if _paint_mode == "none":
+		_refresh_paint_mode("no_body_material")

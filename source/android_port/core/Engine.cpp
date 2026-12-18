@@ -754,6 +754,14 @@ float Engine::getAccToHoldRPM()
     return (-m_braking_torque * std::pow(m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm), 2.0f)) / p;
 }
 
+float Engine::getZeroTorqueAcc()
+{
+    const float drag = -m_braking_torque * m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm);
+    const float p = getEnginePower();
+    if (drag <= 0.0f || p + drag <= 1e-3f) return 0.0f;
+    return Math::Clamp(drag / (p + drag), 0.0f, 1.0f);
+}
+
 void Engine::autoSetAcc(float val)
 {
     m_auto_cur_acc = val;

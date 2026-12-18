@@ -1,13 +1,18 @@
 #include "RoRActor.h"
 #include "RoRWorld.h"
 
+#include <atomic>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
+#include <cstring>
+#include <cstdio>
 
 using namespace Ogre;
 using namespace RoR;
@@ -399,6 +404,153 @@ static void verifyTieSemantics(RoRWorld& world)
     assert(world.ToggleTiesForActor(0, 1) < 0);
     b->TranslateAndRotateInPlace(side * 3.0f, 0.0f, false);
     assert(world.ToggleTiesForActor(0, 1) == 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 11. Drift assist (Off / Light / Strong): flat terrain, scripted full throttle + steering, keyboard and touch.
+// ---------------------------------------------------------------------------------------------------------
+struct DriftRun { int spins = 0; float driftSec = 0.0f, longestSec = 0.0f, maxBeta = 0.0f, minTf = 1.0f, v0 = 0.0f; };
+
+static void SetupFlatDriftWorld(RoRWorld& w, const std::string& gm, const std::string& tq, const std::string& in)
+{
+    assert(w.Initialize(gm, tq, in));
+    std::vector<float> h(4, 0.0f);
+    assert(w.LoadCustomTerrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81f, 2, 2, h));
+}
+
+// scen 0 = launch: full throttle from standstill for 12 s, no steering (power oversteer on a straight)
+// scen 1 = pulses at 70 km/h: 4x (0.6 s full left, 0.4 s release), 2x right, release (flick / touch-style input)
+// scen 2 = initiation at 55 km/h: 0.8 s full left, 5 s release, 0.8 s full right, 4 s release
+// scen 3 = stress: at 70 km/h hold full left 2.5 s, release 3 s, full right 1 s, release 2.5 s
+static DriftRun RunDriftScenario(const std::string& text, const std::string& name, int mode, SteerInput src, int scen,
+                                 const std::string& gm, const std::string& tq, const std::string& in, bool callSetter = true,
+                                 std::vector<float>* trace = nullptr)
+{
+    RoRWorld w;
+    SetupFlatDriftWorld(w, gm, tq, in);
+    assert(w.LoadVehicleFromText(text, name));
+    Actor* a = w.GetActor();
+    if (callSetter) a->SetDriftAssist(mode);
+    a->SetParkingBrake(true);
+    w.StepExactSubsteps(2000);
+    a->SetEngineRunning(true);
+    a->SetParkingBrake(false);
+    a->SetBrake(0.0f);
+    a->SetThrottle(1.0f);
+    a->SetSteering(0.0f, src);
+    DriftRun r;
+    const float vTarget = scen == 0 ? 0.0f : (scen == 2 ? 55.0f : 70.0f);
+    for (int t = 0; t < 20000 && a->GetSpeedKmh() < vTarget; t += 20) w.StepExactSubsteps(20);
+    r.v0 = a->GetSpeedKmh();
+    struct Ph { float steer, sec; };
+    std::vector<Ph> ph;
+    if (scen == 0) ph = { {0, 12.0f} };
+    else if (scen == 1) ph = { {-1, .6f}, {0, .4f}, {-1, .6f}, {0, .4f}, {-1, .6f}, {0, .4f}, {-1, .6f}, {0, .4f}, {1, .6f}, {0, .4f}, {1, .6f}, {0, 1.5f} };
+    else if (scen == 2) ph = { {-1, .8f}, {0, 5.0f}, {1, .8f}, {0, 4.0f} };
+    else ph = { {-1, 1.0f}, {-1, 1.5f}, {0, 3.0f}, {1, 1.0f}, {0, 2.5f} };
+    bool inSpin = false;
+    float cur = 0.0f;
+    for (const Ph& p : ph)
+    {
+        a->SetSteering(p.steer, src);
+        const int n = int(p.sec * 2000.0f);
+        for (int k = 0; k < n; k += 20)
+        {
+            w.StepExactSubsteps(20);
+            const float b = std::fabs(a->GetSlipAngleDeg());
+            const float v = a->GetSpeedKmh();
+            r.maxBeta = std::max(r.maxBeta, b);
+            r.minTf = std::min(r.minTf, a->GetDriftThrottleFactor());
+            if (b > 100.0f && !inSpin) { r.spins++; inSpin = true; }
+            if (b < 60.0f) inSpin = false;
+            if (b >= 15.0f && b <= 45.0f && v > 15.0f) { r.driftSec += 0.01f; cur += 0.01f; r.longestSec = std::max(r.longestSec, cur); }
+            else cur = 0.0f;
+        }
+    }
+    if (trace)
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+        {
+            trace->push_back(a->ar_nodes[i].AbsPosition.x);
+            trace->push_back(a->ar_nodes[i].AbsPosition.y);
+            trace->push_back(a->ar_nodes[i].AbsPosition.z);
+            trace->push_back(a->ar_nodes[i].Velocity.x);
+        }
+    return r;
+}
+
+static void verifyDriftAssist(const std::string& assetsDir, const std::string& gm, const std::string& tq, const std::string& in)
+{
+    struct Car { std::string label, path; };
+    std::vector<Car> cars;
+    const std::string etk = std::string(ROR_DEFAULT_TEST_MODS_DIR) + "/etk-i-series/etki2400tievo.truck";
+    if (std::ifstream(etk).good()) cars.push_back({ "ETK I-Series 2400ti Evo (440 Nm RWD)", etk });
+    else std::cout << "  Drift assist: SKIP ETK (not found: " << etk << ")\n";
+    cars.push_back({ "Kurogane S86 Drift", assetsDir + "/vehicles/kurogane_s86/kurogane_s86_drift.truck" });
+
+    // Off is bit-identical: never calling the setter vs SetDriftAssist(0) (and querying the slip angle) gives the
+    // exact same node state after a scripted drive.
+    {
+        const std::string text = readFileStr(cars.back().path);
+        std::vector<float> ta, tb;
+        RunDriftScenario(text, "kurogane_s86_drift.truck", 0, SteerInput::Touch, 1, gm, tq, in, false, &ta);
+        RunDriftScenario(text, "kurogane_s86_drift.truck", 0, SteerInput::Touch, 1, gm, tq, in, true, &tb);
+        assert(!ta.empty() && ta.size() == tb.size());
+        const bool same = std::memcmp(ta.data(), tb.data(), ta.size() * sizeof(float)) == 0;
+        std::cout << "  Drift assist Off bit-identical to no assist (" << ta.size() / 4 << " nodes): " << (same ? "yes" : "NO") << "\n";
+        assert(same);
+    }
+
+    struct Job { size_t car; int scen, src, mode; DriftRun r; };
+    std::vector<Job> jobs;
+    for (size_t c = 0; c < cars.size(); ++c)
+        for (int scen = 0; scen < 4; ++scen)
+            for (int src : { 0, 2 })
+                for (int mode = 0; mode < 3; ++mode)
+                    jobs.push_back({ c, scen, src, mode, {} });
+    std::vector<std::string> texts;
+    for (const Car& c : cars) texts.push_back(readFileStr(c.path));
+    const unsigned nThreads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
+    std::vector<std::thread> pool;
+    std::atomic<size_t> next{ 0 };
+    for (unsigned t = 0; t < nThreads; ++t)
+        pool.emplace_back([&]() {
+            for (size_t j; (j = next++) < jobs.size();)
+            {
+                Job& jb = jobs[j];
+                jb.r = RunDriftScenario(texts[jb.car], cars[jb.car].path, jb.mode, jb.src == 2 ? SteerInput::Touch : SteerInput::Keyboard,
+                                        jb.scen, gm, tq, in);
+            }
+        });
+    for (auto& th : pool) th.join();
+
+    const char* scenNames[] = { "launch 0-12s straight", "pulses @70", "initiation @55", "stress: hold lock @70" };
+    const char* modeNames[] = { "Off", "Light", "Strong" };
+    for (size_t c = 0; c < cars.size(); ++c)
+    {
+        std::cout << "  Drift assist: " << cars[c].label << "\n";
+        std::cout << "    scenario               input     mode    v0   spins  drift15-45  longest  max|b|  minTf\n";
+        int offSpins = 0;
+        float bestLongest = 0.0f;
+        for (const Job& jb : jobs)
+        {
+            if (jb.car != c) continue;
+            char line[256];
+            std::snprintf(line, sizeof(line), "    %-22s %-9s %-6s %5.0f %5d %9.2fs %7.2fs %6.0f %6.2f", scenNames[jb.scen],
+                          jb.src == 2 ? "touch" : "keyboard", modeNames[jb.mode], jb.r.v0, jb.r.spins, jb.r.driftSec, jb.r.longestSec, jb.r.maxBeta, jb.r.minTf);
+            std::cout << line << "\n";
+            if (jb.mode == 0) offSpins += jb.r.spins;
+            else
+            {
+                bestLongest = std::max(bestLongest, jb.r.longestSec);
+                // No spins with the assist on (the stress case may still spin: the assist never overrides a
+                // player who holds full lock into the slide by more than its fight limit)
+                if (jb.scen != 3) assert(jb.r.spins == 0);
+                if (jb.scen != 0) assert(jb.r.v0 >= 50.0f); // the launch itself no longer spins the car out
+            }
+        }
+        assert(offSpins > 0);       // without assist the scripted inputs do spin the car (the test is meaningful)
+        assert(bestLongest >= 0.5f); // the assist holds a 15-45 deg drift instead of only straightening the car
+    }
 }
 
 int main()
@@ -1062,6 +1214,8 @@ int main()
     verifyHookSemantics(world);
     verifySpawnIgnoresNoContactNodes(world);
     verifyTieSemantics(world);
+
+    verifyDriftAssist(assetsDir, gmCfg, tqCfg, inCfg);
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
     return 0;
