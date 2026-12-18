@@ -529,6 +529,10 @@ var btn_snow_depth: Button = null
 ## Map selector SEASON row (SeasonPicker); applied on LOAD & DRIVE.
 var season_picker: HBoxContainer = null
 const SEASON_PICKER_SCRIPT := preload("res://scripts/main/SeasonPicker.gd")
+const GARAGE_SAVES_SCRIPT := preload("res://scripts/main/GarageSaves.gd")
+## Player's saved builds (MY BUILDS tab in the vehicle selector).
+var garage_saves: RefCounted = null
+var pending_save_id := ""
 const RADIO_SCRIPT := preload("res://scripts/main/RadioPlayer.gd")
 const RADIO_PANEL_SCRIPT := preload("res://scripts/main/RadioPanel.gd")
 ## Car radio (player's own music) + its in-car panel and the settings button.
@@ -862,6 +866,7 @@ func _ready() -> void:
 	radio.setup(self)
 	_load_persistent_settings()
 	radio.restore_library()
+	garage_saves = GARAGE_SAVES_SCRIPT.new(self)
 	_apply_safe_area_and_theme()
 	_build_sandbox_overlays()
 	_build_garage_filters_and_mods_ui()
@@ -3231,6 +3236,24 @@ func _refuel_active_vehicle(amount_frac: float) -> void:
 	var pct := int(round(float(td.get("fuel_level", 1.0)) * 100.0))
 	_show_hud_toast(("ЗАПРАВЛЕНО: %d%%" if language_code == "ru" else "REFUELED: %d%%") % pct, 2.0)
 	_refresh_vehicle_panel()
+
+## Saves the active vehicle as a new build and shows it selected in MY BUILDS.
+func garage_save_current_prompt() -> String:
+	if garage_saves == null or sim_node == null or sim_node.get_vehicle_count() <= 0:
+		return ""
+	var id: String = garage_saves.save_active(garage_saves.default_name())
+	if id.is_empty():
+		_show_hud_toast(Loc.t("Could not save the build", "Не удалось сохранить сборку"), 1.8)
+		return ""
+	pending_save_id = id
+	_show_hud_toast(Loc.t("Saved to garage: ", "Сохранено в гараж: ") + str(garage_saves.get_save(id).get("name", "")), 2.0)
+	_on_garage_saves_changed()
+	return id
+
+func _on_garage_saves_changed() -> void:
+	if app_state == AppState.VEHICLE_SELECT and garage_category_filter == "saved":
+		_rebuild_vehicle_grid()
+		_refresh_selector_highlights()
 
 func toggle_radio_panel() -> void:
 	if radio_panel == null and hud_root != null:

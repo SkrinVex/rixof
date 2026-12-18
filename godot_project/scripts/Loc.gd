@@ -107,6 +107,7 @@ const EN_TO_RU := {
 	"TRUCKS": "ГРУЗОВИКИ",
 	"TRAILERS": "ПРИЦЕПЫ",
 	"PROPS": "ПРОПЫ",
+	"MY BUILDS": "МОИ СБОРКИ",
 	"LOADS": "ГРУЗЫ",
 	"USER MODS": "МОДЫ",
 

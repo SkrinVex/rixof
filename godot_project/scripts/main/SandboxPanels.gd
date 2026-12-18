@@ -392,6 +392,7 @@ func _build_sandbox_overlays() -> void:
 			cust["tyre_kind"] = kind
 			main.vehicle_slots[ai]["custom"] = cust
 	)
+	main.configurator_ui.save_build_requested.connect(func(): main.garage_save_current_prompt())
 	main.configurator_ui.drivetrain_action.connect(func(act: String):
 		match act:
 			"drive_mode": main.sim_node.toggle_transfer_mode()

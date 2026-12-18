@@ -166,12 +166,20 @@ func _connect_ui_signals() -> void:
 			main._set_app_state(main.return_state)
 	)
 	main.btn_vehicle_replace.pressed.connect(func():
+		if main.garage_category_filter == "saved":
+			if main.garage_saves.load_save(main.pending_save_id, false):
+				main._set_app_state(Main.AppState.PLAYING)
+			return
 		if main._replace_active_vehicle(main.pending_vehicle_idx, main.pending_config_idx):
 			main.cam_orbit_yaw = 0.0
 			main.cam_orbit_pitch = 0.22
 			main._set_app_state(Main.AppState.PLAYING)
 	)
 	main.btn_vehicle_spawn_new.pressed.connect(func():
+		if main.garage_category_filter == "saved":
+			if main.garage_saves.load_save(main.pending_save_id, true):
+				main._set_app_state(Main.AppState.PLAYING)
+			return
 		var was_fc_spawn: bool = main._pending_spawn_at_freecam
 		if main._spawn_additional_vehicle(main.pending_vehicle_idx, main.pending_config_idx):
 			if not was_fc_spawn:

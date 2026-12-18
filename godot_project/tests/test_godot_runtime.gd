@@ -698,6 +698,7 @@ end
 	await _test_loading_screen(main)
 	await _test_winter_mode(main)
 	await _test_radio(main)
+	await _test_garage_saves(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -835,6 +836,78 @@ func _test_loading_screen(main: Node) -> void:
 	main.btn_map_load.emit_signal("pressed")
 	check(not main.loading_async, "Same map + vehicle present: Load & Play skips the loading screen")
 	main._set_app_state(prev_state)
+
+func _test_garage_saves(main: Node) -> void:
+	print("\n--- SUITE: Garage saves (MY BUILDS) ---")
+	var gs = main.garage_saves
+	var sim: Node = main.sim_node
+	var file_bak := FileAccess.get_file_as_bytes(gs.FILE) if FileAccess.file_exists(gs.FILE) else PackedByteArray()
+	var had_file := FileAccess.file_exists(gs.FILE)
+	var saves_bak: Array = gs.saves.duplicate(true)
+	gs.saves.clear()
+	check(gs != null and sim.get_vehicle_count() > 0, "Garage: saves store ready with a vehicle to save")
+	var ai: int = sim.get_active_vehicle_index()
+	var cust: Dictionary = main.vehicle_slots[ai].get("custom", {}).duplicate(true)
+	cust["paint"] = [0.11, 0.36, 0.88, 1.0]
+	cust["finish"] = 1
+	main.apply_vehicle_custom_for(ai, cust)
+	sim.set_vehicle_tuning(1.3, 1.1, 0.8, 0.04)
+	sim.set_tyre_pressure(28.0)
+	var gear := int(sim.get_tyre_info().get("gear", 0))
+	if gear == 1:
+		sim.set_tyre_kind(2)
+	var id: String = main.garage_save_current_prompt()
+	check(not id.is_empty() and gs.saves.size() == 1, "Garage: current vehicle saved")
+	var sv: Dictionary = gs.get_save(id)
+	check(absf(float(sv["tuning"]["power"]) - 1.3) < 0.01 and absf(float(sv["tuning"]["psi"]) - 28.0) < 0.6, "Garage: tuning captured (power %.2f, %.1f psi)" % [float(sv["tuning"]["power"]), float(sv["tuning"]["psi"])])
+	check(int(sv["custom"].get("finish", -1)) == 1 and absf(float(sv["custom"]["paint"][2]) - 0.88) < 0.01, "Garage: paint + finish captured")
+	check(not gs.resolve(sv).is_empty(), "Garage: save resolves to an installed vehicle")
+	# Reset the car, then load the build back.
+	sim.set_vehicle_tuning(1.0, 1.0, 1.0, 0.0)
+	sim.set_tyre_pressure(34.0)
+	check(gs.load_save(id, false), "Garage: build loads (vehicle replaced)")
+	await _wait(2)
+	var tune: Dictionary = sim.get_vehicle_tuning()
+	check(absf(float(tune["power_mul"]) - 1.3) < 0.01 and absf(float(tune["ride_height_m"]) - 0.04) < 0.005 and absf(sim.get_tyre_pressure() - 28.0) < 0.6, "Garage: tuning restored after load")
+	var ai2: int = sim.get_active_vehicle_index()
+	check(int(main.vehicle_slots[ai2].get("custom", {}).get("finish", -1)) == 1, "Garage: paint restored after load")
+	if gear == 1:
+		check(int(sim.get_tyre_info().get("kind", 0)) == 2, "Garage: studded tyres restored after load")
+	# UI: MY BUILDS tab.
+	main._set_app_state(main.AppState.VEHICLE_SELECT)
+	await _wait(2)
+	check(main.garage_filter_btns.has("saved"), "Garage: MY BUILDS tab exists")
+	main._garage_ui._set_garage_category("saved")
+	await _wait(2)
+	var cards := 0
+	for c in main.vehicle_grid.get_children():
+		if str(c.get_meta("save_id", "")) == id:
+			cards += 1
+	check(cards == 1 and main.vehicle_grid.find_child("GarageSaveCurrentCard", false, false) != null, "Garage: build card + 'save current' card shown")
+	check(main.pending_save_id == id and main.specs_list.find_child("GarageDelete", true, false) != null, "Garage: details panel with actions for the selected build")
+	check(main.specs_list.get_child_count() >= 10, "Garage: details list all build info (%d rows)" % main.specs_list.get_child_count())
+	gs.rename(id, "Синяя ракета")
+	check(str(gs.get_save(id)["name"]) == "Синяя ракета", "Garage: rename")
+	gs.load_all()
+	check(gs.saves.size() == 1 and str(gs.saves[0]["name"]) == "Синяя ракета", "Garage: saves persist on disk")
+	gs.delete(id)
+	check(gs.saves.is_empty(), "Garage: delete")
+	main._garage_ui._set_garage_category("all")
+	main._set_app_state(main.AppState.PLAYING)
+	sim.set_vehicle_tuning(1.0, 1.0, 1.0, 0.0)
+	sim.set_tyre_pressure(34.0)
+	if gear == 1:
+		sim.set_tyre_kind(0)
+	# Put the player's own saves back.
+	if had_file:
+		var f := FileAccess.open(gs.FILE, FileAccess.WRITE)
+		f.store_buffer(file_bak)
+		f.close()
+	elif FileAccess.file_exists(gs.FILE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.FILE))
+	gs.saves = saves_bak
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.THUMB_DIR))   # only if left empty
+	await _wait(2)
 
 func _test_radio(main: Node) -> void:
 	print("\n--- SUITE: Car radio ---")

@@ -279,6 +279,9 @@ func _rebuild_vehicle_grid() -> void:
 	if main.VEHICLE_CATALOG.is_empty():
 		return
 
+	if main.garage_category_filter == "saved":
+		_rebuild_saved_grid()
+		return
 	if not main.garage_showing_configs:
 		# BeamNG Step 1: Select Vehicle / Trailer / Prop Model (filtered by category tab!)
 		main.vehicle_heading.text = Loc.t("VEHICLES  |  SELECT MODEL", "ТРАНСПОРТ  |  ВЫБОР МОДЕЛИ")
@@ -484,6 +487,9 @@ func _refresh_vehicle_specs_panel() -> void:
 	main.btn_vehicle_replace.text = Loc.rf("ZIP ЗАПРЕЩЁН") if cur_blocked else Loc.t("REPLACE", "ЗАМЕНИТЬ")
 	main.btn_vehicle_replace.disabled = cur_blocked
 
+	if main.garage_category_filter == "saved":
+		_refresh_saved_details()
+		return
 	if not main.garage_showing_configs:
 		return
 
@@ -574,7 +580,9 @@ func _refresh_selector_highlights() -> void:
 			RixofUI.set_left_indicator(card, false)
 			continue
 		var sel := false
-		if main.garage_showing_configs:
+		if main.garage_category_filter == "saved":
+			sel = str(card.get_meta("save_id", "")) == main.pending_save_id and not main.pending_save_id.is_empty()
+		elif main.garage_showing_configs:
 			if i < main.garage_config_cards.size():
 				var gc: Dictionary = main.garage_config_cards[i]
 				sel = int(gc["c_idx"]) == main.pending_config_idx
@@ -647,7 +655,7 @@ func _build_garage_filters_and_mods_ui() -> void:
 		main.garage_filter_bar.add_theme_constant_override("separation", 10)
 		veh_vbox.add_child(main.garage_filter_bar)
 		veh_vbox.move_child(main.garage_filter_bar, 1)
-		for pair in [["all", "ALL"], ["vehicle", "CARS"], ["trailer", "TRAILERS"], ["prop", "PROPS"]]:
+		for pair in [["all", "ALL"], ["vehicle", "CARS"], ["trailer", "TRAILERS"], ["prop", "PROPS"], ["saved", "MY BUILDS"]]:
 			var cid: String = pair[0]
 			var clbl: String = pair[1]
 			var fb := Button.new()
@@ -807,6 +815,161 @@ func _build_about_ui() -> void:
 		var exit_btn := menu_vbox.get_node_or_null("BtnExit")
 		if exit_btn != null:
 			menu_vbox.move_child(main.btn_menu_about, exit_btn.get_index())
+
+# ------------------------------------------------------------------ MY BUILDS (garage saves)
+
+func _rebuild_saved_grid() -> void:
+	var gs = main.garage_saves
+	main.vehicle_heading.text = Loc.t("MY BUILDS  |  %d", "МОИ СБОРКИ  |  %d") % gs.saves.size()
+	main.btn_vehicle_back.text = Loc.t("CLOSE", "ЗАКРЫТЬ")
+	if main.garage_filter_bar != null:
+		main.garage_filter_bar.visible = true
+	main.vehicle_grid.columns = 2
+	main.specs_panel.visible = true
+	if gs.get_save(main.pending_save_id).is_empty():
+		main.pending_save_id = str(gs.saves[0]["id"]) if not gs.saves.is_empty() else ""
+	# First card: save the car you are driving right now.
+	if main.sim_node != null and main.sim_node.get_vehicle_count() > 0:
+		var cur: Dictionary = gs.capture_active()
+		var add := _create_preview_card(
+			Loc.t("+ SAVE CURRENT VEHICLE", "+ СОХРАНИТЬ ТЕКУЩУЮ МАШИНУ"),
+			str(cur.get("family", "")) + ("  |  " + str(cur.get("config", "")) if not str(cur.get("config", "")).is_empty() else ""),
+			"", Vector2(360, 200), 136,
+			func(): main.garage_save_current_prompt())
+		add.name = "GarageSaveCurrentCard"
+		var thumb: Control = add.get_child(0).get_child(0)
+		var plus := Label.new()
+		plus.text = "+"
+		plus.set_anchors_preset(Control.PRESET_FULL_RECT)
+		plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		plus.add_theme_font_size_override("font_size", 64)
+		plus.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		thumb.add_child(plus)
+		add.set_meta("save_id", "")
+		main.vehicle_grid.add_child(add)
+		main.vehicle_card_panels.append(add)
+	for sv in gs.saves:
+		var sid := str(sv["id"])
+		var missing: bool = gs.resolve(sv).is_empty()
+		var card := _create_preview_card(
+			str(sv.get("name", "")),
+			str(sv.get("family", "")) + "  |  " + gs.card_subtitle(sv),
+			str(sv.get("thumb", "")), Vector2(360, 200), 136, _select_save.bind(sid))
+		card.set_meta("save_id", sid)
+		if missing:
+			card.modulate = Color(1, 1, 1, 0.55)
+		main.vehicle_grid.add_child(card)
+		main.vehicle_card_panels.append(card)
+	if gs.saves.is_empty():
+		var hint := Label.new()
+		hint.text = Loc.t(
+			"No builds yet. Tune a car in the configurator (paint, tyres, tuning) and press SAVE TO GARAGE, or use the card on the left.",
+			"Сборок пока нет. Настройте машину в конфигураторе (покраска, шины, тюнинг) и нажмите «СОХРАНИТЬ В ГАРАЖ» — или карточку слева.")
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.custom_minimum_size = Vector2(300, 0)
+		hint.add_theme_font_size_override("font_size", 13)
+		hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+		main.vehicle_grid.add_child(hint)
+
+
+func _select_save(sid: String) -> void:
+	main.pending_save_id = sid
+	_refresh_selector_highlights()
+
+
+func _refresh_saved_details() -> void:
+	var gs = main.garage_saves
+	for c in main.specs_list.get_children():
+		c.queue_free()
+	var sv: Dictionary = gs.get_save(main.pending_save_id)
+	var missing: bool = sv.is_empty() or gs.resolve(sv).is_empty()
+	var in_mp: bool = main.mp_client != null and main.mp_client.in_room
+	main.btn_vehicle_replace.text = Loc.t("LOAD", "ЗАГРУЗИТЬ")
+	main.btn_vehicle_replace.disabled = missing
+	main.btn_vehicle_spawn_new.text = Loc.t("SPAWN AS NEW", "ДОБАВИТЬ НОВОЙ")
+	main.btn_vehicle_spawn_new.disabled = missing or in_mp or main.sim_node.get_vehicle_count() >= Main.MAX_VEHICLES
+	if sv.is_empty():
+		main.specs_title.text = Loc.t("MY BUILDS", "МОИ СБОРКИ")
+		main.specs_preview.texture = null
+		return
+	main.specs_title.text = str(sv.get("name", ""))
+	main.specs_preview.texture = main._load_texture(str(sv.get("thumb", "")))
+	if missing:
+		var warn := Label.new()
+		warn.text = Loc.t("This vehicle / mod is not installed. Install it again to load the build.", "Эта машина / мод не установлены. Установите снова, чтобы загрузить сборку.")
+		warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		warn.add_theme_font_size_override("font_size", 12)
+		warn.add_theme_color_override("font_color", Color(1.0, 0.62, 0.40))
+		main.specs_list.add_child(warn)
+	for r in gs.detail_rows(sv):
+		_add_spec_row(str(r[0]), str(r[1]))
+	var sep := HSeparator.new()
+	main.specs_list.add_child(sep)
+	var name_edit := LineEdit.new()
+	name_edit.name = "GarageSaveName"
+	name_edit.text = str(sv.get("name", ""))
+	name_edit.max_length = 48
+	name_edit.custom_minimum_size = Vector2(0, 36)
+	name_edit.select_all_on_focus = true
+	var sid := str(sv["id"])
+	var do_rename := func(_t = null):
+		gs.rename(sid, name_edit.text)
+		main.specs_title.text = str(gs.get_save(sid).get("name", ""))
+		name_edit.release_focus()
+		_rebuild_vehicle_grid()
+		_refresh_selector_highlights()
+	name_edit.text_submitted.connect(do_rename)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_edit)
+	var b_ren := _small_btn(Loc.t("RENAME", "ПЕРЕИМЕН."), "GarageRename")
+	b_ren.pressed.connect(func(): do_rename.call())
+	row.add_child(b_ren)
+	main.specs_list.add_child(row)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 6)
+	var b_over := _small_btn(Loc.t("OVERWRITE WITH CURRENT", "ПЕРЕЗАПИСАТЬ ТЕКУЩЕЙ"), "GarageOverwrite")
+	b_over.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_over.disabled = main.sim_node.get_vehicle_count() <= 0
+	b_over.pressed.connect(func():
+		if b_over.get_meta("armed", false):
+			gs.save_active(str(gs.get_save(sid).get("name", "")), sid)
+			main._show_hud_toast(Loc.t("Build overwritten", "Сборка перезаписана"), 1.6)
+			_rebuild_vehicle_grid()
+			_refresh_selector_highlights()
+		else:
+			b_over.set_meta("armed", true)
+			b_over.text = Loc.t("TAP AGAIN TO OVERWRITE", "НАЖМИТЕ ЕЩЁ РАЗ")
+	)
+	row2.add_child(b_over)
+	var b_del := _small_btn(Loc.t("DELETE", "УДАЛИТЬ"), "GarageDelete")
+	b_del.add_theme_color_override("font_color", Color(1.0, 0.55, 0.50))
+	b_del.pressed.connect(func():
+		if b_del.get_meta("armed", false):
+			gs.delete(sid)
+			main.pending_save_id = ""
+			_rebuild_vehicle_grid()
+			_refresh_selector_highlights()
+		else:
+			b_del.set_meta("armed", true)
+			b_del.text = Loc.t("SURE?", "ТОЧНО?")
+	)
+	row2.add_child(b_del)
+	main.specs_list.add_child(row2)
+
+
+func _small_btn(t: String, nm: String) -> Button:
+	var b := Button.new()
+	b.name = nm
+	b.text = t
+	b.custom_minimum_size = Vector2(0, 36)
+	b.add_theme_font_size_override("font_size", 12)
+	main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 8, 4)
+	return b
+
 
 func _on_map_card_selected(idx: int) -> void:
 	main.pending_terrain_idx = idx
