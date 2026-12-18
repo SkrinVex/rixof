@@ -28,6 +28,7 @@ func _build_obstacles() -> void:
 
 func _clear_terrain_objects() -> void:
 	main._terrain_uv_scroll_mats.clear()
+	main._terrain_textured_mats.clear()
 	for c in main.terrain_objects_root.get_children():
 		main.terrain_objects_root.remove_child(c)
 		c.queue_free()
@@ -223,19 +224,28 @@ func _load_selected_terrain() -> void:
 		sh8.code = Main.TERRAIN_SPLAT_8_SHADER_CODE
 		var smat8 := ShaderMaterial.new()
 		smat8.shader = sh8
+		# Low presets swap in the variant that only samples visible layers (GraphicsSettings); uniforms stay on the material.
+		var sh8_low := Shader.new()
+		sh8_low.code = "#define TERRAIN_LOW\n" + Main.TERRAIN_SPLAT_8_SHADER_CODE
+		smat8.set_meta("shader_full", sh8)
+		smat8.set_meta("shader_low", sh8_low)
 		smat8.set_shader_parameter("world_size", Vector2(float(ws[0]), float(ws[2])))
 		var layers_arr: Array = splat_cfg.get("layers", [])
 		var lcount := mini(8, layers_arr.size())
 		smat8.set_shader_parameter("layer_count", lcount)
 		var ts := [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+		var lods := [7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
 		for li in range(lcount):
 			var ld: Dictionary = layers_arr[li]
 			ts[li] = maxf(0.5, float(ld.get("tile_m", 8.0)))
 			var ltex := main._load_texture(tex_dir.path_join(str(ld.get("albedo", ""))))
 			if ltex != null:
 				smat8.set_shader_parameter("layer_%d" % li, ltex)
+				lods[li] = log(float(maxi(1, ltex.get_width())) / float(ts[li])) / log(2.0)
 		smat8.set_shader_parameter("tile_sizes_0", Vector4(ts[0], ts[1], ts[2], ts[3]))
 		smat8.set_shader_parameter("tile_sizes_1", Vector4(ts[4], ts[5], ts[6], ts[7]))
+		smat8.set_shader_parameter("layer_lod_0", Vector4(lods[0], lods[1], lods[2], lods[3]))
+		smat8.set_shader_parameter("layer_lod_1", Vector4(lods[4], lods[5], lods[6], lods[7]))
 		var m0_name := str(splat_cfg.get("mask_0", ""))
 		if not m0_name.is_empty():
 			var m0_tex := main._load_texture(tex_dir.path_join(m0_name))
@@ -260,6 +270,10 @@ func _load_selected_terrain() -> void:
 		sh.code = Main.TERRAIN_SPLAT_SHADER_CODE
 		var smat := ShaderMaterial.new()
 		smat.shader = sh
+		var sh_low := Shader.new()
+		sh_low.code = "#define TERRAIN_LOW\n" + Main.TERRAIN_SPLAT_SHADER_CODE
+		smat.set_meta("shader_full", sh)
+		smat.set_meta("shader_low", sh_low)
 		smat.set_shader_parameter("world_size", Vector2(float(ws[0]), float(ws[2])))
 		smat.set_shader_parameter("desert_tint", bool(splat_cfg.get("desert_tint", true)))
 		smat.set_shader_parameter("tile_sizes", Vector3(
@@ -355,7 +369,9 @@ func _load_selected_terrain() -> void:
 			if tex != null:
 				std.albedo_texture = tex
 				# Anisotropic filtering on ALL terrain/road/building textures eliminates distance shimmer & grainy surfaces!
+				# (VERY LOW / LOW switch it off again in GraphicsSettings: it is expensive on weak iGPUs.)
 				std.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				main._terrain_textured_mats.append(std)
 				# Opaque RGB/L8 textures have NO alpha channel: strip bogus RoR alpha_blend/alpha_cutout so solid meshes keep early-Z!
 				if (is_blend or is_alpha) and not is_add and tex is ImageTexture:
 					var ti := (tex as ImageTexture).get_image()
@@ -517,6 +533,7 @@ func _load_selected_terrain() -> void:
 
 				var vis_end: float = 0.0
 				var is_minor_decor: bool = false
+				var is_tree: bool = false
 				if total_objs > 100:
 					if (
 						low_obj.find("bush") != -1 or low_obj.find("cactus") != -1 or low_obj.find("grass") != -1 or
@@ -528,9 +545,15 @@ func _load_selected_terrain() -> void:
 					):
 						vis_end = 120.0 if (low_obj.find("bush") != -1 or low_obj.find("cactus") != -1 or low_obj.find("shrub") != -1) else 145.0
 						is_minor_decor = true
-					elif low_obj.find("tree") != -1 or low_obj.find("arbol") != -1 or low_obj.find("bosque") != -1:
+					elif (
+						low_obj.find("tree") != -1 or low_obj.find("arbol") != -1 or low_obj.find("bosque") != -1 or
+						low_obj.find("pine") != -1 or low_obj.find("spruce") != -1 or low_obj.find("conifer") != -1 or
+						low_obj.find("palm") != -1 or low_obj.find("birch") != -1 or low_obj.find("foliage") != -1 or
+						low_obj.find("pino") != -1 or low_obj.find("arbusto") != -1
+					):
 						vis_end = 195.0
 						is_minor_decor = true
+						is_tree = true
 					else:
 						# Roads, highways, intersections, bridges, buildings & city blocks NEVER distance-cull by origin
 						# (prevents giant road/highway meshes from disappearing while driving on them; camera.far + fog clips cleanly!)
@@ -538,7 +561,9 @@ func _load_selected_terrain() -> void:
 
 				if use_multimesh_batching:
 					# Tight 200m chunks for minor decor/streetlights/traffic lights (8x better culling, zero 1000m AABB popout!)
-					var c_sz: float = 200.0 if is_minor_decor else 420.0
+					# Trees get smaller cells still: a MultiMesh is culled as a whole, so the cell size is how far
+					# past their visibility range the trees keep being drawn.
+					var c_sz: float = (110.0 if is_tree else 200.0) if is_minor_decor else 420.0
 					var cx: int = int(floorf(pos.x / c_sz))
 					var cz: int = int(floorf(pos.z / c_sz))
 					var bkey: String = "%s|%s|%d|%d|%d|%d" % [vis_file, mat_name, 1 if cast_sh else 0, 1 if is_minor_decor else 0, cx, cz]
@@ -815,6 +840,10 @@ func _build_terrain_water_surface(world_x: float, world_z: float, water_y: float
 	wsh.code = Main.WATER_SHADER_CODE
 	var wmat := ShaderMaterial.new()
 	wmat.shader = wsh
+	var wsh_low := Shader.new()
+	wsh_low.code = "#define WATER_LOW\n" + Main.WATER_SHADER_CODE
+	wmat.set_meta("shader_full", wsh)
+	wmat.set_meta("shader_low", wsh_low)
 	main.water_mesh_inst.material_override = wmat
 	main.add_child(main.water_mesh_inst)
 	main._sync_water_shader_atmosphere()

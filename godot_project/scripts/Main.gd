@@ -277,7 +277,7 @@ var _compat_pending_summary: Dictionary = {}
 var section_config_choice: Dictionary = {} # "<family id>/<config id>" -> section config name (persisted)
 var garage_config_cards: Array = [] # garage step-2 card index -> {"c_idx": int, "section": String}
 # Adaptive mechanism menu (cranes, excavators, loaders...): grouped layout of the commands panel
-var mech_panel_auto_open: bool = true # Settings: open the mechanism panel when entering such a vehicle
+var mech_panel_auto_open: bool = false # Settings: open the mechanism panel when entering such a vehicle (off by default: keeps previews/screenshots clean)
 var drift_assist_mode: int = 0 # Settings: 0 = off, 1 = light, 2 = strong (native countersteer + spin protection)
 var commands_view_list: bool = false # user switched the commands panel to the flat list
 var mech_widgets: Array = [] # live-update records of the grouped layout
@@ -423,6 +423,7 @@ var water_mesh_inst: MeshInstance3D = null
 var _terrain_chunk_radius: float = 360.0
 var _is_large_terrain: bool = false
 var _terrain_uv_scroll_mats: Array = [] # [{mat: StandardMaterial3D, u: float, v: float}]
+var _terrain_textured_mats: Array[StandardMaterial3D] = [] # map object materials; texture filter follows the preset
 # Built-in Live Performance Profiler HUD (visible when Developer Mode is enabled or toggled via F3!)
 var profiler_panel: PanelContainer = null
 var profiler_label: Label = null
@@ -2167,7 +2168,7 @@ func _point_on_mech_hold(pos: Vector2) -> bool:
 	return false
 
 ## Opens the grouped mechanism panel the first time the player enters a crane / excavator / loader...
-## (Settings > Gameplay can disable it). Called on every active-vehicle change; cheap (one native query).
+## Off by default (Settings > Gameplay enables it). Called on every active-vehicle change; cheap (one native query).
 func _maybe_auto_open_mechanism_panel() -> void:
 	if sim_node == null or sim_node.get_vehicle_count() <= 0:
 		return

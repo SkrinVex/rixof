@@ -456,10 +456,13 @@ void fragment() {
 	dx += cos(ph1) * 0.024 * mid_fade; dz += cos(ph1) * 0.015 * mid_fade;
 	float ph2 = p.x * -0.17 + p.y * 0.29 - t * 1.05;
 	dx += cos(ph2) * -0.020 * mid_fade; dz += cos(ph2) * 0.026 * mid_fade;
+#ifndef WATER_LOW
+	// Close-up ripples (the low presets keep only the two broad swells).
 	float ph3 = p.x * 0.67 - p.y * 0.51 + t * 1.85;
 	dx += cos(ph3) * 0.022 * detail_fade; dz += cos(ph3) * -0.017 * detail_fade;
 	float ph4 = p.x * 1.38 + p.y * 1.19 - t * 2.40;
 	dx += cos(ph4) * 0.014 * detail_fade; dz += cos(ph4) * 0.012 * detail_fade;
+#endif
 
 	vec3 wn = normalize(vec3(-dx, 1.0, -dz));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
@@ -516,6 +519,9 @@ uniform int layer_count = 1;
 uniform vec2 world_size = vec2(3000.0, 3000.0);
 uniform vec4 tile_sizes_0 = vec4(8.0, 8.0, 8.0, 8.0);
 uniform vec4 tile_sizes_1 = vec4(8.0, 8.0, 8.0, 8.0);
+// log2(texture width / tile size in metres) per layer: mip offset for the TERRAIN_LOW path.
+uniform vec4 layer_lod_0 = vec4(7.0);
+uniform vec4 layer_lod_1 = vec4(7.0);
 
 varying vec2 v_world_xz;
 
@@ -523,12 +529,47 @@ void vertex() {
 	v_world_xz = UV * world_size;
 }
 
+
 void fragment() {
 	float cut = fast_terrain ? 0.02 : 0.004;
 	// Layers are sampled inside branches, where implicit derivatives are undefined: take them once up here
 	// so every layer picks the right mip level along blend borders.
 	vec2 gdx = dFdx(v_world_xz);
 	vec2 gdy = dFdy(v_world_xz);
+#ifdef TERRAIN_LOW
+	// Low presets: the same sequential blend rewritten as one visible weight per layer (layer i keeps
+	// m_i times (1 - m_j) of every later layer j painted over it). Layers that end up (almost) hidden
+	// are not sampled at all, so most pixels read one layer and blend borders two.
+	vec4 m0 = (has_mask_0 && layer_count > 1) ? texture(mask_0, UV) : vec4(0.0);
+	vec4 m1 = (has_mask_1 && layer_count > 5) ? texture(mask_1, UV) : vec4(0.0);
+	m0 *= vec4(step(1.5, float(layer_count)), step(2.5, float(layer_count)), step(3.5, float(layer_count)), step(4.5, float(layer_count)));
+	m1 *= vec4(step(5.5, float(layer_count)), step(6.5, float(layer_count)), step(7.5, float(layer_count)), 0.0);
+	float k = 1.0;
+	float e7 = m1.b; k *= 1.0 - m1.b;
+	float e6 = m1.g * k; k *= 1.0 - m1.g;
+	float e5 = m1.r * k; k *= 1.0 - m1.r;
+	float e4 = m0.a * k; k *= 1.0 - m0.a;
+	float e3 = m0.b * k; k *= 1.0 - m0.b;
+	float e2 = m0.g * k; k *= 1.0 - m0.g;
+	float e1 = m0.r * k; k *= 1.0 - m0.r;
+	float e0 = k;
+	const float CUT = 0.06;
+	// Explicit-gradient sampling is slow on many iGPUs (Intel splits or emulates it): pick the mip level
+	// once from the world-space footprint and use plain LOD sampling, the isotropic level the hardware
+	// would choose itself without anisotropic filtering.
+	float base_lod = 0.5 * log2(max(max(dot(gdx, gdx), dot(gdy, gdy)), 1e-8));
+	vec3 acc = vec3(0.0);
+	float wsum = 0.0;
+	if (e0 > CUT) { acc += textureLod(layer_0, v_world_xz / max(tile_sizes_0.x, 0.5), base_lod + layer_lod_0.x).rgb * e0; wsum += e0; }
+	if (e1 > CUT) { acc += textureLod(layer_1, v_world_xz / max(tile_sizes_0.y, 0.5), base_lod + layer_lod_0.y).rgb * e1; wsum += e1; }
+	if (e2 > CUT) { acc += textureLod(layer_2, v_world_xz / max(tile_sizes_0.z, 0.5), base_lod + layer_lod_0.z).rgb * e2; wsum += e2; }
+	if (e3 > CUT) { acc += textureLod(layer_3, v_world_xz / max(tile_sizes_0.w, 0.5), base_lod + layer_lod_0.w).rgb * e3; wsum += e3; }
+	if (e4 > CUT) { acc += textureLod(layer_4, v_world_xz / max(tile_sizes_1.x, 0.5), base_lod + layer_lod_1.x).rgb * e4; wsum += e4; }
+	if (e5 > CUT) { acc += textureLod(layer_5, v_world_xz / max(tile_sizes_1.y, 0.5), base_lod + layer_lod_1.y).rgb * e5; wsum += e5; }
+	if (e6 > CUT) { acc += textureLod(layer_6, v_world_xz / max(tile_sizes_1.z, 0.5), base_lod + layer_lod_1.z).rgb * e6; wsum += e6; }
+	if (e7 > CUT) { acc += textureLod(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5), base_lod + layer_lod_1.w).rgb * e7; wsum += e7; }
+	vec3 col = acc / max(wsum, 0.0001);
+#else
 	vec3 col = texture(layer_0, v_world_xz / max(tile_sizes_0.x, 0.5)).rgb;
 
 	if (has_mask_0 && layer_count > 1) {
@@ -558,6 +599,7 @@ void fragment() {
 			col = mix(col, textureGrad(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5), gdx / max(tile_sizes_1.w, 0.5), gdy / max(tile_sizes_1.w, 0.5)).rgb, m1.b);
 		}
 	}
+#endif
 
 	if (has_macro && use_macro) {
 		col *= texture(macro_tex, UV).rgb;
@@ -633,6 +675,17 @@ varying vec2 v_uv_g;
 varying vec2 v_uv_b;
 varying vec3 v_world_pos;
 
+// TERRAIN_LOW (low presets): plain LOD sampling at the isotropic mip level; explicit-gradient sampling
+// and the anisotropic filter it brings are slow on many iGPUs.
+vec3 layer_sample(sampler2D t, vec2 uv, vec2 dx, vec2 dy) {
+#ifdef TERRAIN_LOW
+	vec2 sz = vec2(textureSize(t, 0));
+	return textureLod(t, uv, 0.5 * log2(max(max(dot(dx * sz, dx * sz), dot(dy * sz, dy * sz)), 1e-8))).rgb;
+#else
+	return textureGrad(t, uv, dx, dy).rgb;
+#endif
+}
+
 void vertex() {
 	vec3 wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_pos = wp3;
@@ -664,11 +717,11 @@ void fragment() {
 	vec2 dx_r = dFdx(v_uv_r); vec2 dy_r = dFdy(v_uv_r);
 	vec2 dx_g = dFdx(v_uv_g); vec2 dy_g = dFdy(v_uv_g);
 	vec2 dx_b = dFdx(v_uv_b); vec2 dy_b = dFdy(v_uv_b);
-	if (w.r > cut) { detail_col += textureGrad(layer_r, v_uv_r, dx_r, dy_r).rgb * w.r; w_acc += w.r; }
-	if (w.g > cut) { detail_col += textureGrad(layer_g, v_uv_g, dx_g, dy_g).rgb * w.g; w_acc += w.g; }
+	if (w.r > cut) { detail_col += layer_sample(layer_r, v_uv_r, dx_r, dy_r) * w.r; w_acc += w.r; }
+	if (w.g > cut) { detail_col += layer_sample(layer_g, v_uv_g, dx_g, dy_g) * w.g; w_acc += w.g; }
 	vec3 cb = vec3(0.48, 0.42, 0.36);
 	if (w.b > cut || v_cliff_mask > 0.03) {
-		cb = textureGrad(layer_b, v_uv_b, dx_b, dy_b).rgb;
+		cb = layer_sample(layer_b, v_uv_b, dx_b, dy_b);
 		if (w.b > cut) { detail_col += cb * w.b; w_acc += w.b; }
 	}
 	if (w_acc > 0.001 && w_acc < 0.999) {

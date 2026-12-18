@@ -33,7 +33,7 @@ func _load_persistent_settings() -> void:
 		main.fire_enabled = bool(cfg.get_value("gameplay", "fire_enabled", true))
 		main.show_cockpit_hud_gauges = bool(cfg.get_value("gameplay", "show_cockpit_hud_gauges", true))
 		main.photo_watermark_enabled = bool(cfg.get_value("gameplay", "photo_watermark_enabled", true))
-		main.mech_panel_auto_open = bool(cfg.get_value("gameplay", "mech_panel_auto_open", true))
+		main.mech_panel_auto_open = bool(cfg.get_value("gameplay", "mech_panel_auto_open", false))
 		main.drift_assist_mode = clampi(int(cfg.get_value("gameplay", "drift_assist", 0)), 0, 2)
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
@@ -275,11 +275,31 @@ func _apply_env_quality() -> void:
 			Main.LIGHTING.apply_tonemap(env, main.gfx_preset)
 			# Compensate for disabled sky radiance IBL so shaded sides of dark cars stay crisp & readable
 			env.ambient_light_energy = Main.LIGHTING.blend(main._tod_weights, 0.74, 0.58, 0.24)
+			# Nothing samples the radiance map now, but the sky background still re-filters it whenever the
+			# running clock recolours the sky: keep it at the smallest size.
+			if env.sky != null and env.sky.radiance_size != Sky.RADIANCE_SIZE_32:
+				env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 		else:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 			Main.LIGHTING.apply_tonemap(env, main.gfx_preset)
 			env.ambient_light_energy = Main.LIGHTING.blend(main._tod_weights, 0.48, 0.46, 0.22)
+			if env.sky != null and env.sky.radiance_size != Sky.RADIANCE_SIZE_256:
+				env.sky.radiance_size = Sky.RADIANCE_SIZE_256
+
+## VERY LOW / LOW: the cheaper shader paths for weak GPUs (CUSTOM counts as low when its render scale is).
+func _low_gpu_preset() -> bool:
+	return main.gfx_preset <= 1 or (main.gfx_preset == 4 and main.render_scale_idx <= 1)
+
+## Materials built with a "shader_low" variant (terrain splat, water) use it on the low presets.
+## The uniforms live on the material, so swapping the shader keeps textures and parameters.
+func _select_shader_variant(mat: Material) -> void:
+	if mat == null or not mat.has_meta("shader_low") or not (mat is ShaderMaterial):
+		return
+	var sm := mat as ShaderMaterial
+	var want: Shader = sm.get_meta("shader_low") if _low_gpu_preset() else sm.get_meta("shader_full")
+	if sm.shader != want:
+		sm.shader = want
 
 func _reset_dynamic_resolution() -> void:
 	main._scale_pressure = 0.0
@@ -309,6 +329,14 @@ func _apply_graphics_settings() -> void:
 		vp.msaa_3d = Viewport.MSAA_4X if aa == 4 else (Viewport.MSAA_2X if aa == 3 else Viewport.MSAA_DISABLED)
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 2 and RenderingServer.get_current_rendering_method() != "gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
 		vp.use_debanding = (main.gfx_preset >= 1)
+		# Anisotropic filtering on the grazing-angle terrain is among the most expensive things a weak iGPU
+		# does every frame: off on VERY LOW, 2x on LOW, the project default (8x desktop / 4x mobile) above.
+		if main.gfx_preset == 0:
+			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_DISABLED
+		elif _low_gpu_preset():
+			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_2X
+		else:
+			vp.anisotropic_filtering_level = int(ProjectSettings.get_setting_with_override("rendering/textures/default_filters/anisotropic_filtering_level")) as Viewport.AnisotropicFiltering
 
 	# 2. Directional Sun Shadows (ZERO effect on physics or vehicle sky reflections!)
 	var is_mob_sh := (OS.get_name() == "Android" or OS.get_name() == "iOS")
@@ -380,6 +408,13 @@ func _apply_graphics_settings() -> void:
 		var tmi_sm := main.terrain_mesh_inst.material_override as ShaderMaterial
 		tmi_sm.set_shader_parameter("fast_terrain", use_fast_t)
 		tmi_sm.set_shader_parameter("use_macro", use_mac_t)
+		_select_shader_variant(tmi_sm)
+	# The viewport anisotropy level does not reach every renderer (Compatibility), so map materials also drop
+	# their anisotropic filter on the low presets.
+	var obj_filter := BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if _low_gpu_preset() else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	for tm in main._terrain_textured_mats:
+		if tm.texture_filter != obj_filter:
+			tm.texture_filter = obj_filter
 	if main.terrain_chunks_root != null:
 		var chunk_vis_end: float = far_d + main._terrain_chunk_radius
 		# All chunks share the material configured above.
@@ -389,6 +424,7 @@ func _apply_graphics_settings() -> void:
 		main._update_terrain_chunk_lod(true)
 	if main.water_mesh_inst != null and is_instance_valid(main.water_mesh_inst):
 		main.water_mesh_inst.visibility_range_end = far_d + 1600.0
+		_select_shader_variant(main.water_mesh_inst.material_override)
 	if main.terrain_objects_root != null:
 		var hide_decor: bool = (main.gfx_preset == 0)
 		var decor_shadows: bool = (main.shadow_quality >= 2 and not main._is_large_terrain)
