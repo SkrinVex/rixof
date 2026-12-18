@@ -1005,5 +1005,6 @@ func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: f
 			mmi.set_meta("base_vis_end", g_range)
 			mmi.visibility_range_end = arad + g_range
 			mmi.set_meta("is_minor_decor", true)
-			mmi.layers = 4
+			mmi.set_meta("is_grass", true)
+			mmi.layers = 16  # grass: seen by the main camera and mirrors, not by the survey-map capture
 			main.terrain_objects_root.add_child(mmi)

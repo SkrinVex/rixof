@@ -1187,8 +1187,41 @@ func _rebuild_survey_map() -> void:
 			survey_map.terrain_id = ""
 		else:
 			survey_map.rebuild(sim_node, _current_terrain_id())
+			_capture_survey_map_picture()
 		if survey_map.mode != SurveyMap.Mode.BIG:
 			_set_survey_map_mode(survey_map_pref, false)
+
+var _survey_capture_gen := 0
+
+## RoR-style map picture (top-down render of the real scene, see SurveyMapCapture). The
+## relief image from rebuild() stays up until this finishes; cached per map afterwards.
+func _capture_survey_map_picture() -> void:
+	if survey_map == null or survey_map.map_texture == null:
+		return
+	_survey_capture_gen += 1
+	var gen := _survey_capture_gen
+	var tid := survey_map.terrain_id
+	var rect: Rect2 = survey_map.world_rect
+	var px := SurveyMapCapture.capture_size()
+	var stamp := ""
+	if loaded_terrain_idx >= 0 and loaded_terrain_idx < TERRAIN_CATALOG.size():
+		var man := str(TERRAIN_CATALOG[loaded_terrain_idx].get("manifest", ""))
+		if not man.is_empty() and FileAccess.file_exists(man):
+			stamp = str(FileAccess.get_modified_time(man))
+	var img := SurveyMapCapture.load_cached(tid, stamp, rect, px)
+	if img == null:
+		# Let the freshly loaded terrain settle (objects added, materials compiled) first.
+		for i in 3:
+			await get_tree().process_frame
+		if gen != _survey_capture_gen or survey_map == null or survey_map.map_texture == null:
+			return
+		img = await SurveyMapCapture.capture(self, rect, px)
+		if img == null:
+			return
+		SurveyMapCapture.save_cached(tid, stamp, rect, px, img)
+	if gen != _survey_capture_gen or survey_map == null or survey_map.map_texture == null or survey_map.world_rect != rect:
+		return
+	survey_map.set_picture(img)
 
 func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	_ensure_survey_map()
@@ -1196,6 +1229,7 @@ func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 		return
 	if survey_map.map_texture == null and m != SurveyMap.Mode.OFF:
 		survey_map.rebuild(sim_node, _current_terrain_id())
+		_capture_survey_map_picture()
 	if m == SurveyMap.Mode.BIG and survey_map.mode != SurveyMap.Mode.BIG:
 		_survey_map_mode_before_big = survey_map.mode
 	survey_map.set_mode(m)
@@ -6184,7 +6218,7 @@ func _ensure_reflection_probe() -> void:
 	_car_reflection_probe.enable_shadows = false
 	_car_reflection_probe.mesh_lod_threshold = 4.0
 	_car_reflection_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	_car_reflection_probe.cull_mask = 1
+	_car_reflection_probe.cull_mask = 1 | 8  # world + other cars (not the car itself, not decor/grass)
 	_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	_car_reflection_probe.visible = false
 	add_child(_car_reflection_probe)
@@ -6202,7 +6236,9 @@ func _sync_vehicle_reflection_layers() -> void:
 	for i in range(vehicle_slots.size()):
 		var root_n: Node3D = vehicle_slots[i].get("root", null)
 		if is_instance_valid(root_n):
-			_set_subtree_layers(root_n, 2 if i == active_idx else 1)
+			# Active car on 2 (kept out of its own reflection probe), other cars on 8:
+			# both stay out of the survey-map capture camera, which only sees world (1) + decor (4).
+			_set_subtree_layers(root_n, 2 if i == active_idx else 8)
 
 func _apply_reflection_and_mirror_settings() -> void:
 	_gfx_settings._apply_reflection_and_mirror_settings()
@@ -6317,7 +6353,7 @@ func _rebuild_active_mirrors() -> void:
 		cam.fov = clampf(float(vc.get("fov", 60.0)), 25.0, 110.0)
 		cam.near = maxf(0.10, float(vc.get("min_clip", 0.10)))
 		cam.far = minf(far_clip, maxf(40.0, float(vc.get("max_clip", 120.0))))
-		cam.cull_mask = 7 # See world (1), truck/trailer body (2), and roadside decor/trees (4)!
+		cam.cull_mask = 1 | 2 | 4 | 8 | 16 # world, own body, decor/trees, other cars, grass
 		vp.add_child(cam)
 
 		var mmat := ShaderMaterial.new()

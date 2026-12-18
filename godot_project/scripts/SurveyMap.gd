@@ -87,6 +87,15 @@ func rebuild(sim: Object, new_terrain_id: String = "") -> void:
 	queue_redraw()
 
 
+## Swap in a better picture of the same world_rect (the RoR-style scene capture).
+func set_picture(img: Image) -> void:
+	if img == null or img.is_empty():
+		return
+	img.generate_mipmaps()
+	map_texture = ImageTexture.create_from_image(img)
+	queue_redraw()
+
+
 ## Drop the terrain picture (hidden map: no image in memory, rebuilt when shown again).
 func invalidate() -> void:
 	map_texture = null

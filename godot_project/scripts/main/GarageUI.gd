@@ -162,6 +162,7 @@ func _discover_catalogs() -> void:
 			"type": str(m.get("type", "proving_ground")),
 			"is_user_mod": is_user,
 			"dir": tdir,
+			"manifest": mpath,
 			"world_size": m.get("world_size", [512.0, 1.0, 512.0]),
 			"start_pos": m.get("start_pos", [256.0, 5.0, 256.0]),
 			"gravity": float(m.get("gravity", -9.807)),
