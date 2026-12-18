@@ -1161,20 +1161,21 @@ func _ensure_survey_map() -> void:
 	survey_map = SurveyMap.new()
 	survey_map.name = "SurveyMap"
 	survey_map.main_ref = self
+	survey_map.teleport_requested.connect(_on_survey_map_teleport)
 	hud_root.add_child(survey_map)
 	hud_root.move_child(survey_map, 0)
 
 func _rebuild_survey_map() -> void:
 	_ensure_survey_map()
 	if survey_map != null:
-		survey_map.rebuild(sim_node)
+		survey_map.rebuild(sim_node, _current_terrain_id())
 
 func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	_ensure_survey_map()
 	if survey_map == null:
 		return
 	if survey_map.map_texture == null and m != SurveyMap.Mode.OFF:
-		survey_map.rebuild(sim_node)
+		survey_map.rebuild(sim_node, _current_terrain_id())
 	if m == SurveyMap.Mode.BIG and survey_map.mode != SurveyMap.Mode.BIG:
 		_survey_map_mode_before_big = survey_map.mode
 	survey_map.set_mode(m)
@@ -1186,38 +1187,41 @@ func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	if announce:
 		_show_hud_toast("MAP: " + survey_map.mode_name(), 1.0)
 
-## Tap the corner map to open the overview; any tap on the overview closes it.
+## The map gets every pointer/key event first while it is shown (see SurveyMap.handle_input).
 func _survey_map_input(event: InputEvent) -> bool:
 	if survey_map == null or not survey_map.visible or not hud_root.is_visible_in_tree():
 		return false
-	var pressed := false
-	var pos := Vector2.ZERO
-	if event is InputEventScreenTouch:
-		pressed = event.pressed
-		pos = event.position
-	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
-		if event.button_index != MOUSE_BUTTON_LEFT:
-			if survey_map.mode == SurveyMap.Mode.SMALL and survey_map.is_point_in_small_map(event.position) and event.pressed:
-				if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-					survey_map.zoom_small(0.8)
-					return true
-				if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-					survey_map.zoom_small(1.25)
-					return true
-			return false
-		pressed = event.pressed
-		pos = event.position
+	if survey_map.mode == SurveyMap.Mode.BIG and event is InputEventKey and event.pressed and event.keycode == KEY_U:
+		_set_survey_map_mode(SurveyMap.Mode.OFF)
+		return true
+	return survey_map.handle_input(event)
+
+func _close_survey_map_big() -> void:
+	_set_survey_map_mode(_survey_map_mode_before_big, false)
+
+func _current_terrain_id() -> String:
+	if loaded_terrain_idx >= 0 and loaded_terrain_idx < TERRAIN_CATALOG.size():
+		return str(TERRAIN_CATALOG[loaded_terrain_idx].get("id", ""))
+	return ""
+
+## Teleport from the survey map: the car keeps its heading; on foot the walker is moved.
+func _on_survey_map_teleport(world_pos: Vector3) -> void:
+	var ground := float(sim_node.get_surface_height_at(world_pos.x, world_pos.z))
+	if is_walking:
+		walk_pos = Vector3(world_pos.x, ground + 0.05, world_pos.z)
+		walk_vel = Vector3.ZERO
 	else:
-		return false
-	if not pressed:
-		return false
-	if survey_map.mode == SurveyMap.Mode.BIG:
-		_set_survey_map_mode(_survey_map_mode_before_big, false)
-		return true
-	if survey_map.is_point_in_small_map(pos):
-		_set_survey_map_mode(SurveyMap.Mode.BIG, false)
-		return true
-	return false
+		if sim_node.get_vehicle_count() <= 0:
+			return
+		var d: Vector3 = sim_node.get_vehicle_direction()
+		var yaw := atan2(d.z, -d.x) if Vector2(d.x, d.z).length_squared() > 1e-4 else 0.0
+		sim_node.teleport_active_vehicle(Vector3(world_pos.x, ground, world_pos.z), yaw, false)
+		smoothed_cam_target = sim_node.get_orbit_center()
+		orbit_velocity = Vector3.ZERO
+		_update_all_vehicle_visuals()
+	_update_terrain_chunk_lod(true)
+	_close_survey_map_big()
+	_show_hud_toast("TELEPORTED")
 
 func _cycle_survey_map() -> void:
 	_ensure_survey_map()

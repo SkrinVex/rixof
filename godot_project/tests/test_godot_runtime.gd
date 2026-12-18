@@ -824,29 +824,113 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	main._cycle_survey_map()
 	await _wait(2)
 	check(sm.mode == SurveyMap.Mode.SMALL and sm.visible and sm.is_point_in_small_map(sm._small_rect.get_center()), "U cycles map to the corner view")
-	# Tap on the corner map opens the overview; next tap returns to the corner view.
+	# ---- interactive map (touch-first) ----
+	sm.markers_file = "user://test_survey_markers.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sm.markers_file))
+	sm.load_markers()
 	var hud_was_visible: bool = main.hud_root.visible
 	main.hud_root.visible = true
-	var hidden_tap := InputEventScreenTouch.new()
-	hidden_tap.pressed = true
-	hidden_tap.position = sm._small_rect.get_center()
-	var tap := InputEventScreenTouch.new()
-	tap.pressed = true
-	tap.position = sm._small_rect.get_center()
-	check(main._survey_map_input(tap) and sm.mode == SurveyMap.Mode.BIG, "Tapping the corner map opens the overview")
-	await _wait(2)
-	tap.position = Vector2(5, 5)
-	check(main._survey_map_input(tap) and sm.mode == SurveyMap.Mode.SMALL, "Tapping the overview returns to the corner view")
-	tap.position = Vector2(5, 5)
-	check(not main._survey_map_input(tap), "Taps outside the corner map pass through to the game")
+	var r0: int = sm.small_range_idx
+	check(main._survey_map_input(_touch(sm.button_rect("s_zoom_in").get_center(), true)) and sm.small_range_idx == r0 - 1 and sm.mode == SurveyMap.Mode.SMALL, "Corner map + button zooms in without opening the overview")
+	main._survey_map_input(_touch(sm.button_rect("s_zoom_out").get_center(), true))
+	check(sm.small_range_idx == r0, "Corner map - button zooms back out")
+	check(main._survey_map_input(_touch(sm._small_rect.get_center() - Vector2(20, 20), true)) and sm.mode == SurveyMap.Mode.BIG, "Tapping the corner map opens the overview")
+	check(not main._survey_map_input(_touch(Vector2(5, 5), false, 7)), "A finger that started before the overview (pedal/wheel) is released to the game")
+	var range0: float = sm.big_range
+	main._survey_map_input(_touch(sm.button_rect("zoom_in").get_center(), true))
+	check(sm.big_range < range0 * 0.7, "Overview + button zooms in (%.0f -> %.0f m)" % [range0, sm.big_range])
+	# Pinch out with two fingers zooms in further, keeping the midpoint's world spot
+	var mid: Vector2 = sm._big_rect.get_center()
+	var w_mid: Vector3 = sm.big_screen_to_world(mid)
+	var range1: float = sm.big_range
+	main._survey_map_input(_touch(mid - Vector2(60, 0), true, 0))
+	main._survey_map_input(_touch(mid + Vector2(60, 0), true, 1))
+	main._survey_map_input(_drag(mid - Vector2(120, 0), 0))
+	main._survey_map_input(_drag(mid + Vector2(120, 0), 1))
+	main._survey_map_input(_touch(mid - Vector2(120, 0), false, 0))
+	main._survey_map_input(_touch(mid + Vector2(120, 0), false, 1))
+	var w_mid2: Vector3 = sm.big_screen_to_world(mid)
+	check(sm.big_range < range1 * 0.7 and Vector2(w_mid.x - w_mid2.x, w_mid.z - w_mid2.z).length() < range1 * 0.02, "Pinch zooms around the fingers (%.0f -> %.0f m)" % [range1, sm.big_range])
+	check(sm.mode == SurveyMap.Mode.BIG and sm.popup_kind() == "", "Pinch neither closes the map nor opens a popup")
+	# Drag pans: the world point under the finger follows it
+	var p0: Vector2 = mid + Vector2(-50, 30)
+	var w0: Vector3 = sm.big_screen_to_world(p0)
+	main._survey_map_input(_touch(p0, true, 2))
+	main._survey_map_input(_drag(p0 + Vector2(80, -40), 2))
+	main._survey_map_input(_touch(p0 + Vector2(80, -40), false, 2))
+	var w1: Vector3 = sm.big_screen_to_world(p0 + Vector2(80, -40))
+	check(Vector2(w0.x - w1.x, w0.z - w1.z).length() < sm.big_range * 0.01, "Dragging pans the map under the finger")
+	# Long press -> popup -> place marker
+	sm.center_on_player()
+	var spot: Vector2 = mid + Vector2(-90, 40)
+	var spot_w: Vector3 = sm.big_screen_to_world(spot)
+	main._survey_map_input(_touch(spot, true, 3))
+	await _wait_seconds(0.7)
+	check(sm.popup_kind() == "point", "Long press opens the teleport / marker popup")
+	main._survey_map_input(_touch(spot, false, 3))
+	main._survey_map_input(_touch(sm.popup_button_rect("mark").get_center(), true, 4))
+	check(sm.markers.size() == 1 and Vector2(sm.markers[0]["pos"].x - spot_w.x, sm.markers[0]["pos"].z - spot_w.z).length() < 1.0, "PLACE MARKER stores a marker at the pressed spot")
+	var saved := ConfigFile.new()
+	saved.load(sm.markers_file)
+	check((saved.get_value("markers", sm.terrain_id, []) as Array).size() == 1, "Markers are saved per map (%s)" % sm.terrain_id)
+	sm.markers.clear()
+	sm.load_markers()
+	check(sm.markers.size() == 1, "Markers load back from disk")
+	# Tap marker -> teleport there
+	var mpos: Vector2 = sm.big_world_to_screen(sm.markers[0]["pos"])
+	main._survey_map_input(_touch(mpos, true, 5))
+	main._survey_map_input(_touch(mpos, false, 5))
+	check(sm.popup_kind() == "marker", "Tapping a marker opens its popup")
+	var was_paused: bool = sim.is_paused()
+	sim.set_paused(false)
+	main._survey_map_input(_touch(sm.popup_button_rect("teleport").get_center(), true, 6))
+	_step(sim, 0.3)
+	await _wait(1)
+	var vp: Vector3 = sim.get_vehicle_position()
+	check(Vector2(vp.x - spot_w.x, vp.z - spot_w.z).length() < 6.0, "TELEPORT HERE moves the car to the marker (%.1f m off)" % Vector2(vp.x - spot_w.x, vp.z - spot_w.z).length())
+	check(sm.mode == SurveyMap.Mode.SMALL, "Teleport closes the overview back to the corner view")
+	sim.set_paused(was_paused)
+	# Delete the marker
+	main._set_survey_map_mode(SurveyMap.Mode.BIG, false)
+	sm.center_on_player()
+	sm.open_marker_popup(0)
+	main._survey_map_input(_touch(sm.popup_button_rect("delete").get_center(), true, 8))
+	check(sm.markers.is_empty(), "DELETE MARKER removes it")
+	# Close button and wrap-around
+	main._survey_map_input(_touch(sm.button_rect("close").get_center(), true, 9))
+	check(sm.mode == SurveyMap.Mode.SMALL, "Close button returns to the corner view")
+	check(not main._survey_map_input(_touch(Vector2(5, 5), true)), "Taps outside the corner map pass through to the game")
 	main._cycle_survey_map()
 	main._cycle_survey_map()
 	check(sm.mode == SurveyMap.Mode.OFF and not sm.visible, "Map cycle wraps back to off")
 	main.hud_root.visible = false
 	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
-	check(not main._survey_map_input(hidden_tap) and sm.mode == SurveyMap.Mode.SMALL, "Map ignores taps while the HUD is hidden (menus)")
+	check(not main._survey_map_input(_touch(sm._small_rect.get_center(), true)) and sm.mode == SurveyMap.Mode.SMALL, "Map ignores taps while the HUD is hidden (menus)")
 	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
 	main.hud_root.visible = hud_was_visible
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sm.markers_file))
+
+func _touch(pos: Vector2, pressed: bool, index: int = 0) -> InputEventScreenTouch:
+	var e := InputEventScreenTouch.new()
+	e.position = pos
+	e.pressed = pressed
+	e.index = index
+	return e
+
+func _drag(pos: Vector2, index: int) -> InputEventScreenDrag:
+	var e := InputEventScreenDrag.new()
+	e.position = pos
+	e.index = index
+	return e
+
+func _wait_seconds(t: float) -> void:
+	# Wall-clock wait that still guarantees a few processed frames after the deadline
+	# (software GL can run this scene at ~1 fps).
+	var end := Time.get_ticks_msec() + int(t * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await process_frame
+	await process_frame
+	await process_frame
 
 func _test_time_of_day(main: Node) -> void:
 	var L = main.LIGHTING
