@@ -14,6 +14,29 @@ const MODS_MULTIPLAYER_SCRIPT := preload("res://scripts/main/ModsMultiplayer.gd"
 var _mods_mp := MODS_MULTIPLAYER_SCRIPT.new(self)
 const GRAPHICS_SETTINGS_SCRIPT := preload("res://scripts/main/GraphicsSettings.gd")
 var _gfx_settings := GRAPHICS_SETTINGS_SCRIPT.new(self)
+var _winter := WINTER_MODE_SCRIPT.new(self)
+const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
+## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
+var winter_mode := false
+## Snowfall while winter is on: 0 off, 1 light, 2 heavy.
+var snowfall_level := 1
+
+func set_winter_mode(on: bool) -> void:
+	if on == winter_mode and _winter.applied == on:
+		return
+	winter_mode = on
+	_winter.apply(on)
+	_save_persistent_settings()
+	# The survey-map picture shows the snow too (cached separately).
+	if survey_map != null and survey_map.map_texture != null:
+		survey_map.rebuild(sim_node, _current_terrain_id())
+		_capture_survey_map_picture()
+	_show_hud_toast(Loc.t("WINTER ON", "ЗИМА ВКЛЮЧЕНА") if on else Loc.t("WINTER OFF", "ЗИМА ВЫКЛЮЧЕНА"), 1.6)
+
+func set_snowfall_level(level: int) -> void:
+	snowfall_level = clampi(level, 0, 2)
+	_winter.refresh_snowfall()
+	_save_persistent_settings()
 const SETTINGS_UI_SCRIPT := preload("res://scripts/main/SettingsUI.gd")
 var _settings_ui := SETTINGS_UI_SCRIPT.new(self)
 const SANDBOX_PANELS_SCRIPT := preload("res://scripts/main/SandboxPanels.gd")
@@ -480,6 +503,8 @@ var reflections_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var mirrors_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var btn_reflections: Button = null
 var btn_mirrors: Button = null
+var btn_winter: Button = null
+var btn_snowfall: Button = null
 var btn_frame_limit: Button = null
 var btn_fog_lights: Button = null
 var btn_beacons: Button = null
@@ -1092,6 +1117,7 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 	_is_large_terrain = LIGHTING.apply_terrain_daylight(env, sky_mat, sun_light, t_entry)
 	_tod_weights = LIGHTING.apply_time_of_day(env, sky_mat, sun_light, time_hours)
 	time_of_day = LIGHTING.phase(_tod_weights)
+	_winter.apply_atmosphere(env, sky_mat, sun_light, LIGHTING.blend(_tod_weights, 1.0, 0.55, 0.1))
 	_apply_env_quality()
 	_sync_water_shader_atmosphere()
 
@@ -1156,6 +1182,7 @@ func _process_time_flow(delta: float) -> void:
 func _load_selected_terrain() -> void:
 	# Synchronous unless loading_async is set (map selector "Load & Play": loading screen).
 	await _terrain_builder._load_selected_terrain()
+	_winter.on_map_loaded()
 	_rebuild_survey_map()
 
 # --- Loading screen -----------------------------------------------------------------------
@@ -1268,6 +1295,8 @@ func _capture_survey_map_picture() -> void:
 		var man := str(TERRAIN_CATALOG[loaded_terrain_idx].get("manifest", ""))
 		if not man.is_empty() and FileAccess.file_exists(man):
 			stamp = str(FileAccess.get_modified_time(man))
+	if winter_mode:
+		stamp += "|winter"
 	var img := SurveyMapCapture.load_cached(tid, stamp, rect, px)
 	if img == null:
 		# Let the freshly loaded terrain settle (objects added, materials compiled) first.
@@ -5438,6 +5467,7 @@ func _update_camera(delta: float) -> void:
 	camera.look_at(look_target, Vector3.UP)
 
 func _process(delta: float) -> void:
+	_winter.update(delta)
 	if not _startup_ready:
 		return
 	_process_time_flow(delta)

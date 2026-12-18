@@ -90,6 +90,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("load_custom_terrain_r16", "world_size_x", "world_size_y", "world_size_z", "start_pos", "gravity", "hm_width", "hm_height", "raw16_bytes"), &RoRSimulationNode::load_custom_terrain_r16);
     ClassDB::bind_method(D_METHOD("set_terrain_ground_map", "map_w", "map_h", "map_bytes", "palette"), &RoRSimulationNode::set_terrain_ground_map);
     ClassDB::bind_method(D_METHOD("set_water_level", "enabled", "water_line"), &RoRSimulationNode::set_water_level);
+    ClassDB::bind_method(D_METHOD("set_winter_mode", "enabled"), &RoRSimulationNode::set_winter_mode);
+    ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
+    ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
     ClassDB::bind_method(D_METHOD("get_water_level"), &RoRSimulationNode::get_water_level);
     ClassDB::bind_method(D_METHOD("add_terrain_collision_mesh", "rormesh_bytes", "pos", "rot_deg", "scale", "mode_standard", "ground_model_name"), &RoRSimulationNode::add_terrain_collision_mesh);
@@ -443,6 +446,28 @@ void RoRSimulationNode::set_terrain_ground_map(
     for (int i = 0; i < palette.size(); ++i)
         pal.push_back(to_std_string(palette[i]));
     m_world.SetTerrainGroundMap(map_w, map_h, data, pal);
+}
+
+void RoRSimulationNode::set_winter_mode(bool enabled)
+{
+    sync_step();
+    m_world.SetWinterMode(enabled);
+}
+
+bool RoRSimulationNode::is_winter_mode() const
+{
+    sync_step();
+    return m_world.IsWinterMode();
+}
+
+String RoRSimulationNode::get_ground_model_name_at(double x, double z) const
+{
+    sync_step();
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr)
+        return String();
+    const RoR::ground_model_t* gm = c->seasonal(c->resolveTerrainGroundModel(static_cast<float>(x), static_cast<float>(z)));
+    return gm ? String(gm->name) : String();
 }
 
 void RoRSimulationNode::set_water_level(bool enabled, double water_line)

@@ -20,6 +20,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace RoR {
@@ -162,7 +163,23 @@ public:
     ground_model_t* m_gm_grass = nullptr;
     ground_model_t* m_gm_mud = nullptr;
 
+    /// Winter (procedural snow) mode: every contact uses a snow ground model instead of the
+    /// map's own (roads -> packed_snow, open ground -> snow; ice/metal/water/snow unchanged).
+    /// Maps are not modified; the remap is rebuilt whenever ground models are (re)loaded.
+    void setWinterMode(bool on);
+    bool isWinterMode() const { return m_winter; }
+    ground_model_t* seasonal(ground_model_t* gm) const
+    {
+        if (!m_winter || gm == nullptr)
+            return gm;
+        auto it = m_winter_remap.find(gm);
+        return it != m_winter_remap.end() ? it->second : gm;
+    }
+
 private:
+    bool m_winter = false;
+    std::unordered_map<const ground_model_t*, ground_model_t*> m_winter_remap;
+
     struct hash_coll_element_t
     {
         static constexpr int ELEMENT_TRI_BASE_INDEX = 1000000;

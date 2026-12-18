@@ -292,6 +292,7 @@ func _load_selected_terrain() -> void:
 		var sh8 := Shader.new()
 		sh8.code = Main.TERRAIN_SPLAT_8_SHADER_CODE
 		var smat8 := ShaderMaterial.new()
+		smat8.set_meta("winter_capable", true)
 		smat8.shader = sh8
 		# Low presets swap in the variant that only samples visible layers (GraphicsSettings); uniforms stay on the material.
 		var sh8_low := Shader.new()
@@ -338,6 +339,7 @@ func _load_selected_terrain() -> void:
 		var sh := Shader.new()
 		sh.code = Main.TERRAIN_SPLAT_SHADER_CODE
 		var smat := ShaderMaterial.new()
+		smat.set_meta("winter_capable", true)
 		smat.shader = sh
 		var sh_low := Shader.new()
 		sh_low.code = "#define TERRAIN_LOW\n" + Main.TERRAIN_SPLAT_SHADER_CODE
@@ -380,6 +382,7 @@ func _load_selected_terrain() -> void:
 	for mname in raw_mats.keys():
 		var mdef: Dictionary = raw_mats[mname]
 		var std := StandardMaterial3D.new()
+		std.set_meta("ror_name", str(mname))
 		var is_invis := bool(mdef.get("invisible", false))
 		var is_alpha := bool(mdef.get("alpha_cutout", false))
 		var is_blend := bool(mdef.get("alpha_blend", false))
@@ -469,6 +472,7 @@ func _load_selected_terrain() -> void:
 			var sv := float(uvsc[1])
 			if absf(su) > 1e-5 or absf(sv) > 1e-5:
 				main._terrain_uv_scroll_mats.append({"mat": std, "u": su, "v": sv})
+				std.set_meta("uv_scroll", true)
 		if not ao_file.is_empty():
 			var ao_tex := main._load_texture(tex_dir.path_join(ao_file))
 			if ao_tex != null:

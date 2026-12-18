@@ -696,6 +696,7 @@ end
 	_test_particle_templates(main)
 	await _test_lamp_signature(main, sim)
 	await _test_loading_screen(main)
+	await _test_winter_mode(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -833,6 +834,40 @@ func _test_loading_screen(main: Node) -> void:
 	main.btn_map_load.emit_signal("pressed")
 	check(not main.loading_async, "Same map + vehicle present: Load & Play skips the loading screen")
 	main._set_app_state(prev_state)
+
+func _test_winter_mode(main: Node) -> void:
+	print("\n--- SUITE: Winter mode ---")
+	var sim: Node = main.sim_node
+	var prev_on: bool = main.winter_mode
+	var prev_fall: int = main.snowfall_level
+	if prev_on:
+		main.set_winter_mode(false)
+	var p: Vector3 = sim.get_vehicle_position()
+	var gm_summer: String = sim.get_ground_model_name_at(p.x, p.z)
+	var tm = main.terrain_mesh_inst.material_override if main.terrain_mesh_inst != null else null
+	var summer_shader: Shader = tm.shader if tm is ShaderMaterial else null
+	main.set_snowfall_level(1)
+	main.set_winter_mode(true)
+	var gm_winter: String = sim.get_ground_model_name_at(p.x, p.z)
+	check(sim.is_winter_mode(), "Winter on: physics winter mode enabled")
+	check(gm_winter in ["snow", "packed_snow", "ice"], "Winter on: ground under the car is snow (%s -> %s)" % [gm_summer, gm_winter])
+	check(tm is ShaderMaterial and tm.shader.code.contains("snow_mask"), "Winter on: terrain uses the snow shader variant")
+	check(main._winter._swaps.size() > 0, "Winter on: map objects got snow materials (%d swaps)" % main._winter._swaps.size())
+	var fall = main.get_node_or_null("WinterSnowfall")
+	check(fall is GPUParticles3D and fall.emitting, "Winter on: snowfall particles are emitting")
+	var cfg := ConfigFile.new()
+	check(cfg.load(main.SETTINGS_CFG_PATH) == OK and bool(cfg.get_value("graphics", "winter_mode", false)), "Winter on is saved in settings")
+	main.set_snowfall_level(0)
+	await process_frame
+	check(main._winter._snowfall == null, "Snowfall OFF removes the particles")
+	main.set_winter_mode(false)
+	await process_frame
+	check(not sim.is_winter_mode() and sim.get_ground_model_name_at(p.x, p.z) == gm_summer, "Winter off: ground model restored (%s)" % gm_summer)
+	check(tm is ShaderMaterial and tm.shader == summer_shader, "Winter off: terrain shader restored")
+	check(main._winter._swaps.size() == 0, "Winter off: all object materials restored")
+	main.set_snowfall_level(prev_fall)
+	if prev_on:
+		main.set_winter_mode(true)
 
 func _test_survey_map(main: Node, sim: Node) -> void:
 	var r: Rect2 = sim.get_terrain_world_rect()

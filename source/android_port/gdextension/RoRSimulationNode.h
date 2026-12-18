@@ -76,6 +76,9 @@ public:
         int hm_width,
         int hm_height,
         const PackedByteArray& raw16_bytes);
+    void set_winter_mode(bool enabled);
+    bool is_winter_mode() const;
+    String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(
         int map_w,
         int map_h,

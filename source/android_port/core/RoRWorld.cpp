@@ -308,8 +308,16 @@ void RoRWorld::RebuildCollisions(const Vector3& worldSize)
     m_collisions = std::make_unique<Collisions>(worldSize);
     m_collisions->setTerrainQuery(m_use_custom_terrain ? static_cast<TerrainHeightQuery*>(&m_custom_terrain)
                                                        : static_cast<TerrainHeightQuery*>(&m_terrain));
+    m_collisions->setWinterMode(m_winter);
     if (!m_ground_models_text.empty())
         m_collisions->loadGroundModelsFromText(m_ground_models_text);
+}
+
+void RoRWorld::SetWinterMode(bool on)
+{
+    m_winter = on;
+    if (m_collisions)
+        m_collisions->setWinterMode(on);
 }
 
 bool RoRWorld::Initialize(

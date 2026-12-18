@@ -224,7 +224,32 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
     m_gm_dirt = getGroundModelByString("dirt");
     m_gm_grass = getGroundModelByString("grass");
     m_gm_mud = getGroundModelByString("mud");
+    setWinterMode(m_winter);
     return 0;
+}
+
+void Collisions::setWinterMode(bool on)
+{
+    m_winter = on;
+    m_winter_remap.clear();
+    if (!on)
+        return;
+    ground_model_t* snow = getGroundModelByString("snow");
+    ground_model_t* packed = getGroundModelByString("packed_snow");
+    if (!packed)
+        packed = snow;
+    if (!snow)
+        return;
+    for (auto& kv : ground_models)
+    {
+        String n = kv.first;
+        StringUtil::toLowerCase(n);
+        const auto has = [&](const char* s) { return n.find(s) != String::npos; };
+        if (has("snow") || has("ice") || has("metal") || has("water"))
+            continue;
+        const bool road = has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("pavement");
+        m_winter_remap[&kv.second] = road ? packed : snow;
+    }
 }
 
 int Collisions::loadGroundModelsConfigFile(const std::string& filename)
@@ -847,7 +872,7 @@ bool Collisions::groundCollision(node_t* node, float dt)
     const Real v = m_terrain->getHeightAt(p.x, p.z);
     if (v > p.y)
     {
-        ground_model_t* ogm = resolveTerrainGroundModel(p.x, p.z);
+        ground_model_t* ogm = seasonal(resolveTerrainGroundModel(p.x, p.z));
         Vector3 normal = m_terrain->getNormalAt(p.x, v, p.z);
         node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - p.y);
         node->nd_last_collision_gm = ogm;
@@ -967,7 +992,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                         if (cbox->selfrotated) normal = cbox->selfrot * normal;
                         if (cbox->refined) normal = cbox->rot * normal;
 
-                        ground_model_t* boxGm = cbox->gm ? cbox->gm : defaultgm;
+                        ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
                         node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
                         node->nd_last_collision_gm = boxGm;
                     }
@@ -988,7 +1013,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                     t = cbox->hi.y - node->AbsPosition.y;
                     if (t < min) { min = t; normal = Vector3(0, 1, 0); }
 
-                    ground_model_t* boxGm = cbox->gm ? cbox->gm : defaultgm;
+                    ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
                     node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
                     node->nd_last_collision_gm = boxGm;
                 }
@@ -1022,8 +1047,9 @@ bool Collisions::nodeCollision(node_t* node, float dt)
         // Static mesh thickness selects a face. Only terrain feeds depth into the ground model.
         contacted = true;
         Vector3 normal = minctri->reverse * Vector3::UNIT_Z;
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, minctri->gm);
-        node->nd_last_collision_gm = minctri->gm;
+        ground_model_t* triGm = seasonal(minctri->gm);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, triGm);
+        node->nd_last_collision_gm = triGm;
     }
 
     return contacted;

@@ -259,6 +259,37 @@ static void test_ground_collision_and_stribeck_friction()
     std::cout << "[PASS] test_ground_collision_and_stribeck_friction\n";
 }
 
+static void test_winter_mode_ground_remap()
+{
+    Collisions coll(Vector3(1024.0f, 256.0f, 1024.0f));
+    coll.loadGroundModelsFromText(
+        "[asphalt]\nstatic friction coefficient = 1.0\nsliding friction coefficient = 0.8\n"
+        "[grass]\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.5\n"
+        "[ice]\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\n"
+        "[snow]\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\n"
+        "[packed_snow]\nstatic friction coefficient = 0.48\nsliding friction coefficient = 0.32\n");
+    ground_model_t* asphalt = coll.getGroundModelByString("asphalt");
+    ground_model_t* grass = coll.getGroundModelByString("grass");
+    ground_model_t* ice = coll.getGroundModelByString("ice");
+    ground_model_t* snow = coll.getGroundModelByString("snow");
+    ground_model_t* packed = coll.getGroundModelByString("packed_snow");
+    assert(asphalt && grass && ice && snow && packed);
+
+    assert(coll.seasonal(asphalt) == asphalt && coll.seasonal(grass) == grass); // off: untouched
+    coll.setWinterMode(true);
+    assert(coll.seasonal(asphalt) == packed);   // roads -> rolled snow
+    assert(coll.seasonal(grass) == snow);       // open ground -> snow
+    assert(coll.seasonal(ice) == ice);          // ice / snow stay
+    assert(coll.seasonal(snow) == snow);
+    assert(coll.seasonal(nullptr) == nullptr);
+    // A reload of the ground models keeps winter on and re-points the remap.
+    coll.loadGroundModelsFromText("[asphalt]\nstatic friction coefficient = 1.0\n");
+    assert(coll.isWinterMode() && coll.seasonal(coll.getGroundModelByString("asphalt")) == coll.getGroundModelByString("packed_snow"));
+    coll.setWinterMode(false);
+    assert(coll.seasonal(asphalt) == asphalt);
+    std::cout << "[PASS] test_winter_mode_ground_remap\n";
+}
+
 static void test_tyre_load_sensitivity()
 {
     Collisions coll(Vector3(1024.f, 256.f, 1024.f));
@@ -1033,6 +1064,7 @@ int main()
     test_fixed_dt_stability();
     test_beam_plastic_deformation_and_breaking();
     test_ground_collision_and_stribeck_friction();
+    test_winter_mode_ground_remap();
     test_tyre_load_sensitivity();
     test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();

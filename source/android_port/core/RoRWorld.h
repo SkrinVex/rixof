@@ -140,6 +140,8 @@ public:
         const std::vector<uint8_t>& data,
         const std::vector<std::string>& palette);
     void  SetWaterLevel(bool enabled, float waterLine);
+    void  SetWinterMode(bool on);
+    bool  IsWinterMode() const { return m_winter; }
     bool  HasWater() const { return m_has_water; }
     float GetWaterLevel() const { return m_water_line; }
     const HeightmapTerrain& GetCustomTerrain() const { return m_custom_terrain; }
@@ -419,6 +421,7 @@ private:
     bool m_use_custom_terrain = false;
     Ogre::Vector3 m_terrain_start_pos{ProvingGroundTerrain::SPAWN_X, 0.55f, ProvingGroundTerrain::SPAWN_Z};
     std::unique_ptr<Collisions> m_collisions;
+    bool m_winter = false;
     std::vector<std::unique_ptr<Actor>> m_actors;
     std::vector<Ogre::Vector3> m_actor_spawn_positions;
     std::vector<Ogre::Quaternion> m_actor_spawn_rotations;
