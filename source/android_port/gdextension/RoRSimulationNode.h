@@ -77,6 +77,11 @@ public:
         int hm_height,
         const PackedByteArray& raw16_bytes);
     void set_winter_mode(bool enabled);
+    void set_snow_depth(double depth);
+    int64_t get_snow_revision() const;
+    PackedFloat32Array get_snow_base_info() const;
+    Ref<Image> get_snow_base_image() const;
+    Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(

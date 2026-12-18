@@ -320,6 +320,24 @@ void RoRWorld::SetWinterMode(bool on)
         m_collisions->setWinterMode(on);
 }
 
+void RoRWorld::SetSnowDepth(float depth)
+{
+    if (!m_collisions)
+        return;
+    float sx = ProvingGroundTerrain::WORLD_SIZE, sz = ProvingGroundTerrain::WORLD_SIZE;
+    if (m_use_custom_terrain)
+    {
+        sx = m_custom_terrain.GetWorldSizeX();
+        sz = m_custom_terrain.GetWorldSizeZ();
+    }
+    m_collisions->buildSnowField(depth, 0.0f, 0.0f, sx, sz, m_has_water, m_water_line);
+}
+
+float RoRWorld::GetGroundHeightAt(float x, float z) const
+{
+    return m_use_custom_terrain ? m_custom_terrain.getHeightAt(x, z) : m_terrain.getHeightAt(x, z);
+}
+
 bool RoRWorld::Initialize(
     const std::string& groundModelsCfgText,
     const std::string& torqueModelsCfgText,

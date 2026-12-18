@@ -149,6 +149,12 @@ func _connect_ui_signals() -> void:
 	# Map selector actions
 	main.btn_map_back.pressed.connect(func(): main._set_app_state(main.return_state))
 	main.btn_map_load.pressed.connect(func(): main._load_map_and_play())
+	main.season_picker = main.SEASON_PICKER_SCRIPT.new()
+	main.season_picker.setup(main)
+	var map_vbox: Node = main.map_selector_panel.get_node("VBox")
+	map_vbox.add_child(main.season_picker)
+	map_vbox.move_child(main.season_picker, map_vbox.get_node("Footer").get_index())
+	main.season_picker.sync_from_game()
 
 	# Vehicle selector actions (BeamNG 2-step Garage: Models -> Configurations -> Replace / Spawn New!)
 	main.btn_vehicle_back.pressed.connect(func():

@@ -37,6 +37,26 @@ func set_snowfall_level(level: int) -> void:
 	snowfall_level = clampi(level, 0, 2)
 	_winter.refresh_snowfall()
 	_save_persistent_settings()
+
+## Deep snow (drifts you sink into, ruts): 0 none, 1 thin, 2 medium, 3 deep. Rebuilds it live.
+var snow_depth_level := 2
+
+func set_snow_depth_level(level: int) -> void:
+	level = clampi(level, 0, 3)
+	if level == snow_depth_level:
+		return
+	snow_depth_level = level
+	if _winter.applied:
+		_winter.refresh_deep()
+	_save_persistent_settings()
+
+## Labels shared by the map selector and the graphics settings.
+func snowfall_label() -> String:
+	return Loc.t("SNOWFALL: ", "СНЕГОПАД: ") + [Loc.t("OFF", "ВЫКЛ"), Loc.t("LIGHT", "ЛЁГКИЙ"), Loc.t("HEAVY", "СИЛЬНЫЙ")][clampi(snowfall_level, 0, 2)]
+
+func snow_depth_label(level: int = -1) -> String:
+	var l := snow_depth_level if level < 0 else level
+	return Loc.t("SNOW DEPTH: ", "СУГРОБЫ: ") + [Loc.t("NONE", "НЕТ"), Loc.t("THIN", "МАЛЕНЬКИЕ"), Loc.t("MEDIUM", "СРЕДНИЕ"), Loc.t("DEEP", "ГЛУБОКИЕ")][clampi(l, 0, 3)]
 const SETTINGS_UI_SCRIPT := preload("res://scripts/main/SettingsUI.gd")
 var _settings_ui := SETTINGS_UI_SCRIPT.new(self)
 const SANDBOX_PANELS_SCRIPT := preload("res://scripts/main/SandboxPanels.gd")
@@ -505,6 +525,10 @@ var btn_reflections: Button = null
 var btn_mirrors: Button = null
 var btn_winter: Button = null
 var btn_snowfall: Button = null
+var btn_snow_depth: Button = null
+## Map selector SEASON row (SeasonPicker); applied on LOAD & DRIVE.
+var season_picker: HBoxContainer = null
+const SEASON_PICKER_SCRIPT := preload("res://scripts/main/SeasonPicker.gd")
 var btn_frame_limit: Button = null
 var btn_fog_lights: Button = null
 var btn_beacons: Button = null
@@ -1210,6 +1234,18 @@ func _load_map_and_play() -> void:
 		return
 	var need_reload := (pending_terrain_idx != loaded_terrain_idx) or (sim_node.get_vehicle_count() == 0)
 	selected_terrain_idx = pending_terrain_idx
+	var want_winter: bool = season_picker.winter if season_picker != null else winter_mode
+	var want_depth: int = season_picker.depth_level if season_picker != null else snow_depth_level
+	if need_reload:
+		# The new map applies the season itself while it loads (WinterMode.on_map_loaded).
+		if want_winter != winter_mode or want_depth != snow_depth_level:
+			winter_mode = want_winter
+			snow_depth_level = want_depth
+			_save_persistent_settings()
+	else:
+		set_snow_depth_level(want_depth)
+		if want_winter != winter_mode or _winter.applied != want_winter:
+			set_winter_mode(want_winter)
 	if need_reload:
 		if loading_screen == null:
 			loading_screen = LoadingScreen.new()
@@ -4232,7 +4268,10 @@ func _set_app_state(new_state: AppState) -> void:
 	menu_nav.clear()
 	get_viewport().gui_release_focus()
 	main_menu_panel.visible = (app_state == AppState.MENU)
+	var opening_maps := (app_state == AppState.MAP_SELECT) and not map_selector_panel.visible
 	map_selector_panel.visible = (app_state == AppState.MAP_SELECT)
+	if opening_maps and season_picker != null:
+		season_picker.sync_from_game()
 	vehicle_selector_panel.visible = (app_state == AppState.VEHICLE_SELECT)
 	if mods_panel != null:
 		var opening_mods := (app_state == AppState.MODS) and not mods_panel.visible

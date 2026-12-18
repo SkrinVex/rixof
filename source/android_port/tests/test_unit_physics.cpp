@@ -290,6 +290,69 @@ static void test_winter_mode_ground_remap()
     std::cout << "[PASS] test_winter_mode_ground_remap\n";
 }
 
+
+namespace {
+struct FlatSnowTestTerrain final : public TerrainHeightQuery
+{
+    float getHeightAt(float, float) const override { return 10.0f; }
+    Vector3 getNormalAt(float, float, float) const override { return Vector3::UNIT_Y; }
+    std::string getGroundModelNameAt(float, float) const override { return "grass"; }
+    bool isFlatTerrain(float& h) const override { h = 10.0f; return true; }
+    float getMaxTerrainHeight() const override { return 10.0f; }
+};
+}
+
+static void test_deep_snow_field()
+{
+    FlatSnowTestTerrain terrain;
+    Collisions coll(Vector3(256.0f, 256.0f, 256.0f));
+    coll.loadGroundModelsFromText(
+        "[grass]\nstatic friction coefficient = 0.7\n"
+        "[snow]\nstatic friction coefficient = 0.65\n"
+        "[packed_snow]\nstatic friction coefficient = 0.48\n");
+    coll.setTerrainQuery(&terrain);
+    coll.setWinterMode(true);
+    // A flat "road" mesh 5 cm above the ground over [40,60]^2: no deep snow on it.
+    coll.addCollisionTri(Vector3(40, 10.05f, 40), Vector3(60, 10.05f, 40), Vector3(60, 10.05f, 60));
+    coll.addCollisionTri(Vector3(40, 10.05f, 40), Vector3(60, 10.05f, 60), Vector3(40, 10.05f, 60));
+    coll.buildSnowField(0.3f, 0.0f, 0.0f, 256.0f, 256.0f, false, 0.0f);
+    const SnowField& f = coll.snowField();
+    assert(f.active());
+    const float d0 = f.fresh(150.0f, 150.0f);
+    assert(d0 > 0.3f * 0.4f && d0 <= f.maxDepth());
+    assert(f.fresh(50.0f, 50.0f) == 0.0f);                     // cleared under the road mesh
+    assert(f.fresh(53.0f, 50.0f) == 0.0f);
+    assert(f.left(150.0f, 150.0f) == 1.0f);
+
+    // A node moving through the fresh snow: slowed down, packs a rut, no hard contact yet.
+    node_t n;
+    n.mass = 10.0f;
+    n.AbsPosition = Vector3(150.0f, 10.0f + d0 * 0.7f, 150.0f);
+    n.Velocity = Vector3(5.0f, 0.0f, 0.0f);
+    n.Forces = Vector3::ZERO;
+    const uint32_t rev = f.revision();
+    assert(coll.groundCollisionFast(&n, PHYSICS_DT));               // within the snow pad above the flat ground
+    assert(n.Forces.x < 0.0f && std::fabs(n.Forces.y) < 1e-3f);
+    assert(f.left(150.0f, 150.0f) < 0.75f && f.revision() != rev);
+    assert(n.nd_last_collision_gm == coll.getGroundModelByString("snow"));
+    // Below the packed floor: solid ground pushes it back up.
+    n.AbsPosition.y = 10.0f + d0 * SnowField::FLOOR - 0.02f;
+    n.Velocity = Vector3::ZERO;
+    n.Forces = Vector3(0.0f, -100.0f, 0.0f);   // its weight
+    assert(coll.groundCollisionFast(&n, PHYSICS_DT) && n.Forces.y > -1.0f);   // held up
+    assert(f.left(150.0f, 150.0f) <= SnowField::FLOOR + 0.01f);   // packed all the way
+    // Above the snow: nothing.
+    n.AbsPosition.y = 10.0f + f.maxDepth() + 0.1f;
+    n.Forces = Vector3::ZERO;
+    assert(!coll.groundCollisionFast(&n, PHYSICS_DT) && n.Forces == Vector3::ZERO);
+    // Off: plain ground again.
+    coll.buildSnowField(0.0f, 0.0f, 0.0f, 256.0f, 256.0f, false, 0.0f);
+    assert(!coll.snowField().active());
+    n.AbsPosition.y = 10.05f;
+    assert(!coll.groundCollisionFast(&n, PHYSICS_DT));
+    std::cout << "[PASS] test_deep_snow_field\n";
+}
+
 static void test_tyre_load_sensitivity()
 {
     Collisions coll(Vector3(1024.f, 256.f, 1024.f));
@@ -1065,6 +1128,7 @@ int main()
     test_beam_plastic_deformation_and_breaking();
     test_ground_collision_and_stribeck_friction();
     test_winter_mode_ground_remap();
+    test_deep_snow_field();
     test_tyre_load_sensitivity();
     test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();

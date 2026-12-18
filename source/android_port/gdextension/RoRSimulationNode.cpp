@@ -92,6 +92,11 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_water_level", "enabled", "water_line"), &RoRSimulationNode::set_water_level);
     ClassDB::bind_method(D_METHOD("set_winter_mode", "enabled"), &RoRSimulationNode::set_winter_mode);
     ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
+    ClassDB::bind_method(D_METHOD("set_snow_depth", "depth"), &RoRSimulationNode::set_snow_depth);
+    ClassDB::bind_method(D_METHOD("get_snow_revision"), &RoRSimulationNode::get_snow_revision);
+    ClassDB::bind_method(D_METHOD("get_snow_base_info"), &RoRSimulationNode::get_snow_base_info);
+    ClassDB::bind_method(D_METHOD("get_snow_base_image"), &RoRSimulationNode::get_snow_base_image);
+    ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y"), &RoRSimulationNode::get_snow_window);
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
     ClassDB::bind_method(D_METHOD("get_water_level"), &RoRSimulationNode::get_water_level);
@@ -452,6 +457,78 @@ void RoRSimulationNode::set_winter_mode(bool enabled)
 {
     sync_step();
     m_world.SetWinterMode(enabled);
+}
+
+void RoRSimulationNode::set_snow_depth(double depth)
+{
+    sync_step();
+    m_world.SetSnowDepth(static_cast<float>(depth));
+}
+
+int64_t RoRSimulationNode::get_snow_revision() const
+{
+    const RoR::Collisions* c = m_world.GetCollisions();
+    return c ? static_cast<int64_t>(c->snowField().revision()) : 0;
+}
+
+// [origin_x, origin_z, cell, width, height, max_depth, depth]; empty when there is no deep snow.
+PackedFloat32Array RoRSimulationNode::get_snow_base_info() const
+{
+    PackedFloat32Array out;
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->snowField().active())
+        return out;
+    const RoR::SnowField& f = c->snowField();
+    for (float v : {f.originX(), f.originZ(), f.baseCell(), float(f.baseW()), float(f.baseH()), f.maxDepth(), f.depth()})
+        out.push_back(v);
+    return out;
+}
+
+// Fresh snow depth over the whole map, R8 (255 = max_depth), one texel per base cell corner.
+Ref<Image> RoRSimulationNode::get_snow_base_image() const
+{
+    sync_step();
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->snowField().active())
+        return Ref<Image>();
+    const RoR::SnowField& f = c->snowField();
+    PackedByteArray px;
+    px.resize(static_cast<int64_t>(f.baseData().size()));
+    std::memcpy(px.ptrw(), f.baseData().data(), f.baseData().size());
+    return Image::create_from_data(f.baseW(), f.baseH(), false, Image::FORMAT_R8, px);
+}
+
+// The snow surface on an n x n grid of 0.25 m points starting at (origin_x, origin_z), RGF:
+// R = surface height - base_y, G = fraction of the fresh depth left, B = snow cover (0 = none .. 1).
+
+Ref<Image> RoRSimulationNode::get_snow_window(double origin_x, double origin_z, int64_t n, double base_y) const
+{
+    sync_step();
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->snowField().active() || n < 2 || n > 1024)
+        return Ref<Image>();
+    const RoR::SnowField& f = c->snowField();
+    const int nn = static_cast<int>(n);
+    PackedByteArray px;
+    px.resize(static_cast<int64_t>(nn) * nn * 12);
+    float* out = reinterpret_cast<float*>(px.ptrw());
+    const float step = RoR::SnowField::FINE;
+    for (int j = 0; j < nn; ++j)
+    {
+        const float z = static_cast<float>(origin_z) + j * step;
+        for (int i = 0; i < nn; ++i)
+        {
+            const float x = static_cast<float>(origin_x) + i * step;
+            const float g = m_world.GetGroundHeightAt(x, z);
+            const float d0 = f.fresh(x, z);
+            const float left = f.left(x + 0.5f * step, z + 0.5f * step);
+            out[0] = g + d0 * left - static_cast<float>(base_y);
+            out[1] = left;
+            out[2] = std::clamp(d0 / 0.03f, 0.0f, 1.0f);
+            out += 3;
+        }
+    }
+    return Image::create_from_data(nn, nn, false, Image::FORMAT_RGBF, px);
 }
 
 bool RoRSimulationNode::is_winter_mode() const

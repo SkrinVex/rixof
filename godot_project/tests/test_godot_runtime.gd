@@ -857,6 +857,21 @@ func _test_winter_mode(main: Node) -> void:
 	check(fall is GPUParticles3D and fall.emitting, "Winter on: snowfall particles are emitting")
 	var cfg := ConfigFile.new()
 	check(cfg.load(main.SETTINGS_CFG_PATH) == OK and bool(cfg.get_value("graphics", "winter_mode", false)), "Winter on is saved in settings")
+	# Deep snow: physics field + rut surface follow the SUGROBY level; NONE removes both.
+	var prev_depth: int = main.snow_depth_level
+	main.set_snow_depth_level(3)
+	check(sim.get_snow_base_info().size() >= 7 and main._winter.deep_active(), "Deep snow on: snow field built for the map")
+	for _f in 6:
+		await process_frame
+	var surf = main.get_node_or_null("SnowSurface")
+	check(surf is MeshInstance3D and surf.visible, "Deep snow on: rut surface follows the car")
+	main.set_snow_depth_level(0)
+	await process_frame
+	check(sim.get_snow_base_info().is_empty() and not main._winter.deep_active(), "Snow depth NONE: no deep snow")
+	main.set_snow_depth_level(prev_depth)
+	var gfx: Node = main.tab_graphics
+	check(gfx != null and gfx.get_node_or_null("BtnWinter") != null and gfx.get_node_or_null("BtnSnowfall") != null and gfx.get_node_or_null("BtnSnowDepth") != null,
+		"Graphics settings have WINTER / SNOWFALL / SNOW DEPTH")
 	main.set_snowfall_level(0)
 	await process_frame
 	check(main._winter._snowfall == null, "Snowfall OFF removes the particles")
@@ -865,6 +880,28 @@ func _test_winter_mode(main: Node) -> void:
 	check(not sim.is_winter_mode() and sim.get_ground_model_name_at(p.x, p.z) == gm_summer, "Winter off: ground model restored (%s)" % gm_summer)
 	check(tm is ShaderMaterial and tm.shader == summer_shader, "Winter off: terrain shader restored")
 	check(main._winter._swaps.size() == 0, "Winter off: all object materials restored")
+	# The SEASON row in the map selector: chosen there, applied on LOAD & DRIVE, Back changes nothing.
+	var picker = main.season_picker
+	check(picker != null and main.map_selector_panel.is_ancestor_of(picker), "Map selector has the SEASON row")
+	var prev_state = main.app_state
+	main.pending_terrain_idx = main.loaded_terrain_idx
+	main._set_app_state(main.AppState.MAP_SELECT)
+	picker.get_node("BtnSeasonWinter").emit_signal("pressed")
+	check(picker.get_node("BtnSnowfall").visible and picker.get_node("BtnSnowDepth").visible and not main._winter.applied, "Picking WINTER shows SNOWFALL and SNOW DEPTH, nothing applied before loading")
+	main._set_app_state(main.AppState.MENU)
+	main._set_app_state(main.AppState.MAP_SELECT)
+	check(not picker.winter, "Reopening the selector without loading resets the choice to the current season")
+	picker.get_node("BtnSeasonWinter").emit_signal("pressed")
+	main.btn_map_load.emit_signal("pressed")
+	check(main.winter_mode and main._winter.applied and sim.is_winter_mode(), "LOAD & DRIVE with WINTER (same map) turns winter on")
+	main._set_app_state(main.AppState.MAP_SELECT)
+	check(picker.winter and picker.get_node("BtnSeasonWinter").text != "", "Selector shows the current season (winter)")
+	picker.get_node("BtnSeasonSummer").emit_signal("pressed")
+	main.btn_map_load.emit_signal("pressed")
+	check(not main.winter_mode and not main._winter.applied and main._winter._swaps.size() == 0, "LOAD & DRIVE with SUMMER turns winter off again")
+	var ss = main.get_node_or_null("SnowSurface")
+	check(sim.get_snow_base_info().is_empty() and (ss == null or ss.is_queued_for_deletion()), "Summer: no deep snow left")
+	main._set_app_state(prev_state)
 	main.set_snowfall_level(prev_fall)
 	if prev_on:
 		main.set_winter_mode(true)

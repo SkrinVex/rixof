@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <thread>
 
 using namespace Ogre;
 using namespace RoR;
@@ -869,7 +870,28 @@ bool Collisions::groundCollision(node_t* node, float dt)
 {
     if (!m_terrain) return false;
     const Vector3& p = node->AbsPosition;
-    const Real v = m_terrain->getHeightAt(p.x, p.z);
+    Real v = m_terrain->getHeightAt(p.x, p.z);
+    bool soft = false;
+    if (m_snow.active() && p.y < v + m_snow.maxDepth())
+    {
+        const float d0 = m_snow.fresh(p.x, p.z);
+        if (d0 > 0.01f)
+        {
+            const float floorY = v + d0 * SnowField::FLOOR;
+            const float surfY = v + d0 * m_snow.left(p.x, p.z);
+            if (p.y < surfY)
+                m_snow.press(p.x, p.z, (p.y - v) / d0);   // packs it down to this node: a rut
+            if (p.y < surfY && p.y > floorY)
+            {
+                // Pushing through fresh snow loses momentum in proportion to how deep it is.
+                const float pen = std::min(surfY - p.y, 0.6f);
+                node->Forces -= node->Velocity * (SNOW_DRAG * pen * node->mass);
+                node->nd_last_collision_gm = seasonal(resolveTerrainGroundModel(p.x, p.z));
+                soft = true;
+            }
+            v = floorY;   // packed snow under it is solid ground
+        }
+    }
     if (v > p.y)
     {
         ground_model_t* ogm = seasonal(resolveTerrainGroundModel(p.x, p.z));
@@ -878,7 +900,7 @@ bool Collisions::groundCollision(node_t* node, float dt)
         node->nd_last_collision_gm = ogm;
         return true;
     }
-    return false;
+    return soft;
 }
 
 bool Collisions::getStaticCollisionInfoInBox(const AxisAlignedBox& box, float& outMaxY) const
@@ -1171,3 +1193,162 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
 
     return force;
 }
+
+// ------------------------------------------------------------------------------------ deep snow
+
+namespace RoR {
+namespace {
+inline float SnowHash(int x, int z)
+{
+    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(z) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xFFFFu) * (1.0f / 65535.0f);
+}
+inline float SnowValueNoise(float x, float z)
+{
+    const float fx = std::floor(x), fz = std::floor(z);
+    const int ix = static_cast<int>(fx), iz = static_cast<int>(fz);
+    float tx = x - fx, tz = z - fz;
+    tx = tx * tx * (3.0f - 2.0f * tx);
+    tz = tz * tz * (3.0f - 2.0f * tz);
+    const float a = SnowHash(ix, iz), b = SnowHash(ix + 1, iz);
+    const float c = SnowHash(ix, iz + 1), d = SnowHash(ix + 1, iz + 1);
+    return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
+}
+// 0..1, features ~35 m with smaller ripples (wind drifts).
+inline float SnowDrift(float x, float z)
+{
+    return SnowValueNoise(x / 35.0f, z / 35.0f) * 0.6f
+         + SnowValueNoise(x / 11.0f + 17.3f, z / 11.0f - 4.1f) * 0.3f
+         + SnowValueNoise(x / 3.7f - 9.2f, z / 3.7f + 2.6f) * 0.1f;
+}
+} // namespace
+
+void Collisions::buildSnowField(float depth, float x0, float z0, float sx, float sz, bool hasWater, float waterY)
+{
+    m_snow.configure(x0, z0, sx, sz, depth);
+    m_snow_pad = 0.0f;
+    if (!m_snow.active() || !m_terrain)
+    {
+        m_snow.reset();
+        return;
+    }
+    const int w = m_snow.baseW(), h = m_snow.baseH();
+    const ground_model_t* packed = getGroundModelByString("packed_snow");
+
+    // 1. Fresh depth from the terrain: thinner on slopes, none under water, thin on roads.
+    auto rows = [&](int j0, int j1) {
+        for (int j = j0; j < j1; ++j)
+        {
+            const float z = m_snow.baseCellZ(j);
+            for (int i = 0; i < w; ++i)
+            {
+                const float x = m_snow.baseCellX(i);
+                const float y = m_terrain->getHeightAt(x, z);
+                if (hasWater && y < waterY + 0.1f)
+                {
+                    m_snow.setBase(i, j, 0.0f);
+                    continue;
+                }
+                const float ny = m_terrain->getNormalAt(x, y, z).y;
+                const float slope = std::clamp((ny - 0.70f) / 0.22f, 0.0f, 1.0f);
+                const float drift = 0.45f + 1.15f * SnowDrift(x, z);
+                const bool road = m_winter && packed != nullptr && seasonal(resolveTerrainGroundModel(x, z)) == packed;
+                m_snow.setBase(i, j, depth * drift * slope * (road ? 0.12f : 1.0f));
+            }
+        }
+    };
+    const int nt = std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 8);
+    std::vector<std::thread> pool;
+    for (int t = 0; t < nt; ++t)
+        pool.emplace_back(rows, h * t / nt, h * (t + 1) / nt);
+    for (auto& th : pool)
+        th.join();
+
+    // 2. Clear it where the map has walkable geometry near the ground: mesh roads, yards,
+    //    floors, bridges' ends. Vertical walls are skipped; the snow piles up against them.
+    const float cell = m_snow.baseCell();
+    std::vector<uint8_t> clear(static_cast<size_t>(w) * h, 0);
+    const float reach = m_snow.maxDepth() + 0.35f;
+    auto clearCell = [&](int i, int j, float surfaceY) {
+        if (i < 0 || j < 0 || i >= w || j >= h)
+            return;
+        const float ground = m_terrain->getHeightAt(m_snow.baseCellX(i), m_snow.baseCellZ(j));
+        if (surfaceY > ground - 0.35f && surfaceY < ground + reach)
+            clear[static_cast<size_t>(j) * w + i] = 1;
+    };
+    for (const collision_tri_t& t : m_collision_tris)
+    {
+        if (!t.enabled)
+            continue;
+        const Vector3 n = (t.b - t.a).crossProduct(t.c - t.a);
+        const float len = n.length();
+        if (len < 1e-6f || std::fabs(n.y) / len < 0.35f)
+            continue;
+        const float minX = std::min({t.a.x, t.b.x, t.c.x}), maxX = std::max({t.a.x, t.b.x, t.c.x});
+        const float minZ = std::min({t.a.z, t.b.z, t.c.z}), maxZ = std::max({t.a.z, t.b.z, t.c.z});
+        const int i0 = static_cast<int>(std::floor((minX - x0) / cell)), i1 = static_cast<int>(std::ceil((maxX - x0) / cell));
+        const int j0 = static_cast<int>(std::floor((minZ - z0) / cell)), j1 = static_cast<int>(std::ceil((maxZ - z0) / cell));
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 250000)
+            continue;
+        // Barycentric test in XZ, height from the triangle's plane.
+        const float d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+        if (std::fabs(d) < 1e-9f)
+            continue;
+        const float pad = cell * 0.75f;   // also the cells the triangle only partly covers
+        for (int j = j0; j <= j1; ++j)
+        {
+            for (int i = i0; i <= i1; ++i)
+            {
+                const float px = m_snow.baseCellX(i), pz = m_snow.baseCellZ(j);
+                const float l1 = ((t.b.z - t.c.z) * (px - t.c.x) + (t.c.x - t.b.x) * (pz - t.c.z)) / d;
+                const float l2 = ((t.c.z - t.a.z) * (px - t.c.x) + (t.a.x - t.c.x) * (pz - t.c.z)) / d;
+                const float l3 = 1.0f - l1 - l2;
+                const float tol = pad / std::max(std::max(maxX - minX, maxZ - minZ), cell);
+                if (l1 < -tol || l2 < -tol || l3 < -tol)
+                    continue;
+                clearCell(i, j, l1 * t.a.y + l2 * t.b.y + l3 * t.c.y);
+            }
+        }
+    }
+    for (const collision_box_t& b : m_collision_boxes)
+    {
+        if (b.virt || !b.enabled)
+            continue;
+        const int i0 = static_cast<int>(std::floor((b.lo.x - x0) / cell)), i1 = static_cast<int>(std::ceil((b.hi.x - x0) / cell));
+        const int j0 = static_cast<int>(std::floor((b.lo.z - z0) / cell)), j1 = static_cast<int>(std::ceil((b.hi.z - z0) / cell));
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 250000)
+            continue;
+        for (int j = j0; j <= j1; ++j)
+            for (int i = i0; i <= i1; ++i)
+                clearCell(i, j, std::clamp(m_terrain->getHeightAt(m_snow.baseCellX(i), m_snow.baseCellZ(j)), b.lo.y, b.hi.y));
+    }
+
+    // 3. Ramp the snow down towards cleared ground over ~2 cells instead of a vertical wall.
+    const int r = 2;
+    std::vector<uint8_t> near(static_cast<size_t>(w) * h, 0);
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i)
+        {
+            int cnt = 0;
+            for (int dj = -r; dj <= r; ++dj)
+                for (int di = -r; di <= r; ++di)
+                {
+                    const int ii = i + di, jj = j + dj;
+                    if (ii >= 0 && jj >= 0 && ii < w && jj < h && clear[static_cast<size_t>(jj) * w + ii])
+                        ++cnt;
+                }
+            near[static_cast<size_t>(j) * w + i] = static_cast<uint8_t>(cnt);
+        }
+    std::vector<uint8_t>& base = m_snow.baseData();
+    const float area = static_cast<float>((2 * r + 1) * (2 * r + 1));
+    for (size_t k = 0; k < base.size(); ++k)
+    {
+        if (clear[k])
+            base[k] = 0;
+        else if (near[k])
+            base[k] = static_cast<uint8_t>(base[k] * std::clamp(1.0f - 1.6f * near[k] / area, 0.0f, 1.0f));
+    }
+    m_snow_pad = m_snow.maxDepth();
+}
+} // namespace RoR

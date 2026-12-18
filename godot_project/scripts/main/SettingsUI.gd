@@ -894,26 +894,24 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		main.tab_graphics.add_child(main.btn_mirrors)
 	if main.btn_winter == null and main.tab_graphics != null:
-		main.btn_winter = Button.new()
-		main.btn_winter.name = "BtnWinter"
-		main.btn_winter.custom_minimum_size = Vector2(0, 44)
-		main.btn_winter.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_winter, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-		main.btn_winter.pressed.connect(func():
+		var whdr := Label.new()
+		whdr.name = "WinterHeader"
+		whdr.text = Loc.t("WINTER (PROCEDURAL SNOW)", "ЗИМА (ПРОЦЕДУРНЫЙ СНЕГ)")
+		whdr.add_theme_font_size_override("font_size", 13)
+		whdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+		main.tab_graphics.add_child(whdr)
+		main.btn_winter = _winter_button("BtnWinter", func():
 			main.set_winter_mode(not main.winter_mode)
 			_refresh_settings_labels()
 		)
-		main.tab_graphics.add_child(main.btn_winter)
-		main.btn_snowfall = Button.new()
-		main.btn_snowfall.name = "BtnSnowfall"
-		main.btn_snowfall.custom_minimum_size = Vector2(0, 44)
-		main.btn_snowfall.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_snowfall, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-		main.btn_snowfall.pressed.connect(func():
+		main.btn_snowfall = _winter_button("BtnSnowfall", func():
 			main.set_snowfall_level((main.snowfall_level + 1) % 3)
 			_refresh_settings_labels()
 		)
-		main.tab_graphics.add_child(main.btn_snowfall)
+		main.btn_snow_depth = _winter_button("BtnSnowDepth", func():
+			main.set_snow_depth_level((main.snow_depth_level + 1) % 4)
+			_refresh_settings_labels()
+		)
 	if main.btn_light_shadow_dist == null and main.tab_graphics != null:
 		var lhdr := Label.new()
 		lhdr.text = "ADVANCED LIGHTING"
@@ -1113,10 +1111,11 @@ func _refresh_settings_labels() -> void:
 	if main.btn_mirrors != null:
 		main.btn_mirrors.text = "MIRRORS: " + Main.REFLECT_MIRROR_LABELS[clampi(main.mirrors_quality, 0, 3)]
 	if main.btn_winter != null:
-		main.btn_winter.text = Loc.t("WINTER (PROCEDURAL SNOW): ", "ЗИМА (ПРОЦЕДУРНЫЙ СНЕГ): ") + (Loc.t("ON", "ВКЛ") if main.winter_mode else Loc.t("OFF", "ВЫКЛ"))
-	if main.btn_snowfall != null:
-		main.btn_snowfall.text = Loc.t("SNOWFALL: ", "СНЕГОПАД: ") + [Loc.t("OFF", "ВЫКЛ"), Loc.t("LIGHT", "ЛЁГКИЙ"), Loc.t("HEAVY", "СИЛЬНЫЙ")][clampi(main.snowfall_level, 0, 2)]
+		main.btn_winter.text = Loc.t("WINTER: ", "ЗИМА: ") + (Loc.t("ON", "ВКЛ") if main.winter_mode else Loc.t("OFF", "ВЫКЛ"))
+		main.btn_snowfall.text = main.snowfall_label()
 		main.btn_snowfall.disabled = not main.winter_mode
+		main.btn_snow_depth.text = main.snow_depth_label()
+		main.btn_snow_depth.disabled = not main.winter_mode
 	if main.lbl_fov_ext != null:
 		main.lbl_fov_ext.text = "EXTERIOR FOV: %d°" % int(round(main.camera_fov_exterior))
 	if main.slider_fov_ext != null and absf(main.slider_fov_ext.value - main.camera_fov_exterior) > 0.5:
@@ -1181,3 +1180,14 @@ func _refresh_settings_labels() -> void:
 		Loc.apply_tree(main.settings_panel)
 	if main.hud_root != null:
 		Loc.apply_tree(main.hud_root)
+
+
+func _winter_button(n: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.name = n
+	b.custom_minimum_size = Vector2(0, 44)
+	b.add_theme_font_size_override("font_size", 14)
+	main._style_button(b, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+	b.pressed.connect(cb)
+	main.tab_graphics.add_child(b)
+	return b

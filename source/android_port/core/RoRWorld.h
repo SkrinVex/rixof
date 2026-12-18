@@ -142,6 +142,11 @@ public:
     void  SetWaterLevel(bool enabled, float waterLine);
     void  SetWinterMode(bool on);
     bool  IsWinterMode() const { return m_winter; }
+    /// Deep snow over the current map (winter mode); depth in metres, 0 = none. Call after the
+    /// map's static collision meshes are in (they clear the snow under roads and yards).
+    void  SetSnowDepth(float depth);
+    /// Terrain height under deep snow (ground, not snow surface).
+    float GetGroundHeightAt(float x, float z) const;
     bool  HasWater() const { return m_has_water; }
     float GetWaterLevel() const { return m_water_line; }
     const HeightmapTerrain& GetCustomTerrain() const { return m_custom_terrain; }

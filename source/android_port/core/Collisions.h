@@ -15,6 +15,7 @@
 #include "OgreMathCompat.h"
 #include "SimConstants.h"
 #include "SimData.h"
+#include "SnowField.h"
 
 #include <array>
 #include <functional>
@@ -121,10 +122,10 @@ public:
         const float py = node->AbsPosition.y;
         if (m_terrain_is_flat)
         {
-            if (__builtin_expect(py >= m_terrain_flat_height, 1))
+            if (__builtin_expect(py >= m_terrain_flat_height + m_snow_pad, 1))
                 return false;
         }
-        else if (__builtin_expect(py >= m_terrain_max_height, 0))
+        else if (__builtin_expect(py >= m_terrain_max_height + m_snow_pad, 0))
         {
             return false;
         }
@@ -176,7 +177,16 @@ public:
         return it != m_winter_remap.end() ? it->second : gm;
     }
 
+    /// Deep snow (winter mode): soft fresh snow over a packed floor, ruts written by contacts.
+    /// depth <= 0 removes it. Call after the map's collision meshes are loaded (they clear it).
+    void buildSnowField(float depth, float x0, float z0, float sx, float sz, bool hasWater, float waterY);
+    const SnowField& snowField() const { return m_snow; }
+    /// Horizontal drag per metre of soft snow a node pushes through (1/(m*s) * mass).
+    static constexpr float SNOW_DRAG = 7.0f;
+
 private:
+    SnowField m_snow;
+    float m_snow_pad = 0.0f;   // added to the fast "above all terrain" rejection while deep snow is on
     bool m_winter = false;
     std::unordered_map<const ground_model_t*, ground_model_t*> m_winter_remap;
 

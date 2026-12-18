@@ -14,7 +14,7 @@ extends RefCounted
 ## Everything is reversible: originals are kept and restored when winter is switched off.
 
 const SNOWFALL_LAYER := 32
-const OBJ_KEY_VERSION := 1
+const OBJ_KEY_VERSION := 2
 
 var main: Node
 var _noise: Texture2D = null
@@ -25,6 +25,18 @@ var _swaps: Array = []                  # [kind, target, index, original] for re
 var _hidden_grass: Array = []
 var _snowfall: GPUParticles3D = null
 var applied := false
+
+## Deep snow depth per level (Main.snow_depth_level): none, thin, medium, deep drifts.
+const DEPTHS := [0.0, 0.10, 0.22, 0.38]
+var _deep_info := PackedFloat32Array()   # SnowField base info (empty = no deep snow)
+var _base_tex: ImageTexture = null
+var _surface: MeshInstance3D = null
+var _surface_mat: ShaderMaterial = null
+var _win_tex: ImageTexture = null
+var _win_n := 0
+var _win_origin := Vector2(INF, INF)
+var _win_rev := -1
+var _win_t := 0.0
 
 
 func _init(m: Node) -> void:
@@ -42,7 +54,11 @@ float snow_mask(vec3 wn, vec3 wp, float road, float foliage, out float fine) {
 	float big = texture(snow_noise, wp.xz * 0.019).r;
 	fine = texture(snow_noise, wp.xz * 0.33 + vec2(0.37, 0.71)).r;
 	float up = smoothstep(0.42, 0.80, wn.y + (big - 0.5) * 0.36 + (fine - 0.5) * 0.12);
-	float c = up * mix(1.0, 0.55 + 0.40 * big, road) * mix(1.0, 0.55 + 0.25 * fine, foliage);
+	// Leaves / needles are mostly crossed vertical cards: their normals say nothing about "top",
+	// so they get small clumps of snow everywhere, a little more on the upward-facing ones.
+	float clump = texture(snow_noise, (wp.xz + wp.yy * 0.7) * 0.55).r;
+	up = mix(up, max(up * 0.8, smoothstep(0.52, 0.64, clump + abs(wn.y) * 0.10)), foliage);
+	float c = up * mix(1.0, 0.55 + 0.40 * big, road) * mix(1.0, 0.75, foliage);
 	return clamp(c * snow_amount, 0.0, 1.0);
 }
 
@@ -60,14 +76,56 @@ float snow_auto_road(vec3 c) {
 }
 """
 
+## Deep snow on the ground (C++ SnowField): the fresh depth over the whole map raises the terrain;
+## inside the window around the car the SnowSurface mesh draws the surface (with ruts) instead and
+## the terrain stays just under it.
+const SNOW_DEEP_GLSL := """
+uniform sampler2D snow_base_tex : filter_linear;
+uniform vec4 snow_base = vec4(0.0, 0.0, 1.0, 0.0);   // origin x, z, cell size, max depth (0 = none)
+uniform vec2 snow_base_size = vec2(1.0);
+uniform vec4 snow_win = vec4(0.0, 0.0, 1.0, 0.0);    // window origin x, z, size, active
+varying float v_snow_depth;
+
+float snow_fresh(vec2 xz) {
+	if (snow_base.w <= 0.0) {
+		return 0.0;
+	}
+	vec2 uv = ((xz - snow_base.xy) / snow_base.z + 0.5) / snow_base_size;
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+		return 0.0;
+	}
+	return textureLod(snow_base_tex, uv, 0.0).r * snow_base.w;
+}
+
+// Vertex offset for ground at world xz: up by the snow, or just under the window's surface mesh.
+float snow_ground_offset(vec2 xz, out float d) {
+	d = snow_fresh(xz);
+	vec2 q = (xz - snow_win.xy) / snow_win.z;
+	float m = 1.5 / snow_win.z;
+	float inner = snow_win.w * step(m, q.x) * step(q.x, 1.0 - m) * step(m, q.y) * step(q.y, 1.0 - m);
+	return mix(d, -0.04, inner);
+}
+"""
+
+## Start of the terrain vertex(): deep snow raises it.
+const TERRAIN_SNOW_VERTEX := """
+	{
+		vec3 sv_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float sv_d;
+		VERTEX.y += snow_ground_offset(sv_wp.xz, sv_d);
+		v_snow_depth = sv_d;
+	}
+"""
+
 ## Appended to the end of the terrain fragment() (ALBEDO already final there).
 const TERRAIN_SNOW_BLOCK := """
 	{
 		vec3 sw_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 sw_p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float sw_road = snow_auto_road(ALBEDO);
+		float sw_deep = smoothstep(0.015, 0.06, v_snow_depth);
+		float sw_road = snow_auto_road(ALBEDO) * (1.0 - sw_deep);
 		float sw_fine;
-		float sw_c = snow_mask(sw_n, sw_p, sw_road, 0.0, sw_fine);
+		float sw_c = max(snow_mask(sw_n, sw_p, sw_road, 0.0, sw_fine), sw_deep);
 		ALBEDO = mix(ALBEDO, snow_albedo(ALBEDO, sw_road, sw_fine), sw_c);
 		ROUGHNESS = mix(ROUGHNESS, 0.62, sw_c);
 	}
@@ -83,7 +141,12 @@ func _winter_terrain_shader(src: Shader) -> Shader:
 	var code := src.code
 	var rm := code.find("render_mode")
 	var line_end := code.find("\n", rm if rm >= 0 else code.find("shader_type"))
-	code = code.substr(0, line_end + 1) + SNOW_GLSL + code.substr(line_end + 1)
+	code = code.substr(0, line_end + 1) + SNOW_GLSL + SNOW_DEEP_GLSL + code.substr(line_end + 1)
+	var vtx := code.find("void vertex()")
+	var vtx_open := code.find("{", vtx) if vtx >= 0 else -1
+	if vtx_open < 0:
+		return src
+	code = code.substr(0, vtx_open + 1) + TERRAIN_SNOW_VERTEX + code.substr(vtx_open + 1)
 	var frag := code.find("void fragment()")
 	var close := code.rfind("}")
 	if frag < 0 or close < frag:
@@ -99,6 +162,8 @@ func _winter_terrain_shader(src: Shader) -> Shader:
 func _object_shader(std: BaseMaterial3D) -> Shader:
 	var modes := PackedStringArray(["depth_draw_opaque"])
 	modes.append("cull_disabled" if std.cull_mode == BaseMaterial3D.CULL_DISABLED else ("cull_front" if std.cull_mode == BaseMaterial3D.CULL_FRONT else "cull_back"))
+	if std.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		modes.append("unshaded")
 	if std.diffuse_mode == BaseMaterial3D.DIFFUSE_LAMBERT:
 		modes.append("diffuse_lambert")
 	if std.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
@@ -110,8 +175,9 @@ func _object_shader(std: BaseMaterial3D) -> Shader:
 		return _obj_shaders[key]
 	var filt := "filter_linear_mipmap_anisotropic" if aniso else "filter_linear_mipmap"
 	var code := "shader_type spatial;\nrender_mode %s;\n" % ", ".join(modes)
-	code += SNOW_GLSL
+	code += SNOW_GLSL + SNOW_DEEP_GLSL
 	code += """
+uniform bool snow_displace = false;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D albedo_tex : source_color, %s, repeat_enable;
 uniform bool has_albedo_tex = false;
@@ -131,6 +197,12 @@ uniform bool snow_road_auto = false;
 
 void vertex() {
 	UV = UV * uv1_scale.xy + uv1_offset.xy;
+	v_snow_depth = 0.0;
+	if (snow_displace) {
+		float sd;
+		VERTEX.y += snow_ground_offset((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz, sd);
+		v_snow_depth = sd;
+	}
 }
 
 void fragment() {
@@ -154,9 +226,10 @@ void fragment() {
 	code += """
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float road = snow_road_auto ? snow_auto_road(c.rgb) : snow_road;
+	float deep = smoothstep(0.015, 0.06, v_snow_depth);
+	float road = (snow_road_auto ? snow_auto_road(c.rgb) : snow_road) * (1.0 - deep);
 	float fine;
-	float cov = snow_mask(wn, wp, road, snow_foliage, fine);
+	float cov = max(snow_mask(wn, wp, road, snow_foliage, fine), deep);
 	ALBEDO = mix(c.rgb, snow_albedo(c.rgb, road, fine), cov);
 	ROUGHNESS = mix(roughness, 0.62, cov);
 	METALLIC = metallic * (1.0 - cov);
@@ -171,8 +244,10 @@ void fragment() {
 
 # ------------------------------------------------------------------------------------- materials
 
-const ROAD_WORDS := ["road", "asphalt", "tarmac", "street", "pavement", "parking", "sidewalk", "concrete", "runway", "highway"]
-const SKIP_WORDS := ["glass", "window", "water", "ice", "mud", "agua", "vidrio", "ventana", "cristal", "light", "lamp", "neon", "sky"]
+const ROAD_WORDS := ["road", "asphalt", "tarmac", "street", "pavement", "parking", "sidewalk", "concrete", "runway", "way", "lane", "path", "trail", "cross", "drive", "gravel", "pave"]
+const SKIP_WORDS := ["glass", "window", "water", "mud", "agua", "vidrio", "ventana", "cristal", "light", "lamp", "neon", "sky"]
+
+static var _ICE_RE := RegEx.create_from_string("(^|[^a-z])ice([^a-z]|$)")
 
 func _eligible(mat: Material) -> bool:
 	if not (mat is BaseMaterial3D):
@@ -180,7 +255,7 @@ func _eligible(mat: Material) -> bool:
 	var b := mat as BaseMaterial3D
 	if b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and b.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
 		return false
-	if b.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL or b.blend_mode != BaseMaterial3D.BLEND_MODE_MIX:
+	if b.shading_mode == BaseMaterial3D.SHADING_MODE_PER_VERTEX or b.blend_mode != BaseMaterial3D.BLEND_MODE_MIX:
 		return false
 	if b.emission_enabled or b.normal_enabled or b.albedo_color.a < 0.99 or b.roughness < 0.30:
 		return false
@@ -190,6 +265,9 @@ func _eligible(mat: Material) -> bool:
 	for w in SKIP_WORDS:
 		if nm.find(w) != -1:
 			return false
+	# "ice" only as a word of its own ("police", "office" are fine).
+	if _ICE_RE.search(nm) != null:
+		return false
 	return true
 
 
@@ -271,6 +349,7 @@ func apply(on: bool) -> void:
 		_apply_materials()
 		_hide_grass()
 	_refresh_terrain_shaders()
+	refresh_deep()
 	_update_snowfall_node()
 	main._reapply_current_atmosphere()
 
@@ -351,6 +430,212 @@ func _refresh_terrain_shaders() -> void:
 		main._gfx_settings._select_shader_variant(tm)
 
 
+# ------------------------------------------------------------------------------------ deep snow
+
+const SURFACE_SHADER := """
+uniform sampler2D win_tex : filter_nearest;
+uniform int win_n = 128;
+uniform float base_y = 0.0;
+varying float v_left;
+varying float v_cover;
+varying vec3 v_wp;
+
+float win_h(ivec2 c) {
+	return texelFetch(win_tex, clamp(c, ivec2(0), ivec2(win_n - 1)), 0).r;
+}
+
+void vertex() {
+	ivec2 c = ivec2(round(UV * float(win_n - 1)));
+	vec3 t = texelFetch(win_tex, c, 0).rgb;
+	// The last metre dives under the terrain, so the window's edge never shows.
+	float edge = float(min(min(c.x, c.y), min(win_n - 1 - c.x, win_n - 1 - c.y))) * 0.25;
+	VERTEX.y = base_y + t.r - (1.0 - clamp(edge, 0.0, 1.0)) * 0.45;
+	NORMAL = normalize(vec3(win_h(c - ivec2(1, 0)) - win_h(c + ivec2(1, 0)), 0.5, win_h(c - ivec2(0, 1)) - win_h(c + ivec2(0, 1))));
+	v_left = t.g;
+	v_cover = t.b;
+	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	if (v_cover < 0.5) {
+		discard;
+	}
+	float fine = texture(snow_noise, v_wp.xz * 0.33 + vec2(0.37, 0.71)).r;
+	vec3 s = snow_albedo(vec3(0.0), 0.0, fine);
+	// Packed snow in the ruts: a little darker and bluer.
+	float packed = clamp((1.0 - v_left) / 0.7, 0.0, 1.0);
+	ALBEDO = mix(s, s * vec3(0.80, 0.84, 0.92), packed);
+	ROUGHNESS = mix(0.62, 0.45, packed);
+	SPECULAR = 0.35;
+}
+"""
+
+
+## (Re)build deep snow for the current map and level: physics field, terrain lift, rut surface.
+func refresh_deep() -> void:
+	var depth := 0.0
+	if applied:
+		depth = float(DEPTHS[clampi(int(main.get("snow_depth_level")), 0, DEPTHS.size() - 1)])
+	var sim = main.sim_node
+	if sim == null or not sim.has_method("set_snow_depth"):
+		return
+	sim.set_snow_depth(depth)
+	_deep_info = sim.get_snow_base_info() if depth > 0.0 else PackedFloat32Array()
+	_base_tex = null
+	if _deep_info.size() >= 7:
+		var img: Image = sim.get_snow_base_image()
+		if img != null:
+			_base_tex = ImageTexture.create_from_image(img)
+	if _base_tex == null:
+		_deep_info = PackedFloat32Array()
+	_set_surface(_base_tex != null)
+	_push_ground_params()
+
+
+func deep_active() -> bool:
+	return _base_tex != null
+
+
+func _window_cells() -> int:
+	if OS.has_feature("mobile") or int(main.gfx_preset) <= 1:
+		return 129    # 32 m
+	return 193        # 48 m
+
+
+func _set_surface(on: bool) -> void:
+	if not on:
+		if _surface != null and is_instance_valid(_surface):
+			_surface.queue_free()
+		_surface = null
+		_win_tex = null
+		return
+	var n := _window_cells()
+	if _surface != null and is_instance_valid(_surface) and _win_n == n:
+		_win_origin = Vector2(INF, INF)
+		return
+	if _surface != null and is_instance_valid(_surface):
+		_surface.queue_free()
+	_win_n = n
+	_win_tex = null
+	_win_origin = Vector2(INF, INF)
+	_surface = MeshInstance3D.new()
+	_surface.name = "SnowSurface"
+	_surface.mesh = _grid_mesh(n)
+	_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var size := (n - 1) * 0.25
+	_surface.custom_aabb = AABB(Vector3(-1.0, -2000.0, -1.0), Vector3(size + 2.0, 4000.0, size + 2.0))
+	_surface.visible = false   # until the first window is in
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode diffuse_lambert;\n" + SNOW_GLSL + SURFACE_SHADER
+	_surface_mat = ShaderMaterial.new()
+	_surface_mat.shader = sh
+	_surface_mat.set_shader_parameter("win_n", n)
+	_set_snow_params(_surface_mat)
+	_surface.material_override = _surface_mat
+	main.add_child(_surface)
+
+
+## n x n vertices, 0.25 m apart, from the origin along +x / +z; UV = grid index / (n - 1).
+func _grid_mesh(n: int) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	verts.resize(n * n)
+	uvs.resize(n * n)
+	var inv := 1.0 / float(n - 1)
+	for j in n:
+		for i in n:
+			verts[j * n + i] = Vector3(i * 0.25, 0.0, j * 0.25)
+			uvs[j * n + i] = Vector2(i * inv, j * inv)
+	var idx := PackedInt32Array()
+	idx.resize((n - 1) * (n - 1) * 6)
+	var k := 0
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			idx[k] = a; idx[k + 1] = a + 1; idx[k + 2] = a + n
+			idx[k + 3] = a + 1; idx[k + 4] = a + n + 1; idx[k + 5] = a + n
+			k += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
+## Materials that draw the ground: the terrain material (shared by its chunks).
+func _ground_materials() -> Array:
+	var out: Array = []
+	var cands: Array = []
+	if main.terrain_mesh_inst != null:
+		cands.append(main.terrain_mesh_inst.material_override)
+	if main.terrain_chunks_root != null:
+		for c in main.terrain_chunks_root.get_children():
+			if c is GeometryInstance3D:
+				cands.append((c as GeometryInstance3D).material_override)
+	for m in cands:
+		if m is ShaderMaterial and not out.has(m):
+			out.append(m)
+	return out
+
+
+func _push_ground_params() -> void:
+	var on := _base_tex != null
+	for m in _ground_materials():
+		var sm := m as ShaderMaterial
+		if sm.has_meta("winter_of"):
+			sm.set_shader_parameter("snow_displace", on)
+		if on:
+			sm.set_shader_parameter("snow_base_tex", _base_tex)
+			sm.set_shader_parameter("snow_base", Vector4(_deep_info[0], _deep_info[1], _deep_info[2], _deep_info[5]))
+			sm.set_shader_parameter("snow_base_size", Vector2(_deep_info[3], _deep_info[4]))
+		else:
+			sm.set_shader_parameter("snow_base", Vector4(0.0, 0.0, 1.0, 0.0))
+		sm.set_shader_parameter("snow_win", Vector4(_win_origin.x, _win_origin.y, (_win_n - 1) * 0.25, 1.0 if (on and _surface != null and _surface.visible) else 0.0))
+
+
+## Per frame: keep the rut surface around the car, refreshed when it moves or new ruts appear.
+func _update_deep(delta: float) -> void:
+	if _surface == null or not is_instance_valid(_surface):
+		return
+	_win_t += delta
+	if _win_t < 0.05:
+		return
+	var sim = main.sim_node
+	var focus: Vector3
+	if sim.get_vehicle_count() > 0:
+		focus = sim.get_vehicle_position()
+	elif main.camera != null:
+		focus = main.camera.global_position
+	else:
+		return
+	var size := (_win_n - 1) * 0.25
+	var origin := Vector2(floorf(focus.x - size * 0.5), floorf(focus.z - size * 0.5))
+	var rev: int = sim.get_snow_revision()
+	if origin == _win_origin and rev == _win_rev:
+		return
+	_win_t = 0.0
+	var base_y := floorf(focus.y)
+	var img: Image = sim.get_snow_window(origin.x, origin.y, _win_n, base_y)
+	if img == null:
+		return
+	if _win_tex == null:
+		_win_tex = ImageTexture.create_from_image(img)
+		_surface_mat.set_shader_parameter("win_tex", _win_tex)
+	else:
+		_win_tex.update(img)
+	_surface_mat.set_shader_parameter("base_y", base_y)
+	_surface.global_position = Vector3(origin.x, 0.0, origin.y)
+	_win_rev = rev
+	var moved := origin != _win_origin
+	_win_origin = origin
+	if moved or not _surface.visible:
+		_surface.visible = true
+		_push_ground_params()
+
+
 # ------------------------------------------------------------------------------------- snowfall
 
 func refresh_snowfall() -> void:
@@ -427,7 +712,8 @@ func _make_snowfall() -> GPUParticles3D:
 
 
 ## Per frame: keep the snow volume above the camera.
-func update(_delta: float) -> void:
+func update(delta: float) -> void:
+	_update_deep(delta)
 	if _snowfall == null or not is_instance_valid(_snowfall) or main.camera == null:
 		return
 	_snowfall.global_position = main.camera.global_position + Vector3(0.0, 12.0, 0.0)
