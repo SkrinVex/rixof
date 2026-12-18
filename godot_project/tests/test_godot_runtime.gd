@@ -695,6 +695,7 @@ end
 	_test_camera_mode_visibility(main)
 	_test_particle_templates(main)
 	await _test_lamp_signature(main, sim)
+	await _test_loading_screen(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -810,6 +811,28 @@ func _test_lamp_signature(main: Node, sim: Node) -> void:
 	await _wait(1)
 	check(sim.get_lamp_signature_for(idx) == sig_dark, "Lamp signature returns to its dark value after switching lights off")
 	sim.set_paused(was_paused)
+
+func _test_loading_screen(main: Node) -> void:
+	print("\n--- SUITE: Map loading screen ---")
+	var prev_state = main.app_state
+	main._set_app_state(main.AppState.MAP_SELECT)
+	main.pending_terrain_idx = main.loaded_terrain_idx
+	main.loaded_terrain_idx = -1   # force a real reload through the selector button
+	main.btn_map_load.emit_signal("pressed")
+	var shown: bool = main.loading_async and main.loading_screen != null and main.loading_screen.visible
+	check(shown, "Load & Play shows the loading screen right away (button does not freeze)")
+	var frames := 0
+	var t0 := Time.get_ticks_msec()
+	while main.loading_async and Time.get_ticks_msec() - t0 < 60000:
+		await process_frame
+		frames += 1
+	check(not main.loading_async and frames >= 2, "Loading screen keeps redrawing while the map loads (%d frames)" % frames)
+	check(main.app_state == main.AppState.PLAYING and main.sim_node.get_vehicle_count() > 0 and not main.loading_screen.visible,
+		"After loading: playing, vehicle spawned, loading screen gone")
+	check(not main.sim_node.is_paused(), "Physics is running again after loading")
+	main.btn_map_load.emit_signal("pressed")
+	check(not main.loading_async, "Same map + vehicle present: Load & Play skips the loading screen")
+	main._set_app_state(prev_state)
 
 func _test_survey_map(main: Node, sim: Node) -> void:
 	var r: Rect2 = sim.get_terrain_world_rect()

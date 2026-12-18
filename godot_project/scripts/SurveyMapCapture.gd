@@ -12,9 +12,9 @@ const CACHE_VERSION := 1
 const CULL_MASK := 1 | 4
 
 
-static func capture_size() -> int:
-	# RoR uses 4096; phones get 2048 (1 m/px on a 2 km map, 16 MB render target).
-	return 2048 if OS.has_feature("mobile") else 4096
+static func capture_size(low_gpu: bool = false) -> int:
+	# RoR uses 4096; phones and the PC's low presets get 2048 (1 m/px on a 2 km map, 16 MB render target).
+	return 2048 if (OS.has_feature("mobile") or low_gpu) else 4096
 
 
 ## `stamp` identifies the map's content (e.g. its manifest's modification time), so a

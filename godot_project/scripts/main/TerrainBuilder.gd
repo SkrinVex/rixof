@@ -71,6 +71,9 @@ func _finish_lods() -> void:
 	var gen := func(i: int) -> void:
 		(jobs[i][0] as ImporterMesh).generate_lods(25.0, 60.0, [])
 	var task := WorkerThreadPool.add_group_task(gen, jobs.size(), -1, true, "map object LODs")
+	# Loading screen: keep it animating while the workers run.
+	while main.loading_async and not WorkerThreadPool.is_group_task_completed(task):
+		await main._loading_step(0.74, Loc.t("Optimizing distant objects", "Оптимизация дальних объектов"))
 	WorkerThreadPool.wait_for_group_task_completion(task)
 	var done := 0
 	for j in jobs:
@@ -229,6 +232,7 @@ func _load_selected_terrain() -> void:
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
+	await main._loading_step(0.06, Loc.t("Loading terrain", "Загрузка рельефа"))
 	var ws: Array = t_entry.get("world_size", [512.0, 1.0, 512.0])
 	var sp: Array = t_entry.get("start_pos", [256.0, 5.0, 256.0])
 	var grav := float(t_entry.get("gravity", -9.807))
@@ -264,6 +268,7 @@ func _load_selected_terrain() -> void:
 			grav, hm_w, hm_h, hm_floats
 		)
 
+	await main._loading_step(0.16, Loc.t("Surface materials", "Покрытия поверхности"))
 	# Load per-pixel RoR ground material map (sand / gravel / rock / dirt / grass / mud) if provided
 	var gm_path: String = str(t_entry.get("ground_map", ""))
 	var gm_sz: Array = t_entry.get("ground_map_size", [0, 0])
@@ -279,6 +284,7 @@ func _load_selected_terrain() -> void:
 	var mesh_dir := tdir.path_join("meshes")
 	var tex_dir := tdir.path_join("textures")
 
+	await main._loading_step(0.22, Loc.t("Terrain textures", "Текстуры местности"))
 	# Apply multi-layer Terrain Splat Shader (1:1 Ogre 8-layer sequential OR legacy 3-layer RGB mask)
 	var splat_cfg: Dictionary = t_entry.get("terrain_splat", {})
 	var is_ogre_multi_splat := (str(splat_cfg.get("mode", "")) == "ogre_multi")
@@ -521,7 +527,12 @@ func _load_selected_terrain() -> void:
 	var mm_buckets: Dictionary = {}
 	const CHUNK_SIZE := 1000.0
 
+	await main._loading_step(0.30, Loc.t("Placing objects", "Расстановка объектов"))
+	var obj_i := 0
 	for obj in t_entry.get("objects", []):
+		obj_i += 1
+		if main._loading_due():
+			await main._loading_step(0.30 + 0.34 * float(obj_i) / float(maxi(1, total_objs)))
 		var p_arr: Array = obj.get("pos", [0.0, 0.0, 0.0])
 		var r_arr: Array = obj.get("rot", [0.0, 0.0, 0.0])
 		var s_arr: Array = obj.get("scale", [1.0, 1.0, 1.0])
@@ -692,6 +703,7 @@ func _load_selected_terrain() -> void:
 				var gm_b := str(cbox.get("ground_model", "concrete"))
 				main.sim_node.add_terrain_collision_box(pos, rot_deg, lo_v, hi_v, brot_v, is_rot, false, scl, gm_b)
 
+	await main._loading_step(0.65, Loc.t("Merging buildings", "Объединение зданий"))
 	if use_multimesh_batching:
 		# C++17 Triangle-Level Spatial Material Super-Batching for ALL non-decor static architecture:
 		# - Tighter 240m cells on Android/mobile (380m on PC) so ANY map (even giant single-mesh arenas/tracks!)
@@ -814,7 +826,8 @@ func _load_selected_terrain() -> void:
 				smi.set_meta("aabb_radius", merged_mesh.get_aabb().size.length() * 0.5)
 				main.terrain_objects_root.add_child(smi)
 
-	_finish_lods()
+	await _finish_lods()
+	await main._loading_step(0.80, Loc.t("Terrain mesh", "Сетка рельефа"))
 
 	# Split heightmap & flat arenas into frustum-culled chunks aligned 1:1 with physics heightmap vertices!
 	# Skip base terrain chunks ONLY on flat arenas that have no splat terrain and provide their own CMFloor mesh.
@@ -863,6 +876,7 @@ func _load_selected_terrain() -> void:
 	if has_w:
 		_build_terrain_water_surface(float(ws[0]), float(ws[2]), water_y)
 
+	await main._loading_step(0.86, Loc.t("Grass", "Трава"))
 	# Authentic Rigs of Rods Paged Grass Layers (from .tobj grass / grass2 directives)
 	var grass_layers_arr: Array = t_entry.get("grass_layers", [])
 	if not grass_layers_arr.is_empty():

@@ -148,18 +148,7 @@ func _connect_ui_signals() -> void:
 
 	# Map selector actions
 	main.btn_map_back.pressed.connect(func(): main._set_app_state(main.return_state))
-	main.btn_map_load.pressed.connect(func():
-		var need_reload := (main.pending_terrain_idx != main.loaded_terrain_idx) or (main.sim_node.get_vehicle_count() == 0)
-		main.selected_terrain_idx = main.pending_terrain_idx
-		if need_reload:
-			main._load_selected_terrain()
-			main._load_initial_vehicle()
-			main.sim_node.step_exact_substeps(700)
-			main._update_all_vehicle_visuals()
-		main.cam_orbit_yaw = 0.0
-		main.cam_orbit_pitch = 0.22
-		main._set_app_state(Main.AppState.PLAYING)
-	)
+	main.btn_map_load.pressed.connect(func(): main._load_map_and_play())
 
 	# Vehicle selector actions (BeamNG 2-step Garage: Models -> Configurations -> Replace / Spawn New!)
 	main.btn_vehicle_back.pressed.connect(func():

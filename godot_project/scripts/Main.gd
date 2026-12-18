@@ -1154,8 +1154,68 @@ func _process_time_flow(delta: float) -> void:
 		slider_time_of_day.set_value_no_signal(time_hours)
 
 func _load_selected_terrain() -> void:
-	_terrain_builder._load_selected_terrain()
+	# Synchronous unless loading_async is set (map selector "Load & Play": loading screen).
+	await _terrain_builder._load_selected_terrain()
 	_rebuild_survey_map()
+
+# --- Loading screen -----------------------------------------------------------------------
+## True while a map loads behind the loading screen: loader code yields at its stage
+## boundaries (_loading_step) so the screen can redraw and animate.
+var loading_async := false
+var loading_screen: LoadingScreen = null
+var _loading_last_yield_us := 0
+
+func _loading_step(frac: float, stage: String = "") -> void:
+	if not loading_async:
+		return
+	if loading_screen != null:
+		loading_screen.set_progress(frac, stage)
+	await RenderingServer.frame_post_draw
+	_loading_last_yield_us = Time.get_ticks_usec()
+
+## For long loops: yield at most every ~50 ms (keeps the screen live without slowing the load).
+func _loading_due() -> bool:
+	return loading_async and Time.get_ticks_usec() - _loading_last_yield_us > 50000
+
+## Map selector "Load & Play": map + vehicle behind the loading screen, then play.
+func _load_map_and_play() -> void:
+	if loading_async:
+		return
+	var need_reload := (pending_terrain_idx != loaded_terrain_idx) or (sim_node.get_vehicle_count() == 0)
+	selected_terrain_idx = pending_terrain_idx
+	if need_reload:
+		if loading_screen == null:
+			loading_screen = LoadingScreen.new()
+			loading_screen.name = "LoadingScreen"
+			var layer := CanvasLayer.new()
+			layer.name = "LoadingLayer"
+			layer.layer = 120
+			add_child(layer)
+			layer.add_child(loading_screen)
+		var t_entry: Dictionary = TERRAIN_CATALOG[clampi(selected_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)] if not TERRAIN_CATALOG.is_empty() else {}
+		loading_screen.begin(_terrain_display_name(t_entry), _load_texture(str(t_entry.get("preview", ""))))
+		loading_async = true
+		var was_paused := bool(sim_node.is_paused()) if sim_node.has_method("is_paused") else false
+		sim_node.set_paused(true)
+		_loading_last_yield_us = 0
+		await _loading_step(0.02, Loc.t("Preparing", "Подготовка"))
+		await _load_selected_terrain()
+		await _loading_step(0.90, Loc.t("Loading vehicle", "Загрузка машины"))
+		_load_initial_vehicle()
+		await _loading_step(0.96, Loc.t("Settling physics", "Расчёт физики"))
+		sim_node.set_paused(was_paused)
+		sim_node.step_exact_substeps(700)
+		_update_all_vehicle_visuals()
+		await _loading_step(1.0, Loc.t("Ready", "Готово"))
+		# Let the bar visibly reach 100 % before the world appears.
+		var t0 := Time.get_ticks_msec()
+		while loading_screen.shown_fraction() < 0.999 and Time.get_ticks_msec() - t0 < 600:
+			await get_tree().process_frame
+		loading_async = false
+		loading_screen.finish()
+	cam_orbit_yaw = 0.0
+	cam_orbit_pitch = 0.22
+	_set_app_state(AppState.PLAYING)
 
 func _ensure_survey_map() -> void:
 	if survey_map != null and is_instance_valid(survey_map):
@@ -1202,7 +1262,7 @@ func _capture_survey_map_picture() -> void:
 	var gen := _survey_capture_gen
 	var tid := survey_map.terrain_id
 	var rect: Rect2 = survey_map.world_rect
-	var px := SurveyMapCapture.capture_size()
+	var px := SurveyMapCapture.capture_size(gfx_preset <= 1)
 	var stamp := ""
 	if loaded_terrain_idx >= 0 and loaded_terrain_idx < TERRAIN_CATALOG.size():
 		var man := str(TERRAIN_CATALOG[loaded_terrain_idx].get("manifest", ""))
@@ -6927,31 +6987,20 @@ func _apply_photo_watermark(img: Image) -> void:
 	_draw_img_rect(img, m, m, bw, h - 2 * m, frame_col)
 	_draw_img_rect(img, w - m - bw, m, bw, h - 2 * m, frame_col)
 
-	# Bottom-right RIXOF logo + wordmark badge inside the frame
+	# Bottom-right RIXOF wordmark badge inside the frame (no app icon)
 	var px := clampi(int(round(float(h) / 210.0)), 2, 5)
-	var icon_sz := px * 9
+	var word_h := px * 9
 	var word_w := 29 * px
 	var badge_pad := px * 3
-	var badge_w := badge_pad * 2 + icon_sz + px * 3 + word_w
-	var badge_h := icon_sz + badge_pad * 2
+	var badge_w := badge_pad * 2 + px * 2 + word_w
+	var badge_h := word_h + badge_pad * 2
 	var bx := w - m - bw - badge_w - px * 3
 	var by := h - m - bw - badge_h - px * 3
 
 	_draw_img_rect(img, bx, by, badge_w, badge_h, Color(0.05, 0.07, 0.11, 0.80))
 	_draw_img_rect(img, bx, by, px, badge_h, Color(0.95, 0.44, 0.14, 0.96))
 
-	# Blend official Rixof app icon if available
-	var icon_tex: Texture2D = load("res://icon.png")
-	if icon_tex != null:
-		var icon_img := icon_tex.get_image()
-		if icon_img != null and not icon_img.is_empty():
-			if icon_img.is_compressed():
-				icon_img.decompress()
-			icon_img.convert(Image.FORMAT_RGBA8)
-			icon_img.resize(icon_sz, icon_sz, Image.INTERPOLATE_LANCZOS)
-			img.blend_rect(icon_img, Rect2i(0, 0, icon_sz, icon_sz), Vector2i(bx + badge_pad, by + badge_pad))
-
-	var tx := bx + badge_pad + icon_sz + px * 3
+	var tx := bx + badge_pad + px * 2
 	var ty := by + badge_pad + px
 	_draw_pixel_word_rixof(img, tx + 1, ty + 1, px, Color(0.0, 0.0, 0.0, 0.65))
 	_draw_pixel_word_rixof(img, tx, ty, px, Color(0.97, 0.98, 1.0, 0.98))
