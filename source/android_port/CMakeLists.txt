@@ -26,6 +26,20 @@ add_library(ror_angelscript STATIC ${ROR_AS_SOURCES})
 target_include_directories(ror_angelscript PUBLIC "${ROR_AS_DIR}/include")
 target_compile_options(ror_angelscript PRIVATE -O2 -w)
 set_target_properties(ror_angelscript PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# The SDK add-ons scripts use (string, array, math, vector3), built into the same library.
+set(ROR_AS_ADDONS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../external/angelscript_addons")
+target_sources(ror_angelscript PRIVATE
+    "${ROR_AS_ADDONS_DIR}/scriptarray/scriptarray.cpp"
+    "${ROR_AS_ADDONS_DIR}/scriptmath/scriptmath.cpp"
+    "${ROR_AS_ADDONS_DIR}/scriptmath3d/scriptmath3d.cpp"
+    "${ROR_AS_ADDONS_DIR}/scriptstdstring/scriptstdstring.cpp"
+    "${ROR_AS_ADDONS_DIR}/scriptstdstring/scriptstdstring_utils.cpp"
+)
+target_include_directories(ror_angelscript PUBLIC "${ROR_AS_ADDONS_DIR}")
+# Generic calling convention only: every binding (ours and the add-ons') goes through
+# asIScriptGeneric, so no per-ABI assembly is exercised on phones / MinGW. Missions call a
+# handful of functions per frame; the speed difference does not matter there.
+target_compile_definitions(ror_angelscript PRIVATE AS_MAX_PORTABILITY)
 
 # ----------------------------------------------------------------------------
 # 1. Platform-independent Rigs of Rods Soft-Body Physics Core (`ror_core`)
@@ -95,11 +109,13 @@ if(ROR_BUILD_GDEXTENSION)
 
     add_library(RoRGDExtension SHARED
         gdextension/RoRSimulationNode.cpp
+        gdextension/RoRScriptEngine.cpp
         gdextension/register_types.cpp
     )
 
     target_link_libraries(RoRGDExtension PRIVATE
         ror_core
+        ror_angelscript
         godot::cpp
     )
 

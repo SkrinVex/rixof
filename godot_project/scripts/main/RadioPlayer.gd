@@ -28,7 +28,12 @@ var tracks: Array = []           # [{name, path}]
 var index := -1
 var repeat := Repeat.ALL
 var shuffle := false
-var volume := 0.8                # 0..1
+var volume := 0.8                # 0..1.5, heard in the cabin
+var volume_out := 0.8            # 0..1.5, heard from outside the car
+var listening_inside := true     # last feed: camera in the cabin
+var _resume_pos := 0.0           # where the saved song stopped (applied on the first play)
+var _save_timer := 0.0
+var _resume_track := ""          # path of the saved song (the folder may have changed)
 var enabled := true              # radio switched on in the current vehicle
 
 var _player: AudioStreamPlayer3D
@@ -87,12 +92,16 @@ func load_cfg(cfg: ConfigFile) -> void:
 	repeat = clampi(int(cfg.get_value("radio", "repeat", Repeat.ALL)), 0, 2)
 	shuffle = bool(cfg.get_value("radio", "shuffle", false))
 	volume = clampf(float(cfg.get_value("radio", "volume", 0.8)), 0.0, 1.5)
+	volume_out = clampf(float(cfg.get_value("radio", "volume_out", volume)), 0.0, 1.5)
+	_resume_pos = maxf(float(cfg.get_value("radio", "pos", 0.0)), 0.0)
+	_resume_track = str(cfg.get_value("radio", "track", ""))
 	var files: Array = cfg.get_value("radio", "files", [])
 	tracks.clear()
 	if source.is_empty():
 		for f in files:
 			tracks.append({"name": _title_of(str(f)), "path": str(f)})
 	index = clampi(int(cfg.get_value("radio", "index", 0)), -1, tracks.size() - 1)
+	_find_resume_track()
 	_rebuild_order()
 
 
@@ -102,6 +111,9 @@ func save_cfg(cfg: ConfigFile) -> void:
 	cfg.set_value("radio", "repeat", repeat)
 	cfg.set_value("radio", "shuffle", shuffle)
 	cfg.set_value("radio", "volume", volume)
+	cfg.set_value("radio", "volume_out", volume_out)
+	cfg.set_value("radio", "pos", saved_pos())
+	cfg.set_value("radio", "track", str(tracks[index]["path"]) if index >= 0 and index < tracks.size() else "")
 	cfg.set_value("radio", "index", index)
 	var files: Array = []
 	if source.is_empty():
@@ -145,6 +157,7 @@ func _on_folder_picked(path: String) -> void:
 		source = path
 		source_name = _folder_title(path)
 		index = 0 if not tracks.is_empty() else -1
+		_resume_pos = 0.0
 		_rebuild_order()
 		_save()
 		if enabled and not tracks.is_empty():
@@ -167,6 +180,22 @@ func _on_files_picked(paths: PackedStringArray) -> void:
 	_save()
 	if enabled and index < 0 and not tracks.is_empty():
 		play_index(0)
+
+
+## Songs added to the folder shift the list: find the saved song by its path again.
+func _find_resume_track() -> void:
+	if _resume_track.is_empty() or tracks.is_empty():
+		return   # a folder is listed later (restore_library), match it then
+	var at := -1
+	for i in tracks.size():
+		if str(tracks[i]["path"]) == _resume_track:
+			at = i
+			break
+	if at >= 0:
+		index = at
+	else:
+		_resume_pos = 0.0
+	_resume_track = ""
 
 
 func clear_library() -> void:
@@ -196,6 +225,7 @@ func _scan(path: String) -> bool:
 	tracks = found.slice(0, MAX_TRACKS)
 	if index >= tracks.size():
 		index = 0
+	_find_resume_track()
 	_rebuild_order()
 	library_changed.emit()
 	return true
@@ -339,6 +369,15 @@ func toggle() -> void:
 		play()
 
 
+## Position to remember for the next start: the song continues from here.
+func saved_pos() -> float:
+	if index < 0:
+		return 0.0
+	if _player.stream == null:
+		return _resume_pos if _loading_path.is_empty() else _paused_at
+	return play_pos()
+
+
 func play() -> void:
 	if tracks.is_empty():
 		return
@@ -348,7 +387,9 @@ func play() -> void:
 		_player.play(_paused_at)
 		state_changed.emit()
 	else:
-		play_index(maxi(index, 0))
+		var at := _resume_pos
+		_resume_pos = 0.0
+		play_index(maxi(index, 0), at)
 
 
 func pause() -> void:
@@ -356,6 +397,7 @@ func pause() -> void:
 		_paused_at = _player.get_playback_position()
 	_player.stop()
 	_paused = true
+	_save()
 	state_changed.emit()
 
 
@@ -364,6 +406,7 @@ func stop() -> void:
 	_player.stream = null
 	_paused = true
 	_paused_at = 0.0
+	_resume_pos = 0.0
 	_loading_path = ""
 	state_changed.emit()
 
@@ -429,13 +472,25 @@ func set_volume(v: float, persist := false) -> void:
 		_save()
 
 
-func play_index(i: int) -> void:
+## Volume for where the camera is now: in the cabin or outside the car.
+func current_volume() -> float:
+	return volume if listening_inside else volume_out
+
+
+func set_volume_out(v: float, persist := false) -> void:
+	volume_out = clampf(v, 0.0, 1.5)
+	if persist:
+		_save()
+
+
+func play_index(i: int, start := 0.0) -> void:
 	if i < 0 or i >= tracks.size():
 		return
 	index = i
 	enabled = true
 	_paused = false
-	_paused_at = 0.0
+	_paused_at = maxf(start, 0.0)
+	_resume_pos = 0.0
 	_player.stop()
 	_loading_path = str(tracks[i]["path"])
 	var ext := str(tracks[i].get("ext", _ext_of(_loading_path)))
@@ -494,6 +549,8 @@ func _poll_loading() -> void:
 			state_changed.emit()
 			continue
 		_player.stream = stream
+		if _paused_at >= stream.get_length() - 0.5:
+			_paused_at = 0.0
 		if not _paused:
 			_player.play(_paused_at)
 		_save()
@@ -529,6 +586,18 @@ func _process(delta: float) -> void:
 	# means there is no car to play in, so the radio goes quiet.
 	_since_feed += delta
 	_player.stream_paused = _since_feed > 0.4
+	# Remember the spot now and then, so a crash or a killed app still resumes close by.
+	if _player.playing and not _player.stream_paused:
+		_save_timer += delta
+		if _save_timer > 20.0:
+			_save_timer = 0.0
+			_save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if index >= 0 and _player != null:
+			_save()
 
 
 ## Keeps the radio in the active vehicle's cabin and shapes how it sounds from where the
@@ -546,7 +615,8 @@ func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float) ->
 	_muffle_cut = lerpf(_muffle_cut, cut, a)
 	_muffle_db = lerpf(_muffle_db, db, a)
 	_lpf.cutoff_hz = _muffle_cut
-	_player.volume_db = linear_to_db(maxf(volume, 0.0001)) + _muffle_db
+	listening_inside = inside
+	_player.volume_db = linear_to_db(maxf(current_volume(), 0.0001)) + _muffle_db
 	# Inside the cabin the radio surrounds you instead of coming from a point.
 	_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED if inside else AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	_player.panning_strength = 0.15 if inside else 0.6

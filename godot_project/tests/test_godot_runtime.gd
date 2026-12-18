@@ -215,6 +215,10 @@ func _run_all() -> void:
 	var main := scene.instantiate()
 	root.add_child(main)
 	await _wait(12)
+	# The start-up splash (and the hardware notice after it) run on real time and would
+	# still cover the screen here, eating the simulated taps of the touch tests.
+	main.boot_splash.skip_immediately()
+	main.hardware_notice.skip_immediately()
 
 	main._set_app_state(main.AppState.PLAYING)
 	await _wait(6)
@@ -712,6 +716,7 @@ end
 	await _test_winter_mode(main)
 	await _test_radio(main)
 	await _test_garage_saves(main)
+	await _test_missions(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -903,6 +908,25 @@ func _test_garage_saves(main: Node) -> void:
 	check(str(gs.get_save(id)["name"]) == "Синяя ракета", "Garage: rename")
 	gs.load_all()
 	check(gs.saves.size() == 1 and str(gs.saves[0]["name"]) == "Синяя ракета", "Garage: saves persist on disk")
+	# Sharing: .rixbuild file out, back in as a new build (no local paths inside).
+	check(main.specs_list.find_child("GarageShare", true, false) != null and main.vehicle_grid.find_child("GarageImportCard", false, false) != null, "Garage: share button + import card shown")
+	var share_path := "user://_test_share.rixbuild"
+	check(gs.export_file(id, "user://_test_share"), "Share: build exported to a .rixbuild file")
+	var share_txt := FileAccess.get_file_as_string(share_path)
+	var share_json: Variant = JSON.parse_string(share_txt)
+	check(share_json is Dictionary and str(share_json.get("format", "")) == "rixof-build" and share_txt.find("user://") == -1 and share_txt.find("res://") == -1,
+		"Share: file is rixof-build JSON without local paths")
+	var imp_id: String = gs.import_file(share_path)
+	var imp: Dictionary = gs.get_save(imp_id)
+	check(not imp_id.is_empty() and imp_id != id and str(imp.get("name", "")) == "Синяя ракета" and absf(float(imp["tuning"]["power"]) - 1.3) < 0.01
+		and int(imp["custom"].get("finish", -1)) == 1, "Share: imported build keeps name, tuning and paint")
+	check(gs.resolve(imp) == gs.resolve(gs.get_save(id)), "Share: imported build finds the same vehicle by mod id + config file")
+	var bad: Dictionary = gs.parse_share_text("{\"format\": \"something-else\"}")
+	check(bad.has("error"), "Share: foreign files are rejected")
+	var crazy: Dictionary = gs.parse_share_text(JSON.stringify({"format": "rixof-build", "version": 1, "vehicle": {"family": "X"}, "tuning": {"power": 99.0, "psi": -5}}))
+	check(float(crazy["tuning"]["power"]) <= 2.5 and float(crazy["tuning"]["psi"]) >= 20.0, "Share: tuning from a file is clamped to the slider ranges")
+	gs.delete(imp_id)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(share_path))
 	gs.delete(id)
 	check(gs.saves.is_empty(), "Garage: delete")
 	main._garage_ui._set_garage_category("all")
@@ -920,6 +944,65 @@ func _test_garage_saves(main: Node) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.FILE))
 	gs.saves = saves_bak
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.THUMB_DIR))   # only if left empty
+	await _wait(2)
+
+func _test_missions(main: Node) -> void:
+	print("\n--- SUITE: Missions (AngelScript) ---")
+	var sim: Node = main.sim_node
+	var mm: Node = main.missions
+	var prog_file := "user://missions_progress.json"
+	var prog_bak := FileAccess.get_file_as_bytes(prog_file) if FileAccess.file_exists(prog_file) else PackedByteArray()
+	var prog_had := FileAccess.file_exists(prog_file)
+	check(ClassDB.class_exists("RoRScriptEngine"), "Scripting: RoRScriptEngine class registered by the GDExtension")
+	var e = ClassDB.instantiate("RoRScriptEngine")
+	check(e.compile("t", "int f(int a) { int s = 0; for (int i = 0; i < a; i++) s += i; return s; }") and int(e.call_function("f", [5])) == 10, "Scripting: compile + call with int args")
+	e.compile("loop", "void f() { while (true) {} }")
+	var t0 := Time.get_ticks_msec()
+	e.set_budget_ms(30)
+	e.call_function("f", [])
+	check(Time.get_ticks_msec() - t0 < 1000 and str(e.get_last_error()).contains("aborted"), "Scripting: endless loop is aborted, game keeps running")
+	check(not e.compile("bad", "void f() { nope(); }") and str(e.get_last_error()).contains("nope"), "Scripting: compile errors are reported")
+	mm.mode_enabled = false
+	check(not main.missions_mode and not mm.hud.visible and mm.checkpoints.is_empty(), "Missions: free roam has no mission HUD or markers")
+	main.missions_mode = true
+	mm.on_map_loaded(true)
+	await _wait(2)
+	check(mm.catalog.size() >= 5 and mm.board.visible, "Missions: board opens with the built-in missions (%d)" % mm.catalog.size())
+	var all_ok := true
+	for m in mm.catalog:
+		if str(m["source"]) != "builtin":
+			continue
+		var ok: bool = mm.start(m)
+		all_ok = all_ok and ok and mm.running
+		mm.abort(false)
+	check(all_ok, "Missions: every built-in mission compiles and starts")
+	var sprint: Dictionary = {}
+	for m in mm.catalog:
+		if str(m["key"]) == "builtin:sprint":
+			sprint = m
+	check(mm.start(sprint) and mm.checkpoints.size() >= 3 and mm.hud.visible and not main.mission_map_points.is_empty(), "Missions: sprint lays out a route with checkpoints, HUD and minimap pins")
+	await _wait(200)
+	var guard := 0
+	while not mm.finished and guard < 20:
+		guard += 1
+		var tg: Variant = mm.next_target()
+		if tg == null:
+			break
+		sim.teleport_active_vehicle(tg + Vector3(0, 0.5, 0), 0.0, false)
+		await _wait(6)
+	check(mm.finished and mm.result_panel.visible and mm.checkpoints.is_empty(), "Missions: driving through all checkpoints finishes the sprint")
+	check(float(mm.progress.get("builtin:sprint", {}).get("best", -1.0)) > 0.0, "Missions: best time recorded")
+	mm.abort(false)
+	main.missions_mode = false
+	mm.on_map_loaded(false)
+	check(not mm.board.visible and main.mission_map_points.is_empty(), "Missions: back to free roam clears everything")
+	if prog_had:
+		var f := FileAccess.open(prog_file, FileAccess.WRITE)
+		f.store_buffer(prog_bak)
+		f.close()
+	elif FileAccess.file_exists(prog_file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(prog_file))
+	mm._load_progress()
 	await _wait(2)
 
 func _test_radio(main: Node) -> void:
@@ -968,6 +1051,21 @@ func _test_radio(main: Node) -> void:
 	check(radio.length() > 2.5, "Radio: length known (%.1f s)" % radio.length())
 	radio.seek(1.5)
 	check(absf(radio.play_pos() - 1.5) < 0.4, "Radio: seek works")
+	# Resume: the song and the spot survive a restart (settings saved, loaded fresh).
+	var rcfg := ConfigFile.new()
+	radio.save_cfg(rcfg)
+	var r2 = load("res://scripts/main/RadioPlayer.gd").new()
+	r2.load_cfg(rcfg)
+	r2.tracks = radio.tracks.duplicate(true)
+	r2._find_resume_track()
+	check(r2.index == radio.index and absf(float(r2._resume_pos) - 1.5) < 0.5, "Radio: song and position remembered for the next start (%d, %.1f s)" % [r2.index, float(r2._resume_pos)])
+	r2.free()
+	radio.set_volume_out(0.3)
+	radio.feed(0.1, Vector3.ZERO, false, 0.0)
+	var vol_out_db: float = radio._player.volume_db
+	radio.feed(0.1, Vector3.ZERO, true, 0.0)
+	check(absf(radio.current_volume() - radio.volume) < 0.001 and vol_out_db < radio._player.volume_db - 3.0, "Radio: separate volume outside the car")
+	radio.set_volume_out(radio.volume)
 	var first: int = radio.index
 	radio.next()
 	check(radio.index != first, "Radio: next track")

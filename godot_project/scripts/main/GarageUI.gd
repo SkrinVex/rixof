@@ -850,6 +850,26 @@ func _rebuild_saved_grid() -> void:
 		add.set_meta("save_id", "")
 		main.vehicle_grid.add_child(add)
 		main.vehicle_card_panels.append(add)
+	# Second card: add a build a friend sent (.rixbuild file).
+	var imp := _create_preview_card(
+		Loc.t("IMPORT A BUILD FILE", "ДОБАВИТЬ СБОРКУ ИЗ ФАЙЛА"),
+		Loc.t(".rixbuild from a friend", "файл .rixbuild от друга"),
+		"", Vector2(360, 200), 136,
+		func(): gs.pick_import())
+	imp.name = "GarageImportCard"
+	var ithumb: Control = imp.get_child(0).get_child(0)
+	var arrow := Label.new()
+	arrow.text = "↓"
+	arrow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	arrow.add_theme_font_size_override("font_size", 56)
+	arrow.add_theme_color_override("font_color", Color(0.55, 0.75, 1.0))
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ithumb.add_child(arrow)
+	imp.set_meta("save_id", "")
+	main.vehicle_grid.add_child(imp)
+	main.vehicle_card_panels.append(imp)
 	for sv in gs.saves:
 		var sid := str(sv["id"])
 		var missing: bool = gs.resolve(sv).is_empty()
@@ -959,6 +979,9 @@ func _refresh_saved_details() -> void:
 	)
 	row2.add_child(b_del)
 	main.specs_list.add_child(row2)
+	var b_share := _small_btn(Loc.t("SHARE: SAVE AS FILE", "ПОДЕЛИТЬСЯ: СОХРАНИТЬ ФАЙЛ"), "GarageShare")
+	b_share.pressed.connect(func(): gs.pick_export(sid))
+	main.specs_list.add_child(b_share)
 
 
 func _small_btn(t: String, nm: String) -> Button:

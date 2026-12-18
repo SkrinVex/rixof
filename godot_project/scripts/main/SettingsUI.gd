@@ -842,6 +842,25 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		rhb.add_child(main.quick_radio_btn)
 		rhb.move_child(main.quick_radio_btn, main.quick_slowmo_btn.get_index())
 		main._rebuild_topbar_separators()
+	# Missions board (only in MISSIONS mode).
+	if main.quick_missions_btn == null and main.quick_radio_btn != null and main.missions != null:
+		main.quick_missions_btn = Button.new()
+		main.quick_missions_btn.name = "BtnQuickMissions"
+		main.quick_missions_btn.text = Loc.t("MISSIONS", "ЗАДАНИЯ")
+		main.quick_missions_btn.focus_mode = Control.FOCUS_NONE
+		main.quick_missions_btn.custom_minimum_size = Vector2(50, 44)
+		main.quick_missions_btn.add_theme_font_size_override("font_size", 14)
+		RixofUI.apply_mono(main.quick_missions_btn, true)
+		main._style_topbar_btn(main.quick_missions_btn, false, false)
+		main.quick_missions_btn.pressed.connect(func():
+			main.missions.toggle_board()
+			main._refresh_quick_missions_btn())
+		main.missions.board.visibility_changed.connect(main._refresh_quick_missions_btn)
+		var mhb := main.quick_radio_btn.get_parent()
+		mhb.add_child(main.quick_missions_btn)
+		mhb.move_child(main.quick_missions_btn, main.quick_radio_btn.get_index())
+		main.quick_missions_btn.visible = main.missions_mode
+		main._rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
 	if main.touch_steering_wheel == null and main.left_pad != null:
@@ -1092,7 +1111,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		for spec in [
 			["engine", Loc.t("ENGINE", "ДВИГАТЕЛЬ"), "SliderMixEngine"],
 			["effects", Loc.t("EFFECTS (impacts, tyres, horn, wind)", "ЭФФЕКТЫ (удары, шины, гудок, ветер)"), "SliderMixEffects"],
-			["radio", Loc.t("RADIO", "РАДИО"), "SliderMixRadio"],
+			["radio", Loc.t("RADIO (in the cabin)", "РАДИО (в салоне)"), "SliderMixRadio"],
+			["radio_out", Loc.t("RADIO (outside the car)", "РАДИО (снаружи машины)"), "SliderMixRadioOut"],
 		]:
 			var key: String = spec[0]
 			var row := HBoxContainer.new()

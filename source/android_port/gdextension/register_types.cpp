@@ -3,6 +3,7 @@
 */
 
 #include "RoRSimulationNode.h"
+#include "RoRScriptEngine.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -17,6 +18,7 @@ void initialize_ror_gdextension_module(ModuleInitializationLevel p_level)
         return;
 
     GDREGISTER_CLASS(RoRSimulationNode);
+    GDREGISTER_CLASS(RoRScriptEngine);
 }
 
 void uninitialize_ror_gdextension_module(ModuleInitializationLevel p_level)

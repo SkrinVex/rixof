@@ -155,6 +155,10 @@ func _connect_ui_signals() -> void:
 	map_vbox.add_child(main.season_picker)
 	map_vbox.move_child(main.season_picker, map_vbox.get_node("Footer").get_index())
 	main.season_picker.sync_from_game()
+	main.mode_picker = main.MODE_PICKER_SCRIPT.new()
+	main.mode_picker.setup(main)
+	map_vbox.add_child(main.mode_picker)
+	map_vbox.move_child(main.mode_picker, main.season_picker.get_index())
 
 	# Vehicle selector actions (BeamNG 2-step Garage: Models -> Configurations -> Replace / Spawn New!)
 	main.btn_vehicle_back.pressed.connect(func():

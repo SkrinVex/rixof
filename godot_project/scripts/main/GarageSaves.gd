@@ -50,15 +50,25 @@ func resolve(s: Dictionary) -> Array:
 	var path := str(s.get("config_path", ""))
 	var fam_label := str(s.get("family", ""))
 	var cfg_label := str(s.get("config", ""))
+	# Shared builds come from another device: the same mod lives under another folder there,
+	# so after the exact path try the mod id + config file, then the visible names.
+	var fam_id := str(s.get("family_id", ""))
+	var cfg_file := str(s.get("config_file", ""))
+	var by_file: Array = []
 	var fallback: Array = []
 	for vi in main.VEHICLE_CATALOG.size():
-		var cfgs: Array = main.VEHICLE_CATALOG[vi].get("configs", [])
+		var fam: Dictionary = main.VEHICLE_CATALOG[vi]
+		var cfgs: Array = fam.get("configs", [])
 		for ci in cfgs.size():
-			if str(cfgs[ci].get("path", "")) == path:
+			var cpath := str(cfgs[ci].get("path", ""))
+			if cpath == path and not path.is_empty():
 				return [vi, ci]
-			if fallback.is_empty() and str(main.VEHICLE_CATALOG[vi].get("label", "")) == fam_label and str(cfgs[ci].get("label", "")) == cfg_label:
+			if by_file.is_empty() and not cfg_file.is_empty() and cpath.get_file() == cfg_file \
+					and (fam_id.is_empty() or str(fam.get("id", "")) == fam_id or str(fam.get("label", "")) == fam_label):
+				by_file = [vi, ci]
+			if fallback.is_empty() and str(fam.get("label", "")) == fam_label and str(cfgs[ci].get("label", "")) == cfg_label:
 				fallback = [vi, ci]
-	return fallback
+	return by_file if not by_file.is_empty() else fallback
 
 
 ## Everything the player changed on the active vehicle.
@@ -77,6 +87,8 @@ func capture_active() -> Dictionary:
 	custom["tyre_kind"] = int(tyre_info.get("kind", custom.get("tyre_kind", 0)))
 	return {
 		"family": str(fam.get("label", sim.get_vehicle_name())),
+		"family_id": str(fam.get("id", "")),
+		"config_file": str(entry.get("path", "")).get_file(),
 		"config": str(entry.get("label", "")),
 		"config_path": str(entry.get("path", "")),
 		"section": main._effective_section_config(entry),
@@ -286,3 +298,183 @@ func detail_rows(s: Dictionary) -> Array:
 	rows.append([Loc.t("RIDE HEIGHT", "КЛИРЕНС"), "%+d mm" % int(round(float(t.get("ride_h", 0.0)) * 1000.0)) if not Loc.is_ru() else "%+d мм" % int(round(float(t.get("ride_h", 0.0)) * 1000.0))])
 	rows.append([Loc.t("SAVED", "СОХРАНЕНО"), date_text(int(s.get("updated", s.get("created", 0))))])
 	return rows
+
+
+# ------------------------------------------------------------------ sharing (.rixbuild files)
+## A shared build is one small UTF-8 JSON file, readable and safe to send in any messenger:
+##   {"format": "rixof-build", "version": 1, "name", "vehicle": {family, family_id, config,
+##    config_file, section, drivetrain}, "custom": {paint, skin, parts, tyres...},
+##    "tuning": {...}, "thumb_jpg": "<base64 jpg>"}
+## No local paths go in, so it works on any phone or PC that has the same vehicle mod.
+
+const SHARE_EXT := "rixbuild"
+const SHARE_FORMAT := "rixof-build"
+const SHARE_VERSION := 1
+const SHARE_MAX_BYTES := 2 * 1024 * 1024
+
+
+func to_share_text(s: Dictionary) -> String:
+	var out := {
+		"format": SHARE_FORMAT,
+		"version": SHARE_VERSION,
+		"game": "Rixof",
+		"name": str(s.get("name", "")),
+		"created": int(s.get("created", Time.get_unix_time_from_system())),
+		"vehicle": {
+			"family": str(s.get("family", "")),
+			"family_id": str(s.get("family_id", "")),
+			"config": str(s.get("config", "")),
+			"config_file": str(s.get("config_file", str(s.get("config_path", "")).get_file())),
+			"section": str(s.get("section", "")),
+			"drivetrain": str(s.get("drivetrain", "")),
+		},
+		"custom": s.get("custom", {}),
+		"tuning": s.get("tuning", {}),
+	}
+	var th := str(s.get("thumb", ""))
+	if not th.is_empty() and FileAccess.file_exists(th):
+		out["thumb_jpg"] = Marshalls.raw_to_base64(FileAccess.get_file_as_bytes(th))
+	return JSON.stringify(out, "\t")
+
+
+## Parses a shared build. Returns {} with `error` filled on a bad file.
+func parse_share_text(text: String) -> Dictionary:
+	var data: Variant = JSON.parse_string(text)
+	if not (data is Dictionary) or str(data.get("format", "")) != SHARE_FORMAT:
+		return {"error": Loc.t("Not a Rixof build file", "Это не файл сборки Rixof")}
+	if int(data.get("version", 0)) > SHARE_VERSION:
+		return {"error": Loc.t("The build was made in a newer game version — update Rixof", "Сборка сделана в более новой версии — обновите Rixof")}
+	var v: Dictionary = data.get("vehicle", {}) if data.get("vehicle") is Dictionary else {}
+	if str(v.get("family", "")).is_empty() and str(v.get("config_file", "")).is_empty():
+		return {"error": Loc.t("The file has no vehicle in it", "В файле нет машины")}
+	return {
+		"name": str(data.get("name", "")).substr(0, 80),
+		"family": str(v.get("family", "")),
+		"family_id": str(v.get("family_id", "")),
+		"config": str(v.get("config", "")),
+		"config_file": str(v.get("config_file", "")).get_file(),
+		"config_path": "",
+		"section": str(v.get("section", "")),
+		"drivetrain": str(v.get("drivetrain", "")),
+		"custom": data.get("custom", {}) if data.get("custom") is Dictionary else {},
+		"tuning": _clean_tuning(data.get("tuning", {}) if data.get("tuning") is Dictionary else {}),
+		"thumb_b64": str(data.get("thumb_jpg", "")),
+	}
+
+
+static func _clean_tuning(t: Dictionary) -> Dictionary:
+	# Values from a file someone sent: keep them inside what the tuning sliders allow.
+	return {
+		"power": clampf(float(t.get("power", 1.0)), 0.5, 2.5),
+		"grip": clampf(float(t.get("grip", 1.0)), 0.6, 1.6),
+		"susp": clampf(float(t.get("susp", 1.0)), 0.6, 1.8),
+		"ride_h": clampf(float(t.get("ride_h", 0.0)), -0.08, 0.12),
+		"psi": clampf(float(t.get("psi", 50.0)), 20.0, 75.0),
+	}
+
+
+## Adds a parsed shared build to MY BUILDS. Returns the new save id ("" when full).
+func add_imported(b: Dictionary) -> String:
+	if saves.size() >= MAX_SAVES:
+		return ""
+	var id := "%d_%d" % [int(Time.get_unix_time_from_system()), randi() % 100000]
+	var s := b.duplicate(true)
+	s.erase("thumb_b64")
+	s.erase("error")
+	s["id"] = id
+	if str(s.get("name", "")).strip_edges().is_empty():
+		s["name"] = str(s.get("config", s.get("family", "Build")))
+	s["created"] = int(Time.get_unix_time_from_system())
+	s["updated"] = s["created"]
+	s["imported"] = true
+	s["thumb"] = ""
+	var b64 := str(b.get("thumb_b64", ""))
+	if not b64.is_empty():
+		var raw := Marshalls.base64_to_raw(b64)
+		var img := Image.new()
+		if raw.size() > 0 and img.load_jpg_from_buffer(raw) == OK and img.get_width() <= 1024 and img.get_height() <= 1024:
+			DirAccess.make_dir_recursive_absolute(THUMB_DIR)
+			var path := THUMB_DIR.path_join("%s_%d.jpg" % [id, Time.get_ticks_msec()])
+			if img.save_jpg(path, 0.86) == OK:
+				s["thumb"] = path
+	saves.insert(0, s)
+	_write()
+	return id
+
+
+func import_file(path: String) -> String:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		main._show_hud_toast(Loc.t("Cannot open the file", "Не удалось открыть файл"), 2.0)
+		return ""
+	if f.get_length() > SHARE_MAX_BYTES:
+		main._show_hud_toast(Loc.t("The file is too big for a build", "Файл слишком большой для сборки"), 2.0)
+		return ""
+	var b := parse_share_text(f.get_as_text())
+	if b.has("error"):
+		main._show_hud_toast(str(b["error"]), 2.4)
+		return ""
+	var id := add_imported(b)
+	if id.is_empty():
+		main._show_hud_toast(Loc.t("Garage is full — delete some builds", "Гараж заполнен — удалите лишние сборки"), 2.4)
+		return ""
+	if resolve(get_save(id)).is_empty():
+		main._show_hud_toast(Loc.t("Build added. Install the vehicle mod: ", "Сборка добавлена. Установите мод машины: ") + str(b.get("family", "")), 3.0)
+	else:
+		main._show_hud_toast(Loc.t("Build added: ", "Сборка добавлена: ") + str(get_save(id).get("name", "")), 2.0)
+	return id
+
+
+func export_file(id: String, path: String) -> bool:
+	var s := get_save(id)
+	if s.is_empty():
+		return false
+	if not path.begins_with("content://") and path.get_extension().to_lower() != SHARE_EXT:
+		path += "." + SHARE_EXT
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		main._show_hud_toast(Loc.t("Cannot write the file", "Не удалось записать файл"), 2.0)
+		return false
+	f.store_string(to_share_text(s))
+	f.close()
+	main._show_hud_toast(Loc.t("Build file saved — send it to a friend", "Файл сборки сохранён — отправьте его другу"), 2.4)
+	return true
+
+
+static func share_file_name(s: Dictionary) -> String:
+	var n := str(s.get("name", "build")).validate_filename().replace(" ", "_")
+	return (n if not n.is_empty() else "build") + "." + SHARE_EXT
+
+
+func pick_export(id: String) -> void:
+	var s := get_save(id)
+	if s.is_empty():
+		return
+	DisplayServer.file_dialog_show(Loc.t("Save build file", "Сохранить файл сборки"), "", share_file_name(s), false,
+		DisplayServer.FILE_DIALOG_MODE_SAVE_FILE, _share_filters(),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				export_file.call_deferred(id, paths[0]))
+
+
+func pick_import() -> void:
+	DisplayServer.file_dialog_show(Loc.t("Open a build file", "Открыть файл сборки"), "", "", false,
+		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, _share_filters(),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_import_picked.call_deferred(paths[0]))
+
+
+func _import_picked(path: String) -> void:
+	var id := import_file(path)
+	if not id.is_empty():
+		main.pending_save_id = id
+		if main.has_method("_on_garage_saves_changed"):
+			main._on_garage_saves_changed()
+
+
+static func _share_filters() -> PackedStringArray:
+	# Android maps filters to MIME types and has none for .rixbuild: show every file there.
+	if OS.get_name() == "Android":
+		return PackedStringArray()
+	return PackedStringArray(["*.rixbuild ; " + Loc.t("Rixof build", "Сборка Rixof")])

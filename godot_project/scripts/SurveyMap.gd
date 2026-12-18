@@ -678,20 +678,23 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 		if dst.has_point(q):
 			_draw_pin(q, col, str(mk["name"]), scale_px)
 		elif edge_markers:
-			var c := dst.get_center()
-			var dir := q - c
-			var inset := dst.grow(-6.0 * scale_px)
-			var t := 1.0
-			if absf(dir.x) > 1e-3: t = minf(t, (inset.size.x * 0.5) / absf(dir.x))
-			if absf(dir.y) > 1e-3: t = minf(t, (inset.size.y * 0.5) / absf(dir.y))
-			var e := c + dir * t
-			var n := dir.normalized()
-			var side := Vector2(-n.y, n.x)
-			var s := 6.0 * scale_px
-			var tri := PackedVector2Array([e + n * s, e - n * s * 0.6 + side * s * 0.8, e - n * s * 0.6 - side * s * 0.8])
-			draw_colored_polygon(tri, col)
-			tri.append(tri[0])
-			draw_polyline(tri, Color(0, 0, 0, 0.8), 1.0, true)
+			_draw_edge_arrow(q, dst, col, scale_px)
+	# Mission checkpoints / targets (Main.mission_map_points): the next one is bright and
+	# clamped to the edge of the corner view, later ones are small dots.
+	var mpts = main_ref.get("mission_map_points")
+	if mpts is Array:
+		for mp in mpts:
+			var q := _map_point(mp["pos"], view_world, dst)
+			var nxt := bool(mp.get("next", false))
+			var mcol := Color(1.0, 0.55, 0.10) if nxt else Color(1.0, 0.80, 0.45, 0.75)
+			if dst.has_point(q):
+				if nxt:
+					_draw_pin(q, mcol, str(mp.get("label", "")), scale_px * 1.15)
+				else:
+					draw_circle(q, 3.5 * scale_px, mcol)
+					draw_circle(q, 3.5 * scale_px, Color(0, 0, 0, 0.7), false, 1.0)
+			elif nxt and edge_markers:
+				_draw_edge_arrow(q, dst, mcol, scale_px)
 	if sim != null:
 		var active := int(sim.get_active_vehicle_index())
 		var walking := bool(main_ref.get("is_walking"))
@@ -708,6 +711,24 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 		if dst.has_point(fq):
 			var fc := Color(0.35, 1.0, 0.45) if bool(main_ref.get("is_walking")) else Color(1.0, 0.42, 0.18)
 			_draw_arrow(fq, focus["dir"], 9.0 * scale_px, fc)
+
+
+## Off-screen marker in the corner view: a small triangle on the edge pointing at it.
+func _draw_edge_arrow(q: Vector2, dst: Rect2, col: Color, scale_px: float) -> void:
+	var c := dst.get_center()
+	var dir := q - c
+	var inset := dst.grow(-6.0 * scale_px)
+	var t := 1.0
+	if absf(dir.x) > 1e-3: t = minf(t, (inset.size.x * 0.5) / absf(dir.x))
+	if absf(dir.y) > 1e-3: t = minf(t, (inset.size.y * 0.5) / absf(dir.y))
+	var e := c + dir * t
+	var n := dir.normalized()
+	var side := Vector2(-n.y, n.x)
+	var s := 6.0 * scale_px
+	var tri := PackedVector2Array([e + n * s, e - n * s * 0.6 + side * s * 0.8, e - n * s * 0.6 - side * s * 0.8])
+	draw_colored_polygon(tri, col)
+	tri.append(tri[0])
+	draw_polyline(tri, Color(0, 0, 0, 0.8), 1.0, true)
 
 
 func _draw_pin(at: Vector2, col: Color, label: String, scale_px: float) -> void:

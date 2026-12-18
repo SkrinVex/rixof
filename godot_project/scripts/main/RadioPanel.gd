@@ -13,6 +13,8 @@ var _btn_play: Button
 var _btn_repeat: Button
 var _btn_shuffle: Button
 var _vol: HSlider
+var _lbl_vol: Label
+var _vol_inside := true
 var _list: ItemList
 var _lbl_hint: Label
 var _seeking := false
@@ -111,7 +113,8 @@ func setup(m: Node, r: Node) -> void:
 
 	var vol_row := HBoxContainer.new()
 	vb.add_child(vol_row)
-	vol_row.add_child(_label(Loc.t("VOLUME", "ГРОМКОСТЬ"), 12, Color(0.75, 0.80, 0.88)))
+	_lbl_vol = _label("", 12, Color(0.75, 0.80, 0.88))
+	vol_row.add_child(_lbl_vol)
 	_vol = HSlider.new()
 	_vol.name = "RadioVolume"
 	_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -120,8 +123,8 @@ func setup(m: Node, r: Node) -> void:
 	_vol.max_value = 1.5
 	_vol.step = 0.02
 	_vol.value = radio.volume
-	_vol.value_changed.connect(func(v: float): main.set_mix_volume("radio", v, false))
-	_vol.drag_ended.connect(func(_c: bool): main.set_mix_volume("radio", _vol.value, true))
+	_vol.value_changed.connect(func(v: float): main.set_mix_volume(_vol_key(), v, false))
+	_vol.drag_ended.connect(func(_c: bool): main.set_mix_volume(_vol_key(), _vol.value, true))
 	vol_row.add_child(_vol)
 
 	_list = ItemList.new()
@@ -181,7 +184,7 @@ func _button(t: String, min_size: Vector2) -> Button:
 
 func open() -> void:
 	visible = true
-	_vol.set_value_no_signal(radio.volume)
+	_sync_volume()
 	_refresh_list()
 	_apply_compact()
 
@@ -254,8 +257,21 @@ func _process(_delta: float) -> void:
 	var want := "||" if radio.is_playing() else ">"
 	if _btn_play.text != want:
 		_btn_play.text = want
+	if radio.listening_inside != _vol_inside and not _vol.has_focus():
+		_sync_volume()
 
 
 static func _fmt(s: float) -> String:
 	var t := int(s)
 	return "%d:%02d" % [t / 60, t % 60]
+
+
+## The slider sets the cabin volume with the camera inside, the outside one otherwise.
+func _vol_key() -> String:
+	return "radio" if _vol_inside else "radio_out"
+
+
+func _sync_volume() -> void:
+	_vol_inside = radio.listening_inside
+	_lbl_vol.text = Loc.t("VOLUME · CABIN", "ГРОМКОСТЬ · САЛОН") if _vol_inside else Loc.t("VOLUME · OUTSIDE", "ГРОМКОСТЬ · СНАРУЖИ")
+	_vol.set_value_no_signal(radio.current_volume())

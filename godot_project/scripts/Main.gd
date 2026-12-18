@@ -549,6 +549,7 @@ func get_mix_volume(key: String) -> float:
 		"engine": return mix_engine_volume
 		"effects": return mix_effects_volume
 		"radio": return radio.volume if radio != null else 0.8
+		"radio_out": return radio.volume_out if radio != null else 0.8
 	return 1.0
 
 ## Sound mix volume (0..1.5); also used by the radio panel's slider.
@@ -560,6 +561,9 @@ func set_mix_volume(key: String, v: float, save := true) -> void:
 		"radio":
 			if radio != null:
 				radio.set_volume(v)
+		"radio_out":
+			if radio != null:
+				radio.set_volume_out(v)
 	if vehicle_audio != null and vehicle_audio.has_method("set_mix"):
 		vehicle_audio.set_mix(mix_engine_volume, mix_effects_volume)
 	var sl: HSlider = mix_sliders.get(key)
@@ -611,6 +615,14 @@ var language_code: String = "en" # "en" or "ru" (auto-detected from OS locale on
 var quick_slowmo_btn: Button = null
 ## Top bar "FM": opens / closes the compact radio panel.
 var quick_radio_btn: Button = null
+## Missions mode (map selector MODE row): AngelScript missions, board, checkpoints.
+const MISSIONS_SCRIPT := preload("res://scripts/main/MissionManager.gd")
+const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
+var missions: Node = null
+var mode_picker: HBoxContainer = null
+var missions_mode := false
+var mission_map_points: Array = []      # drawn by SurveyMap
+var quick_missions_btn: Button = null
 var btn_language: Button = null
 var btn_steering_mode: Button = null
 var btn_fire_enabled: Button = null
@@ -901,6 +913,9 @@ func _ready() -> void:
 	radio.restore_library()
 	garage_saves = GARAGE_SAVES_SCRIPT.new(self)
 	_apply_safe_area_and_theme()
+	missions = MISSIONS_SCRIPT.new()
+	add_child(missions)
+	missions.setup(self)
 	_build_sandbox_overlays()
 	_build_garage_filters_and_mods_ui()
 	_build_multiplayer_ui()
@@ -1002,7 +1017,7 @@ func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 2, pad_h
 	elif not is_accent and not is_danger and bg.a < 0.55:
 		use_bg = RixofUI.graphite(bg.a)
 	RixofUI.style_button(btn, use_bg, use_h, clampi(radius, 0, 3), pad_h, pad_v, is_accent)
-	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn] else Control.FOCUS_ALL
+	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn, quick_missions_btn] else Control.FOCUS_ALL
 
 func _style_topbar_btn(btn: Button, active: bool = false, is_radial: bool = false) -> void:
 	if btn == null:
@@ -1327,6 +1342,14 @@ func _load_map_and_play() -> void:
 	cam_orbit_yaw = 0.0
 	cam_orbit_pitch = 0.22
 	_set_app_state(AppState.PLAYING)
+	missions_mode = mode_picker.missions if mode_picker != null else false
+	if missions != null:
+		missions.on_map_loaded(missions_mode)
+
+func _refresh_quick_missions_btn() -> void:
+	if quick_missions_btn != null:
+		quick_missions_btn.visible = missions_mode
+		_style_topbar_btn(quick_missions_btn, missions != null and (missions.board.visible or missions.running), false)
 
 func _ensure_survey_map() -> void:
 	if survey_map != null and is_instance_valid(survey_map):
@@ -3217,6 +3240,9 @@ func _apply_hud_scale_now() -> void:
 	if quick_radio_btn != null:
 		quick_radio_btn.custom_minimum_size = Vector2(roundf(50.0 * top_s), top_btn_h)
 		quick_radio_btn.add_theme_font_size_override("font_size", top_font)
+	if quick_missions_btn != null:
+		quick_missions_btn.custom_minimum_size = Vector2(roundf(50.0 * top_s), top_btn_h)
+		quick_missions_btn.add_theme_font_size_override("font_size", top_font)
 	if slowmo_btn != null:
 		slowmo_btn.custom_minimum_size = Vector2(roundf(68.0 * top_s), top_btn_h)
 		slowmo_btn.add_theme_font_size_override("font_size", top_font)
@@ -4362,6 +4388,9 @@ func _set_app_state(new_state: AppState) -> void:
 	map_selector_panel.visible = (app_state == AppState.MAP_SELECT)
 	if opening_maps and season_picker != null:
 		season_picker.sync_from_game()
+	if opening_maps and mode_picker != null:
+		mode_picker.missions = missions_mode
+		mode_picker.refresh()
 	vehicle_selector_panel.visible = (app_state == AppState.VEHICLE_SELECT)
 	if mods_panel != null:
 		var opening_mods := (app_state == AppState.MODS) and not mods_panel.visible
@@ -5601,6 +5630,8 @@ func _process(delta: float) -> void:
 	_winter.update(delta)
 	if not _startup_ready:
 		return
+	if missions != null:
+		missions.tick(delta)
 	_process_time_flow(delta)
 	_update_render_timing(delta)
 	var menu_scope := _menu_scope()
