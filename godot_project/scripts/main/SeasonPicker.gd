@@ -25,6 +25,9 @@ func setup(m: Node) -> void:
 	add_child(_lbl)
 	_btn_summer = _make_button("BtnSeasonSummer", func(): _pick(false))
 	_btn_winter = _make_button("BtnSeasonWinter", func(): _pick(true))
+	_btn_winter.custom_minimum_size.x = 150
+	_btn_winter.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	main._attach_beta_badge(_btn_winter, "BETA")
 	add_child(RixofUI.make_vsep())
 	_btn_fall = _make_button("BtnSnowfall", func():
 		main.set_snowfall_level((int(main.snowfall_level) + 1) % 3)

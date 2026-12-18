@@ -904,6 +904,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			main.set_winter_mode(not main.winter_mode)
 			_refresh_settings_labels()
 		)
+		main._attach_beta_badge(main.btn_winter, "BETA")
 		main.btn_snowfall = _winter_button("BtnSnowfall", func():
 			main.set_snowfall_level((main.snowfall_level + 1) % 3)
 			_refresh_settings_labels()
