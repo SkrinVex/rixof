@@ -278,6 +278,7 @@ var section_config_choice: Dictionary = {} # "<family id>/<config id>" -> sectio
 var garage_config_cards: Array = [] # garage step-2 card index -> {"c_idx": int, "section": String}
 # Adaptive mechanism menu (cranes, excavators, loaders...): grouped layout of the commands panel
 var mech_panel_auto_open: bool = true # Settings: open the mechanism panel when entering such a vehicle
+var drift_assist_mode: int = 0 # Settings: 0 = off, 1 = light, 2 = strong (native countersteer + spin protection)
 var commands_view_list: bool = false # user switched the commands panel to the flat list
 var mech_widgets: Array = [] # live-update records of the grouped layout
 var _mech_layout: Dictionary = {}
@@ -287,6 +288,7 @@ var _mech_autoopen_pending: bool = false
 var _cmd_live_accum: float = 0.0
 var _btn_cmd_view_mode: Button = null
 var btn_mech_auto_open: Button = null
+var btn_drift_assist: Button = null
 var couplers_panel: PanelContainer = null
 var couplers_scroll: ScrollContainer = null
 var couplers_list: VBoxContainer = null
@@ -304,6 +306,8 @@ var _ui_scroll_touch_id: int = -999
 var _ui_scroll_accum: float = 0.0
 var _cmd_scroll_touch_id: int = -999
 var _cmd_scroll_accum: float = 0.0
+const TOUCH_SCROLL_SCRIPT := preload("res://scripts/TouchScroll.gd")
+var touch_scroll: Node = null # gesture layer: swipe-to-scroll / tap / hold for all ScrollContainers
 
 # Desktop PC Controls tab & auto-hide touch HUD + Camera Zoom state
 var pc_show_touch_hud: bool = false
@@ -775,6 +779,20 @@ func _ready() -> void:
 	terrain_chunks_root = Node3D.new()
 	terrain_chunks_root.name = "TerrainChunksRoot"
 	add_child(terrain_chunks_root)
+	touch_scroll = TOUCH_SCROLL_SCRIPT.new()
+	touch_scroll.name = "TouchScroll"
+	add_child(touch_scroll)
+	touch_scroll.gesture_began.connect(func():
+		_ui_scroll_accum = 0.0
+		_cmd_scroll_accum = 0.0)
+	touch_scroll.scroll_started.connect(func(sc: ScrollContainer):
+		_ui_scroll_target = sc
+		_ui_scroll_accum = 999.0
+		_cmd_scroll_accum = 999.0)
+	touch_scroll.gesture_ended.connect(func():
+		_ui_scroll_target = null
+		_ui_scroll_accum = 0.0
+		_cmd_scroll_accum = 0.0)
 	_setup_shaders()
 	_load_persistent_settings()
 	_apply_safe_area_and_theme()
@@ -1278,6 +1296,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
 	sim_node.set_gearbox_mode(gearbox_mode)
+	sim_node.set_drift_assist(drift_assist_mode)
 	_apply_overlay_mode()
 	is_reverse_engaged = (sim_node.get_current_gear() < 0)
 
@@ -2388,6 +2407,8 @@ func _monitor_low_fps_for_lite_prompt(delta: float, fps: float) -> void:
 		_low_fps_timer = maxf(0.0, _low_fps_timer - delta * 1.5)
 
 func _clear_all_touch_inputs() -> void:
+	if touch_scroll != null:
+		touch_scroll.reset()
 	active_touches.clear()
 	_orbit_touch_positions.clear()
 	_gear_touch_ids.clear()
@@ -3905,6 +3926,8 @@ func _set_app_state(new_state: AppState) -> void:
 	_ui_scroll_target = null
 	_ui_scroll_touch_id = -999
 	_ui_scroll_accum = 0.0
+	if touch_scroll != null:
+		touch_scroll.stop_flings()
 	_touch_clutch_id = -999
 	_touch_clutch_val = 0.0
 	_touch_gas_id = -999
@@ -4059,6 +4082,8 @@ func _handle_gamepad_ignition_button() -> void:
 		_refresh_vehicle_panel()
 
 func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
+	if touch_scroll != null:
+		return touch_scroll.scroll_container_at(pos)
 	var cands: Array = []
 	if compat_overlay != null and is_instance_valid(compat_overlay) and compat_overlay.visible:
 		var csc: ScrollContainer = compat_overlay.get_active_scroll()
@@ -4224,58 +4249,13 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(gauge_editor):
 		return
 
-	# Universal smooth touch/drag scrolling for ALL ScrollContainers (Garage, Maps, Mods, Settings, Commands, Couplers!)
-	if event is InputEventScreenTouch:
-		var ust := event as InputEventScreenTouch
-		if ust.pressed:
-			var sc := _find_scroll_container_at(ust.position)
-			if sc != null and not (sc == commands_scroll and _point_on_mech_hold(ust.position)):
-				_ui_scroll_target = sc
-				_ui_scroll_touch_id = ust.index
-				_ui_scroll_accum = 0.0
-				_cmd_scroll_accum = 0.0
-				if sc == commands_scroll:
-					_cmd_scroll_touch_id = ust.index
-				return
-		else:
-			if ust.index == _ui_scroll_touch_id:
-				_ui_scroll_touch_id = -999
-				_ui_scroll_target = null
-				if ust.index == _cmd_scroll_touch_id:
-					_cmd_scroll_touch_id = -999
-				return
-	elif event is InputEventScreenDrag:
-		var usd := event as InputEventScreenDrag
-		if usd.index == _ui_scroll_touch_id and _ui_scroll_target != null and is_instance_valid(_ui_scroll_target) and _ui_scroll_target.is_visible_in_tree():
-			_ui_scroll_accum += absf(usd.relative.y)
-			_cmd_scroll_accum = _ui_scroll_accum
-			_ui_scroll_target.scroll_vertical = maxi(0, _ui_scroll_target.scroll_vertical - int(round(usd.relative.y)))
-			return
-	elif event is InputEventMouseButton:
-		var umb := event as InputEventMouseButton
-		if umb.device != InputEvent.DEVICE_ID_EMULATION and umb.button_index == MOUSE_BUTTON_LEFT:
-			if umb.pressed:
-				var sc := _find_scroll_container_at(umb.position)
-				if sc != null and not (sc == commands_scroll and _point_on_mech_hold(umb.position)):
-					_ui_scroll_target = sc
-					_ui_scroll_touch_id = -1
-					_ui_scroll_accum = 0.0
-					_cmd_scroll_accum = 0.0
-					if sc == commands_scroll:
-						_cmd_scroll_touch_id = -1
-					return
-			elif _ui_scroll_touch_id == -1:
-				_ui_scroll_touch_id = -999
-				_ui_scroll_target = null
-				if _cmd_scroll_touch_id == -1:
-					_cmd_scroll_touch_id = -999
-				return
-	elif event is InputEventMouseMotion:
-		var umm := event as InputEventMouseMotion
-		if umm.device != InputEvent.DEVICE_ID_EMULATION and _ui_scroll_touch_id == -1 and _ui_scroll_target != null and is_instance_valid(_ui_scroll_target) and _ui_scroll_target.is_visible_in_tree():
-			_ui_scroll_accum += absf(umm.relative.y)
-			_cmd_scroll_accum = _ui_scroll_accum
-			_ui_scroll_target.scroll_vertical = maxi(0, _ui_scroll_target.scroll_vertical - int(round(umm.relative.y)))
+	# Native-mobile scrolling for EVERY ScrollContainer (garage, tuning, settings, Mod Hub, commands, couplers...):
+	# swipe = scroll with inertia (the button under the finger never fires), tap = click, see TouchScroll.gd.
+	if touch_scroll != null:
+		if touch_scroll.is_replaying():
+			return # tap / hold replayed by the gesture layer: GUI only
+		if touch_scroll.handle_input(event):
+			get_viewport().set_input_as_handled()
 			return
 
 	if compat_overlay != null and is_instance_valid(compat_overlay) and compat_overlay.visible:
@@ -6284,8 +6264,13 @@ func open_configurator() -> void:
 
 	var tune: Dictionary = sim_node.get_vehicle_tuning()
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
-	var can_paint: bool = (ai >= 0 and ai < vehicle_slots.size() and not (vehicle_slots[ai].get("paintable_mats", []) as Array).is_empty())
+	var paint_info := vehicle_paint_info(ai)
 	configurator_ui.open_for_vehicle({
+		"paint_mode": str(paint_info["mode"]),
+		"paint_reason": str(paint_info.get("reason", "")),
+		"skins": paint_info.get("skins", []),
+		"active_skin": str(paint_info.get("active_skin", "")),
+		"skin_dir": str(paint_info.get("skin_dir", "")),
 		"vehicle_name": sim_node.get_vehicle_name(),
 		"configs": cfgs,
 		"active_config_idx": selected_config_idx,
@@ -6293,8 +6278,30 @@ func open_configurator() -> void:
 		"custom": custom,
 		"tuning": tune,
 		"drivetrain": sim_node.get_drivetrain_state(),
-		"supports_paint": can_paint,
+		"supports_paint": str(paint_info["mode"]) != "none",
 	})
+
+## How the tuning menu can colour this vehicle: "material" (dedicated paint material, e.g. Kurogane),
+## "mask" (automatic body-colour mask on an atlas texture, e.g. ETK) or "none" (+ reason), plus its RoR skins.
+func vehicle_paint_info(ai: int) -> Dictionary:
+	var info := {"mode": "none", "reason": "no_vehicle", "skins": [], "active_skin": "", "skin_dir": ""}
+	if ai < 0 or ai >= vehicle_slots.size():
+		return info
+	var slot: Dictionary = vehicle_slots[ai]
+	var entry: Dictionary = slot.get("entry", {})
+	info["skins"] = entry.get("skins", [])
+	info["active_skin"] = str(slot.get("active_skin", ""))
+	info["skin_dir"] = str(entry.get("dir", ""))
+	if not (slot.get("paintable_mats", []) as Array).is_empty():
+		info["mode"] = "material"
+		info["reason"] = ""
+	elif _vehicle_visuals.ensure_mask_paint(ai):
+		info["mode"] = "mask"
+		info["reason"] = ""
+		info["mask_material"] = str((slot.get("mask_paint", {}) as Dictionary).get("material", ""))
+	else:
+		info["reason"] = "no_body_material"
+	return info
 
 func close_configurator() -> void:
 	if configurator_ui != null:

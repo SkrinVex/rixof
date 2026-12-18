@@ -938,6 +938,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
                 ar_engine->autoSetAcc(std::max(m_user_throttle, ccAcc));
             }
         }
+        if (m_drift_mode != 0) ApplyDriftThrottle();
         const float engDt = dt * 0.125f;
         for (int es = 0; es < 8; ++es)
             ar_engine->UpdateEngine(engDt, (doUpdate && es == 7) ? 1 : 0);

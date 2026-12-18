@@ -318,10 +318,91 @@ static func button_texts(cmd: Dictionary, cls: Dictionary, ru_lang: bool, use_la
 	return {"pos": pos, "neg": neg, "toggle": toggle_txt}
 
 
-## Which command key moves the mechanism in the "positive" direction (up / extend / right).
-## RoR convention: the long key lengthens the hydraulic beams (cylinder out = boom up, legs down,
-## telescope out). Winch rope beams are the exception: shortening the rope lifts the hook.
-static func positive_key(cmd: Dictionary, cls: Dictionary) -> int:
+# Probe metric that measures the "positive" caption of each role:aspect (sign -1 = the caption means the
+# metric decreasing). Keys come from the native kinematic probe (get_vehicle_commands()[i]["probe"]).
+const PROBE_METRIC := {
+	"vertical": ["up", 1.0], "legs": ["up", -1.0], "reach": ["reach", 1.0], "telescopic": ["extend", 1.0],
+	"rotation": ["yaw", -1.0], "lateral": ["lateral", 1.0], "drive": ["drive", 1.0], "clamp": ["spread", -1.0],
+	"tilt": ["up", 1.0], # "tilt ▲": the tilting part (tray front, blade top edge) rises
+}
+const PROBE_MIN_LINEAR := 0.004 # m/s
+const PROBE_MIN_ANGULAR := 0.25 # deg/s
+
+
+static func _probe_metric_for(cls: Dictionary, vtype: String) -> Array:
+	var aspect := str(cls.get("aspect", ""))
+	if aspect == "curl":
+		# "dump" tips the bucket mouth outward/up on an excavator stick, forward/down on a loader
+		if vtype == "excavator":
+			return ["pitch", 1.0]
+		if vtype == "loader" or vtype == "dozer" or vtype == "tractor":
+			return ["pitch", -1.0]
+		return []
+	return PROBE_METRIC.get(aspect, [])
+
+
+## Axis a generic (unnamed) mechanism really moves along according to the probe: the metric whose response
+## differs most between the two keys. Returns "" without probe data.
+static func probe_aspect(cmd: Dictionary) -> String:
+	var pr = cmd.get("probe", null)
+	if not (pr is Dictionary):
+		return ""
+	var ds = (pr as Dictionary).get("short", null)
+	var dl = (pr as Dictionary).get("long", null)
+	if not (ds is Dictionary) or not (dl is Dictionary):
+		return ""
+	if not bool(ds.get("moved", false)) and not bool(dl.get("moved", false)):
+		return ""
+	# [aspect, metric, scale]: 5 cm/s of linear motion ~ 2 deg/s of rotation
+	var best := ""
+	var best_v := 1.0
+	for c in [["vertical", "up", 0.05], ["lateral", "lateral", 0.05], ["telescopic", "extend", 0.05], ["rotation", "yaw", 2.0]]:
+		var v := absf(float(dl.get(c[1], 0.0)) - float(ds.get(c[1], 0.0))) / float(c[2])
+		if v > best_v * 1.2 or (best.is_empty() and v > 0.2):
+			best = str(c[0])
+			best_v = v
+	return best
+
+
+## Key that the kinematic probe says moves the mechanism toward the positive caption, or -1 when the probe
+## has no clear answer (no data, nothing moved, or both keys move the same way).
+static func probe_positive_key(cmd: Dictionary, cls: Dictionary, vtype: String = "") -> int:
+	var pr = cmd.get("probe", null)
+	if not (pr is Dictionary):
+		return -1
+	var met := _probe_metric_for(cls, vtype)
+	if met.is_empty():
+		return -1
+	var ds = (pr as Dictionary).get("short", null)
+	var dl = (pr as Dictionary).get("long", null)
+	if not (ds is Dictionary) or not (dl is Dictionary):
+		return -1
+	if not bool(ds.get("moved", false)) and not bool(dl.get("moved", false)):
+		return -1
+	var name := str(met[0])
+	var sgn := float(met[1])
+	var vs := float(ds.get(name, 0.0)) * sgn
+	var vl := float(dl.get(name, 0.0)) * sgn
+	var d := vl - vs
+	var floor_abs := PROBE_MIN_ANGULAR if name in ["yaw", "pitch"] else PROBE_MIN_LINEAR
+	# The difference must be clear in absolute terms and against the larger of the two responses
+	if absf(d) < maxf(floor_abs, 0.25 * maxf(absf(vs), absf(vl))):
+		return -1
+	return int(cmd.get("long_key", 0)) if d > 0.0 else int(cmd.get("short_key", 0))
+
+
+## Which command key moves the mechanism in the "positive" direction (up / extend / right / forward / out).
+## Measured by the native kinematic probe when available; otherwise the RoR convention: the long key
+## lengthens the hydraulic beams (cylinder out = boom up, legs down, telescope out), and winch rope beams
+## are the exception (shortening the rope lifts the hook).
+static func positive_key(cmd: Dictionary, cls: Dictionary, vtype: String = "") -> int:
+	var pk := probe_positive_key(cmd, cls, vtype)
+	if pk != -1:
+		return pk
+	return convention_positive_key(cmd, cls)
+
+
+static func convention_positive_key(cmd: Dictionary, cls: Dictionary) -> int:
 	var sk := int(cmd.get("short_key", 0))
 	var lk := int(cmd.get("long_key", 0))
 	if str(cls.get("role", "")) == "winch" and str(cmd.get("kind", "command")) != "rotator":
@@ -329,8 +410,8 @@ static func positive_key(cmd: Dictionary, cls: Dictionary) -> int:
 	return lk
 
 
-static func _negative_key(cmd: Dictionary, cls: Dictionary) -> int:
-	var pk := positive_key(cmd, cls)
+static func _negative_key(cmd: Dictionary, cls: Dictionary, vtype: String = "") -> int:
+	var pk := positive_key(cmd, cls, vtype)
 	var sk := int(cmd.get("short_key", 0))
 	var lk := int(cmd.get("long_key", 0))
 	return lk if pk == sk else sk
@@ -366,13 +447,14 @@ static func type_title(vtype: String, ru_lang: bool) -> String:
 	return str(tt[1] if ru_lang else tt[0])
 
 
-static func _hold(cmd_i: int, key: int, text: String, role: String) -> Dictionary:
-	return {"kind": "hold", "cmd": cmd_i, "key": key, "text": text, "role": role}
+static func _hold(cmd_i: int, key: int, text: String, role: String, positive: bool = true, measured: bool = false) -> Dictionary:
+	return {"kind": "hold", "cmd": cmd_i, "key": key, "text": text, "role": role, "positive": positive, "probe": measured}
 
 
 ## Builds the grouped layout for a list of get_vehicle_commands() entries.
 ## Returns {"vehicle_type", "title", "has_mechanisms", "groups": [{"id","title","rows": [[cell,...],...]}], "entries": [...]}
-## Cells: {"kind": "hold", "cmd", "key", "text", "role"} (press = set_command_key(key, 1), release = 0)
+## Cells: {"kind": "hold", "cmd", "key", "text", "role", "positive", "probe"} (press = set_command_key(key, 1), release = 0;
+##        "probe" = direction measured by the native kinematic probe instead of the naming convention)
 ##        {"kind": "toggle", "cmd", "short_key", "long_key", "text", "role"} (toggle_command_pair)
 ##        {"kind": "pair", "cmd", "short_key", "long_key", "text", "is_1press"} (original label + −/+ for "Другое")
 static func build_layout(cmds: Array, ru_lang: bool, vehicle_name: String = "") -> Dictionary:
@@ -390,6 +472,10 @@ static func build_layout(cmds: Array, ru_lang: bool, vehicle_name: String = "") 
 			continue
 		seen_pairs[pair_id] = true
 		var cls := classify(cmd)
+		if str(cls["source"]) == "motion" and not bool(cls["toggle"]):
+			var pa := probe_aspect(cmd)
+			if not pa.is_empty():
+				cls["aspect"] = pa
 		var texts := button_texts(cmd, cls, ru_lang)
 		# Two mechanisms that would get the same caption (e.g. grader "moldboard side shift" and "blade slide"):
 		# keep the mod's own wording for the second one so the buttons stay distinguishable.
@@ -428,12 +514,14 @@ static func build_layout(cmds: Array, ru_lang: bool, vehicle_name: String = "") 
 	if not boom_e.is_empty() and not slew_e.is_empty():
 		var bc: Dictionary = boom_e["data"]
 		var sc: Dictionary = slew_e["data"]
-		main_rows.append([_hold(boom_e["cmd"], positive_key(bc, boom_e["cls"]), boom_e["texts"]["pos"], "boom")])
+		var bm := probe_positive_key(bc, boom_e["cls"], vtype) != -1
+		var sm := probe_positive_key(sc, slew_e["cls"], vtype) != -1
+		main_rows.append([_hold(boom_e["cmd"], positive_key(bc, boom_e["cls"], vtype), boom_e["texts"]["pos"], "boom", true, bm)])
 		main_rows.append([
-			_hold(slew_e["cmd"], _negative_key(sc, slew_e["cls"]), slew_e["texts"]["neg"], "slew"),
-			_hold(slew_e["cmd"], positive_key(sc, slew_e["cls"]), slew_e["texts"]["pos"], "slew"),
+			_hold(slew_e["cmd"], _negative_key(sc, slew_e["cls"], vtype), slew_e["texts"]["neg"], "slew", false, sm),
+			_hold(slew_e["cmd"], positive_key(sc, slew_e["cls"], vtype), slew_e["texts"]["pos"], "slew", true, sm),
 		])
-		main_rows.append([_hold(boom_e["cmd"], _negative_key(bc, boom_e["cls"]), boom_e["texts"]["neg"], "boom")])
+		main_rows.append([_hold(boom_e["cmd"], _negative_key(bc, boom_e["cls"], vtype), boom_e["texts"]["neg"], "boom", false, bm)])
 		used[boom_e["cmd"]] = true
 		used[slew_e["cmd"]] = true
 
@@ -447,8 +535,9 @@ static func build_layout(cmds: Array, ru_lang: bool, vehicle_name: String = "") 
 			if bool(cls["toggle"]):
 				toggles.append({"kind": "toggle", "cmd": e["cmd"], "short_key": int(c.get("short_key", 0)), "long_key": int(c.get("long_key", 0)), "text": str(e["texts"]["toggle"]), "role": role})
 				continue
-			var pos_cell := _hold(e["cmd"], positive_key(c, cls), e["texts"]["pos"], role)
-			var neg_cell := _hold(e["cmd"], _negative_key(c, cls), e["texts"]["neg"], role)
+			var measured := probe_positive_key(c, cls, vtype) != -1
+			var pos_cell := _hold(e["cmd"], positive_key(c, cls, vtype), e["texts"]["pos"], role, true, measured)
+			var neg_cell := _hold(e["cmd"], _negative_key(c, cls, vtype), e["texts"]["neg"], role, false, measured)
 			if str(cls["aspect"]) in ["lateral", "rotation"]:
 				main_rows.append([neg_cell, pos_cell])
 			else:

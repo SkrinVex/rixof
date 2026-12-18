@@ -24,6 +24,14 @@ instance uniform vec3 rest_up = vec3(0.0, 1.0, 0.0);
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float paint_metallic_add = 0.0;
 uniform float paint_roughness_override = -1.0;
+// Auto colour-mask paint for atlas-textured mods (no dedicated paint material). OFF while mask_paint.a == 0.
+// mask_src: xy = normalised chroma direction of the body colour (neutral bodies: x = its relative chroma),
+//           z = its linear luma, w = 1 for neutral (white / cream / grey / black) bodies
+// mask_tol: x/y = hue cosine ramp (lo, hi), z = min relative chroma,
+//           w = max relative chroma (hue mode, keeps amber lamps off a cream body) / luma tolerance (neutral mode)
+uniform vec4 mask_paint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
+uniform vec4 mask_src = vec4(1.0, 0.0, 0.25, 0.0);
+uniform vec4 mask_tol = vec4(0.80, 0.94, 0.18, 0.22);
 uniform int lamp_count = 0;
 uniform vec4 lamp_pos_rad[16];
 uniform vec4 lamp_col[16];
@@ -83,6 +91,27 @@ void fragment() {
 		float shade_w = clamp(srgb_luma * 1.30 + 0.28, 0.34, 1.30);
 		vec3 tinted = paint_tint.rgb * shade_w;
 		col = mix(col, tinted, paint_tint.a * body_mask);
+	}
+	float finish_w = 1.0;
+	if (mask_paint.a > 0.001) {
+		// Hue mask, evaluated in (approximate) sRGB so it matches the CPU-sampled body colour on every renderer:
+		// only texels close to the body colour are recoloured (lights, chrome, decals keep theirs).
+		vec3 mc = OUTPUT_IS_SRGB ? col : sqrt(max(col, vec3(0.0)));
+		float mx = max(mc.r, max(mc.g, mc.b));
+		vec2 ch = vec2(mc.r - 0.5 * (mc.g + mc.b), 0.8660254 * (mc.g - mc.b));
+		float chroma = length(ch);
+		float rel_c = chroma / max(mx, 0.0001);
+		float hue_w = smoothstep(mask_tol.x, mask_tol.y, dot(ch, mask_src.xy) / max(chroma, 0.0001))
+			* smoothstep(mask_tol.z, mask_tol.z * 1.8, rel_c) * (1.0 - smoothstep(mask_tol.w, mask_tol.w + 0.12, rel_c));
+		float m_luma = dot(mc, vec3(0.299, 0.587, 0.114));
+		float neutral_w = (1.0 - smoothstep(0.06, 0.14, abs(rel_c - mask_src.x)))
+			* (1.0 - smoothstep(mask_tol.w * 0.5, mask_tol.w, abs(m_luma - mask_src.z)));
+		float mw = mix(hue_w, neutral_w, mask_src.w) * mask_paint.a;
+		// Luminance-preserving: keep the texel's shading / dirt relative to the body colour
+		float k = clamp(m_luma / max(mask_src.z, 0.04), 0.0, 1.5);
+		vec3 recol = mask_paint.rgb * (OUTPUT_IS_SRGB ? k : k * k);
+		col = mix(col, recol, mw);
+		finish_w = mw;
 	}
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
 	// Fast hardware sqrt approximates sRGB gamma (~0.50 vs 0.4545) with zero expensive pow() ALU on mobile GPUs!
@@ -237,8 +266,8 @@ void fragment() {
 	EMISSION = final_emit;
 	float base_met = clamp(spec_val * mix(0.24, 0.34, probe_reflect_boost) * (1.0 - scuff * 0.25), 0.04, 0.36);
 	float base_rgh = clamp(mix(0.36, 0.20, probe_reflect_boost) - paint_gloss * 0.12 + scuff * 0.42, 0.12, 0.92);
-	METALLIC = clamp(max(base_met + paint_metallic_add * (1.0 - scuff * 0.20), scr_metal), 0.02, 0.96);
-	ROUGHNESS = paint_roughness_override >= 0.0 ? clamp(paint_roughness_override + scuff * 0.32, 0.06, 0.94) : base_rgh;
+	METALLIC = clamp(max(base_met + paint_metallic_add * finish_w * (1.0 - scuff * 0.20), scr_metal), 0.02, 0.96);
+	ROUGHNESS = paint_roughness_override >= 0.0 ? mix(base_rgh, clamp(paint_roughness_override + scuff * 0.32, 0.06, 0.94), finish_w) : base_rgh;
 	SPECULAR = mix(0.64, 0.48, scuff);
 }
 """
@@ -684,3 +713,54 @@ void fragment() {
 	METALLIC = 0.0;
 }
 """
+
+
+# ---------------------------------------------------------------------------------------------------------
+# CPU mirror of the colour-mask paint (same maths as the flex shader; used for uniforms and unit tests)
+# ---------------------------------------------------------------------------------------------------------
+const MASK_TOL_DEFAULT := Vector4(0.80, 0.94, 0.18, 0.22)
+
+## Uniforms for a body colour given in sRGB (as sampled from the texture). Neutral bodies use a chroma/luma band.
+static func mask_src_for(body: Color) -> Vector4:
+	var ch := Vector2(body.r - 0.5 * (body.g + body.b), 0.8660254 * (body.g - body.b))
+	var mx := maxf(body.r, maxf(body.g, body.b))
+	var rel_c := ch.length() / maxf(mx, 0.0001)
+	var luma := body.r * 0.299 + body.g * 0.587 + body.b * 0.114
+	if rel_c < 0.14:
+		return Vector4(rel_c, 0.0, luma, 1.0)
+	var dir := ch.normalized()
+	return Vector4(dir.x, dir.y, luma, 0.0)
+
+## Body colour tolerance: the chroma floor follows the body colour so pale bodies (cream, beige) still match.
+static func mask_tol_for(body: Color) -> Vector4:
+	var src := mask_src_for(body)
+	if src.w > 0.5:
+		return MASK_TOL_DEFAULT
+	var ch := Vector2(body.r - 0.5 * (body.g + body.b), 0.8660254 * (body.g - body.b))
+	var rel_c := ch.length() / maxf(maxf(body.r, maxf(body.g, body.b)), 0.0001)
+	return Vector4(MASK_TOL_DEFAULT.x, MASK_TOL_DEFAULT.y, clampf(rel_c * 0.55, 0.06, 0.18), clampf(rel_c * 2.0 + 0.2, 0.5, 1.01))
+
+static func _smoothstep(e0: float, e1: float, x: float) -> float:
+	var t := clampf((x - e0) / (e1 - e0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+## Mask weight of a texel (sRGB, same maths as the shader with OUTPUT_IS_SRGB).
+static func mask_weight(col: Color, src: Vector4, tol: Vector4 = MASK_TOL_DEFAULT) -> float:
+	var mx := maxf(col.r, maxf(col.g, col.b))
+	var ch := Vector2(col.r - 0.5 * (col.g + col.b), 0.8660254 * (col.g - col.b))
+	var chroma := ch.length()
+	var rel_c := chroma / maxf(mx, 0.0001)
+	var hue_w := _smoothstep(tol.x, tol.y, ch.dot(Vector2(src.x, src.y)) / maxf(chroma, 0.0001)) * _smoothstep(tol.z, tol.z * 1.8, rel_c) \
+		* (1.0 - _smoothstep(tol.w, tol.w + 0.12, rel_c))
+	var luma := col.r * 0.299 + col.g * 0.587 + col.b * 0.114
+	var neutral_w := (1.0 - _smoothstep(0.06, 0.14, absf(rel_c - src.x))) * (1.0 - _smoothstep(tol.w * 0.5, tol.w, absf(luma - src.z)))
+	return lerpf(hue_w, neutral_w, src.w)
+
+## Recoloured texel (sRGB). `paint.a` = strength.
+static func mask_recolor(col: Color, paint: Color, src: Vector4, tol: Vector4 = MASK_TOL_DEFAULT) -> Color:
+	if paint.a <= 0.001:
+		return col
+	var w := mask_weight(col, src, tol) * paint.a
+	var luma := col.r * 0.299 + col.g * 0.587 + col.b * 0.114
+	var k := clampf(luma / maxf(src.z, 0.04), 0.0, 1.5)
+	return Color(lerpf(col.r, paint.r * k, w), lerpf(col.g, paint.g * k, w), lerpf(col.b, paint.b * k, w), col.a)

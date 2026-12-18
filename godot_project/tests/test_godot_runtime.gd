@@ -676,6 +676,8 @@ end
 	await _test_time_of_day(main)
 	_test_wav_loop_bounds()
 	await _test_compat_mechanisms_sections(main, sim)
+	await _test_touch_scrolling(main)
+	await _test_paint_and_skins(main)
 
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
@@ -1114,6 +1116,8 @@ func _test_compat_mechanisms_sections(main: Node, sim: Node) -> void:
 		t1.index = 1; t1.position = b_b.get_global_rect().get_center(); t1.pressed = true
 		vp.push_input(t1, true)
 		await process_frame
+		check(main._mech_hold_keys.is_empty(), "Hold buttons wait a short moment (swipe window) before starting the mechanism")
+		await create_timer(0.2).timeout
 		check(main._mech_hold_keys.size() == 2 and int(main._mech_hold_keys.get(0, -1)) == int(holds[0]["key"]) and int(main._mech_hold_keys.get(1, -1)) == int(holds[6]["key"]),
 			"Two fingers hold two mechanisms at once (keys %s)" % str(main._mech_hold_keys))
 		check(bool(holds[0]["held"]) and bool(holds[6]["held"]), "Held buttons are highlighted")
@@ -1145,6 +1149,9 @@ func _test_compat_mechanisms_sections(main: Node, sim: Node) -> void:
 		main._mech_hold_keys[5] = 3
 		main.commands_panel.visible = false
 		check(main._mech_hold_keys.is_empty(), "Closing the panel releases held mechanism keys")
+		main.commands_panel.visible = true
+		await _wait(2)
+		await _test_touch_mechanism_panel(main, holds)
 		main._rebuild_commands_panel()
 	main.commands_panel.visible = false
 
@@ -1163,3 +1170,387 @@ func _test_compat_mechanisms_sections(main: Node, sim: Node) -> void:
 	else:
 		print("  [PENDING] native analyze_vehicle_text not in this GDExtension build yet - real-report test skipped")
 	Loc.set_lang(prev_lang)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Touch gestures (TouchScroll.gd): swipe scrolls, tap presses, horizontal slider drag, hold buttons
+# ---------------------------------------------------------------------------------------------------------
+func _push_touch(vp: Viewport, idx: int, pos: Vector2, pressed: bool) -> void:
+	# Android order: the emulated mouse click of the first finger is dispatched before the touch itself
+	if idx == 0:
+		var m := InputEventMouseButton.new()
+		m.device = InputEvent.DEVICE_ID_EMULATION
+		m.button_index = MOUSE_BUTTON_LEFT
+		m.position = pos; m.global_position = pos; m.pressed = pressed
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		vp.push_input(m, true)
+	var t := InputEventScreenTouch.new()
+	t.index = idx; t.position = pos; t.pressed = pressed
+	vp.push_input(t, true)
+
+func _push_drag(vp: Viewport, idx: int, pos: Vector2, rel: Vector2) -> void:
+	if idx == 0:
+		var mm := InputEventMouseMotion.new()
+		mm.device = InputEvent.DEVICE_ID_EMULATION
+		mm.position = pos; mm.global_position = pos; mm.relative = rel
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		vp.push_input(mm, true)
+	var d := InputEventScreenDrag.new()
+	d.index = idx; d.position = pos; d.relative = rel
+	vp.push_input(d, true)
+
+func _swipe(vp: Viewport, from: Vector2, step: Vector2, n: int, idx: int = 0) -> Vector2:
+	_push_touch(vp, idx, from, true)
+	var p := from
+	for _i in range(n):
+		p += step
+		_push_drag(vp, idx, p, step)
+	_push_touch(vp, idx, p, false)
+	return p
+
+func _ensure_overflow(sc: ScrollContainer) -> void:
+	var content: Control = null
+	for ch in sc.get_children():
+		if ch is Control and not (ch is ScrollBar):
+			content = ch
+	if content != null and content.get_node_or_null("TouchTestSpacer") == null:
+		var sp := Control.new()
+		sp.name = "TouchTestSpacer"
+		sp.custom_minimum_size = Vector2(10, 900)
+		sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(sp)
+
+func _remove_spacer(sc: ScrollContainer) -> void:
+	for sp in sc.find_children("TouchTestSpacer", "", true, false):
+		sp.free()
+
+## Swipe up starting on `btn`: the list scrolls, the button never fires and focus does not move; then a tap fires it.
+func _check_swipe_and_tap(main: Node, sc: ScrollContainer, btn: BaseButton, what: String) -> void:
+	var vp := main.get_viewport()
+	_ensure_overflow(sc)
+	await _wait(2)
+	sc.scroll_vertical = 0
+	await _wait(1)
+	if btn.get_global_rect().end.y > sc.get_global_rect().end.y:
+		sc.ensure_control_visible(btn)
+		await _wait(1)
+	var fired := [0]
+	var cb := func(): fired[0] += 1
+	btn.pressed.connect(cb)
+	var focus0 := vp.gui_get_focus_owner()
+	var sv0 := sc.scroll_vertical
+	var start := btn.get_global_rect().get_center()
+	check(main.touch_scroll.scroll_container_at(start) == sc, "%s: list under the finger is managed by TouchScroll" % what)
+	_swipe(vp, start, Vector2(1, -13), 9)
+	await process_frame
+	check(sc.scroll_vertical > sv0 + 60 and fired[0] == 0 and vp.gui_get_focus_owner() == focus0,
+		"%s: swipe starting on a button scrolls (%d -> %d), no press, focus unchanged" % [what, sv0, sc.scroll_vertical])
+	_swipe(vp, start, Vector2(-1, 13), 9) # back down
+	await process_frame
+	var p := btn.get_global_rect().get_center()
+	_push_touch(vp, 0, p, true)
+	_push_drag(vp, 0, p + Vector2(4, 3), Vector2(4, 3)) # finger jitter below the slop
+	_push_touch(vp, 0, p + Vector2(4, 3), false)
+	await process_frame
+	check(fired[0] == 1, "%s: tap (small jitter) still presses the button" % what)
+	if is_instance_valid(btn):
+		btn.pressed.disconnect(cb)
+	_remove_spacer(sc)
+
+func _test_touch_scrolling(main: Node) -> void:
+	print("\n--- SUITE: Touch scrolling (swipe / tap / slider / inertia) ---")
+	var vp := main.get_viewport()
+	var ts: Node = main.touch_scroll
+	check(ts != null and not ts.is_processing(), "TouchScroll gesture layer present and idle (no per-frame cost)")
+	# 1. Tuning / customization menu
+	main._set_app_state(main.AppState.PLAYING)
+	await _wait(2)
+	main.open_configurator()
+	await _wait(2)
+	var cu: Control = main.configurator_ui
+	if cu != null and cu.visible:
+		var sc: ScrollContainer = cu.find_children("*", "ScrollContainer", true, false)[0]
+		cu.select_tab(1 if cu._supports_paint else 3)
+		await _wait(2)
+		var target_btn: Button = null
+		for b in cu.find_children("*", "Button", true, false):
+			if (b as Button).is_visible_in_tree() and sc.is_ancestor_of(b):
+				target_btn = b
+				break
+		await _check_swipe_and_tap(main, sc, target_btn, "Tuning menu")
+		# horizontal drag on a slider changes its value without scrolling
+		var sl: HSlider = cu._tune_power_sl if not cu._supports_paint else cu._paint_r_slider
+		_ensure_overflow(sc)
+		await _wait(2)
+		sc.scroll_vertical = 0
+		await _wait(1)
+		sl.set_value_no_signal(sl.min_value)
+		var sv0 := sc.scroll_vertical
+		var sp := sl.get_global_rect().position + Vector2(8, sl.size.y * 0.5)
+		_swipe(vp, sp, Vector2(18, 2), 8)
+		await process_frame
+		check(sl.value > sl.min_value and sc.scroll_vertical == sv0, "Tuning menu: horizontal drag on a slider moves it (%.0f), list does not scroll" % sl.value)
+		# vertical swipe starting on the slider scrolls instead
+		var v_before := sl.value
+		_swipe(vp, sl.get_global_rect().get_center(), Vector2(0, -14), 8)
+		await process_frame
+		check(sc.scroll_vertical > sv0 + 50 and is_equal_approx(sl.value, v_before), "Tuning menu: vertical swipe on a slider row scrolls and leaves the value alone")
+		# inertia
+		sc.scroll_vertical = 0
+		ts.fling(sc, 1600.0)
+		check(ts.is_processing(), "Fling enables processing")
+		for _i in range(40):
+			ts.step_flings(1.0 / 60.0)
+		check(sc.scroll_vertical > 150, "Fling keeps scrolling with inertia after release (%d px)" % sc.scroll_vertical)
+		for _i in range(400):
+			ts.step_flings(1.0 / 60.0)
+		await _wait(2)
+		check(not ts.is_flinging() and not ts.is_processing(), "Fling decays and processing stops when idle")
+		# real mouse drag (PC): drag scrolls, click presses
+		var tb: Button = null
+		for b in cu.find_children("*", "Button", true, false):
+			if (b as Button).is_visible_in_tree() and sc.is_ancestor_of(b) and b.get_global_rect().get_center().y < sc.get_global_rect().end.y - 40.0:
+				tb = b
+				break
+		sc.scroll_vertical = 0
+		await _wait(1)
+		var mfired := [0]
+		var mcb := func(): mfired[0] += 1
+		tb.pressed.connect(mcb)
+		var c0 := tb.get_global_rect().get_center()
+		var m := InputEventMouseButton.new()
+		m.button_index = MOUSE_BUTTON_LEFT; m.position = c0; m.global_position = c0; m.pressed = true
+		vp.push_input(m, true)
+		var mm := InputEventMouseMotion.new()
+		mm.position = c0 + Vector2(0, -60); mm.relative = Vector2(0, -60); mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		vp.push_input(mm, true)
+		var mu := m.duplicate() as InputEventMouseButton
+		mu.pressed = false; mu.position = mm.position
+		vp.push_input(mu, true)
+		await process_frame
+		check(sc.scroll_vertical > 30 and mfired[0] == 0, "Mouse drag scrolls the tuning menu without clicking")
+		tb.pressed.disconnect(mcb)
+		_remove_spacer(sc)
+		main.close_configurator()
+	else:
+		check(false, "Tuning menu opens for the touch test")
+	# 2. Settings
+	main._set_app_state(main.AppState.SETTINGS)
+	await _wait(3)
+	var ssc: ScrollContainer = null
+	for c in [main._tab_gameplay_scroll, main._tab_graphics_scroll, main._tab_audio_scroll, main._tab_camera_scroll, main.tab_controls]:
+		if c != null and (c as ScrollContainer).is_visible_in_tree():
+			ssc = c
+			break
+	var sbtn: Button = null
+	if ssc != null:
+		for b in ssc.find_children("*", "Button", true, false):
+			if (b as Button).is_visible_in_tree() and not (b as Button).disabled and not (b is OptionButton):
+				sbtn = b
+				break
+	if ssc != null and sbtn != null:
+		await _check_swipe_and_tap(main, ssc, sbtn, "Settings")
+	else:
+		check(false, "Settings tab with a button found for the touch test")
+	# 3. Garage (vehicle cards)
+	main._set_app_state(main.AppState.VEHICLE_SELECT)
+	await _wait(3)
+	var gsc: ScrollContainer = main.vehicle_scroll
+	var gbtn: BaseButton = null
+	for b in gsc.find_children("*", "BaseButton", true, false):
+		if (b as BaseButton).is_visible_in_tree() and not (b as BaseButton).disabled:
+			gbtn = b
+			break
+	if gbtn != null:
+		await _check_swipe_and_tap(main, gsc, gbtn, "Garage")
+	else:
+		var card: Control = null
+		for c in main.vehicle_card_panels:
+			if (c as Control).is_visible_in_tree():
+				card = c
+				break
+		_ensure_overflow(gsc)
+		await _wait(2)
+		gsc.scroll_vertical = 0
+		var g0 := gsc.scroll_vertical
+		_swipe(vp, card.get_global_rect().get_center(), Vector2(0, -14), 8)
+		await process_frame
+		check(gsc.scroll_vertical > g0 + 50, "Garage: swipe on a vehicle card scrolls the list")
+		_remove_spacer(gsc)
+	main._set_app_state(main.AppState.PLAYING)
+	await _wait(2)
+
+func _test_touch_mechanism_panel(main: Node, holds: Array) -> void:
+	var vp := main.get_viewport()
+	var sc: ScrollContainer = main.commands_scroll
+	_ensure_overflow(sc)
+	await _wait(2)
+	sc.scroll_vertical = 0
+	await _wait(1)
+	var b: Button = holds[0]["btn"]
+	var key := int(holds[0]["key"])
+	var c := b.get_global_rect().get_center()
+	# quick vertical swipe starting on a hold button -> scroll, mechanism never starts
+	var sv0 := sc.scroll_vertical
+	_push_touch(vp, 0, c, true)
+	var p := c
+	for _i in range(8):
+		p += Vector2(0, -14)
+		_push_drag(vp, 0, p, Vector2(0, -14))
+	check(main._mech_hold_keys.is_empty(), "Swipe on a hold button never starts the mechanism")
+	_push_touch(vp, 0, p, false)
+	await process_frame
+	check(sc.scroll_vertical > sv0 + 50 and main._mech_hold_keys.is_empty(), "Commands panel: quick swipe from a hold button scrolls (%d -> %d)" % [sv0, sc.scroll_vertical])
+	sc.scroll_vertical = 0
+	await _wait(2)
+	c = b.get_global_rect().get_center()
+	# hold without moving -> key held until release
+	_push_touch(vp, 0, c, true)
+	await create_timer(0.2).timeout
+	check(int(main._mech_hold_keys.get(0, -1)) == key, "Hold without moving starts the mechanism after the short delay")
+	_push_drag(vp, 0, c + Vector2(3, 4), Vector2(3, 4))
+	await process_frame
+	check(int(main._mech_hold_keys.get(0, -1)) == key, "Small finger jitter keeps the mechanism held")
+	_push_touch(vp, 0, c + Vector2(3, 4), false)
+	await process_frame
+	check(main._mech_hold_keys.is_empty(), "Lifting the finger releases the mechanism")
+	# hold, then the gesture turns into a scroll -> mechanism released first
+	_push_touch(vp, 0, c, true)
+	await create_timer(0.2).timeout
+	var held_ok := int(main._mech_hold_keys.get(0, -1)) == key
+	p = c
+	for _i in range(6):
+		p += Vector2(0, -12)
+		_push_drag(vp, 0, p, Vector2(0, -12))
+	await process_frame
+	check(held_ok and main._mech_hold_keys.is_empty() and sc.scroll_vertical > 10, "Held mechanism is released when the gesture turns into a scroll (scroll=%d)" % sc.scroll_vertical)
+	_push_touch(vp, 0, p, false)
+	await process_frame
+	check(main._mech_hold_keys.is_empty() and not bool(holds[0]["held"]), "No mechanism stays held after the scroll ends")
+	_remove_spacer(sc)
+	main._sandbox_panels._release_all_mech_holds()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Paint: colour-mask maths, Kurogane dedicated paint unchanged, RoR skins, ETK / F-250 / Dodge mask paint
+# ---------------------------------------------------------------------------------------------------------
+func _test_paint_and_skins(main: Node) -> void:
+	print("\n--- SUITE: Paint (colour mask) & RoR skins ---")
+	var SS = main.SHADER_SOURCES
+	var body := Color(0.75, 0.68, 0.60) # cream ETK-like body (sRGB)
+	var src: Vector4 = SS.mask_src_for(body)
+	var tol: Vector4 = SS.mask_tol_for(body)
+	check(SS.mask_weight(body, src, tol) > 0.95 and SS.mask_weight(body.darkened(0.3), src, tol) > 0.9, "Mask selects the body colour and its shaded variants")
+	check(SS.mask_weight(Color(0.05, 0.05, 0.05), src, tol) < 0.05 and SS.mask_weight(Color(0.9, 0.5, 0.1), src, tol) < 0.4 and SS.mask_weight(Color(0.2, 0.3, 0.8), src, tol) < 0.01,
+		"Mask ignores black trim, amber lamps and blue glass")
+	var red := Color(0.45, 0.05, 0.05)
+	var rs: Vector4 = SS.mask_src_for(red)
+	var rt: Vector4 = SS.mask_tol_for(red)
+	check(rs.w < 0.5 and SS.mask_weight(Color(0.30, 0.03, 0.03), rs, rt) > 0.9 and SS.mask_weight(Color(0.1, 0.3, 0.1), rs, rt) < 0.01, "Saturated body: hue mask follows the body hue only")
+	var white_src: Vector4 = SS.mask_src_for(Color(0.92, 0.92, 0.93))
+	check(white_src.w > 0.5 and SS.mask_weight(Color(0.85, 0.85, 0.86), white_src) > 0.9 and SS.mask_weight(Color(0.15, 0.15, 0.15), white_src) < 0.01, "White body: neutral luma band mask")
+	var paint := Color(0.86, 0.12, 0.14, 1.0)
+	var lit: Color = SS.mask_recolor(body, paint, src, tol)
+	var shaded: Color = SS.mask_recolor(body.darkened(0.4), paint, src, tol)
+	check(lit.r > lit.g * 3.0 and shaded.r < lit.r * 0.8 and shaded.r > lit.r * 0.4, "Recolour is luminance preserving (shading kept: lit %.2f / shaded %.2f)" % [lit.r, shaded.r])
+	check(SS.mask_recolor(body, Color(paint.r, paint.g, paint.b, 0.0), src, tol) == body, "Mask paint off (strength 0) leaves texels untouched")
+	var code: String = main.FLEX_STANDARD_SHADER_CODE
+	check(code.find("uniform vec4 mask_paint") != -1 and code.find("if (mask_paint.a > 0.001)") != -1 and code.count("texture(") == code.replace("mask_", "").count("texture("), "Flex shader has the mask paint path (uniform-gated, no extra texture fetch)")
+
+	# RoR .skin parser (upstream SkinFileFormat semantics)
+	var sk: Array = ModImporter.parse_skin_text("// c\nBlue (Box Dodge Ram)\n{\n\treplaceMaterial   = BoxDodgeCummins, BoxDodgeCumminsBlue\n\tdescription = Blue, from collision\n\tGUID = DB30C00B-021f\n\tpreview = blue.png\n}\nK-700 Red\n{\n replaceTexture = k700.png, k700_red.png\n authorName = A, B\n")
+	check(sk.size() == 2 and str(sk[0]["name"]) == "Blue (Box Dodge Ram)" and str((sk[0]["replace_materials"] as Dictionary).get("BoxDodgeCummins", "")) == "BoxDodgeCumminsBlue"
+		and str(sk[0]["guid"]) == "db30c00b-021f" and str(sk[0]["preview"]) == "blue.png" and str(sk[1]["author"]) == "A"
+		and str((sk[1]["replace_textures"] as Dictionary).get("k700.png", "")) == "k700_red.png", "Skin parser: names, replaceMaterial / replaceTexture, GUID, preview, unclosed block")
+	check(ModImporter.skins_for_guid([{"name": "a", "guid": "x"}, {"name": "b", "guid": "y"}], "X").size() == 1, "Skins are matched to the truck GUID")
+	var meta: Dictionary = ModImporter._parse_truck_meta("T\nguid ABC-1\ndefault_skin Blue_Skin\nend\n", "t.truck")
+	check(str(meta.get("guid", "")) == "abc-1" and str(meta.get("default_skin", "")) == "Blue Skin", "Truck GUID and default_skin parsed (underscores -> spaces like upstream)")
+
+	# Kurogane: dedicated paint material path unchanged
+	main._set_app_state(main.AppState.PLAYING)
+	await _wait(2)
+	var ai: int = main.sim_node.get_active_vehicle_index()
+	var info: Dictionary = main.vehicle_paint_info(ai)
+	var slot: Dictionary = main.vehicle_slots[ai]
+	check(str(info["mode"]) == "material" and not slot.has("mask_paint"), "Kurogane keeps its dedicated paint material (mode %s)" % str(info["mode"]))
+	main.apply_vehicle_custom_for(ai, {"paint": [0.86, 0.12, 0.14, 1.0], "finish": 1})
+	var pm: ShaderMaterial = (slot["paintable_mats"] as Array)[0]
+	check((pm.get_shader_parameter("paint_tint") as Color).is_equal_approx(Color(0.86, 0.12, 0.14, 1.0)) and is_equal_approx(float(pm.get_shader_parameter("paint_metallic_add")), 0.24)
+		and not slot.has("mask_paint") and (pm.get_shader_parameter("mask_paint") == null or (pm.get_shader_parameter("mask_paint") as Color).a == 0.0), "Kurogane paint sets paint_tint as before; mask paint stays off")
+	main.apply_vehicle_custom_for(ai, {"paint": [1.0, 1.0, 1.0, 0.0], "finish": 0})
+	# Tuning menu: PAINT tab stays visible and explains when paint is unavailable
+	var cu: Control = main.configurator_ui
+	main.open_configurator()
+	await _wait(1)
+	cu.open_for_vehicle({"vehicle_name": "Test", "configs": [], "parts": [], "custom": {}, "tuning": {}, "drivetrain": {}, "supports_paint": false, "paint_mode": "none", "paint_reason": "no_body_material"})
+	cu.select_tab(1)
+	check(cu._tab_buttons[1].visible and cu._pages[1].visible and cu._paint_note.visible and not cu._paint_controls.visible and cu._paint_note.text.length() > 20,
+		"Unsupported paint: PAINT tab shows an explanation instead of hiding")
+	main.open_configurator()
+	await _wait(1)
+	check(cu._paint_controls.visible and not cu._paint_note.visible, "Kurogane: paint controls visible, no warning")
+	main.close_configurator()
+
+	# Imported RoR mods (local test mods only): ETK I-Series / F-250 / Dodge
+	var zips := {"test_paint_etk": "/home/komari/projects/rixof/test-mods/etk-2400.zip",
+		"test_paint_f250": "/home/komari/projects/rixof/test-mods/2014-ford-f-250-super-duty-single-cab.zip",
+		"test_paint_dodge": "/home/komari/projects/rixof/test-mods/box-dodge-cummins-12v.zip"}
+	var imp := ModImporter.new()
+	var any := false
+	for id in zips:
+		if FileAccess.file_exists(str(zips[id])):
+			var r: Dictionary = imp.import_zip_with_options(str(zips[id]), main.sim_node, {"target_mod_id": id})
+			any = any or bool(r.get("ok", false))
+	if not any:
+		print("  [SKIP] local RoR test mods not present")
+		return
+	main._discover_catalogs()
+	var results := {}
+	for id in zips:
+		var vi := -1
+		for i in range(main.VEHICLE_CATALOG.size()):
+			if str((main.VEHICLE_CATALOG[i].get("configs", [{}]) as Array)[0].get("dir", "")).ends_with(id):
+				vi = i
+		if vi < 0:
+			continue
+		main._replace_active_vehicle(vi, 0)
+		await _wait(2)
+		main.sim_node.step_exact_substeps(50)
+		main._update_all_vehicle_visuals()
+		await _wait(1)
+		var a2: int = main.sim_node.get_active_vehicle_index()
+		var inf: Dictionary = main.vehicle_paint_info(a2)
+		var sl2: Dictionary = main.vehicle_slots[a2]
+		var mp: Dictionary = sl2.get("mask_paint", {})
+		var mats_off: bool = true
+		for m in mp.get("mats", []):
+			var mpv: Variant = (m as ShaderMaterial).get_shader_parameter("mask_paint")
+			mats_off = mats_off and (mpv == null or (mpv as Color).a == 0.0)
+		main.apply_vehicle_custom_for(a2, {"paint": [0.86, 0.12, 0.14, 1.0], "finish": 0})
+		var set_ok: bool = not mp.is_empty() and ((mp["mats"] as Array)[0] as ShaderMaterial).get_shader_parameter("mask_paint") == Color(0.86, 0.12, 0.14, 1.0)
+		results[id] = {"mode": str(inf["mode"]), "skins": (inf["skins"] as Array).size(), "off": mats_off, "set": set_ok, "mat": str(inf.get("mask_material", ""))}
+		print("  [paint] %s: mode=%s mask_material=%s skins=%d body=%s" % [id, inf["mode"], inf.get("mask_material", ""), (inf["skins"] as Array).size(), str(mp.get("body_color", ""))])
+		if (inf["skins"] as Array).size() > 0:
+			var sname := str(inf["skins"][0]["name"])
+			main.apply_vehicle_custom_for(a2, {"skin": sname})
+			await _wait(1)
+			var ns: Dictionary = main.vehicle_slots[a2]
+			results[id]["skin_ok"] = str(ns.get("active_skin", "")) == sname and (ns["custom"]["paint"] as Array)[3] == 1.0
+			main.apply_vehicle_custom_for(a2, {"skin": ""})
+		main.apply_vehicle_custom_for(a2, {"paint": [1.0, 1.0, 1.0, 0.0], "finish": 0})
+	if results.has("test_paint_etk"):
+		var e: Dictionary = results["test_paint_etk"]
+		check(str(e["mode"]) == "mask" and str(e["mat"]) == "etki" and bool(e["off"]) and bool(e["set"]), "ETK I-Series (single atlas 'etki'): colour-mask paint available, off by default, uniforms set")
+	if results.has("test_paint_f250"):
+		var f: Dictionary = results["test_paint_f250"]
+		check(str(f["mode"]) == "mask" and bool(f["set"]), "F-250: colour-mask paint on its body atlas")
+	if results.has("test_paint_dodge"):
+		var d: Dictionary = results["test_paint_dodge"]
+		check(int(d["skins"]) == 1 and bool(d.get("skin_ok", false)), "Box Dodge: RoR skin listed by GUID and applied (paint kept)")
+		check(str(d["mode"]) == "mask" and bool(d["set"]), "Box Dodge (.material body): colour-mask paint through a flex-shader copy")
+	for id in zips:
+		ModImporter.delete_installed_mod(id)
+	main._discover_catalogs()
+	main.selected_vehicle_idx = 0
+	main._replace_active_vehicle(0, 0)
+	await _wait(2)

@@ -176,6 +176,9 @@ public:
     void set_brake(double value);
     void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
+    // Drift assist 0 = off, 1 = light, 2 = strong (applied to the active actor; re-apply after spawn / switch)
+    void set_drift_assist(int mode);
+    int  get_drift_assist() const;
     void set_reverse(bool reverse);
     void toggle_reverse();
     void set_parking_brake(bool engaged);
@@ -223,6 +226,8 @@ public:
 
     // Authentic RoR vehicle commands (doors, hood, trunk, crane booms, hydraulics)
     Array get_vehicle_commands() const;
+    Dictionary get_mechanism_probe_info() const;
+    Dictionary measure_command_key(int cmd_key, double seconds, bool key_joints_only = false);
     void set_command_key(int cmd_key, double val);
     void toggle_command_pair(int short_key, int long_key);
 
@@ -423,6 +428,7 @@ private:
     bool m_step_pending = false;
     bool m_step_quit = false;
     double m_step_dt = 0.0;
+    int m_drift_assist_mode = 0;
 
     RoR::RoRWorld m_world;
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;

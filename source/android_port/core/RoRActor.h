@@ -29,6 +29,7 @@ namespace RoR {
 
 class Collisions;
 struct InterActorImpactAccum;
+struct MechanismProbeResult;
 
 // Render-only inputs copied before the workers start. No scene objects on workers.
 struct FlexRenderOptions
@@ -500,6 +501,21 @@ public:
     static bool CheckCollAabbIntersect(Actor& a, Actor& b);
     // End of LoadFromTruckText: collision box node lists, command-pair metadata, report notes.
     void  FinalizeTruckMetadata(int numCollisionBoxes);
+    // Spawn-pose actor frame (up = spawn up, fwd = camera forward / longest extent), as used by the 'motion' hints.
+    void  ComputeSpawnFrame(Ogre::Vector3& up, Ogre::Vector3& fwd) const;
+
+    // Kinematic direction probe of every command pair (MechanismProbe.h). Computed lazily on first use from an
+    // off-world copy loaded from the same truck text; never touches this actor. Empty pairs when unavailable.
+    const MechanismProbeResult& GetMechanismProbe() const;
+    bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
+
+    // Drift assist (0 = off, 1 = light, 2 = strong). Physics-rate countersteer + spin protection for the
+    // locally driven actor; mode 0 is bit-identical to no assist.
+    void  SetDriftAssist(int mode);
+    int   GetDriftAssist() const { return m_drift_mode; }
+    float GetSlipAngleDeg() const;                                  // body slip angle (+ = velocity right of heading), any mode
+    float GetDriftThrottleFactor() const { return m_drift_throttle_factor; }
+    float GetDriftSteerCorrection() const { return m_drift_steer_corr; }
     void  UpdatePhysicsOrigin();
     void  CalcNodeConnectivityGraph();
 
@@ -719,6 +735,25 @@ public:
     float                           ar_cc_target_speed_ms = 0.0f;
     float                           ar_cc_integral = 0.0f;
     float                           m_user_throttle = 0.0f;
+    // Source of the last LoadFromTruckText (re-used by the mechanism probe)
+    std::shared_ptr<const std::string> m_src_text;
+    std::string                     m_src_filename;
+    std::string                     m_src_section_config;
+    std::string                     m_src_torque_models;
+    std::string                     m_src_inertia_models;
+    mutable std::shared_ptr<MechanismProbeResult> m_mech_probe;
+    // Drift assist state (see SetDriftAssist)
+    int                             m_drift_mode = 0;
+    float                           m_drift_player_state = 0.0f;   // steering state of the player's own input pipeline
+    float                           m_drift_steer_corr = 0.0f;     // applied countersteer (steering units)
+    float                           m_drift_throttle_factor = 1.0f;
+    float                           m_drift_applied_acc = -1.0f;
+    float                           m_drift_beta_deg = 0.0f;
+    float                           m_drift_beta_prev = 0.0f;
+    float                           m_drift_beta_rate = 0.0f;      // deg/s, filtered
+    float                           m_drift_lock_rad = 0.55f;      // learned wheel angle at full steering state (signed)
+    float                           m_drift_lock_prev_state = 0.0f;
+    int                             m_drift_tick = 0;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
@@ -904,6 +939,10 @@ private:
     void CalcWheels(bool doUpdate, int num_steps);
     void CalcShocks(bool doUpdate, int num_steps);
     void UpdateSteering();
+    void UpdatePlayerSteering();
+    void UpdateDriftAssist();
+    void ComputeSlip(float& betaDeg, float& speed) const;
+    void ApplyDriftThrottle();
     void CalcHydros();
     void CalcCommands(bool doUpdate);
     void CalcSlideNodes();

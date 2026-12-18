@@ -82,6 +82,7 @@ public:
     float getPrimeMixture();
     int   getAutoShift() const { return static_cast<int>(m_autoselect); }
     float getAccToHoldRPM();
+    float getZeroTorqueAcc(); //!< Throttle at which engine power cancels engine braking at the current RPM
     float getWheelSpin() const { return m_cur_wheel_revolutions; }
 
     void setAcc(float val);

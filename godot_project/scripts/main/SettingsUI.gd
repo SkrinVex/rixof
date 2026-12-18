@@ -694,6 +694,19 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_mech_auto_open)
+	if main.btn_drift_assist == null and main.tab_gameplay != null:
+		main.btn_drift_assist = Button.new()
+		main.btn_drift_assist.name = "BtnDriftAssist"
+		main.btn_drift_assist.custom_minimum_size = Vector2(0, 44)
+		main.btn_drift_assist.add_theme_font_size_override("font_size", 14)
+		main._style_button(main.btn_drift_assist, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		main.btn_drift_assist.pressed.connect(func():
+			main.drift_assist_mode = (main.drift_assist_mode + 1) % 3
+			main.sim_node.set_drift_assist(main.drift_assist_mode)
+			main._save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		main.tab_gameplay.add_child(main.btn_drift_assist)
 	if main.btn_show_fps == null and main.tab_gameplay != null:
 		var hud_hdr := Label.new()
 		hud_hdr.text = "HUD & INDICATORS"
@@ -1049,6 +1062,9 @@ func _refresh_settings_labels() -> void:
 		main.btn_fire_enabled.text = "VEHICLE FIRE & EXPLOSIONS: " + ("ON" if main.fire_enabled else "OFF")
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))
+	if main.btn_drift_assist != null:
+		var da_names := [Loc.t("Off", "Выкл"), Loc.t("Light", "Лёгкий"), Loc.t("Strong", "Сильный")]
+		main.btn_drift_assist.text = Loc.t("Drift assist", "Ассистент дрифта") + ": " + str(da_names[clampi(main.drift_assist_mode, 0, 2)])
 	if main.btn_show_fps != null:
 		main.btn_show_fps.text = "FPS COUNTER: " + ("ON" if main.show_fps_counter else "OFF")
 	if main.btn_show_vehicle_name != null:

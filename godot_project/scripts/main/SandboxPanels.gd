@@ -361,6 +361,16 @@ func _build_sandbox_overlays() -> void:
 			if main.mp_client != null and main.mp_client.in_room:
 				main.mp_client.send_vehicle_custom(cust)
 	)
+	main.configurator_ui.skin_selected.connect(func(skin_name: String):
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if ai >= 0 and ai < main.vehicle_slots.size():
+			var cust: Dictionary = main.vehicle_slots[ai].get("custom", {}).duplicate(true)
+			cust["skin"] = skin_name
+			main.apply_vehicle_custom_for(ai, cust) # rebuilds the visual slot with the skin's textures / materials
+			if main.mp_client != null and main.mp_client.in_room:
+				main.mp_client.send_vehicle_custom(main.vehicle_slots[ai].get("custom", {}))
+			main.open_configurator()
+	)
 	main.configurator_ui.parts_changed.connect(func(hidden_parts: Array):
 		var ai: int = main.sim_node.get_active_vehicle_index()
 		if ai >= 0 and ai < main.vehicle_slots.size():
@@ -1300,6 +1310,7 @@ func _rebuild_commands_panel() -> void:
 			btn_m.custom_minimum_size = Vector2(56, 44)
 			btn_m.mouse_filter = Control.MOUSE_FILTER_PASS
 			btn_m.text = "-"
+			btn_m.set_meta("touch_hold", true)
 			btn_m.add_theme_font_size_override("font_size", 22)
 			main._style_button(btn_m, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 6, 3)
 			btn_m.button_down.connect(func(): main.sim_node.set_command_key(sk, 1.0))
@@ -1310,6 +1321,7 @@ func _rebuild_commands_panel() -> void:
 			btn_p.custom_minimum_size = Vector2(56, 44)
 			btn_p.mouse_filter = Control.MOUSE_FILTER_PASS
 			btn_p.text = "+"
+			btn_p.set_meta("touch_hold", true)
 			btn_p.add_theme_font_size_override("font_size", 22)
 			main._style_button(btn_p, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 6, 3)
 			btn_p.button_down.connect(func(): main.sim_node.set_command_key(lk, 1.0))
@@ -1453,6 +1465,7 @@ func _make_mech_hold(text: String, key: int, cmd_i: int, cmd: Dictionary, font_s
 	main._style_button(b, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 8, 4)
 	b.focus_mode = Control.FOCUS_ALL
 	b.set_meta("mech_key", key)
+	b.set_meta("touch_hold", true) # TouchScroll: press after a short delay, a quick swipe scrolls instead
 	b.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventScreenTouch:
 			var st := ev as InputEventScreenTouch

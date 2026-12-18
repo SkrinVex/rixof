@@ -640,6 +640,29 @@ bool Actor::CheckCollAabbIntersect(Actor& a, Actor& b)
     return false;
 }
 
+void Actor::ComputeSpawnFrame(Ogre::Vector3& up, Ogre::Vector3& fwd) const
+{
+    // Actor-local frame of the spawn pose: up = spawn up, forward = camera direction (or the longest
+    // horizontal extent of the node cloud when the truck has no usable camera), both orthonormal.
+    up = (m_spawn_rotation * Ogre::Vector3::UNIT_Y).normalisedCopy();
+    fwd = (ar_num_cameras > 0) ? GetDirection() : Ogre::Vector3::ZERO;
+    fwd -= up * fwd.dotProduct(up);
+    if (fwd.squaredLength() < 0.01f && ar_num_nodes > 0)
+    {
+        Ogre::Vector3 mn(1e30f), mx(-1e30f);
+        for (int i = 0; i < ar_num_nodes; ++i)
+        {
+            const Ogre::Vector3 l = m_spawn_rotation.Inverse() * ar_nodes[i].RelPosition;
+            mn.makeFloor(l);
+            mx.makeCeil(l);
+        }
+        const Ogre::Vector3 ext = mx - mn;
+        fwd = m_spawn_rotation * ((ext.x >= ext.z) ? Ogre::Vector3::UNIT_X : Ogre::Vector3::UNIT_Z);
+    }
+    if (fwd.squaredLength() < 1e-6f) fwd = Ogre::Vector3::UNIT_X;
+    fwd.normalise();
+}
+
 void Actor::FinalizeTruckMetadata(int numCollisionBoxes)
 {
     // ---- collisionboxes: node lists from the final per-node box id (re-assignment like upstream)
@@ -653,24 +676,8 @@ void Actor::FinalizeTruckMetadata(int numCollisionBoxes)
     UpdateCollisionBoundingBoxes();
 
     // ---- command pair metadata (actor-local frame from spawn pose)
-    const Ogre::Vector3 up = (m_spawn_rotation * Ogre::Vector3::UNIT_Y).normalisedCopy();
-    Ogre::Vector3 fwd = (ar_num_cameras > 0) ? GetDirection() : Ogre::Vector3::ZERO;
-    fwd -= up * fwd.dotProduct(up);
-    if (fwd.squaredLength() < 0.01f && ar_num_nodes > 0)
-    {
-        // No usable camera: longest horizontal extent of the spawn-pose node cloud
-        Ogre::Vector3 mn(1e30f), mx(-1e30f);
-        for (int i = 0; i < ar_num_nodes; ++i)
-        {
-            const Ogre::Vector3 l = m_spawn_rotation.Inverse() * ar_nodes[i].RelPosition;
-            mn.makeFloor(l);
-            mx.makeCeil(l);
-        }
-        const Ogre::Vector3 ext = mx - mn;
-        fwd = m_spawn_rotation * ((ext.x >= ext.z) ? Ogre::Vector3::UNIT_X : Ogre::Vector3::UNIT_Z);
-    }
-    if (fwd.squaredLength() < 1e-6f) fwd = Ogre::Vector3::UNIT_X;
-    fwd.normalise();
+    Ogre::Vector3 up, fwd;
+    ComputeSpawnFrame(up, fwd);
     Ogre::Vector3 lat = up.crossProduct(fwd);
     if (lat.squaredLength() < 1e-6f) lat = Ogre::Vector3::UNIT_Z;
     lat.normalise();

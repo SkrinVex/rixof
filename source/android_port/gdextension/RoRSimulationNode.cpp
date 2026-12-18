@@ -11,6 +11,7 @@
 
 #include "RoRSimulationNode.h"
 #include "../core/OgreMeshConverter.h"
+#include "../core/MechanismProbe.h"
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -158,6 +159,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_brake", "value"), &RoRSimulationNode::set_brake);
     ClassDB::bind_method(D_METHOD("set_steering", "value", "source"), &RoRSimulationNode::set_steering, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_steering_sensitivity", "value"), &RoRSimulationNode::set_steering_sensitivity);
+    ClassDB::bind_method(D_METHOD("set_drift_assist", "mode"), &RoRSimulationNode::set_drift_assist);
+    ClassDB::bind_method(D_METHOD("get_drift_assist"), &RoRSimulationNode::get_drift_assist);
     ClassDB::bind_method(D_METHOD("set_reverse", "reverse"), &RoRSimulationNode::set_reverse);
     ClassDB::bind_method(D_METHOD("toggle_reverse"), &RoRSimulationNode::toggle_reverse);
     ClassDB::bind_method(D_METHOD("set_parking_brake", "engaged"), &RoRSimulationNode::set_parking_brake);
@@ -203,6 +206,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_blinker_mode"), &RoRSimulationNode::get_blinker_mode);
     ClassDB::bind_method(D_METHOD("get_blinker_phase"), &RoRSimulationNode::get_blinker_phase);
     ClassDB::bind_method(D_METHOD("get_vehicle_commands"), &RoRSimulationNode::get_vehicle_commands);
+    ClassDB::bind_method(D_METHOD("get_mechanism_probe_info"), &RoRSimulationNode::get_mechanism_probe_info);
+    ClassDB::bind_method(D_METHOD("measure_command_key", "cmd_key", "seconds", "key_joints_only"), &RoRSimulationNode::measure_command_key, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("get_section_configs", "truck_text"), &RoRSimulationNode::get_section_configs);
     ClassDB::bind_method(D_METHOD("set_pending_section_config", "name"), &RoRSimulationNode::set_pending_section_config);
     ClassDB::bind_method(D_METHOD("get_pending_section_config"), &RoRSimulationNode::get_pending_section_config);
@@ -2455,6 +2460,22 @@ void RoRSimulationNode::set_steering_sensitivity(double value)
     if (auto* a = m_world.GetActor()) a->ar_steering_sensitivity = static_cast<float>(value);
 }
 
+void RoRSimulationNode::set_drift_assist(int mode)
+{
+    sync_step();
+    m_drift_assist_mode = std::clamp(mode, 0, 2);
+    // Only the locally driven (active) actor gets the assist; parked / other vehicles run without it.
+    const int active = m_world.GetActiveActorIndex();
+    for (int i = 0; i < m_world.GetActorCount(); ++i)
+        if (auto* a = m_world.GetActorAt(i))
+            a->SetDriftAssist(i == active ? m_drift_assist_mode : 0);
+}
+
+int RoRSimulationNode::get_drift_assist() const
+{
+    return m_drift_assist_mode;
+}
+
 void RoRSimulationNode::set_reverse(bool reverse)
 {
     sync_step();
@@ -2768,8 +2789,28 @@ Array RoRSimulationNode::get_vehicle_commands() const
     const auto* a = m_world.GetActor();
     if (!a) return out;
 
-    for (const auto& cp : a->ar_command_pairs)
+    // Kinematic direction probe (computed once per actor on an off-world copy, then cached)
+    const RoR::MechanismProbeResult& probe = a->GetMechanismProbe();
+    auto probeDir = [](const RoR::MechanismProbeDir& pd) {
+        Dictionary r;
+        r["moved"] = pd.moved;
+        r["up"] = static_cast<double>(pd.up);
+        r["reach"] = static_cast<double>(pd.reach);
+        r["extend"] = static_cast<double>(pd.extend);
+        r["forward"] = static_cast<double>(pd.forward);
+        r["lateral"] = static_cast<double>(pd.lateral);
+        r["yaw"] = static_cast<double>(pd.yaw);
+        r["pitch"] = static_cast<double>(pd.pitch);
+        r["drive"] = static_cast<double>(pd.drive);
+        r["side"] = static_cast<double>(pd.side);
+        r["spread"] = static_cast<double>(pd.spread);
+        r["magnitude"] = static_cast<double>(pd.magnitude);
+        return r;
+    };
+
+    for (size_t pi = 0; pi < a->ar_command_pairs.size(); ++pi)
     {
+        const auto& cp = a->ar_command_pairs[pi];
         std::string label = cp.description;
         std::replace(label.begin(), label.end(), '_', ' ');
         Ogre::StringUtil::trim(label);
@@ -2805,9 +2846,85 @@ Array RoRSimulationNode::get_vehicle_commands() const
         lr.append(static_cast<double>(cp.lengthMin));
         lr.append(static_cast<double>(cp.lengthMax));
         d["length_range"] = lr;
+        if (probe.ok && pi < probe.pairs.size() && (probe.pairs[pi].s.tested || probe.pairs[pi].l.tested))
+        {
+            Dictionary pr;
+            if (probe.pairs[pi].s.tested) pr["short"] = probeDir(probe.pairs[pi].s);
+            if (probe.pairs[pi].l.tested) pr["long"] = probeDir(probe.pairs[pi].l);
+            d["probe"] = pr;
+        }
         out.append(d);
     }
     return out;
+}
+
+Dictionary RoRSimulationNode::get_mechanism_probe_info() const
+{
+    sync_step();
+    Dictionary d;
+    const auto* a = m_world.GetActor();
+    if (!a) return d;
+    const bool cached = a->HasMechanismProbe();
+    const RoR::MechanismProbeResult& p = a->GetMechanismProbe();
+    d["ok"] = p.ok;
+    d["ms"] = static_cast<double>(p.ms);
+    d["steps"] = p.steps;
+    d["cached"] = cached;
+    return d;
+}
+
+// Diagnostics / tests: holds one command key of the active vehicle in the live world for `seconds` and reports
+// what really moved (same metrics as the kinematic probe, relative to the base chassis), plus how the whole
+// vehicle moved over the ground (drive / turn keys). This advances the simulation.
+Dictionary RoRSimulationNode::measure_command_key(int cmd_key, double seconds, bool key_joints_only)
+{
+    sync_step();
+    Dictionary d;
+    auto* a = m_world.GetActor();
+    if (!a || a->ar_num_nodes < 3) return d;
+    const int nn = a->ar_num_nodes;
+    std::vector<Ogre::Vector3> before(nn), after(nn);
+    for (int i = 0; i < nn; ++i) before[i] = a->ar_nodes[i].AbsPosition;
+    const Ogre::Vector3 pos0 = a->GetPosition();
+    Ogre::Vector3 up0 = a->GetUp(), fwd0 = a->GetDirection();
+    fwd0 -= up0 * fwd0.dotProduct(up0);
+    fwd0.normalise();
+    const Ogre::Vector3 right0 = fwd0.crossProduct(up0).normalisedCopy();
+    const int steps = std::max(1, static_cast<int>(std::lround(std::clamp(seconds, 0.01, 30.0) / PHYSICS_DT)));
+    a->SetCommandInput(cmd_key, 1.0f);
+    m_world.StepExactSubsteps(steps);
+    a = m_world.GetActor();
+    if (!a || a->ar_num_nodes != nn) return d;
+    a->SetCommandInput(cmd_key, 0.0f);
+    for (int i = 0; i < nn; ++i) after[i] = a->ar_nodes[i].AbsPosition;
+    const float tw = steps * PHYSICS_DT;
+    std::vector<int> focus;
+    if (key_joints_only && cmd_key >= 1 && cmd_key <= RoR::MAX_COMMANDS)
+        for (const auto& cb : a->ar_command_key[cmd_key].beams)
+        {
+            const RoR::beam_t& b = a->ar_beams[cb.cmb_beam_index];
+            if (b.p1) focus.push_back(b.p1->pos);
+            if (b.p2) focus.push_back(b.p2->pos);
+        }
+    const RoR::MechanismProbeDir m = RoR::MeasureActorMotion(*a, before, after, tw, focus);
+    d["moved"] = m.moved;
+    d["up"] = m.up; d["reach"] = m.reach; d["extend"] = m.extend; d["forward"] = m.forward; d["lateral"] = m.lateral;
+    d["yaw"] = m.yaw; d["pitch"] = m.pitch; d["drive"] = m.drive; d["side"] = m.side; d["spread"] = m.spread;
+    d["magnitude"] = m.magnitude;
+    const Ogre::Vector3 dp = a->GetPosition() - pos0;
+    d["world_forward"] = dp.dotProduct(fwd0) / tw;   // m/s, + = the vehicle drove forward
+    d["world_lateral"] = dp.dotProduct(right0) / tw; // m/s, + = right
+    Ogre::Vector3 fwd1 = a->GetDirection();
+    fwd1 -= up0 * fwd1.dotProduct(up0);
+    float yaw = 0.0f;
+    if (fwd1.squaredLength() > 1e-6f)
+    {
+        fwd1.normalise();
+        yaw = std::atan2(fwd0.crossProduct(fwd1).dotProduct(up0), fwd0.dotProduct(fwd1)) * 57.29578f;
+    }
+    d["world_yaw"] = yaw / tw; // deg/s, + = turned left
+    d["seconds"] = tw;
+    return d;
 }
 
 static Dictionary compat_report_to_dict(const RoR::Actor& a)
@@ -4868,6 +4985,10 @@ Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
     d["throttle"] = a->ar_engine ? static_cast<double>(a->ar_engine->getAcc()) : 0.0;
     d["brake"] = static_cast<double>(a->ar_brake);
     d["steer_input"] = static_cast<double>(a->ar_hydro_dir_state);
+    d["slip_angle_deg"] = static_cast<double>(a->GetSlipAngleDeg());
+    d["drift_assist"] = a->GetDriftAssist();
+    d["drift_throttle_factor"] = static_cast<double>(a->GetDriftThrottleFactor());
+    d["drift_steer_correction"] = static_cast<double>(a->GetDriftSteerCorrection());
     d["front_weight_pct"] = static_cast<double>(frontPct);
     d["rear_weight_pct"] = static_cast<double>(100.0f - frontPct);
     d["ride_height_m"] = static_cast<double>(rideHeightM);
