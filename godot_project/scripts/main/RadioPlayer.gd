@@ -35,8 +35,9 @@ var _player: AudioStreamPlayer3D
 var _lpf: AudioEffectLowPassFilter
 var _bus_idx := -1
 var _loading_path := ""
-var _load_task := -1
-var _loaded_stream: AudioStream = null
+## Song loads in flight: [{task, path, out}]; each worker writes only its own `out`
+## array, and every task is awaited (also on exit), even if the song was skipped meanwhile.
+var _loads: Array = []
 var _paused_at := 0.0
 var _paused := true
 var _order: Array = []           # shuffle order of track indices
@@ -428,9 +429,10 @@ func play_index(i: int) -> void:
 	_loading_path = str(tracks[i]["path"])
 	var ext := str(tracks[i].get("ext", _ext_of(_loading_path)))
 	var path := _loading_path
-	_loaded_stream = null
+	var out: Array = [null]
 	# Reading a song (a few MB, maybe from a content provider) off the main thread.
-	_load_task = WorkerThreadPool.add_task(func(): _loaded_stream = _load_stream(path, ext))
+	var task := WorkerThreadPool.add_task(func(): out[0] = _load_stream(path, ext))
+	_loads.append({"task": task, "path": path, "out": out})
 	track_changed.emit()
 	state_changed.emit()
 
@@ -462,26 +464,35 @@ static func _sniff_ext(b: PackedByteArray) -> String:
 
 
 func _poll_loading() -> void:
-	if _load_task < 0 or not WorkerThreadPool.is_task_completed(_load_task):
-		return
-	WorkerThreadPool.wait_for_task_completion(_load_task)
-	_load_task = -1
-	var want := _loading_path
-	_loading_path = ""
-	if index < 0 or index >= tracks.size() or str(tracks[index]["path"]) != want:
-		return   # switched again meanwhile
-	if _loaded_stream == null:
-		last_error = Loc.t("Cannot play: ", "Не удалось воспроизвести: ") + current_title()
-		if main != null and main.has_method("_show_hud_toast"):
-			main._show_hud_toast(last_error, 2.0)
+	var i := 0
+	while i < _loads.size():
+		var ld: Dictionary = _loads[i]
+		if not WorkerThreadPool.is_task_completed(int(ld["task"])):
+			i += 1
+			continue
+		WorkerThreadPool.wait_for_task_completion(int(ld["task"]))
+		_loads.remove_at(i)
+		if _loading_path.is_empty() or str(ld["path"]) != _loading_path:
+			continue   # skipped meanwhile
+		_loading_path = ""
+		var stream: AudioStream = (ld["out"] as Array)[0]
+		if stream == null:
+			last_error = Loc.t("Cannot play: ", "Не удалось воспроизвести: ") + current_title()
+			if main != null and main.has_method("_show_hud_toast"):
+				main._show_hud_toast(last_error, 2.0)
+			state_changed.emit()
+			continue
+		_player.stream = stream
+		if not _paused:
+			_player.play(_paused_at)
+		_save()
 		state_changed.emit()
-		return
-	_player.stream = _loaded_stream
-	_loaded_stream = null
-	if not _paused:
-		_player.play(_paused_at)
-	_save()
-	state_changed.emit()
+
+
+func _exit_tree() -> void:
+	for ld in _loads:
+		WorkerThreadPool.wait_for_task_completion(int(ld["task"]))
+	_loads.clear()
 
 
 func _on_finished() -> void:
