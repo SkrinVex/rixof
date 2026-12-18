@@ -1181,7 +1181,12 @@ func _ensure_survey_map() -> void:
 func _rebuild_survey_map() -> void:
 	_ensure_survey_map()
 	if survey_map != null:
-		survey_map.rebuild(sim_node, _current_terrain_id())
+		if survey_map_pref == 0:
+			# Hidden map: don't spend load time / memory on the picture; it is built when shown.
+			survey_map.invalidate()
+			survey_map.terrain_id = ""
+		else:
+			survey_map.rebuild(sim_node, _current_terrain_id())
 		if survey_map.mode != SurveyMap.Mode.BIG:
 			_set_survey_map_mode(survey_map_pref, false)
 
@@ -1197,6 +1202,8 @@ func _set_survey_map_mode(m: int, announce: bool = true) -> void:
 	if m != SurveyMap.Mode.BIG and m != survey_map_pref:
 		survey_map_pref = m
 		_save_persistent_settings()
+	if radial_menu != null:
+		radial_menu.set_map_shown(survey_map.mode != SurveyMap.Mode.OFF)
 	# Small view sits under the rest of the HUD, the overview above it.
 	if m == SurveyMap.Mode.BIG:
 		hud_root.move_child(survey_map, hud_root.get_child_count() - 1)
@@ -1212,6 +1219,13 @@ func _survey_map_input(event: InputEvent) -> bool:
 	if survey_map.mode == SurveyMap.Mode.BIG and event is InputEventKey and event.pressed and event.keycode == KEY_U:
 		_set_survey_map_mode(SurveyMap.Mode.OFF)
 		return true
+	if survey_map.mode == SurveyMap.Mode.SMALL and (event is InputEventScreenTouch or event is InputEventMouseButton):
+		# Anything drawn above the corner map (commands / vehicle / couplers panels, dropdowns,
+		# pills, radial menu, MP chat...) owns taps over it.
+		if radial_menu != null and radial_menu.visible:
+			return false
+		if _point_in_top_pills(event.position):
+			return false
 	return survey_map.handle_input(event)
 
 func _close_survey_map_big() -> void:
@@ -1240,6 +1254,17 @@ func _on_survey_map_teleport(world_pos: Vector3) -> void:
 	_update_terrain_chunk_lod(true)
 	_close_survey_map_big()
 	_show_hud_toast("TELEPORTED")
+
+## Radial WORLD -> MAP: show / hide the map entirely (hidden = not drawn, not processed). Remembered.
+func _toggle_minimap() -> void:
+	_ensure_survey_map()
+	if survey_map == null:
+		return
+	var show_it := survey_map.mode == SurveyMap.Mode.OFF
+	_set_survey_map_mode(SurveyMap.Mode.SMALL if show_it else SurveyMap.Mode.OFF, false)
+	_show_hud_toast("MAP SHOWN" if show_it else "MAP HIDDEN", 1.2)
+	if radial_menu != null:
+		radial_menu.set_map_shown(show_it)
 
 func _cycle_survey_map() -> void:
 	_ensure_survey_map()
@@ -3477,7 +3502,7 @@ func _on_radial_action(action_id: String) -> void:
 			_toggle_physics_freeze()
 			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
 		"survey_map":
-			_cycle_survey_map()
+			_toggle_minimap()
 		"time_of_day":
 			set_time_of_day((time_of_day + 1) % 3)
 			_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())

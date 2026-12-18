@@ -62,6 +62,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	set_process(false)
 
 
 # ======================================================================== setup
@@ -86,9 +87,15 @@ func rebuild(sim: Object, new_terrain_id: String = "") -> void:
 	queue_redraw()
 
 
+## Drop the terrain picture (hidden map: no image in memory, rebuilt when shown again).
+func invalidate() -> void:
+	map_texture = null
+
+
 func set_mode(m: int) -> void:
 	mode = clampi(m, Mode.OFF, Mode.BIG)
 	visible = mode != Mode.OFF
+	set_process(mode != Mode.OFF)  # hidden map costs nothing per frame
 	_popup = {}
 	_touches.clear()
 	_press_active = false

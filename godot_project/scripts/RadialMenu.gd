@@ -59,7 +59,7 @@ var fun_items: Array = [
 ]
 
 var world_items: Array = [
-	{"id": "survey_map",    "label": "MAP",           "accent": Color(0.36, 0.78, 0.52), "enabled": true},
+	{"id": "survey_map",    "label": "SHOW MAP",           "accent": Color(0.36, 0.78, 0.52), "enabled": true},
 	{"id": "time_of_day",   "label": "SKY: DAY",      "accent": Color(0.95, 0.56, 0.26), "enabled": true},
 	{"id": "fc_slowmo",     "label": "SLOW-MO",       "accent": Color(0.46, 0.62, 0.88), "enabled": true},
 	{"id": "pause_physics", "label": "PAUSE PHYSICS", "accent": Color(0.92, 0.36, 0.16), "enabled": true},
@@ -282,6 +282,14 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 	for it in world_items:
 		if str(it["id"]) == "time_of_day":
 			it["label"] = "SKY: %s" % tod_label
+	queue_redraw()
+
+## WORLD -> MAP is an on/off switch for the corner map (state saved by Main).
+func set_map_shown(shown: bool) -> void:
+	for it in world_items:
+		if str(it["id"]) == "survey_map":
+			it["label"] = "HIDE MAP" if shown else "SHOW MAP"
+			it["active"] = shown
 	queue_redraw()
 
 func get_all_menus() -> Array:

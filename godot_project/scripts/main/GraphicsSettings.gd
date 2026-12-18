@@ -34,6 +34,9 @@ func _load_persistent_settings() -> void:
 		main.show_cockpit_hud_gauges = bool(cfg.get_value("gameplay", "show_cockpit_hud_gauges", true))
 		main.photo_watermark_enabled = bool(cfg.get_value("gameplay", "photo_watermark_enabled", true))
 		main.mech_panel_auto_open = bool(cfg.get_value("gameplay", "mech_panel_auto_open", false))
+		# Migration 1: builds before 1.5.2 saved auto-open = ON as the old default; switch it off once.
+		if int(cfg.get_value("general", "settings_migration", 0)) < 1:
+			main.mech_panel_auto_open = false
 		main.drift_assist_mode = clampi(int(cfg.get_value("gameplay", "drift_assist", 0)), 0, 2)
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
@@ -122,6 +125,7 @@ func _save_persistent_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(Main.SETTINGS_CFG_PATH)
 	cfg.set_value("general", "language", main.language_code)
+	cfg.set_value("general", "settings_migration", 1)
 	cfg.set_value("gameplay", "physics_detail", main.physics_detail)
 	cfg.set_value("gameplay", "lite_prompt_dismissed", main.lite_prompt_dismissed)
 	cfg.set_value("gameplay", "camera_static", main.camera_static)

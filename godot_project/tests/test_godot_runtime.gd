@@ -914,9 +914,33 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	main._set_survey_map_mode(SurveyMap.Mode.OFF, false)
 	main.hud_root.visible = hud_was_visible
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(sm.markers_file))
-	# HUD layout slot (move / resize like the other HUD items)
+	# Radial WORLD -> MAP is a show/hide switch; hidden map holds no picture and does not process
 	main.hud_root.visible = true
 	main._set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+	main._on_radial_action("survey_map")
+	check(sm.mode == SurveyMap.Mode.OFF and main.survey_map_pref == 0 and not sm.is_processing(), "Radial MAP hides the map (remembered, no per-frame work)")
+	var map_item: Dictionary = {}
+	for it in main.radial_menu.world_items:
+		if str(it["id"]) == "survey_map":
+			map_item = it
+	check(str(map_item.get("label", "")) == "SHOW MAP", "Radial item now reads SHOW MAP")
+	main._rebuild_survey_map()
+	check(sm.map_texture == null and sm.mode == SurveyMap.Mode.OFF, "Hidden map is not rendered on terrain load")
+	main._on_radial_action("survey_map")
+	check(sm.mode == SurveyMap.Mode.SMALL and main.survey_map_pref == 1 and sm.map_texture != null and str(map_item.get("label", "")) == "HIDE MAP", "Radial MAP shows it again (picture built on demand)")
+	# A panel drawn over the corner map owns taps there (e.g. the commands panel close button)
+	var cp: Control = main.commands_panel
+	var cp_was: bool = cp.visible
+	var cp_rect := Rect2(cp.global_position, cp.size)
+	cp.visible = true
+	var over := Rect2(sm._small_rect.position + sm.global_position, sm._small_rect.size)
+	cp.global_position = over.position - Vector2(10, 10)
+	cp.size = over.size + Vector2(20, 20)
+	check(not main._survey_map_input(_touch(sm._small_rect.get_center(), true)) and sm.mode == SurveyMap.Mode.SMALL, "Tap on a panel above the corner map goes to the panel, not the map")
+	cp.visible = cp_was
+	cp.global_position = cp_rect.position
+	cp.size = cp_rect.size
+	# HUD layout slot (move / resize like the other HUD items)
 	var had_layout: bool = main.hud_custom_layout.has("map")
 	var saved_layout = main.hud_custom_layout.get("map", {}).duplicate() if had_layout else {}
 	var area: Rect2 = main.hud_root.get_global_rect()
