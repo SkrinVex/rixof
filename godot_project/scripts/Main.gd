@@ -529,6 +529,12 @@ var btn_snow_depth: Button = null
 ## Map selector SEASON row (SeasonPicker); applied on LOAD & DRIVE.
 var season_picker: HBoxContainer = null
 const SEASON_PICKER_SCRIPT := preload("res://scripts/main/SeasonPicker.gd")
+const RADIO_SCRIPT := preload("res://scripts/main/RadioPlayer.gd")
+const RADIO_PANEL_SCRIPT := preload("res://scripts/main/RadioPanel.gd")
+## Car radio (player's own music) + its in-car panel and the settings button.
+var radio: Node = null
+var radio_panel: PanelContainer = null
+var btn_radio_folder: Button = null
 var btn_frame_limit: Button = null
 var btn_fog_lights: Button = null
 var btn_beacons: Button = null
@@ -851,7 +857,11 @@ func _ready() -> void:
 		_ui_scroll_accum = 0.0
 		_cmd_scroll_accum = 0.0)
 	_setup_shaders()
+	radio = RADIO_SCRIPT.new()
+	add_child(radio)
+	radio.setup(self)
 	_load_persistent_settings()
+	radio.restore_library()
 	_apply_safe_area_and_theme()
 	_build_sandbox_overlays()
 	_build_garage_filters_and_mods_ui()
@@ -3222,6 +3232,20 @@ func _refuel_active_vehicle(amount_frac: float) -> void:
 	_show_hud_toast(("ЗАПРАВЛЕНО: %d%%" if language_code == "ru" else "REFUELED: %d%%") % pct, 2.0)
 	_refresh_vehicle_panel()
 
+func toggle_radio_panel() -> void:
+	if radio_panel == null and hud_root != null:
+		radio_panel = RADIO_PANEL_SCRIPT.new()
+		radio_panel.setup(self, radio)
+		hud_root.add_child(radio_panel)
+	if radio_panel == null:
+		return
+	if radio_panel.visible:
+		radio_panel.visible = false
+	else:
+		if tyres_panel != null:
+			tyres_panel.visible = false
+		radio_panel.open()
+
 func _ensure_tyres_panel() -> void:
 	_sandbox_panels._ensure_tyres_panel()
 
@@ -3646,6 +3670,8 @@ func _on_radial_action(action_id: String) -> void:
 				_show_hud_toast("CRUISE CONTROL: %d km/h" % int(round(float(cc.get("target_kmh", 30.0)))))
 			else:
 				_show_hud_toast("CRUISE CONTROL: OFF")
+		"radio":
+			toggle_radio_panel()
 		"tyre_psi":
 			_ensure_tyres_panel()
 			slowmo_dropdown.visible = false
@@ -5706,6 +5732,17 @@ func _process(delta: float) -> void:
 						open_door_frac = maxf(open_door_frac, float(cmd.get("progress", 0.0)))
 		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
 		vehicle_audio.update_acoustics(camera_mode == View.COCKPIT and not is_walking, _last_fpv_window_open, open_door_frac, cam_d, delta)
+		if radio != null and radio.has_tracks():
+			var radio_door := open_door_frac
+			if camera_mode != View.COCKPIT or is_walking:
+				if sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index()) != 0:
+					radio_door = 1.0
+				else:
+					for cmd in sim_node.get_vehicle_commands():
+						var rl := str(cmd.get("label", "")).to_lower()
+						if rl.find("door") != -1 or rl.find("двер") != -1:
+							radio_door = maxf(radio_door, float(cmd.get("progress", 0.0)))
+			radio.feed(delta, sim_node.get_vehicle_position(), camera_mode == View.COCKPIT and not is_walking, radio_door)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:

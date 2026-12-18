@@ -1048,6 +1048,17 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		main.tab_audio.add_child(main.btn_audio_acoustics)
 
+	if main.btn_radio_folder == null and main.tab_audio != null and main.radio != null:
+		main.btn_radio_folder = Button.new()
+		main.btn_radio_folder.name = "BtnRadioFolder"
+		main.btn_radio_folder.custom_minimum_size = Vector2(0, 44)
+		main.btn_radio_folder.add_theme_font_size_override("font_size", 14)
+		main.btn_radio_folder.clip_text = true
+		main._style_button(main.btn_radio_folder, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		main.btn_radio_folder.pressed.connect(func(): main.radio.pick_folder())
+		main.radio.library_changed.connect(_refresh_settings_labels)
+		main.tab_audio.add_child(main.btn_radio_folder)
+
 	_setup_settings_scroll()
 	_select_settings_tab(main.active_settings_tab)
 	main._apply_analog_pedals_mode()
@@ -1142,6 +1153,9 @@ func _refresh_settings_labels() -> void:
 		main.btn_audio_acoustics.text = "3D CABIN & DISTANCE ACOUSTICS: " + ("ON" if main.audio_acoustics_enabled else "OFF")
 	if main.btn_frame_limit != null:
 		main.btn_frame_limit.text = main._frame_limit_label()
+	if main.btn_radio_folder != null:
+		var rn: String = main.radio.source_name if not str(main.radio.source).is_empty() else ""
+		main.btn_radio_folder.text = Loc.t("RADIO MUSIC FOLDER: ", "ПАПКА С МУЗЫКОЙ ДЛЯ РАДИО: ") + (rn if not rn.is_empty() else (Loc.t("%d files", "%d файлов") % main.radio.tracks.size() if main.radio.has_tracks() else Loc.t("CHOOSE", "ВЫБРАТЬ")))
 	main._apply_analog_pedals_mode()
 	main.btn_gfx_preset.text = "QUALITY PRESET: " + Main.GFX_PRESET_LABELS[clampi(main.gfx_preset, 0, Main.GFX_PRESET_LABELS.size() - 1)]
 	main.btn_render_scale.text = "RENDER SCALE: " + Main.RENDER_SCALE_LABELS[clampi(main.render_scale_idx, 0, Main.RENDER_SCALE_LABELS.size() - 1)]

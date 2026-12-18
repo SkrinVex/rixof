@@ -1,0 +1,556 @@
+extends Node
+## Car radio: plays the player's own music (mp3 / ogg / wav) from a folder they pick.
+##
+## - PC: native folder dialog, files listed with DirAccess (sub-folders too).
+## - Android: the system folder picker (Storage Access Framework). No storage permission is
+##   needed (Google Play friendly): the picked tree is listed through DocumentsContract with
+##   JavaClassWrapper, its read grant is made persistent, and tracks are read as content:// URIs.
+##   "Add files" (multi-select picker) is the fallback when a folder cannot be listed.
+## - Sound: a 3D source in the active vehicle's cabin on its own "Radio" bus. Outside the car
+##   it is muffled while the doors are closed and clearer with a door open; inside it is full.
+##   Distance roll-off comes from the 3D player itself.
+
+signal library_changed()
+signal track_changed()
+signal state_changed()
+
+const EXTS := ["mp3", "ogg", "wav"]
+const BUS := "Radio"
+const MAX_TRACKS := 2000
+const MAX_DEPTH := 4
+
+enum Repeat { OFF, ALL, ONE }
+
+var main: Node
+var source := ""                 # folder path / tree URI, or "" (single files)
+var source_name := ""
+var tracks: Array = []           # [{name, path}]
+var index := -1
+var repeat := Repeat.ALL
+var shuffle := false
+var volume := 0.8                # 0..1
+var enabled := true              # radio switched on in the current vehicle
+
+var _player: AudioStreamPlayer3D
+var _lpf: AudioEffectLowPassFilter
+var _bus_idx := -1
+var _loading_path := ""
+var _load_task := -1
+var _loaded_stream: AudioStream = null
+var _paused_at := 0.0
+var _paused := true
+var _order: Array = []           # shuffle order of track indices
+var _muffle_cut := 20000.0
+var _muffle_db := 0.0
+var last_error := ""
+var _since_feed := 1.0
+
+
+func setup(m: Node) -> void:
+	main = m
+	name = "Radio"
+	_setup_bus()
+	_player = AudioStreamPlayer3D.new()
+	_player.name = "CarRadio"
+	_player.bus = BUS
+	_player.unit_size = 6.0
+	_player.max_distance = 90.0
+	_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_player.panning_strength = 0.6
+	_player.finished.connect(_on_finished)
+	add_child(_player)
+
+
+func _setup_bus() -> void:
+	_bus_idx = AudioServer.get_bus_index(BUS)
+	if _bus_idx < 0:
+		_bus_idx = AudioServer.bus_count
+		AudioServer.add_bus(_bus_idx)
+		AudioServer.set_bus_name(_bus_idx, BUS)
+		AudioServer.set_bus_send(_bus_idx, "Master")
+	_lpf = null
+	for i in AudioServer.get_bus_effect_count(_bus_idx):
+		if AudioServer.get_bus_effect(_bus_idx, i) is AudioEffectLowPassFilter:
+			_lpf = AudioServer.get_bus_effect(_bus_idx, i)
+	if _lpf == null:
+		_lpf = AudioEffectLowPassFilter.new()
+		_lpf.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(_bus_idx, _lpf, 0)
+
+
+# ----------------------------------------------------------------------------------- settings
+
+func load_cfg(cfg: ConfigFile) -> void:
+	source = str(cfg.get_value("radio", "source", ""))
+	source_name = str(cfg.get_value("radio", "source_name", ""))
+	repeat = clampi(int(cfg.get_value("radio", "repeat", Repeat.ALL)), 0, 2)
+	shuffle = bool(cfg.get_value("radio", "shuffle", false))
+	volume = clampf(float(cfg.get_value("radio", "volume", 0.8)), 0.0, 1.0)
+	var files: Array = cfg.get_value("radio", "files", [])
+	tracks.clear()
+	if source.is_empty():
+		for f in files:
+			tracks.append({"name": _title_of(str(f)), "path": str(f)})
+	index = clampi(int(cfg.get_value("radio", "index", 0)), -1, tracks.size() - 1)
+	_rebuild_order()
+
+
+func save_cfg(cfg: ConfigFile) -> void:
+	cfg.set_value("radio", "source", source)
+	cfg.set_value("radio", "source_name", source_name)
+	cfg.set_value("radio", "repeat", repeat)
+	cfg.set_value("radio", "shuffle", shuffle)
+	cfg.set_value("radio", "volume", volume)
+	cfg.set_value("radio", "index", index)
+	var files: Array = []
+	if source.is_empty():
+		for t in tracks:
+			files.append(t["path"])
+	cfg.set_value("radio", "files", files)
+
+
+func _save() -> void:
+	if main != null and main.has_method("_save_persistent_settings"):
+		main._save_persistent_settings()
+
+
+## After start-up / settings load: list the saved folder again (new songs show up).
+func restore_library() -> void:
+	if not source.is_empty():
+		_scan(source)
+
+
+# ------------------------------------------------------------------------------------ picking
+
+func pick_folder() -> void:
+	var title := Loc.t("Choose a music folder", "Выберите папку с музыкой")
+	DisplayServer.file_dialog_show(title, "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_DIR, PackedStringArray(),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_on_folder_picked.call_deferred(paths[0]))
+
+
+func pick_files() -> void:
+	var title := Loc.t("Choose music files", "Выберите музыкальные файлы")
+	DisplayServer.file_dialog_show(title, "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
+		PackedStringArray(["*.mp3, *.ogg, *.wav ; " + Loc.t("Music", "Музыка")]),
+		func(ok: bool, paths: PackedStringArray, _f: int):
+			if ok and not paths.is_empty():
+				_on_files_picked.call_deferred(paths))
+
+
+func _on_folder_picked(path: String) -> void:
+	if _scan(path):
+		source = path
+		source_name = _folder_title(path)
+		index = 0 if not tracks.is_empty() else -1
+		_rebuild_order()
+		_save()
+		if enabled and not tracks.is_empty():
+			play_index(_order[0] if shuffle else 0)
+
+
+func _on_files_picked(paths: PackedStringArray) -> void:
+	if not source.is_empty():
+		source = ""
+		source_name = ""
+		tracks.clear()
+	for p in paths:
+		if EXTS.has(_ext_of(p)) or p.begins_with("content://"):
+			if OS.get_name() == "Android":
+				_android_persist(p)
+			tracks.append({"name": _title_of(p), "path": p})
+	tracks = tracks.slice(0, MAX_TRACKS)
+	_rebuild_order()
+	library_changed.emit()
+	_save()
+	if enabled and index < 0 and not tracks.is_empty():
+		play_index(0)
+
+
+func clear_library() -> void:
+	stop()
+	source = ""
+	source_name = ""
+	tracks.clear()
+	index = -1
+	_rebuild_order()
+	library_changed.emit()
+	_save()
+
+
+func _scan(path: String) -> bool:
+	var found: Array = []
+	last_error = ""
+	if path.begins_with("content://"):
+		found = _android_list_tree(path)
+	else:
+		_list_dir(path, "", 0, found)
+	if found.is_empty():
+		if last_error.is_empty():
+			last_error = Loc.t("No mp3 / ogg / wav files in this folder", "В этой папке нет файлов mp3 / ogg / wav")
+		library_changed.emit()
+		return false
+	found.sort_custom(func(a, b): return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
+	tracks = found.slice(0, MAX_TRACKS)
+	if index >= tracks.size():
+		index = 0
+	_rebuild_order()
+	library_changed.emit()
+	return true
+
+
+func _list_dir(dir: String, rel: String, depth: int, out: Array) -> void:
+	var d := DirAccess.open(dir)
+	if d == null:
+		last_error = Loc.t("Cannot open the folder", "Не удалось открыть папку")
+		return
+	for f in d.get_files():
+		if out.size() >= MAX_TRACKS:
+			return
+		if EXTS.has(f.get_extension().to_lower()):
+			out.append({"name": _title_of(f), "path": dir.path_join(f)})
+	if depth < MAX_DEPTH:
+		for sub in d.get_directories():
+			if not sub.begins_with("."):
+				_list_dir(dir.path_join(sub), rel.path_join(sub), depth + 1, out)
+
+
+# ------------------------------------------------------------------- Android (Storage Access)
+
+static func _java_ok(stage: String) -> bool:
+	var ex: Variant = JavaClassWrapper.get_exception()
+	if ex != null:
+		push_warning("[Radio] Java exception in %s: %s" % [stage, str(ex)])
+		return false
+	return true
+
+
+func _android_ctx() -> Variant:
+	if not Engine.has_singleton("AndroidRuntime"):
+		return null
+	var rt: Variant = Engine.get_singleton("AndroidRuntime")
+	var ctx: Variant = rt.getActivity()
+	if ctx == null:
+		ctx = rt.getApplicationContext()
+	return ctx
+
+
+## Keep read access to a picked tree / file after the app restarts.
+func _android_persist(uri_str: String) -> void:
+	var ctx: Variant = _android_ctx()
+	if ctx == null:
+		return
+	var Uri: Variant = JavaClassWrapper.wrap("android.net.Uri")
+	var resolver: Variant = ctx.getContentResolver()
+	if Uri == null or resolver == null:
+		return
+	var u: Variant = Uri.parse(uri_str)
+	resolver.takePersistableUriPermission(u, 1)   # Intent.FLAG_GRANT_READ_URI_PERMISSION
+	_java_ok("takePersistableUriPermission")
+
+
+## Audio files of a SAF tree (recursively): [{name, path}] with content:// document URIs.
+func _android_list_tree(tree_uri: String) -> Array:
+	var out: Array = []
+	var ctx: Variant = _android_ctx()
+	if ctx == null:
+		last_error = "AndroidRuntime unavailable"
+		return out
+	var Uri: Variant = JavaClassWrapper.wrap("android.net.Uri")
+	var DC: Variant = JavaClassWrapper.wrap("android.provider.DocumentsContract")
+	var resolver: Variant = ctx.getContentResolver()
+	if Uri == null or DC == null or resolver == null:
+		last_error = "DocumentsContract unavailable"
+		return out
+	_android_persist(tree_uri)
+	var tree: Variant = Uri.parse(tree_uri)
+	var root_id: Variant = DC.getTreeDocumentId(tree)
+	if not _java_ok("getTreeDocumentId") or root_id == null:
+		last_error = Loc.t("Cannot read the folder", "Не удалось прочитать папку")
+		return out
+	var stack: Array = [[str(root_id), 0]]
+	var proj := PackedStringArray(["document_id", "_display_name", "mime_type"])
+	while not stack.is_empty() and out.size() < MAX_TRACKS:
+		var item: Array = stack.pop_back()
+		var kids: Variant = DC.buildChildDocumentsUriUsingTree(tree, str(item[0]))
+		if not _java_ok("buildChildDocumentsUriUsingTree"):
+			continue
+		var cur: Variant = resolver.query(kids, proj, "", PackedStringArray(), "")
+		if not _java_ok("query") or cur == null:
+			last_error = Loc.t("Cannot read the folder", "Не удалось прочитать папку")
+			continue
+		while cur.moveToNext():
+			var doc_id := str(cur.getString(0))
+			var nm := str(cur.getString(1))
+			var mime := str(cur.getString(2))
+			if mime == "vnd.android.document/directory":
+				if int(item[1]) < MAX_DEPTH:
+					stack.append([doc_id, int(item[1]) + 1])
+			elif EXTS.has(nm.get_extension().to_lower()) or mime.begins_with("audio/"):
+				var doc: Variant = DC.buildDocumentUriUsingTree(tree, doc_id)
+				if _java_ok("buildDocumentUriUsingTree") and doc != null:
+					out.append({"name": _title_of(nm), "path": str(doc.toString()), "ext": nm.get_extension().to_lower()})
+		cur.close()
+		_java_ok("cursor")
+	return out
+
+
+# ----------------------------------------------------------------------------------- playback
+
+func has_tracks() -> bool:
+	return not tracks.is_empty()
+
+
+func is_playing() -> bool:
+	return not _paused and (_player.playing or not _loading_path.is_empty())
+
+
+func current_title() -> String:
+	if index < 0 or index >= tracks.size():
+		return ""
+	return str(tracks[index]["name"])
+
+
+func play_pos() -> float:
+	if _player.stream == null:
+		return 0.0
+	return _paused_at if _paused else _player.get_playback_position()
+
+
+func length() -> float:
+	return _player.stream.get_length() if _player.stream != null else 0.0
+
+
+func toggle() -> void:
+	if is_playing():
+		pause()
+	else:
+		play()
+
+
+func play() -> void:
+	if tracks.is_empty():
+		return
+	enabled = true
+	if _player.stream != null and index >= 0 and _loading_path.is_empty():
+		_paused = false
+		_player.play(_paused_at)
+		state_changed.emit()
+	else:
+		play_index(maxi(index, 0))
+
+
+func pause() -> void:
+	if _player.playing:
+		_paused_at = _player.get_playback_position()
+	_player.stop()
+	_paused = true
+	state_changed.emit()
+
+
+func stop() -> void:
+	_player.stop()
+	_player.stream = null
+	_paused = true
+	_paused_at = 0.0
+	_loading_path = ""
+	state_changed.emit()
+
+
+func next(manual := true) -> void:
+	if tracks.is_empty():
+		return
+	if not manual and repeat == Repeat.ONE:
+		play_index(index)
+		return
+	var pos := _order.find(index)
+	pos += 1
+	if pos >= _order.size():
+		if not manual and repeat == Repeat.OFF:
+			stop()
+			return
+		pos = 0
+	play_index(_order[pos])
+
+
+func prev() -> void:
+	if tracks.is_empty():
+		return
+	# Like every player: past the first few seconds "previous" restarts the song.
+	if play_pos() > 4.0:
+		seek(0.0)
+		return
+	var pos := _order.find(index) - 1
+	if pos < 0:
+		pos = _order.size() - 1
+	play_index(_order[pos])
+
+
+func seek(sec: float) -> void:
+	if _player.stream == null:
+		return
+	sec = clampf(sec, 0.0, maxf(length() - 0.2, 0.0))
+	if _paused:
+		_paused_at = sec
+	else:
+		_player.seek(sec)
+	state_changed.emit()
+
+
+func cycle_repeat() -> void:
+	repeat = (repeat + 1) % 3
+	_save()
+	state_changed.emit()
+
+
+func toggle_shuffle() -> void:
+	shuffle = not shuffle
+	_rebuild_order()
+	_save()
+	state_changed.emit()
+
+
+func set_volume(v: float, persist := false) -> void:
+	volume = clampf(v, 0.0, 1.0)
+	if persist:
+		_save()
+
+
+func play_index(i: int) -> void:
+	if i < 0 or i >= tracks.size():
+		return
+	index = i
+	enabled = true
+	_paused = false
+	_paused_at = 0.0
+	_player.stop()
+	_loading_path = str(tracks[i]["path"])
+	var ext := str(tracks[i].get("ext", _ext_of(_loading_path)))
+	var path := _loading_path
+	_loaded_stream = null
+	# Reading a song (a few MB, maybe from a content provider) off the main thread.
+	_load_task = WorkerThreadPool.add_task(func(): _loaded_stream = _load_stream(path, ext))
+	track_changed.emit()
+	state_changed.emit()
+
+
+static func _load_stream(path: String, ext: String) -> AudioStream:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		return null
+	if ext.is_empty():
+		ext = _sniff_ext(bytes)
+	match ext:
+		"mp3":
+			return AudioStreamMP3.load_from_buffer(bytes)
+		"ogg":
+			return AudioStreamOggVorbis.load_from_buffer(bytes)
+		"wav":
+			return AudioStreamWAV.load_from_buffer(bytes)
+	return null
+
+
+static func _sniff_ext(b: PackedByteArray) -> String:
+	if b.size() < 4:
+		return ""
+	if b[0] == 0x4F and b[1] == 0x67 and b[2] == 0x67 and b[3] == 0x53:
+		return "ogg"
+	if b[0] == 0x52 and b[1] == 0x49 and b[2] == 0x46 and b[3] == 0x46:
+		return "wav"
+	return "mp3"
+
+
+func _poll_loading() -> void:
+	if _load_task < 0 or not WorkerThreadPool.is_task_completed(_load_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_load_task)
+	_load_task = -1
+	var want := _loading_path
+	_loading_path = ""
+	if index < 0 or index >= tracks.size() or str(tracks[index]["path"]) != want:
+		return   # switched again meanwhile
+	if _loaded_stream == null:
+		last_error = Loc.t("Cannot play: ", "Не удалось воспроизвести: ") + current_title()
+		if main != null and main.has_method("_show_hud_toast"):
+			main._show_hud_toast(last_error, 2.0)
+		state_changed.emit()
+		return
+	_player.stream = _loaded_stream
+	_loaded_stream = null
+	if not _paused:
+		_player.play(_paused_at)
+	_save()
+	state_changed.emit()
+
+
+func _on_finished() -> void:
+	if not _paused:
+		next(false)
+
+
+func _rebuild_order() -> void:
+	_order = range(tracks.size())
+	if shuffle:
+		_order.shuffle()
+		var at := _order.find(index)
+		if at > 0:   # keep the current song first so the next one is a new pick
+			_order.remove_at(at)
+			_order.insert(0, index)
+
+
+# ------------------------------------------------------------------------------- per frame
+
+func _process(delta: float) -> void:
+	_poll_loading()
+	# Main feeds the vehicle every frame while one is driven; no feed (menu, map loading)
+	# means there is no car to play in, so the radio goes quiet.
+	_since_feed += delta
+	_player.stream_paused = _since_feed > 0.4
+
+
+## Keeps the radio in the active vehicle's cabin and shapes how it sounds from where the
+## camera is: inside = full; outside = muffled behind closed doors, clearer with one open.
+func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float) -> void:
+	_since_feed = 0.0
+	_player.global_position = vehicle_pos + Vector3(0.0, 0.9, 0.0)
+	var cut := 20000.0
+	var db := 0.0
+	if not inside:
+		var open := clampf(door_open, 0.0, 1.0)
+		cut = lerpf(1100.0, 9000.0, open)
+		db = lerpf(-7.0, -1.5, open)
+	var a := clampf(delta * 8.0, 0.05, 1.0)
+	_muffle_cut = lerpf(_muffle_cut, cut, a)
+	_muffle_db = lerpf(_muffle_db, db, a)
+	_lpf.cutoff_hz = _muffle_cut
+	_player.volume_db = linear_to_db(maxf(volume, 0.0001)) + _muffle_db
+	# Inside the cabin the radio surrounds you instead of coming from a point.
+	_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED if inside else AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_player.panning_strength = 0.15 if inside else 0.6
+
+
+# ------------------------------------------------------------------------------------ helpers
+
+static func _ext_of(p: String) -> String:
+	if p.begins_with("content://"):
+		return ""
+	return p.get_extension().to_lower()
+
+
+static func _title_of(p: String) -> String:
+	var n := p
+	if n.begins_with("content://"):
+		n = n.uri_decode().get_file()
+		if n.contains(":"):
+			n = n.get_slice(":", n.get_slice_count(":") - 1).get_file()
+	else:
+		n = n.get_file()
+	return n.get_basename() if EXTS.has(n.get_extension().to_lower()) else n
+
+
+static func _folder_title(p: String) -> String:
+	if p.begins_with("content://"):
+		var d := p.uri_decode()
+		return d.get_slice(":", d.get_slice_count(":") - 1).get_file() if d.contains(":") else d.get_file()
+	return p.trim_suffix("/").get_file()

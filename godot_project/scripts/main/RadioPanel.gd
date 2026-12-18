@@ -1,0 +1,221 @@
+extends PanelContainer
+## In-car media player panel for RadioPlayer: song, seek bar, transport, repeat / shuffle,
+## volume, track list and the music source (folder or files).
+
+var main: Node
+var radio: Node
+
+var _lbl_src: Label
+var _lbl_title: Label
+var _lbl_time: Label
+var _seek: HSlider
+var _btn_play: Button
+var _btn_repeat: Button
+var _btn_shuffle: Button
+var _vol: HSlider
+var _list: ItemList
+var _lbl_hint: Label
+var _seeking := false
+var _list_rev := -1
+
+
+func setup(m: Node, r: Node) -> void:
+	main = m
+	radio = r
+	name = "RadioPanel"
+	visible = false
+	anchor_left = 1.0
+	anchor_right = 1.0
+	offset_left = -376.0
+	offset_right = -14.0
+	offset_top = 66.0
+	offset_bottom = 520.0
+	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.95), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
+	_lbl_src = _label("", 14, Color(0.95, 0.97, 1.0))
+	_lbl_src.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_src.clip_text = true
+	hdr.add_child(_lbl_src)
+	var bx := _button("X", Vector2(32, 28))
+	bx.pressed.connect(func(): visible = false)
+	hdr.add_child(bx)
+
+	_lbl_title = _label("", 16, Color(1.0, 0.86, 0.48))
+	_lbl_title.name = "RadioTitle"
+	_lbl_title.clip_text = true
+	vb.add_child(_lbl_title)
+
+	var seek_row := HBoxContainer.new()
+	vb.add_child(seek_row)
+	_seek = HSlider.new()
+	_seek.name = "RadioSeek"
+	_seek.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_seek.custom_minimum_size = Vector2(0, 26)
+	_seek.step = 0.5
+	_seek.drag_started.connect(func(): _seeking = true)
+	_seek.drag_ended.connect(func(_c: bool):
+		_seeking = false
+		radio.seek(_seek.value))
+	seek_row.add_child(_seek)
+	_lbl_time = _label("0:00 / 0:00", 12, Color(0.75, 0.80, 0.88))
+	_lbl_time.custom_minimum_size = Vector2(86, 0)
+	_lbl_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	seek_row.add_child(_lbl_time)
+
+	var tr := HBoxContainer.new()
+	tr.add_theme_constant_override("separation", 6)
+	vb.add_child(tr)
+	var bprev := _button("|<<", Vector2(56, 40))
+	bprev.name = "RadioPrev"
+	bprev.pressed.connect(func(): radio.prev())
+	tr.add_child(bprev)
+	_btn_play = _button(">", Vector2(0, 40))
+	_btn_play.name = "RadioPlay"
+	_btn_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_play.pressed.connect(func(): radio.toggle())
+	tr.add_child(_btn_play)
+	var bnext := _button(">>|", Vector2(56, 40))
+	bnext.name = "RadioNext"
+	bnext.pressed.connect(func(): radio.next())
+	tr.add_child(bnext)
+
+	var modes := HBoxContainer.new()
+	modes.add_theme_constant_override("separation", 6)
+	vb.add_child(modes)
+	_btn_repeat = _button("", Vector2(0, 34))
+	_btn_repeat.name = "RadioRepeat"
+	_btn_repeat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_repeat.pressed.connect(func(): radio.cycle_repeat())
+	modes.add_child(_btn_repeat)
+	_btn_shuffle = _button("", Vector2(0, 34))
+	_btn_shuffle.name = "RadioShuffle"
+	_btn_shuffle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_shuffle.pressed.connect(func(): radio.toggle_shuffle())
+	modes.add_child(_btn_shuffle)
+
+	var vol_row := HBoxContainer.new()
+	vb.add_child(vol_row)
+	vol_row.add_child(_label(Loc.t("VOLUME", "ГРОМКОСТЬ"), 12, Color(0.75, 0.80, 0.88)))
+	_vol = HSlider.new()
+	_vol.name = "RadioVolume"
+	_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vol.custom_minimum_size = Vector2(0, 26)
+	_vol.min_value = 0.0
+	_vol.max_value = 1.0
+	_vol.step = 0.02
+	_vol.value = radio.volume
+	_vol.value_changed.connect(func(v: float): radio.set_volume(v))
+	_vol.drag_ended.connect(func(_c: bool): radio.set_volume(_vol.value, true))
+	vol_row.add_child(_vol)
+
+	_list = ItemList.new()
+	_list.name = "RadioList"
+	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_list.custom_minimum_size = Vector2(0, 120)
+	_list.add_theme_font_size_override("font_size", 13)
+	_list.item_clicked.connect(func(i: int, _p: Vector2, _b: int): radio.play_index(i))
+	vb.add_child(_list)
+
+	_lbl_hint = _label("", 12, Color(0.75, 0.80, 0.88))
+	_lbl_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_lbl_hint)
+
+	var src := HBoxContainer.new()
+	src.add_theme_constant_override("separation", 6)
+	vb.add_child(src)
+	var bdir := _button(Loc.t("FOLDER", "ПАПКА"), Vector2(0, 36))
+	bdir.name = "RadioPickFolder"
+	bdir.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bdir.pressed.connect(func(): radio.pick_folder())
+	src.add_child(bdir)
+	var bfiles := _button(Loc.t("FILES", "ФАЙЛЫ"), Vector2(0, 36))
+	bfiles.name = "RadioPickFiles"
+	bfiles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bfiles.pressed.connect(func(): radio.pick_files())
+	src.add_child(bfiles)
+	var bclr := _button(Loc.t("CLEAR", "СБРОС"), Vector2(70, 36))
+	bclr.pressed.connect(func(): radio.clear_library())
+	src.add_child(bclr)
+
+	radio.library_changed.connect(_refresh_list)
+	radio.track_changed.connect(_refresh_list)
+	radio.state_changed.connect(refresh)
+	_refresh_list()
+
+
+func _label(t: String, fs: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+
+func _button(t: String, min_size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.custom_minimum_size = min_size
+	b.add_theme_font_size_override("font_size", 14)
+	main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
+	b.focus_mode = Control.FOCUS_NONE
+	return b
+
+
+func open() -> void:
+	visible = true
+	_refresh_list()
+
+
+func _refresh_list() -> void:
+	if _list == null:
+		return
+	_list.clear()
+	for t in radio.tracks:
+		_list.add_item(str(t["name"]))
+	if radio.index >= 0 and radio.index < _list.item_count:
+		_list.select(radio.index)
+		_list.ensure_current_is_visible()
+	refresh()
+
+
+func refresh() -> void:
+	if _lbl_src == null:
+		return
+	var src_name: String = radio.source_name if not str(radio.source).is_empty() else (Loc.t("My files", "Мои файлы") if radio.has_tracks() else "")
+	_lbl_src.text = Loc.t("RADIO", "РАДИО") + ("  •  " + src_name if not src_name.is_empty() else "")
+	var title: String = radio.current_title()
+	_lbl_title.text = title if not title.is_empty() else Loc.t("No song", "Нет песни")
+	_btn_play.text = "||" if radio.is_playing() else ">"
+	_btn_repeat.text = [Loc.t("REPEAT: OFF", "ПОВТОР: НЕТ"), Loc.t("REPEAT: ALL", "ПОВТОР: ВСЕ"), Loc.t("REPEAT: ONE", "ПОВТОР: ОДНА")][radio.repeat]
+	_btn_shuffle.text = Loc.t("SHUFFLE: ", "ПЕРЕМЕШАТЬ: ") + (Loc.t("ON", "ВКЛ") if radio.shuffle else Loc.t("OFF", "ВЫКЛ"))
+	if not radio.has_tracks():
+		_lbl_hint.text = radio.last_error if not str(radio.last_error).is_empty() else Loc.t(
+			"Pick a folder with your music (mp3, ogg, wav). It plays in the car: loud inside, muffled outside, clearer with a door open.",
+			"Выберите папку со своей музыкой (mp3, ogg, wav). Играет в машине: в салоне громко, снаружи глухо, с открытой дверью — чище.")
+	else:
+		_lbl_hint.text = "%d %s" % [radio.tracks.size(), Loc.ru_plural(radio.tracks.size(), "песня", "песни", "песен") if Loc.is_ru() else "songs"]
+
+
+func _process(_delta: float) -> void:
+	if not visible or radio == null:
+		return
+	var ln: float = radio.length()
+	var pos: float = radio.play_pos()
+	_seek.max_value = maxf(ln, 1.0)
+	if not _seeking:
+		_seek.set_value_no_signal(pos)
+	_lbl_time.text = "%s / %s" % [_fmt(_seek.value if _seeking else pos), _fmt(ln)]
+	var want := "||" if radio.is_playing() else ">"
+	if _btn_play.text != want:
+		_btn_play.text = want
+
+
+static func _fmt(s: float) -> String:
+	var t := int(s)
+	return "%d:%02d" % [t / 60, t % 60]

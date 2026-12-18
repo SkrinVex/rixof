@@ -240,6 +240,7 @@ const EN_TO_RU := {
 	"ENGINE": "МОТОР",
 	"DRIVETRAIN": "ПРИВОД",
 	"CRUISE": "КРУИЗ",
+	"RADIO": "РАДИО",
 	"COMMANDS": "КОМАНДЫ",
 	"COUPLERS": "СЦЕПКИ",
 	"TOW / TIES": "ТРОС / РЕМНИ",

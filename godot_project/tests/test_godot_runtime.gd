@@ -697,6 +697,7 @@ end
 	await _test_lamp_signature(main, sim)
 	await _test_loading_screen(main)
 	await _test_winter_mode(main)
+	await _test_radio(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -834,6 +835,60 @@ func _test_loading_screen(main: Node) -> void:
 	main.btn_map_load.emit_signal("pressed")
 	check(not main.loading_async, "Same map + vehicle present: Load & Play skips the loading screen")
 	main._set_app_state(prev_state)
+
+func _test_radio(main: Node) -> void:
+	print("\n--- SUITE: Car radio ---")
+	var radio: Node = main.radio
+	check(radio != null and AudioServer.get_bus_index("Radio") >= 0, "Radio: player + Radio bus created")
+	var dir := OS.get_user_data_dir().path_join("_radio_test")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("sub"))
+	for nm in ["b_song.wav", "sub/a_song.wav", "c_song.wav"]:
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = 22050
+		var pcm := PackedByteArray()
+		pcm.resize(22050 * 2 * 3)   # 3 s
+		for i in range(0, pcm.size(), 2):
+			pcm.encode_s16(i, int(sin(float(i) * 0.05) * 8000.0))
+		w.data = pcm
+		w.save_to_wav(dir.path_join(nm))
+	FileAccess.open(dir.path_join("notes.txt"), FileAccess.WRITE).store_string("x")
+	radio._on_folder_picked(dir)
+	check(radio.tracks.size() == 3, "Radio: folder scan finds 3 wav songs (sub-folder too, txt skipped) — got %d" % radio.tracks.size())
+	check(radio.current_title() != "", "Radio: a song is selected after picking a folder")
+	await _wait_seconds(0.6)
+	radio.feed(0.1, Vector3.ZERO, true, 0.0)
+	await _wait(2)
+	check(radio._player.stream != null and radio.is_playing(), "Radio: song loaded off-thread and playing")
+	check(radio.length() > 2.5, "Radio: length known (%.1f s)" % radio.length())
+	radio.seek(1.5)
+	check(absf(radio.play_pos() - 1.5) < 0.4, "Radio: seek works")
+	var first: int = radio.index
+	radio.next()
+	check(radio.index != first, "Radio: next track")
+	radio.prev()
+	check(radio.index == first, "Radio: previous track")
+	radio.cycle_repeat()
+	check(radio.repeat == radio.Repeat.ONE, "Radio: repeat cycles ALL -> ONE")
+	for i in 30:
+		radio.feed(0.1, Vector3.ZERO, false, 0.0)
+	check(radio._lpf.cutoff_hz < 1500.0, "Radio: muffled outside with doors closed (%.0f Hz)" % radio._lpf.cutoff_hz)
+	for i in 30:
+		radio.feed(0.1, Vector3.ZERO, false, 1.0)
+	check(radio._lpf.cutoff_hz > 7000.0, "Radio: clearer with a door open (%.0f Hz)" % radio._lpf.cutoff_hz)
+	for i in 30:
+		radio.feed(0.1, Vector3.ZERO, true, 0.0)
+	check(radio._lpf.cutoff_hz > 15000.0, "Radio: full sound inside the cabin")
+	main.toggle_radio_panel()
+	await _wait(2)
+	check(main.radio_panel != null and main.radio_panel.visible and main.radio_panel.find_child("RadioList", true, false) != null, "Radio: panel opens from the radial action")
+	main.toggle_radio_panel()
+	radio.clear_library()
+	check(not radio.has_tracks() and not radio.is_playing(), "Radio: clearing the library stops it")
+	for nm in ["b_song.wav", "sub/a_song.wav", "c_song.wav", "notes.txt"]:
+		DirAccess.remove_absolute(dir.path_join(nm))
+	DirAccess.remove_absolute(dir.path_join("sub"))
+	DirAccess.remove_absolute(dir)
 
 func _test_winter_mode(main: Node) -> void:
 	print("\n--- SUITE: Winter mode ---")

@@ -35,6 +35,7 @@ var drive_items: Array = [
 	{"id": "vehicle_panel", "label": "ENGINE",      "accent": Color(0.96, 0.64, 0.14), "enabled": true},
 	{"id": "cruise",        "label": "CRUISE",      "accent": Color(0.28, 0.82, 0.56), "enabled": true},
 	{"id": "tyre_psi",      "label": "TYRES 50PSI", "accent": Color(0.58, 0.68, 0.86), "enabled": true},
+	{"id": "radio",         "label": "RADIO",       "accent": Color(0.92, 0.42, 0.62), "enabled": true},
 ]
 
 var lights_items: Array = [
@@ -299,7 +300,7 @@ func has_icon_for(id: String) -> bool:
 	return id in [
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
-		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi",
+		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
@@ -517,6 +518,14 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_arc(p + Vector2(0, 2.0), 8.5, deg_to_rad(180.0), deg_to_rad(360.0), 14, col, sw, true)
 			draw_line(p + Vector2(0, 2.0), p + Vector2(5.5, -4.5), col, sw, true)
 			draw_circle(p + Vector2(0, 2.0), 2.0, col)
+		"radio":
+			# Car radio: speaker box with a note-ish cone and waves
+			draw_rect(Rect2(p.x - 9.0, p.y - 5.5, 18.0, 11.0), col, false, sw - 0.2)
+			draw_circle(p + Vector2(-3.5, 0.0), 3.0, col, false, sw - 0.4)
+			draw_line(p + Vector2(2.5, -2.5), p + Vector2(6.5, -2.5), col, sw - 0.6, true)
+			draw_line(p + Vector2(2.5, 0.5), p + Vector2(6.5, 0.5), col, sw - 0.6, true)
+			draw_line(p + Vector2(2.5, 3.0), p + Vector2(6.5, 3.0), col, sw - 0.6, true)
+			draw_line(p + Vector2(-6.0, -5.5), p + Vector2(4.0, -10.0), col, sw - 0.6, true)
 		"tyre_psi":
 			# Tire profile with inner rim
 			draw_circle(p, 8.8, col, false, sw + 0.4)
