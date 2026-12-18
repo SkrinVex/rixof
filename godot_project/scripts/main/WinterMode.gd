@@ -27,7 +27,7 @@ var _snowfall: GPUParticles3D = null
 var applied := false
 
 ## Deep snow depth per level (Main.snow_depth_level): none, thin, medium, deep drifts.
-const DEPTHS := [0.0, 0.10, 0.22, 0.38]
+const DEPTHS := [0.0, 0.10, 0.25, 0.50]
 var _deep_info := PackedFloat32Array()   # SnowField base info (empty = no deep snow)
 var _base_tex: ImageTexture = null
 var _surface: MeshInstance3D = null
@@ -56,9 +56,20 @@ float snow_mask(vec3 wn, vec3 wp, float road, float foliage, out float fine) {
 	float up = smoothstep(0.42, 0.80, wn.y + (big - 0.5) * 0.36 + (fine - 0.5) * 0.12);
 	// Leaves / needles are mostly crossed vertical cards: their normals say nothing about "top",
 	// so they get small clumps of snow everywhere, a little more on the upward-facing ones.
-	float clump = texture(snow_noise, (wp.xz + wp.yy * 0.7) * 0.55).r;
-	up = mix(up, max(up * 0.8, smoothstep(0.52, 0.64, clump + abs(wn.y) * 0.10)), foliage);
-	float c = up * mix(1.0, 0.55 + 0.40 * big, road) * mix(1.0, 0.75, foliage);
+	// The clump pattern is 3D (three projections averaged): a 2D one smeared into long diagonal
+	// streaks on the vertical cards. Far away, where it would shimmer, it evens out to a light
+	// dusting.
+	vec3 cp = wp * 0.32;
+	float clump = (texture(snow_noise, cp.xz).r + texture(snow_noise, cp.xy + vec2(0.31, 0.17)).r
+		+ texture(snow_noise, cp.zy + vec2(0.63, 0.41)).r) * (1.0 / 3.0);
+	float clump_cov = smoothstep(0.50, 0.58, clump + abs(wn.y) * 0.08);
+	float far_f = smoothstep(0.12, 0.45, length(fwidth(cp)));
+	clump_cov = mix(clump_cov, 0.38, far_f);
+	up = mix(up, max(up * 0.8, clump_cov), foliage);
+	// Roads: rolled, dirty crust with the asphalt showing through in patches (wheel-worn), not a
+	// clean white sheet.
+	float worn = smoothstep(0.35, 0.70, big * 0.65 + fine * 0.55);
+	float c = up * mix(1.0, mix(0.85, 0.30, worn), road) * mix(1.0, 0.75, foliage);
 	return clamp(c * snow_amount, 0.0, 1.0);
 }
 
@@ -66,8 +77,8 @@ vec3 snow_albedo(vec3 base, float road, float fine) {
 	vec3 s = mix(vec3(0.66, 0.70, 0.76), vec3(0.80, 0.83, 0.88), fine);
 	// Rolled road snow: matte, slightly warm off-white with grit from the road under it; not the
 	// smooth blue-grey that reads as ice.
-	vec3 rolled = s * vec3(0.95, 0.93, 0.89) * (0.90 + 0.16 * fine);
-	return mix(s, mix(rolled, base, 0.20), road);
+	vec3 rolled = s * vec3(0.86, 0.84, 0.80) * (0.82 + 0.16 * fine);
+	return mix(s, mix(rolled, base, 0.30), road);
 }
 
 // Grey, unsaturated, not-bright ground reads as road / gravel / concrete.
@@ -501,7 +512,7 @@ func deep_active() -> bool:
 func _window_cells() -> int:
 	if OS.has_feature("mobile") or int(main.gfx_preset) <= 1:
 		return 129    # 32 m
-	return 193        # 48 m
+	return 257        # 64 m: the terrain mesh beyond it is too coarse for small drifts
 
 
 func _set_surface(on: bool) -> void:
@@ -667,6 +678,33 @@ func _update_snowfall_node() -> void:
 	_snowfall.emitting = true
 
 
+## Flakes live in a box around the camera: each one is drawn at its position wrapped into that
+## box, so the snowfall surrounds the camera at any speed (a car at 150 km/h never leaves the
+## flakes behind) while each flake still drifts and falls in the world. Flakes fade near the box
+## faces so the wrap is not visible.
+const SNOWFALL_BOX := Vector3(22.0, 14.0, 22.0)
+const SNOWFALL_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform sampler2D flake_tex : filter_linear;
+uniform vec3 box = vec3(22.0, 14.0, 22.0);
+varying float v_fade;
+void vertex() {
+	vec3 cam = INV_VIEW_MATRIX[3].xyz;
+	vec3 rel = MODEL_MATRIX[3].xyz - cam;
+	rel = mod(rel + box, 2.0 * box) - box;
+	float sc = length(MODEL_MATRIX[0].xyz);
+	vec3 world = cam + rel + (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * sc;
+	POSITION = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(world, 1.0));
+	vec3 e = abs(rel) / box;
+	v_fade = 1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)));
+}
+void fragment() {
+	ALBEDO = vec3(0.97, 0.98, 1.0);
+	ALPHA = texture(flake_tex, UV).a * COLOR.a * v_fade;
+}
+"""
+
 func _make_snowfall() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.name = "WinterSnowfall"
@@ -674,7 +712,8 @@ func _make_snowfall() -> GPUParticles3D:
 	p.lifetime = 10.0
 	p.preprocess = 10.0
 	p.fixed_fps = 30
-	p.visibility_aabb = AABB(Vector3(-60, -60, -60), Vector3(120, 120, 120))
+	# Drawn positions are wrapped around the camera (shader), so never cull the system.
+	p.visibility_aabb = AABB(Vector3(-5000, -5000, -5000), Vector3(10000, 10000, 10000))
 	p.layers = SNOWFALL_LAYER
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pm := ParticleProcessMaterial.new()
@@ -690,11 +729,6 @@ func _make_snowfall() -> GPUParticles3D:
 	p.process_material = pm
 	var q := QuadMesh.new()
 	q.size = Vector2(0.12, 0.12)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.97, 0.98, 1.0, 1.0)
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
 	g.set_color(1, Color(1, 1, 1, 0))
@@ -706,8 +740,12 @@ func _make_snowfall() -> GPUParticles3D:
 	gt.fill_to = Vector2(0.5, 0.0)
 	gt.width = 32
 	gt.height = 32
-	mat.albedo_texture = gt
-	mat.disable_receive_shadows = true
+	var sh := Shader.new()
+	sh.code = SNOWFALL_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("flake_tex", gt)
+	mat.set_shader_parameter("box", SNOWFALL_BOX)
 	q.material = mat
 	p.draw_pass_1 = q
 	return p

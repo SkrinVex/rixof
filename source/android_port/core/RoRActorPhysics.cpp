@@ -609,6 +609,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
     this->CalcFuseDrag();
     this->CalcDifferentials();
     this->CalcWheels(doUpdate, num_steps);
+    this->CalcSnowResistance(collisions);
     this->CalcShocks(doUpdate, num_steps);
     this->CalcHydros();
     this->CalcCommands(doUpdate);
@@ -1307,6 +1308,52 @@ void Actor::CalcDifferentials()
         m_wheel_diffs[i]->di_delta_rotation = diff_data.delta_rotation;
         ar_wheels[m_wheel_diffs[i]->di_idx_1].wh_torque = diff_data.out_torque[0];
         ar_wheels[m_wheel_diffs[i]->di_idx_2].wh_torque = diff_data.out_torque[1];
+    }
+}
+
+// Deep snow: a wheel rolling through fresh snow has to push the snow ahead of it down and aside.
+// Its tread nodes cannot feel that (at the contact patch a rolling tyre stands still on the
+// ground), so the wheel as a whole gets a force against its hub's horizontal motion, in
+// proportion to the height of snow in front of it (from the tyre bottom / packed floor up to the
+// snow top) and the tyre width. In a rut the snow ahead is already packed, so following tracks is
+// easy; the belly / bumpers plough through node contacts in Collisions::groundCollision.
+void Actor::CalcSnowResistance(Collisions* collisions)
+{
+    if (!collisions || !collisions->snowField().active() || ar_num_wheels <= 0)
+        return;
+    for (int i = 0; i < ar_num_wheels; i++)
+    {
+        wheel_t& w = ar_wheels[i];
+        if (w.wh_is_detached || w.wh_num_nodes <= 0 || !w.wh_axis_node_0 || !w.wh_axis_node_1)
+            continue;
+        const Vector3 hub = (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition) * 0.5f;
+        const Vector3 vel = (w.wh_axis_node_0->Velocity + w.wh_axis_node_1->Velocity) * 0.5f;
+        const float sp = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+        if (sp < 0.05f)
+            continue;
+        const float dx = vel.x / sp, dz = vel.z / sp;
+        const float r = std::max(w.wh_radius, 0.15f);
+        float ground, freshTop, top, floorY;
+        if (!collisions->snowAt(hub.x + dx * r * 1.25f, hub.z + dz * r * 1.25f, ground, freshTop, top, floorY))
+            continue;
+
+        const float bottom = std::max(hub.y - r, floorY);
+        const float h = std::clamp(top - bottom, 0.0f, 2.0f * r);
+        if (h <= 0.005f)
+            continue;
+        const float width = std::clamp(w.wh_phys_width > 0.04f ? w.wh_phys_width : 0.2f, 0.1f, 0.8f);
+        float force = Collisions::SNOW_WHEEL_K * h * h * width * (0.6f + 0.06f * std::min(sp, 25.0f)) * std::min(sp / 0.5f, 1.0f);
+        // Applied at the hub (axle nodes): a clean push against the wheel's travel. On the tread
+        // nodes it fights the tyre contact model and acts like a brake.
+        node_t* a0 = w.wh_axis_node_0;
+        node_t* a1 = w.wh_axis_node_1;
+        const float mass = a0->mass + a1->mass;
+        if (mass <= 0.0f)
+            continue;
+        force = std::min(force, 0.5f * sp * mass / std::max(m_step_dt, 1e-5f));   // never reverses it
+        const float fx = dx * force * 0.5f, fz = dz * force * 0.5f;
+        a0->Forces.x -= fx; a0->Forces.z -= fz;
+        a1->Forces.x -= fx; a1->Forces.z -= fz;
     }
 }
 

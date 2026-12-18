@@ -181,8 +181,26 @@ public:
     /// depth <= 0 removes it. Call after the map's collision meshes are loaded (they clear it).
     void buildSnowField(float depth, float x0, float z0, float sx, float sz, bool hasWater, float waterY);
     const SnowField& snowField() const { return m_snow; }
+    /// Deep snow at (x,z): false when there is none; else ground height, fresh-snow top,
+    /// current top (after ruts) and the packed floor.
+    bool snowAt(float x, float z, float& ground, float& freshTop, float& top, float& floorY) const
+    {
+        if (!m_terrain || !m_snow.active())
+            return false;
+        const float d0 = m_snow.fresh(x, z);
+        if (d0 <= 0.01f)
+            return false;
+        ground = m_terrain->getHeightAt(x, z);
+        freshTop = ground + d0;
+        top = ground + d0 * m_snow.left(x, z);
+        floorY = ground + d0 * SnowField::FLOOR;
+        return true;
+    }
+    static constexpr float SNOW_WHEEL_K = 150000.0f;  // N per (m of snow ahead)^2 per m of tyre width: compaction grows ~ with depth squared
     /// Horizontal drag per metre of soft snow a node pushes through (1/(m*s) * mass).
     static constexpr float SNOW_DRAG = 7.0f;
+    static constexpr float SNOW_PLOUGH = 90.0f;   // m/s^2 per metre of fresh snow ahead (deep-snow resistance)
+    static constexpr float SNOW_LOOK = 0.30f;     // how far ahead of a node its snow is sampled (m)
 
 private:
     SnowField m_snow;

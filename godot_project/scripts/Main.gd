@@ -539,6 +539,34 @@ const RADIO_PANEL_SCRIPT := preload("res://scripts/main/RadioPanel.gd")
 var radio: Node = null
 var radio_panel: PanelContainer = null
 var btn_radio_folder: Button = null
+## Settings -> Audio mix sliders: "engine" / "effects" / "radio" -> HSlider
+var mix_sliders: Dictionary = {}
+var mix_engine_volume := 1.0
+var mix_effects_volume := 1.0
+
+func get_mix_volume(key: String) -> float:
+	match key:
+		"engine": return mix_engine_volume
+		"effects": return mix_effects_volume
+		"radio": return radio.volume if radio != null else 0.8
+	return 1.0
+
+## Sound mix volume (0..1.5); also used by the radio panel's slider.
+func set_mix_volume(key: String, v: float, save := true) -> void:
+	v = clampf(v, 0.0, 1.5)
+	match key:
+		"engine": mix_engine_volume = v
+		"effects": mix_effects_volume = v
+		"radio":
+			if radio != null:
+				radio.set_volume(v)
+	if vehicle_audio != null and vehicle_audio.has_method("set_mix"):
+		vehicle_audio.set_mix(mix_engine_volume, mix_effects_volume)
+	var sl: HSlider = mix_sliders.get(key)
+	if sl != null and absf(sl.value - v * 100.0) > 0.5:
+		sl.set_value_no_signal(v * 100.0)
+	if save:
+		_save_persistent_settings()
 var btn_frame_limit: Button = null
 var btn_fog_lights: Button = null
 var btn_beacons: Button = null
@@ -581,6 +609,8 @@ var tracks_lifetime_idx: int = 1 # 0=30s, 1=60s, 2=3m, 3=INF
 var saved_slowmo_scale: float = 0.50 # Quick slow-mo toggle target (defaults to half-speed 0.5x!)
 var language_code: String = "en" # "en" or "ru" (auto-detected from OS locale on first launch)
 var quick_slowmo_btn: Button = null
+## Top bar "FM": opens / closes the compact radio panel.
+var quick_radio_btn: Button = null
 var btn_language: Button = null
 var btn_steering_mode: Button = null
 var btn_fire_enabled: Button = null
@@ -696,6 +726,9 @@ var _last_gas_ui_active: bool = false
 var _last_brake_ui: float = -1.0
 var _last_brake_ui_active: bool = false
 var analog_pedals: bool = false
+## PC keyboard steering: true = mobile-like quick response, false = classic Rigs of Rods.
+var kb_steer_fast: bool = true
+var btn_kb_steer_mode: Button = null
 var btn_analog_pedals: Button = null
 var analog_gas_pedal: Control = null
 var analog_brake_pedal: Control = null
@@ -969,7 +1002,7 @@ func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 2, pad_h
 	elif not is_accent and not is_danger and bg.a < 0.55:
 		use_bg = RixofUI.graphite(bg.a)
 	RixofUI.style_button(btn, use_bg, use_h, clampi(radius, 0, 3), pad_h, pad_v, is_accent)
-	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn] else Control.FOCUS_ALL
+	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn] else Control.FOCUS_ALL
 
 func _style_topbar_btn(btn: Button, active: bool = false, is_radial: bool = false) -> void:
 	if btn == null:
@@ -3181,6 +3214,9 @@ func _apply_hud_scale_now() -> void:
 	if quick_slowmo_btn != null:
 		quick_slowmo_btn.custom_minimum_size = Vector2(roundf(54.0 * top_s), top_btn_h)
 		quick_slowmo_btn.add_theme_font_size_override("font_size", top_font)
+	if quick_radio_btn != null:
+		quick_radio_btn.custom_minimum_size = Vector2(roundf(50.0 * top_s), top_btn_h)
+		quick_radio_btn.add_theme_font_size_override("font_size", top_font)
 	if slowmo_btn != null:
 		slowmo_btn.custom_minimum_size = Vector2(roundf(68.0 * top_s), top_btn_h)
 		slowmo_btn.add_theme_font_size_override("font_size", top_font)
@@ -3260,6 +3296,7 @@ func toggle_radio_panel() -> void:
 		radio_panel = RADIO_PANEL_SCRIPT.new()
 		radio_panel.setup(self, radio)
 		hud_root.add_child(radio_panel)
+		radio_panel.visibility_changed.connect(_refresh_quick_radio_btn)
 	if radio_panel == null:
 		return
 	if radio_panel.visible:
@@ -3268,6 +3305,10 @@ func toggle_radio_panel() -> void:
 		if tyres_panel != null:
 			tyres_panel.visible = false
 		radio_panel.open()
+
+func _refresh_quick_radio_btn() -> void:
+	if quick_radio_btn != null:
+		_style_topbar_btn(quick_radio_btn, radio_panel != null and radio_panel.visible, false)
 
 func _ensure_tyres_panel() -> void:
 	_sandbox_panels._ensure_tyres_panel()
@@ -5185,6 +5226,8 @@ func _apply_steering_input(left: bool, right: bool, mobile: float, stick: float,
 		_steer_button_source = STEER_TOUCH if touch_button else STEER_KEYBOARD
 	# After release, keep the last button source so the wheel re-centres with that response.
 	var source := STEER_ANALOG if analog else _steer_button_source
+	if source == STEER_KEYBOARD and kb_steer_fast:
+		source = STEER_TOUCH
 	sim_node.set_steering(steer, source)
 	return steer
 

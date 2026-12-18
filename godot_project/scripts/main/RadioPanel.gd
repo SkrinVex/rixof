@@ -17,6 +17,11 @@ var _list: ItemList
 var _lbl_hint: Label
 var _seeking := false
 var _list_rev := -1
+## Compact = song, seek bar and |<< > >>| only (small while driving); full adds repeat /
+## shuffle, volume, track list and the music source. Without songs it is always full.
+var compact := true
+var _btn_expand: Button
+var _full_nodes: Array[Control] = []
 
 
 func setup(m: Node, r: Node) -> void:
@@ -26,10 +31,10 @@ func setup(m: Node, r: Node) -> void:
 	visible = false
 	anchor_left = 1.0
 	anchor_right = 1.0
-	offset_left = -376.0
-	offset_right = -14.0
+	offset_left = -576.0
+	offset_right = -196.0
 	offset_top = 66.0
-	offset_bottom = 520.0
+	offset_bottom = 66.0   # grows to fit: compact or full
 	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.95), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
 
 	var vb := VBoxContainer.new()
@@ -42,6 +47,11 @@ func setup(m: Node, r: Node) -> void:
 	_lbl_src.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_src.clip_text = true
 	hdr.add_child(_lbl_src)
+	_btn_expand = _button("", Vector2(0, 28))
+	_btn_expand.name = "RadioExpand"
+	_btn_expand.add_theme_font_size_override("font_size", 12)
+	_btn_expand.pressed.connect(func(): set_compact(not compact))
+	hdr.add_child(_btn_expand)
 	var bx := _button("X", Vector2(32, 28))
 	bx.pressed.connect(func(): visible = false)
 	hdr.add_child(bx)
@@ -107,17 +117,17 @@ func setup(m: Node, r: Node) -> void:
 	_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vol.custom_minimum_size = Vector2(0, 26)
 	_vol.min_value = 0.0
-	_vol.max_value = 1.0
+	_vol.max_value = 1.5
 	_vol.step = 0.02
 	_vol.value = radio.volume
-	_vol.value_changed.connect(func(v: float): radio.set_volume(v))
-	_vol.drag_ended.connect(func(_c: bool): radio.set_volume(_vol.value, true))
+	_vol.value_changed.connect(func(v: float): main.set_mix_volume("radio", v, false))
+	_vol.drag_ended.connect(func(_c: bool): main.set_mix_volume("radio", _vol.value, true))
 	vol_row.add_child(_vol)
 
 	_list = ItemList.new()
 	_list.name = "RadioList"
-	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_list.custom_minimum_size = Vector2(0, 120)
+	_list.size_flags_vertical = Control.SIZE_FILL
+	_list.custom_minimum_size = Vector2(0, 170)
 	_list.add_theme_font_size_override("font_size", 13)
 	_list.item_clicked.connect(func(i: int, _p: Vector2, _b: int): radio.play_index(i))
 	vb.add_child(_list)
@@ -143,9 +153,11 @@ func setup(m: Node, r: Node) -> void:
 	bclr.pressed.connect(func(): radio.clear_library())
 	src.add_child(bclr)
 
+	_full_nodes = [modes, vol_row, _list, _lbl_hint, src]
 	radio.library_changed.connect(_refresh_list)
 	radio.track_changed.connect(_refresh_list)
 	radio.state_changed.connect(refresh)
+	radio.library_changed.connect(_apply_compact)
 	_refresh_list()
 
 
@@ -169,7 +181,35 @@ func _button(t: String, min_size: Vector2) -> Button:
 
 func open() -> void:
 	visible = true
+	_vol.set_value_no_signal(radio.volume)
 	_refresh_list()
+	_apply_compact()
+
+
+func set_compact(on: bool) -> void:
+	compact = on
+	_apply_compact()
+
+
+func _apply_compact() -> void:
+	var c: bool = compact and radio.has_tracks()
+	for n in _full_nodes:
+		n.visible = not c
+	_btn_expand.visible = radio.has_tracks()
+	_btn_expand.text = Loc.t("EXPAND", "РАЗВЕРНУТЬ") if c else Loc.t("COMPACT", "СВЕРНУТЬ")
+	# Right edge left of the minimap (top-right corner), fixed width; the height follows the content.
+	offset_right = -196.0
+	offset_left = offset_right - (330.0 if c else 380.0)
+	custom_minimum_size.x = offset_right - offset_left
+	offset_bottom = offset_top
+	_shrink_to_fit.call_deferred()
+
+
+func _shrink_to_fit() -> void:
+	# Re-anchor to the right edge after the content height settles.
+	reset_size()
+	offset_right = -196.0
+	offset_left = offset_right - custom_minimum_size.x
 
 
 func _refresh_list() -> void:

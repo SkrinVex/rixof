@@ -238,6 +238,28 @@ func _build_pc_controls_tab() -> void:
 	hdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
 	vb.add_child(hdr)
 
+	# Keyboard steering response: FAST = the mobile response (quick to full lock at any speed,
+	# centres on release); CLASSIC = original Rigs of Rods (slow at speed, centres while held).
+	main.btn_kb_steer_mode = Button.new()
+	main.btn_kb_steer_mode.name = "BtnKbSteerMode"
+	main.btn_kb_steer_mode.custom_minimum_size = Vector2(0, 44)
+	main.btn_kb_steer_mode.add_theme_font_size_override("font_size", 14)
+	main._style_button(main.btn_kb_steer_mode, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+	main.btn_kb_steer_mode.pressed.connect(func():
+		main.kb_steer_fast = not main.kb_steer_fast
+		main._save_persistent_settings()
+		_refresh_settings_labels()
+	)
+	vb.add_child(main.btn_kb_steer_mode)
+	var kb_hint := Label.new()
+	kb_hint.text = Loc.t(
+		"FAST: full lock in well under a second at any speed, like the touch controls. CLASSIC: original Rigs of Rods — slower at speed, the wheel pulls back to centre while a key is held. Speed of both: STEERING SENSITIVITY.",
+		"БЫСТРЫЙ: полный поворот меньше чем за секунду на любой скорости, как на телефоне. КЛАССИКА: как в Rigs of Rods — на скорости руль поворачивается медленно и тянется к центру, даже пока держишь клавишу. Скорость обоих — «Чувствительность руля».")
+	kb_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	kb_hint.add_theme_font_size_override("font_size", 12)
+	kb_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+	vb.add_child(kb_hint)
+
 	main.btn_pc_touch_hud = Button.new()
 	main.btn_pc_touch_hud.name = "BtnPcTouchHud"
 	main.btn_pc_touch_hud.custom_minimum_size = Vector2(0, 42)
@@ -805,6 +827,21 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		ahb.add_child(main.quick_slowmo_btn)
 		ahb.move_child(main.quick_slowmo_btn, main.slowmo_btn.get_index())
 		main._rebuild_topbar_separators()
+	# Quick radio: one tap opens the compact player (song, seek, |<< > >>|), again closes it.
+	if main.quick_radio_btn == null and main.quick_slowmo_btn != null and main.radio != null:
+		main.quick_radio_btn = Button.new()
+		main.quick_radio_btn.name = "BtnQuickRadio"
+		main.quick_radio_btn.text = "FM"
+		main.quick_radio_btn.focus_mode = Control.FOCUS_NONE
+		main.quick_radio_btn.custom_minimum_size = Vector2(50, 44)
+		main.quick_radio_btn.add_theme_font_size_override("font_size", 14)
+		RixofUI.apply_mono(main.quick_radio_btn, true)
+		main._style_topbar_btn(main.quick_radio_btn, false, false)
+		main.quick_radio_btn.pressed.connect(func(): main.toggle_radio_panel())
+		var rhb := main.quick_slowmo_btn.get_parent()
+		rhb.add_child(main.quick_radio_btn)
+		rhb.move_child(main.quick_radio_btn, main.quick_slowmo_btn.get_index())
+		main._rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
 	if main.touch_steering_wheel == null and main.left_pad != null:
@@ -1048,6 +1085,54 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		main.tab_audio.add_child(main.btn_audio_acoustics)
 
+	# Sound mix: engine / effects / radio volumes (all vehicles and mods).
+	if main.mix_sliders.is_empty() and main.tab_audio != null:
+		var vol_row: Control = main.tab_audio.get_node_or_null("VolRow")
+		var at := vol_row.get_index() + 1 if vol_row != null else main.tab_audio.get_child_count()
+		for spec in [
+			["engine", Loc.t("ENGINE", "ДВИГАТЕЛЬ"), "SliderMixEngine"],
+			["effects", Loc.t("EFFECTS (impacts, tyres, horn, wind)", "ЭФФЕКТЫ (удары, шины, гудок, ветер)"), "SliderMixEffects"],
+			["radio", Loc.t("RADIO", "РАДИО"), "SliderMixRadio"],
+		]:
+			var key: String = spec[0]
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			var lt := Label.new()
+			lt.text = spec[1]
+			lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(lt)
+			var sl := HSlider.new()
+			sl.name = spec[2]
+			sl.custom_minimum_size = Vector2(180, 28)
+			sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			sl.min_value = 0.0
+			sl.max_value = 150.0
+			sl.step = 5.0
+			row.add_child(sl)
+			var lv := Label.new()
+			lv.custom_minimum_size = Vector2(52, 0)
+			lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			row.add_child(lv)
+			sl.value = main.get_mix_volume(key) * 100.0
+			lv.text = "%d%%" % int(round(sl.value))
+			sl.value_changed.connect(func(v: float):
+				main.set_mix_volume(key, v / 100.0, false)
+				lv.text = "%d%%" % int(round(v)))
+			sl.drag_ended.connect(func(_c: bool): main._save_persistent_settings())
+			main.tab_audio.add_child(row)
+			main.tab_audio.move_child(row, at)
+			at += 1
+			main.mix_sliders[key] = sl
+		var mix_hint := Label.new()
+		mix_hint.text = Loc.t("100% = how the vehicle / mod sounds by default. Turn the engine down or the radio up if a loud mod drowns the music.",
+			"100% — как звучит машина / мод по умолчанию. Если громкий мод заглушает музыку — убавьте двигатель или прибавьте радио.")
+		mix_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mix_hint.add_theme_font_size_override("font_size", 12)
+		mix_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+		main.tab_audio.add_child(mix_hint)
+		main.tab_audio.move_child(mix_hint, at)
+
 	if main.btn_radio_folder == null and main.tab_audio != null and main.radio != null:
 		main.btn_radio_folder = Button.new()
 		main.btn_radio_folder.name = "BtnRadioFolder"
@@ -1153,6 +1238,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_audio_acoustics.text = "3D CABIN & DISTANCE ACOUSTICS: " + ("ON" if main.audio_acoustics_enabled else "OFF")
 	if main.btn_frame_limit != null:
 		main.btn_frame_limit.text = main._frame_limit_label()
+	if main.btn_kb_steer_mode != null:
+		main.btn_kb_steer_mode.text = Loc.t("KEYBOARD STEERING: ", "РУЛЬ С КЛАВИАТУРЫ: ") + (Loc.t("FAST", "БЫСТРЫЙ") if main.kb_steer_fast else Loc.t("CLASSIC RoR", "КЛАССИКА RoR"))
 	if main.btn_radio_folder != null:
 		var rn: String = main.radio.source_name if not str(main.radio.source).is_empty() else ""
 		main.btn_radio_folder.text = Loc.t("RADIO MUSIC FOLDER: ", "ПАПКА С МУЗЫКОЙ ДЛЯ РАДИО: ") + (rn if not rn.is_empty() else (Loc.t("%d files", "%d файлов") % main.radio.tracks.size() if main.radio.has_tracks() else Loc.t("CHOOSE", "ВЫБРАТЬ")))

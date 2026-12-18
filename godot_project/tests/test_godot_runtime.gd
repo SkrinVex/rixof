@@ -41,6 +41,8 @@ func _restore_user_settings() -> void:
 
 func _check_steering(main: Node) -> void:
 	var sim: Node = main.sim_node
+	var kb_fast_was: bool = main.kb_steer_fast
+	main.kb_steer_fast = false   # the rate checks below are the classic RoR keyboard response
 	check(is_equal_approx(main._apply_steering_input(false, false, 0.4, 0.6), 0.6),
 		"Mobile and gamepad axes use the strongest input in each direction")
 	check(is_equal_approx(main._apply_steering_input(false, true, -0.3, 0.0), 0.7),
@@ -84,8 +86,19 @@ func _check_steering(main: Node) -> void:
 	main._gather_driving_inputs(0.2)
 	sim.step_exact_substeps(200)
 	check(sim.get_chassis_telemetry_for(0).steer_input == 0.0, "Released touch wheel centers the steering")
+	# PC keyboard FAST mode (mobile response) vs classic RoR, same 100 substeps from centre.
+	main._apply_steering_input(false, false, 0.0, 0.0)
+	sim.step_exact_substeps(3000)
+	main.kb_steer_fast = true
+	main._apply_steering_input(false, true, 0.0, 0.0)
+	sim.step_exact_substeps(100)
+	var key_fast: float = sim.get_chassis_telemetry_for(0).steer_input
+	check(key_fast > key * 1.4, "PC keyboard FAST steering turns quicker than classic RoR (%.3f vs %.3f)" % [key_fast, key])
+	main._apply_steering_input(false, false, 0.0, 0.0)
+	sim.step_exact_substeps(3000)
 	main.steering_mode = old_mode
 	sim.set_steering_sensitivity(main.steering_sensitivity)
+	main.kb_steer_fast = kb_fast_was
 
 func _check_vehicle_graphics(main: Node) -> void:
 	var slot: Dictionary = main.vehicle_slots[0]
@@ -910,6 +923,25 @@ func _test_garage_saves(main: Node) -> void:
 	await _wait(2)
 
 func _test_radio(main: Node) -> void:
+	print("\n--- SUITE: Sound mix ---")
+	var eng_was: float = main.mix_engine_volume
+	var fx_was: float = main.mix_effects_volume
+	var eb := AudioServer.get_bus_index("VehEngine")
+	var fb := AudioServer.get_bus_index("VehEffects")
+	check(eb >= 0 and fb >= 0 and AudioServer.get_bus_send(eb) == "VehicleExterior", "Mix: engine / effects buses feed the cabin-acoustics bus")
+	var eng_on_bus := 0
+	for ep in main.vehicle_audio._engine_players:
+		if ep["player"] != null and (ep["player"] as AudioStreamPlayer).bus == "VehEngine":
+			eng_on_bus += 1
+	check(eng_on_bus > 0 and eng_on_bus == main.vehicle_audio._engine_players.filter(func(e): return e["player"] != null).size(), "Mix: every engine layer plays on the engine bus (%d)" % eng_on_bus)
+	check(main.mix_sliders.has("engine") and main.mix_sliders.has("effects") and main.mix_sliders.has("radio"), "Mix: Settings -> Audio has engine / effects / radio sliders")
+	main.set_mix_volume("engine", 0.5, false)
+	check(absf(AudioServer.get_bus_volume_db(eb) - linear_to_db(0.5)) < 0.1 and absf(float(main.mix_sliders["engine"].value) - 50.0) < 0.6, "Mix: engine at 50%% lowers its bus (%.1f dB)" % AudioServer.get_bus_volume_db(eb))
+	main.set_mix_volume("effects", 0.0, false)
+	check(AudioServer.is_bus_mute(fb), "Mix: effects at 0% mutes them")
+	main.set_mix_volume("engine", eng_was, false)
+	main.set_mix_volume("effects", fx_was, false)
+
 	print("\n--- SUITE: Car radio ---")
 	var radio: Node = main.radio
 	check(radio != null and AudioServer.get_bus_index("Radio") >= 0, "Radio: player + Radio bus created")
@@ -955,6 +987,12 @@ func _test_radio(main: Node) -> void:
 	main.toggle_radio_panel()
 	await _wait(2)
 	check(main.radio_panel != null and main.radio_panel.visible and main.radio_panel.find_child("RadioList", true, false) != null, "Radio: panel opens from the radial action")
+	var rlist: Control = main.radio_panel.find_child("RadioList", true, false)
+	check(main.radio_panel.compact and not rlist.visible and main.radio_panel.find_child("RadioSeek", true, false).visible, "Radio: opens compact (song, seek, transport; no list)")
+	main.radio_panel.set_compact(false)
+	check(rlist.visible, "Radio: EXPAND shows the track list and source buttons")
+	main.radio_panel.set_compact(true)
+	check(main.quick_radio_btn != null and main.quick_radio_btn.get_parent() == main.quick_slowmo_btn.get_parent(), "Radio: FM quick button in the top bar")
 	main.toggle_radio_panel()
 	radio.clear_library()
 	check(not radio.has_tracks() and not radio.is_playing(), "Radio: clearing the library stops it")

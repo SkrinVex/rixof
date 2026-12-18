@@ -65,6 +65,7 @@ var _pending_starter: bool = false
 
 func _ready() -> void:
 	_setup_acoustics_bus()
+	_setup_mix_buses()
 	set_master_volume(master_volume)
 	_build_procedural_fx_wavs()
 
@@ -86,6 +87,33 @@ func _setup_acoustics_bus() -> void:
 		_ext_lpf.cutoff_hz = 20000.0
 		_ext_lpf.resonance = 0.52
 		AudioServer.add_bus_effect(_ext_bus_idx, _ext_lpf, 0)
+
+## Sound mix (Settings -> Audio): engine and effects each have a bus; the local car's go through
+## VehicleExterior (cabin / distance muffling), other players' cars straight to Master.
+const MIX_BUSES := {"VehEngine": "VehicleExterior", "VehEffects": "VehicleExterior", "WorldEngine": "Master", "WorldEffects": "Master"}
+var engine_volume := 1.0
+var effects_volume := 1.0
+
+func _setup_mix_buses() -> void:
+	for nm in MIX_BUSES.keys():
+		if AudioServer.get_bus_index(nm) < 0:
+			var i := AudioServer.bus_count
+			AudioServer.add_bus(i)
+			AudioServer.set_bus_name(i, nm)
+			AudioServer.set_bus_send(i, MIX_BUSES[nm])
+	set_mix(engine_volume, effects_volume)
+
+## 0..1.5 each (1 = as the vehicle / mod sounds by default).
+func set_mix(engine: float, effects: float) -> void:
+	engine_volume = clampf(engine, 0.0, 1.5)
+	effects_volume = clampf(effects, 0.0, 1.5)
+	for nm in MIX_BUSES.keys():
+		var i := AudioServer.get_bus_index(nm)
+		if i < 0:
+			continue
+		var v := engine_volume if nm.ends_with("Engine") else effects_volume
+		AudioServer.set_bus_mute(i, v <= 0.005)
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
 
 func update_acoustics(is_fpv: bool, window_open_frac: float, door_open_frac: float, cam_dist_m: float, delta: float) -> void:
 	if _ext_bus_idx < 0 or _ext_lpf == null:
@@ -298,7 +326,7 @@ func _load_wav(path: String, looped: bool) -> AudioStream:
 	_stream_cache[key] = st
 	return st
 
-func _make_player(stream: AudioStream, initial_db: float = -80.0, bus_name: String = "VehicleExterior") -> AudioStreamPlayer:
+func _make_player(stream: AudioStream, initial_db: float = -80.0, bus_name: String = "VehEffects") -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
 	p.volume_db = initial_db
@@ -382,7 +410,7 @@ func _load_default_motorized_fallback(entry: Dictionary) -> void:
 	for ls in layer_specs:
 		var st := _load_wav(base_dir.path_join(str(ls[1])), true)
 		if st != null:
-			var p := _make_player(st, -40.0)
+			var p := _make_player(st, -40.0, "VehEngine")
 			var rec := {"player": p, "ref_pitch": float(ls[0]), "is_silence": false}
 			entries.append(rec)
 			_engine_players.append(rec)
@@ -394,7 +422,7 @@ func _load_default_motorized_fallback(entry: Dictionary) -> void:
 	if _starter_player == null:
 		var st_s := _load_wav(base_dir.path_join("a234UID-ScaniaRstart.wav" if is_heavy else "accordstart.wav"), false)
 		if st_s != null:
-			_starter_player = _make_player(st_s, -7.0)
+			_starter_player = _make_player(st_s, -7.0, "VehEngine")
 	if _horn_player == null:
 		var st_h := _load_wav(base_dir.path_join("a234UID-ScaniaRhorn.wav" if is_heavy else "accordhorn.wav"), true)
 		if st_h != null:
@@ -451,7 +479,7 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 			else:
 				var st := _load_wav(snd_dir.path_join(wf), true)
 				if st != null:
-					var p := _make_player(st, -40.0)
+					var p := _make_player(st, -40.0, "VehEngine")
 					var rec := {"player": p, "ref_pitch": maxf(250.0, ref_p), "is_silence": false}
 					entries.append(rec)
 					_engine_players.append(rec)
@@ -507,7 +535,7 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 		var wf: String = pick_sound_file.call(sounds["turbo"], false)
 		var st := _load_wav(snd_dir.path_join(wf), true)
 		if st != null:
-			_turbo_player = _make_player(st, -80.0)
+			_turbo_player = _make_player(st, -80.0, "VehEngine")
 			_turbo_cfg = sounds["turbo"] if sounds["turbo"] is Dictionary else {}
 			_turbo_ref_pitch = 0.0
 			for it in (_turbo_cfg.get("sounds", []) as Array):
@@ -539,7 +567,7 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 			wf = pick_sound_file.call(st_d, true)
 		var st := _load_wav(snd_dir.path_join(wf), false)
 		if st != null:
-			_starter_player = _make_player(st, -7.0)
+			_starter_player = _make_player(st, -7.0, "VehEngine")
 
 	if sounds.has("shift"):
 		var sh_d: Dictionary = sounds["shift"]
@@ -569,7 +597,7 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 	# 7. Authentic upstream RoR Turn Signal Relay Click (interior relay -> always crisp on Master bus!)
 	var ts_st := _load_wav("res://assets/sounds/default_turn_signal.wav", false)
 	if ts_st != null:
-		_blinker_player = _make_player(ts_st, -14.0, "Master")
+		_blinker_player = _make_player(ts_st, -14.0, "WorldEffects")
 
 	_last_gear = 1
 	_last_deformed = 0
@@ -857,7 +885,7 @@ func update_remote_peer_audio(peer_id: String, world_pos: Vector3, rpm: float, m
 		eng3d.max_distance = 75.0
 		eng3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		eng3d.volume_db = -80.0
-		eng3d.bus = "Master"
+		eng3d.bus = "WorldEngine"
 		add_child(eng3d)
 
 		var crash3d := AudioStreamPlayer3D.new()
@@ -867,7 +895,7 @@ func update_remote_peer_audio(peer_id: String, world_pos: Vector3, rpm: float, m
 		crash3d.max_distance = 90.0
 		crash3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		crash3d.volume_db = -4.0
-		crash3d.bus = "Master"
+		crash3d.bus = "WorldEffects"
 		add_child(crash3d)
 
 		_remote_3d_audio[peer_id] = {

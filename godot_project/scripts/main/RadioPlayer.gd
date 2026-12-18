@@ -86,7 +86,7 @@ func load_cfg(cfg: ConfigFile) -> void:
 	source_name = str(cfg.get_value("radio", "source_name", ""))
 	repeat = clampi(int(cfg.get_value("radio", "repeat", Repeat.ALL)), 0, 2)
 	shuffle = bool(cfg.get_value("radio", "shuffle", false))
-	volume = clampf(float(cfg.get_value("radio", "volume", 0.8)), 0.0, 1.0)
+	volume = clampf(float(cfg.get_value("radio", "volume", 0.8)), 0.0, 1.5)
 	var files: Array = cfg.get_value("radio", "files", [])
 	tracks.clear()
 	if source.is_empty():
@@ -313,10 +313,19 @@ func current_title() -> String:
 	return str(tracks[index]["name"])
 
 
+var _seek_to := 0.0
+var _seek_ms := -100000
+
+
 func play_pos() -> float:
 	if _player.stream == null:
 		return 0.0
-	return _paused_at if _paused else _player.get_playback_position()
+	if _paused:
+		return _paused_at
+	# The mixer reports the old position for a moment after a seek.
+	if Time.get_ticks_msec() - _seek_ms < 250:
+		return _seek_to
+	return _player.get_playback_position()
 
 
 func length() -> float:
@@ -396,6 +405,8 @@ func seek(sec: float) -> void:
 		_paused_at = sec
 	else:
 		_player.seek(sec)
+		_seek_to = sec
+		_seek_ms = Time.get_ticks_msec()
 	state_changed.emit()
 
 
@@ -413,7 +424,7 @@ func toggle_shuffle() -> void:
 
 
 func set_volume(v: float, persist := false) -> void:
-	volume = clampf(v, 0.0, 1.0)
+	volume = clampf(v, 0.0, 1.5)
 	if persist:
 		_save()
 

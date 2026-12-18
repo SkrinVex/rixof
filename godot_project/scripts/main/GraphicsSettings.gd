@@ -46,6 +46,10 @@ func _load_persistent_settings() -> void:
 		main.camera_fov_exterior = clampf(float(cfg.get_value("camera", "fov_exterior", 65.0)), 45.0, 110.0)
 		main.camera_fov_cockpit = clampf(float(cfg.get_value("camera", "fov_cockpit", 76.0)), 50.0, 115.0)
 		main.audio_acoustics_enabled = bool(cfg.get_value("audio", "acoustics_enabled", true))
+		main.mix_engine_volume = clampf(float(cfg.get_value("audio", "engine_volume", 1.0)), 0.0, 1.5)
+		main.mix_effects_volume = clampf(float(cfg.get_value("audio", "effects_volume", 1.0)), 0.0, 1.5)
+		if main.vehicle_audio != null and main.vehicle_audio.has_method("set_mix"):
+			main.vehicle_audio.set_mix(main.mix_engine_volume, main.mix_effects_volume)
 		main.tracks_lifetime_idx = clampi(int(cfg.get_value("graphics", "tracks_lifetime_idx", 1)), 0, 3)
 		main.dynamic_target_fps = int(cfg.get_value("graphics", "dynamic_target_fps", 0))
 		if main.dynamic_target_fps not in Main.DYNAMIC_TARGETS:
@@ -120,6 +124,7 @@ func _load_persistent_settings() -> void:
 		main.modhub_api_url = saved_url
 		main.pc_show_touch_hud = bool(cfg.get_value("controls", "pc_show_touch_hud", false))
 		main.analog_pedals = bool(cfg.get_value("controls", "analog_pedals", false))
+		main.kb_steer_fast = bool(cfg.get_value("controls", "kb_steer_fast", true))
 		main.mp_nickname = Main.MULTIPLAYER_CLIENT_SCRIPT.filter_nickname(str(cfg.get_value("multiplayer", "nickname", "")))
 		main.mp_nickname_set = bool(cfg.get_value("multiplayer", "nickname_set", false)) and bool(Main.MULTIPLAYER_CLIENT_SCRIPT.validate_nickname(main.mp_nickname)["ok"])
 		var saved_mp_url := str(cfg.get_value("multiplayer", "server_url", Main.MULTIPLAYER_CLIENT_SCRIPT.DEFAULT_SERVER_URL)).strip_edges().trim_suffix("/")
@@ -157,6 +162,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("camera", "fov_exterior", main.camera_fov_exterior)
 	cfg.set_value("camera", "fov_cockpit", main.camera_fov_cockpit)
 	cfg.set_value("audio", "acoustics_enabled", main.audio_acoustics_enabled)
+	cfg.set_value("audio", "engine_volume", main.mix_engine_volume)
+	cfg.set_value("audio", "effects_volume", main.mix_effects_volume)
 	cfg.set_value("controls", "steering_mode", main.steering_mode)
 	cfg.set_value("graphics", "tracks_lifetime_idx", main.tracks_lifetime_idx)
 	cfg.set_value("graphics", "light_exposure_scale", main.light_exposure_scale)
@@ -196,6 +203,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("mods", "api_base_url", main.modhub_api_url)
 	cfg.set_value("controls", "pc_show_touch_hud", main.pc_show_touch_hud)
 	cfg.set_value("controls", "analog_pedals", main.analog_pedals)
+	cfg.set_value("controls", "kb_steer_fast", main.kb_steer_fast)
 	cfg.set_value("multiplayer", "nickname", main.mp_nickname)
 	cfg.set_value("multiplayer", "nickname_set", main.mp_nickname_set)
 	cfg.set_value("multiplayer", "server_url", main.mp_server_url)

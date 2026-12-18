@@ -1011,6 +1011,7 @@ private:
     void CalcDifferentials();
     void ApplyTransferDrive();
     void CalcWheels(bool doUpdate, int num_steps);
+    void CalcSnowResistance(Collisions* collisions);
     void CalcShocks(bool doUpdate, int num_steps);
     void UpdateSteering();
     void UpdatePlayerSteering();

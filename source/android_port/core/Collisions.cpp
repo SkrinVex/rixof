@@ -891,9 +891,33 @@ bool Collisions::groundCollision(node_t* node, float dt)
                 m_snow.press(p.x, p.z, (p.y - v) / d0);   // packs it down to this node: a rut
             if (p.y < surfY && p.y > floorY)
             {
-                // Pushing through fresh snow loses momentum in proportion to how deep it is.
+                // Sinking into it is damped in proportion to how deep the node is.
                 const float pen = std::min(surfY - p.y, 0.6f);
                 node->Forces -= node->Velocity * (SNOW_DRAG * pen * node->mass);
+                // Ploughing: what resists is the snow AHEAD of the node in its direction of travel
+                // (the cell under it was packed to the node on its first contact). Fresh snow
+                // ahead resists all the way through a drift; in a rut it is already packed and
+                // the wheel follows it easily; a spinning wheel digs back into its own rut and
+                // gets no push out of it.
+                const float hx = node->Velocity.x, hz = node->Velocity.z;
+                const float sp = std::sqrt(hx * hx + hz * hz);
+                // Tyres are handled per wheel (Actor::CalcSnowResistance); this is the body: belly,
+                // bumpers, axles ploughing through snow deeper than the ground clearance.
+                if (sp > 0.05f && !node->nd_tyre_node)
+                {
+                    const float dx = hx / sp, dz = hz / sp;
+                    const float ax = p.x + dx * SNOW_LOOK, az = p.z + dz * SNOW_LOOK;
+                    const float aheadFresh = m_snow.fresh(ax, az);
+                    const float aheadSurf = m_terrain->getHeightAt(ax, az) + aheadFresh * m_snow.left(ax, az);
+                    const float penA = std::clamp(aheadSurf - p.y, 0.0f, 0.8f);
+                    if (penA > 0.0f)
+                    {
+                        float acc = SNOW_PLOUGH * penA * (1.0f + 0.12f * std::min(sp, 8.0f));
+                        acc = std::min(acc, 0.8f * sp / std::max(dt, 1e-5f));   // never reverses it
+                        node->Forces.x -= dx * acc * node->mass;
+                        node->Forces.z -= dz * acc * node->mass;
+                    }
+                }
                 node->nd_last_collision_gm = seasonal(resolveTerrainGroundModel(p.x, p.z));
                 soft = true;
             }
