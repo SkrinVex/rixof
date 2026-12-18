@@ -15,7 +15,10 @@ func _init(m: Main) -> void:
 
 func _setup_shaders() -> void:
 	main.flex_std_shader = Shader.new()
-	main.flex_std_shader.code = Main.FLEX_STANDARD_SHADER_CODE
+	# Phones: the triplanar scratch path is compiled out (single projection, like MEDIUM). Together with the
+	# shadow sampling of the HIGH preset it made the paint program too big for some drivers (Adreno 642L:
+	# bodies and rims vanished from the colour pass on HIGH while still casting shadows).
+	main.flex_std_shader.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + Main.FLEX_STANDARD_SHADER_CODE
 	main.flex_glass_shader = Shader.new()
 	main.flex_glass_shader.code = Main.FLEX_GLASS_SHADER_CODE
 	# Separate programs let the driver omit expensive branches entirely on low presets.

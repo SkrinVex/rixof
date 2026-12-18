@@ -142,7 +142,11 @@ void fragment() {
 		vec4 s2;
 		float breakup;
 		vec3 an = abs(v_local_norm);
+#ifdef FAST_SCRATCH_ONLY
+		if (true) {
+#else
 		if (fast_shading) {
+#endif
 			vec2 puv = (an.y > an.x && an.y > an.z) ? v_local_pos.xz : ((an.x > an.z) ? v_local_pos.zy : v_local_pos.xy);
 			s1 = texture(scratch_tex, puv * vec2(1.15, 1.85));
 			s2 = s1;

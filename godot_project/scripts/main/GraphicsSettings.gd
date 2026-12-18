@@ -372,9 +372,12 @@ func _apply_graphics_settings() -> void:
 			main.sun_light.shadow_normal_bias = 1.75
 			main.sun_light.shadow_blur = 0.9 if is_mob_sh else 0.8
 		elif is_mob_sh:
-			# HIGH on mobile: 2048 2-split cascades. A narrow penumbra keeps the 4-tap filter from looking grainy.
+			# HIGH on mobile: 2048 2-split cascades (longer shadow range than MEDIUM), hard filter like MEDIUM.
+			# The Mobile renderer compiles soft directional shadows into every lit shader (specialization
+			# constant); on Adreno 642L the vehicle paint program with soft cascades failed and car bodies
+			# disappeared from the colour pass. Hard filtering keeps that program the size MEDIUM uses.
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 			main.sun_light.shadow_enabled = true
 			main.sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			main.sun_light.directional_shadow_split_1 = 0.18
