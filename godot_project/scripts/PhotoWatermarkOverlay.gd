@@ -3,17 +3,15 @@ class_name PhotoWatermarkOverlay
 
 # Renders a crisp GPU-antialiased cinematic frame + official RIXOF splash wordmark
 # (italic motorsport typography, orange 'X' accent, and triple kinetic orange underline bars)
-# alongside the Rixof app icon for Photo Mode captures.
-
-var _icon_tex: Texture2D = null
+# for Photo Mode captures (wordmark only, no app icon).
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_icon_tex = load("res://icon.png")
 
-func _skew_quad(x: float, y: float, w: float, h: float, slant: float, col: Color) -> void:
-	var dx0 := -slant * (y / 140.0)
-	var dx1 := -slant * ((y + h) / 140.0)
+## Slanted bar; the slant is measured from ref_y (the wordmark's top), like the letters.
+func _skew_quad(x: float, y: float, w: float, h: float, slant: float, col: Color, ref_y: float = 0.0) -> void:
+	var dx0 := -slant * ((y - ref_y) / 140.0)
+	var dx1 := -slant * ((y + h - ref_y) / 140.0)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(x + dx0, y),
 		Vector2(x + w + dx0, y),
@@ -53,9 +51,9 @@ func _draw_splash_wordmark(origin_tl: Vector2, scale_f: float) -> Vector2:
 	# Triple kinetic orange underline bars below the wordmark (signature BootSplashOverlay look!)
 	var slash_y := oy + lh + 18.0 * scale_f
 	var slash_x := ox - 20.0 * scale_f
-	_skew_quad(slash_x, slash_y, total_w * 0.68, 11.0 * scale_f, sl, col_accent)
-	_skew_quad(slash_x + total_w * 0.71, slash_y, total_w * 0.16, 11.0 * scale_f, sl, Color(0.94, 0.36, 0.10, 0.62))
-	_skew_quad(slash_x + total_w * 0.90, slash_y, total_w * 0.09, 11.0 * scale_f, sl, Color(0.94, 0.36, 0.10, 0.34))
+	_skew_quad(slash_x, slash_y, total_w * 0.68, 11.0 * scale_f, sl, col_accent, oy)
+	_skew_quad(slash_x + total_w * 0.71, slash_y, total_w * 0.16, 11.0 * scale_f, sl, Color(0.94, 0.36, 0.10, 0.62), oy)
+	_skew_quad(slash_x + total_w * 0.90, slash_y, total_w * 0.09, 11.0 * scale_f, sl, Color(0.94, 0.36, 0.10, 0.34), oy)
 
 	for pass_idx in range(2):
 		var c := col_shadow if pass_idx == 0 else col_main
@@ -100,16 +98,14 @@ func _draw() -> void:
 	if sz.x < 64.0 or sz.y < 64.0:
 		return
 
-	# Clean bottom-right corner watermark: Rixof app icon + exact BootSplashOverlay RIXOF wordmark
+	# Clean bottom-right corner watermark: exact BootSplashOverlay RIXOF wordmark
 	# (no outer white border frame — positioned neatly right in the bottom-right corner!)
 	var wm_scale := clampf(sz.y / 3000.0, 0.16, 0.36)
 	var wm_w := (552.0 + 24.0) * wm_scale
 	var wm_h := 168.0 * wm_scale
-	var icon_sz := wm_h * 0.94
 	var pad_x := 14.0
 	var pad_y := 10.0
-	var gap_icon := 12.0
-	var badge_w := pad_x * 2.0 + icon_sz + gap_icon + wm_w
+	var badge_w := pad_x * 2.0 + wm_w
 	var badge_h := pad_y * 2.0 + wm_h
 
 	var edge_margin := maxf(14.0, minf(sz.x, sz.y) * 0.022)
@@ -122,9 +118,5 @@ func _draw() -> void:
 	draw_rect(badge_rect, Color(0.96, 0.97, 1.0, 0.18), false, 1.0)
 	draw_rect(Rect2(Vector2(bx, by), Vector2(3.5, badge_h)), Color(0.94, 0.36, 0.10, 0.96), true)
 
-	if _icon_tex != null:
-		var ir := Rect2(Vector2(bx + pad_x, by + (badge_h - icon_sz) * 0.5), Vector2(icon_sz, icon_sz))
-		draw_texture_rect(_icon_tex, ir, false)
-
-	var wm_origin := Vector2(bx + pad_x + icon_sz + gap_icon, by + pad_y + 1.0)
+	var wm_origin := Vector2(bx + pad_x, by + pad_y + 1.0)
 	_draw_splash_wordmark(wm_origin, wm_scale)
