@@ -36,6 +36,7 @@ var _puffs: Array = []
 var _smoke_spawn_acc := 0.0
 var _exhaust_acc := 0.0
 var _steam_acc := 0.0
+var _cparticle_acc := {} # "actor:emitter" -> fractional puffs owed
 var _spark_batch: MultiMesh
 var _spark_inst: MultiMeshInstance3D
 var _sparks: Array = []
@@ -426,6 +427,9 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var alpha_base := (0.34 + thr * 0.42 + rpm_r * 0.18) if is_diesel else (0.14 + thr * 0.24)
 					_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, soot_col, is_diesel)
 
+		# Mod 'particles' emitters (upstream custom particles, toggled by the player)
+		_update_custom_particles(sim_node, n_actors, delta, max_smoke)
+
 		# Radiator steam / overheating vapor after hard front crash (reuses pooled smoke batch = 0 extra draw calls!)
 		# Wispy translucent steam rising cleanly from the hood — never an opaque white wall blocking the car or tanking FPS!
 		_steam_acc = minf(_steam_acc + delta * (3.2 + float(smoke_quality) * 1.4), 2.0)
@@ -696,9 +700,17 @@ func _update_smoke_puffs(delta: float) -> void:
 			_puffs.remove_at(i)
 		else:
 			var vel: Vector3 = p["vel"]
-			vel.x *= maxf(0.0, 1.0 - delta * 1.6)
-			vel.z *= maxf(0.0, 1.0 - delta * 1.6)
-			vel.y = lerpf(vel.y, 0.45, clampf(delta * 1.2, 0.0, 1.0))
+			if p.has("force"):
+				# Mod 'particles' puff: Ogre LinearForce + ColourFader semantics
+				vel += (p["force"] as Vector3) * delta
+				var fade: Color = p["fade"]
+				var pc: Color = p["col"]
+				p["col"] = Color(clampf(pc.r + fade.r * delta, 0, 1), clampf(pc.g + fade.g * delta, 0, 1), clampf(pc.b + fade.b * delta, 0, 1), 1.0)
+				p["alpha"] = clampf(float(p["alpha"]) + fade.a * delta, 0.0, 1.0)
+			else:
+				vel.x *= maxf(0.0, 1.0 - delta * 1.6)
+				vel.z *= maxf(0.0, 1.0 - delta * 1.6)
+				vel.y = lerpf(vel.y, 0.45, clampf(delta * 1.2, 0.0, 1.0))
 			p["vel"] = vel
 			p["pos"] = (p["pos"] as Vector3) + vel * delta
 			p["size"] = float(p["size"]) + float(p["grow"]) * delta
@@ -722,6 +734,67 @@ func _update_smoke_puffs(delta: float) -> void:
 		_particles[kind].visible_instance_count = counts[kind]
 		if kind < _particle_insts.size() and _particle_insts[kind]:
 			_particle_insts[kind].visible = (counts[kind] > 0)
+
+const CPARTICLE_RATE_SCALE_BY_Q := [0.0, 0.12, 0.2, 0.3] # puff budget vs. Ogre emission_rate
+
+func _update_custom_particles(sim_node: RoRSimulationNode, n_actors: int, delta: float, cap: int) -> void:
+	var seen := {}
+	for ai in range(n_actors):
+		var emitters: Array = sim_node.get_custom_particle_emitters_for(ai)
+		for ei in range(emitters.size()):
+			var em: Dictionary = emitters[ei]
+			if not bool(em.get("active", false)):
+				continue
+			var tpl := OgreParticleTemplates.get_template(str(em.get("system", "")))
+			if tpl.is_empty():
+				continue
+			var key := "%d:%d" % [ai, ei]
+			seen[key] = true
+			for e in (tpl.get("emitters", []) as Array):
+				var acc: float = float(_cparticle_acc.get(key, 0.0)) + float(e["rate"]) * delta * float(CPARTICLE_RATE_SCALE_BY_Q[smoke_quality])
+				var n := mini(int(acc), 6)
+				_cparticle_acc[key] = minf(acc - float(n), 6.0)
+				for _k in range(n):
+					_spawn_custom_puff(em, tpl, e, cap)
+	for k in _cparticle_acc.keys():
+		if not seen.has(k):
+			_cparticle_acc.erase(k)
+
+## One puff from an Ogre emitter description; direction = emitter - reference node (upstream UpdateCParticles).
+func _spawn_custom_puff(em: Dictionary, tpl: Dictionary, e: Dictionary, cap: int) -> void:
+	if cap <= 0:
+		return
+	var dir: Vector3 = (em.get("dir", Vector3.UP) as Vector3).normalized()
+	var ang := deg_to_rad(float(e["angle_deg"]))
+	if ang > 0.0001:
+		var perp := dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+		dir = dir.rotated(perp, randf_range(0.0, ang)).rotated(dir, randf_range(0.0, TAU)).normalized()
+	var box: Vector3 = e["box"]
+	var off := Vector3(randf_range(-0.5, 0.5) * box.x, randf_range(-0.5, 0.5) * box.y, randf_range(-0.5, 0.5) * box.z)
+	var c0: Color = e["col_start"]
+	var c1: Color = e["col_end"]
+	var col := c0.lerp(c1, randf())
+	var size := maxf(0.05, (float(tpl["width"]) + float(tpl["height"])) * 0.5)
+	var puff := {
+		"kind": OgreParticleTemplates.puff_kind(tpl),
+		"pos": (em.get("pos", Vector3.ZERO) as Vector3) + off,
+		"vel": dir * randf_range(float(e["vel_min"]), float(e["vel_max"])),
+		"size": size,
+		"grow": float(tpl["scaler"]) * size,
+		"rot": randf_range(0.0, TAU),
+		"rot_v": randf_range(-0.4, 0.4),
+		"age": 0.0,
+		# long Ogre lifetimes (e.g. tracks/Smoke 22-50 s) are capped to keep the pooled batch responsive
+		"max_age": clampf(randf_range(float(e["ttl_min"]), float(e["ttl_max"])), 0.3, 8.0),
+		"alpha": clampf(col.a, 0.02, 1.0),
+		"col": Color(col.r, col.g, col.b, 1.0),
+		"force": tpl["force"],
+		"fade": tpl["fade"],
+	}
+	if _puffs.size() < cap:
+		_puffs.append(puff)
+	else:
+		_puffs[randi() % _puffs.size()] = puff
 
 func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color, is_diesel: bool) -> void:
 	if cap <= 0:

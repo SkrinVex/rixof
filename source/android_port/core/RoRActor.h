@@ -183,6 +183,9 @@ public:
     void  UpdateDashboardData(float dt);
     void  ResetOdometerUser() { m_odometer_user = 0.0; }
 
+    void  ToggleCustomParticles() { ar_cparticles_active = !ar_cparticles_active; }
+    void  SetCustomParticles(bool on) { ar_cparticles_active = on; }
+    bool  AreCustomParticlesActive() const { return ar_cparticles_active; }
     bool  IsCruiseControlActive() const { return ar_cc_enabled; }
     float GetCruiseControlSpeedKmh() const { return ar_cc_target_speed_ms * 3.6f; }
     float CruiseMinSpeedMs() const;
@@ -750,6 +753,11 @@ public:
     std::vector<std::pair<int, std::string>> ar_flare_materials;
     std::vector<CouplerDef>         ar_couplers;
     std::vector<ExhaustDef>         ar_exhausts;
+    // 'particles' section (upstream ActorSpawner::ProcessParticle): an Ogre particle system template attached
+    // to emitterNode, emitting along (emitter - reference). Off until the player toggles them (upstream).
+    struct CustomParticleDef { NodeNum_t emitterNode = NODENUM_INVALID; NodeNum_t referenceNode = NODENUM_INVALID; std::string systemName; };
+    std::vector<CustomParticleDef>  ar_custom_particles;
+    bool                            ar_cparticles_active = false;
     NodeNum_t                       ar_exhaust_pos_node = NODENUM_INVALID;
     NodeNum_t                       ar_exhaust_dir_node = NODENUM_INVALID;
     std::vector<TieDef>             ar_ties;

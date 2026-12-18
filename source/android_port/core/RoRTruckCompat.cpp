@@ -161,7 +161,7 @@ const TruckKeywordInfo kKeywords[] = {
 
     // ---- effects (not categorised)
     {"exhausts",                     K::Block,     S::Supported,     "",           ""},
-    {"particles",                    K::Block,     S::Skipped,       "",           "Particle emitters not implemented"},
+    {"particles",                    K::Block,     S::Supported,     "",           ""},
     {"custom_particles",             K::Block,     S::Skipped,       "",           "Non-standard keyword ignored"},
 
     // ---- sounds

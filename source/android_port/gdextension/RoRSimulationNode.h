@@ -268,6 +268,11 @@ public:
     Array get_active_rope_cables() const;
     Array get_active_tethers() const;
     Array get_exhaust_emitters_for(int actor_idx) const;
+    // .truck 'particles': [{pos, dir, system, active}] per emitter; toggled by the player (upstream 'G').
+    Array get_custom_particle_emitters_for(int actor_idx) const;
+    void toggle_custom_particles();
+    bool are_custom_particles_active() const;
+    bool has_custom_particles() const;
     Dictionary get_radiator_steam_for(int actor_idx) const;
     Array get_fluid_leaks_for(int actor_idx) const;
     double get_engine_damage() const;

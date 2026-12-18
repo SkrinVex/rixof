@@ -1327,6 +1327,7 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 	var terrn_entries: Array = []
 	var mat_entries: Array = []
 	var ss_entries: Array = []
+	var particle_entries: Array = []
 	var skin_entries: Array = []
 	var has_rormesh := false
 	var has_vehicle_json := false
@@ -1361,6 +1362,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 			mat_entries.append(fs)
 		elif fl.ends_with(".soundscript"):
 			ss_entries.append(fs)
+		elif fl.ends_with(".particle"):
+			particle_entries.append(fs)
 		elif fl.ends_with(".skin"):
 			skin_entries.append(fs)
 		elif fl.ends_with(".assetpack") and assetpack_entry.is_empty():
@@ -1513,6 +1516,11 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 	for rmk in raw_mats.keys():
 		raw_mats_ci[str(rmk).to_lower()] = str(rmk)
 	var raw_ss := _parse_soundscripts_from_zip(zr, ss_entries)
+	# Ogre particle templates for the truck 'particles' section (read at runtime by OgreParticleTemplates)
+	if not particle_entries.is_empty():
+		DirAccess.make_dir_recursive_absolute(dst_dir.path_join("particles"))
+		for pe in particle_entries:
+			_write_bytes(dst_dir.path_join("particles").path_join(str(pe).get_file()), zr.read_file(str(pe)))
 	var extra_mats_out: Dictionary = {}
 	var conv_meshes: Dictionary = {}
 	var conv_tex: Dictionary = {}

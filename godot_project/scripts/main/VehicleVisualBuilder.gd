@@ -802,6 +802,10 @@ func _build_rigid_lods(source: Mesh) -> Mesh:
 func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	# Load-sensitive tyre grip is a Rixof addition. Imported RoR mods keep upstream handling.
 	main.sim_node.set_actor_tyre_load_sensitivity(actor_idx, not str(entry.get("path", "")).begins_with("user://"))
+	# Mod particle templates for the truck's 'particles' emitters (built-ins load on first use)
+	var mod_dir := str(entry.get("dir", ""))
+	if not mod_dir.is_empty():
+		OgreParticleTemplates.load_dir(mod_dir.path_join("particles"))
 	var root_n := Node3D.new()
 	root_n.name = "VehicleSlot_%d" % actor_idx
 	main.vehicles_root.add_child(root_n)

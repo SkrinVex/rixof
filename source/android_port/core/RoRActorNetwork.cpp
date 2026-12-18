@@ -67,6 +67,7 @@ enum NetStateFlags : uint16_t
     NF_BLINK_LEFT   = 1u << 6,
     NF_BLINK_RIGHT  = 1u << 7,
     NF_BLINK_WARN   = 1u << 8,
+    NF_CPARTICLES   = 1u << 9, // custom 'particles' emitters on (upstream NETMASK_PARTICLE); ignored by older peers
 };
 
 static uint16_t FloatToHalf(float f)
@@ -273,6 +274,7 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
     if (ar_blinker_mode == 1) flags |= NF_BLINK_LEFT;
     else if (ar_blinker_mode == 2) flags |= NF_BLINK_RIGHT;
     else if (ar_blinker_mode == 3) flags |= NF_BLINK_WARN;
+    if (ar_cparticles_active) flags |= NF_CPARTICLES;
     hdr.flags = flags;
 
     uint8_t* ptr = out.data();
@@ -500,6 +502,7 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
     ar_wheel_speed = s1.wheel_speed + clampedT * (s2.wheel_speed - s1.wheel_speed);
     ar_parking_brake = (s2.flags & NF_PBRAKE) != 0;
     ar_headlights_on = (s2.flags & NF_HEADLIGHTS) != 0;
+    ar_cparticles_active = (s2.flags & NF_CPARTICLES) != 0;
     if (s2.flags & NF_BLINK_WARN) ar_blinker_mode = 3;
     else if (s2.flags & NF_BLINK_LEFT) ar_blinker_mode = 1;
     else if (s2.flags & NF_BLINK_RIGHT) ar_blinker_mode = 2;

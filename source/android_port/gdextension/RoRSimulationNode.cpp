@@ -292,6 +292,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_active_rope_cables"), &RoRSimulationNode::get_active_rope_cables);
     ClassDB::bind_method(D_METHOD("get_active_tethers"), &RoRSimulationNode::get_active_tethers);
     ClassDB::bind_method(D_METHOD("get_exhaust_emitters_for", "actor_idx"), &RoRSimulationNode::get_exhaust_emitters_for);
+    ClassDB::bind_method(D_METHOD("get_custom_particle_emitters_for", "actor_idx"), &RoRSimulationNode::get_custom_particle_emitters_for);
+    ClassDB::bind_method(D_METHOD("toggle_custom_particles"), &RoRSimulationNode::toggle_custom_particles);
+    ClassDB::bind_method(D_METHOD("are_custom_particles_active"), &RoRSimulationNode::are_custom_particles_active);
+    ClassDB::bind_method(D_METHOD("has_custom_particles"), &RoRSimulationNode::has_custom_particles);
     ClassDB::bind_method(D_METHOD("get_radiator_steam_for", "actor_idx"), &RoRSimulationNode::get_radiator_steam_for);
     ClassDB::bind_method(D_METHOD("get_fluid_leaks_for", "actor_idx"), &RoRSimulationNode::get_fluid_leaks_for);
     ClassDB::bind_method(D_METHOD("get_engine_damage"), &RoRSimulationNode::get_engine_damage);
@@ -5987,6 +5991,50 @@ Array RoRSimulationNode::get_active_tethers() const
         out.append(d);
     }
     return out;
+}
+
+Array RoRSimulationNode::get_custom_particle_emitters_for(int actor_idx) const
+{
+    sync_step();
+    Array out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || a->ar_num_nodes <= 0) return out;
+    for (const auto& cp : a->ar_custom_particles)
+    {
+        if (cp.emitterNode >= a->ar_num_nodes || cp.referenceNode >= a->ar_num_nodes) continue;
+        const Ogre::Vector3 pos = a->ar_nodes[cp.emitterNode].AbsPosition;
+        Ogre::Vector3 dir = pos - a->ar_nodes[cp.referenceNode].AbsPosition; // upstream UpdateCParticles
+        const Ogre::Vector3 vel = a->ar_nodes[cp.emitterNode].Velocity;
+        dir = (dir.squaredLength() > 1e-8f) ? dir.normalisedCopy() : Ogre::Vector3::UNIT_Y;
+        Dictionary d;
+        d["pos"] = Vector3(pos.x, pos.y, pos.z);
+        d["dir"] = Vector3(dir.x, dir.y, dir.z);
+        d["vel"] = Vector3(vel.x, vel.y, vel.z);
+        d["system"] = String(cp.systemName.c_str());
+        d["active"] = a->ar_cparticles_active;
+        out.append(d);
+    }
+    return out;
+}
+
+void RoRSimulationNode::toggle_custom_particles()
+{
+    sync_step();
+    if (auto* a = m_world.GetActor()) a->ToggleCustomParticles();
+}
+
+bool RoRSimulationNode::are_custom_particles_active() const
+{
+    sync_step();
+    const auto* a = m_world.GetActor();
+    return a && a->AreCustomParticlesActive();
+}
+
+bool RoRSimulationNode::has_custom_particles() const
+{
+    sync_step();
+    const auto* a = m_world.GetActor();
+    return a && !a->ar_custom_particles.empty();
 }
 
 Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const

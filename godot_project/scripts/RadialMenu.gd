@@ -243,7 +243,7 @@ func set_vehicle_state(v_count: int, a_idx: int, cmd_count: int = 0, eng_on: boo
 			it["enabled"] = (vehicle_count < 5)
 	queue_redraw()
 
-func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false) -> void:
+func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false, has_particles: bool = false, particles_on: bool = false) -> void:
 	for it in fun_items:
 		if str(it["id"]) == "live_repair":
 			it["enabled"] = live_repair_on
@@ -273,6 +273,9 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 	if has_beacons:
 		lights_items.append({"id": "light_beacon", "label": "BEACON: ON" if beacons_on else "BEACONS", "accent": Color(1.00, 0.56, 0.12), "enabled": true, "active": beacons_on})
 	lights_items.append({"id": "light_hazard", "label": "HAZARD: ON" if hazards_on else "HAZARDS", "accent": Color(0.96, 0.28, 0.20), "enabled": true, "active": hazards_on})
+	if has_particles:
+		# .truck 'particles' emitters (upstream: toggle custom particles, key G)
+		lights_items.append({"id": "light_particles", "label": "FX: ON" if particles_on else "EFFECTS", "accent": Color(0.70, 0.74, 0.80), "enabled": true, "active": particles_on})
 	if menu_page == "cat_lights":
 		items = lights_items
 	for it in world_items:
@@ -288,7 +291,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "fc_slowmo", "pause_physics",
@@ -462,6 +465,11 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_line(p + Vector2(0, -5.5), p + Vector2(0, -9.5), col, sw, true)
 			draw_line(p + Vector2(-6.0, -3.5), p + Vector2(-9.5, -6.5), col, sw, true)
 			draw_line(p + Vector2(6.0, -3.5), p + Vector2(9.5, -6.5), col, sw, true)
+		"light_particles":
+			# three rising puffs
+			draw_arc(p + Vector2(-4.5, 5.0), 3.6, 0, TAU, 12, col, sw, true)
+			draw_arc(p + Vector2(3.5, 1.0), 4.4, 0, TAU, 14, col, sw, true)
+			draw_arc(p + Vector2(-1.0, -6.0), 3.0, 0, TAU, 12, col, sw, true)
 		"light_hazard":
 			draw_polyline(PackedVector2Array([p + Vector2(0, -8.5), p + Vector2(9.0, 7.5), p + Vector2(-9.0, 7.5), p + Vector2(0, -8.5)]), col, sw, true)
 			draw_line(p + Vector2(0, -3.0), p + Vector2(0, 2.0), col, sw, true)

@@ -420,6 +420,8 @@ bool Actor::LoadFromTruckText(
     ar_lockgroups.clear();
     ar_triggers.clear();
     ar_animators.clear();
+    ar_custom_particles.clear();
+    ar_cparticles_active = false;
     m_anim_previous_crank = 0.f;
     m_anim_shift_timer = 0.f;
     m_anim_previous_gear = 0;
@@ -502,7 +504,7 @@ bool Actor::LoadFromTruckText(
         COMMANDS, COMMANDS2, ROTATORS, ROTATORS2, SLIDENODES, RAILGROUPS, WHEELS, WHEELS2, MESHWHEELS, MESHWHEELS2, FLEXBODYWHEELS, WHEELDETACHERS,
         AXLES, INTERAXLES, TRANSFERCASE, CAMERAS, CAMERA_RAIL, CINECAM, CONTACTERS, FIXES, ROPABLES, HOOKS, FUSEDRAG, FLARES, FLARES2, FLARE_BINDINGS,
         EXHAUSTS, TIES, ROPES, LOCKGROUPS, TRIGGERS, ANIMATORS, SOUNDSOURCES, SOUNDSOURCES2, VIDEOCAMERA,
-        SUBMESH_TEXCOORDS, SUBMESH_CAB, COLLISIONBOXES, CUSTOM_DASH_INPUTS, IGNORED
+        SUBMESH_TEXCOORDS, SUBMESH_CAB, COLLISIONBOXES, CUSTOM_DASH_INPUTS, PARTICLES, IGNORED
     };
 
     Section section = Section::NONE;
@@ -1145,6 +1147,7 @@ bool Actor::LoadFromTruckText(
         if (firstTok == "materialflarebindings") { section = Section::FLARE_BINDINGS; continue; }
         if (firstTok == "flares2" || firstTok == "flares3") { section = Section::FLARES2; flares3Section = (firstTok == "flares3"); continue; }
         if (firstTok == "customdashboardinputs") { section = Section::CUSTOM_DASH_INPUTS; continue; }
+        if (firstTok == "particles") { section = Section::PARTICLES; continue; }
         if (firstTok == "hooks") { section = Section::HOOKS; continue; }
         if (firstTok == "forwardcommands") { ar_forward_commands = true; continue; }
         if (firstTok == "importcommands") { ar_import_commands = true; continue; }
@@ -2431,6 +2434,21 @@ bool Actor::LoadFromTruckText(
                         flareInertia.emplace_back(ar_flares.size() - 1, rt);
                     }
                 }
+            }
+            break;
+        }
+        case Section::PARTICLES:
+        {
+            // upstream Parser::ParseParticles: emitter node, reference node, particle system template name
+            auto args = SplitCommaOrSpaceKeepEmpty(line);
+            if (args.size() >= 3)
+            {
+                NodeNum_t e = resolveNode(args[0]);
+                NodeNum_t r = resolveNode(args[1]);
+                std::string name = args[2];
+                StringUtil::trim(name);
+                if (e != NODENUM_INVALID && r != NODENUM_INVALID && !name.empty())
+                    ar_custom_particles.push_back({e, r, name});
             }
             break;
         }

@@ -2271,6 +2271,11 @@ func toggle_quick_slowmo() -> void:
 	else:
 		_set_time_scale(1.0)
 
+## Upstream COMMON_TOGGLE_CUSTOM_PARTICLES: the vehicle's own 'particles' emitters.
+func _toggle_custom_particles() -> void:
+	sim_node.toggle_custom_particles()
+	_show_hud_toast("EFFECTS ON" if sim_node.are_custom_particles_active() else "EFFECTS OFF")
+
 func _sync_radial_state() -> void:
 	radial_menu.set_freecam_mode(camera_mode == View.FREE)
 	radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
@@ -2306,7 +2311,9 @@ func _sync_radial_state() -> void:
 		bool(act_lst.get("beacons", false)),
 		sim_node.get_blinker_mode() == 3,
 		bool(act_lst.get("has_fog_lights", false)),
-		bool(act_lst.get("has_beacons", false))
+		bool(act_lst.get("has_beacons", false)),
+		sim_node.has_custom_particles(),
+		sim_node.are_custom_particles_active()
 	)
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
@@ -3194,8 +3201,10 @@ func _on_radial_action(action_id: String) -> void:
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
 		return
-	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard"]:
+	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles"]:
 		match action_id:
+			"light_particles":
+				_toggle_custom_particles()
 			"light_low":
 				sim_node.set_headlight_mode(0 if sim_node.get_headlight_mode() >= 1 else 1)
 			"light_high":
@@ -4577,6 +4586,8 @@ func _input(event: InputEvent) -> void:
 					enter_walk_mode()
 			elif ke.keycode == KEY_G and _at_gas_station and not is_walking and not photo_mode_active:
 				_refuel_active_vehicle(1.0)
+			elif ke.keycode == KEY_G and not is_walking and not photo_mode_active and sim_node.has_custom_particles():
+				_toggle_custom_particles()
 			elif ke.keycode in [KEY_M, KEY_E] and not move_vehicle_mode and camera_mode != View.FREE:
 				_toggle_radial_menu(true)
 			elif ke.keycode == KEY_SPACE and is_walking:

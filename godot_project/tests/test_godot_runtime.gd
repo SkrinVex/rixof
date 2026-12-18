@@ -677,6 +677,7 @@ end
 	_test_wav_loop_bounds()
 	_test_turbo_soundscript_modulation()
 	_test_camera_mode_visibility(main)
+	_test_particle_templates(main)
 	await _test_lamp_signature(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -743,6 +744,26 @@ func _test_camera_mode_visibility(main: Node) -> void:
 		and main.ror_camera_mode_visible(1, true, 1) and not main.ror_camera_mode_visible(1, true, 0) \
 		and not main.ror_camera_mode_visible(0, false, 0)
 	check(ok, "prop/flexbody camera modes: -3 hidden, -2 always, -1 exterior only, N only in cinecam N")
+
+func _test_particle_templates(main: Node) -> void:
+	# Built-in RoR templates load from res://assets/particles; mod scripts parse the same way.
+	var dust := OgreParticleTemplates.get_template("tracks/Dust")
+	var em: Dictionary = (dust.get("emitters", [{}]) as Array)[0] if not dust.is_empty() else {}
+	check(not dust.is_empty() and is_equal_approx(float(dust["width"]), 0.6) and is_equal_approx(float(em.get("rate", 0)), 20.0)
+		and is_equal_approx(float(em.get("angle_deg", 0)), 85.0) and is_equal_approx(float(dust["fade"].a), -0.08)
+		and (dust["force"] as Vector3).is_equal_approx(Vector3(0.2, 0.1, 0.1)), "Built-in tracks/Dust particle template parsed (size, rate, cone, fader, force)")
+	var n := OgreParticleTemplates.register_text("particle_system mod/Exhaust\n{\n material Mod/SootMat\n particle_width 0.4\n particle_height 0.4\n emitter Point\n {\n  emission_rate 30\n  direction 0 0 1\n  velocity_min 2\n  velocity_max 4\n  time_to_live 1.5\n  colour 0.1 0.1 0.1 0.8 // dark soot\n }\n affector Scaler\n {\n  rate 0.5\n }\n}\n")
+	var mt := OgreParticleTemplates.get_template("mod/Exhaust")
+	check(n == 1 and not mt.is_empty() and is_equal_approx(float(mt["scaler"]), 0.5)
+		and is_equal_approx(float((mt["emitters"] as Array)[0]["ttl_max"]), 1.5), "Mod particle_system scripts register by name")
+	# Puffs are spawned through the shared smoke pool
+	var fx = main.tire_effects if "tire_effects" in main else null
+	if fx != null:
+		var before: int = fx._puffs.size()
+		fx._spawn_custom_puff({"pos": Vector3(0, 1, 0), "dir": Vector3.UP, "active": true}, mt, (mt["emitters"] as Array)[0], 200)
+		var p: Dictionary = fx._puffs.back()
+		check(fx._puffs.size() == before + 1 and is_equal_approx(float(p["max_age"]), 1.5) and float(p["alpha"]) > 0.7, "Custom particle puff spawned with template lifetime/colour")
+		fx._puffs.pop_back()
 
 func _test_lamp_signature(main: Node, sim: Node) -> void:
 	# Lamp emitter uploads are gated by the core flare-intensity signature: dark -> 0, lit -> non-zero and changes.

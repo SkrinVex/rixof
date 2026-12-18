@@ -424,6 +424,17 @@ static void verifyAnimators(RoRWorld& world, const std::string& s86)
     a->SetBrake(0.0f);
     world.StepExactSubsteps(200);
     assert(std::fabs(ratio(park) - 1.0f) < 1e-3f && std::fabs(ratio(brk) - 1.0f) < 1e-3f);
+
+    // 'particles' (upstream custom particles): parsed, off by default, player toggle
+    Actor* p = spawnOnPad(world, withDirectives(s86, "particles\n5, 9, tracks/Dust\n9, 5, tracks/Smoke\n"));
+    assert(p->ar_custom_particles.size() == 2);
+    assert(p->ar_custom_particles[0].emitterNode == 5 && p->ar_custom_particles[0].referenceNode == 9);
+    assert(p->ar_custom_particles[1].systemName == "tracks/Smoke");
+    assert(!p->AreCustomParticlesActive());
+    p->ToggleCustomParticles();
+    assert(p->AreCustomParticlesActive());
+    const auto* pc = p->ar_compat.Find("particles");
+    assert(pc && pc->status == CompatStatus::Supported && pc->entries == 2);
 }
 
 static void verifyBarrierImpactDeformation(RoRWorld& world, const std::string& truckPath)
