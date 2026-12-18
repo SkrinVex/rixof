@@ -569,6 +569,10 @@ struct SpatialBatchAccum
     std::vector<Vector3> norms;
     std::vector<Vector2> uvs;
     std::vector<Vector2> uv2s;
+    std::vector<int32_t> idx;
+    // (entry, source vertex) -> output vertex: triangles of one placed mesh share their vertices,
+    // so the batch is an indexed mesh (vertex cache reuse, and Godot can build LODs for it).
+    std::unordered_map<uint64_t, int32_t> remap;
 };
 
 } // namespace
@@ -680,44 +684,35 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
             SpatialBatchAccum& acc = it->second;
             const Vector3 cell_org((static_cast<float>(cx) + 0.5f) * csz, 0.0f, (static_cast<float>(cz) + 0.5f) * csz);
 
-            acc.verts.push_back(p0 - cell_org);
-            acc.verts.push_back(p1 - cell_org);
-            acc.verts.push_back(p2 - cell_org);
-
-            if (has_n)
+            const Vector3 pp[3] = {p0, p1, p2};
+            const int ii[3] = {i0, i1, i2};
+            Vector3 fn(0.0f, 1.0f, 0.0f);
+            if (!has_n)
             {
-                acc.norms.push_back(wnorm[i0]);
-                acc.norms.push_back(wnorm[i1]);
-                acc.norms.push_back(wnorm[i2]);
-            }
-            else
-            {
-                Vector3 fn = (p1 - p0).cross(p2 - p0);
+                fn = (p1 - p0).cross(p2 - p0);
                 const float fl = fn.length();
                 fn = (fl > 1e-6f) ? (fn / fl) : Vector3(0.0f, 1.0f, 0.0f);
-                acc.norms.push_back(fn);
-                acc.norms.push_back(fn);
-                acc.norms.push_back(fn);
             }
-
-            if (uvp)
+            for (int k = 0; k < 3; ++k)
             {
-                acc.uvs.push_back(uvp[i0]);
-                acc.uvs.push_back(uvp[i1]);
-                acc.uvs.push_back(uvp[i2]);
-            }
-            else
-            {
-                acc.uvs.emplace_back(0.0f, 0.0f);
-                acc.uvs.emplace_back(0.0f, 0.0f);
-                acc.uvs.emplace_back(0.0f, 0.0f);
-            }
-
-            if (has_uv2)
-            {
-                acc.uv2s.push_back(uv2p[i0]);
-                acc.uv2s.push_back(uv2p[i1]);
-                acc.uv2s.push_back(uv2p[i2]);
+                // Face normals (no source normals) can't be shared between triangles.
+                if (has_n)
+                {
+                    const uint64_t rk = (static_cast<uint64_t>(static_cast<uint32_t>(ei)) << 32) | static_cast<uint32_t>(ii[k]);
+                    auto rit = acc.remap.find(rk);
+                    if (rit != acc.remap.end())
+                    {
+                        acc.idx.push_back(rit->second);
+                        continue;
+                    }
+                    acc.remap.emplace(rk, static_cast<int32_t>(acc.verts.size()));
+                }
+                acc.idx.push_back(static_cast<int32_t>(acc.verts.size()));
+                acc.verts.push_back(pp[k] - cell_org);
+                acc.norms.push_back(has_n ? wnorm[ii[k]] : fn);
+                acc.uvs.push_back(uvp ? uvp[ii[k]] : Vector2(0.0f, 0.0f));
+                if (has_uv2)
+                    acc.uv2s.push_back(uv2p[ii[k]]);
             }
         }
     }
@@ -746,6 +741,10 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
         surf_arr[Mesh::ARRAY_VERTEX] = pv;
         surf_arr[Mesh::ARRAY_NORMAL] = pn;
         surf_arr[Mesh::ARRAY_TEX_UV] = puv;
+        PackedInt32Array pidx;
+        pidx.resize(static_cast<int64_t>(acc.idx.size()));
+        std::memcpy(pidx.ptrw(), acc.idx.data(), acc.idx.size() * sizeof(int32_t));
+        surf_arr[Mesh::ARRAY_INDEX] = pidx;
 
         if (acc.has_uv2 && static_cast<int>(acc.uv2s.size()) == vcnt)
         {

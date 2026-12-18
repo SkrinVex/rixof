@@ -26,6 +26,69 @@ func _build_obstacles() -> void:
 		mi.material_override = obs_mat
 		main.obstacles_root.add_child(mi)
 
+## Map objects get automatic LOD levels (meshoptimizer via ImporterMesh, like Godot's importer does
+## for .glb/.obj): a village 300 m away is drawn with a fraction of its triangles, chosen by
+## on-screen error (viewport mesh_lod_threshold, ~1 px) so nearby buildings look the same.
+## Placement registers each mesh user (_want_lods); _finish_lods() simplifies every distinct mesh
+## once, on all cores, then swaps the LOD'd meshes in.
+const LOD_MIN_TRIS := 200
+var _lod_users: Dictionary = {}   # mesh instance id -> [mesh, [GeometryInstance3D...]]
+
+func _want_lods(m: Mesh, user: GeometryInstance3D) -> Mesh:
+	if m is ArrayMesh:
+		var key := m.get_instance_id()
+		if not _lod_users.has(key):
+			_lod_users[key] = [m, []]
+		(_lod_users[key][1] as Array).append(user)
+	return m
+
+func _lod_source(am: ArrayMesh) -> ImporterMesh:
+	if am.get_surface_count() == 0 or am.get_blend_shape_count() > 0:
+		return null
+	var tris := 0
+	for si in am.get_surface_count():
+		if am.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES or am.surface_get_array_index_len(si) <= 0:
+			return null
+		tris += am.surface_get_array_index_len(si) / 3
+	if tris < LOD_MIN_TRIS:
+		return null
+	var im := ImporterMesh.new()
+	for si in am.get_surface_count():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, am.surface_get_arrays(si), [], {}, am.surface_get_material(si), am.surface_get_name(si))
+	return im
+
+func _finish_lods() -> void:
+	var t0 := Time.get_ticks_usec()
+	var jobs: Array = []   # [ImporterMesh, source mesh, users]
+	for key in _lod_users:
+		var rec: Array = _lod_users[key]
+		var im := _lod_source(rec[0])
+		if im != null:
+			jobs.append([im, rec[0], rec[1]])
+	_lod_users.clear()
+	if jobs.is_empty():
+		return
+	var gen := func(i: int) -> void:
+		(jobs[i][0] as ImporterMesh).generate_lods(25.0, 60.0, [])
+	var task := WorkerThreadPool.add_group_task(gen, jobs.size(), -1, true, "map object LODs")
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var done := 0
+	for j in jobs:
+		var src: ArrayMesh = j[1]
+		var lm: ArrayMesh = (j[0] as ImporterMesh).get_mesh()
+		if lm == null or lm.get_surface_count() != src.get_surface_count():
+			continue
+		lm.custom_aabb = src.custom_aabb
+		done += 1
+		for u in j[2]:
+			if not is_instance_valid(u):
+				continue
+			if u is MultiMeshInstance3D:
+				(u as MultiMeshInstance3D).multimesh.mesh = lm
+			elif u is MeshInstance3D:
+				(u as MeshInstance3D).mesh = lm
+	print("[Terrain] object LODs: %d meshes, %.0f ms" % [done, (Time.get_ticks_usec() - t0) / 1000.0])
+
 func _clear_terrain_objects() -> void:
 	main._terrain_uv_scroll_mats.clear()
 	main._terrain_textured_mats.clear()
@@ -431,6 +494,7 @@ func _load_selected_terrain() -> void:
 
 	var mesh_bytes_cache: Dictionary = {}
 	var static_mesh_cache: Dictionary = {}
+	_lod_users.clear()
 	var static_mesh_multi: Dictionary = {}
 	var static_fuel_pumps_local: Dictionary = {}
 	var fallback_terrain_mat := StandardMaterial3D.new()
@@ -581,7 +645,7 @@ func _load_selected_terrain() -> void:
 				else:
 					var mi := MeshInstance3D.new()
 					mi.name = obj_name
-					mi.mesh = am
+					mi.mesh = _want_lods(am, mi)
 					if mat_res != null:
 						mi.material_override = mat_res
 					mi.transform = xform
@@ -680,7 +744,7 @@ func _load_selected_terrain() -> void:
 			elif cnt == 1:
 				var mi := MeshInstance3D.new()
 				mi.name = str(b["name"])
-				mi.mesh = b_mesh
+				mi.mesh = _want_lods(b_mesh, mi)
 				if b_mat != null:
 					mi.material_override = b_mat
 				mi.transform = xforms[0]
@@ -700,7 +764,7 @@ func _load_selected_terrain() -> void:
 				mmi.name = "Batch_" + str(b["name"])
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = b_mesh
+				mm.mesh = _want_lods(b_mesh, mmi)
 				mm.instance_count = cnt
 				var base_aabb: AABB = b_mesh.get_aabb()
 				var mm_aabb := AABB()
@@ -739,7 +803,7 @@ func _load_selected_terrain() -> void:
 				var smi := MeshInstance3D.new()
 				smi.name = "SuperBatch_%d" % sg_idx
 				sg_idx += 1
-				smi.mesh = merged_mesh
+				smi.mesh = _want_lods(merged_mesh, smi)
 				var mid: int = int(item.get("mat_id", 0))
 				smi.material_override = mat_id_to_res.get(mid, fallback_terrain_mat)
 				smi.position = item.get("cell_origin", Vector3.ZERO)
@@ -749,6 +813,8 @@ func _load_selected_terrain() -> void:
 					smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				smi.set_meta("aabb_radius", merged_mesh.get_aabb().size.length() * 0.5)
 				main.terrain_objects_root.add_child(smi)
+
+	_finish_lods()
 
 	# Split heightmap & flat arenas into frustum-culled chunks aligned 1:1 with physics heightmap vertices!
 	# Skip base terrain chunks ONLY on flat arenas that have no splat terrain and provide their own CMFloor mesh.

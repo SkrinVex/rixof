@@ -140,11 +140,62 @@ func _set_view(v: String) -> void:
 		"cockpit":
 			main.camera_mode = main.View.COCKPIT
 			main.cam_orbit_yaw = 0.0
+		"village":
+			main.camera_mode = main.View.FREE
+			var vp := _village_point()
+			if args.has("village_pos"):
+				var a := _arg("village_pos", "").split(":")
+				vp = [Vector3(float(a[0]), float(a[1]), float(a[2])), float(a[3])]
+			main.freecam_pos = vp[0]
+			main.freecam_yaw = vp[1]
+			main.freecam_pitch = -0.08
 		"sky":
 			main.camera_mode = main.View.ORBIT
 			main.cam_orbit_yaw = float(_arg("open_yaw", "0.0"))
 			main.cam_orbit_pitch = -0.6
 	main._update_vehicle_lod_visibility()
+
+var _village_cache: Array = []
+## Camera 150 m from the heaviest non-tree object cluster (vertices per 60 m cell), looking at it.
+func _village_point() -> Array:
+	if not _village_cache.is_empty():
+		return _village_cache
+	var cell := {}
+	for ch in main.terrain_objects_root.get_children():
+		if _is_tree(ch) or not (ch is GeometryInstance3D):
+			continue
+		var mesh: Mesh = null
+		var xfs: Array = []
+		if ch is MeshInstance3D:
+			mesh = (ch as MeshInstance3D).mesh
+			xfs = [(ch as Node3D).global_transform]
+		elif ch is MultiMeshInstance3D:
+			var mm := (ch as MultiMeshInstance3D).multimesh
+			mesh = mm.mesh
+			for i in mm.instance_count:
+				xfs.append((ch as Node3D).global_transform * mm.get_instance_transform(i))
+		if mesh == null:
+			continue
+		var verts := 0
+		for si in mesh.get_surface_count():
+			var il := (mesh as ArrayMesh).surface_get_array_index_len(si) if mesh is ArrayMesh else 0
+			verts += (il if il > 0 else mesh.surface_get_array_len(si)) / 3
+		for xf in xfs:
+			var c: Vector3 = (xf as Transform3D) * mesh.get_aabb().get_center()
+			var k := Vector2i(int(floor(c.x / 60.0)), int(floor(c.z / 60.0)))
+			cell[k] = int(cell.get(k, 0)) + verts / xfs.size() if ch is MeshInstance3D else int(cell.get(k, 0)) + verts
+	var best := Vector3.ZERO
+	var best_n := -1
+	for k in cell.keys():
+		if int(cell[k]) > best_n:
+			best_n = int(cell[k])
+			best = Vector3((k.x + 0.5) * 60.0, 0.0, (k.y + 0.5) * 60.0)
+	var cam := best + Vector3(-106.0, 0.0, -106.0)
+	cam.y = float(main.sim_node.get_surface_height_at(cam.x, cam.z)) + 3.0
+	var d := best - cam
+	_village_cache = [cam, atan2(-d.x, -d.z)]
+	print("BENCH village: heaviest 60m cell %d tris at %s, cam %s" % [best_n, best, cam])
+	return _village_cache
 
 var _forest_cache: Array = []
 ## Camera at the edge of the densest tree cluster, looking into it.
@@ -312,6 +363,14 @@ func _apply_one(t: String) -> void:
 					_sv(n, "visible", false)
 				for c in n.get_children():
 					stack.push_back(c)
+		"lod2":
+			_sv(root, "mesh_lod_threshold", 2.0)
+		"lod4":
+			_sv(root, "mesh_lod_threshold", 4.0)
+		"no_lod":
+			_sv(root, "mesh_lod_threshold", 0.0)
+		"no_shadows":
+			_sv(main.sun_light, "shadow_enabled", false)
 		"no_sun":
 			_sv(main.sun_light, "visible", false)
 		"amb_sky":

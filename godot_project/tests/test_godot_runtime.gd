@@ -20,8 +20,24 @@ func _wait(n: int) -> void:
 	for _i in range(n):
 		await process_frame
 
+## The suite drives the real settings UI; the player's own settings file is put back afterwards.
+const USER_SETTINGS := "user://rixof_settings.cfg"
+var _user_settings_bytes := PackedByteArray()
+var _user_settings_existed := false
+
 func _initialize() -> void:
+	_user_settings_existed = FileAccess.file_exists(USER_SETTINGS)
+	if _user_settings_existed:
+		_user_settings_bytes = FileAccess.get_file_as_bytes(USER_SETTINGS)
 	call_deferred("_run_all")
+
+func _restore_user_settings() -> void:
+	if _user_settings_existed:
+		var f := FileAccess.open(USER_SETTINGS, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_user_settings_bytes)
+	elif FileAccess.file_exists(USER_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(USER_SETTINGS))
 
 func _check_steering(main: Node) -> void:
 	var sim: Node = main.sim_node
@@ -687,6 +703,7 @@ end
 	print("\n============================================================")
 	print("RESULT: %d PASSED, %d FAILED" % [passed, failed])
 	print("============================================================")
+	_restore_user_settings()
 	quit(0 if failed == 0 else 1)
 
 func _tap_like_android(vp: Viewport, pos: Vector2, sim: Node = null) -> void:
