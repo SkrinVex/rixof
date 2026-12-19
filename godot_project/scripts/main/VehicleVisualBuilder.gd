@@ -1071,6 +1071,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				if not pm_name.is_empty():
 					slot["mat_bindings"].append({"mi": prop_mi, "surf": -1, "mat_name": pm_name})
 			var low_p: String = p_stem.to_lower()
+			if main.siren != null:
+				main.siren.register_prop(slot, prop_mi, p_stem)
 			var is_prop_pack: bool = (str(entry.get("category", "")) == "prop")
 			var is_structural_prop: bool = (
 				is_prop_pack or

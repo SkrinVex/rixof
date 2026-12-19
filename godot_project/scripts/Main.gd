@@ -622,9 +622,12 @@ var quick_radio_btn: Button = null
 ## Missions mode (map selector MODE row): AngelScript missions, board, checkpoints.
 const MISSIONS_SCRIPT := preload("res://scripts/main/MissionManager.gd")
 const TRAFFIC_SCRIPT := preload("res://scripts/main/TrafficManager.gd")
+const SIREN_SCRIPT := preload("res://scripts/main/SirenBeacons.gd")
 const TRAFFIC_PANEL_SCRIPT := preload("res://scripts/main/TrafficPanel.gd")
 ## AI traffic (BETA) + its panel (top bar "ТРАФИК").
 var traffic: Node = null
+var siren: RefCounted = null
+var btn_siren: Button = null
 var traffic_panel: PanelContainer = null
 var quick_traffic_btn: Button = null
 const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
@@ -919,6 +922,7 @@ func _ready() -> void:
 	radio = RADIO_SCRIPT.new()
 	add_child(radio)
 	radio.setup(self)
+	siren = SIREN_SCRIPT.new(self)
 	traffic = TRAFFIC_SCRIPT.new()
 	add_child(traffic)
 	traffic.setup(self)
@@ -2702,6 +2706,8 @@ func _sync_radial_state() -> void:
 		sim_node.has_custom_particles(),
 		sim_node.are_custom_particles_active()
 	)
+	var sai_r: int = sim_node.get_active_vehicle_index()
+	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
 	for dst_r in _dummy_cached_states:
@@ -3565,7 +3571,10 @@ func _refresh_signals_ui() -> void:
 	var has_bcn := bool(lst.get("has_beacons", false))
 	var fog_on := has_fog and sim_node.get_fog_lights_on()
 	var bcn_on := has_bcn and sim_node.get_beacons_on()
-	var st_key := bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0)
+	var sai := sim_node.get_active_vehicle_index()
+	var has_srn: bool = siren != null and siren.has_siren(sai)
+	var srn_on: bool = has_srn and siren.is_on(sai)
+	var st_key: int = bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0) + (128 if has_srn else 0) + (4096 if srn_on else 0) + (8192 * (int(siren.mode_of(sai)) if has_srn else 0))
 	if st_key == _last_blinker_ui_state:
 		return
 	_last_blinker_ui_state = st_key
@@ -3595,8 +3604,12 @@ func _refresh_signals_ui() -> void:
 	if btn_beacons != null:
 		btn_beacons.visible = has_bcn
 		_style_button(btn_beacons, amb_on if bcn_on else idle_bg, idle_h, 6, 6, 3)
+	if btn_siren != null:
+		btn_siren.visible = has_srn
+		btn_siren.text = siren.mode_label(sai) if srn_on else "SRN"
+		_style_button(btn_siren, haz_on if srn_on else idle_bg, idle_h, 6, 6, 3)
 	if signals_dropdown != null:
-		var extra_w := (64.0 if has_fog else 0.0) + (64.0 if has_bcn else 0.0)
+		var extra_w := (64.0 if has_fog else 0.0) + (64.0 if has_bcn else 0.0) + (64.0 if has_srn else 0.0)
 		signals_dropdown.offset_left = -(260.0 + extra_w)
 	_style_button(btn_sig_left, (amb_on if ph else amb_dim) if bm == 1 else idle_bg, amb_on if bm == 1 else idle_h, 6, 6, 3)
 	_style_button(btn_sig_hazard, (haz_on if ph else haz_dim) if bm == 3 else idle_bg, haz_on if bm == 3 else idle_h, 6, 6, 3)
@@ -3657,8 +3670,12 @@ func _on_radial_action(action_id: String) -> void:
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
 		return
-	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles"]:
+	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode"]:
 		match action_id:
+			"light_siren":
+				siren.toggle(sim_node.get_active_vehicle_index())
+			"light_siren_mode":
+				siren.cycle_mode(sim_node.get_active_vehicle_index())
 			"light_particles":
 				_toggle_custom_particles()
 			"light_low":
@@ -5071,6 +5088,17 @@ func _input(event: InputEvent) -> void:
 				sim_node.toggle_parking_brake()
 			elif ke.keycode == KEY_N:
 				sim_node.toggle_headlights()
+			elif ke.keycode == KEY_H and siren != null and siren.has_siren(sim_node.get_active_vehicle_index()):
+				# Upstream: the horn key toggles a police car's siren. Shift+H: next siren mode.
+				var sai := sim_node.get_active_vehicle_index()
+				if ke.shift_pressed:
+					siren.cycle_mode(sai)
+					_show_hud_toast(Loc.rf("СИРЕНА: %s") % siren.mode_label(sai))
+				else:
+					siren.toggle(sai)
+				_last_blinker_ui_state = -1
+				_refresh_signals_ui()
+				_sync_radial_state()
 			elif ke.keycode == KEY_H:
 				_horn_key_held = true
 				if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
@@ -5692,6 +5720,8 @@ func _process(delta: float) -> void:
 		missions.tick(delta)
 	if traffic != null:
 		traffic.tick(delta)
+	if siren != null:
+		siren.tick(delta)
 	_process_time_flow(delta)
 	_update_render_timing(delta)
 	var menu_scope := _menu_scope()

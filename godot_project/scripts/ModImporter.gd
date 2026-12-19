@@ -1710,6 +1710,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 				role = "reverse_beep"
 			elif trig == "hydraulics" or trig == "pump" or trig.begins_with("command") or ss_key.find("hydro") != -1 or ss_key.find("pump") != -1:
 				role = "hydraulics"
+			elif ss_key.find("siren") != -1 or ss_key.find("police") != -1:
+				role = "siren"
 			elif trig == "horn" or ss_key.find("horn") != -1:
 				role = "horn"
 			var eo := {

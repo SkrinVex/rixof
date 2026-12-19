@@ -275,6 +275,9 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 	if has_beacons:
 		lights_items.append({"id": "light_beacon", "label": "BEACON: ON" if beacons_on else "BEACONS", "accent": Color(1.00, 0.56, 0.12), "enabled": true, "active": beacons_on})
 	lights_items.append({"id": "light_hazard", "label": "HAZARD: ON" if hazards_on else "HAZARDS", "accent": Color(0.96, 0.28, 0.20), "enabled": true, "active": hazards_on})
+	if _siren_has:
+		lights_items.append({"id": "light_siren", "label": ("SIREN: " + _siren_mode) if _siren_on else "SIREN", "accent": Color(0.30, 0.45, 1.00), "enabled": true, "active": _siren_on})
+		lights_items.append({"id": "light_siren_mode", "label": "MODE: " + _siren_mode, "accent": Color(0.85, 0.25, 0.30), "enabled": true})
 	if has_particles:
 		# .truck 'particles' emitters (upstream: toggle custom particles, key G)
 		lights_items.append({"id": "light_particles", "label": "FX: ON" if particles_on else "EFFECTS", "accent": Color(0.70, 0.74, 0.80), "enabled": true, "active": particles_on})
@@ -284,6 +287,31 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 		if str(it["id"]) == "time_of_day":
 			it["label"] = "SKY: %s" % tod_label
 	queue_redraw()
+
+var _siren_has := false
+var _siren_on := false
+var _siren_mode := "WAIL"
+
+## Police siren entries of the LIGHTS page (call before set_extra_vehicle_features rebuilds it).
+func set_siren_state(has: bool, on: bool, mode: String) -> void:
+	var changed := has != _siren_has or on != _siren_on or mode != _siren_mode
+	_siren_has = has
+	_siren_on = on
+	_siren_mode = mode
+	if changed:
+		for i in range(lights_items.size() - 1, -1, -1):
+			if str(lights_items[i]["id"]) in ["light_siren", "light_siren_mode"]:
+				lights_items.remove_at(i)
+		if has:
+			var at := lights_items.size()
+			for i in lights_items.size():
+				if str(lights_items[i]["id"]) == "light_particles":
+					at = i
+			lights_items.insert(at, {"id": "light_siren", "label": ("SIREN: " + mode) if on else "SIREN", "accent": Color(0.30, 0.45, 1.00), "enabled": true, "active": on})
+			lights_items.insert(at + 1, {"id": "light_siren_mode", "label": "MODE: " + mode, "accent": Color(0.85, 0.25, 0.30), "enabled": true})
+		if menu_page == "cat_lights":
+			items = lights_items
+		queue_redraw()
 
 ## WORLD -> MAP is an on/off switch for the corner map (state saved by Main).
 func set_map_shown(shown: bool) -> void:
@@ -301,7 +329,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi", "radio",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "fc_slowmo", "pause_physics", "survey_map",
@@ -475,6 +503,14 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_line(p + Vector2(0, -5.5), p + Vector2(0, -9.5), col, sw, true)
 			draw_line(p + Vector2(-6.0, -3.5), p + Vector2(-9.5, -6.5), col, sw, true)
 			draw_line(p + Vector2(6.0, -3.5), p + Vector2(9.5, -6.5), col, sw, true)
+		"light_siren", "light_siren_mode":
+			# speaker with sound waves
+			draw_rect(Rect2(p + Vector2(-8.0, -3.0), Vector2(4.0, 6.0)), col, false, sw)
+			draw_line(p + Vector2(-4.0, -3.0), p + Vector2(1.0, -7.0), col, sw, true)
+			draw_line(p + Vector2(-4.0, 3.0), p + Vector2(1.0, 7.0), col, sw, true)
+			draw_line(p + Vector2(1.0, -7.0), p + Vector2(1.0, 7.0), col, sw, true)
+			draw_arc(p + Vector2(2.0, 0.0), 4.5, -0.9, 0.9, 8, col, sw, true)
+			draw_arc(p + Vector2(2.0, 0.0), 8.0, -0.9, 0.9, 10, col, sw, true)
 		"light_particles":
 			# three rising puffs
 			draw_arc(p + Vector2(-4.5, 5.0), 3.6, 0, TAU, 12, col, sw, true)

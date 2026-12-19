@@ -272,6 +272,37 @@ func _connect_ui_signals() -> void:
 			)
 			sig_hbox.add_child(main.btn_beacons)
 			sig_hbox.move_child(main.btn_beacons, 2)
+
+			# Siren (police cars / mod sirens): tap = on/off, long press = next mode.
+			main.btn_siren = Button.new()
+			main.btn_siren.name = "BtnSiren"
+			main.btn_siren.custom_minimum_size = Vector2(56, 44)
+			main.btn_siren.add_theme_font_size_override("font_size", 12)
+			main.btn_siren.text = "SRN"
+			main.btn_siren.visible = false
+			var srn_hold := {"t": 0, "long": false}
+			main.btn_siren.button_down.connect(func():
+				srn_hold["t"] = Time.get_ticks_msec()
+				srn_hold["long"] = false
+				main.get_tree().create_timer(0.5).timeout.connect(func():
+					if main.btn_siren.button_pressed and Time.get_ticks_msec() - int(srn_hold["t"]) >= 480:
+						srn_hold["long"] = true
+						var ai: int = main.sim_node.get_active_vehicle_index()
+						main.siren.cycle_mode(ai)
+						main._show_hud_toast(Loc.rf("СИРЕНА: %s") % main.siren.mode_label(ai))
+						main._last_blinker_ui_state = -1
+						main._refresh_signals_ui()
+				)
+			)
+			main.btn_siren.pressed.connect(func():
+				if not bool(srn_hold["long"]):
+					main.siren.toggle(main.sim_node.get_active_vehicle_index())
+				main._update_all_vehicle_visuals()
+				main._last_blinker_ui_state = -1
+				main._refresh_signals_ui()
+			)
+			sig_hbox.add_child(main.btn_siren)
+			sig_hbox.move_child(main.btn_siren, 3)
 	main.btn_sig_left.pressed.connect(func():
 		main.sim_node.toggle_blinker_mode(1)
 		main._update_all_vehicle_visuals()

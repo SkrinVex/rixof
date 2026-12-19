@@ -5453,6 +5453,13 @@ static void DetectVehicleAuxLights(const RoR::Actor* a, bool& outHasFog, bool& o
         if (m.find("beacon") != std::string::npos || m.find("strobe") != std::string::npos)
             outHasBeacons = true;
     }
+    // Upstream special props: beacon.mesh, redbeacon.mesh, lightbar.mesh are lights of their own.
+    for (const auto& pd : a->ar_prop_defs)
+    {
+        const std::string m = ToLowerAscii(pd.meshName);
+        if (m == "beacon.mesh" || m == "redbeacon.mesh" || m == "lightbar.mesh")
+            outHasBeacons = true;
+    }
 }
 
 Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
