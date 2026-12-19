@@ -3860,8 +3860,48 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
         }
     }
 
+    // Deep snow: feet sink to the packed layer, leave a trail and slow the walk down.
+    float snowLeft = 0.0f;
+    if (cols && cols->snowField().active())
+    {
+        float sg, sFresh, sTop, sFloor;
+        const float terrY = m_world.GetTerrainHeightAt(p.x, p.z);
+        if (groundY <= terrY + 0.05f && cols->snowAt(p.x, p.z, sg, sFresh, sTop, sFloor))
+        {
+            const float footFrac = 0.45f;
+            const float footY = sg + (sFresh - sg) * footFrac;
+            groundY = std::max(groundY, std::min(footY, sTop));
+            // How much loose snow the next step pushes through (a trodden trail is easy).
+            const float hs = std::sqrt(v.x * v.x + v.z * v.z);
+            const float ax = hs > 0.2f ? p.x + v.x / hs * 0.35f : p.x;
+            const float az = hs > 0.2f ? p.z + v.z / hs * 0.35f : p.z;
+            float ag, aFresh, aTop, aFloor;
+            if (cols->snowAt(ax, az, ag, aFresh, aTop, aFloor))
+                snowLeft = std::max(0.0f, aTop - (ag + (aFresh - ag) * footFrac));
+            else
+                snowLeft = 0.0f;
+            snowLeft = std::max(snowLeft, 0.001f);   // still inside snow: keep pressing prints
+        }
+    }
+
     if (p.y <= groundY + 0.14f && v.y <= 0.25f)
     {
+        if (snowLeft > 0.0f)
+        {
+            auto* mcols = m_world.GetCollisions();
+            const float d0 = mcols->snowField().fresh(p.x, p.z);
+            if (d0 > 0.01f)
+            {
+                mcols->pressSnow(p.x, p.z, 0.45f);
+                // Sideways neighbour cell so the trail reads as two feet at walking pace.
+                const float hs = std::sqrt(v.x * v.x + v.z * v.z);
+                if (hs > 0.3f)
+                    mcols->pressSnow(p.x - v.z / hs * 0.2f, p.z + v.x / hs * 0.2f, 0.55f);
+            }
+            const float slow = std::clamp(1.0f - snowLeft * 1.6f, 0.5f, 1.0f);
+            v.x *= 1.0f - (1.0f - slow) * std::min(1.0f, fdt * 10.0f);
+            v.z *= 1.0f - (1.0f - slow) * std::min(1.0f, fdt * 10.0f);
+        }
         p.y = groundY;
         v.y = 0.0f;
         grounded = true;

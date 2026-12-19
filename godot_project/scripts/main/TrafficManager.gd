@@ -39,6 +39,7 @@ var use_mods := false
 
 var main: Node
 var sim: Node
+var audio: Node   # TrafficAudio
 
 # ---- network
 ## edge: {pts: PackedVector3Array, cum: PackedFloat32Array, len, vmax: PackedFloat32Array,
@@ -81,6 +82,9 @@ func setup(m: Node) -> void:
 	sim = m.sim_node
 	name = "TrafficManager"
 	_rng.randomize()
+	audio = preload("res://scripts/main/TrafficAudio.gd").new()
+	add_child(audio)
+	audio.setup(m)
 
 
 # ------------------------------------------------------------------------------- settings
@@ -244,6 +248,7 @@ func clear_cars() -> void:
 		_remove_actor(ai)
 	_cars.clear()
 	_pending_spawns = 0
+	audio.silence()
 
 
 ## The player's own vehicle list changes (spawn / remove): traffic goes and comes back after.
@@ -288,12 +293,14 @@ func tick(delta: float) -> void:
 		_record_tick()
 	_poll_scan()
 	if not enabled or _cars.is_empty() and _pending_spawns <= 0:
+		audio.silence()
 		return
 	if _in_mp():
 		if not _cars.is_empty():
 			clear_cars()
 		return
 	if main.app_state != main.AppState.PLAYING or bool(sim.is_paused()):
+		audio.silence()
 		return
 	var dt := minf(delta, 0.05) * float(main.time_scale)
 	var focus := _focus_pos()
@@ -347,6 +354,7 @@ func tick(delta: float) -> void:
 			var xf := Transform3D(Basis(Vector3(out[o], out[o + 1], out[o + 2]), Vector3(out[o + 3], out[o + 4], out[o + 5]), Vector3(out[o + 6], out[o + 7], out[o + 8])), Vector3(out[o + 9], out[o + 10], out[o + 11]))
 			c["xf"] = xf
 	_update_visual_lod(cam)
+	audio.update(_cars, delta, float(main.time_scale))
 	_spawn_tick(delta)
 
 
@@ -426,7 +434,8 @@ func _gather_obstacles(dt: float) -> Array:
 			var cf := Vector3(sin(float(c["yaw"])), 0, cos(float(c["yaw"])))
 			var wreck := int(c["state"]) == STATE_WRECK
 			obs.append({"id": i, "pos": Vector3(float(c["x"]), float(c["y"]), float(c["z"])), "fwd": cf,
-				"v": 0.0 if wreck else float(c["v"]), "half_w": float(c["half_w"]), "half_l": 0.5 * (float(c["front"]) + float(c["rear"])), "traffic": not wreck})
+				"v": 0.0 if wreck else float(c["v"]), "half_w": float(c["half_w"]), "half_l": 0.5 * (float(c["front"]) + float(c["rear"])), "traffic": not wreck,
+				"passing": int(c["pass"]) != NONE})
 			continue
 		var p: Vector3 = sim.get_vehicle_position_for(i)
 		var prev: Vector3 = _player_prev.get(i, p)
@@ -466,12 +475,37 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		var lat := d.dot(right)
 		var of: Vector3 = o["fwd"]
 		var same_dir := of.dot(fwd)
+		var reach := float(c["half_w"]) + float(o["half_w"]) + 0.45
 		if bool(o["traffic"]) and same_dir < -0.3:
 			if absf(lat) < 3.2 and along < 35.0:
 				oncoming_near = true   # narrow road: both keep right a little
+			# Head-on while one of us is on the wrong side (overtaking): it is an obstacle.
+			var we_pass := int(c["pass"]) != NONE
+			if (we_pass or bool(o.get("passing", false))) and absf(lat) < reach and along < 45.0:
+				var g_on := along - half_l - float(o["half_l"])
+				# A pass already level with what it overtakes is finished; the oncoming car waits.
+				if we_pass and bool(c.get("committed", false)) and g_on > 3.0:
+					continue
+				if g_on < gap:
+					gap = g_on
+					lead_v = 0.0
+					lead_id = int(o["id"])
 			continue
-		var reach := float(c["half_w"]) + float(o["half_w"]) + 0.45
 		if absf(lat) > reach:
+			# Not in our lane yet: will it be in 1-2 s (the player pulling out from the side)?
+			var ovel: Vector3 = o.get("vel", Vector3.ZERO)
+			if bool(o["traffic"]) or ovel.length() < 2.0:
+				continue
+			for t in [1.0, 2.0]:
+				var dp: Vector3 = d + ovel * t - fwd * (v * t)
+				var a_rel := dp.dot(fwd)
+				if absf(dp.dot(right)) < reach and a_rel > -half_l - float(o["half_l"]) and a_rel < 35.0:
+					var gp := maxf(0.5, along - half_l - float(o["half_l"]))
+					if gp < gap:
+						gap = gp
+						lead_v = 0.0
+						lead_id = int(o["id"])
+					break
 			continue
 		if int(c["pass"]) == int(o["id"]):
 			continue
@@ -481,18 +515,71 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 			lead_v = float(o["v"]) * maxf(0.0, same_dir) if bool(o["traffic"]) else maxf(0.0, (o.get("vel", Vector3.ZERO) as Vector3).dot(fwd))
 			lead_id = int(o["id"])
 	var acc := _idm(v, v_free, gap, lead_v)
+	var v_old := v
 	v = clampf(v + acc * dt, 0.0, maxf(v_free, 0.0) + 0.5)
 	if gap < 0.6:
 		v = 0.0
+	if dt > 0.0:
+		c["acc"] = lerpf(float(c.get("acc", 0.0)), (v - v_old) / dt, minf(1.0, dt * 4.0))
+	# The player stands in the way: a short honk now and then.
+	c["honk_t"] = maxf(0.0, float(c.get("honk_t", 0.0)) - dt)
+	var lead_is_player := lead_id != NONE and not is_traffic_actor(lead_id)
+	if lead_is_player and v < 0.5 and gap < 15.0 and float(c["wait_t"]) > 1.5 and float(c["honk_t"]) <= 0.0:
+		audio.honk(c)
+		c["honk_t"] = _rng.randf_range(6.0, 10.0)
 
 	# Stuck behind something that does not move (a wreck, a parked car, the player): go round.
-	if v < 0.4 and gap < 12.0 and lead_v < 0.3 and lead_id != NONE:
+	var rev := float(c.get("rev", 0.0))
+	if rev > 0.0:
+		# Backing up to get room to swing out: stop if something is behind.
+		if not _behind_clear(c, pos, fwd, right, obstacles):
+			rev = 0.0
+		v = 0.0
+	elif v < 0.4 and gap < 12.0 and lead_v < 0.3 and lead_id != NONE and int(c["pass"]) == NONE:
 		c["wait_t"] = float(c["wait_t"]) + dt
-		if float(c["wait_t"]) > 4.0 and int(c["pass"]) == NONE:
-			c["pass"] = lead_id
-			c["pass_t"] = 0.0
-	else:
+		if float(c["wait_t"]) > 4.0:
+			var need := gap + half_l * 2.0 + float(_obstacle_half_l(obstacles, lead_id)) * 2.0 + 6.0
+			# Go round on a side that is drivable (no wall, fence, house, water or drop)
+			# and free of oncoming traffic for as long as the pass takes.
+			var side := 0
+			var blocked_by_traffic := false
+			for sd in [-1, 1]:
+				if not _side_clear(pos, fwd, right, float(sd) * 3.4, need, float(c["y"])):
+					continue
+				if not _corridor_clear(c, pos, fwd, right, float(sd) * 3.4, need, obstacles, lead_id):
+					blocked_by_traffic = true
+					continue
+				side = sd
+				break
+			var tries := int(c.get("tries", 0))
+			if side != 0 and gap < 3.5 and tries < 2 and _behind_clear(c, pos, fwd, right, obstacles):
+				# Too close to swing out: back up a few metres first.
+				rev = 4.0 - gap
+				c["tries"] = tries + 1
+				c["wait_t"] = 3.0
+			elif side != 0:
+				c["pass"] = lead_id
+				c["pass_t"] = 0.0
+				c["pass_side"] = side
+				c["committed"] = false
+				c["yield_t"] = 0.0
+			elif not blocked_by_traffic and tries < 2 and gap < 6.0 and _behind_clear(c, pos, fwd, right, obstacles):
+				# Boxed in: back off, look around again from further away.
+				rev = 5.0
+				c["tries"] = tries + 1
+				c["wait_t"] = 2.0
+			else:
+				c["wait_t"] = 1.5 if blocked_by_traffic else 2.0   # look again shortly
+	elif int(c["pass"]) == NONE:
 		c["wait_t"] = 0.0
+		if v > 2.0:
+			c["tries"] = 0
+	if rev > 0.0:
+		var back := minf(rev, 1.5 * dt)
+		var u0 := float(c["u"])
+		c["u"] = maxf(0.0, u0 - back)
+		rev = 0.0 if u0 - back <= 0.0 else rev - back
+	c["rev"] = rev
 	if int(c["pass"]) != NONE:
 		c["pass_t"] = float(c.get("pass_t", 0.0)) + dt
 		var still_beside := false
@@ -500,15 +587,23 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 			if int(o["id"]) == int(c["pass"]):
 				var along2 := ((o["pos"] as Vector3) - pos).dot(fwd)
 				still_beside = along2 > -half_l - float(o["half_l"]) - 3.0
-		if not still_beside or float(c["pass_t"]) > 20.0:
+				if along2 < half_l + float(o["half_l"]) + 1.0:
+					c["committed"] = true
+		if not still_beside or float(c["pass_t"]) > 25.0:
 			c["pass"] = NONE
+		elif gap > 8.0:
+			v = minf(maxf(v, 3.0), 4.5)
 		else:
-			v = minf(maxf(v, 3.0), 4.0)
+			# Something comes the other way: yield; give up the pass if not yet level.
+			c["yield_t"] = float(c.get("yield_t", 0.0)) + dt
+			if float(c["yield_t"]) > 1.5 and not bool(c.get("committed", false)):
+				c["pass"] = NONE
+				c["wait_t"] = 2.0
 
 	# Lane: right of the travel direction; shifted left while passing, right for oncoming.
 	var lane_t := float(c["lane_t"])
 	if int(c["pass"]) != NONE:
-		lane_t -= 3.4
+		lane_t += 3.4 * float(c.get("pass_side", -1))
 	elif oncoming_near:
 		lane_t += 1.1
 	c["lane"] = lerpf(float(c["lane"]), lane_t, minf(1.0, dt * 1.2))
@@ -528,6 +623,77 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		e = _edges[int(c["e"])]
 	c["u"] = u
 	_place(c)
+
+
+## Can a car drive `offset` metres to the side over the next `length` metres? Samples
+## across the car width so fences and walls are seen; heights are compared with the road
+## itself (works on bridges) rather than with the terrain.
+func _side_clear(pos: Vector3, fwd: Vector3, right: Vector3, offset: float, length: float, y0: float) -> bool:
+	var water: float = float(sim.get_water_level()) if sim.has_water() else -1.0e6
+	var k := 1.5
+	var last_y := y0
+	while k <= length:
+		var swing := clampf(k / 6.0, 0.35, 1.0)
+		var mid_y := last_y
+		for w in [-0.9, 0.0, 0.9]:
+			var p: Vector3 = pos + fwd * k + right * (offset * swing + float(w))
+			var surf := float(sim.get_surface_height_at(p.x, p.z))
+			if surf < water + 0.3 or surf - last_y > 0.5 or surf - last_y < -1.0:
+				return false
+			if float(w) == 0.0:
+				mid_y = surf
+		last_y = mid_y
+		k += 1.5
+	return true
+
+
+## No car (oncoming, parked or slower) in the overtaking corridor for the whole pass.
+func _corridor_clear(c: Dictionary, pos: Vector3, fwd: Vector3, right: Vector3, offset: float, length: float, obstacles: Array, lead_id: int) -> bool:
+	var half_l := 0.5 * (float(c["front"]) + float(c["rear"]))
+	var t_pass := length / 3.8 + 1.0
+	for o in obstacles:
+		var oid := int(o["id"])
+		if oid == int(c["actor"]) or oid == lead_id:
+			continue
+		var d: Vector3 = (o["pos"] as Vector3) - pos
+		var along := d.dot(fwd)
+		var lat := d.dot(right)
+		var lo := minf(0.0, offset) - float(c["half_w"]) - float(o["half_w"]) - 0.6
+		var hi := maxf(0.0, offset) + float(c["half_w"]) + float(o["half_w"]) + 0.6
+		if lat < lo or lat > hi:
+			continue
+		var ov: float = float(o["v"])
+		var toward := (o["fwd"] as Vector3).dot(fwd) < -0.3
+		if not bool(o["traffic"]):
+			var vel: Vector3 = o.get("vel", Vector3.ZERO)
+			toward = vel.dot(fwd) < -1.0
+			ov = vel.length()
+		var reach := length + (ov * t_pass if toward else 0.0)
+		if along > -half_l - float(o["half_l"]) and along < reach:
+			return false
+	return true
+
+
+## Nothing within a few metres behind the car.
+func _behind_clear(c: Dictionary, pos: Vector3, fwd: Vector3, right: Vector3, obstacles: Array) -> bool:
+	var half_l := 0.5 * (float(c["front"]) + float(c["rear"]))
+	for o in obstacles:
+		if int(o["id"]) == int(c["actor"]):
+			continue
+		var d: Vector3 = (o["pos"] as Vector3) - pos
+		var along := d.dot(fwd)
+		if along < 0.0 and along > -half_l - float(o["half_l"]) - 6.0 and absf(d.dot(right)) < float(c["half_w"]) + float(o["half_w"]) + 0.5:
+			return false
+	var back := pos - fwd * (half_l + 2.0)
+	var surf := float(sim.get_surface_height_at(back.x, back.z))
+	return absf(surf - pos.y) < 0.8
+
+
+func _obstacle_half_l(obstacles: Array, oid: int) -> float:
+	for o in obstacles:
+		if int(o["id"]) == oid:
+			return float(o["half_l"])
+	return 2.5
 
 
 ## Intelligent driver model acceleration.
@@ -733,6 +899,7 @@ func _handle_wakes() -> void:
 	for ai in ev:
 		for c in _cars:
 			if int(c["actor"]) == ai and int(c["state"]) != STATE_WRECK:
+				audio.crash(c, clampf(float(c["v"]) / 12.0 + 0.4, 0.4, 1.0))
 				c["state"] = STATE_WRECK
 				c["wreck_t"] = 0.0
 				c["v"] = 0.0

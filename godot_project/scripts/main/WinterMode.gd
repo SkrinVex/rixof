@@ -618,7 +618,9 @@ func _update_deep(delta: float) -> void:
 		return
 	var sim = main.sim_node
 	var focus: Vector3
-	if sim.get_vehicle_count() > 0:
+	if bool(main.get("is_walking")):
+		focus = main.walk_pos
+	elif sim.get_vehicle_count() > 0:
 		focus = sim.get_vehicle_position()
 	elif main.camera != null:
 		focus = main.camera.global_position
