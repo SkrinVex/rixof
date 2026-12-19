@@ -112,6 +112,7 @@ void Actor::SoftReset()
     m_prev_broken_for_fire = 0;
     m_prev_deformed_for_fire = 0;
     ar_explosion_events.clear();
+    ResetFloodState();
     std::fill_n(ar_intra_collcabrate, MAX_CABS, collcab_rate_t{});
     std::fill_n(ar_inter_collcabrate, MAX_CABS, collcab_rate_t{});
     InvalidateInterCollisionRates();
@@ -302,6 +303,9 @@ void Actor::InitEngineBayDamageZones()
     m_prev_broken_for_fire = 0;
     m_prev_deformed_for_fire = 0;
     ar_explosion_events.clear();
+    ResetFloodState();
+    m_intake_node = -1;
+    ar_has_snorkel = false;
 
     // Only combustion vehicles (cars 'c', trucks 't') have oil/coolant/fuel reservoirs; EVs & trailers skip cleanly.
     if (!ar_engine || ar_engine->isElectric() || ar_num_nodes < 8 ||
@@ -521,6 +525,171 @@ void Actor::InitEngineBayDamageZones()
                 if (!fuelMark[b.p1->pos]) { fuelMark[b.p1->pos] = 1; m_fuel_tank_nodes.push_back(b.p1->pos); }
             }
         }
+    }
+
+    // Air intake: a body node just under the hood line over the engine (no RoR keyword exists for it).
+    // A snorkel prop/flexbody (mesh name) moves it to the top of the snorkel.
+    auto bodyNode = [&](int i) {
+        return !(ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_rim_node || ar_nodes[i].nd_cinecam_node);
+    };
+    for (const auto& pd : ar_prop_defs)
+    {
+        std::string low = pd.meshName;
+        StringUtil::toLowerCase(low);
+        if (low.find("snorkel") != std::string::npos && pd.refNode >= 0 && pd.refNode < ar_num_nodes)
+        {
+            ar_has_snorkel = true;
+            engineAnchor = ar_initial_node_positions[pd.refNode];
+            break;
+        }
+    }
+    if (!ar_has_snorkel)
+    {
+        for (const auto& fd : ar_flexbody_defs)
+        {
+            std::string low = fd.meshName;
+            StringUtil::toLowerCase(low);
+            if (low.find("snorkel") != std::string::npos && fd.refNode >= 0 && fd.refNode < ar_num_nodes)
+            {
+                ar_has_snorkel = true;
+                engineAnchor = ar_initial_node_positions[fd.refNode];
+                break;
+            }
+        }
+    }
+    if (ar_has_snorkel)
+    {
+        // Highest body node near the snorkel mount
+        float bestU = -1e9f;
+        for (int i = 0; i < ar_num_nodes; ++i)
+        {
+            if (!bodyNode(i)) continue;
+            const Vector3 d = ar_initial_node_positions[i] - engineAnchor;
+            const float horiz = (d - up * d.dotProduct(up)).length();
+            const float pu = ar_initial_node_positions[i].dotProduct(up);
+            if (horiz <= 0.9f && pu > bestU) { bestU = pu; m_intake_node = static_cast<NodeNum_t>(i); }
+        }
+    }
+    if (m_intake_node < 0)
+    {
+        // Engine zone: around the engine sound node when known, else the front of the body
+        auto inZone = [&](const Vector3& p) {
+            if (hasEngineAnchor)
+            {
+                const Vector3 d = p - engineAnchor;
+                return (d - up * d.dotProduct(up)).length() <= 1.2f;
+            }
+            const float nf = (p.dotProduct(fwd) - minF) / spanF;
+            const float nr = std::fabs(p.dotProduct(right) - midR) / halfW;
+            return nf >= 0.66f && nf <= 0.98f && nr <= 0.62f;
+        };
+        float topU = -1e9f;
+        for (int i = 0; i < ar_num_nodes; ++i)
+            if (bodyNode(i) && inZone(ar_initial_node_positions[i]))
+                topU = std::max(topU, ar_initial_node_positions[i].dotProduct(up));
+        if (topU > -1e8f)
+        {
+            const float target = minU + 0.68f * (topU - minU);
+            float best = 1e9f;
+            for (int i = 0; i < ar_num_nodes; ++i)
+            {
+                const Vector3& p = ar_initial_node_positions[i];
+                if (!bodyNode(i) || !inZone(p)) continue;
+                const float score = std::fabs(p.dotProduct(up) - target);
+                if (score < best) { best = score; m_intake_node = static_cast<NodeNum_t>(i); }
+            }
+        }
+    }
+    (void)isTruck;
+}
+
+void Actor::ResetFloodState()
+{
+    ar_intake_water = 0.0f;
+    ar_intake_depth = -9.0f;
+    ar_engine_flooded = false;
+    ar_hydrolocked = false;
+    ar_flood_event = 0;
+    if (ar_engine) ar_engine->setIgnitionBlocked(false);
+}
+
+void Actor::UpdateEngineFlooding(float dt, bool engRunning, float rpmFrac, float throttle)
+{
+    if (m_intake_node < 0 || m_intake_node >= ar_num_nodes || !m_water_present)
+    {
+        ar_intake_depth = -9.0f;
+        if (ar_intake_water > 0.0f)
+            ar_intake_water = std::max(0.0f, ar_intake_water - (ar_engine->isStarterActive() ? 0.22f : 0.03f) * dt);
+    }
+    else
+    {
+        const Vector3 intake = ar_nodes[m_intake_node].AbsPosition;
+        float depth = GetWaterDepthAt(intake);
+        // Bow wave: driving through water pushes it up in front of the car (a slow ford stays below the
+        // intake, a fast one floods it). Only counts while the front of the body is actually in water.
+        if (depth > -1.2f)
+        {
+            Vector3 fwd = GetDirection();
+            fwd.y = 0.0f;
+            const float fl = fwd.length();
+            if (fl > 1e-3f)
+            {
+                fwd /= fl;
+                const Vector3 v = ar_nodes[m_intake_node].Velocity;
+                const float vf = std::max(0.0f, v.x * fwd.x + v.z * fwd.z);
+                // Water depth over the lowest point of the vehicle (a 30 cm+ ford counts fully)
+                const float fordDepth = m_water_line - ar_bounding_box.getMinimum().y;
+                const float inWater = Math::Clamp(fordDepth / 0.30f, 0.0f, 1.0f);
+                depth += std::min(0.55f, 0.016f * vf * vf) * inWater;
+            }
+        }
+        ar_intake_depth = depth;
+        if (depth > 0.0f)
+        {
+            if (engRunning)
+            {
+                // A running engine sucks water in fast, more at high revs and throttle
+                const float rate = (1.1f + 30.0f * std::min(depth, 0.3f)) * (0.35f + 0.65f * std::max(rpmFrac, throttle));
+                ar_intake_water = std::min(1.0f, ar_intake_water + rate * dt);
+            }
+            else
+            {
+                // A stopped engine fills slowly through the open intake
+                ar_intake_water = std::min(1.0f, ar_intake_water + 0.35f * dt);
+            }
+        }
+        else if (ar_intake_water > 0.0f)
+        {
+            // Out of the water: cranking pumps it out of the cylinders; a running engine burns off a little
+            const float drain = ar_engine->isStarterActive() ? 0.22f : (engRunning ? 0.20f : 0.03f);
+            ar_intake_water = std::max(0.0f, ar_intake_water - drain * dt);
+        }
+    }
+
+    if (engRunning && ar_intake_water >= 1.0f && !ar_engine_seized)
+    {
+        if (rpmFrac > 0.52f || (throttle > 0.5f && ar_engine->getRPM() > 1.8f * std::max(500.0f, ar_engine->getIdleRPM())))
+        {
+            // Hydrolock at speed: incompressible water bends the rods
+            ar_hydrolocked = true;
+            ar_engine_seized = true;
+            ar_seize_sound_pending = true;
+            ar_flood_event = 2;
+            ar_engine->setDamagePowerScale(0.0f);
+            ar_engine->setEngineDestroyed(true);
+        }
+        else
+        {
+            ar_flood_event = 1;
+            ar_engine->stopEngine();
+        }
+    }
+    // Wet engine (or intake still under water) will not fire
+    const bool blocked = (ar_intake_water > 0.25f) || (ar_intake_depth > 0.0f);
+    if (blocked != ar_engine_flooded || blocked != ar_engine->isIgnitionBlocked())
+    {
+        ar_engine_flooded = blocked;
+        ar_engine->setIgnitionBlocked(blocked);
     }
 }
 
@@ -868,6 +1037,8 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         ar_thermal_wear = std::min(1.0f, ar_thermal_wear + twRate * dtUpdate);
     }
 
+    UpdateEngineFlooding(dtUpdate, ar_engine->isRunning(), rpmFrac, throttle);
+
     // 3. Oil Pressure Warning, Progressive Power Loss & Irreversible Seizure
     ar_oil_pressure_low = (ar_oil_level < 0.28f) || (ar_engine_damage > 0.62f);
     if (engRunning && !ar_engine_seized && ar_oil_level < 0.16f)
@@ -916,6 +1087,11 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
             float ht = Math::Clamp((ar_engine_temp_c - cfg.overheat_power_start_c) / 26.0f, 0.0f, 1.0f);
             powerMul *= (1.0f - cfg.overheat_power_drop_max * ht);
         }
+        // Some water still in the cylinders: misfires until it is burnt off
+        if (ar_intake_water > 0.02f)
+        {
+            powerMul *= (1.0f - 0.7f * Math::Clamp(ar_intake_water, 0.0f, 1.0f));
+        }
         // Permanent power degradation from accumulated irreversible thermal wear (persists even after cooling!)
         if (ar_thermal_wear > 0.05f)
         {
@@ -945,7 +1121,40 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     const bool hasFuelLeak = (ar_fuel_tank_damage > cfg.fire_fuel_leak_dmg_thresh && ar_fuel_level > cfg.explosion_min_fuel);
     const bool hasOilLeak = (ar_engine_damage > cfg.fire_oil_leak_dmg_thresh && ar_oil_level > 0.04f);
 
-    if (ar_fire_enabled && !ar_exploded)
+    // Water puts the fire out: share of the burning zones (engine bay / fuel tank) under water
+    float douse = 0.0f;
+    if (m_water_present)
+    {
+        const bool engWet = GetWaterDepthAt(GetEngineBayPosition()) > 0.0f;
+        const bool tankWet = GetWaterDepthAt(GetFuelTankPosition()) > 0.0f;
+        if (ar_fire_zone == 1) douse = engWet ? 1.0f : 0.0f;
+        else if (ar_fire_zone == 2) douse = tankWet ? 1.0f : 0.0f;
+        else douse = 0.5f * ((engWet ? 1.0f : 0.0f) + (tankWet ? 1.0f : 0.0f));
+        if (ar_fire_intensity <= 0.001f && (engWet || tankWet))
+            douse = 1.0f;
+    }
+    if (douse > 0.0f && (ar_fire_intensity > 0.001f || ar_fire_burn_rem > 0.0f))
+    {
+        ar_fire_risk = 0.0f;
+        ar_fuel_tank_heat = std::max(0.0f, ar_fuel_tank_heat - 0.6f * douse * dtUpdate);
+        ar_fire_burn_rem = std::max(0.0f, ar_fire_burn_rem - 8.0f * douse * dtUpdate);
+        ar_fire_intensity = std::max(0.0f, ar_fire_intensity - 1.6f * douse * dtUpdate);
+        if (ar_fire_intensity <= 0.005f)
+        {
+            ar_fire_intensity = 0.0f;
+            ar_fire_zone = 0;
+            ar_fire_timer = 0.0f;
+            ar_fire_burn_rem = 0.0f;
+            ar_flood_event = 3;
+        }
+    }
+    else if (douse >= 1.0f)
+    {
+        // Submerged hot parts cannot ignite
+        ar_fire_risk = 0.0f;
+    }
+
+    if (ar_fire_enabled && !ar_exploded && douse < 1.0f)
     {
         if (ar_fire_intensity <= 0.001f)
         {
@@ -3105,6 +3314,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_fire_burn_rem = 0.0f;
         ar_fire_zone = 0;
         ar_exploded = false;
+        ResetFloodState();
         if (ar_engine)
         {
             ar_engine->setDamagePowerScale(1.0f);
@@ -3135,7 +3345,8 @@ bool Actor::RepairInPlaceStep(float dtSec)
         if (ar_engine)
         {
             const bool stillDead = (ar_engine_damage >= 0.78f);
-            if (!stillDead) ar_engine_seized = false;
+            if (!stillDead) { ar_engine_seized = false; ar_hydrolocked = false; }
+            ar_intake_water *= (1.0f - alpha);
             ar_engine->setEngineDestroyed(stillDead);
             float pScale = (ar_engine_damage > 0.25f)
                 ? (1.0f - 0.58f * Math::Clamp((ar_engine_damage - 0.25f) / 0.53f, 0.0f, 1.0f))

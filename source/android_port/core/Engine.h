@@ -118,6 +118,9 @@ public:
     float getDamagePowerScale() const { return m_damage_power_scale; }
     void setEngineDestroyed(bool d) { m_engine_destroyed = d; if (d) { m_starter = 0; if (m_engine_is_running) stopEngine(); } }
     bool isEngineDestroyed() const { return m_engine_destroyed; }
+    /// Water in the intake/cylinders: the starter still cranks but the engine does not catch.
+    void setIgnitionBlocked(bool b) { m_ignition_blocked = b; }
+    bool isIgnitionBlocked() const { return m_ignition_blocked; }
 
     void toggleAutoMode();
     void autoShiftDown();
@@ -176,6 +179,7 @@ private:
     int   m_engine_turbo_mode = OLD;
     bool  m_engine_is_running = false;
     bool  m_engine_destroyed = false;
+    bool  m_ignition_blocked = false;
     float m_damage_power_scale = 1.0f;
     char  m_engine_type = 't';
     float m_braking_torque = 0.0f;

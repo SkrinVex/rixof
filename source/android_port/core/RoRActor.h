@@ -1021,6 +1021,21 @@ public:
     bool                       ar_engine_seized = false;
     bool                       ar_seize_sound_pending = false;
 
+    // Engine flooding: water reaching the air intake stalls a running engine (hydrolock and a dead
+    // engine at high revs); a wet engine cranks without firing until the water is pumped out.
+    float                      ar_intake_water = 0.0f;    // 0..1 water in the intake / cylinders
+    float                      ar_intake_depth = -9.0f;   // m: water level minus intake height (> 0 = intake under water)
+    bool                       ar_engine_flooded = false; // ignition blocked by water
+    bool                       ar_hydrolocked = false;    // destroyed by hydrolock (until repair)
+    bool                       ar_has_snorkel = false;
+    uint8_t                    ar_flood_event = 0;        // pending HUD event: 1 = stalled by water, 2 = hydrolock, 3 = fire put out
+    NodeNum_t                  m_intake_node = -1;
+    bool                       m_water_present = false;
+    float                      m_water_line = 0.0f;
+    void                       ResetFloodState();
+    void                       UpdateEngineFlooding(float dtUpdate, bool engRunning, float rpmFrac, float throttle);
+    float                      GetWaterDepthAt(const Ogre::Vector3& p) const { return m_water_present ? (m_water_line - p.y) : -9.0f; }
+
     bool                       ar_fire_enabled = true;
     float                      ar_fire_intensity = 0.0f;  // 0..1 active flame strength
     float                      ar_fire_risk = 0.0f;       // 0..1 ignition accumulator (needs combustible leak + heat/impact)

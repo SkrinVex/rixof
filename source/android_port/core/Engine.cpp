@@ -278,7 +278,13 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         }
         else
         {
-            if (m_cur_engine_rpm < m_engine_idle_rpm)
+            if (m_ignition_blocked)
+            {
+                // Flooded: the starter spins the engine at cranking speed, it never fires
+                if (m_starter && m_cur_engine_rpm < 0.55f * m_engine_idle_rpm)
+                    totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
+            }
+            else if (m_cur_engine_rpm < m_engine_idle_rpm)
             {
                 if (m_starter)
                     totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
@@ -715,7 +721,7 @@ void Engine::setUseManualClutch(bool enabled)
 
 void Engine::startEngine()
 {
-    if (m_engine_destroyed) return;
+    if (m_engine_destroyed || m_ignition_blocked) return;
     this->offStart();
     m_contact = true;
     m_cur_engine_rpm = m_engine_idle_rpm;

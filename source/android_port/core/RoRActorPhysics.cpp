@@ -569,6 +569,9 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
     if (ar_state != ActorState::LOCAL_SIMULATED)
         return;
 
+    m_water_present = hasWater;
+    m_water_line = waterLine;
+
     if (ar_rigid_chassis)
     {
         if (!m_lite.built)

@@ -341,6 +341,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("is_engine_seized"), &RoRSimulationNode::is_engine_seized);
     ClassDB::bind_method(D_METHOD("is_engine_destroyed"), &RoRSimulationNode::is_engine_destroyed);
     ClassDB::bind_method(D_METHOD("pop_engine_seize_event"), &RoRSimulationNode::pop_engine_seize_event);
+    ClassDB::bind_method(D_METHOD("pop_flood_event"), &RoRSimulationNode::pop_flood_event);
+    ClassDB::bind_method(D_METHOD("get_flood_state_for", "actor_idx"), &RoRSimulationNode::get_flood_state_for);
     ClassDB::bind_method(D_METHOD("set_fire_enabled", "enabled"), &RoRSimulationNode::set_fire_enabled);
     ClassDB::bind_method(D_METHOD("is_fire_enabled"), &RoRSimulationNode::is_fire_enabled);
     ClassDB::bind_method(D_METHOD("get_fire_state_for", "actor_idx"), &RoRSimulationNode::get_fire_state_for);
@@ -5088,6 +5090,10 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["engine_power_scale"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getDamagePowerScale()) : 1.0;
     d["oil_pressure_low"] = a ? a->ar_oil_pressure_low : false;
     d["engine_seized"] = a ? a->ar_engine_seized : false;
+    d["engine_flooded"] = a ? a->ar_engine_flooded : false;
+    d["hydrolocked"] = a ? a->ar_hydrolocked : false;
+    d["intake_depth"] = a ? static_cast<double>(a->ar_intake_depth) : -9.0;
+    d["intake_water"] = a ? static_cast<double>(a->ar_intake_water) : 0.0;
     d["fire_intensity"] = a ? static_cast<double>(a->ar_fire_intensity) : 0.0;
     d["exploded"] = a ? a->ar_exploded : false;
     d["tyre_pressure"] = a ? static_cast<double>(a->GetTyrePressure()) : 34.0;
@@ -6054,6 +6060,40 @@ bool RoRSimulationNode::pop_engine_seize_event()
     if (!a || !a->ar_seize_sound_pending) return false;
     a->ar_seize_sound_pending = false;
     return true;
+}
+
+/// Engine flooding / fire douse events of the active vehicle: 0 none, 1 stalled by water,
+/// 2 hydrolock (engine destroyed), 3 fire put out by water.
+int RoRSimulationNode::pop_flood_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || a->ar_flood_event == 0) return 0;
+    const int ev = a->ar_flood_event;
+    a->ar_flood_event = 0;
+    return ev;
+}
+
+Dictionary RoRSimulationNode::get_flood_state_for(int actor_idx) const
+{
+    sync_step();
+    Dictionary d;
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    if (!a) return d;
+    d["has_intake"] = (a->m_intake_node >= 0 && a->m_intake_node < a->ar_num_nodes);
+    if (a->m_intake_node >= 0 && a->m_intake_node < a->ar_num_nodes)
+    {
+        const auto& p = a->ar_nodes[a->m_intake_node].AbsPosition;
+        d["intake_pos"] = Vector3(p.x, p.y, p.z);
+    }
+    d["intake_depth"] = static_cast<double>(a->ar_intake_depth);
+    d["intake_water"] = static_cast<double>(a->ar_intake_water);
+    d["flooded"] = a->ar_engine_flooded;
+    d["hydrolocked"] = a->ar_hydrolocked;
+    d["snorkel"] = a->ar_has_snorkel;
+    d["water_present"] = a->m_water_present;
+    d["water_line"] = static_cast<double>(a->m_water_line);
+    return d;
 }
 
 void RoRSimulationNode::set_fire_enabled(bool enabled)

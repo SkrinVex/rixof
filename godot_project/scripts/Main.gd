@@ -5891,9 +5891,12 @@ func _process(delta: float) -> void:
 			tire_effects.spawn_explosion_burst(epos, erad, eai)
 			_spawn_explosion_fx(epos)
 			vehicle_audio.play_explosion(1.0)
+		var flood_ev: int = sim_node.pop_flood_event() if sim_node.has_method("pop_flood_event") else 0
 		if sim_node.pop_engine_seize_event():
 			vehicle_audio.play_engine_seize()
-			_show_hud_toast("ENGINE SEIZED!")
+			if flood_ev != 2:
+				_show_hud_toast("ENGINE SEIZED!")
+		_update_flood_hud(t, flood_ev, delta)
 		var fire_int := float(t.get("fire_intensity", 0.0))
 		vehicle_audio.update_fire_audio(fire_int)
 		if _photo_flash_timer > 0.0 and photo_flash_rect != null:
@@ -7372,3 +7375,33 @@ func capture_photo(override_path: String = "") -> String:
 	push_error("[Main] capture_photo failed: " + err_detail)
 	_show_hud_toast(Loc.tr_text("PHOTO SAVE FAILED") + ": " + err_detail.left(72))
 	return ""
+
+## Engine flooding / fire put out by water: one-off events plus a throttled warning while the air
+## intake is close to the water and a hint while cranking a wet engine.
+var _flood_warn_cd := 0.0
+var _flood_crank_hint_shown := false
+
+func _update_flood_hud(t: Dictionary, ev: int, delta: float) -> void:
+	_flood_warn_cd = maxf(0.0, _flood_warn_cd - delta)
+	match ev:
+		1:
+			_show_hud_toast(Loc.t("Engine stalled: water in the air intake", "Двигатель заглох: вода попала во впуск"), 4.0)
+		2:
+			_show_hud_toast(Loc.t("HYDROLOCK! Water in the cylinders, engine destroyed", "ГИДРОУДАР! Вода в цилиндрах, двигатель разрушен"), 6.0)
+		3:
+			_show_hud_toast(Loc.t("The fire was put out by water", "Пожар потушен водой"), 4.0)
+	if bool(t.get("hydrolocked", false)) or not bool(t.get("has_ice_engine", false)):
+		return
+	var depth := float(t.get("intake_depth", -9.0))
+	if bool(t.get("engine_running", false)) and depth > -0.12 and _flood_warn_cd <= 0.0:
+		_flood_warn_cd = 6.0
+		_show_hud_toast(Loc.t("Water at the air intake: slow down", "Вода у воздухозаборника: сбавьте скорость"), 3.0)
+	if bool(t.get("engine_flooded", false)) and bool(t.get("starter_active", false)):
+		if not _flood_crank_hint_shown:
+			_flood_crank_hint_shown = true
+			if depth > 0.0:
+				_show_hud_toast(Loc.t("The air intake is under water: the engine will not start", "Воздухозаборник под водой: двигатель не заведётся"), 4.0)
+			else:
+				_show_hud_toast(Loc.t("Engine flooded: keep cranking to pump the water out", "Двигатель залит: крутите стартер, чтобы выгнать воду"), 4.0)
+	elif not bool(t.get("engine_flooded", false)):
+		_flood_crank_hint_shown = false
