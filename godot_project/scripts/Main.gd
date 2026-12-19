@@ -452,6 +452,10 @@ var texture_cache: Dictionary = {}
 var flex_std_shader: Shader
 var flex_glass_shader: Shader
 var flex_std_low: Shader
+## Traffic cars: the same paint shader without per-instance uniforms (GL allows only ~256
+## meshes with instance uniforms in total, 16 slots each).
+var flex_std_ni: Shader = null
+var flex_std_ni_low: Shader = null
 var flex_glass_low: Shader
 var flex_panes_low: Shader
 var _lod_in_cockpit := false
@@ -617,6 +621,12 @@ var quick_slowmo_btn: Button = null
 var quick_radio_btn: Button = null
 ## Missions mode (map selector MODE row): AngelScript missions, board, checkpoints.
 const MISSIONS_SCRIPT := preload("res://scripts/main/MissionManager.gd")
+const TRAFFIC_SCRIPT := preload("res://scripts/main/TrafficManager.gd")
+const TRAFFIC_PANEL_SCRIPT := preload("res://scripts/main/TrafficPanel.gd")
+## AI traffic (BETA) + its panel (top bar "ТРАФИК").
+var traffic: Node = null
+var traffic_panel: PanelContainer = null
+var quick_traffic_btn: Button = null
 const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
 var missions: Node = null
 var mode_picker: HBoxContainer = null
@@ -909,6 +919,9 @@ func _ready() -> void:
 	radio = RADIO_SCRIPT.new()
 	add_child(radio)
 	radio.setup(self)
+	traffic = TRAFFIC_SCRIPT.new()
+	add_child(traffic)
+	traffic.setup(self)
 	_load_persistent_settings()
 	radio.restore_library()
 	garage_saves = GARAGE_SAVES_SCRIPT.new(self)
@@ -1017,7 +1030,7 @@ func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 2, pad_h
 	elif not is_accent and not is_danger and bg.a < 0.55:
 		use_bg = RixofUI.graphite(bg.a)
 	RixofUI.style_button(btn, use_bg, use_h, clampi(radius, 0, 3), pad_h, pad_v, is_accent)
-	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn, quick_missions_btn] else Control.FOCUS_ALL
+	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn, quick_missions_btn, quick_traffic_btn] else Control.FOCUS_ALL
 
 func _style_topbar_btn(btn: Button, active: bool = false, is_radial: bool = false) -> void:
 	if btn == null:
@@ -1268,6 +1281,8 @@ func _process_time_flow(delta: float) -> void:
 
 func _load_selected_terrain() -> void:
 	# Synchronous unless loading_async is set (map selector "Load & Play": loading screen).
+	if traffic != null:
+		traffic.on_map_unloading()
 	await _terrain_builder._load_selected_terrain()
 	_winter.on_map_loaded()
 	_rebuild_survey_map()
@@ -1328,6 +1343,11 @@ func _load_map_and_play() -> void:
 		await _load_selected_terrain()
 		await _loading_step(0.90, Loc.t("Loading vehicle", "Загрузка машины"))
 		_load_initial_vehicle()
+		if traffic != null and traffic.enabled:
+			await _loading_step(0.93, Loc.t("Traffic", "Трафик"))
+			traffic.on_map_loaded()
+		elif traffic != null:
+			traffic.on_map_loaded()
 		await _loading_step(0.96, Loc.t("Settling physics", "Расчёт физики"))
 		sim_node.set_paused(was_paused)
 		sim_node.step_exact_substeps(700)
@@ -1835,6 +1855,8 @@ func _load_initial_vehicle() -> void:
 	var truck_text := _read_asset_text(entry["path"])
 	if truck_text.is_empty():
 		return
+	if traffic != null:
+		traffic.clear_cars()
 	_clear_all_vehicle_slots()
 	_apply_pending_section_config(entry)
 	if not sim_node.load_vehicle_from_text(truck_text, entry["path"], Vector3.ZERO):
@@ -1848,7 +1870,7 @@ func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 	if mp_client != null and mp_client.in_room:
 		_show_hud_toast(Loc.rf("В мультиплеере используйте ЗАМЕНИТЬ для смены машины"))
 		return false
-	if VEHICLE_CATALOG.is_empty() or sim_node.get_vehicle_count() >= MAX_VEHICLES:
+	if VEHICLE_CATALOG.is_empty() or player_vehicle_count() >= MAX_VEHICLES:
 		return false
 	var idx := clampi(v_idx, 0, VEHICLE_CATALOG.size() - 1)
 	var cfgs: Array = VEHICLE_CATALOG[idx].get("configs", [])
@@ -1860,12 +1882,16 @@ func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 	if truck_text.is_empty():
 		return false
 	var new_actor_idx: int = -1
+	# Traffic actors live after the player's: they step aside while this one is added.
+	var traffic_n: int = traffic.suspend() if traffic != null else 0
 	_apply_pending_section_config(entry)
 	if _pending_spawn_at_freecam:
 		new_actor_idx = sim_node.spawn_additional_vehicle_at(truck_text, entry["path"], _pending_spawn_pos, _pending_spawn_yaw)
 		_pending_spawn_at_freecam = false
 	else:
 		new_actor_idx = sim_node.spawn_additional_vehicle(truck_text, entry["path"])
+	if traffic != null and traffic_n > 0:
+		traffic.resume(traffic_n)
 	if new_actor_idx < 0:
 		return false
 	selected_vehicle_idx = idx
@@ -1915,8 +1941,14 @@ func _replace_active_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), 0.0)
 	return true
 
+## The player's own vehicles (traffic cars not counted).
+func player_vehicle_count() -> int:
+	if sim_node == null:
+		return 0
+	return int(sim_node.get_vehicle_count()) - (traffic.car_count() if traffic != null else 0)
+
 func _remove_active_vehicle() -> bool:
-	if sim_node.get_vehicle_count() <= 1:
+	if player_vehicle_count() <= 1:
 		return false
 	var a_idx := sim_node.get_active_vehicle_index()
 	if not sim_node.remove_active_vehicle():
@@ -1926,12 +1958,14 @@ func _remove_active_vehicle() -> bool:
 		if is_instance_valid(old_r):
 			old_r.queue_free()
 		vehicle_slots.remove_at(a_idx)
+	if traffic != null:
+		traffic.reindex()
 	_sync_active_vehicle_settings()
 	_update_all_vehicle_visuals()
 	return true
 
 func _switch_next_vehicle() -> void:
-	if sim_node.get_vehicle_count() <= 1:
+	if player_vehicle_count() <= 1:
 		return
 	sim_node.switch_next_vehicle()
 	_sync_active_vehicle_settings()
@@ -2050,6 +2084,8 @@ func _update_all_vehicle_visuals() -> void:
 	var is_xray := (overlay_mode == 3 or overlay_mode == 4)
 	for i in range(mini(n_actors, vehicle_slots.size())):
 		var s: Dictionary = vehicle_slots[i]
+		if s.get("traffic_frozen", false):
+			continue   # far traffic car: moved rigidly by TrafficManager, no skinning
 		var body_mi: MeshInstance3D = s["body_mesh_inst"]
 		var wheel_mi: MeshInstance3D = s["wheel_mesh_inst"]
 		var beam_mi: MeshInstance3D = s["beam_mesh_inst"]
@@ -3331,6 +3367,28 @@ func toggle_radio_panel() -> void:
 		if tyres_panel != null:
 			tyres_panel.visible = false
 		radio_panel.open()
+
+func toggle_traffic_panel() -> void:
+	if traffic_panel == null and hud_root != null:
+		traffic_panel = TRAFFIC_PANEL_SCRIPT.new()
+		traffic_panel.setup(self, traffic)
+		hud_root.add_child(traffic_panel)
+		traffic_panel.visibility_changed.connect(_refresh_quick_traffic_btn)
+	if traffic_panel == null:
+		return
+	if traffic_panel.visible:
+		traffic_panel.visible = false
+	else:
+		if radio_panel != null:
+			radio_panel.visible = false
+		if tyres_panel != null:
+			tyres_panel.visible = false
+		traffic_panel.open()
+
+func _refresh_quick_traffic_btn() -> void:
+	if quick_traffic_btn != null:
+		var on: bool = (traffic_panel != null and traffic_panel.visible) or (traffic != null and traffic.recording)
+		_style_topbar_btn(quick_traffic_btn, on, false)
 
 func _refresh_quick_radio_btn() -> void:
 	if quick_radio_btn != null:
@@ -5632,6 +5690,8 @@ func _process(delta: float) -> void:
 		return
 	if missions != null:
 		missions.tick(delta)
+	if traffic != null:
+		traffic.tick(delta)
 	_process_time_flow(delta)
 	_update_render_timing(delta)
 	var menu_scope := _menu_scope()

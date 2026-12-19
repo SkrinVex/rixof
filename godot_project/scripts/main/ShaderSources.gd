@@ -18,9 +18,10 @@ uniform float emission_strength = 0.0;
 uniform vec3 emission_tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform float probe_reflect_boost = 0.0;
 uniform float scratches_enabled = 1.0;
-instance uniform float allow_scratches = 1.0;
 uniform bool fast_shading = false;
-instance uniform vec3 rest_up = vec3(0.0, 1.0, 0.0);
+// One instance slot per mesh (xyz = panel rest up, w = scratches allowed): GL limits the
+// instance-uniform buffer to 4096 slots for ALL cars together (traffic!).
+instance uniform vec4 inst_params = vec4(0.0, 1.0, 0.0, 1.0);
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float paint_metallic_add = 0.0;
 uniform float paint_roughness_override = -1.0;
@@ -51,7 +52,7 @@ void vertex() {
 	v_scrape = COLOR.g;
 	v_scrape_dir = COLOR.ba * 2.0 - 1.0;
 	// Panel-locked upright orthonormal frame (h1, up_a, h2) so side scrapes ALWAYS run horizontally on EVERY mod!
-	vec3 up_a = length(rest_up) > 0.1 ? normalize(rest_up) : vec3(0.0, 1.0, 0.0);
+	vec3 up_a = length(inst_params.xyz) > 0.1 ? normalize(inst_params.xyz) : vec3(0.0, 1.0, 0.0);
 	vec3 ref_a = abs(up_a.x) < 0.85 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
 	vec3 h1 = normalize(cross(up_a, ref_a));
 	vec3 h2 = cross(up_a, h1);
@@ -126,7 +127,7 @@ void fragment() {
 	float scr_metal = 0.0;
 	float scr_rough_add = 0.0;
 	float scr_strength = clamp(v_scrape, 0.0, 1.0);
-	if (scratches_enabled > 0.5 && allow_scratches > 0.5 && scr_strength > 0.025) {
+	if (scratches_enabled > 0.5 && inst_params.w > 0.5 && scr_strength > 0.025) {
 #ifdef LOW_DETAIL
 		// One panel-locked projection. Keep real scrape strength and exposed metal.
 		vec3 an = abs(v_local_norm);

@@ -112,6 +112,19 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("spawn_additional_vehicle", "truck_text", "filename"), &RoRSimulationNode::spawn_additional_vehicle);
     ClassDB::bind_method(D_METHOD("spawn_additional_vehicle_at", "truck_text", "filename", "pos", "yaw_rad"), &RoRSimulationNode::spawn_additional_vehicle_at);
     ClassDB::bind_method(D_METHOD("spawn_remote_vehicle_at", "truck_text", "filename", "pos", "yaw_rad"), &RoRSimulationNode::spawn_remote_vehicle_at);
+    ClassDB::bind_method(D_METHOD("spawn_traffic_vehicle_at", "truck_text", "filename", "pos", "yaw_rad"), &RoRSimulationNode::spawn_traffic_vehicle_at);
+    ClassDB::bind_method(D_METHOD("traffic_capture_shape", "actor_idx"), &RoRSimulationNode::traffic_capture_shape);
+    ClassDB::bind_method(D_METHOD("traffic_shape_info", "actor_idx"), &RoRSimulationNode::traffic_shape_info);
+    ClassDB::bind_method(D_METHOD("traffic_set_kinematic", "actor_idx", "kinematic"), &RoRSimulationNode::traffic_set_kinematic);
+    ClassDB::bind_method(D_METHOD("traffic_set_ghost", "actor_idx", "ghost"), &RoRSimulationNode::traffic_set_ghost);
+    ClassDB::bind_method(D_METHOD("is_actor_traffic", "actor_idx"), &RoRSimulationNode::is_actor_traffic);
+    ClassDB::bind_method(D_METHOD("is_traffic_kinematic", "actor_idx"), &RoRSimulationNode::is_traffic_kinematic);
+    ClassDB::bind_method(D_METHOD("traffic_drive_batch", "data", "dt"), &RoRSimulationNode::traffic_drive_batch);
+    ClassDB::bind_method(D_METHOD("traffic_controls", "actor_idx", "throttle", "brake", "steer"), &RoRSimulationNode::traffic_controls);
+    ClassDB::bind_method(D_METHOD("traffic_scan_roads", "center", "radius", "cell", "include_tracks"), &RoRSimulationNode::traffic_scan_roads);
+    ClassDB::bind_method(D_METHOD("set_actor_visual_frozen", "actor_idx", "frozen"), &RoRSimulationNode::set_actor_visual_frozen);
+    ClassDB::bind_method(D_METHOD("traffic_restore", "actor_idx", "pos", "yaw_rad"), &RoRSimulationNode::traffic_restore);
+    ClassDB::bind_method(D_METHOD("pop_traffic_wake_events"), &RoRSimulationNode::pop_traffic_wake_events);
     ClassDB::bind_method(D_METHOD("replace_active_vehicle", "truck_text", "filename"), &RoRSimulationNode::replace_active_vehicle);
     ClassDB::bind_method(D_METHOD("replace_vehicle_at_from_text", "actor_idx", "truck_text", "filename"), &RoRSimulationNode::replace_vehicle_at_from_text);
     ClassDB::bind_method(D_METHOD("remove_active_vehicle"), &RoRSimulationNode::remove_active_vehicle);
@@ -973,7 +986,7 @@ bool RoRSimulationNode::is_actor_networked(int actor_idx) const
 {
     sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
-    return a && a->IsNetworked();
+    return a && (a->IsNetworked() || a->m_traffic);   // traffic: never driven / switched to / grabbed by the player
 }
 
 void RoRSimulationNode::set_actor_tyre_load_sensitivity(int actor_idx, bool enabled)
@@ -1146,6 +1159,155 @@ int RoRSimulationNode::spawn_remote_vehicle_at(const String& truck_text, const S
         m_actor_visuals[static_cast<size_t>(idx)] = ActorVisualCache{};
     }
     return idx;
+}
+
+int RoRSimulationNode::spawn_traffic_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad)
+{
+    sync_step();
+    if (!m_world_initialized)
+        init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
+    int idx = m_world.SpawnTrafficVehicleAt(to_std_string(truck_text), to_std_string(filename),
+                                            Ogre::Vector3(pos.x, pos.y, pos.z), static_cast<float>(yaw_rad));
+    if (idx >= 0)
+    {
+        if (auto* a = m_world.GetActorAt(idx))
+            a->ar_fire_enabled = false;
+        if (static_cast<int>(m_actor_visuals.size()) <= idx)
+            m_actor_visuals.resize(static_cast<size_t>(idx + 1));
+        m_actor_visuals[static_cast<size_t>(idx)] = ActorVisualCache{};
+    }
+    return idx;
+}
+
+bool RoRSimulationNode::traffic_capture_shape(int actor_idx)
+{
+    sync_step();
+    return m_world.TrafficCaptureShape(actor_idx);
+}
+
+Dictionary RoRSimulationNode::traffic_shape_info(int actor_idx) const
+{
+    sync_step();
+    Dictionary d;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || !a->m_traffic_shape.ready)
+        return d;
+    const auto& sh = a->m_traffic_shape;
+    float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f, maxY = -1e9f;
+    for (const auto& p : sh.local)
+    {
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
+        maxY = std::max(maxY, p.y);
+    }
+    d["wheelbase"] = sh.halfWheelbase * 2.0f;
+    d["track"] = sh.halfTrack * 2.0f;
+    d["width"] = maxX - minX;
+    d["front"] = maxZ;          // from the wheel-centre origin
+    d["rear"] = -minZ;
+    d["height"] = maxY + sh.groundOffset;
+    d["mass"] = a->ar_total_mass;
+    return d;
+}
+
+bool RoRSimulationNode::traffic_set_kinematic(int actor_idx, bool kinematic)
+{
+    sync_step();
+    return m_world.TrafficSetKinematic(actor_idx, kinematic);
+}
+
+void RoRSimulationNode::traffic_set_ghost(int actor_idx, bool ghost)
+{
+    sync_step();
+    m_world.TrafficSetGhost(actor_idx, ghost);
+}
+
+bool RoRSimulationNode::is_actor_traffic(int actor_idx) const
+{
+    sync_step();
+    return m_world.IsTrafficActor(actor_idx);
+}
+
+bool RoRSimulationNode::is_traffic_kinematic(int actor_idx) const
+{
+    sync_step();
+    return m_world.IsTrafficKinematic(actor_idx);
+}
+
+PackedFloat32Array RoRSimulationNode::traffic_drive_batch(const PackedFloat32Array& data, double dt)
+{
+    sync_step();
+    PackedFloat32Array out;
+    const int n = static_cast<int>(data.size()) / 7;
+    out.resize(n * 12);
+    const float* d = data.ptr();
+    float* o = out.ptrw();
+    for (int i = 0; i < n; ++i)
+    {
+        const float* c = d + i * 7;
+        Ogre::Vector3 r(1, 0, 0), u(0, 1, 0), f(0, 0, 1);
+        const Ogre::Vector3 p = m_world.TrafficDrive(static_cast<int>(c[0]), c[1], c[2], c[3], c[4], c[5],
+                                                     static_cast<float>(dt), c[6], &r, &u, &f);
+        float* w = o + i * 12;
+        w[0] = r.x; w[1] = r.y; w[2] = r.z;
+        w[3] = u.x; w[4] = u.y; w[5] = u.z;
+        w[6] = f.x; w[7] = f.y; w[8] = f.z;
+        w[9] = p.x; w[10] = p.y; w[11] = p.z;
+    }
+    return out;
+}
+
+Array RoRSimulationNode::traffic_scan_roads(const Vector3& center, double radius, double cell, bool include_tracks) const
+{
+    // No sync_step: reads only the static collision data, safe from a worker thread.
+    Array out;
+    const auto roads = m_world.TrafficScanRoads(center.x, center.z, static_cast<float>(radius), static_cast<float>(cell), include_tracks);
+    for (const auto& rd : roads)
+    {
+        PackedVector3Array pts;
+        pts.resize(static_cast<int64_t>(rd.points.size()));
+        for (size_t i = 0; i < rd.points.size(); ++i)
+            pts.set(static_cast<int64_t>(i), Vector3(rd.points[i].x, rd.points[i].y, rd.points[i].z));
+        Dictionary d;
+        d["points"] = pts;
+        d["width"] = rd.width;
+        d["kind"] = rd.kind;
+        d["a"] = rd.nodeA;
+        d["b"] = rd.nodeB;
+        out.push_back(d);
+    }
+    return out;
+}
+
+void RoRSimulationNode::set_actor_visual_frozen(int actor_idx, bool frozen)
+{
+    if (actor_idx < 0)
+        return;
+    if (static_cast<int>(m_actor_visuals.size()) <= actor_idx)
+        m_actor_visuals.resize(static_cast<size_t>(actor_idx + 1));
+    m_actor_visuals[static_cast<size_t>(actor_idx)].visual_frozen = frozen;
+}
+
+void RoRSimulationNode::traffic_controls(int actor_idx, double throttle, double brake, double steer)
+{
+    sync_step();
+    m_world.TrafficControls(actor_idx, static_cast<float>(throttle), static_cast<float>(brake), static_cast<float>(steer));
+}
+
+bool RoRSimulationNode::traffic_restore(int actor_idx, const Vector3& pos, double yaw_rad)
+{
+    sync_step();
+    return m_world.TrafficRestore(actor_idx, Ogre::Vector3(pos.x, pos.y, pos.z), static_cast<float>(yaw_rad));
+}
+
+PackedInt32Array RoRSimulationNode::pop_traffic_wake_events()
+{
+    PackedInt32Array out;
+    for (int i : m_world.PopTrafficWakeEvents())
+        out.push_back(i);
+    return out;
 }
 
 double RoRSimulationNode::get_terrain_height_at(double x, double z) const
@@ -2258,6 +2420,7 @@ void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vect
         opt.tolerance = 0.f;
         opt.hidden.clear();
         if (!a || !a->HasFlexBodies()) continue;
+        if (cache.visual_frozen) { opt.skip = true; continue; }
 
         // Apply the parked-car throttle before skinning as well as before upload.
         if (i != m_world.GetActiveActorIndex() && !a->IsNetworked() && !m_world.IsActorCoupled(i))

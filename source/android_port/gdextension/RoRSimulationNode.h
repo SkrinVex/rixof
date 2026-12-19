@@ -119,6 +119,22 @@ public:
     int  spawn_additional_vehicle(const String& truck_text, const String& filename);
     int  spawn_additional_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
     int  spawn_remote_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
+    // AI traffic: kinematic rigid cars that wake into soft bodies when something hits them.
+    int  spawn_traffic_vehicle_at(const String& truck_text, const String& filename, const Vector3& pos, double yaw_rad);
+    bool traffic_capture_shape(int actor_idx);
+    Dictionary traffic_shape_info(int actor_idx) const;
+    bool traffic_set_kinematic(int actor_idx, bool kinematic);
+    void traffic_set_ghost(int actor_idx, bool ghost);
+    bool is_actor_traffic(int actor_idx) const;
+    bool is_traffic_kinematic(int actor_idx) const;
+    PackedFloat32Array traffic_drive_batch(const PackedFloat32Array& data, double dt);
+    Array traffic_scan_roads(const Vector3& center, double radius, double cell, bool include_tracks) const;
+    /// Frozen = flexbody / mesh skinning skipped for this actor (the game moves the slot root
+    /// rigidly instead): far kinematic traffic cars.
+    void set_actor_visual_frozen(int actor_idx, bool frozen);
+    void traffic_controls(int actor_idx, double throttle, double brake, double steer);
+    bool traffic_restore(int actor_idx, const Vector3& pos, double yaw_rad);
+    PackedInt32Array pop_traffic_wake_events();
     bool replace_active_vehicle(const String& truck_text, const String& filename);
     bool replace_vehicle_at_from_text(int actor_idx, const String& truck_text, const String& filename);
     // Section configs (sectionconfig/section) + loader compatibility report
@@ -431,6 +447,7 @@ private:
 
     struct ActorVisualCache
     {
+        bool visual_frozen = false;
         Ref<ArrayMesh> body_mesh;
         Ref<ArrayMesh> wheel_mesh;
         Ref<ArrayMesh> beam_mesh;

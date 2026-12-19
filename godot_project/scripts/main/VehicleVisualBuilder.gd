@@ -9,6 +9,10 @@ var _skin_tex_remap: Dictionary = {} # active while a skinned vehicle's material
 const SHADER_SRC := preload("res://scripts/main/ShaderSources.gd")
 
 
+## TrafficManager sets this around _build_visual_slot: no instance shader parameters.
+var building_traffic := false
+
+
 func _init(m: Main) -> void:
 	main = m
 
@@ -19,6 +23,11 @@ func _setup_shaders() -> void:
 	# shadow sampling of the HIGH preset it made the paint program too big for some drivers (Adreno 642L:
 	# bodies and rims vanished from the colour pass on HIGH while still casting shadows).
 	main.flex_std_shader.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + Main.FLEX_STANDARD_SHADER_CODE
+	var ni_code := Main.FLEX_STANDARD_SHADER_CODE.replace("instance uniform vec4 inst_params", "uniform vec4 inst_params")
+	main.flex_std_ni = Shader.new()
+	main.flex_std_ni.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + ni_code
+	main.flex_std_ni_low = Shader.new()
+	main.flex_std_ni_low.code = "#define LOW_DETAIL\n" + ni_code
 	main.flex_glass_shader = Shader.new()
 	main.flex_glass_shader.code = Main.FLEX_GLASS_SHADER_CODE
 	# Separate programs let the driver omit expensive branches entirely on low presets.
@@ -74,8 +83,11 @@ func _apply_vehicle_material_quality(slot: Dictionary) -> void:
 		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED if low else BaseMaterial3D.SPECULAR_SCHLICK_GGX
 	for sm: ShaderMaterial in slot.get("shader_mats", []):
 		var target: Shader
-		if sm.shader == main.flex_std_shader or sm.shader == main.flex_std_low:
+		if sm.shader == main.flex_std_shader or sm.shader == main.flex_std_low or sm.shader == main.flex_std_ni or sm.shader == main.flex_std_ni_low:
 			target = main.flex_std_low if low else main.flex_std_shader
+			# Traffic: no instance uniforms (shared catalog materials stay as they are: the player's car uses them too).
+			if bool(slot.get("no_instance_params", false)) and not main._shared_ror_mat_cache.values().has(sm):
+				target = main.flex_std_ni_low if low else main.flex_std_ni
 			# Mobile has no opaque depth prepass. Fill depth with the outer panels first.
 			sm.render_priority = (-3 if sm in slot.paintable_mats else -2) if low else 0
 			sm.set_shader_parameter("fast_shading", main.gfx_preset <= 2)
@@ -929,8 +941,6 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			mi.ignore_occlusion_culling = true
 			var fb_mat_name := str(fb_info.get("material", ""))
 			mi.material_override = _resolve_material(mats, fb_mat_name)
-			if fb_info.has("rest_up"):
-				mi.set_instance_shader_parameter("rest_up", fb_info["rest_up"])
 			var fb_widx: int = int(fb_info.get("wheel_index", -1))
 			var low_m_pre := stem_name.to_lower()
 			var low_mat_pre := fb_mat_name.to_lower()
@@ -945,7 +955,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				low_mat_pre.find("tire") != -1 or low_mat_pre.find("tyre") != -1 or low_mat_pre.find("wheel") != -1 or
 				is_rim_mat or low_mat_pre.find("band") != -1 or low_mat_pre.find("rubber") != -1
 			)
-			mi.set_instance_shader_parameter("allow_scratches", 0.0 if disable_mesh_scratches else 1.0)
+			var ru: Vector3 = fb_info.get("rest_up", Vector3.UP)
+			if not building_traffic:   # a set parameter keeps its 16 GL slots even after the material changes
+				mi.set_instance_shader_parameter("inst_params", Vector4(ru.x, ru.y, ru.z, 0.0 if disable_mesh_scratches else 1.0))
 			if disable_mesh_scratches:
 				mi.set_meta("ror_no_scratches", true)
 			if bool(mi.material_override.get_meta("ror_invisible", false)):
@@ -986,7 +998,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			tire_mi.name = "Tire_%d" % widx
 			tire_mi.ignore_occlusion_culling = true
 			tire_mi.material_override = band_mat
-			tire_mi.set_instance_shader_parameter("allow_scratches", 0.0)
+			if not building_traffic:
+				tire_mi.set_instance_shader_parameter("inst_params", Vector4(0.0, 1.0, 0.0, 0.0))
 			# A rubber tire band is NEVER transparent glass: hide procedural Tire_N whenever its band material
 			# is invisible, alpha-blended, or uses flex_glass_shader (prevents ghost specular shell around 3D tires!)
 			var band_is_alpha: bool = (band_mat is StandardMaterial3D and (band_mat as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA)
@@ -1306,7 +1319,10 @@ func _sample_dominant_body_color(tex: Texture2D, uvs: PackedVector2Array = Packe
 	return {"color": Color(nc.r / nn, nc.g / nn, nc.b / nn, 1.0), "neutral": true, "coverage": neu_w[nbest] / valid}
 
 func _is_flex_std(m: Material) -> bool:
-	return m is ShaderMaterial and ((m as ShaderMaterial).shader == main.flex_std_shader or (m as ShaderMaterial).shader == main.flex_std_low)
+	if not (m is ShaderMaterial):
+		return false
+	var sh: Shader = (m as ShaderMaterial).shader
+	return sh == main.flex_std_shader or sh == main.flex_std_low or sh == main.flex_std_ni or sh == main.flex_std_ni_low
 
 func _albedo_of(m: Material) -> Texture2D:
 	if _is_flex_std(m):

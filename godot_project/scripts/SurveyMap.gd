@@ -698,14 +698,33 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 	if sim != null:
 		var active := int(sim.get_active_vehicle_index())
 		var walking := bool(main_ref.get("is_walking"))
+		var trf: Node = main_ref.get("traffic")
+		if trf != null:
+			for ln in trf.map_lines():
+				var pts: PackedVector3Array = ln["pts"]
+				var lc := Color(1.0, 0.35, 0.3, 0.9) if str(ln["src"]) == "recording" else (Color(1.0, 0.78, 0.35, 0.55) if str(ln["src"]) == "rec" else Color(0.75, 0.85, 1.0, 0.35))
+				# Only the parts inside the map (draw calls are not clipped to it).
+				var run := PackedVector2Array()
+				var stride := 2 if pts.size() > 400 else 1
+				for k in range(0, pts.size() + stride, stride):
+					var q2 := _map_point(pts[mini(k, pts.size() - 1)], view_world, dst)
+					if dst.has_point(q2):
+						run.append(q2)
+					else:
+						if run.size() >= 2:
+							draw_polyline(run, lc, maxf(1.0, 1.5 * scale_px))
+						run.clear()
+				if run.size() >= 2:
+					draw_polyline(run, lc, maxf(1.0, 1.5 * scale_px))
 		for i in range(int(sim.get_vehicle_count())):
 			if i == active and not walking:
 				continue
 			var q := _map_point(sim.get_vehicle_position_for(i), view_world, dst)
 			if not dst.has_point(q):
 				continue
-			var col := Color(0.45, 0.80, 1.0) if i == active else Color(0.92, 0.92, 0.92)
-			_draw_arrow(q, sim.get_vehicle_direction_for(i), 6.0 * scale_px, col)
+			var is_trf: bool = trf != null and trf.is_traffic_actor(i)
+			var col := Color(0.45, 0.80, 1.0) if i == active else (Color(0.62, 0.64, 0.68) if is_trf else Color(0.92, 0.92, 0.92))
+			_draw_arrow(q, sim.get_vehicle_direction_for(i), (4.0 if is_trf else 6.0) * scale_px, col)
 	if bool(focus["ok"]):
 		var fq := _map_point(focus["pos"], view_world, dst)
 		if dst.has_point(fq):

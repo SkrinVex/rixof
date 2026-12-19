@@ -842,7 +842,7 @@ bool RoRWorld::RemoveVehicleAt(int actorIdx)
         m_active_actor_idx = 0;
         for (int i = 0; i < static_cast<int>(m_actors.size()); ++i)
         {
-            if (!m_actors[i]->IsNetworked()) { m_active_actor_idx = i; break; }
+            if (!m_actors[i]->IsNetworked() && !m_actors[i]->m_traffic) { m_active_actor_idx = i; break; }
         }
     }
     else if (m_active_actor_idx > actorIdx)
@@ -880,7 +880,7 @@ void RoRWorld::UpdateNetworkActors(double localNowMs)
 {
     for (auto& a : m_actors)
     {
-        if (a && a->IsNetworked())
+        if (a && a->IsNetworked() && !a->m_traffic)
             a->UpdateNetworkInterpolation(localNowMs);
     }
 }
@@ -941,7 +941,7 @@ int RoRWorld::SwitchNextActor()
     for (int step = 1; step <= n; ++step)
     {
         int nextIdx = (m_active_actor_idx + step) % n;
-        if (!m_actors[nextIdx]->IsNetworked())
+        if (!m_actors[nextIdx]->IsNetworked() && !m_actors[nextIdx]->m_traffic)
         {
             SetActiveActor(nextIdx);
             return m_active_actor_idx;
@@ -2751,6 +2751,23 @@ void RoRWorld::RunSubsteps(int numSteps)
     const int nActors = static_cast<int>(m_actors.size());
     const float batchTime = static_cast<float>(numSteps) * m_step_dt;
 
+    // Traffic cars hit during the last LITE batch become soft bodies now (before SetPhysicsStep
+    // below captures their rigid body from the node positions).
+    for (int i = 0; i < nActors; ++i)
+    {
+        Actor* ta = m_actors[i].get();
+        if (ta->m_traffic && ta->m_traffic_wake_pending)
+        {
+            ta->m_traffic_wake_pending = false;
+            if (ta->ar_state == ActorState::NETWORKED_OK)
+            {
+                ta->TrafficWake();
+                std::lock_guard<std::mutex> lk(m_traffic_mutex);
+                m_traffic_wake_events.push_back(i);
+            }
+        }
+    }
+
     // Auto-latch armed couplers & auto-lock hooks in range, and sync brakes/lights from trucks to coupled trailer chains
     UpdateArmedCouplersAndTrailerSync();
     UpdateAutoLockHooks(batchTime);
@@ -2824,6 +2841,8 @@ void RoRWorld::RunSubsteps(int numSteps)
             const Vector3 iMax = m_actors[i]->ar_bounding_box.getMaximum();
             for (int j = i + 1; j < nActors; ++j)
             {
+                if (m_actors[i]->m_traffic_ghost || m_actors[j]->m_traffic_ghost)
+                    continue;
                 const float pad = (actorSpeed[i] + actorSpeed[j]) * batchTime + 0.35f;
                 const Vector3 bMin = m_actors[j]->ar_bounding_box.getMinimum();
                 const Vector3 bMax = m_actors[j]->ar_bounding_box.getMaximum();
@@ -2950,6 +2969,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                         const int idB = compIds[ci][kj];
                         Actor& b = *m_actors[idB];
                         if (!a.ar_bounding_box.intersects(b.ar_bounding_box))
+                            continue;
+                        if (a.m_traffic_ghost || b.m_traffic_ghost)
                             continue;
                         // Upstream `collisionboxes`: when defined, only the listed node groups' boxes can start a contact pair
                         if ((a.HasCollisionBoxes() || b.HasCollisionBoxes()) && !Actor::CheckCollAabbIntersect(a, b))
@@ -3094,6 +3115,28 @@ void RoRWorld::RunSubsteps(int numSteps)
                         }
                     }
                 }
+                // Traffic: a kinematic car that got hit wakes up as a real soft body. At the full
+                // 2000 Hz step it can switch right away; at the LITE step its rigid body has to be
+                // captured first, which happens at the start of the next batch.
+                for (int k = 0; k < sz; ++k)
+                {
+                    const int tid = compIds[ci][k];
+                    Actor& ta = *m_actors[tid];
+                    if (!ta.m_traffic || ta.ar_state != ActorState::NETWORKED_OK || ta.m_traffic_wake_pending)
+                        continue;
+                    if (compImpacts[tid].hitCount <= 0)
+                        continue;
+                    if (m_step_dt == PHYSICS_DT)
+                    {
+                        ta.TrafficWake();
+                        std::lock_guard<std::mutex> lk(m_traffic_mutex);
+                        m_traffic_wake_events.push_back(tid);
+                    }
+                    else
+                    {
+                        ta.m_traffic_wake_pending = true;
+                    }
+                }
                 if (doUpdate) subCounter = 0;
             }
 
@@ -3101,6 +3144,8 @@ void RoRWorld::RunSubsteps(int numSteps)
             for (int tid = 0; tid < MAX_WORLD_ACTORS; ++tid)
             {
                 const auto& rec = compImpacts[tid];
+                if (tid < static_cast<int>(m_actors.size()) && m_actors[tid] && m_actors[tid]->m_traffic)
+                    continue;
                 if (rec.hitCount > 0 && rec.weightSum > 350.0f && rec.maxClosingSpeed > 2.0f && rec.impulse.squaredLength() > 40000.0f)
                 {
                     PendingNetImpact ev;

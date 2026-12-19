@@ -478,7 +478,7 @@ func _add_spec_row(key_text: String, val_text: String) -> void:
 func _refresh_vehicle_specs_panel() -> void:
 	if main.VEHICLE_CATALOG.is_empty():
 		return
-	var v_cnt := main.sim_node.get_vehicle_count()
+	var v_cnt := main.player_vehicle_count()
 	var in_mp_room := (main.mp_client != null and main.mp_client.in_room)
 	var cur_blocked := main._is_vehicle_blocked_in_current_room(main.pending_vehicle_idx)
 	main.vehicle_slot_count_label.text = Loc.t("ACTIVE VEHICLES: %d / %d", "АКТИВНЫЙ ТРАНСПОРТ: %d / %d") % [v_cnt, Main.MAX_VEHICLES]
@@ -909,7 +909,7 @@ func _refresh_saved_details() -> void:
 	main.btn_vehicle_replace.text = Loc.t("LOAD", "ЗАГРУЗИТЬ")
 	main.btn_vehicle_replace.disabled = missing
 	main.btn_vehicle_spawn_new.text = Loc.t("SPAWN AS NEW", "ДОБАВИТЬ НОВОЙ")
-	main.btn_vehicle_spawn_new.disabled = missing or in_mp or main.sim_node.get_vehicle_count() >= Main.MAX_VEHICLES
+	main.btn_vehicle_spawn_new.disabled = missing or in_mp or main.player_vehicle_count() >= Main.MAX_VEHICLES
 	if sv.is_empty():
 		main.specs_title.text = Loc.t("MY BUILDS", "МОИ СБОРКИ")
 		main.specs_preview.texture = null

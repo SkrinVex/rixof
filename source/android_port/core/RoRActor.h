@@ -112,6 +112,43 @@ public:
     std::vector<uint8_t> PackNetworkState(uint32_t timestampMs) const;
     bool PushNetworkState(const uint8_t* data, size_t size, double localNowMs);
     void UpdateNetworkInterpolation(double localNowMs);
+
+    // Traffic (AI cars, RoRTraffic.cpp). A traffic car drives KINEMATICALLY: the game moves a
+    // rigid copy of its settled shape along a path (NETWORKED_OK state, so local vehicles hit it
+    // like any remote car and nothing is simulated for it). When something hits it, it wakes up
+    // as a normal LOCAL_SIMULATED soft body and crashes for real.
+    struct TrafficWheel
+    {
+        Ogre::Vector3 center;          // body frame
+        Ogre::Vector3 axis;            // body frame, unit, pointing to body +x
+        float radius = 0.3f;
+        bool front = false;
+        std::vector<int> nodes;        // wheel tread + rim node indices
+        std::vector<Ogre::Vector3> rel; // node - center, body frame
+    };
+    struct TrafficShape
+    {
+        bool ready = false;
+        std::vector<Ogre::Vector3> local;   // every node, body frame (x right, y up, z forward)
+        std::vector<char> isWheelNode;
+        std::vector<TrafficWheel> wheels;
+        float groundOffset = 0.4f;          // body origin height above the ground plane
+        float halfWheelbase = 1.2f;
+        float halfTrack = 0.75f;
+        float wheelbase = 2.4f;
+    };
+    bool m_traffic = false;          // spawned by the traffic system
+    bool m_traffic_ghost = false;    // no collisions with other vehicles at all
+    bool m_traffic_wake_pending = false;
+    TrafficShape m_traffic_shape;
+    float m_traffic_wheel_angle = 0.0f;
+    Ogre::Vector3 m_traffic_up = Ogre::Vector3::UNIT_Y;
+    float m_traffic_y = 0.0f;
+    bool m_traffic_pose_valid = false;
+    bool CaptureTrafficShape();
+    void ApplyTrafficPose(const Ogre::Vector3& origin, const Ogre::Vector3& right, const Ogre::Vector3& up,
+                          const Ogre::Vector3& fwd, const Ogre::Vector3& vel, float steerRad, float wheelOmega, float dt);
+    void TrafficWake();
     void StepPhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps, bool hasWater = false, float waterLine = 0.0f, float waterTime = 0.0f);
     void ResetPosition(const Ogre::Vector3& spawnPos, const Ogre::Quaternion& spawnRot = Ogre::Quaternion::IDENTITY);
     void SoftReset();

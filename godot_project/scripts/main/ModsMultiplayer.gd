@@ -194,6 +194,8 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 	if not entry.is_empty():
 		var truck_text := main._read_asset_text(entry["path"])
 		if not truck_text.is_empty():
+			if main.traffic != null:
+				main.traffic.clear_cars()
 			main._clear_all_vehicle_slots()
 			var offset: Vector3 = main.mp_client.get_spawn_slot_offset() if main.mp_client != null else Vector3.ZERO
 			main._apply_pending_section_config(entry)
@@ -238,6 +240,8 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	if not entry.is_empty():
 		var truck_text := main._read_asset_text(entry["path"])
 		if not truck_text.is_empty():
+			if main.traffic != null:
+				main.traffic.clear_cars()
 			main._clear_all_vehicle_slots()
 			var offset: Vector3 = main.mp_client.get_spawn_slot_offset() if main.mp_client != null else Vector3.ZERO
 			main._apply_pending_section_config(entry)
@@ -252,7 +256,9 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	main._show_hud_toast(Loc.rf("Карта изменена (%s): %s") % [by, map_name])
 
 func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: float) -> int:
-	if entry.is_empty() or main.sim_node.get_vehicle_count() >= Main.MAX_VEHICLES:
+	if main.traffic != null:
+		main.traffic.clear_cars()   # no traffic in multiplayer
+	if entry.is_empty() or main.player_vehicle_count() >= Main.MAX_VEHICLES:
 		return -1
 	var truck_text := main._read_asset_text(entry["path"])
 	if truck_text.is_empty():
@@ -296,6 +302,8 @@ func _mp_remove_remote_vehicle(actor_idx: int) -> bool:
 		if is_instance_valid(old_r):
 			old_r.queue_free()
 		main.vehicle_slots.remove_at(actor_idx)
+	if main.traffic != null:
+		main.traffic.reindex()
 	main._update_all_vehicle_visuals()
 	return true
 

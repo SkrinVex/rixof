@@ -112,6 +112,8 @@ func _load_persistent_settings() -> void:
 		main.snowfall_level = clampi(int(cfg.get_value("graphics", "snowfall_level", 1)), 0, 2)
 		if main.radio != null:
 			main.radio.load_cfg(cfg)
+		if main.traffic != null:
+			main.traffic.load_cfg(cfg)
 		main.snow_depth_level = clampi(int(cfg.get_value("graphics", "snow_depth_level", 2)), 0, 3)
 		main.show_vehicle_name = bool(cfg.get_value("hud", "show_vehicle_name", false))
 		main.show_damage_counter = bool(cfg.get_value("hud", "show_damage_counter", true))
@@ -209,6 +211,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("multiplayer", "server_url", main.mp_server_url)
 	if main.radio != null:
 		main.radio.save_cfg(cfg)
+	if main.traffic != null:
+		main.traffic.save_cfg(cfg)
 	cfg.save(Main.SETTINGS_CFG_PATH)
 
 func _load_preset_defaults_only(preset_idx: int) -> void:

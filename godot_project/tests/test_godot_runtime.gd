@@ -717,6 +717,7 @@ end
 	await _test_radio(main)
 	await _test_garage_saves(main)
 	await _test_missions(main)
+	_test_traffic(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -945,6 +946,47 @@ func _test_garage_saves(main: Node) -> void:
 	gs.saves = saves_bak
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(gs.THUMB_DIR))   # only if left empty
 	await _wait(2)
+
+## AI traffic on an in-memory loop route (nothing is written to user://traffic).
+func _test_traffic(main: Node) -> void:
+	print("\n--- SUITE: Traffic ---")
+	var sim: Node = main.sim_node
+	var tr: Node = main.traffic
+	var was := [tr.enabled, tr.source, tr.collisions, tr._routes]
+	var p0: Vector3 = sim.get_vehicle_position()
+	var pts: Array = []
+	for i in 48:
+		var a := TAU * float(i) / 48.0
+		var q := p0 + Vector3(cos(a) * 60.0, 0, sin(a) * 60.0)
+		pts.append([q.x, sim.get_surface_height_at(q.x, q.z), q.z, 12.0])
+	tr.enabled = true
+	tr.source = tr.SRC_MINE
+	tr.collisions = tr.COL_NEAR
+	tr._routes = [{"name": "t", "enabled": true, "two_way": true, "loop": true, "points": pts}]
+	tr._rebuild_network()
+	var n0: int = sim.get_vehicle_count()
+	tr._spawn_one(true)
+	tr._spawn_one(true)
+	check(tr.car_count() == 2 and sim.get_vehicle_count() == n0 + 2, "Traffic: two kinematic cars spawned on a recorded loop")
+	check(main.player_vehicle_count() == n0 and sim.is_actor_networked(n0), "Traffic: not counted / not drivable by the player")
+	check(main.vehicle_slots.size() == sim.get_vehicle_count(), "Traffic: visual slots aligned with actors")
+	var c0: Dictionary = tr._cars[0]
+	var u0 := float(c0["u"])
+	for i in 60:
+		tr.tick(1.0 / 30.0)
+	check(float(c0["u"]) > u0 + 5.0 or int(c0["e"]) >= 0 and float(c0["v"]) > 2.0, "Traffic: cars drive along the route")
+	var tp: Vector3 = sim.get_vehicle_position_for(int(c0["actor"]))
+	check(absf(tp.y - float(sim.get_surface_height_at(tp.x, tp.z))) < 2.5, "Traffic: car follows the ground")
+	var roads: Array = sim.traffic_scan_roads(p0, 200.0, 4.0, false)
+	check(roads is Array, "Traffic: auto road scan runs (%d roads)" % roads.size())
+	tr.clear_cars()
+	check(sim.get_vehicle_count() == n0 and main.vehicle_slots.size() == n0, "Traffic: cleared without touching player cars")
+	tr.enabled = was[0]
+	tr.source = was[1]
+	tr.collisions = was[2]
+	tr._routes = was[3]
+	tr._rebuild_network()
+
 
 func _test_missions(main: Node) -> void:
 	print("\n--- SUITE: Missions (AngelScript) ---")

@@ -861,6 +861,21 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		mhb.move_child(main.quick_missions_btn, main.quick_radio_btn.get_index())
 		main.quick_missions_btn.visible = main.missions_mode
 		main._rebuild_topbar_separators()
+	# Traffic (BETA): settings, my routes, route recording.
+	if main.quick_traffic_btn == null and main.quick_radio_btn != null and main.traffic != null:
+		main.quick_traffic_btn = Button.new()
+		main.quick_traffic_btn.name = "BtnQuickTraffic"
+		main.quick_traffic_btn.text = Loc.t("TRAFFIC", "ТРАФИК")
+		main.quick_traffic_btn.focus_mode = Control.FOCUS_NONE
+		main.quick_traffic_btn.custom_minimum_size = Vector2(50, 44)
+		main.quick_traffic_btn.add_theme_font_size_override("font_size", 14)
+		RixofUI.apply_mono(main.quick_traffic_btn, true)
+		main._style_topbar_btn(main.quick_traffic_btn, false, false)
+		main.quick_traffic_btn.pressed.connect(func(): main.toggle_traffic_panel())
+		var thb := main.quick_radio_btn.get_parent()
+		thb.add_child(main.quick_traffic_btn)
+		thb.move_child(main.quick_traffic_btn, main.quick_radio_btn.get_index() + 1)
+		main._rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
 	if main.touch_steering_wheel == null and main.left_pad != null:
@@ -1285,7 +1300,7 @@ func _refresh_settings_labels() -> void:
 	elif main.camera_mode == Main.View.RAIL:
 		main.cam_btn.text = "RAIL"
 
-	var v_cnt := main.sim_node.get_vehicle_count()
+	var v_cnt := main.player_vehicle_count()
 	var a_idx := main.sim_node.get_active_vehicle_index()
 	main.switch_car_btn.visible = (v_cnt > 1)
 	main.switch_car_btn.text = "CAR %d/%d" % [a_idx + 1, v_cnt]

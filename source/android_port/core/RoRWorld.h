@@ -169,7 +169,7 @@ public:
         const Ogre::Vector3& scale,
         const std::string& groundModelName = "concrete");
 
-    static constexpr int MAX_WORLD_ACTORS = 10; // local vehicles + remote MP players + trailers/loads (UI: Main.gd MAX_VEHICLES)
+    static constexpr int MAX_WORLD_ACTORS = 24; // local vehicles + remote MP players + trailers/loads + traffic (player cap: Main.gd MAX_VEHICLES)
 
     struct CouplerLock
     {
@@ -283,6 +283,32 @@ public:
     bool PushActorNetworkState(int actorIdx, const uint8_t* data, size_t size, double localNowMs);
     void UpdateNetworkActors(double localNowMs);
     std::vector<PendingNetImpact> PopPendingNetImpacts();
+
+    // Traffic (RoRTraffic.cpp)
+    int  SpawnTrafficVehicleAt(const std::string& truckText, const std::string& filename, const Ogre::Vector3& worldPos, float yawRad);
+    bool TrafficCaptureShape(int actorIdx);
+    bool TrafficSetKinematic(int actorIdx, bool kinematic);
+    void TrafficSetGhost(int actorIdx, bool ghost);
+    bool IsTrafficActor(int actorIdx) const;
+    bool IsTrafficKinematic(int actorIdx) const;
+    /// Puts a kinematic traffic car on the ground at (x, z) heading `yaw` (0 = +Z, grows toward +X),
+    /// moving at `speed` m/s with front wheels at `steerRad`. Returns the body origin used.
+    Ogre::Vector3 TrafficDrive(int actorIdx, float x, float z, float yaw, float speed, float steerRad, float dt, float refY,
+                               Ogre::Vector3* outRight = nullptr, Ogre::Vector3* outUp = nullptr, Ogre::Vector3* outFwd = nullptr);
+    /// Auto road network (BETA): drivable road surfaces around (cx, cz) from the ground models
+    /// of the terrain AND the static collision meshes, thinned to centre lines. Read-only on the
+    /// static collision data, so it may run on a worker thread while the world steps.
+    struct TrafficRoad
+    {
+        std::vector<Ogre::Vector3> points;   // ~4 m apart, on the surface
+        float width = 6.0f;                  // road width estimate (m)
+        float kind = 1.0f;                   // 1 = asphalt / concrete, 0.6 = gravel / dirt track
+        int nodeA = -1, nodeB = -1;          // junction / dead-end ids
+    };
+    std::vector<TrafficRoad> TrafficScanRoads(float cx, float cz, float radius, float cell, bool includeTracks) const;
+    void TrafficControls(int actorIdx, float throttle, float brake, float steer);
+    bool TrafficRestore(int actorIdx, const Ogre::Vector3& worldPos, float yawRad);
+    std::vector<int> PopTrafficWakeEvents();
     bool ApplyRemoteImpact(int actorIdx, const Ogre::Vector3& worldPos, const Ogre::Vector3& impulse, float impactSpeed, float attackerMass);
     void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
     void LoadFlexBodyMeshesFor(int actorIdx, const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
@@ -438,6 +464,8 @@ private:
     double m_dummy_accumulator = 0.0;
     std::mutex m_net_impact_mutex;
     std::vector<PendingNetImpact> m_pending_net_impacts;
+    std::vector<int> m_traffic_wake_events;
+    std::mutex m_traffic_mutex;
     NodeGrabState m_node_grab;
     int m_next_tether_id = 1;
     int m_active_actor_idx = 0;
