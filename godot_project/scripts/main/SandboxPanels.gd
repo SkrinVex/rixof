@@ -1162,44 +1162,55 @@ func _rebuild_commands_panel() -> void:
 	main._tie_toggle_btn = null
 	main._tie_last_count = -1
 
-	var tie_st: Dictionary = main.sim_node.get_tie_status() if (main.sim_node != null and main.sim_node.has_method("get_tie_status")) else {}
-	var has_crane_ties := bool(tie_st.get("is_crane_ties", false)) and int(tie_st.get("total", 0)) > 0
-	var tied_cnt := int(tie_st.get("tied", 0))
-
-	if has_crane_ties:
-		var tie_panel := PanelContainer.new()
-		tie_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-		main._style_panel(tie_panel, Color(0.14, 0.17, 0.23, 0.95), Color(0.94, 0.48, 0.14, 0.80), 10, 12, 9, 1)
-		var trow := HBoxContainer.new()
-		trow.mouse_filter = Control.MOUSE_FILTER_PASS
-		trow.add_theme_constant_override("separation", 8)
-		tie_panel.add_child(trow)
-
-		var tlbl := Label.new()
-		tlbl.text = "Crane Slings (O / L)"
-		tlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tlbl.add_theme_font_size_override("font_size", 15)
-		tlbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.80))
-		trow.add_child(tlbl)
-
-		var tbtn := Button.new()
-		tbtn.custom_minimum_size = Vector2(126, 44)
-		tbtn.mouse_filter = Control.MOUSE_FILTER_PASS
-		tbtn.add_theme_font_size_override("font_size", 14)
-		tbtn.text = ("RELEASE (%d)" % tied_cnt) if tied_cnt > 0 else "ATTACH (O)"
-		if tied_cnt > 0:
-			main._style_button(tbtn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
-		else:
-			main._style_button(tbtn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
-		tbtn.pressed.connect(func():
-			if main._cmd_scroll_accum < 12.0:
-				main._trigger_ties_or_slings()
-		)
-		trow.add_child(tbtn)
-		main.commands_list.add_child(tie_panel)
-		main._tie_toggle_btn = tbtn
-		main._tie_last_count = tied_cnt
+	# Ties (upstream `ties`): crane slings or cargo tie-downs of the active vehicle AND of the trailers
+	# it tows (e.g. a bike trailer behind a car). Any object with ties gets a row with a counter.
+	main._tie_rows = []
+	if main.sim_node != null and main.sim_node.has_method("get_tie_status_for"):
+		var act: int = main.sim_node.get_active_vehicle_index()
+		var owners: Array = [act]
+		for co in main.sim_node.get_coupled_actors(act):
+			if not owners.has(int(co)):
+				owners.append(int(co))
+		for owner in owners:
+			var st: Dictionary = main.sim_node.get_tie_status_for(owner)
+			var total := int(st.get("total", 0))
+			if total <= 0:
+				continue
+			var crane := bool(st.get("shared_root", false))
+			var tie_panel := PanelContainer.new()
+			tie_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+			main._style_panel(tie_panel, Color(0.14, 0.17, 0.23, 0.95), Color(0.94, 0.48, 0.14, 0.80), 10, 12, 9, 1)
+			var trow := HBoxContainer.new()
+			trow.mouse_filter = Control.MOUSE_FILTER_PASS
+			trow.add_theme_constant_override("separation", 8)
+			tie_panel.add_child(trow)
+			var tlbl := Label.new()
+			tlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tlbl.add_theme_font_size_override("font_size", 15)
+			tlbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.80))
+			tlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			trow.add_child(tlbl)
+			var tbtn := Button.new()
+			tbtn.custom_minimum_size = Vector2(126, 44)
+			tbtn.mouse_filter = Control.MOUSE_FILTER_PASS
+			tbtn.add_theme_font_size_override("font_size", 14)
+			var ow: int = owner
+			var cr: bool = crane
+			tbtn.pressed.connect(func():
+				if main._cmd_scroll_accum < 12.0:
+					main.toggle_cargo_ties(ow, cr)
+			)
+			trow.add_child(tbtn)
+			main.commands_list.add_child(tie_panel)
+			var row := {"owner": owner, "btn": tbtn, "lbl": tlbl, "crane": crane, "total": total, "trailer": owner != act, "last": -1}
+			var tied := int(st.get("tied", 0))
+			row["last"] = tied
+			style_tie_row(row, tied)
+			main._tie_rows.append(row)
+			if owner == act:
+				main._tie_toggle_btn = tbtn
+				main._tie_last_count = tied
 
 	var hook_infos: Array = main.sim_node.get_hook_infos() if (main.sim_node != null and main.sim_node.has_method("get_hook_infos")) else []
 	var has_crane_hook := false
@@ -1260,7 +1271,7 @@ func _rebuild_commands_panel() -> void:
 				return
 	if cmds.is_empty():
 		main.commands_bulk_row.visible = false
-		if not has_crane_hook and not has_crane_ties:
+		if not has_crane_hook and main._tie_rows.is_empty():
 			var empty_lbl := Label.new()
 			empty_lbl.text = "No interactive commands on this vehicle"
 			empty_lbl.add_theme_font_size_override("font_size", 12)
@@ -1620,3 +1631,16 @@ func update_mechanism_live() -> void:
 				_apply_hold_style(w)
 		else:
 			_apply_toggle_style(w, (moving > 0) or (moving == 0 and prog > 0.5))
+
+
+func style_tie_row(row: Dictionary, tied: int) -> void:
+	var total := int(row["total"])
+	var crane := bool(row["crane"])
+	var what := Loc.rf("Крановые стропы (O)") if crane else (Loc.rf("Стяжки груза прицепа") if bool(row["trailer"]) else Loc.rf("Стяжки груза (O)"))
+	(row["lbl"] as Label).text = "%s  %d/%d" % [what, tied, total]
+	var btn: Button = row["btn"]
+	btn.text = Loc.rf("ОТПУСТИТЬ") if tied > 0 else (Loc.rf("ЗАЦЕПИТЬ") if crane else Loc.rf("ЗАКРЕПИТЬ"))
+	if tied > 0:
+		main._style_button(btn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
+	else:
+		main._style_button(btn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)

@@ -7,7 +7,9 @@ extends RefCounted
 const DIR := "res://assets/bundled_mods"
 const STATE_PATH := "user://mods/bundled_state.json"
 const STAGE_DIR := "user://mods_inbox/_bundled"
-const ITEMS := {"Sever107": 1, "HarunaRidge": 1, "Lugovoe": 1}
+const ITEMS := {"Sever107": 2, "HarunaRidge": 1, "Lugovoe": 2, "Vega350": 1, "SeverPM810": 1, "RixofProps": 1}
+## Names shown in the mods list for packs with several configurations (else the zip name would show).
+const NAMES := {"Sever107": "Север 107", "SeverPM810": "Прицеп Север ПМ-810", "RixofProps": "Грузы и рампа"}
 
 static func run(main: Node) -> void:
 	var dl = main.mod_download_manager
@@ -35,6 +37,13 @@ static func run(main: Node) -> void:
 			var st := _load_state()
 			st[it] = int(ITEMS[it])
 			_save_state(st)
+			if NAMES.has(it):
+				var mods: Array = ModImporter.load_installed_mods()
+				for m in mods:
+					if str(m.get("id", "")) == str(_id):
+						m["name"] = NAMES[it]
+				ModImporter.save_installed_mods(mods)
+				main.call_deferred("reload_catalogs_live")
 			DirAccess.remove_absolute(STAGE_DIR.path_join(it + ".zip"))
 	)
 	dl.mod_failed.connect(func(hid: String, _err: String):

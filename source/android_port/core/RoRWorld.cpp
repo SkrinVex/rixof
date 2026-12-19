@@ -1,3 +1,4 @@
+#include <cstdlib>
 /*
     This source file is part of Rigs of Rods Android Port
     Copyright 2005-2012 Pierre-Michel Ricordel
@@ -343,6 +344,8 @@ bool RoRWorld::Initialize(
     const std::string& torqueModelsCfgText,
     const std::string& inertiaModelsCfgText)
 {
+    if (const char* fi = std::getenv("RIXOF_FULL_INTER"))
+        m_full_inter_checks = (fi[0] == '1');
     m_ground_models_text = groundModelsCfgText;
     m_torque_models_text = torqueModelsCfgText;
     m_inertia_models_text = inertiaModelsCfgText;
@@ -1765,6 +1768,7 @@ RoRWorld::TieStatusInfo RoRWorld::GetTieStatusForActor(int actorIdx) const
         sharedRoot = (same >= 2);
     }
     info.isCraneTies = (sharedRoot || a->RequiresFullPhysics());
+    info.sharedRoot = sharedRoot;
     return info;
 }
 
@@ -1802,6 +1806,25 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
     int preferredActor = -1;
     int added = 0;
     const int nActors = static_cast<int>(m_actors.size());
+    // Cargo ties (each tie on its own root, e.g. a flatbed's tie-down points) only reach objects standing ON
+    // the owner: the target's centre must lie inside the owner's footprint. The coupled tractor is never a
+    // target either - so an empty trailer cannot pull in its tug or a loading ramp leaning on its edge.
+    // Crane slings (several ties sharing one hook root) keep the upstream nearest-object behaviour.
+    bool sharedRootTies = false;
+    for (size_t ti = 1; ti < a->ar_ties.size() && !sharedRootTies; ++ti)
+        sharedRootTies = (a->ar_ties[ti].rootNode == a->ar_ties[0].rootNode);
+    const AxisAlignedBox ownBox = a->ar_bounding_box;
+    auto tieTargetAllowed = [&](int oi) -> bool {
+        if (oi == actorIdx || oi < 0 || oi >= nActors || !m_actors[oi]) return false;
+        for (const auto& lk : m_coupler_locks)
+            if (lk.locked && ((lk.actorA == actorIdx && lk.actorB == oi) || (lk.actorA == oi && lk.actorB == actorIdx)))
+                return false;
+        if (sharedRootTies) return true;
+        const Vector3 c = m_actors[oi]->GetOrbitCenter();
+        return c.x >= ownBox.getMinimum().x && c.x <= ownBox.getMaximum().x &&
+               c.z >= ownBox.getMinimum().z && c.z <= ownBox.getMaximum().z &&
+               c.y >= ownBox.getMinimum().y;
+    };
     for (const auto& td : a->ar_ties)
     {
         if (group >= 0 && td.group != group) continue;
@@ -1815,7 +1838,7 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
         // Pass 1: Authentic RoR `ropables` (each tie picks a distinct well-separated free ropable unless multilock!)
         for (int oi = 0; oi < nActors; ++oi)
         {
-            if (oi == actorIdx || !m_actors[oi]) continue;
+            if (!tieTargetAllowed(oi)) continue;
             const Actor* b = m_actors[oi].get();
             if (b->ar_ropables.empty()) continue;
             for (const auto& r : b->ar_ropables)
@@ -1841,13 +1864,15 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
             int targetActor = preferredActor;
             if (targetActor >= 0 && targetActor < nActors && m_actors[targetActor] && !m_actors[targetActor]->ar_ropables.empty())
                 targetActor = -2; // preferred target has ropables but none is free/in reach: leave this tie untied
+            if (targetActor >= 0 && !tieTargetAllowed(targetActor))
+                targetActor = -1;
             if (targetActor == -1 || targetActor >= nActors || targetActor == actorIdx || (targetActor >= 0 && !m_actors[targetActor]))
             {
                 float nearestActDist = td.maxReachLength;
                 targetActor = -1;
                 for (int oi = 0; oi < nActors; ++oi)
                 {
-                    if (oi == actorIdx || !m_actors[oi]) continue;
+                    if (!tieTargetAllowed(oi)) continue;
                     const Actor* b = m_actors[oi].get();
                     if (!b->ar_ropables.empty()) continue;
                     NodeNum_t cand = b->FindNearestNodeTo(rootPos, nearestActDist, true);
@@ -3036,13 +3061,16 @@ void RoRWorld::RunSubsteps(int numSteps)
                         {
                             // Upstream PointColDetector::UpdateInterPoint (lines 63-75):
                             // On high relative speed (> 4 m/s), wake all collcabs immediately for full 2000 Hz precision!
+                            // Skip counters are per directed pair: B's triangles vs A's nodes, A's vs B's.
+                            collcab_rate_t* rateB = m_full_inter_checks ? nullptr : b.InterCollcabRatesFor(a, directlyCoupled);
+                            collcab_rate_t* rateA = m_full_inter_checks ? nullptr : a.InterCollcabRatesFor(b, directlyCoupled);
                             if (a.ar_num_nodes > 0 && b.ar_num_nodes > 0 &&
                                 a.ar_nodes[0].Velocity.squaredDistance(b.ar_nodes[0].Velocity) > 16.0f)
                             {
-                                for (int ci2 = 0; ci2 < a.ar_num_collcabs; ++ci2)
-                                    a.ar_inter_collcabrate[ci2].rate = 0;
-                                for (int ci2 = 0; ci2 < b.ar_num_collcabs; ++ci2)
-                                    b.ar_inter_collcabrate[ci2].rate = 0;
+                                for (int ci2 = 0; rateA && ci2 < a.ar_num_collcabs; ++ci2)
+                                    rateA[ci2].rate = 0;
+                                for (int ci2 = 0; rateB && ci2 < b.ar_num_collcabs; ++ci2)
+                                    rateB[ci2].rate = 0;
                             }
                             InterActorImpactAccum impAB, impBA;
                             ResolveInterActorCollisions(
@@ -3054,7 +3082,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 aSoft, bSoft,
                                 &impAB,
                                 &a.ar_node_to_node_connections,
-                                b.ar_inter_collcabrate,
+                                rateB,
                                 directlyCoupled);
                             ResolveInterActorCollisions(
                                 m_step_dt,
@@ -3065,7 +3093,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 bSoft, aSoft,
                                 &impBA,
                                 &b.ar_node_to_node_connections,
-                                a.ar_inter_collcabrate,
+                                rateA,
                                 directlyCoupled);
                             // Stamp EXACT 3D contact scratches & emit paint/glass/spark crash debris onto BOTH vehicles!
                             auto applyCarContacts = [](Actor& hitAct, Actor& otherAct, const InterActorImpactAccum& imp, bool hitSoft, bool otherSoft) {
@@ -3703,4 +3731,25 @@ void RoRWorld::ResetDummiesForActor(int actorIdx)
         if (d.actorIdx == actorIdx)
             SeatCrashDummy(d, *a);
     }
+}
+
+
+int RoRWorld::DebugPairSkippedTriangles(int owner, int other) const
+{
+    const Actor* o = GetActorAt(owner);
+    const Actor* t = GetActorAt(other);
+    if (!o || !t)
+        return -1;
+    int best = -1;
+    for (int linked = 0; linked < 2; ++linked)
+    {
+        auto it = o->m_inter_pair_rates.find(t->m_collision_serial * 2u + static_cast<uint64_t>(linked));
+        if (it == o->m_inter_pair_rates.end() || it->second.otherGen != t->m_collision_gen)
+            continue;
+        int n = 0;
+        for (const auto& r : it->second.rates)
+            n += r.rate > 0 ? 1 : 0;
+        best = std::max(best, n);
+    }
+    return best;
 }

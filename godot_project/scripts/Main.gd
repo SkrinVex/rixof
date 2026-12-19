@@ -429,6 +429,7 @@ var _hook_toggle_btn: Button = null
 var _hook_last_locked: int = -1
 var _tie_toggle_btn: Button = null
 var _tie_last_count: int = -1
+var _tie_rows: Array = []   # [{owner, btn, lbl, crane, total, last}] ties of the active vehicle and what it tows
 
 var cam_orbit_yaw: float = 0.55
 var cam_orbit_pitch: float = 0.20
@@ -2516,16 +2517,13 @@ func _rebuild_commands_panel() -> void:
 func _update_commands_panel_live() -> void:
 	if not commands_panel.visible:
 		return
-	if is_instance_valid(_tie_toggle_btn) and sim_node != null and sim_node.has_method("get_tie_status"):
-		var tie_st: Dictionary = sim_node.get_tie_status()
-		var tied_cnt := int(tie_st.get("tied", 0))
-		if tied_cnt != _tie_last_count:
-			_tie_last_count = tied_cnt
-			_tie_toggle_btn.text = ("RELEASE (%d)" % tied_cnt) if tied_cnt > 0 else "ATTACH (O)"
-			if tied_cnt > 0:
-				_style_button(_tie_toggle_btn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
-			else:
-				_style_button(_tie_toggle_btn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
+	for row in _tie_rows:
+		if not is_instance_valid(row["btn"]) or sim_node == null:
+			continue
+		var tied_cnt := int(sim_node.get_tie_status_for(int(row["owner"])).get("tied", 0))
+		if tied_cnt != int(row["last"]):
+			row["last"] = tied_cnt
+			_sandbox_panels.style_tie_row(row, tied_cnt)
 	if is_instance_valid(_hook_toggle_btn) and sim_node != null and sim_node.has_method("get_hook_infos"):
 		var hook_infos: Array = sim_node.get_hook_infos()
 		var locked_hooks := 0
@@ -6016,9 +6014,28 @@ func _phys_step_ms(inline_us: int) -> float:
 # ----------------------------------------------------------------------------
 # Build 11 Systems: Road Headlights (SpotLight3D), Node Grabber, Tow Ropes/Ties
 # ----------------------------------------------------------------------------
+## Cargo ties of one vehicle (the active one or a trailer it tows): attach / release with a toast.
+func toggle_cargo_ties(owner: int, crane: bool) -> void:
+	var res: int = sim_node.toggle_ties_for(owner, -1)
+	if res > 0:
+		_show_hud_toast((Loc.rf("СТРОПЫ ЗАЦЕПЛЕНЫ (%d)") if crane else Loc.rf("ГРУЗ ЗАКРЕПЛЁН: СТЯЖЕК %d")) % res)
+	elif res < 0:
+		_show_hud_toast(Loc.rf("СТРОПЫ ОТЦЕПЛЕНЫ") if crane else Loc.rf("СТЯЖКИ СНЯТЫ"))
+	else:
+		_show_hud_toast(Loc.rf("НЕТ ГРУЗА В ЗОНЕ СТРОП") if crane else Loc.rf("НА ПЛАТФОРМЕ НЕТ ГРУЗА ДЛЯ СТЯЖЕК"))
+	_update_commands_panel_live()
+
 func _trigger_ties_or_slings() -> bool:
 	if sim_node == null:
 		return false
+	# The active vehicle has no ties of its own: the O key works the ties of the trailer it tows.
+	var act_ai: int = sim_node.get_active_vehicle_index()
+	if int(sim_node.get_tie_status_for(act_ai).get("total", 0)) <= 0:
+		for co in sim_node.get_coupled_actors(act_ai):
+			var cst: Dictionary = sim_node.get_tie_status_for(int(co))
+			if int(cst.get("total", 0)) > 0:
+				toggle_cargo_ties(int(co), bool(cst.get("shared_root", false)))
+				return true
 	var ties_res: int = sim_node.toggle_ties(-1)
 	if ties_res > 0:
 		_show_hud_toast("SLINGS ATTACHED (%d)" % ties_res)

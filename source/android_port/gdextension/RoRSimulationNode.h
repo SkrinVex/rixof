@@ -290,6 +290,10 @@ public:
     bool remove_tether(int tether_id);
     int toggle_ties(int group = -1);
     Dictionary get_tie_status() const;
+    Dictionary get_tie_status_for(int actor_idx) const;
+    int toggle_ties_for(int actor_idx, int group);
+    PackedInt32Array get_coupled_actors(int actor_idx) const;
+    int get_pair_skipped_triangles(int owner_idx, int other_idx) const;
     int toggle_lockgroups(int group = -1);
     int toggle_quick_tow_rope();
     int toggle_hooks(int group = -1);

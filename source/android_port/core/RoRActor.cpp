@@ -114,6 +114,7 @@ void Actor::SoftReset()
     ar_explosion_events.clear();
     std::fill_n(ar_intra_collcabrate, MAX_CABS, collcab_rate_t{});
     std::fill_n(ar_inter_collcabrate, MAX_CABS, collcab_rate_t{});
+    InvalidateInterCollisionRates();
     SetSteering(0.0f);
     ar_hydro_dir_state = 0.0f;
     ar_brake = 0.0f;
@@ -1252,6 +1253,7 @@ void Actor::TranslateAndRotateInPlace(const Vector3& deltaPos, float deltaYawRad
     ar_avg_wheel_speed = 0.0f;
 
     CalculateAveragePosition();
+    InvalidateInterCollisionRates();
     UpdateBoundingBoxes();
     m_rigid_dirty = true;
     m_lite.dirty = true;

@@ -340,6 +340,8 @@ bool Actor::LoadFromTruckText(
     ar_num_collcabs = 0;
     std::fill_n(ar_intra_collcabrate, MAX_CABS, collcab_rate_t{});
     std::fill_n(ar_inter_collcabrate, MAX_CABS, collcab_rate_t{});
+    m_collision_serial = NextCollisionSerial();
+    InvalidateInterCollisionRates();
     ar_engine_damage = 0.0f;
     ar_radiator_damage = 0.0f;
     ar_fuel_tank_damage = 0.0f;

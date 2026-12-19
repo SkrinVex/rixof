@@ -252,6 +252,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_panel_open_mask_for", "actor_idx"), &RoRSimulationNode::get_panel_open_mask_for);
     ClassDB::bind_method(D_METHOD("step_walker", "pos", "vel", "move_dir", "jump_req", "dt"), &RoRSimulationNode::step_walker);
     ClassDB::bind_method(D_METHOD("get_coupler_infos"), &RoRSimulationNode::get_coupler_infos);
+    ClassDB::bind_method(D_METHOD("get_tie_status_for", "actor_idx"), &RoRSimulationNode::get_tie_status_for);
+    ClassDB::bind_method(D_METHOD("toggle_ties_for", "actor_idx", "group"), &RoRSimulationNode::toggle_ties_for);
+    ClassDB::bind_method(D_METHOD("get_coupled_actors", "actor_idx"), &RoRSimulationNode::get_coupled_actors);
+    ClassDB::bind_method(D_METHOD("get_pair_skipped_triangles", "owner_idx", "other_idx"), &RoRSimulationNode::get_pair_skipped_triangles);
     ClassDB::bind_method(D_METHOD("toggle_coupler", "actor_idx", "coupler_idx"), &RoRSimulationNode::toggle_coupler);
     ClassDB::bind_method(D_METHOD("arm_or_lock_all_couplers"), &RoRSimulationNode::arm_or_lock_all_couplers);
     ClassDB::bind_method(D_METHOD("unlock_all_couplers"), &RoRSimulationNode::unlock_all_couplers);
@@ -6330,6 +6334,43 @@ int RoRSimulationNode::toggle_ties(int group)
     return m_world.ToggleTiesForActor(m_world.GetActiveActorIndex(), group);
 }
 
+Dictionary RoRSimulationNode::get_tie_status_for(int actor_idx) const
+{
+    sync_step();
+    auto st = m_world.GetTieStatusForActor(actor_idx);
+    Dictionary d;
+    d["total"] = st.totalCount;
+    d["tied"] = st.tiedCount;
+    d["is_crane_ties"] = st.isCraneTies;
+    d["shared_root"] = st.sharedRoot;
+    return d;
+}
+
+int RoRSimulationNode::toggle_ties_for(int actor_idx, int group)
+{
+    sync_step();
+    return m_world.ToggleTiesForActor(actor_idx, group);
+}
+
+PackedInt32Array RoRSimulationNode::get_coupled_actors(int actor_idx) const
+{
+    sync_step();
+    PackedInt32Array out;
+    for (const auto& lk : m_world.GetCouplerLocks())
+    {
+        if (!lk.locked) continue;
+        if (lk.actorA == actor_idx && lk.actorB >= 0) out.push_back(lk.actorB);
+        else if (lk.actorB == actor_idx && lk.actorA >= 0) out.push_back(lk.actorA);
+    }
+    return out;
+}
+
+int RoRSimulationNode::get_pair_skipped_triangles(int owner_idx, int other_idx) const
+{
+    sync_step();
+    return m_world.DebugPairSkippedTriangles(owner_idx, other_idx);
+}
+
 Dictionary RoRSimulationNode::get_tie_status() const
 {
     sync_step();
@@ -6338,6 +6379,7 @@ Dictionary RoRSimulationNode::get_tie_status() const
     d["total"] = st.totalCount;
     d["tied"] = st.tiedCount;
     d["is_crane_ties"] = st.isCraneTies;
+    d["shared_root"] = st.sharedRoot;
     return d;
 }
 

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "OgreMathCompat.h"
 #include "SimConstants.h"
 #include "SimData.h"
@@ -758,7 +759,53 @@ public:
     int                        ar_collcabs[MAX_CABS] = {};
     int                        ar_num_collcabs = 0;
     collcab_rate_t             ar_intra_collcabrate[MAX_CABS] = {};
-    collcab_rate_t             ar_inter_collcabrate[MAX_CABS] = {};
+    collcab_rate_t             ar_inter_collcabrate[MAX_CABS] = {};   // legacy, kept zero; see InterCollcabRatesFor
+    // Adaptive inter-actor triangle skipping (upstream collcabrate) kept per DIRECTED pair:
+    // (owner of the triangles = this actor, the actor whose nodes are tested). One shared array
+    // let a miss against one neighbour make the next neighbour skip the same triangle.
+    struct InterPairRates
+    {
+        std::vector<collcab_rate_t> rates;
+        uint32_t otherGen = 0;
+        uint64_t lastUse = 0;
+    };
+    std::unordered_map<uint64_t, InterPairRates> m_inter_pair_rates;
+    uint64_t m_collision_serial = NextCollisionSerial();   // unique per loaded actor (ids are reindexed)
+    uint32_t m_collision_gen = 1;                           // bumped when the actor jumps (teleport, reset, reload)
+    uint64_t m_inter_rate_tick = 0;
+    uint32_t m_inter_rate_dbg_skips = 0;                    // diagnostics: skipped triangle checks this actor owns
+    static uint64_t NextCollisionSerial()
+    {
+        static std::atomic<uint64_t> s{1};
+        return s.fetch_add(1, std::memory_order_relaxed);
+    }
+    /// Forget every pair cache of this actor (its own triangles AND, via the generation, the caches
+    /// other actors keep about it). Call after any discontinuous move.
+    void InvalidateInterCollisionRates()
+    {
+        ++m_collision_gen;
+        m_inter_pair_rates.clear();
+    }
+    /// Rates for this actor's collcabs tested against `other`'s nodes (`linked` = coupled pair mode).
+    collcab_rate_t* InterCollcabRatesFor(const Actor& other, bool linked)
+    {
+        if (ar_num_collcabs <= 0)
+            return nullptr;
+        ++m_inter_rate_tick;
+        if ((m_inter_rate_tick & 1023u) == 0 && m_inter_pair_rates.size() > 8)
+        {
+            for (auto it = m_inter_pair_rates.begin(); it != m_inter_pair_rates.end();)
+                it = (m_inter_rate_tick - it->second.lastUse > 8192) ? m_inter_pair_rates.erase(it) : std::next(it);
+        }
+        auto& e = m_inter_pair_rates[other.m_collision_serial * 2u + (linked ? 1u : 0u)];
+        if (e.otherGen != other.m_collision_gen || e.rates.size() != static_cast<size_t>(ar_num_collcabs))
+        {
+            e.rates.assign(static_cast<size_t>(ar_num_collcabs), collcab_rate_t{});
+            e.otherGen = other.m_collision_gen;
+        }
+        e.lastUse = m_inter_rate_tick;
+        return e.rates.data();
+    }
     int                        ar_num_contacters = 0;
     int                        ar_num_contactable_nodes = 0;
     float                      ar_collision_range = DEFAULT_COLLISION_RANGE;

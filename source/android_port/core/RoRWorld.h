@@ -220,6 +220,7 @@ public:
         int totalCount = 0;
         int tiedCount = 0;
         bool isCraneTies = false;
+        bool sharedRoot = false;   // several ties on one hook node: crane slings, not cargo tie-downs
     };
 
     struct ActiveHookLock
@@ -406,7 +407,15 @@ public:
     void ResetDummiesForActor(int actorIdx);
     const std::vector<CrashDummy>& GetDummies() const { return m_dummies; }
 
+    /// Diagnostics: test every triangle of every inter-actor pair on every step (no adaptive skipping).
+    void SetFullInterChecks(bool on) { m_full_inter_checks = on; }
+    bool GetFullInterChecks() const { return m_full_inter_checks; }
+    /// Diagnostics: how many of `owner`'s collision triangles are currently being skipped
+    /// against `other`'s nodes (-1 when the pair has no cache yet).
+    int DebugPairSkippedTriangles(int owner, int other) const;
+
 private:
+    bool m_full_inter_checks = false;
     void SetupObstacles();
     void RebuildCollisions(const Ogre::Vector3& worldSize);
     void StartWorkerPool();
