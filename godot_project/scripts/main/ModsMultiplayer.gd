@@ -668,7 +668,7 @@ func _render_3d_mod_preview_async(mod_dir: String, mod_id: String, mdict: Dictio
 		var rpath := mesh_dir.path_join(stem + ".rormesh")
 		if not FileAccess.file_exists(rpath):
 			continue
-		var minfo: Dictionary = main.sim_node.build_static_rormesh_info(FileAccess.get_file_as_bytes(rpath))
+		var minfo: Dictionary = main.sim_node.build_static_rormesh_info(ModImporter.read_bytes(rpath))
 		var am: ArrayMesh = minfo.get("mesh", null)
 		if am == null or am.get_surface_count() == 0:
 			continue

@@ -550,7 +550,7 @@ func _load_selected_terrain() -> void:
 			if not static_mesh_cache.has(vis_file):
 				var vp := mesh_dir.path_join(vis_file)
 				if FileAccess.file_exists(vp):
-					var vb := FileAccess.get_file_as_bytes(vp)
+					var vb := ModImporter.read_bytes(vp)
 					mesh_bytes_cache[vis_file] = vb
 					var minfo: Dictionary = main.sim_node.build_static_rormesh_info(vb)
 					var built_m: ArrayMesh = minfo.get("mesh", null)
@@ -688,7 +688,7 @@ func _load_selected_terrain() -> void:
 			else:
 				var cp := mesh_dir.path_join(cfile)
 				if FileAccess.file_exists(cp):
-					cb = FileAccess.get_file_as_bytes(cp)
+					cb = ModImporter.read_bytes(cp)
 					mesh_bytes_cache[cfile] = cb
 			if not cb.is_empty():
 				main.sim_node.add_terrain_collision_mesh(cb, pos, rot_deg, scl, mode_std, gm_name)

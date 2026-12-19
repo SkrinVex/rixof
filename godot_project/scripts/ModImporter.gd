@@ -31,6 +31,20 @@ const BLOCKED_EXEC_EXTS := {
 	"elf": true, "hta": true, "cpl": true, "reg": true,
 }
 
+## Reads a whole file. Files stored with Godot compression (FileAccess.open_compressed, "GCPF"
+## header; the official content pack keeps its meshes this way) are returned decompressed.
+static func read_bytes(path: String) -> PackedByteArray:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return PackedByteArray()
+	var magic := f.get_buffer(4)
+	f.close()
+	if magic.get_string_from_ascii() == "GCPF":
+		var fc := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		if fc != null:
+			return fc.get_buffer(fc.get_length())
+	return FileAccess.get_file_as_bytes(path)
+
 static func compute_file_sha256(file_path: String) -> String:
 	var fa := FileAccess.open(file_path, FileAccess.READ)
 	if fa == null:

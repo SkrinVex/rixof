@@ -872,11 +872,11 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var stem := str(mname).get_basename()
 			var bin_path := mesh_dir.path_join(stem + ".rormesh") if not mesh_dir.is_empty() else ""
 			if not bin_path.is_empty() and FileAccess.file_exists(bin_path):
-				buffers[str(mname)] = FileAccess.get_file_as_bytes(bin_path)
+				buffers[str(mname)] = ModImporter.read_bytes(bin_path)
 			else:
 				var shared_m := ModImporter.find_shared_rormesh_path(str(mname))
 				if not shared_m.is_empty():
-					buffers[str(mname)] = FileAccess.get_file_as_bytes(shared_m)
+					buffers[str(mname)] = ModImporter.read_bytes(shared_m)
 		if not buffers.is_empty():
 			main.sim_node.load_flexbody_meshes_for(actor_idx, buffers)
 
