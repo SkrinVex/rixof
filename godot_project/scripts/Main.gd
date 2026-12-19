@@ -847,7 +847,8 @@ func _load_texture(path: String) -> Texture2D:
 	if texture_cache.has(path):
 		return texture_cache[path]
 	var tex: Texture2D = null
-	if ResourceLoader.exists(path):
+	# Official content pack files are kept raw ("keep" import), read like mod files below.
+	if not path.begins_with("res://assets/official/") and ResourceLoader.exists(path):
 		var res := ResourceLoader.load(path)
 		if res is Texture2D:
 			tex = res

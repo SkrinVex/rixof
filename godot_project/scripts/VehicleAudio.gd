@@ -292,7 +292,7 @@ func _load_wav(path: String, looped: bool) -> AudioStream:
 	if _stream_cache.has(key):
 		return _stream_cache[key]
 	var res: AudioStream = null
-	if ResourceLoader.exists(path):
+	if not path.begins_with("res://assets/official/") and ResourceLoader.exists(path):
 		var loaded := ResourceLoader.load(path)
 		if loaded is AudioStream:
 			res = loaded

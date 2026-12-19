@@ -936,6 +936,8 @@ func _allowed_entries() -> Array:
 			var dt := str(ent.get("drivetrain", "")).to_upper()
 			if dt == "PROP" or dt == "TRAILER" or dt == "FIXED":
 				continue
+			if not bool(ent.get("traffic", true)):
+				continue
 			if int(ent.get("approx_mass_kg", 1500)) > 3600 or int(ent.get("est_top_speed_kmh", 160)) < 70:
 				continue
 			if user and int(ent.get("node_count", 0)) > node_cap:

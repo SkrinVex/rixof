@@ -15,6 +15,7 @@ func _init(m: Main) -> void:
 func _discover_catalogs() -> void:
 	main.VEHICLE_CATALOG.clear()
 	main.TERRAIN_CATALOG.clear()
+	BUNDLED_CONTENT.cleanup_legacy()
 
 	var idx := main._read_json_dict("res://assets/catalog_index.json")
 
@@ -76,6 +77,8 @@ func _discover_catalogs() -> void:
 				"cam_height": float(cfg.get("cam_height", m.get("cam_height", 1.7))),
 				"default_overlay": int(cfg.get("default_overlay", m.get("default_overlay", 2))),
 				"compat": cfg.get("compat", {}) if cfg.get("compat", {}) is Dictionary else {},
+				"ror_handling": bool(cfg.get("ror_handling", m.get("ror_handling", false))),
+				"traffic": bool(cfg.get("traffic", m.get("traffic", true))),
 			}
 			# RoR skins (.skin) usable by this config: matched by truck GUID like upstream SkinManager
 			var all_skins: Array = m.get("skins", [])
@@ -100,6 +103,8 @@ func _discover_catalogs() -> void:
 		elif fam_cat_raw == "vehicle":
 			fam_cat = "vehicle"
 		var fam_label: String = str(m.get("name", "RoR Vehicle"))
+		if Loc.is_ru() and not str(m.get("name_ru", "")).is_empty():
+			fam_label = str(m["name_ru"])
 		if is_user:
 			# Auto-clean legacy '.zip.part' download names from older installs using modhub_meta title or first config name!
 			if fam_label.to_lower().find(".part") != -1 or fam_label.to_lower().find(".zip") != -1 or fam_label.to_lower().begins_with("mod "):
@@ -195,6 +200,13 @@ func _discover_catalogs() -> void:
 		append_vehicle_manifest.call(str(vref.get("manifest", "")), str(vref.get("dir", "")), str(vref.get("id", "vehicle")), false)
 
 	for tref in idx.get("terrains", []):
+		append_terrain_manifest.call(str(tref.get("manifest", "")), str(tref.get("dir", "")), str(tref.get("id", "terrain")), false)
+
+	# Official content pack (converted at build time by .local_tools/build_official_content.gd)
+	var off_idx := main._read_json_dict("res://assets/official/official_index.json")
+	for vref in off_idx.get("vehicles", []):
+		append_vehicle_manifest.call(str(vref.get("manifest", "")), str(vref.get("dir", "")), str(vref.get("id", "vehicle")), false)
+	for tref in off_idx.get("terrains", []):
 		append_terrain_manifest.call(str(tref.get("manifest", "")), str(tref.get("dir", "")), str(tref.get("id", "terrain")), false)
 
 	# Also discover all user-imported mods (vehicles AND maps!) from user://mods/installed_mods.json (live without restart!)
@@ -740,7 +752,6 @@ func _build_garage_filters_and_mods_ui() -> void:
 			main._show_hud_toast(fail_txt)
 	)
 	main.add_child(main.mod_download_manager)
-	BUNDLED_CONTENT.run(main)
 
 	main.mod_hub_ui = Main.MOD_HUB_UI_SCRIPT.new()
 	main.mod_hub_ui.setup(main.mod_hub_client, main.mod_download_manager, func() -> float: return main._ui_scroll_accum)

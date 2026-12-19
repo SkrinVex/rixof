@@ -815,8 +815,9 @@ func _build_rigid_lods(source: Mesh) -> Mesh:
 	return builder.get_mesh()
 
 func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
-	# Load-sensitive tyre grip is a Rixof addition. Imported RoR mods keep upstream handling.
-	main.sim_node.set_actor_tyre_load_sensitivity(actor_idx, not str(entry.get("path", "")).begins_with("user://"))
+	# Load-sensitive tyre grip is a Rixof addition. Imported RoR mods (and the official pack made from
+	# RoR content) keep upstream handling.
+	main.sim_node.set_actor_tyre_load_sensitivity(actor_idx, not (str(entry.get("path", "")).begins_with("user://") or bool(entry.get("ror_handling", false))))
 	# Mod particle templates for the truck's 'particles' emitters (built-ins load on first use)
 	var mod_dir := str(entry.get("dir", ""))
 	if not mod_dir.is_empty():

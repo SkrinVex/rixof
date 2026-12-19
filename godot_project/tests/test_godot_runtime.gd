@@ -231,8 +231,16 @@ func _run_all() -> void:
 	print("\n--- SUITE 1: Asset Catalog ---")
 	# K-250 body meshes are licensed for official builds only (private assets repo); public checkouts ship without them.
 	var k250_present := FileAccess.file_exists("res://assets/vehicles/kurogane_k250/meshes/kurogane_k250_body_paint.rormesh")
-	check(main.VEHICLE_CATALOG.size() == (2 if k250_present else 1), "Default vehicle catalog count == %d (found %d)" % [2 if k250_present else 1, main.VEHICLE_CATALOG.size()])
-	check(main.TERRAIN_CATALOG.size() == 1, "Default terrain catalog count == 1 (found %d)" % main.TERRAIN_CATALOG.size())
+	# Official content pack (build-time converted, absent in public checkouts) is listed after the defaults.
+	var off_idx: Dictionary = main._read_json_dict("res://assets/official/official_index.json")
+	var off_v := (off_idx.get("vehicles", []) as Array).size()
+	var off_t := (off_idx.get("terrains", []) as Array).size()
+	var exp_v := (2 if k250_present else 1) + off_v
+	check(main.VEHICLE_CATALOG.size() == exp_v, "Default vehicle catalog count == %d (found %d)" % [exp_v, main.VEHICLE_CATALOG.size()])
+	check(main.TERRAIN_CATALOG.size() == 1 + off_t, "Default terrain catalog count == %d (found %d)" % [1 + off_t, main.TERRAIN_CATALOG.size()])
+	for fam in main.VEHICLE_CATALOG:
+		if off_v > 0 and str(fam.get("dir", "")).begins_with("res://assets/official/"):
+			check(not bool(fam.get("is_user_mod", true)) and not (fam.get("configs", []) as Array).is_empty(), "Official pack entry %s is built-in with configs" % str(fam.get("id", "")))
 	var v0: Dictionary = main.VEHICLE_CATALOG[0]
 	var v1: Dictionary = main.VEHICLE_CATALOG[1] if k250_present else {}
 	var t0: Dictionary = main.TERRAIN_CATALOG[0]
