@@ -884,6 +884,7 @@ func _build_ui() -> void:
 	hint.text = Loc.t("Missions start where your car stands. Add your own: AngelScript files in the missions folder (see docs).",
 		"Задание начинается там, где стоит машина. Свои задания — файлы AngelScript в папке missions (см. документацию).")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(580, 0)
 	bv.add_child(hint)
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(0, 330)
@@ -914,6 +915,8 @@ func _build_ui() -> void:
 	_res_text = _mk_label(15, RixofUI.COL_TEXT)
 	_res_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_res_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# A wrapped label needs a width, or its minimum height is one character per line.
+	_res_text.custom_minimum_size = Vector2(400, 0)
 	rv.add_child(_res_text)
 	_res_best = _mk_label(13, RixofUI.COL_TEXT_MUTED)
 	_res_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -940,10 +943,18 @@ func _build_ui() -> void:
 func _place(p: Control, preset: int, dy: float) -> void:
 	if not is_instance_valid(p):
 		return
+	p.size = Vector2.ZERO
 	p.reset_size()
 	p.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE)
 	p.offset_top += dy
 	p.offset_bottom += dy
+	# Wrapped labels settle one layout pass later: fit once more on the next frame.
+	if not p.has_meta("placed_twice"):
+		p.set_meta("placed_twice", true)
+		await get_tree().process_frame
+		_place(p, preset, dy)
+	else:
+		p.remove_meta("placed_twice")
 
 
 func _modal_panel(n: String, min_size: Vector2) -> PanelContainer:
