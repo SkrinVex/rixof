@@ -725,7 +725,7 @@ end
 	await _test_radio(main)
 	await _test_garage_saves(main)
 	await _test_missions(main)
-	_test_traffic(main)
+	await _test_traffic(main)
 	await _test_survey_map(main, sim)
 	await _test_compat_mechanisms_sections(main, sim)
 	await _test_touch_scrolling(main)
@@ -987,6 +987,47 @@ func _test_traffic(main: Node) -> void:
 	check(absf(tp.y - float(sim.get_surface_height_at(tp.x, tp.z))) < 2.5, "Traffic: car follows the ground")
 	var roads: Array = sim.traffic_scan_roads(p0, 200.0, 4.0, false)
 	check(roads is Array, "Traffic: auto road scan runs (%d roads)" % roads.size())
+	# Simplified model: merged per material, built in the background, swapped in for a rigidly moved car.
+	tr.debug_force_proxy = true
+	var ai0 := int(c0["actor"])
+	var slot0: Dictionary = main.vehicle_slots[ai0]
+	var guard := 0
+	while not bool(c0.get("proxy", false)) and guard < 300:
+		guard += 1
+		await _wait(1)
+	var px: MeshInstance3D = slot0.get("proxy", null)
+	var parts: Array = slot0.get("proxy_parts", [])
+	var hidden_ok := not parts.is_empty()
+	for p in parts:
+		hidden_ok = hidden_ok and not (p as MeshInstance3D).visible
+	check(bool(c0["frozen"]) and is_instance_valid(px) and px.visible and hidden_ok, "Traffic: far car shows its simplified model (%d parts hidden)" % parts.size())
+	var surf := 0
+	for p in parts:
+		surf += (p as MeshInstance3D).mesh.get_surface_count()
+	check(is_instance_valid(px) and px.mesh.get_surface_count() < surf, "Traffic: simplified model merges %d surfaces into %d" % [surf, px.mesh.get_surface_count() if is_instance_valid(px) else -1])
+	# Headlights at night
+	var hours_was: float = main.time_hours
+	main.set_time_hours(23.0, false)
+	await _wait(40)
+	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 0)) == 1, "Traffic: headlights on at night")
+	main.set_time_hours(13.0, false)
+	await _wait(40)
+	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 1)) == 0, "Traffic: headlights off by day")
+	main.set_time_hours(hours_was, false)
+	# A hit still wakes the car: full model back, soft body.
+	var cp: Vector3 = sim.get_vehicle_position_for(ai0)
+	sim.teleport_active_vehicle(cp + Vector3(0, 2.2, 0), 0.0, false)
+	guard = 0
+	while int(c0["state"]) != tr.STATE_WRECK and guard < 240:
+		guard += 1
+		await _wait(1)
+	await _wait(3)
+	var shown := not parts.is_empty()
+	for p in parts:
+		shown = shown and (p as MeshInstance3D).visible
+	check(int(c0["state"]) == tr.STATE_WRECK and not bool(c0["frozen"]) and not bool(c0.get("proxy", false)) and shown and not px.visible, "Traffic: hit car wakes and gets its full model back")
+	tr.debug_force_proxy = false
+	sim.teleport_active_vehicle(p0 + Vector3(0, 0.5, 0), 0.0, true)
 	tr.clear_cars()
 	check(sim.get_vehicle_count() == n0 and main.vehicle_slots.size() == n0, "Traffic: cleared without touching player cars")
 	tr.enabled = was[0]

@@ -213,6 +213,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("toggle_headlights"), &RoRSimulationNode::toggle_headlights);
     ClassDB::bind_method(D_METHOD("get_headlights_on"), &RoRSimulationNode::get_headlights_on);
     ClassDB::bind_method(D_METHOD("set_headlight_mode", "mode"), &RoRSimulationNode::set_headlight_mode);
+    ClassDB::bind_method(D_METHOD("set_headlight_mode_for", "actor_idx", "mode"), &RoRSimulationNode::set_headlight_mode_for);
     ClassDB::bind_method(D_METHOD("cycle_headlight_mode"), &RoRSimulationNode::cycle_headlight_mode);
     ClassDB::bind_method(D_METHOD("get_headlight_mode"), &RoRSimulationNode::get_headlight_mode);
     ClassDB::bind_method(D_METHOD("set_fog_lights", "on"), &RoRSimulationNode::set_fog_lights);
@@ -3053,6 +3054,12 @@ void RoRSimulationNode::set_headlight_mode(int mode)
 {
     sync_step();
     if (auto* a = m_world.GetActor()) a->SetHeadlightMode(mode);
+}
+
+void RoRSimulationNode::set_headlight_mode_for(int actor_idx, int mode)
+{
+    sync_step();
+    if (auto* a = m_world.GetActorAt(actor_idx)) a->SetHeadlightMode(mode);
 }
 
 void RoRSimulationNode::cycle_headlight_mode()

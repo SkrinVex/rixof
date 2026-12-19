@@ -65,6 +65,12 @@ var _pending_spawns := 0
 var _spawn_cool := 0.0
 var _player_prev: Dictionary = {}  # actor idx -> Vector3 (velocity estimate)
 var _status := ""
+const LIGHTING := preload("res://scripts/LightingController.gd")
+var use_proxies := true
+var debug_force_proxy := false   # tests: simplified model even up close
+var _proxy = preload("res://scripts/main/TrafficProxy.gd").new()
+var _lamp_frame := 0
+var _lights_t := 0.0
 
 # ---- recording
 var recording := false
@@ -353,16 +359,26 @@ func tick(delta: float) -> void:
 				break
 			var xf := Transform3D(Basis(Vector3(out[o], out[o + 1], out[o + 2]), Vector3(out[o + 3], out[o + 4], out[o + 5]), Vector3(out[o + 6], out[o + 7], out[o + 8])), Vector3(out[o + 9], out[o + 10], out[o + 11]))
 			c["xf"] = xf
+	_lights_t -= delta
+	if _lights_t <= 0.0:
+		_lights_t = 0.5
+		_update_headlights()
 	_update_visual_lod(cam)
 	audio.update(_cars, delta, float(main.time_scale))
 	_spawn_tick(delta)
 
 
-## Far / unseen kinematic cars skip mesh skinning: their slot root is moved rigidly instead.
+## Far / unseen kinematic cars skip mesh skinning: their slot root is moved rigidly instead and,
+## once the merged model of their config is built, they show that (few draw calls, LODs).
+## Close cars in view and wrecks keep the full model, so crashes look and deform as before.
 func _update_visual_lod(cam: Camera3D) -> void:
-	var detail_d := 70.0 if int(main.gfx_preset) <= 1 else 130.0
+	var low := int(main.gfx_preset) <= 1
+	var detail_d := 35.0 if low else 60.0
+	var shadow_d := 45.0 if low else 90.0
 	var draw_d := 380.0
 	var cam_p := cam.global_position
+	_proxy.poll()
+	_lamp_frame += 1
 	for c in _cars:
 		var ai := int(c["actor"])
 		if ai < 0 or ai >= main.vehicle_slots.size():
@@ -375,23 +391,74 @@ func _update_visual_lod(cam: Camera3D) -> void:
 		var d := cam_p.distance_to(pos)
 		root.visible = d < draw_d
 		var detailed := int(c["state"]) == STATE_WRECK or (d < detail_d and _in_view(cam, pos, d))
-		if not c.has("xf"):
+		if not c.has("xf") or not _skinned_once(c, slot):
 			detailed = true
+		elif debug_force_proxy and int(c["state"]) != STATE_WRECK:
+			detailed = false
 		if detailed:
 			if bool(c["frozen"]):
-				c["frozen"] = false
-				slot["traffic_frozen"] = false
-				sim.set_actor_visual_frozen(ai, false)
+				_set_frozen(c, slot, false)
 				root.transform = Transform3D.IDENTITY
 			if c.has("xf"):
 				c["ref_xf"] = c["xf"]
 		else:
 			if not bool(c["frozen"]):
-				c["frozen"] = true
-				slot["traffic_frozen"] = true
-				sim.set_actor_visual_frozen(ai, true)
+				_set_frozen(c, slot, true)
 			var ref: Transform3D = c.get("ref_xf", c["xf"])
 			root.transform = (c["xf"] as Transform3D) * ref.affine_inverse()
+			if use_proxies and root.visible:
+				var key := str(c.get("proxy_key", ""))
+				if not bool(c.get("proxy", false)):
+					if not _proxy.is_ready(key):
+						_proxy.request(key, slot, ref.affine_inverse())
+					elif _proxy.attach(key, slot, ref, d < shadow_d):
+						c["proxy"] = true
+				else:
+					_proxy.set_shadow(slot, d < shadow_d)
+			# Lamp lenses of rigidly moved cars: state changes only, a few cars per frame.
+			if (_lamp_frame + ai) % 6 == 0:
+				main._update_vehicle_lamp_emission_for(ai, slot, true)
+
+
+## A new car's skinned parts get their meshes over its first visual updates; it is not frozen
+## (or snapshotted for its simplified model) before that.
+func _skinned_once(c: Dictionary, slot: Dictionary) -> bool:
+	if bool(c.get("skinned", false)):
+		return true
+	var n := int(c.get("skin_frames", 0)) + 1
+	c["skin_frames"] = n
+	var ok := n > 2
+	if ok and n < 40:
+		for arr in [slot.get("flex_instances", []), slot.get("tire_instances", [])]:
+			for mi in arr:
+				if is_instance_valid(mi) and (mi as MeshInstance3D).mesh == null:
+					ok = false
+					break
+	if ok:
+		c["skinned"] = true
+	return ok
+
+
+func _set_frozen(c: Dictionary, slot: Dictionary, on: bool) -> void:
+	var ai := int(c["actor"])
+	c["frozen"] = on
+	slot["traffic_frozen"] = on
+	sim.set_actor_visual_frozen(ai, on)
+	if not on and bool(c.get("proxy", false)):
+		_proxy.detach(slot)
+		c["proxy"] = false
+
+
+## Dusk and night: each car switches its headlights on at its own sun height, like real drivers.
+func _update_headlights() -> void:
+	var elev: float = LIGHTING.sun_elevation(float(main.time_hours))
+	for c in _cars:
+		var ai := int(c["actor"])
+		var on_at := float(c.get("lights_at", 7.0))
+		var want := elev < on_at if not bool(c.get("lights", false)) else elev < on_at + 2.0
+		if want != bool(c.get("lights", false)) or not c.has("lights"):
+			c["lights"] = want
+			sim.set_headlight_mode_for(ai, 1 if want else 0)
 
 
 func _in_view(cam: Camera3D, pos: Vector3, dist: float) -> bool:
@@ -1024,7 +1091,7 @@ func _spawn_one(anywhere: bool) -> bool:
 		return false
 	var c := _new_car(spot)
 	_place(c)
-	main._apply_pending_section_config(entry)
+	var cfg_name: String = main._apply_pending_section_config(entry)
 	var ai: int = sim.spawn_traffic_vehicle_at(truck_text, entry["path"], Vector3(float(c["x"]), float(c["y"]) + 0.5, float(c["z"])), float(c["yaw"]))
 	if ai < 0:
 		return false
@@ -1042,6 +1109,8 @@ func _spawn_one(anywhere: bool) -> bool:
 	var info: Dictionary = sim.traffic_shape_info(ai)
 	c["actor"] = ai
 	c["entry"] = entry
+	c["proxy_key"] = "%s|%s" % [str(entry.get("path", "")), cfg_name]
+	c["lights_at"] = _rng.randf_range(3.0, 11.0)
 	c["wb"] = clampf(float(info.get("wheelbase", 2.6)), 1.5, 7.0)
 	c["front"] = clampf(float(info.get("front", 2.2)), 0.8, 8.0)
 	c["rear"] = clampf(float(info.get("rear", 2.2)), 0.8, 8.0)
@@ -1131,7 +1200,8 @@ func _recycle(c: Dictionary, repair: bool) -> void:
 	if spot.is_empty():
 		return
 	var ai := int(c["actor"])
-	var keep := {"actor": ai, "entry": c.get("entry", {}), "wb": c["wb"], "front": c["front"], "rear": c["rear"], "half_w": c["half_w"], "ghost": c["ghost"], "frozen": c["frozen"]}
+	var keep := {"actor": ai, "entry": c.get("entry", {}), "wb": c["wb"], "front": c["front"], "rear": c["rear"], "half_w": c["half_w"], "ghost": c["ghost"], "frozen": c["frozen"],
+		"proxy": c.get("proxy", false), "proxy_key": c.get("proxy_key", ""), "skinned": c.get("skinned", false), "lights_at": c.get("lights_at", 7.0)}
 	var fresh := _new_car(spot)
 	for k in keep.keys():
 		fresh[k] = keep[k]
@@ -1145,9 +1215,7 @@ func _recycle(c: Dictionary, repair: bool) -> void:
 	c.erase("xf")
 	c.erase("ref_xf")
 	if bool(c["frozen"]) and ai < main.vehicle_slots.size():
-		c["frozen"] = false
-		main.vehicle_slots[ai]["traffic_frozen"] = false
-		sim.set_actor_visual_frozen(ai, false)
+		_set_frozen(c, main.vehicle_slots[ai], false)
 		var root: Node3D = main.vehicle_slots[ai].get("root", null)
 		if is_instance_valid(root):
 			root.transform = Transform3D.IDENTITY

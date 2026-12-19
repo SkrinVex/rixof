@@ -2154,7 +2154,9 @@ func _update_all_dummy_visuals() -> void:
 				old_rig.queue_free()
 			_dummy_rigs.erase(old_id)
 
-func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void:
+## lens_only: rigidly moved traffic cars. Lamp lens materials only; the shader-space glow uses
+## world positions that would trail a car that is not re-skinned, so it is switched off.
+func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_only := false) -> void:
 	# 1. Update authentic RoR 2-frame anim_texture light materials (blinkers, brake, reverse, markers, dash indicators!)
 	#    Uses C++ get_light_state_for(actor_idx) so coupled trailers sync lights live with their towing truck!
 	var anim_lights: Array = slot.get("anim_light_mats", [])
@@ -2243,6 +2245,14 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary) -> void
 					(mat_any as ShaderMaterial).set_shader_parameter("emission_strength", want_energy)
 
 	if smats.is_empty():
+		return
+	if lens_only:
+		if bool(slot.get("had_lamps", false)):
+			slot["had_lamps"] = false
+			slot["last_lamp_frame"] = -1
+			slot["last_lamp_sig"] = -1
+			for sm in smats:
+				(sm as ShaderMaterial).set_shader_parameter("lamp_count", 0)
 		return
 	# Core-computed signature of every flare's intensity: covers 'd' (dashboard) lamps, custom blink
 	# rates and the flares3 bulb fade, which the toggle states alone can't see.

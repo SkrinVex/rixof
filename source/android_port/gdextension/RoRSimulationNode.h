@@ -232,6 +232,7 @@ public:
     void toggle_headlights();
     bool get_headlights_on() const;
     void set_headlight_mode(int mode);
+    void set_headlight_mode_for(int actor_idx, int mode);
     void cycle_headlight_mode();
     int  get_headlight_mode() const;
     void set_fog_lights(bool on);
