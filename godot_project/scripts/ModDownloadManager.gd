@@ -320,7 +320,7 @@ func enqueue_mod(mod_meta: Dictionary, is_update: bool = false) -> void:
 	_pump_queue()
 	_refresh_indicator()
 
-func enqueue_local_zip(zip_path: String) -> String:
+func enqueue_local_zip(zip_path: String, quiet: bool = false) -> String:
 	var clean_p := zip_path.strip_edges()
 	if clean_p.is_empty():
 		return ""
@@ -344,6 +344,7 @@ func enqueue_local_zip(zip_path: String) -> String:
 	var t := {
 		"hub_id": task_id,
 		"is_local_zip": true,
+		"quiet": quiet,
 		"zip_path": clean_p,
 		"title": display_name,
 		"version": "",
@@ -895,6 +896,7 @@ func _on_install_complete(hub_id: String, res: Dictionary) -> void:
 
 	if tasks.has(hub_id):
 		var t: Dictionary = tasks[hub_id]
+		res["quiet"] = bool(t.get("quiet", false))
 		if bool(res.get("ok", false)):
 			t["state"] = "installed"
 			t["progress"] = 1.0

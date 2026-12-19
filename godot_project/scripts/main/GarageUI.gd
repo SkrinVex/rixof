@@ -1,4 +1,5 @@
 extends RefCounted
+const BUNDLED_CONTENT := preload("res://scripts/main/BundledContent.gd")
 ## Content catalog discovery (built-in + user mods) and the map/vehicle selector (garage) UI:
 ## selector cards, preview cards, spec panel, garage filters, mods tab and About screen.
 ## Functions moved out of Main.gd verbatim; Main keeps thin forwarding stubs with the same names.
@@ -715,6 +716,8 @@ func _build_garage_filters_and_mods_ui() -> void:
 				elif not is_map:
 					main.generate_missing_mod_previews(mdir, mid)
 		reload_catalogs_live()
+		if bool(res.get("quiet", false)):
+			return
 		main._show_import_compat_summary(res)
 		if bool(res.get("is_local_zip", false)):
 			var done_msg := (
@@ -737,6 +740,7 @@ func _build_garage_filters_and_mods_ui() -> void:
 			main._show_hud_toast(fail_txt)
 	)
 	main.add_child(main.mod_download_manager)
+	BUNDLED_CONTENT.run(main)
 
 	main.mod_hub_ui = Main.MOD_HUB_UI_SCRIPT.new()
 	main.mod_hub_ui.setup(main.mod_hub_client, main.mod_download_manager, func() -> float: return main._ui_scroll_accum)
