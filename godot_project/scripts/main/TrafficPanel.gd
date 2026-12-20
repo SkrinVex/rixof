@@ -19,6 +19,7 @@ var _lbl_zone: Label
 var _zone_row: Control
 var _btn_tracks: Button
 var _btn_mods: Button
+var _btn_lights: Button
 var _routes_box: VBoxContainer
 var _lbl_routes: Label
 var _btn_record: Button
@@ -169,6 +170,18 @@ func setup(m: Node, t: Node) -> void:
 		traffic.set_use_mods(not traffic.use_mods)
 		refresh())
 	vb.add_child(_btn_mods)
+	_btn_lights = _button("", Vector2(0, 32))
+	_btn_lights.name = "TrafficHeadlights"
+	_btn_lights.pressed.connect(func():
+		traffic.set_headlights(not traffic.headlights)
+		refresh())
+	vb.add_child(_btn_lights)
+	var lights_hint := _label(Loc.t(
+		"Lamps glow on every car; only the nearest 2 (phone) or 4 (PC) light up the road.",
+		"Фары светятся у всех машин, а дорогу освещают только 2 ближайшие (телефон) или 4 (ПК)."), 11, Color(0.62, 0.68, 0.76))
+	lights_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lights_hint.custom_minimum_size.x = 360
+	vb.add_child(lights_hint)
 
 	_lbl_routes = _caption("")
 	vb.add_child(_lbl_routes)
@@ -227,6 +240,8 @@ func refresh() -> void:
 	_tint(_btn_tracks, traffic.include_tracks)
 	_btn_mods.text = Loc.t("CARS FROM MODS: ", "МАШИНЫ ИЗ МОДОВ: ") + (Loc.t("YES", "ДА") if traffic.use_mods else Loc.t("NO", "НЕТ"))
 	_tint(_btn_mods, traffic.use_mods)
+	_btn_lights.text = Loc.t("HEADLIGHTS AT NIGHT: ", "ФАРЫ В ТЕМНОТЕ: ") + (Loc.t("ON", "ВКЛ") if traffic.headlights else Loc.t("OFF", "ВЫКЛ"))
+	_tint(_btn_lights, traffic.headlights)
 	_sl_density.set_value_no_signal(traffic.density)
 	_lbl_density.text = _density_text(traffic.density)
 	_sl_speed.set_value_no_signal(traffic.speed_kmh)

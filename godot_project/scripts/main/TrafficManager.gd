@@ -36,6 +36,7 @@ var zone_radius := 60.0
 var speed_kmh := 60.0
 var include_tracks := false
 var use_mods := false
+var headlights := true   # cars switch headlights on at dusk / night
 
 var main: Node
 var sim: Node
@@ -104,6 +105,7 @@ func load_cfg(cfg: ConfigFile) -> void:
 	speed_kmh = clampf(float(cfg.get_value("traffic", "speed_kmh", 60.0)), 20.0, 130.0)
 	include_tracks = bool(cfg.get_value("traffic", "include_tracks", false))
 	use_mods = bool(cfg.get_value("traffic", "use_mods", false))
+	headlights = bool(cfg.get_value("traffic", "headlights", true))
 
 
 func save_cfg(cfg: ConfigFile) -> void:
@@ -115,6 +117,7 @@ func save_cfg(cfg: ConfigFile) -> void:
 	cfg.set_value("traffic", "speed_kmh", speed_kmh)
 	cfg.set_value("traffic", "include_tracks", include_tracks)
 	cfg.set_value("traffic", "use_mods", use_mods)
+	cfg.set_value("traffic", "headlights", headlights)
 
 
 func save_settings() -> void:
@@ -185,6 +188,12 @@ func set_use_mods(on: bool) -> void:
 	if enabled:
 		clear_cars()
 		_pending_spawns = _target_count()
+
+
+func set_headlights(on: bool) -> void:
+	headlights = on
+	save_settings()
+	_update_headlights()
 
 
 # ------------------------------------------------------------------------------- map life
@@ -456,6 +465,7 @@ func _update_headlights() -> void:
 		var ai := int(c["actor"])
 		var on_at := float(c.get("lights_at", 7.0))
 		var want := elev < on_at if not bool(c.get("lights", false)) else elev < on_at + 2.0
+		want = want and headlights
 		if want != bool(c.get("lights", false)) or not c.has("lights"):
 			c["lights"] = want
 			sim.set_headlight_mode_for(ai, 1 if want else 0)

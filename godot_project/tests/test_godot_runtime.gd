@@ -1010,6 +1010,11 @@ func _test_traffic(main: Node) -> void:
 	main.set_time_hours(23.0, false)
 	await _wait(40)
 	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 0)) == 1, "Traffic: headlights on at night")
+	var hl_was: bool = tr.headlights
+	tr.headlights = false
+	tr._update_headlights()
+	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 1)) == 0, "Traffic: headlights setting OFF keeps them off at night")
+	tr.headlights = hl_was
 	main.set_time_hours(13.0, false)
 	await _wait(40)
 	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 1)) == 0, "Traffic: headlights off by day")
