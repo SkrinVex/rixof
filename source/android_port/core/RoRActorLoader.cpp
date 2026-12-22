@@ -386,6 +386,7 @@ bool Actor::LoadFromTruckText(
     tc_pulse_time = 0.0005f;
     tc_ratio = 1.0f;
     tc_wheelslip_constant = 0.25f;
+    tc_slip_floor = 0.0f;
     m_tractioncontrol = false;
     alb_mode = false;
     alb_notoggle = false;
@@ -784,6 +785,15 @@ bool Actor::LoadFromTruckText(
 
     while (std::getline(iss, rawLine))
     {
+        // Rixof extension, a comment for Rigs of Rods: wheel slip at which traction control steps in. Upstream
+        // documents the second TractionControl value for this but always uses 0.25.
+        static const std::string TC_SLIP = ";rixof_tc_slip ";
+        if (rawLine.compare(0, TC_SLIP.size(), TC_SLIP) == 0)
+        {
+            tc_wheelslip_constant = Math::Clamp(ParseFloat(rawLine.substr(TC_SLIP.size()), 0.25f), 0.01f, 1.0f);
+            tc_slip_floor = 10.0f; // a tight limit in percent alone would strangle the start
+            continue;
+        }
         if (firstLine)
         {
             firstLine = false;

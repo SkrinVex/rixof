@@ -1172,12 +1172,14 @@ int main()
     std::string courseCar = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
     for (const auto& [from, to] : {std::pair<std::string, std::string>{"set_node_defaults -1, 0.94,", "set_node_defaults -1, 1.04,"},
                                    {"set_node_defaults -1, 1.6,", "set_node_defaults -1, 1.22,"},
-                                   {"TractionControl 8, 0.12,", "TractionControl 2.5, 0.35,"}})
+                                   {"TractionControl 20, 0.02,", "TractionControl 2.5, 0.35,"},
+                                   {";rixof_tc_slip 0.02\n", "\n"}})
     {
         const size_t at = courseCar.find(from);
         assert(at != std::string::npos);
         courseCar.replace(at, from.size(), to);
     }
+    for (size_t at; (at = courseCar.find("0.2150, 20,")) != std::string::npos;) courseCar.replace(at, 11, "0.2150, 14,");
     for (int detail : {0, 1})
     {
         world.SetPhysicsDetail(detail);

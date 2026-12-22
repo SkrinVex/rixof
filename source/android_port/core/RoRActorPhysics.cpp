@@ -1539,10 +1539,11 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 ar_wheels[i].wh_torque = 0.0f;
         }
 
-        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > curspeed && wheel_slip > tc_wheelslip_constant)
+        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > curspeed &&
+            (tc_slip_floor > 0.0f ? std::fabs(ar_wheels[i].wh_speed) - curspeed > tc_wheelslip_constant * (curspeed + tc_slip_floor) : wheel_slip > tc_wheelslip_constant))
         {
             if (tc_pulse_state)
-                ar_wheels[i].wh_tc_coef = std::pow(curspeed / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed)), tc_ratio);
+                ar_wheels[i].wh_tc_coef = std::pow((curspeed + tc_slip_floor) / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed) + tc_slip_floor), tc_ratio);
             float tc_coef = std::pow(ar_wheels[i].wh_tc_coef, std::min(std::abs(ar_wheels[i].wh_speed) / 5.0f, 1.0f));
             ar_wheels[i].wh_torque *= tc_coef;
             m_tractioncontrol = true;

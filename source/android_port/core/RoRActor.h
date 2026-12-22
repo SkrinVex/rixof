@@ -711,6 +711,7 @@ public:
     float                      tc_pulse_time = 0.0005f;
     float                      tc_ratio = 1.0f;
     float                      tc_wheelslip_constant = 0.25f;
+    float                      tc_slip_floor = 0.f;           // m/s added to both speeds when the truck file sets its own slip limit
     bool                       tc_notoggle = false;
     bool                       m_tractioncontrol = false;
 
