@@ -51,10 +51,10 @@ guid 13130000-rixof-kurogane-s13-drift
 ;rixof_part spoiler, gt, GT wing, Крыло GT, kurogane_s13_spoiler_gt__carbon.mesh, kurogane_s13_spoiler_gt__trim1.mesh
 ;rixof_part spoiler, big, Race wing, Гоночное крыло, kurogane_s13_spoiler_big__carbon.mesh, kurogane_s13_spoiler_big__secondary.mesh
 ;rixof_slot exhaust, Exhaust, Выхлоп
-;rixof_part exhaust, stock, Stock quad, Заводской на 4 трубы, kurogane_s13_rear_bumper__secondary.mesh
-;rixof_part exhaust, cannon, Titanium cannon, Титановая банка, kurogane_s13_exhaust_cannon__titanium.mesh, kurogane_s13_exhaust_cannon__shadow.mesh
-;rixof_part exhaust, twin, Twin cannon, Две банки, kurogane_s13_exhaust_twin__titanium.mesh, kurogane_s13_exhaust_twin__shadow.mesh
-;rixof_part exhaust, center, Centre exit, По центру, kurogane_s13_exhaust_center__titanium.mesh, kurogane_s13_exhaust_center__shadow.mesh
+;rixof_part exhaust, stock, Stock quad, Заводской на 4 трубы, kurogane_s13_rear_bumper__secondary.mesh, exhaust:2.136 0.289 0.495, exhaust:2.136 0.289 -0.495
+;rixof_part exhaust, cannon, Titanium cannon, Титановая банка, kurogane_s13_exhaust_cannon__titanium.mesh, kurogane_s13_exhaust_cannon__shadow.mesh, exhaust:2.347 0.274 -0.420
+;rixof_part exhaust, twin, Twin cannon, Две банки, kurogane_s13_exhaust_twin__titanium.mesh, kurogane_s13_exhaust_twin__shadow.mesh, exhaust:2.250 0.274 0.420, exhaust:2.250 0.274 -0.420
+;rixof_part exhaust, center, Centre exit, По центру, kurogane_s13_exhaust_center__titanium.mesh, kurogane_s13_exhaust_center__shadow.mesh, exhaust:2.250 0.259 0.0
 ;rixof_slot cage, Roll cage, Каркас безопасности
 ;rixof_part cage, none, None, Нет, -
 ;rixof_part cage, cage, Welded cage, Сварной каркас, kurogane_s13_cage__cage.mesh
@@ -1528,6 +1528,10 @@ props
 ; Real rotating steering wheel aligned to exact steering column axis
 5, 9, 4, 0.193143, 0.085450, 0.491768, 0.00, 0.00, 17.99, kurogane_s13_steeringwheel_steeringwheel_0.mesh
 add_animation -450.0, 0.0, 0.0, mode: x-rotation, source: steeringwheel
+; Gear lever: 1-2, 3-4, 5-6 from left to right, odd gears forward, reverse further left
+5, 9, 4, 0.171246, 0.500000, 0.116700, 6.0, 0.0, -10.0, kurogane_s13_gearlever.mesh
+add_animation 6.0, 0.0, 0.0, mode: x-rotation, source: shifterman1
+add_animation 20.0, 0.0, 0.0, mode: z-rotation, source: shifterman2
 
 videocamera
 ; Live 3D Left & Right Side Mirrors
@@ -1842,7 +1846,8 @@ occupants
 version 1
 seat driver driver -0.018, 0.405, -0.353, 19, 0, 0.92
 wheel auto
-legs -0.533, 0.210, -0.263, -0.533, 0.210, -0.443
+legs -0.705, 0.235, -0.258, -0.705, 0.235, -0.448
+pedals -0.890, 0.360, -0.437, -0.880, 0.347, -0.337, -0.870, 0.325, -0.245
 seat front passenger -0.013, 0.405, 0.353, 20, 0, 0.92
 hands knees
 legs -0.503, 0.210, 0.438, -0.503, 0.210, 0.268

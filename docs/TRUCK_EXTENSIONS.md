@@ -139,6 +139,29 @@ choice is saved with the vehicle.
 - Fields are separated by commas, so names cannot contain them.
 - The Russian name may be left empty; the English one is then used. The comma stays.
 
+### Everything is in the archive of the mod
+
+Parts need no changes in the game. A new vehicle brings its bumpers, rims and liveries in its own zip, and they appear in
+the configurator as soon as the zip is imported:
+
+```
+mycar.zip
+├── mycar.truck               the lines ;rixof_slot, ;rixof_part, ;rixof_fitted
+├── mycar.material            or the managedmaterials section
+├── mycar_body.mesh
+├── mycar_bumper.mesh         stock part
+├── mycar_bumper_race.mesh    exchangeable parts: meshes of flexbodies or props
+├── mycar_rim_mesh.mesh       another rim, named only in wheel:
+├── mycar_paint.png
+└── mycar_livery_race.png     a livery, named only in tex:
+```
+
+- File names in the lines are the names of the files in the zip, without folders.
+- Every file named by a part must be in the zip. A mesh that is missing is simply not drawn.
+- The parts belong to the vehicle that names them. Parts from another zip cannot be added to it.
+- Changing a part changes the look, the seats and the place of the smoke. Mass, engine and suspension stay those of the
+  `.truck`; a version with other physics is a second `.truck` in the same zip.
+
 ### Items of a part
 
 | Item | Meaning |
@@ -147,6 +170,7 @@ choice is saved with the vehicle.
 | `wheel:rim2.mesh` | the rim mesh for all wheels. The size and the axes must match the stock rim |
 | `tex:material=file.png` | another texture of a managed material, for liveries |
 | `seat:name=0 -0.03 -0.02 22` | moves a seat of the [`occupants`](OCCUPANTS.md) section: right, up, forward in metres, then the backrest angle in degrees (optional) |
+| `exhaust:2.136 0.289 0.495` | the end of a tailpipe of this part, in the coordinates of the `nodes` section. The smoke comes from there. Two pipes are two items |
 | `-` | nothing: no spoiler, stock livery |
 
 A part can have several items.
@@ -158,6 +182,19 @@ A part can have several items.
 - One mesh may belong to several parts.
 - A mesh that no part names is always shown.
 - A steering wheel can be exchanged too. It is a prop, and the driver's hands go to the rim that is shown.
+
+### Exhaust pipes
+
+Without `exhaust:` the smoke comes from the nodes of the `exhausts` section, whatever pipe is fitted. When pipes can be
+exchanged, give each of them its `exhaust:` items. For a vehicle with one exhaust that cannot be changed, but whose nodes
+are not at the end of the pipe, write one line for the whole vehicle:
+
+```
+;rixof_exhaust 2.136 0.289 0.495, 2.136 0.289 -0.495
+```
+
+If the pipes and the rear bumper can both be exchanged, look at every combination: the pipe has to come out of each
+bumper.
 
 ### Colour
 
@@ -178,6 +215,10 @@ colour chosen by the player, transparent areas keep their own.
 ;rixof_slot wheels, Wheels, Диски
 ;rixof_part wheels, stock, Stock, Заводские, wheel:mycar_rim.mesh
 ;rixof_part wheels, mesh, Mesh, Сетка, wheel:mycar_rim_mesh.mesh
+
+;rixof_slot exhaust, Exhaust, Выхлоп
+;rixof_part exhaust, stock, Stock, Заводской, mycar_pipe.mesh, exhaust:2.14 0.29 0.42
+;rixof_part exhaust, twin, Twin, Двойной, mycar_pipe_twin.mesh, exhaust:2.18 0.29 0.42, exhaust:2.18 0.29 -0.42
 
 ;rixof_slot livery, Livery, Ливрея
 ;rixof_part livery, none, None, Нет, -

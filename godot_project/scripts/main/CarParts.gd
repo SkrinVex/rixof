@@ -5,12 +5,15 @@ extends RefCounted
 ##   ;rixof_part <slot>, <id>, <English name>, <Russian name>, <item>, ...
 ##   ;rixof_fitted <slot>=<part>, ...      what this version leaves the factory with; else the first part of a slot
 ## Items: a mesh of the flexbodies or props section, wheel:<rim mesh>, tex:<material>=<texture file>,
-## seat:<name>=<right> <up> <forward> [backrest angle], or - for nothing.
+## seat:<name>=<right> <up> <forward> [backrest angle], exhaust:<x> <y> <z> (a tailpipe end, coordinates of the
+## nodes section), or - for nothing.
+##   ;rixof_exhaust <x> <y> <z>, ...       tailpipe ends of a vehicle whose exhaust is not exchangeable
 ## The choice lives in the vehicle's custom data, so saves and multiplayer carry it: custom["parts"] = {slot: part}
 ## and custom["rim_color"] = [r, g, b, strength].
 
 var main: Node
 var _specs := {}     # truck path -> slots
+var _pipes := {}     # truck path -> PackedVector3Array of ;rixof_exhaust
 
 
 func _init(m: Node) -> void:
@@ -32,7 +35,7 @@ static func parse(truck: String) -> Array:
 			by_id[f[0]] = {"id": f[0], "en": en, "ru": f[2] if f.size() > 2 and f[2] else en, "stock": "", "parts": []}
 			slots.append(by_id[f[0]])
 		elif head == ";rixof_part" and f.size() >= 5 and by_id.has(f[0]) and not f[1].is_empty():
-			var part := {"id": f[1], "en": f[2] if f[2] else f[1].capitalize(), "ru": f[3] if f[3] else (f[2] if f[2] else f[1].capitalize()), "meshes": [], "wheel": "", "tex": {}, "seats": {}}
+			var part := {"id": f[1], "en": f[2] if f[2] else f[1].capitalize(), "ru": f[3] if f[3] else (f[2] if f[2] else f[1].capitalize()), "meshes": [], "wheel": "", "tex": {}, "seats": {}, "exhaust": PackedVector3Array()}
 			for item: String in f.slice(4):
 				if item.begins_with("wheel:"):
 					part.wheel = item.substr(6).strip_edges()
@@ -42,6 +45,8 @@ static func parse(truck: String) -> Array:
 					var v := item.get_slice("=", 1).split_floats(" ", false)
 					if v.size() >= 3:
 						part.seats[item.substr(5).get_slice("=", 0).strip_edges()] = v
+				elif item.begins_with("exhaust:"):
+					part.exhaust.append_array(points([item.substr(8)]))
 				elif not item in ["", "-"]:
 					part.meshes.append(item)
 			by_id[f[0]].parts.append(part)
@@ -53,6 +58,31 @@ static func parse(truck: String) -> Array:
 	return slots.filter(func(s: Dictionary) -> bool: return s.parts.size() > 0)
 
 
+static func points(items: Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for item: String in items:
+		var v := item.split_floats(" ", false)
+		if v.size() >= 3:
+			out.append(Vector3(v[0], v[1], v[2]))
+	return out
+
+
+static func parse_exhaust(truck: String) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for raw in truck.split("\n"):
+		if raw.strip_edges().begins_with(";rixof_exhaust "):
+			out.append_array(points(Array(raw.strip_edges().substr(15).split(","))))
+	return out
+
+
+## Where the smoke leaves the car: the ends of the fitted pipes; empty = as the exhausts section says.
+func exhausts(slot: Dictionary) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for spec: Dictionary in _slots(slot):
+		out.append_array(chosen(spec, slot.get("custom", {})).exhaust)
+	return out if out.size() > 0 else _pipes.get(str(slot.get("entry", {}).get("path", "")), out)
+
+
 func slots_of(ai: int) -> Array:
 	return _slots(main.vehicle_slots[ai]) if ai >= 0 and ai < main.vehicle_slots.size() else []
 
@@ -60,7 +90,9 @@ func slots_of(ai: int) -> Array:
 func _slots(slot: Dictionary) -> Array:
 	var path := str(slot.get("entry", {}).get("path", ""))
 	if not _specs.has(path):
-		_specs[path] = parse(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else []
+		var text := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+		_specs[path] = parse(text)
+		_pipes[path] = parse_exhaust(text)
 	return _specs[path]
 
 
@@ -77,6 +109,7 @@ static func chosen(spec: Dictionary, custom: Dictionary) -> Dictionary:
 ## Everything the choice changes on the car. Called when the visuals are built and on every change.
 func apply_to(actor_idx: int, slot: Dictionary) -> void:
 	var specs := _slots(slot)
+	main.sim_node.set_exhaust_points_for(actor_idx, exhausts(slot))
 	if specs.is_empty():
 		return
 	var custom: Dictionary = slot.get("custom", {})

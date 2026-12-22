@@ -1111,6 +1111,14 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	}
 	for raw in lines:
 		var line := raw.strip_edges()
+		if line.begins_with(";rixof_part "):      # rims and liveries stand nowhere else in the file
+			for item in line.split(","):
+				item = item.strip_edges()
+				if item.begins_with("wheel:") and not meshes.has(item.substr(6).strip_edges()):
+					meshes.append(item.substr(6).strip_edges())
+				elif item.begins_with("tex:") and "=" in item and not textures.has(item.get_slice("=", 1).strip_edges()):
+					textures.append(item.get_slice("=", 1).strip_edges())
+			continue
 		if line.is_empty() or line.begins_with(";") or line.begins_with("//"):
 			continue
 		var semi := line.find(";")
