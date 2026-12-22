@@ -712,7 +712,7 @@ struct SpatialBatchKey
     int32_t cx;
     int32_t cz;
     int64_t mat_id;
-    uint8_t flags; // bit0=cast_shadow, bit1=has_uv2
+    uint8_t flags; // bit0=cast_shadow, bit1=has_uv2, bit2=has_color
 
     bool operator==(const SpatialBatchKey& o) const
     {
@@ -739,10 +739,12 @@ struct SpatialBatchAccum
     int64_t mat_id = 0;
     bool cast_shadow = false;
     bool has_uv2 = false;
+    bool has_color = false;
     std::vector<Vector3> verts;
     std::vector<Vector3> norms;
     std::vector<Vector2> uvs;
     std::vector<Vector2> uv2s;
+    std::vector<Color> colors;
     std::vector<int32_t> idx;
     // (entry, source vertex) -> output vertex: triangles of one placed mesh share their vertices,
     // so the batch is an indexed mesh (vertex cache reuse, and Godot can build LODs for it).
@@ -779,6 +781,9 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
         const Transform3D xf = d.get("xform", Transform3D());
         const int64_t mat_id = static_cast<int64_t>(d.get("mat_id", 0));
         const bool cast_sh = static_cast<bool>(d.get("cast_shadow", false));
+        // Optional flat colour of the entry, written into the vertices: untextured materials share one batch.
+        const bool has_color = d.has("color");
+        const Color color = d.get("color", Color());
 
         Array arrays = am->surface_get_arrays(surf);
         if (arrays.size() < Mesh::ARRAY_MAX)
@@ -823,7 +828,7 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
 
         const int32_t* ip = src_idx.is_empty() ? nullptr : src_idx.ptr();
         const int n_tris = ip ? (src_idx.size() / 3) : (nv / 3);
-        const uint8_t key_flags = (cast_sh ? 1u : 0u) | (has_uv2 ? 2u : 0u);
+        const uint8_t key_flags = (cast_sh ? 1u : 0u) | (has_uv2 ? 2u : 0u) | (has_color ? 4u : 0u);
 
         for (int ti = 0; ti < n_tris; ++ti)
         {
@@ -853,6 +858,7 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
                 acc.mat_id = mat_id;
                 acc.cast_shadow = cast_sh;
                 acc.has_uv2 = has_uv2;
+                acc.has_color = has_color;
                 it = buckets.emplace(key, std::move(acc)).first;
             }
             SpatialBatchAccum& acc = it->second;
@@ -887,6 +893,8 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
                 acc.uvs.push_back(uvp ? uvp[ii[k]] : Vector2(0.0f, 0.0f));
                 if (has_uv2)
                     acc.uv2s.push_back(uv2p[ii[k]]);
+                if (has_color)
+                    acc.colors.push_back(color);
             }
         }
     }
@@ -926,6 +934,13 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
             puv2.resize(vcnt);
             std::memcpy(puv2.ptrw(), acc.uv2s.data(), static_cast<size_t>(vcnt) * sizeof(Vector2));
             surf_arr[Mesh::ARRAY_TEX_UV2] = puv2;
+        }
+        if (acc.has_color)
+        {
+            PackedColorArray pcol;
+            pcol.resize(vcnt);
+            std::memcpy(pcol.ptrw(), acc.colors.data(), static_cast<size_t>(vcnt) * sizeof(Color));
+            surf_arr[Mesh::ARRAY_COLOR] = pcol;
         }
 
         Ref<ArrayMesh> out_mesh;

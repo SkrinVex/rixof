@@ -565,13 +565,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_analog_pedals)
-	if main.btn_ror_tyres == null and main.tab_gameplay != null:
-		main.btn_ror_tyres = _gameplay_button("BtnRorTyres", func():
-			main.ror_tyres = not main.ror_tyres
-			for i in main.sim_node.get_vehicle_count():
-				main.sim_node.set_actor_ror_tyres(i, main.ror_tyres))
-		main.btn_ror_tyres.tooltip_text = Loc.t("Rigs of Rods: tyres slide earlier and the slide can be held on the gas. Rixof: more side grip.",
-			"Rigs of Rods: шины срываются раньше, занос держится газом. Rixof: крепче держат вбок.")
+	if main.btn_brake_reverses == null and main.tab_gameplay != null:
 		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
 	if main.btn_live_repair == null and main.tab_gameplay != null:
 		main.btn_live_repair = Button.new()
@@ -1263,8 +1257,7 @@ func _refresh_settings_labels() -> void:
 	if main.btn_language != null:
 		main.btn_language.text = "ЯЗЫК: РУССКИЙ" if main.language_code == "ru" else "LANGUAGE: ENGLISH"
 	main.btn_gearbox_mode.text = "GEARBOX: " + ["AUTOMATIC", "SEMI-AUTO", "MANUAL + CLUTCH"][main.gearbox_mode]
-	if main.btn_ror_tyres != null:
-		main.btn_ror_tyres.text = Loc.t("TYRES: ", "РЕЗИНА: ") + ("RIGS OF RODS" if main.ror_tyres else "RIXOF")
+	if main.btn_brake_reverses != null:
 		main.btn_brake_reverses.text = Loc.t("BRAKE ENGAGES REVERSE: ", "ТОРМОЗ ВКЛЮЧАЕТ ЗАДНЮЮ: ") + (Loc.t("ON", "ВКЛ") if main.brake_reverses else Loc.t("OFF", "ВЫКЛ"))
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")
 	if main.btn_analog_pedals != null:

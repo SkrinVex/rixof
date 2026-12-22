@@ -36,9 +36,7 @@ func _run() -> void:
 	game._set_app_state(Main.AppState.PLAYING)
 	Loc.set_lang("ru")
 
-	check(not sim.get_actor_ror_tyres(0) and not game.brake_reverses and game.gearbox_mode == 0, "Everything new is off by default")
-	game.btn_ror_tyres.pressed.emit()
-	check(sim.get_actor_ror_tyres(0) and game.btn_ror_tyres.text == "РЕЗИНА: RIGS OF RODS", "Tyre switch acts at once")
+	check(sim.get_actor_ror_tyres(0) and not game.brake_reverses and game.gearbox_mode == 0, "Rigs of Rods tyres, other options off by default")
 
 	check(sim.get_drivetrain_state().tc and not sim.get_drivetrain_state().switch_abs, "Aids come from the truck file, NOTOGGLE is kept")
 	game._on_radial_action("drive_abs")
@@ -111,8 +109,8 @@ func _run() -> void:
 	check(game.manual_gears_box.visible and not game.btn_clutch.visible and not game.btn_reverse.visible, "Shift buttons without a clutch pedal")
 	var cfg := ConfigFile.new()
 	cfg.load(Main.SETTINGS_CFG_PATH)
-	check(cfg.get_value("controls", "gearbox_mode") == 1 and cfg.get_value("controls", "ror_tyres") and cfg.get_value("controls", "brake_reverses"), "Saved")
-	check(game._spawn_additional_vehicle(game.selected_vehicle_idx, game.selected_config_idx) and sim.get_actor_ror_tyres(1), "New vehicles get the chosen tyres")
+	check(cfg.get_value("controls", "gearbox_mode") == 1 and cfg.get_value("controls", "brake_reverses"), "Saved")
+	check(game._spawn_additional_vehicle(game.selected_vehicle_idx, game.selected_config_idx) and sim.get_actor_ror_tyres(1), "Every vehicle has Rigs of Rods tyres")
 	game.radial_menu.set_drivetrain_state(sim.get_drivetrain_state())
 	game.radial_menu.visible = true
 	game.radial_menu.open_page("drivetrain")

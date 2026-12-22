@@ -379,9 +379,7 @@ var ui_scale_auto: bool = true
 var ui_scale_manual: float = 1.0
 var ui_scale_effective: float = 1.0
 var gearbox_mode: int = 0 # 0=AUTO, 1=SEMI-AUTO (own gears, automatic clutch), 2=MANUAL
-var ror_tyres := false # tyre friction of the original Rigs of Rods
 var brake_reverses := false # holding the brake at a standstill engages reverse (upstream "arcade controls")
-var btn_ror_tyres: Button
 var btn_brake_reverses: Button
 var auto_start_engine: bool = true
 # 0 = VSync (display refresh rate, no tearing, lowest power on phones)
@@ -870,6 +868,9 @@ func _load_texture(path: String) -> Texture2D:
 		var res := ResourceLoader.load(path)
 		if res is Texture2D:
 			tex = res
+	# Phones get the pack's map textures GPU-compressed (.local_tools/pack_mobile_textures.gd).
+	if tex == null and FileAccess.file_exists(path + ".tex") and (OS.has_feature("mobile") or not FileAccess.file_exists(path)):
+		tex = _load_packed_texture(path + ".tex")
 	if tex == null and FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)
 		if not bytes.is_empty():
@@ -888,6 +889,21 @@ func _load_texture(path: String) -> Texture2D:
 	if tex != null:
 		texture_cache[path] = tex
 	return tex
+
+func _load_packed_texture(path: String) -> Texture2D:
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if f == null:
+		return null
+	var w := f.get_32()
+	var h := f.get_32()
+	var format := f.get_32() as Image.Format
+	var mipmaps := f.get_32() != 0
+	var img := Image.create_from_data(w, h, mipmaps, format, f.get_buffer(f.get_length() - f.get_position()))
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed() and not RenderingServer.has_os_feature("etc2"):
+		img.decompress()
+	return ImageTexture.create_from_image(img)
 
 func _resolve_tex_png(tex_dir: String, raw_name: String) -> Texture2D:
 	var clean := raw_name.strip_edges()
@@ -1573,7 +1589,7 @@ func _update_terrain_chunk_lod(force: bool = false) -> void:
 	if gfx_preset == 0:
 		hi_radius = min_hi_r
 	else:
-		var lod_dist := 95.0 if gfx_preset == 1 else (160.0 if gfx_preset == 2 else 280.0)
+		var lod_dist := 95.0 if gfx_preset == 1 else (120.0 if gfx_preset == 2 else 280.0)
 		hi_radius = maxf(min_hi_r, lod_dist + _terrain_chunk_radius * 0.85)
 	var hi_dist_sq := hi_radius * hi_radius
 	var hi_cnt := 0

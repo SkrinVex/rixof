@@ -987,7 +987,7 @@ meshwheels2
 set_node_defaults -1, 0.92, 0.9, 0.9
 0.3600, 0.2150, 0.2320, 16, 78, 80, 9999, 4, 1, 4, 26.0, 92000.0, 880.0, l, kurogane_k250_rim.mesh kurogane_k250_wheelband
 0.3600, 0.2150, 0.2320, 16, 86, 84, 9999, 4, 1, 5, 26.0, 92000.0, 880.0, r, kurogane_k250_rim.mesh kurogane_k250_wheelband
-set_node_defaults -1, 0.98, 0.9, 0.9
+set_node_defaults -1, 1.3, 0.9, 0.9
 0.3600, 0.2150, 0.2320, 16, 90, 92, 9999, 1, 1, 10, 26.0, 92000.0, 880.0, l, kurogane_k250_rim.mesh kurogane_k250_wheelband
 0.3600, 0.2150, 0.2320, 16, 98, 96, 9999, 1, 1, 11, 26.0, 92000.0, 880.0, r, kurogane_k250_rim.mesh kurogane_k250_wheelband
 set_node_defaults -1, -1, -1, -1

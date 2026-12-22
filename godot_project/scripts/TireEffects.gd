@@ -353,7 +353,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 				var key := "%d_%d" % [ai, wi]
 				var is_loose := (fx_type == 2 or fx_type == 3)
 				# Authentic upstream RoR thresholds:
-				# - On HARD asphalt/concrete/rock: dark rubber skids ONLY on real slip (> 4.4)
+				# - On HARD asphalt/concrete/rock: rubber marks from 2.6 m/s of slip (upstream: 4.4), faint at first.
+				#   Ordinary cornering stays below ~2.3; a drift leaves marks from about 10 degrees at 60 km/h.
 				# - On DUSTY/CLUMPY sand/dirt/gravel/grass: natural tire tracks when rolling/turning off-road!
 				var leave_track := false
 				var track_alpha := 0.0
@@ -363,8 +364,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					leave_track = spd > 2.2 or (slip > 1.4 and wh_spd > 2.0)
 					track_alpha = 0.85
 				else:
-					leave_track = slip > 4.4 and (spd > 1.2 or wh_spd > 2.5)
-					track_alpha = clampf(slip * 0.23, 0.15, 1.0)
+					leave_track = slip > 2.6 and (spd > 1.2 or wh_spd > 2.5)
+					track_alpha = clampf((slip - 2.2) * 0.4, 0.15, 1.0)
 				var sand: bool = c.get("gm_name", "") == "sand"
 				var tread := (0 if is_loose else 3) + (0 if slip < 0.1 else 1 if slip < (3.5 if is_loose else 3.3) else 2)
 
@@ -402,12 +403,12 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 				# The denser road profile only affects tyre smoke, never dust or snow.
 				if smoke_quality == SMOKE_ULTRA and fx_type == 1 and c.get("gm_name", "") in ["concrete", "asphalt"]:
-					if not c.is_front and (avg_slip > 5.7 or slip > 6.0) and _can_smoke(spd, wh_spd, n_force, veh_thr):
+					if not c.is_front and (avg_slip > 4.6 or slip > 4.6) and _can_smoke(spd, wh_spd, n_force, veh_thr):
 						_road_sources.append(c)
 					continue
 				# Surface-aware particles:
 				# - On DUSTY/CLUMPY sand/dirt/gravel: kick up surface-colored desert dust/dirt clouds at speed or wheelspin!
-				# - On HARD asphalt/rock: white-grey tire smoke ONLY on heavy slip (> 6.0 / 6.5)!
+				# - On HARD asphalt/rock: white-grey tire smoke on heavy slip, thin at first
 				if max_smoke > 0 and _smoke_spawn_acc >= 1.0:
 					if is_loose and ((spd > 4.2) or (slip > 2.4 and wh_spd > 2.5)):
 						_smoke_spawn_acc -= 1.0
@@ -419,12 +420,12 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 							1.0
 						)
 						_spawn_smoke_puff(pos + Vector3(0.0, 0.18, 0.0), vel, dust_int, max_smoke, dust_col, 1)
-					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and _can_smoke(spd, wh_spd, n_force, veh_thr):
+					elif (not is_loose) and (avg_slip > 5.0 or slip > 4.6) and _can_smoke(spd, wh_spd, n_force, veh_thr):
 						# Perched / unloaded wheels grazing a rock hands-free NEVER smoke; genuine burnouts & hard lockup/drift smoke cleanly!
 						var cost := 1.0 if spd > 1.2 else 2.2
 						if _smoke_spawn_acc >= cost:
 							_smoke_spawn_acc -= cost
-							var intensity := clampf((maxf(avg_slip, slip) - 5.5) * 0.12, 0.35, 0.95)
+							var intensity := clampf((maxf(avg_slip, slip) - 3.4) * 0.12, 0.18, 0.95)
 							_spawn_smoke_puff(pos + Vector3(0.0, 0.16, 0.0), vel, intensity, max_smoke, Color(0.95, 0.96, 0.99, 1.0))
 
 	if not _road_sources.is_empty():

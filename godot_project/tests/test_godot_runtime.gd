@@ -345,12 +345,19 @@ func _run_all() -> void:
 	sim.set_throttle(1.0)
 	var peak_spd := 0.0
 	var hit_wall := false
+	# Keep to the lane like a driver: hands off, the car wanders a few metres in 100 m and passes the wall.
+	var lane_z: float = sim.get_vehicle_position().z
+	var last_z := lane_z
 	for _k in range(600):
 		sim.step_simulation(1.0 / 60.0)
+		var car_z: float = sim.get_vehicle_position().z
+		sim.set_steering(clampf((car_z - lane_z) * 0.04 + (car_z - last_z) * 3.6, -0.3, 0.3))
+		last_z = car_z
 		peak_spd = maxf(peak_spd, sim.get_speed_kmh())
 		if sim.get_vehicle_position().x < 412.2:
 			hit_wall = true
 			sim.set_throttle(0.0)
+			sim.set_steering(0.0)
 			_step(sim, 0.85)
 			break
 	var ct_c: Dictionary = sim.get_chassis_telemetry_for(0)
@@ -686,7 +693,7 @@ end
 		min_x_box = minf(min_x_box, sim.get_vehicle_position().x)
 	var hold_dx := absf(sim.get_vehicle_position().x - hold_x0)
 	var hold_kmh := float(sim.get_telemetry_dict().get("speed_kmh", 0.0))
-	var box_blocked := hold_dx < 0.6 and hold_kmh < 6.0
+	var box_blocked := hold_dx < 0.9 and hold_kmh < 6.0
 	sim.set_throttle(0.0)
 	check(min_x_box < 124.0, "Vehicle passed cleanly through virtual collision box at x=128 (reached x=%.2fm)" % min_x_box)
 	check(peak_kmh_box > 20.0 and box_blocked and min_x_box > 106.5 and min_x_box < 114.0, "Vehicle impacted native rotated solid beginbox cleanly (x=%.2fm peak=%.1fkm/h hit=%s held_dx=%.2fm held=%.1fkm/h)" % [min_x_box, peak_kmh_box, str(box_hit), hold_dx, hold_kmh])

@@ -129,7 +129,6 @@ func _load_persistent_settings() -> void:
 		main.analog_pedals = bool(cfg.get_value("controls", "analog_pedals", false))
 		main.kb_steer_fast = bool(cfg.get_value("controls", "kb_steer_fast", true))
 		main.gearbox_mode = clampi(int(cfg.get_value("controls", "gearbox_mode", 0)), 0, 2)
-		main.ror_tyres = bool(cfg.get_value("controls", "ror_tyres", false))
 		main.brake_reverses = bool(cfg.get_value("controls", "brake_reverses", false))
 		main.mp_nickname = Main.MULTIPLAYER_CLIENT_SCRIPT.filter_nickname(str(cfg.get_value("multiplayer", "nickname", "")))
 		main.mp_nickname_set = bool(cfg.get_value("multiplayer", "nickname_set", false)) and bool(Main.MULTIPLAYER_CLIENT_SCRIPT.validate_nickname(main.mp_nickname)["ok"])
@@ -212,7 +211,6 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("controls", "analog_pedals", main.analog_pedals)
 	cfg.set_value("controls", "kb_steer_fast", main.kb_steer_fast)
 	cfg.set_value("controls", "gearbox_mode", main.gearbox_mode)
-	cfg.set_value("controls", "ror_tyres", main.ror_tyres)
 	cfg.set_value("controls", "brake_reverses", main.brake_reverses)
 	cfg.set_value("multiplayer", "nickname", main.mp_nickname)
 	cfg.set_value("multiplayer", "nickname_set", main.mp_nickname_set)
@@ -430,10 +428,10 @@ func _apply_graphics_settings() -> void:
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 2 and RenderingServer.get_current_rendering_method() != "gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
 		vp.use_debanding = (main.gfx_preset >= 1)
 		# Anisotropic filtering on the grazing-angle terrain is among the most expensive things a weak iGPU
-		# does every frame: off on VERY LOW, 2x on LOW, the project default (8x desktop / 4x mobile) above.
+		# does every frame: off on VERY LOW, 2x on LOW and on phones up to MEDIUM, the project default (8x desktop / 4x mobile) above.
 		if main.gfx_preset == 0:
 			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_DISABLED
-		elif _low_gpu_preset():
+		elif _low_gpu_preset() or (is_mob_vp and main.gfx_preset == 2):
 			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_2X
 		else:
 			vp.anisotropic_filtering_level = int(ProjectSettings.get_setting_with_override("rendering/textures/default_filters/anisotropic_filtering_level")) as Viewport.AnisotropicFiltering

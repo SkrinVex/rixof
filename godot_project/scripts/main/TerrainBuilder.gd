@@ -200,6 +200,34 @@ func _make_ror_object_basis(rot_deg: Vector3, mode_standard: bool) -> Basis:
 		q = q * Quaternion(Vector3.RIGHT, deg_to_rad(-90.0))
 	return Basis(q.normalized())
 
+## Untextured opaque materials differ only in colour: batches carry the colour in their vertices and share
+## one material. Returns that shared material, or null when the look can't be expressed this way.
+func _flat_batch_material(src: Material, cache: Dictionary) -> StandardMaterial3D:
+	var m := src as StandardMaterial3D
+	if (m == null or m.albedo_texture != null or m.detail_enabled or m.emission_enabled
+			or m.vertex_color_use_as_albedo or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+			or m.blend_mode != BaseMaterial3D.BLEND_MODE_MIX or m.albedo_color.a < 0.99):
+		return null
+	var look: String = main._winter.name_look(str(m.get_meta("ror_name", "")))
+	var key := [m.cull_mode, m.shading_mode, m.diffuse_mode, m.specular_mode, m.roughness, m.metallic, m.metallic_specular, look]
+	if not cache.has(key):
+		var f := m.duplicate() as StandardMaterial3D
+		f.albedo_color = Color.WHITE
+		f.vertex_color_use_as_albedo = true
+		f.vertex_color_is_srgb = true
+		f.set_meta("flat_batch", true)
+		cache[key] = f
+	return cache[key]
+
+## The words in a material name that change how _load_selected_terrain() builds it.
+func _name_look(mname: String) -> String:
+	var low := mname.to_lower()
+	var out := ""
+	for w in ["ice", "mud", "water", "agua", "glass", "vidrio", "ventana", "cristal"]:
+		if low.contains(w):
+			out += w
+	return out
+
 func _load_selected_terrain() -> void:
 	if main.TERRAIN_CATALOG.is_empty():
 		return
@@ -379,9 +407,17 @@ func _load_selected_terrain() -> void:
 
 	var t_mats: Dictionary = {}
 	var raw_mats: Dictionary = t_entry.get("materials", {})
+	var same_mats: Dictionary = {}
 	for mname in raw_mats.keys():
 		var mdef: Dictionary = raw_mats[mname]
+		# Maps often repeat one material under many names (every road segment its own): share it, so the
+		# batches below merge and the renderer changes state less. Name-dependent looks stay apart.
+		var share_key := "%s|%s|%s" % [mdef, _name_look(str(mname)), main._winter.name_look(str(mname))]
+		if same_mats.has(share_key):
+			t_mats[str(mname)] = same_mats[share_key]
+			continue
 		var std := StandardMaterial3D.new()
+		same_mats[share_key] = std
 		std.set_meta("ror_name", str(mname))
 		var is_invis := bool(mdef.get("invisible", false))
 		var is_alpha := bool(mdef.get("alpha_cutout", false))
@@ -447,7 +483,7 @@ func _load_selected_terrain() -> void:
 				# Opaque RGB/L8 textures have NO alpha channel: strip bogus RoR alpha_blend/alpha_cutout so solid meshes keep early-Z!
 				if (is_blend or is_alpha) and not is_add and tex is ImageTexture:
 					var ti := (tex as ImageTexture).get_image()
-					if ti != null and ti.get_format() in [Image.FORMAT_RGB8, Image.FORMAT_L8, Image.FORMAT_RG8]:
+					if ti != null and ti.get_format() in [Image.FORMAT_RGB8, Image.FORMAT_L8, Image.FORMAT_RG8, Image.FORMAT_ETC2_RGB8]:
 						std.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 						std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
 						if not bool(mdef.get("double_sided", false)):
@@ -709,14 +745,18 @@ func _load_selected_terrain() -> void:
 
 	await main._loading_step(0.65, Loc.t("Merging buildings", "Объединение зданий"))
 	if use_multimesh_batching:
-		# C++17 Triangle-Level Spatial Material Super-Batching for ALL non-decor static architecture:
-		# - Tighter 240m cells on Android/mobile (380m on PC) so ANY map (even giant single-mesh arenas/tracks!)
-		#   automatically splits into frustum-culled spatial chunks (-65..80% triangles & draw calls on mobile!)
-		# - NEVER splits minor decor (keeps traffic light poles + 3-color panels 100% united!)
-		# - ZERO visibility_range_end on roads/buildings so roads NEVER vanish!
-		var super_cell: float = 240.0 if is_mobile_opt else 380.0
+		# C++ batching of ALL non-decor static architecture by material and map cell (triangle level, so even
+		# giant single-mesh arenas split into frustum-culled cells). Decor is never split (traffic light poles keep
+		# their panels) and roads/buildings get no visibility range, so they never vanish.
+		# The cell size follows the material's triangle count: heavy ones (foliage, dense roads) get small cells,
+		# which cull and simplify better; light ones (signs, doors) get big cells, which cost fewer draw calls.
+		const HEAVY_CELL := 160.0
+		const LIGHT_CELL := 480.0
+		const LIGHT_MAX_TRIS := 3000
+		var mat_tris: Dictionary = {}
 		var super_entries: Array = []
 		var mat_id_to_res: Dictionary = {}
+		var flat_mats: Dictionary = {}
 		for bkey in mm_buckets.keys():
 			var b: Dictionary = mm_buckets[bkey]
 			var xforms: Array = b["transforms"]
@@ -739,7 +779,9 @@ func _load_selected_terrain() -> void:
 						tot_v += (arr_c[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 				if tot_v > 0 and tot_v * cnt <= 24000:
 					merge_lowpoly_static = true
-			if ((cnt <= 2 and not b_decor and (total_objs > 100 or is_giant_mesh or is_mobile_opt)) or merge_lowpoly_static or is_giant_forest) and b_mesh is ArrayMesh:
+			# A few objects of many surfaces each (a whole village in 50 meshes) are as many draw calls as a city.
+			var is_many_surfaces: bool = not splat_cfg.is_empty() and b_mesh.get_surface_count() >= 4
+			if ((cnt <= 2 and not b_decor and (total_objs > 100 or is_giant_mesh or is_many_surfaces or is_mobile_opt)) or merge_lowpoly_static or is_giant_forest) and b_mesh is ArrayMesh:
 				var am_src := b_mesh as ArrayMesh
 				var sc := am_src.get_surface_count()
 				for ti in range(cnt):
@@ -748,15 +790,16 @@ func _load_selected_terrain() -> void:
 						var smat: Material = b_mat if b_mat != null else am_src.surface_get_material(si)
 						if smat == null:
 							smat = fallback_terrain_mat
+						var entry := {"mesh": am_src, "surf": si, "xform": xf, "cast_shadow": b_sh}
+						var flat := _flat_batch_material(smat, flat_mats)
+						if flat != null:
+							entry["color"] = (smat as StandardMaterial3D).albedo_color
+							smat = flat
 						var mid := smat.get_instance_id()
 						mat_id_to_res[mid] = smat
-						super_entries.append({
-							"mesh": am_src,
-							"surf": si,
-							"xform": xf,
-							"mat_id": mid,
-							"cast_shadow": b_sh,
-						})
+						entry["mat_id"] = mid
+						mat_tris[mid] = int(mat_tris.get(mid, 0)) + am_src.surface_get_array_index_len(si) / 3
+						super_entries.append(entry)
 			elif cnt == 1:
 				var mi := MeshInstance3D.new()
 				mi.name = str(b["name"])
@@ -808,7 +851,9 @@ func _load_selected_terrain() -> void:
 
 		# Materialize C++ triangle-level spatial Super-Batches (tight frustum-culled cells, unlimited vis_range!)
 		if not super_entries.is_empty():
-			var built_batches: Array = main.sim_node.build_spatial_super_batches(super_entries, super_cell)
+			var is_light := func(e: Dictionary) -> bool: return int(mat_tris[e["mat_id"]]) < LIGHT_MAX_TRIS
+			var built_batches: Array = main.sim_node.build_spatial_super_batches(super_entries.filter(is_light), LIGHT_CELL)
+			built_batches.append_array(main.sim_node.build_spatial_super_batches(super_entries.filter(func(e): return not is_light.call(e)), HEAVY_CELL))
 			var sg_idx := 0
 			for item in built_batches:
 				if not (item is Dictionary):

@@ -886,7 +886,7 @@ public:
     // Non-upstream tread pressure limit on tyre contact force. Off by default
     // so RoR mods handle as upstream; kept across SoftReset.
     bool                            ar_tyre_load_sensitivity = false;
-    bool                            ar_ror_tyres = false; // tyre friction of upstream Rigs of Rods: slides earlier, wider and longer
+    bool                            ar_ror_tyres = true;  // tyre friction of upstream Rigs of Rods
     float                           ar_speedo_max_kph = 140.0f;
     std::vector<float>              ar_wheel_pressure;
     std::vector<bool>               ar_wheel_punctured;

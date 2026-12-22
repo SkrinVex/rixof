@@ -265,6 +265,21 @@ const SKIP_WORDS := ["glass", "window", "water", "mud", "agua", "vidrio", "venta
 
 static var _ICE_RE := RegEx.create_from_string("(^|[^a-z])ice([^a-z]|$)")
 
+## The words in a map material's name that winter looks at (see _eligible and _winter_material).
+func name_look(mname: String) -> String:
+	var low := mname.to_lower()
+	var out := ""
+	for w in SKIP_WORDS:
+		if low.contains(w):
+			out = "skip"
+	for w in ROAD_WORDS:
+		if low.contains(w):
+			out += "road"
+			break
+	if _ICE_RE.search(low) != null:
+		out += "ice"
+	return out
+
 func _eligible(mat: Material) -> bool:
 	if not (mat is BaseMaterial3D):
 		return false
@@ -316,7 +331,7 @@ func _winter_material(src: BaseMaterial3D) -> ShaderMaterial:
 			road = 1.0
 	sm.set_shader_parameter("snow_road", road)
 	# Untextured vertex-colour ground (proving ground, flat maps): pick roads from the colour.
-	sm.set_shader_parameter("snow_road_auto", src.vertex_color_use_as_albedo and src.albedo_texture == null)
+	sm.set_shader_parameter("snow_road_auto", src.vertex_color_use_as_albedo and src.albedo_texture == null and not src.has_meta("flat_batch"))
 	sm.set_shader_parameter("snow_foliage", 1.0 if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else 0.0)
 	_set_snow_params(sm)
 	sm.set_meta("winter_of", src)

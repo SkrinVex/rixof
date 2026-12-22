@@ -39,10 +39,13 @@ func _run() -> void:
 		quit(1)
 		return
 	main.mech_panel_auto_open = false
-	main._apply_graphics_preset(int(_arg("preset", "0")))
+	# mobile=1: batch the map like a phone does (the batching is chosen while the map loads).
+	main._apply_graphics_preset(1 if args.has("mobile") else int(_arg("preset", "0")))
 	main.dynamic_target_fps = 0
 	main.selected_terrain_idx = idx
 	main._load_selected_terrain()
+	if args.has("mobile"):
+		main._apply_graphics_preset(int(_arg("preset", "0")))
 	main._load_initial_vehicle()
 	main.sim_node.step_exact_substeps(700)
 	main._update_all_vehicle_visuals()
@@ -277,14 +280,26 @@ func _apply_toggle(spec: String) -> void:
 	for t in spec.split("+"):
 		_apply_one(t)
 
+func _tex_name(mi: MeshInstance3D) -> String:
+	var m := mi.material_override if mi.material_override != null else mi.get_active_material(0)
+	return str(m.get_meta("ror_name", "")) + "|" + (str(main.texture_cache.find_key((m as StandardMaterial3D).albedo_texture)).get_file() if m is StandardMaterial3D and (m as StandardMaterial3D).albedo_texture != null else "") if m != null else ""
+
 func _apply_one(t: String) -> void:
 	var env := _env()
+	if t.begins_with("notex:"): # hide everything drawn with a texture whose name contains the text
+		for ch in main.terrain_objects_root.get_children():
+			if ch is MeshInstance3D and _tex_name(ch).contains(t.trim_prefix("notex:")):
+				_sv(ch, "visible", false)
+		return
 	match t:
 		"base":
 			pass
 		"no_sky":
 			_sv(env, "background_mode", Environment.BG_COLOR)
 			_sv(env, "background_color", Color(0.5, 0.65, 0.85))
+		"cull_back":
+			for m in main._terrain_textured_mats:
+				_sv(m, "cull_mode", BaseMaterial3D.CULL_BACK)
 		"no_fog":
 			_sv(env, "fog_enabled", false)
 		"tonemap_linear":
