@@ -1022,8 +1022,8 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
     std::cout << "Roof impact broken=" << impact.second.first << " deformed=" << impact.second.second << std::endl;
 }
 
-// The dedicated angle-hold mode should sustain a powered slide even after
-// steering is centred, transfer on opposite lock and release on throttle lift.
+// Drift mode should hold the chosen angle while steering is held, transfer on
+// opposite lock and straighten up once the steering is centred.
 static void verifyDriftHold(const std::string& path, const std::string& gm,
                             const std::string& tq, const std::string& in)
 {
@@ -1056,8 +1056,8 @@ static void verifyDriftHold(const std::string& path, const std::string& gm,
         int onTarget = 0;
         for (int t = 0; t < 1000; ++t)
         {
-            const float cmd = t < 80 ? -1.f : (t >= 480 && t < 560 ? 1.f : 0.f);
-            car.SetSteering(src == SteerInput::Analog ? .85f * cmd : cmd, src);
+            const float cmd = t < 480 ? -1.f : (t < 830 ? 1.f : 0.f);
+            car.SetSteering(cmd, src);
             car.SetThrottle(t < 830 ? 1.f : 0.f);
             w.StepExactSubsteps(20);
             const float slip = car.GetSlipAngleDeg();
@@ -1076,7 +1076,8 @@ static void verifyDriftHold(const std::string& path, const std::string& gm,
         assert(car.GetBrokenBeamCount() == 0);
         car.SetThrottle(1.f);
         car.SetSteering(-1.f, src);
-        w.StepExactSubsteps(900);
+        w.StepExactSubsteps(1600); // a steering-only entry takes about half a second
+        std::cout << "  re-entry target=" << car.GetDriftTarget() << " kmh=" << car.GetSpeedKmh() << std::endl;
         assert(car.GetDriftTarget() > 5.f);
         car.SetDriftAssist(0);
         assert(car.GetDriftTarget() == 0.f && car.GetDriftSteerCorrection() == 0.f);

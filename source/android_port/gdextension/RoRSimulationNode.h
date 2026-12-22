@@ -213,7 +213,7 @@ public:
     void set_brake(double value);
     void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
-    // Drift assist 0 = off, 1 = light, 2 = strong, 3 = angle hold (applied to the active actor; re-apply after spawn / switch)
+    // Drift assist 0 = off, 1 = light, 2 = strong, 3 = drift mode (applied to the active actor; re-apply after spawn / switch)
     void set_drift_assist(int mode);
     void set_drift_angle(double degrees);
     int  get_drift_assist() const;

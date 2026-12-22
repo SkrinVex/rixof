@@ -772,7 +772,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_drift_assist.add_theme_font_size_override("font_size", 14)
 		main._style_button(main.btn_drift_assist, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
 		main.btn_drift_assist.pressed.connect(func():
-			main.drift_assist_mode = (main.drift_assist_mode + 1) % (Main.DRIFT_HOLD + 1)
+			main.drift_assist_mode = 0 if main.drift_assist_mode == Main.DRIFT_HOLD else Main.DRIFT_HOLD
 			main.sim_node.set_drift_angle(main.drift_angle)
 			main.sim_node.set_drift_assist(main.drift_assist_mode)
 			main._save_persistent_settings()
@@ -1274,13 +1274,12 @@ func _refresh_settings_labels() -> void:
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_drift_assist != null:
-		var da_names := [Loc.t("Off", "Выкл"), Loc.t("Light", "Лёгкий"), Loc.t("Strong", "Сильный"), Loc.t("Angle hold", "Удержание угла")]
-		main.btn_drift_assist.text = Loc.t("Drift assist", "Ассистент дрифта") + ": " + str(da_names[clampi(main.drift_assist_mode, 0, Main.DRIFT_HOLD)])
+		main.btn_drift_assist.text = Loc.t("Drift mode", "Дрифт-режим") + ": " + (Loc.t("ON", "ВКЛ") if main.drift_assist_mode == Main.DRIFT_HOLD else Loc.t("OFF", "ВЫКЛ"))
 		_drift_row.visible = main.drift_assist_mode == Main.DRIFT_HOLD
 		_drift_hint.visible = _drift_row.visible
 		_drift_hint.text = Loc.t(
-			"Above 30 km/h, hold the throttle and turn sharply. Centre the steering to hold the slide. Steer the other way to switch sides. Lift off to exit.",
-			"После 30 км/ч держи газ и резко поверни. Отпусти руль для удержания угла. Для перекладки поверни в другую сторону. Для выхода отпусти газ.")
+			"From 30 km/h, hold the throttle and turn hard, or tap the handbrake in a bend. Steering sets the angle, up to the value above. Steer the other way to switch sides. Centre the steering or lift off to straighten up.",
+			"От 30 км/ч держи газ и резко поверни, или дёрни ручник в повороте. Руль задаёт угол, максимум выбран выше. Руль в другую сторону делает перекладку. Отпусти руль или газ, и машина выровняется.")
 		for i in Main.DRIFT_ANGLES.size():
 			(_drift_row.get_child(i) as Button).button_pressed = Main.DRIFT_ANGLES[i] == main.drift_angle
 	if main.btn_show_fps != null:

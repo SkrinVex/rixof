@@ -72,7 +72,7 @@ A call that runs longer than 60 ms is aborted, so an endless loop cannot freeze 
 |---|---|
 | `vector3 playerPos()`, `vector3 playerDir()`, `vector3 playerVelocity()` | Position, forward direction and velocity (m/s). |
 | `float speedKmh()` | Speed in km/h. |
-| `float driftAngle()` | Degrees between heading and travel; 0 when slow. |
+| `float driftAngle()` | Degrees between heading and travel; 0 when slow, spun past 90° or reversing. |
 | `int damage()` | Damage since start: deformed beams, plus 3 for each broken beam. |
 | `bool isWinter()` | Winter mode is on. |
 | `float groundY(float x, float z)` | Height of the drivable surface. |

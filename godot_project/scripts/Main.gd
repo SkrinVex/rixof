@@ -331,7 +331,7 @@ var section_config_choice: Dictionary = {} # "<family id>/<config id>" -> sectio
 var garage_config_cards: Array = [] # garage step-2 card index -> {"c_idx": int, "section": String}
 # Adaptive mechanism menu (cranes, excavators, loaders...): grouped layout of the commands panel
 var mech_panel_auto_open: bool = false # Settings: open the mechanism panel when entering such a vehicle (off by default: keeps previews/screenshots clean)
-const DRIFT_HOLD := 3
+const DRIFT_HOLD := 3 # Native drift mode. 0 = off; levels 1 and 2 are no longer offered.
 const DRIFT_ANGLES := [20, 25, 30, 35, 40]
 var drift_assist_mode: int = 0
 var drift_angle := 35

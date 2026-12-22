@@ -26,10 +26,9 @@ func _run() -> void:
 	game.set_process(false)
 	var sim := game.sim_node
 	var row := game.tab_gameplay.get_node("DriftAngles") as HBoxContainer
-	check(game.drift_assist_mode == 0 and not row.visible, "Angle hold is opt-in")
-	for mode in [1, 2, 3]:
-		game.btn_drift_assist.pressed.emit()
-		check(sim.get_drift_assist() == mode and row.visible == (mode == 3), "Cycle to mode %d" % mode)
+	check(game.drift_assist_mode == 0 and not row.visible, "Drift mode is opt-in")
+	game.btn_drift_assist.pressed.emit()
+	check(sim.get_drift_assist() == 3 and row.visible, "One press enables drift mode")
 	check((row.get_child(3) as Button).button_pressed, "35 degree default")
 	var preset := row.get_child(1) as Button
 	preset.button_pressed = true
@@ -60,20 +59,21 @@ func _run() -> void:
 		sim.step_exact_substeps(20)
 	check(sim.get_speed_kmh() >= 80.0, "Launch without turning")
 	game._apply_steering_input(true, false, 0, 0, true)
-	sim.step_exact_substeps(1200)
-	game._apply_steering_input(false, false, 0, 0)
-	sim.step_exact_substeps(4000)
+	sim.step_exact_substeps(5200)
 	var t: Dictionary = sim.get_telemetry_dict()
 	check(absf(float(t.get("drift_target_deg", 0)) - 25.0) < 0.1, "Selected angle reaches native controller")
-	check(absf(float(t.get("slip_angle_deg", 0)) - 25.0) < 5.0, "Hold after touch release")
+	check(absf(float(t.get("slip_angle_deg", 0)) - 25.0) < 5.0, "Hold the angle while steering")
 	game._damage_poll_counter = 5
 	game._process(1.0 / 60)
 	check(game.telemetry_label.text.contains("°"), "Live angle appears in HUD")
+	game._apply_steering_input(false, false, 0, 0)
+	sim.step_exact_substeps(5000)
+	check(absf(sim.get_telemetry_dict().slip_angle_deg) < 6.0 and sim.get_telemetry_dict().drift_target_deg == 0, "Centred steering straightens up on full throttle")
 	check(game._spawn_additional_vehicle(0, 0), "Spawn second vehicle")
 	check(sim.get_chassis_telemetry_for(0).drift_assist == 0 and sim.get_chassis_telemetry_for(0).drift_target_deg == 0, "Parked vehicle releases assist")
 	check(sim.get_chassis_telemetry_for(1).drift_assist == 3 and sim.get_chassis_telemetry_for(1).drift_target_deg == 0, "New driver starts without a stale slide")
 	game.btn_drift_assist.pressed.emit()
-	check(sim.get_drift_assist() == 0 and not row.visible, "Disable angle hold")
+	check(sim.get_drift_assist() == 0 and not row.visible, "Disable drift mode")
 	game.queue_free()
 	await process_frame
 	print("Drift failures ", failures)

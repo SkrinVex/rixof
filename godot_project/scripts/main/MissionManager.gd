@@ -484,7 +484,7 @@ func api_drift() -> float:
 	if f.length() < 0.1:
 		return 0.0
 	var a := rad_to_deg(absf(f.normalized().angle_to(v.normalized())))
-	return 180.0 - a if a > 90.0 else a
+	return 0.0 if a > 90.0 else a # a spin or reversing is not a drift
 
 
 func api_damage() -> int:

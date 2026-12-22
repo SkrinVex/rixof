@@ -615,7 +615,7 @@ public:
     const MechanismProbeResult& GetMechanismProbe() const;
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
-    // Drift assist (0 = off, 1 = light, 2 = strong, 3 = angle hold). Physics-rate countersteer + spin protection for the
+    // Drift assist (0 = off, 1 = light, 2 = strong, 3 = drift mode). Physics-rate countersteer + spin protection for the
     // locally driven actor; mode 0 is bit-identical to no assist.
     void  SetDriftAssist(int mode);
     void  SetDriftAngle(float degrees);
@@ -937,6 +937,13 @@ public:
         float target = 0.f;
         float yawAccel = 0.f;
         float contactTime = 0.f;
+        float hardTime = 0.f;    // full throttle with hard steering held
+        float neutralTime = 0.f; // steering centred during a slide
+        float offGas = 0.f;
+        float lastOffGas = 0.f;
+        float pathAccel = 0.f;   // sideways help that makes the steering set the arc, m/s²
+        float pathRate = 0.f;    // filtered turn rate of the velocity, rad/s, + = left
+        float lastVelX = 0.f, lastVelZ = 0.f;
     } m_drift_hold;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
@@ -1144,7 +1151,7 @@ private:
     void UpdatePlayerSteering();
     void UpdateDriftAssist();
     bool UpdateDriftHold(float speed, bool active);
-    void ApplyDriftYaw(float acceleration);
+    void ApplyDriftForces(float yawAccel, float pathGoal);
     void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();

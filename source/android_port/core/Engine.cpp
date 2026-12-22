@@ -458,7 +458,14 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
         if (!m_engine_is_electric && m_auto_mode == SimGearboxMode::AUTO && (m_autoselect == DRIVE || m_autoselect == TWO) && m_cur_gear > 0)
         {
-            if ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||
+            // In drift mode spinning wheels must not run the box up to top gear at 40 km/h.
+            // Hold the gear until the road speed itself is worth the next one.
+            const bool holdGear = m_actor->GetDriftAssist() == 3 && m_cur_gear < m_num_gears &&
+                std::max(velocity, m_actor->GetSpeedMs()) / std::max(.05f, m_actor->ar_wheels[0].wh_radius) * RAD_PER_SEC_TO_RPM *
+                    m_gear_ratios[m_cur_gear + 1] < m_engine_max_rpm * .82f;
+            if (holdGear && m_cur_engine_rpm > m_engine_max_rpm - 100.0f)
+                ;
+            else if ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||
                 m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] > m_engine_max_rpm - 100.0f)
             {
                 if ((m_autoselect == DRIVE && m_cur_gear < m_num_gears && m_cur_clutch > 0.99f) ||
@@ -549,7 +556,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                 }
             }
 
-            if (newGear < m_cur_gear && m_kickdown_delay_counter > 0)
+            if ((newGear < m_cur_gear && m_kickdown_delay_counter > 0) || (holdGear && newGear > m_cur_gear))
                 newGear = m_cur_gear;
             m_kickdown_delay_counter = std::max(0, m_kickdown_delay_counter - 1);
 

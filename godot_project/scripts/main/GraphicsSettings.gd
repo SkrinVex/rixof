@@ -38,7 +38,8 @@ func _load_persistent_settings() -> void:
 		# Migration 1: builds before 1.5.2 saved auto-open = ON as the old default; switch it off once.
 		if int(cfg.get_value("general", "settings_migration", 0)) < 1:
 			main.mech_panel_auto_open = false
-		main.drift_assist_mode = clampi(int(cfg.get_value("gameplay", "drift_assist", 0)), 0, Main.DRIFT_HOLD)
+		# The former light / strong levels are now the single drift mode.
+		main.drift_assist_mode = Main.DRIFT_HOLD if int(cfg.get_value("gameplay", "drift_assist", 0)) > 0 else 0
 		var drift_angle := int(cfg.get_value("gameplay", "drift_angle", 35))
 		main.drift_angle = drift_angle if drift_angle in Main.DRIFT_ANGLES else 35
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))

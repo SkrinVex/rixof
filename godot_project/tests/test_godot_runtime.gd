@@ -2196,8 +2196,13 @@ func _wait_for_hold(main: Node, key: int) -> void:
 	# Production uses monotonic milliseconds. Simulated frame delta can run
 	# ahead of the actual touch timer in a headless run.
 	var deadline := Time.get_ticks_msec() + 500
-	while int(main._mech_hold_keys.get(0, -1)) != key and Time.get_ticks_msec() < deadline:
+	# A software-rendered frame can outlast the deadline by itself, so also give
+	# the game a few frames to process the touch.
+	var frames := 0
+	while int(main._mech_hold_keys.get(0, -1)) != key and (Time.get_ticks_msec() < deadline or frames < 6):
+		frames += 1
 		await process_frame
+	print("  hold wait: %d frames, %d ms" % [frames, Time.get_ticks_msec() - deadline + 500])
 
 
 func _test_touch_mechanism_panel(main: Node, holds: Array) -> void:
