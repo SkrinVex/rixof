@@ -420,6 +420,8 @@ func _build_sandbox_overlays() -> void:
 			"drive_range": main.sim_node.toggle_transfer_range()
 			"drive_wheels": main.sim_node.cycle_differentials(false)
 			"drive_axles": main.sim_node.cycle_differentials(true)
+			"drive_tc": main.sim_node.toggle_traction_control()
+			"drive_abs": main.sim_node.toggle_anti_lock_brake()
 		main.configurator_ui.refresh_drivetrain(main.sim_node.get_drivetrain_state())
 		main.radial_menu.set_drivetrain_state(main.sim_node.get_drivetrain_state())
 	)

@@ -380,6 +380,7 @@ bool Actor::LoadFromTruckText(
     m_has_command_beams = false;
     ar_engine.reset();
     tc_mode = false;
+    tc_notoggle = false;
     tc_pulse_state = false;
     tc_timer = 0.0f;
     tc_pulse_time = 0.0005f;
@@ -387,6 +388,7 @@ bool Actor::LoadFromTruckText(
     tc_wheelslip_constant = 0.25f;
     m_tractioncontrol = false;
     alb_mode = false;
+    alb_notoggle = false;
     alb_pulse_state = false;
     alb_timer = 0.0f;
     alb_pulse_time = 0.0005f;
@@ -1116,6 +1118,7 @@ bool Actor::LoadFromTruckText(
                     StringUtil::toLowerCase(low);
                     if (low.find("off") != std::string::npos) alb_mode = false;
                     else if (low.find("on") != std::string::npos) alb_mode = true;
+                    if (low.find("notoggle") != std::string::npos) alb_notoggle = true;
                 }
             }
             continue;
@@ -1136,6 +1139,7 @@ bool Actor::LoadFromTruckText(
                     StringUtil::toLowerCase(low);
                     if (low.find("off") != std::string::npos) tc_mode = false;
                     else if (low.find("on") != std::string::npos) tc_mode = true;
+                    if (low.find("notoggle") != std::string::npos) tc_notoggle = true;
                 }
             }
             continue;

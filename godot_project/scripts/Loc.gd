@@ -771,6 +771,7 @@ const VAL_EN_TO_RU := {
 	"FAR (130m)": "ДАЛЕКО (130м)",
 	"OFF (AUTO-HIDDEN)": "ВЫКЛ (АВТО)",
 	"AUTOMATIC": "АВТОМАТ",
+	"SEMI-AUTO": "ПОЛУАВТОМАТ",
 	"MANUAL + CLUTCH": "МЕХАНИКА + СЦЕПЛ.",
 	"STATIC": "СТАТИЧНАЯ",
 	"DYNAMIC": "ДИНАМИЧНАЯ",

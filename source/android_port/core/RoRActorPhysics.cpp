@@ -604,6 +604,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         {
             w.wh_nodes[j]->nd_tread_load = treadLoad;
             w.wh_nodes[j]->nd_lateral_speed = lateral;
+            w.wh_nodes[j]->nd_ror_tyre = ar_ror_tyres;
         }
     }
 
@@ -1204,6 +1205,29 @@ void Actor::ApplyTransferDrive()
     m_num_proped_wheels = 0;
     for (int i = 0; i < ar_num_wheels; ++i)
         if (ar_wheels[i].wh_propulsed != WheelPropulsion::NONE) m_proped_wheel_pairs[m_num_proped_wheels++] = i;
+}
+
+void Actor::ToggleTractionControl()
+{
+    if (!CanToggleTractionControl()) return;
+    tc_mode = !tc_mode;
+    if (tc_mode && tc_ratio <= 1.0f) // no usable 'TractionControl' line in the truck file
+    {
+        tc_ratio = 2.5f;
+        tc_pulse_time = 1.0f / 1800.0f;
+    }
+}
+
+void Actor::ToggleAntiLockBrake()
+{
+    if (!CanToggleAntiLockBrake()) return;
+    alb_mode = !alb_mode;
+    if (alb_mode && alb_ratio <= 1.0f)
+    {
+        alb_ratio = 3.5f;
+        alb_minspeed = 12.0f / 3.6f;
+        alb_pulse_time = 1.0f / 1500.0f;
+    }
 }
 
 void Actor::ToggleTransferMode()

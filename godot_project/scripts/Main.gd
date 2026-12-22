@@ -378,7 +378,11 @@ var steering_sensitivity: float = 1.0
 var ui_scale_auto: bool = true
 var ui_scale_manual: float = 1.0
 var ui_scale_effective: float = 1.0
-var gearbox_mode: int = 0 # 0=AUTO, 2=MANUAL
+var gearbox_mode: int = 0 # 0=AUTO, 1=SEMI-AUTO (own gears, automatic clutch), 2=MANUAL
+var ror_tyres := false # tyre friction of the original Rigs of Rods
+var brake_reverses := false # holding the brake at a standstill engages reverse (upstream "arcade controls")
+var btn_ror_tyres: Button
+var btn_brake_reverses: Button
 var auto_start_engine: bool = true
 # 0 = VSync (display refresh rate, no tearing, lowest power on phones)
 const FRAME_LIMITS := [0, 30, 60, 120, 240]
@@ -3170,9 +3174,9 @@ func _update_touch_controls_visibility() -> void:
 	if btn_gas != null: btn_gas.visible = show_touch
 	if btn_brake != null: btn_brake.visible = show_touch
 	btn_handbrake.visible = show_touch
-	manual_gears_box.visible = show_touch and (gearbox_mode == 2)
+	manual_gears_box.visible = show_touch and (gearbox_mode > 0)
 	btn_clutch.visible = show_touch and (gearbox_mode == 2)
-	btn_reverse.visible = show_touch and (gearbox_mode != 2)
+	btn_reverse.visible = show_touch and (gearbox_mode == 0)
 	_update_gauge_cluster_visibility()
 	_update_status_pill_display()
 	if freecam_overlay != null:
@@ -3286,7 +3290,7 @@ func _refresh_gamepad_labels() -> void:
 		var standard := gamepad_layout == 0
 		_binding_rows(pad_guide, "Driving", [
 			["Left stick", "Steer"], ["RT / LT", "Accelerate / brake"], ["A / Cross", "Parking brake"],
-			["B / X" if standard else "RB / LB", "Shift up / down in manual"],
+			["B / X" if standard else "RB / LB", Loc.t("Shift up / down (semi-auto, manual)", "Передача выше / ниже (полуавтомат, механика)")],
 			["LB" if standard else "Right stick down", "Clutch"], ["X", "Reverse in automatic"],
 			["D-pad ← / →", "Turn signals"], ["D-pad ↑ / ↓", "Hazards / ignition"], ["R3", "Reset vehicle"]])
 		_binding_rows(pad_guide, "Camera and time", [
@@ -3765,10 +3769,12 @@ func _toggle_radial_menu(show_menu: bool) -> void:
 		_sync_radial_state()
 
 func _on_radial_action(action_id: String) -> void:
-	if action_id in ["drive_mode", "drive_range", "drive_wheels", "drive_axles"]:
+	if action_id in ["drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs"]:
 		match action_id:
 			"drive_mode": sim_node.toggle_transfer_mode()
 			"drive_range": sim_node.toggle_transfer_range()
+			"drive_tc": sim_node.toggle_traction_control()
+			"drive_abs": sim_node.toggle_anti_lock_brake()
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
 		return
@@ -5041,22 +5047,22 @@ func _input(event: InputEvent) -> void:
 				JOY_BUTTON_Y:
 					_cycle_camera()
 				JOY_BUTTON_B:
-					if gamepad_layout == 0 and gearbox_mode == 2:
+					if gamepad_layout == 0 and gearbox_mode > 0:
 						sim_node.shift_up()
 						is_reverse_engaged = (sim_node.get_current_gear() < 0)
 				JOY_BUTTON_X:
-					if gearbox_mode == 2 and gamepad_layout == 0:
+					if gearbox_mode > 0 and gamepad_layout == 0:
 						sim_node.shift_down()
 						is_reverse_engaged = (sim_node.get_current_gear() < 0)
-					elif gearbox_mode != 2:
+					elif gearbox_mode == 0:
 						is_reverse_engaged = !is_reverse_engaged
 						sim_node.set_reverse(is_reverse_engaged)
 				JOY_BUTTON_RIGHT_SHOULDER:
-					if gearbox_mode == 2:
+					if gearbox_mode > 0:
 						sim_node.shift_up()
 						is_reverse_engaged = (sim_node.get_current_gear() < 0)
 				JOY_BUTTON_LEFT_SHOULDER:
-					if gearbox_mode == 2 and gamepad_layout == 1:
+					if gearbox_mode > 0 and gamepad_layout == 1:
 						sim_node.shift_down()
 						is_reverse_engaged = (sim_node.get_current_gear() < 0)
 				JOY_BUTTON_DPAD_LEFT:
@@ -5320,14 +5326,14 @@ func _input(event: InputEvent) -> void:
 				_refresh_signals_ui()
 			elif ke.keycode == KEY_Q and not move_vehicle_mode and camera_mode != View.FREE:
 				btn_gearbox_mode.pressed.emit()
-			elif gearbox_mode != 2 and camera_mode != View.FREE and not move_vehicle_mode and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
+			elif gearbox_mode == 0 and camera_mode != View.FREE and not move_vehicle_mode and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
 				is_reverse_engaged = !is_reverse_engaged
 				sim_node.set_reverse(is_reverse_engaged)
 				_show_hud_toast("REVERSE GEAR (R)" if is_reverse_engaged else "DRIVE GEAR (D)", 1.1)
-			elif gearbox_mode == 2 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_X:
+			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_X:
 				sim_node.shift_up()
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
-			elif gearbox_mode == 2 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_Z:
+			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_Z:
 				sim_node.shift_down()
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
 	elif event is InputEventScreenDrag:
@@ -5548,6 +5554,22 @@ func _apply_steering_input(left: bool, right: bool, mobile: float, stick: float,
 	sim_node.set_steering(steer, source)
 	return steer
 
+## Pedals to the simulation. With brake_reverses the brake held at a standstill engages reverse, and in
+## reverse the two pedals swap, so the brake always drives backwards and the gas forwards.
+func _apply_pedals(gas: float, brake: float) -> void:
+	if brake_reverses and gearbox_mode < 2 and sim_node.is_engine_running() and not sim_node.get_cruise_control_state().get("enabled", false):
+		var backwards: bool = sim_node.get_current_gear() < 0
+		if sim_node.get_speed_kmh() < 3.6 and (gas > 0.5) != (brake > 0.5) and (brake > 0.5) != backwards:
+			backwards = not backwards
+			is_reverse_engaged = backwards
+			sim_node.set_reverse(backwards)
+		if backwards:
+			sim_node.set_throttle(brake)
+			sim_node.set_brake(gas)
+			return
+	sim_node.set_throttle(gas)
+	sim_node.set_brake(brake)
+
 func _gather_driving_inputs(delta: float) -> void:
 	var left := false
 	var right := false
@@ -5636,8 +5658,7 @@ func _gather_driving_inputs(delta: float) -> void:
 					_apply_camera_drag(Vector2(rx * 360.0 * delta, 0.0))
 
 	var steer := _apply_steering_input(left, right, mobile_steer, stick_steer, touch_button)
-	sim_node.set_throttle(gas)
-	sim_node.set_brake(brake)
+	_apply_pedals(gas, brake)
 	if gearbox_mode == 2:
 		sim_node.set_clutch(clutch)
 	var clutch_active: bool = (_touch_clutch_id != -999 or clutch > 0.01)

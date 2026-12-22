@@ -321,7 +321,7 @@ func _build_pc_controls_tab() -> void:
 	_binding_rows(guide, "Driving", [
 		["↑ / ↓ or W / S", "Accelerate / brake"], ["← / → or A / D", "Steer"],
 		["B or Z (Auto)", "Toggle reverse in automatic"],
-		["Shift", "Clutch"], ["X / Z", "Shift up / down in manual"], ["Q", "Change gearbox mode"],
+		["Shift", "Clutch"], ["X / Z", Loc.t("Shift up / down (semi-auto, manual)", "Передача выше / ниже (полуавтомат, механика)")], ["Q", "Change gearbox mode"],
 		["Space", "Hold parking brake"], ["P", "Toggle parking brake"], ["V", "Ignition / starter"],
 		["N", "Headlights"], ["H", "Horn"], ["K", "Cruise control"],
 		["T", "Tow rope / cargo ties"], ["L", Loc.t("Hooks / ropes or hold for live repair", "Крюки / тросы или удерживать для ремонта")],
@@ -513,6 +513,20 @@ func _select_settings_tab(tab_idx: int) -> void:
 		var bg_a: float = 0.78 if main.active_settings_tab in [1, 5] else 0.92
 		main._style_panel(main.settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
 
+func _gameplay_button(id: String, pressed: Callable) -> Button:
+	var b := Button.new()
+	b.name = id
+	b.custom_minimum_size = Vector2(0, 44)
+	b.add_theme_font_size_override("font_size", 14)
+	main._style_button(b, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+	b.pressed.connect(func():
+		pressed.call()
+		main._save_persistent_settings()
+		_refresh_settings_labels()
+	)
+	main.tab_gameplay.add_child(b)
+	return b
+
 func _build_analog_pedals_ui_and_toggle() -> void:
 	var analog_script := preload("res://scripts/AnalogPedal.gd")
 
@@ -551,6 +565,14 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_analog_pedals)
+	if main.btn_ror_tyres == null and main.tab_gameplay != null:
+		main.btn_ror_tyres = _gameplay_button("BtnRorTyres", func():
+			main.ror_tyres = not main.ror_tyres
+			for i in main.sim_node.get_vehicle_count():
+				main.sim_node.set_actor_ror_tyres(i, main.ror_tyres))
+		main.btn_ror_tyres.tooltip_text = Loc.t("Rigs of Rods: tyres slide earlier and the slide can be held on the gas. Rixof: more side grip.",
+			"Rigs of Rods: шины срываются раньше, занос держится газом. Rixof: крепче держат вбок.")
+		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
 	if main.btn_live_repair == null and main.tab_gameplay != null:
 		main.btn_live_repair = Button.new()
 		main.btn_live_repair.name = "BtnLiveRepair"
@@ -1240,7 +1262,10 @@ func _refresh_settings_labels() -> void:
 		main.vol_slider.value = main.sound_volume * 100.0
 	if main.btn_language != null:
 		main.btn_language.text = "ЯЗЫК: РУССКИЙ" if main.language_code == "ru" else "LANGUAGE: ENGLISH"
-	main.btn_gearbox_mode.text = "GEARBOX: " + ("MANUAL + CLUTCH" if main.gearbox_mode == 2 else "AUTOMATIC")
+	main.btn_gearbox_mode.text = "GEARBOX: " + ["AUTOMATIC", "SEMI-AUTO", "MANUAL + CLUTCH"][main.gearbox_mode]
+	if main.btn_ror_tyres != null:
+		main.btn_ror_tyres.text = Loc.t("TYRES: ", "РЕЗИНА: ") + ("RIGS OF RODS" if main.ror_tyres else "RIXOF")
+		main.btn_brake_reverses.text = Loc.t("BRAKE ENGAGES REVERSE: ", "ТОРМОЗ ВКЛЮЧАЕТ ЗАДНЮЮ: ") + (Loc.t("ON", "ВКЛ") if main.brake_reverses else Loc.t("OFF", "ВЫКЛ"))
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")
 	if main.btn_analog_pedals != null:
 		main.btn_analog_pedals.text = "ANALOG GAS & BRAKE: " + ("ON" if main.analog_pedals else "OFF")

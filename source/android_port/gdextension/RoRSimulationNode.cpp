@@ -139,6 +139,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("is_actor_networked", "actor_idx"), &RoRSimulationNode::is_actor_networked);
     ClassDB::bind_method(D_METHOD("set_actor_tyre_load_sensitivity", "actor_idx", "enabled"), &RoRSimulationNode::set_actor_tyre_load_sensitivity);
     ClassDB::bind_method(D_METHOD("get_actor_tyre_load_sensitivity", "actor_idx"), &RoRSimulationNode::get_actor_tyre_load_sensitivity);
+    ClassDB::bind_method(D_METHOD("set_actor_ror_tyres", "actor_idx", "enabled"), &RoRSimulationNode::set_actor_ror_tyres);
+    ClassDB::bind_method(D_METHOD("get_actor_ror_tyres", "actor_idx"), &RoRSimulationNode::get_actor_ror_tyres);
+    ClassDB::bind_method(D_METHOD("toggle_traction_control"), &RoRSimulationNode::toggle_traction_control);
+    ClassDB::bind_method(D_METHOD("toggle_anti_lock_brake"), &RoRSimulationNode::toggle_anti_lock_brake);
     ClassDB::bind_method(D_METHOD("is_actor_network_proxy", "actor_idx"), &RoRSimulationNode::is_actor_network_proxy);
     ClassDB::bind_method(D_METHOD("get_actor_net_signature", "actor_idx"), &RoRSimulationNode::get_actor_net_signature);
     ClassDB::bind_method(D_METHOD("pack_actor_net_state", "actor_idx", "timestamp_ms"), &RoRSimulationNode::pack_actor_net_state);
@@ -1052,6 +1056,23 @@ bool RoRSimulationNode::is_actor_networked(int actor_idx) const
     sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && (a->IsNetworked() || a->m_traffic);   // traffic: never driven / switched to / grabbed by the player
+}
+
+void RoRSimulationNode::set_actor_ror_tyres(int actor_idx, bool enabled)
+{
+    sync_step();
+    if (auto* a = m_world.GetActorAt(actor_idx))
+    {
+        if (a->ar_ror_tyres != enabled) a->WakeParked();
+        a->ar_ror_tyres = enabled;
+    }
+}
+
+bool RoRSimulationNode::get_actor_ror_tyres(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_ror_tyres;
 }
 
 void RoRSimulationNode::set_actor_tyre_load_sensitivity(int actor_idx, bool enabled)
@@ -3153,6 +3174,10 @@ Dictionary RoRSimulationNode::get_drivetrain_state() const
     Dictionary state;
     const auto* actor = m_world.GetActor();
     if (!actor || !actor->HasEngine() || actor->ar_num_wheels == 0) return state;
+    state["tc"] = actor->tc_mode;
+    state["switch_tc"] = actor->CanToggleTractionControl();
+    state["abs"] = actor->alb_mode;
+    state["switch_abs"] = actor->CanToggleAntiLockBrake();
     const auto& tc = actor->m_transfer_case;
     state["drive"] = String(actor->GetDrivetrainString().c_str());
     state["transfer_case"] = bool(tc);
@@ -3178,6 +3203,18 @@ Dictionary RoRSimulationNode::get_drivetrain_state() const
     addDiffs(actor->m_wheel_diffs, actor->m_num_wheel_diffs, "wheel_modes", "switch_wheels");
     addDiffs(actor->m_axle_diffs, actor->GetInterAxleCount(), "axle_modes", "switch_axles");
     return state;
+}
+
+void RoRSimulationNode::toggle_traction_control()
+{
+    sync_step();
+    if (auto* actor = m_world.GetActor()) actor->ToggleTractionControl();
+}
+
+void RoRSimulationNode::toggle_anti_lock_brake()
+{
+    sync_step();
+    if (auto* actor = m_world.GetActor()) actor->ToggleAntiLockBrake();
 }
 
 void RoRSimulationNode::toggle_transfer_mode()

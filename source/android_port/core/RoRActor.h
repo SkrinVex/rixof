@@ -616,6 +616,11 @@ public:
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
     float GetSlipAngleDeg() const;
+    // Driving aids. A vehicle whose author gave it none gets standard ones when they are switched on.
+    bool  CanToggleTractionControl() const { return ar_engine && ar_num_wheels > 0 && !tc_notoggle; }
+    bool  CanToggleAntiLockBrake() const { return ar_num_wheels > 0 && !alb_notoggle; }
+    void  ToggleTractionControl();
+    void  ToggleAntiLockBrake();
     void  UpdatePhysicsOrigin();
     void  CalcNodeConnectivityGraph();
 
@@ -706,6 +711,7 @@ public:
     float                      tc_pulse_time = 0.0005f;
     float                      tc_ratio = 1.0f;
     float                      tc_wheelslip_constant = 0.25f;
+    bool                       tc_notoggle = false;
     bool                       m_tractioncontrol = false;
 
     bool                       alb_mode = false;
@@ -714,6 +720,7 @@ public:
     float                      alb_pulse_time = 0.0005f;
     float                      alb_minspeed = 0.0f;
     float                      alb_ratio = 1.0f;
+    bool                       alb_notoggle = false;
     bool                       m_antilockbrake = false;
 
     // Hydros & Steering
@@ -879,6 +886,7 @@ public:
     // Non-upstream tread pressure limit on tyre contact force. Off by default
     // so RoR mods handle as upstream; kept across SoftReset.
     bool                            ar_tyre_load_sensitivity = false;
+    bool                            ar_ror_tyres = false; // tyre friction of upstream Rigs of Rods: slides earlier, wider and longer
     float                           ar_speedo_max_kph = 140.0f;
     std::vector<float>              ar_wheel_pressure;
     std::vector<bool>               ar_wheel_punctured;

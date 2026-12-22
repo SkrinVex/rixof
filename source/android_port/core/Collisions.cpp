@@ -1156,7 +1156,19 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
                                     (node->nd_tyre_node ? node->nd_axle_grip * TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
             const float msGreaction = gm->ms * Greaction;
 
-            if (dt > 1e-6f && Greaction > 0.0f)
+            // The explicit form below is only stable at the full 2 kHz rate.
+            if (node->nd_ror_tyre && node->nd_tyre_node && Greaction > 0.0f && dt <= PHYSICS_DT * 1.01f)
+            {
+                // Upstream Rigs of Rods: static friction with a little smoothing, then the Stribeck curve.
+                if (slipv < gm->va && slipf.squaredLength() <= msGreaction * msGreaction)
+                    force += Freaction * normal - msGreaction * (1.0f - approx_exp(-slipv / gm->va)) * slip - slipf;
+                else
+                {
+                    const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
+                    force += Freaction * normal - (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction * slip;
+                }
+            }
+            else if (dt > 1e-6f && Greaction > 0.0f)
             {
                 // Exact single-step implicit Coulomb/Stribeck friction:
                 // compute predicted tangential velocity without friction and oppose it up to friction limit,

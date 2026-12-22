@@ -515,6 +515,17 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                     newGear--;
                 }
             }
+            // Kickdown on part throttle: pressing the pedal further than lately drops one gear
+            else if (avgAcc50 > 0.4f && acc < 0.8f && acc > avgAcc50 + 0.1f && m_cur_engine_rpm < m_engine_min_rpm + m_half_rpm_range)
+            {
+                const float reach = avgAcc50 > 0.6f ? m_half_rpm_range : m_one_third_rpm_range;
+                if (newGear > 1 && m_cur_wheel_revolutions * m_gear_ratios[newGear] < m_engine_min_rpm + reach &&
+                    getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[newGear]) * m_gear_ratios[newGear] >
+                    getEnginePower(m_cur_wheel_revolutions * m_gear_ratios[newGear + 1]) * m_gear_ratios[newGear + 1])
+                {
+                    newGear--;
+                }
+            }
             else if (m_cur_gear < (m_autoselect == TWO ? std::min(2, m_num_gears) : m_num_gears) &&
                      avgBrake200 < 0.2f && acc < std::min(avgAcc200 + 0.1f, 1.0f) && m_cur_engine_rpm > avgRPM200 - m_full_rpm_range / 20.0f)
             {

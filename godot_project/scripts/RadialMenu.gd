@@ -195,6 +195,11 @@ func set_drivetrain_state(state: Dictionary) -> void:
 			"Split": hint = "Sends equal torque to both sides."
 			"Mixed": hint = " / ".join(modes)
 		_add_drive_item("drive_axles" if between_axles else "drive_wheels", "CENTER DIFF" if between_axles else "WHEEL DIFF", mode.to_upper(), switchable, hint)
+	_add_drive_item("drive_tc", "TC", Loc.t("ON", "ВКЛ") if state.tc else Loc.t("OFF", "ВЫКЛ"), state.switch_tc,
+		Loc.t("Traction control cuts wheelspin. Switch it off to slide on the gas.", "Антипробуксовка. Выключи, чтобы скользить на газу."))
+	_add_drive_item("drive_abs", "ABS", Loc.t("ON", "ВКЛ") if state.abs else Loc.t("OFF", "ВЫКЛ"), state.switch_abs,
+		Loc.t("Keeps the wheels from locking under braking.", "Не даёт колёсам блокироваться при торможении.") if state.switch_abs
+		else Loc.t("Fixed by this vehicle.", "Задано самой машиной."))
 	queue_redraw()
 
 func _add_drive_item(id: String, title: String, value: String, enabled: bool, hint: String) -> void:
@@ -330,7 +335,7 @@ func has_icon_for(id: String) -> bool:
 	return id in [
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
-		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi", "radio",
+		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
@@ -608,7 +613,7 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_arc(p + Vector2(-4.5, 0.0), 5.5, deg_to_rad(60.0), deg_to_rad(300.0), 14, col, sw, true)
 			draw_arc(p + Vector2(4.5, 0.0), 5.5, deg_to_rad(-120.0), deg_to_rad(120.0), 14, col, sw, true)
 			draw_line(p + Vector2(-3.5, 0.0), p + Vector2(3.5, 0.0), col, sw + 0.2, true)
-		"drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles":
+		"drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs":
 			draw_line(p + Vector2(0, -7), p + Vector2(0, 7), col, sw)
 			for y in [-7, 7]:
 				draw_line(p + Vector2(-8, y), p + Vector2(8, y), col, sw)

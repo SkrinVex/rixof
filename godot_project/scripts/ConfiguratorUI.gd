@@ -1056,6 +1056,16 @@ func refresh_drivetrain(dt: Dictionary) -> void:
 		_style_btn(b_ad, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
 		b_ad.pressed.connect(func(): drivetrain_action.emit("drive_axles"))
 		grid.add_child(b_ad)
+	for aid in ["tc", "abs"]:
+		var b := Button.new()
+		b.name = "BtnAid_" + aid
+		b.text = "%s: %s" % [aid.to_upper(), Loc.t("ON", "ВКЛ") if dt.get(aid, false) else Loc.t("OFF", "ВЫКЛ")]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 36)
+		b.disabled = not bool(dt.get("switch_" + aid, false))
+		_style_btn(b, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		b.pressed.connect(func(): drivetrain_action.emit("drive_" + aid))
+		grid.add_child(b)
 	Loc.apply_tree(_drivetrain_box)
 
 

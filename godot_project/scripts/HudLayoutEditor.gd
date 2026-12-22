@@ -177,7 +177,7 @@ func _build_ui() -> void:
 	_btn_gear_preview = _make_btn("", Vector2(96, 32), false)
 	_btn_gear_preview.pressed.connect(func():
 		if _main == null: return
-		_main.gearbox_mode = 2 if _main.gearbox_mode != 2 else 0
+		_main.gearbox_mode = (_main.gearbox_mode + 1) % 3
 		if _main.sim_node != null:
 			_main.sim_node.set_gearbox_mode(_main.gearbox_mode)
 		_main._update_touch_controls_visibility()
@@ -212,9 +212,9 @@ func _active_item_ids() -> Array[String]:
 		elif _main.steering_mode == 0:
 			ids.append("steer_left")
 			ids.append("steer_right")
-		if _main.gearbox_mode == 2:
+		if _main.gearbox_mode > 0:
 			ids.append("gears")
-			ids.append("clutch")
+			if _main.gearbox_mode == 2: ids.append("clutch")
 		else:
 			ids.append("reverse")
 		if int(_main.get("survey_map_pref")) != 0:
@@ -297,9 +297,9 @@ func _sync_all_handles() -> void:
 			_btn_steer_preview.text = "STEER: WHEEL" if _main.steering_mode == 1 else "STEER: BTNS"
 	if _btn_gear_preview != null:
 		if _is_ru():
-			_btn_gear_preview.text = "КПП: МКПП" if _main.gearbox_mode == 2 else "КПП: АВТО"
+			_btn_gear_preview.text = ["КПП: АВТО", "КПП: ПОЛУАВТ.", "КПП: МКПП"][_main.gearbox_mode]
 		else:
-			_btn_gear_preview.text = "GEAR: MANUAL" if _main.gearbox_mode == 2 else "GEAR: AUTO"
+			_btn_gear_preview.text = ["GEAR: AUTO", "GEAR: SEMI", "GEAR: MANUAL"][_main.gearbox_mode]
 	queue_redraw()
 
 func _on_handle_gui_input(id: String, event: InputEvent) -> void:

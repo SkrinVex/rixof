@@ -155,6 +155,10 @@ public:
     bool can_enter_vehicle(int actor_idx) const;
     void set_actor_tyre_load_sensitivity(int actor_idx, bool enabled);
     bool get_actor_tyre_load_sensitivity(int actor_idx) const;
+    void set_actor_ror_tyres(int actor_idx, bool enabled);
+    bool get_actor_ror_tyres(int actor_idx) const;
+    void toggle_traction_control();
+    void toggle_anti_lock_brake();
     bool is_actor_network_proxy(int actor_idx) const;
     Dictionary get_actor_net_signature(int actor_idx) const;
     PackedByteArray pack_actor_net_state(int actor_idx, int timestamp_ms) const;

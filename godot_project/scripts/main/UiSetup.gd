@@ -441,8 +441,11 @@ func _connect_ui_signals() -> void:
 		main.vol_val_label.text = "%d%%" % int(round(main.sound_volume * 100.0))
 	)
 	main.btn_gearbox_mode.pressed.connect(func():
-		main.gearbox_mode = 2 if main.gearbox_mode == 0 else 0
+		main.gearbox_mode = (main.gearbox_mode + 1) % 3
 		main.sim_node.set_gearbox_mode(main.gearbox_mode)
+		main.is_reverse_engaged = main.sim_node.get_current_gear() < 0
+		main._update_touch_controls_visibility()
+		main._save_persistent_settings()
 		main._refresh_settings_labels()
 	)
 	main.btn_gfx_preset.pressed.connect(func():
