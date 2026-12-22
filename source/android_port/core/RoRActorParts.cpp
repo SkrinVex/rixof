@@ -79,11 +79,16 @@ void Actor::SetHandling(Handling h)
         const bool front = hub[i] >= (lo + hi) * .5f;
         m_wheel_front[i] = front;
         const float grip = front ? h.frontGrip : h.rearGrip;
+        float mu = 0.f;
+        for (int k = 0; k < w.wh_num_nodes; ++k)
+            if (w.wh_nodes[k]) mu += w.wh_nodes[k]->friction_coef * grip / w.wh_num_nodes;
+        // Every car gets the same slide whatever tyres its author gave it.
+        const float side = m_drift_on ? Math::Clamp(DriftSideGrip(front) / std::max(.1f, mu), .2f, 1.f) : 1.f;
         for (int k = 0; k < w.wh_num_nodes; ++k)
             if (w.wh_nodes[k])
             {
                 w.wh_nodes[k]->nd_axle_grip = grip;
-                w.wh_nodes[k]->nd_side_grip = DriftSideGrip(front);
+                w.wh_nodes[k]->nd_side_grip = side;
             }
         if (w.wh_braking == WheelBraking::NONE) continue;
         w.wh_brake_scale = front ? h.brakeFront : 1.f - h.brakeFront;

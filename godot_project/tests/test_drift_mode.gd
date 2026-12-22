@@ -77,6 +77,10 @@ func _run() -> void:
 	sim.step_exact_substeps(4000)
 	var on_gas: float = sim.get_telemetry_dict().slip_angle_deg
 	check(on_gas < -18.0 and on_gas > -60.0, "The gas alone keeps the slide open (%d)" % on_gas)
+	var steer := 0.0
+	for w in sim.get_chassis_telemetry_for(0).wheels:
+		steer = maxf(steer, absf(float(w.get("steer_deg", 0.0))))
+	check(steer < 4.0, "Nothing steers for the player (%.1f)" % steer)
 	sim.set_throttle(0)
 	sim.step_exact_substeps(6000)
 	check(absf(sim.get_telemetry_dict().slip_angle_deg) < 10.0, "Lifting closes it (%d)" % sim.get_telemetry_dict().slip_angle_deg)

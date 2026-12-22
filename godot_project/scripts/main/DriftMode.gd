@@ -48,8 +48,8 @@ func toggle() -> void:
 	apply(actor)
 	_store.set_value("drift", _key(slot), slot.custom["drift"])
 	_store.save(PATH)
-	main._show_hud_toast(Loc.t("Drift mode on: lift or brake and turn in, then hold the slide on the gas",
-			"Дрифт-режим: сброс или тормоз и руль — срыв, дальше держи газом") if slot.custom["drift"]
+	main._show_hud_toast(Loc.t("Drift mode on: turn in on a lift or the brake, hold the slide on the gas, catch it with the steering",
+			"Дрифт-режим: руль на сбросе или тормозе — срыв, держи газом, лови обратным рулём") if slot.custom["drift"]
 		else Loc.t("Drift mode off: stock car", "Дрифт-режим выключен: машина стоковая"), 2.8)
 
 

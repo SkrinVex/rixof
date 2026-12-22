@@ -616,8 +616,7 @@ public:
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
     // Drift mode: turns any car into a drift build (rear drive with a locked axle, enough power for its weight,
-    // more steering lock, tyres balanced for sliding) and steers relative to the direction of travel, like caster:
-    // released wheels follow the road, held steering pulls the nose that way. The slide angle is up to the player.
+    // more steering lock, tyres that slide sideways). Steering and the slide angle are up to the player.
     void  SetDriftMode(bool on);
     bool  CanDrift() const;
     bool  GetDriftMode() const { return m_drift_on; }
@@ -921,7 +920,7 @@ public:
     // Drift mode state (see SetDriftMode)
     bool                            m_drift_on = false;
     float                           m_drift_player_state = 0.0f;   // steering state of the player's own input pipeline
-    float                           m_drift_steer_corr = 0.0f;     // what the caster adds to it (steering units)
+    float                           m_drift_steer_corr = 0.0f;     // what the drift mode adds to it (steering units)
     float                           m_drift_throttle_factor = 1.0f;
     float                           m_drift_applied_acc = -1.0f;
     float                           m_drift_gas = 0.0f;            // the player's pedal, filtered
@@ -1145,8 +1144,9 @@ private:
     void UpdateDrift();
     void ApplyDriftYaw(float acceleration);
     void ApplyDriftDrive();
-    // Drift tyres pull and brake as usual but slide sideways easily, the rear ones more so.
-    float DriftSideGrip(bool front) const { return m_drift_on ? (front ? .7f : .5f) : 1.f; }
+    // Drift tyres pull and brake as usual but slide sideways easily. The front ones hold less: the car doesn't spin
+    // by itself, and the gas, which takes sideways grip from the rear, opens and closes the slide.
+    float DriftSideGrip(bool front) const { return m_drift_on ? (front ? .52f : .76f) : 1.f; }
     void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();
