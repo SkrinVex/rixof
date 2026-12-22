@@ -869,8 +869,8 @@ func _load_texture(path: String) -> Texture2D:
 		if res is Texture2D:
 			tex = res
 	# Phones get the pack's map textures GPU-compressed (.local_tools/pack_mobile_textures.gd).
-	if tex == null and FileAccess.file_exists(path + ".tex") and (OS.has_feature("mobile") or not FileAccess.file_exists(path)):
-		tex = _load_packed_texture(path + ".tex")
+	if tex == null and FileAccess.file_exists(path + ".gputex") and (OS.has_feature("mobile") or not FileAccess.file_exists(path)):
+		tex = _load_packed_texture(path + ".gputex")
 	if tex == null and FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)
 		if not bytes.is_empty():
