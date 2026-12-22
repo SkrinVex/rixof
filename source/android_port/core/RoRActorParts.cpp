@@ -33,6 +33,64 @@ using namespace RoR;
 // ============================================================================
 // Live Configurator Tuning + Universal Hinged Interactive Panels (FULL & LITE)
 // ============================================================================
+void Actor::SetHandling(Handling h)
+{
+    auto limit = [](float x, float lo, float hi, float stock = 1.f) {
+        return std::isfinite(x) ? Math::Clamp(x, lo, hi) : stock;
+    };
+    h.frontGrip = limit(h.frontGrip, .7f, 1.3f);
+    h.rearGrip = limit(h.rearGrip, .7f, 1.3f);
+    h.steeringLock = limit(h.steeringLock, .7f, 1.2f);
+    h.steeringReturn = limit(h.steeringReturn, .5f, 2.f);
+    h.brakeFront = limit(h.brakeFront, .3f, .8f, .5f);
+    h.finalDrive = limit(h.finalDrive, .75f, 1.35f);
+    WakeParked();
+    m_handling = h;
+    if (ar_engine) ar_engine->setFinalDriveMultiplier(h.finalDrive);
+
+    // Use the rest pose, so steering, deformation and wheel order in mods do not
+    // change the axle assignment. Grip stays separate from puncture/repair.
+    if (!ar_num_wheels || ar_initial_node_positions.size() != size_t(ar_num_nodes)) return;
+    Vector3 fwd(-1, 0, 0);
+    if (ar_main_camera_node_pos >= 0 && ar_main_camera_node_pos < ar_num_nodes &&
+        ar_main_camera_node_dir >= 0 && ar_main_camera_node_dir < ar_num_nodes)
+    {
+        auto d = ar_main_camera_dir_corr * (ar_initial_node_positions[ar_main_camera_node_pos] -
+                                          ar_initial_node_positions[ar_main_camera_node_dir]);
+        d.y = 0;
+        if (d.squaredLength() > 1e-4f) fwd = d.normalisedCopy();
+    }
+    float hub[MAX_WHEELS] = {};
+    float lo = 1e20f, hi = -1e20f;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        auto& w = ar_wheels[i];
+        if (!w.wh_axis_node_0 || !w.wh_axis_node_1) continue;
+        hub[i] = .5f * fwd.dotProduct(ar_initial_node_positions[w.wh_axis_node_0->pos] +
+                                      ar_initial_node_positions[w.wh_axis_node_1->pos]);
+        lo = std::min(lo, hub[i]);
+        hi = std::max(hi, hub[i]);
+    }
+    float total = 0;
+    int braked = 0;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        auto& w = ar_wheels[i];
+        const bool front = hub[i] >= (lo + hi) * .5f;
+        for (int k = 0; k < w.wh_num_nodes; ++k)
+            if (w.wh_nodes[k]) w.wh_nodes[k]->nd_axle_grip = front ? h.frontGrip : h.rearGrip;
+        if (w.wh_braking == WheelBraking::NONE) continue;
+        w.wh_brake_scale = front ? h.brakeFront : 1.f - h.brakeFront;
+        total += w.wh_brake_scale;
+        ++braked;
+    }
+    // Preserve total foot-brake torque including on multi-axle vehicles.
+    if (total > 0)
+        for (int i = 0; i < ar_num_wheels; ++i)
+            if (ar_wheels[i].wh_braking != WheelBraking::NONE)
+                ar_wheels[i].wh_brake_scale *= float(braked) / total;
+}
+
 void Actor::SetTuning(float powerMul, float gripMul, float suspStiffMul, float rideHeightMeters)
 {
     m_tune_power_mul = Math::Clamp(powerMul, 0.50f, 2.50f);
@@ -277,8 +335,8 @@ void Actor::StepPanelHingesAndApply(float dtVis)
         bool anyDoorMoved = false;
         for (auto& cd : m_lite.cmdDoors)
         {
-            const float target = cd.isOpen ? (cd.isHoodOrTrunk ? 0.80f : 0.96f) : 0.0f;
-            if (target > 0.005f || cd.openAngle > 0.004f || std::fabs(cd.openAngVel) > 0.01f)
+            const float target = cd.targetAngle();
+            if (target != cd.openAngle || cd.openAngVel != 0.f)
             {
                 const float stiffness = cd.isOpen ? 24.0f : 34.0f;
                 const float damping = cd.isOpen ? 5.2f : 7.2f;
@@ -286,13 +344,14 @@ void Actor::StepPanelHingesAndApply(float dtVis)
                 cd.openAngVel += acc * dt;
                 cd.openAngle += cd.openAngVel * dt;
                 if (cd.openAngle < 0.0f) { cd.openAngle = 0.0f; cd.openAngVel = 0.0f; cd.needsCloseReskin = true; }
-                else if (cd.openAngle > 1.15f) { cd.openAngle = 1.15f; cd.openAngVel *= -0.15f; }
+                else if (cd.openAngle > cd.maxAngle()) { cd.openAngle = cd.maxAngle(); cd.openAngVel = 0.f; }
                 if (!cd.isOpen && cd.openAngle < 0.012f && std::fabs(cd.openAngVel) < 0.25f)
                 {
                     cd.openAngle = 0.0f;
                     cd.openAngVel = 0.0f;
                     cd.needsCloseReskin = true;
                 }
+                WriteDoorActuator(cd);
                 anyDoorMoved = true;
             }
         }
@@ -359,9 +418,19 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
 
         Vector3 handlePos = Vector3::ZERO;
         int cnt = 0;
-        // Prefer the moving panel's own exterior node (further from chassis center than the fixed chassis anchor)
-        // so the 3D door/hood/trunk trigger sits right on the real panel instead of buried inside the dashboard/footwell!
+        // A command actuator may be anchored farther from the centre than the
+        // door latch. Prefer the actual panel over the radial-distance fallback.
         std::vector<int> movingNodes;
+        const auto onDoor = [this](NodeNum_t node) {
+            for (size_t i = 0; i < ar_flexbodies.size() && i < m_lite.parts.size(); ++i)
+            {
+                const auto kind = m_lite.parts[i].kind;
+                if (kind != LitePartState::PART_DOOR_LEFT && kind != LitePartState::PART_DOOR_RIGHT) continue;
+                const auto& nodes = ar_flexbodies[i].GetUsedNodes();
+                if (std::binary_search(nodes.begin(), nodes.end(), node)) return true;
+            }
+            return false;
+        };
         for (const auto& br : cp.beamRefs)
         {
             if (br.beamIdx >= 0 && br.beamIdx < ar_num_beams)
@@ -372,6 +441,11 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
                     const float d1 = b.p1->AbsPosition.squaredDistance(chassisPos);
                     const float d2 = b.p2->AbsPosition.squaredDistance(chassisPos);
                     const node_t* outer = (d2 >= d1) ? b.p2 : b.p1;
+                    if (lowDesc.find("door") != std::string::npos && !onDoor(outer->pos))
+                    {
+                        const node_t* other = outer == b.p1 ? b.p2 : b.p1;
+                        if (onDoor(other->pos)) outer = other;
+                    }
                     movingNodes.push_back(outer->pos);
                     handlePos += outer->AbsPosition;
                     cnt++;
@@ -460,7 +534,9 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
                 if (cd.cmdPairIdx == static_cast<int>(ci))
                 {
                     info.isOpen = cd.isOpen;
-                    info.worldPos = chassisPos + R * cd.handleLocal;
+                    const Vector3 axis = cd.isHoodOrTrunk ? Vector3::UNIT_Z : Vector3::UNIT_Y;
+                    const Quaternion swing(Radian(cd.rotSign * cd.openAngle), axis);
+                    info.worldPos = chassisPos + R * (cd.hingeLocal + swing * (cd.handleLocal - cd.hingeLocal));
                     break;
                 }
             }
@@ -531,6 +607,40 @@ std::vector<Actor::InteractivePartInfo> Actor::GetInteractiveParts() const
     return out;
 }
 
+const Actor::LiteCmdDoor* Actor::FindLiteDoor(const CommandPairInfo& cp) const
+{
+    if (m_lite.active && m_lite.partsBuilt)
+        for (const auto& door : m_lite.cmdDoors)
+            if (door.cmdPairIdx >= 0 && door.cmdPairIdx < static_cast<int>(ar_command_pairs.size()) &&
+                &ar_command_pairs[door.cmdPairIdx] == &cp)
+                return &door;
+    return nullptr;
+}
+
+// A parked chassis says nothing about a moving fork, door or loose body panel.
+bool Actor::HasMovingParts() const
+{
+    for (const auto& cp : ar_command_pairs)
+    {
+        if (GetCommandPairMovingDir(cp) != 0) return true;
+        for (int key : {cp.shortKey, cp.longKey})
+        {
+            if (key < 1 || key > MAX_COMMANDS) continue;
+            const auto& input = ar_command_key[key];
+            if (input.playerInputValue > .001f || input.triggerInputValue > .001f) return true;
+        }
+    }
+    for (const auto& part : m_lite.parts)
+    {
+        if (part.detached)
+        {
+            if (part.worldVel.squaredLength() > .001f || part.worldAngVel.squaredLength() > .001f) return true;
+        }
+        else if (std::abs(part.openAngVel) > .01f) return true;
+    }
+    return false;
+}
+
 bool Actor::ToggleInteractivePart(const std::string& partId)
 {
     if (partId.rfind("cmd_", 0) == 0)
@@ -538,21 +648,6 @@ bool Actor::ToggleInteractivePart(const std::string& partId)
         const int ci = std::atoi(partId.c_str() + 4);
         if (ci >= 0 && ci < static_cast<int>(ar_command_pairs.size()))
         {
-            if (m_lite.active)
-            {
-                if (!m_lite.partsBuilt && !ar_flexbodies.empty())
-                    BuildLitePartTable();
-                for (auto& cd : m_lite.cmdDoors)
-                {
-                    if (cd.cmdPairIdx == ci)
-                    {
-                        cd.isOpen = !cd.isOpen;
-                        cd.openAngVel = cd.isOpen ? 3.2f : -3.8f;
-                        if (!cd.isOpen) cd.needsCloseReskin = true;
-                        return true;
-                    }
-                }
-            }
             const auto& cp = ar_command_pairs[ci];
             ToggleCommandPair(cp.shortKey, cp.longKey);
             return true;
@@ -571,6 +666,7 @@ bool Actor::ToggleInteractivePart(const std::string& partId)
     if (!m_lite.partsBuilt && !ar_flexbodies.empty())
         BuildLitePartTable();
 
+    WakeParked();
     m_panel_open_mask ^= bit;
     const bool nowOpen = (m_panel_open_mask & bit) != 0;
     for (auto& ps : m_lite.parts)
@@ -586,6 +682,7 @@ void Actor::SetPanelOpenMask(uint8_t mask)
     const uint8_t diff = m_panel_open_mask ^ mask;
     m_panel_open_mask = mask;
     if (diff == 0) return;
+    WakeParked();
     if (!m_lite.partsBuilt && !ar_flexbodies.empty())
         BuildLitePartTable();
     for (auto& ps : m_lite.parts)

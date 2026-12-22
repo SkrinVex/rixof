@@ -4,11 +4,49 @@ extends RefCounted
 ## Functions moved out of Main.gd verbatim; Main keeps thin forwarding stubs with the same names.
 ## All scene state still lives on Main and is accessed through `main`.
 
+const Glyph := preload("res://scripts/RixofGlyph.gd")
 var main: Main
 
 
 func _init(m: Main) -> void:
 	main = m
+
+
+func _style_pause() -> void:
+	var panel := main.pause_panel
+	var shade := ColorRect.new()
+	shade.name = "PauseShade"
+	main.ui_layer.add_child(shade)
+	main.ui_layer.move_child(shade, panel.get_index())
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.01, 0.016, 0.025, 0.44)
+	shade.visible = panel.visible
+	panel.visibility_changed.connect(func(): shade.visible = panel.visible)
+	RixofUI.style_panel(panel, RixofUI.COL_GRAPHITE, 2, 24, 20)
+	panel.offset_left = -245
+	panel.offset_right = 245
+	var menu := panel.get_node("VBox") as VBoxContainer
+	menu.add_theme_constant_override("separation", 8)
+	var title := menu.get_node("Title") as Label
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.custom_minimum_size.y = 42
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_stylebox_override("normal", RixofUI.box(Color.TRANSPARENT, 0, 38, 0, 0, 0))
+	Glyph.attach(title, "pause", RixofUI.COL_ACCENT, 0)
+	var brand := Label.new()
+	brand.text = "RIXOF"
+	RixofUI.apply_mono(brand, true)
+	brand.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	brand.add_theme_font_size_override("font_size", 18)
+	title.add_child(brand)
+	brand.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE)
+	var icons := {"BtnResume": "play", "BtnPauseReset": "reset", "BtnPauseVehicles": "car",
+		"BtnPauseMaps": "map", "BtnPauseSettings": "settings", "BtnPauseMenu": "exit"}
+	for key in icons:
+		var btn := menu.get_node(key) as Button
+		btn.custom_minimum_size.y = 50
+		Glyph.attach(btn, icons[key], RixofUI.COL_TEXT_DARK if key == "BtnResume" else RixofUI.COL_TEXT)
 
 
 func _apply_safe_area_and_theme() -> void:
@@ -25,7 +63,7 @@ func _apply_safe_area_and_theme() -> void:
 	main._style_panel(main.vehicle_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
 	main._style_panel(main.specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 14, 12, 0)
 	main._style_panel(main.settings_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
-	main._style_panel(main.pause_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	_style_pause()
 	for modal_p in [main.map_selector_panel, main.vehicle_selector_panel, main.settings_panel, main.pause_panel]:
 		RixofUI.add_edge_accent(modal_p, "top", RixofUI.COL_ACCENT, 3.0)
 
@@ -455,8 +493,8 @@ func _connect_ui_signals() -> void:
 		main._refresh_settings_labels()
 	)
 	main.btn_tire_smoke.pressed.connect(func():
-		main.tire_smoke_quality = (main.tire_smoke_quality + 1) % 4
-		main.tire_effects.set_smoke_quality(main.tire_smoke_quality)
+		main.tire_smoke_quality = (main.tire_smoke_quality + 1) % Main.TIRE_FX.SMOKE_QUALITY_NAMES.size()
+		main._apply_smoke_quality()
 		main._sync_gfx_preset_state()
 		main._save_persistent_settings()
 		main._refresh_settings_labels()

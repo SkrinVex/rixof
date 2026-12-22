@@ -14,6 +14,7 @@ signal open_garage_requested()
 signal paint_changed(rgba: Array, finish_idx: int)
 signal parts_changed(hidden_parts: Array)
 signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float)
+signal handling_changed(values: Dictionary)
 signal drivetrain_action(action_id: String)
 signal tyre_kind_selected(kind: int)
 signal closed()
@@ -77,6 +78,48 @@ var _all_parts: Array[String] = []
 var _hidden_parts: Dictionary = {} # part_name -> true
 
 # Tab 3: Tuning
+# Label, minimum, maximum, stock percentage. Shared with the garage importer.
+const HANDLING := {
+	"front_grip": ["Front tyre grip", 70, 130, 100],
+	"rear_grip": ["Rear tyre grip", 70, 130, 100],
+	"steering_lock": ["Steering lock", 70, 120, 100],
+	"steering_return": ["Steering return speed", 50, 200, 100],
+	"brake_front": ["Brake balance · front / rear", 30, 80, 50],
+	"final_drive": ["Final drive ratio", 75, 135, 100],
+}
+var _handling_rows := {}
+
+static func clean_handling(raw: Variant) -> Dictionary:
+	var values := {}
+	for key in HANDLING:
+		var spec: Array = HANDLING[key]
+		var fallback := float(spec[3]) / 100.0
+		var value: Variant = raw.get(key, fallback) if raw is Dictionary else fallback
+		if not (value is int or value is float) or not is_finite(float(value)):
+			value = fallback
+		values[key] = clampf(float(value), float(spec[1]) / 100.0, float(spec[2]) / 100.0)
+	return values
+
+
+func _show_handling(raw: Variant) -> void:
+	var values := clean_handling(raw)
+	for key in _handling_rows:
+		var row: Dictionary = _handling_rows[key]
+		row.slider.set_value_no_signal(roundi(values[key] * 100.0))
+		_label_handling(key)
+
+
+func _label_handling(key: String) -> void:
+	var row: Dictionary = _handling_rows[key]
+	var pct := roundi(row.slider.value)
+	row.val.text = "%d / %d" % [pct, 100 - pct] if key == "brake_front" else "%d%%" % pct
+
+
+func _change_handling(pct: float, key: String) -> void:
+	_label_handling(key)
+	handling_changed.emit({key: pct / 100.0})
+
+
 var _tune_power_sl: HSlider
 var _tune_grip_sl: HSlider
 var _tune_susp_sl: HSlider
@@ -452,6 +495,21 @@ func _build_tuning_page(parent: Control) -> void:
 	for sl in [_tune_power_sl, _tune_grip_sl, _tune_susp_sl, _tune_height_sl, _tune_psi_sl]:
 		sl.value_changed.connect(on_tune)
 
+	var header := Label.new()
+	header.text = "HANDLING"
+	header.add_theme_font_size_override("font_size", 15)
+	page.add_child(header)
+	var hint := Label.new()
+	hint.text = "Axle grip multiplies tyre grip. A higher final drive shortens every gear."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 12)
+	page.add_child(hint)
+	for key in HANDLING:
+		var spec: Array = HANDLING[key]
+		var row := _make_slider_row(page, spec[0], spec[1], spec[2], 5.0, spec[3])
+		_handling_rows[key] = row
+		row.slider.value_changed.connect(_change_handling.bind(key))
+
 	_tyres_box = VBoxContainer.new()
 	_tyres_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tyres_box.add_theme_constant_override("separation", 6)
@@ -468,6 +526,8 @@ func _build_tuning_page(parent: Control) -> void:
 	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
 	reset_btn.pressed.connect(func():
 		set_tuning_values(1.0, 1.0, 1.0, 0.0, 50.0)
+		_show_handling({})
+		handling_changed.emit(clean_handling({}))
 	)
 	page.add_child(reset_btn)
 
@@ -755,6 +815,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})
+	_show_handling(tune.get("handling", {}))
 	_suppress_tuning_emit = true
 	_tune_power_sl.value = clampf(round(float(tune.get("power_mul", 1.0)) * 100.0), 50.0, 250.0)
 	_tune_grip_sl.value = clampf(round(float(tune.get("grip_mul", 1.0)) * 100.0), 60.0, 160.0)

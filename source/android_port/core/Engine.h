@@ -108,6 +108,7 @@ public:
     void setManualClutch(float val);
     void setUseManualClutch(bool enabled);
     void setTCaseRatio(float ratio);
+    void setFinalDriveMultiplier(float multiplier);
     void toggleContact();
     void setContact(bool on);
     void setStarter(bool on);
@@ -188,6 +189,8 @@ private:
     bool  m_acc_limited = false;
     float m_cur_engine_rpm = 0.0f;
     float m_cur_engine_torque = 0.0f;
+    std::vector<float> m_stock_ratios;
+    float m_stock_diff_ratio = 1.0f;
     float m_diff_ratio = 1.0f;
     float m_tcase_ratio = 1.0f;
     float m_engine_torque = 0.0f;

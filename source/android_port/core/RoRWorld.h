@@ -253,6 +253,8 @@ public:
         Ogre::Vector3 posB{0.0f, 0.0f, 0.0f};
         int kind = 0; // 0 = steel crane hoist / winch cable, 1 = active hook sling
         float radius = 0.011f;
+        ActorInstanceID_t owner = ACTORINSTANCEID_INVALID, target = ACTORINSTANCEID_INVALID;
+        int element = -1; // local beam or hook index, stable across vehicle reindexing
     };
 
     bool LoadVehicleFromText(const std::string& truckText, const std::string& filename, const Ogre::Vector3& spawnOffset = Ogre::Vector3::ZERO);
@@ -365,7 +367,13 @@ public:
     bool MoveActiveVehicleInPlace(const Ogre::Vector3& deltaPos, float deltaYawRad, bool levelUpright = false);
 
     void SetPaused(bool paused);
+    struct SnapshotVehicle { std::string text, filename, section; };
+    std::vector<uint8_t> SaveSnapshot(int playerCount);
+    bool RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vector<SnapshotVehicle>& specs);
+
     void SetPhysicsDetail(int level);
+    int FullPhysicsActor() const;
+    int SleepingCount() const;
     int GetPhysicsDetail() const { return m_physics_detail; }
     void SetSimplifiedPhysics(bool enabled) { SetPhysicsDetail(enabled ? 1 : 0); }
     bool IsPaused() const { return m_world_paused; }
@@ -393,6 +401,7 @@ public:
 
     double GetPhysicsStepTimeMs() const { return m_physics_step_time_ms; }
     double GetSubstepTimeUs() const { return m_substep_time_us; }
+    double GetLastSimulatedSeconds() const { return double(m_step_dt) * m_last_substep_count; }
     int    GetLastSubstepCount() const { return m_last_substep_count; }
     float  GetGravity() const { return m_gravity; }
 
@@ -455,6 +464,8 @@ private:
     void CalcTethersForActors(const int* actorIds, int count);
     void CalcNodeGrabForceForActors(const int* actorIds, int count);
     void RefreshEffectiveStepDt();
+    void WakeParkedActors();
+    bool CanSkipParked(int index, float seconds);
 
     ProvingGroundTerrain m_terrain;
     HeightmapTerrain m_custom_terrain;

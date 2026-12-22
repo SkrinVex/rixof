@@ -16,6 +16,7 @@ var driving_items: Array = [
 	{"id": "walk_mode",       "label": "WALK / EXIT",  "accent": Color(0.32, 0.86, 0.62), "enabled": true},
 	{"id": "lift_car",        "label": "LIFT CAR",     "accent": Color(0.24, 0.74, 0.90), "enabled": true},
 	{"id": "free_cam",        "label": "FREE CAM",     "accent": Color(0.56, 0.64, 0.96), "enabled": true},
+	{"id": "clean_hud",       "label": "HIDE HUD",     "accent": Color(0.35, 0.80, 0.86), "enabled": true},
 	{"id": "photo_mode",      "label": "PHOTO MODE",   "accent": Color(0.92, 0.72, 0.24), "enabled": true},
 	{"id": "switch_car",      "label": "SWITCH CAR",   "accent": Color(0.26, 0.62, 0.92), "enabled": true},
 	{"id": "delete_car",      "label": "DELETE CAR",   "accent": Color(0.76, 0.24, 0.28), "enabled": true},
@@ -75,6 +76,7 @@ var freecam_items: Array = [
 	{"id": "fc_lift_car",     "label": "LIFT CAR",      "accent": Color(0.24, 0.74, 0.90), "enabled": true},
 	{"id": "fc_switch_car",   "label": "SWITCH CAR",    "accent": Color(0.26, 0.62, 0.92), "enabled": true},
 	{"id": "fc_slowmo",       "label": "SLOW-MO",       "accent": Color(0.46, 0.62, 0.88), "enabled": true},
+	{"id": "clean_hud",       "label": "HIDE HUD",     "accent": Color(0.35, 0.80, 0.86), "enabled": true},
 	{"id": "photo_mode",      "label": "PHOTO MODE",    "accent": Color(0.92, 0.72, 0.24), "enabled": true},
 	{"id": "fc_return_car",   "label": "TO VEHICLE",    "accent": Color(0.78, 0.82, 0.88), "enabled": true},
 ]
@@ -326,7 +328,7 @@ func get_all_menus() -> Array:
 
 func has_icon_for(id: String) -> bool:
 	return id in [
-		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "photo_mode", "switch_car", "delete_car", "maps",
+		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode",
@@ -629,6 +631,9 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_rect(Rect2(p.x - 10, p.y - 6, 14, 12), col, false, sw)
 			draw_polyline(PackedVector2Array([Vector2(p.x + 4, p.y - 3), Vector2(p.x + 10, p.y - 6), Vector2(p.x + 10, p.y + 6), Vector2(p.x + 4, p.y + 3)]), col, sw, true)
 			draw_circle(Vector2(p.x - 3, p.y), 2.5, col)
+		"clean_hud":
+			draw_rect(Rect2(p.x - 10, p.y - 7, 20, 14), col, false, sw)
+			draw_line(p + Vector2(-10, 10), p + Vector2(10, -10), col, sw, true)
 		"photo_mode":
 			draw_rect(Rect2(p.x - 10, p.y - 5.5, 20, 13.5), col, false, sw)
 			draw_polyline(PackedVector2Array([Vector2(p.x - 5, p.y - 5.5), Vector2(p.x - 3, p.y - 9), Vector2(p.x + 3, p.y - 9), Vector2(p.x + 5, p.y - 5.5)]), col, sw, true)

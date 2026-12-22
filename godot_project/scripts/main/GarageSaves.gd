@@ -4,6 +4,7 @@ extends RefCounted
 ## Works for any vehicle or mod: a build points at its config file path; when that mod is gone
 ## the save stays listed (marked missing) until the player deletes it.
 
+const LocalJson := preload("res://scripts/main/LocalJson.gd")
 const FILE := "user://garage_saves.json"
 const THUMB_DIR := "user://garage_saves"
 const VERSION := 1
@@ -29,13 +30,30 @@ func load_all() -> void:
 				saves.append(s)
 
 
-func _write() -> void:
-	var f := FileAccess.open(FILE, FileAccess.WRITE)
-	if f == null:
-		push_warning("[Garage] cannot write " + FILE)
+func _write(updated: Array) -> bool:
+	if not LocalJson.write(FILE, {"version": VERSION, "saves": updated}, "\t"):
+		return false
+	saves = updated
+	return true
+
+
+func _remove_thumb(path: String) -> void:
+	if path.get_base_dir() != THUMB_DIR or path.get_extension() != "jpg":
 		return
-	f.store_string(JSON.stringify({"version": VERSION, "saves": saves}, "\t"))
-	f.close()
+	main.texture_cache.erase(path)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
+func _save_thumb(id: String, img: Image) -> String:
+	DirAccess.make_dir_recursive_absolute(THUMB_DIR)
+	var path := THUMB_DIR.path_join("%s_%d.jpg" % [id.validate_filename(), Time.get_ticks_usec()])
+	if FileAccess.file_exists(path):
+		return ""
+	if img.save_jpg(path, 0.86) != OK:
+		_remove_thumb(path)
+		return ""
+	return path
 
 
 func get_save(id: String) -> Dictionary:
@@ -95,6 +113,7 @@ func capture_active() -> Dictionary:
 		"drivetrain": str(entry.get("drivetrain", "")),
 		"custom": custom,
 		"tuning": {
+			"handling": ConfiguratorUI.clean_handling(tune.get("handling", {})),
 			"power": float(tune.get("power_mul", 1.0)),
 			"grip": float(tune.get("grip_mul", 1.0)),
 			"susp": float(tune.get("susp_stiff_mul", 1.0)),
@@ -132,32 +151,44 @@ func save_active(save_name: String, overwrite_id := "") -> String:
 	b["created"] = int(old.get("created", Time.get_unix_time_from_system()))
 	b["updated"] = int(Time.get_unix_time_from_system())
 	b["thumb"] = str(old.get("thumb", ""))
+	var updated := saves.duplicate()
 	if old.is_empty():
-		saves.insert(0, b)
+		updated.insert(0, b)
 	else:
-		saves[saves.find(old)] = b
-	_write()
+		updated[updated.find(old)] = b
+	if not _write(updated):
+		return ""
 	_capture_thumb(id)
 	return id
 
 
-func rename(id: String, new_name: String) -> void:
+func _update_field(s: Dictionary, field: String, value: String) -> bool:
+	var updated := saves.duplicate()
+	var index := updated.find(s)
+	if index < 0:
+		return false
+	updated[index] = s.duplicate()
+	updated[index][field] = value
+	return _write(updated)
+
+
+func rename(id: String, new_name: String) -> bool:
 	var s := get_save(id)
 	if s.is_empty() or new_name.strip_edges().is_empty():
-		return
-	s["name"] = new_name.strip_edges().left(48)
-	_write()
+		return false
+	return _update_field(s, "name", new_name.strip_edges().left(48))
 
 
-func delete(id: String) -> void:
+func delete(id: String) -> bool:
 	var s := get_save(id)
 	if s.is_empty():
-		return
-	var th := str(s.get("thumb", ""))
-	if not th.is_empty() and FileAccess.file_exists(th):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(th))
-	saves.erase(s)
-	_write()
+		return false
+	var updated := saves.duplicate()
+	updated.erase(s)
+	if not _write(updated):
+		return false
+	_remove_thumb(str(s.get("thumb", "")))
+	return true
 
 
 ## Screenshot of the game view without the UI for the save card.
@@ -181,19 +212,16 @@ func _capture_thumb(id: String) -> void:
 	var ch := mini(h, int(cw * 9.0 / 16.0))
 	img = img.get_region(Rect2i((w - cw) / 2, (h - ch) / 2, cw, ch))
 	img.resize(384, 216, Image.INTERPOLATE_BILINEAR)
-	DirAccess.make_dir_recursive_absolute(THUMB_DIR)
 	var s := get_save(id)
 	if s.is_empty():
 		return
-	var old := str(s.get("thumb", ""))
-	if not old.is_empty():
-		main.texture_cache.erase(old)
-		if FileAccess.file_exists(old):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(old))
-	var path := THUMB_DIR.path_join("%s_%d.jpg" % [id, Time.get_ticks_msec()])
-	img.save_jpg(path, 0.86)
-	s["thumb"] = path
-	_write()
+	var path := _save_thumb(id, img)
+	if path.is_empty():
+		return
+	if not _update_field(s, "thumb", path):
+		_remove_thumb(path)
+		return
+	_remove_thumb(str(s.get("thumb", "")))
 	if main.has_method("_on_garage_saves_changed"):
 		main._on_garage_saves_changed()
 
@@ -232,6 +260,7 @@ func apply_to_active(s: Dictionary) -> void:
 			main.mp_client.send_vehicle_custom(custom)
 	var t: Dictionary = s.get("tuning", {})
 	sim.set_vehicle_tuning(float(t.get("power", 1.0)), float(t.get("grip", 1.0)), float(t.get("susp", 1.0)), float(t.get("ride_h", 0.0)))
+	sim.set_vehicle_handling(ConfiguratorUI.clean_handling(t.get("handling", {})))
 	if t.has("psi"):
 		sim.set_tyre_pressure(float(t["psi"]))
 	if sim.has_method("set_tyre_kind"):
@@ -296,6 +325,13 @@ func detail_rows(s: Dictionary) -> Array:
 	rows.append([Loc.t("TYRE GRIP", "СЦЕПЛЕНИЕ"), "%d%%" % int(round(float(t.get("grip", 1.0)) * 100.0))])
 	rows.append([Loc.t("SUSPENSION", "ПОДВЕСКА"), "%d%%" % int(round(float(t.get("susp", 1.0)) * 100.0))])
 	rows.append([Loc.t("RIDE HEIGHT", "КЛИРЕНС"), "%+d mm" % int(round(float(t.get("ride_h", 0.0)) * 1000.0)) if not Loc.is_ru() else "%+d мм" % int(round(float(t.get("ride_h", 0.0)) * 1000.0))])
+	var handling := ConfiguratorUI.clean_handling(t.get("handling", {}))
+	for key in handling:
+		var spec: Array = ConfiguratorUI.HANDLING[key]
+		var pct := roundi(handling[key] * 100.0)
+		if pct != spec[3]:
+			var text := "%d / %d" % [pct, 100 - pct] if key == "brake_front" else "%d%%" % pct
+			rows.append([Loc.tr_text(spec[0]).to_upper(), text])
 	rows.append([Loc.t("SAVED", "СОХРАНЕНО"), date_text(int(s.get("updated", s.get("created", 0))))])
 	return rows
 
@@ -365,6 +401,7 @@ func parse_share_text(text: String) -> Dictionary:
 static func _clean_tuning(t: Dictionary) -> Dictionary:
 	# Values from a file someone sent: keep them inside what the tuning sliders allow.
 	return {
+		"handling": ConfiguratorUI.clean_handling(t.get("handling", {})),
 		"power": clampf(float(t.get("power", 1.0)), 0.5, 2.5),
 		"grip": clampf(float(t.get("grip", 1.0)), 0.6, 1.6),
 		"susp": clampf(float(t.get("susp", 1.0)), 0.6, 1.8),
@@ -373,7 +410,7 @@ static func _clean_tuning(t: Dictionary) -> Dictionary:
 	}
 
 
-## Adds a parsed shared build to MY BUILDS. Returns the new save id ("" when full).
+## Adds a parsed shared build to MY BUILDS. Returns the new save id ("" on failure).
 func add_imported(b: Dictionary) -> String:
 	if saves.size() >= MAX_SAVES:
 		return ""
@@ -393,12 +430,12 @@ func add_imported(b: Dictionary) -> String:
 		var raw := Marshalls.base64_to_raw(b64)
 		var img := Image.new()
 		if raw.size() > 0 and img.load_jpg_from_buffer(raw) == OK and img.get_width() <= 1024 and img.get_height() <= 1024:
-			DirAccess.make_dir_recursive_absolute(THUMB_DIR)
-			var path := THUMB_DIR.path_join("%s_%d.jpg" % [id, Time.get_ticks_msec()])
-			if img.save_jpg(path, 0.86) == OK:
-				s["thumb"] = path
-	saves.insert(0, s)
-	_write()
+			s["thumb"] = _save_thumb(id, img)
+	var updated := saves.duplicate()
+	updated.insert(0, s)
+	if not _write(updated):
+		_remove_thumb(s["thumb"])
+		return ""
 	return id
 
 
@@ -416,7 +453,10 @@ func import_file(path: String) -> String:
 		return ""
 	var id := add_imported(b)
 	if id.is_empty():
-		main._show_hud_toast(Loc.t("Garage is full — delete some builds", "Гараж заполнен — удалите лишние сборки"), 2.4)
+		if saves.size() >= MAX_SAVES:
+			main._show_hud_toast(Loc.t("Garage is full — delete some builds", "Гараж заполнен — удалите лишние сборки"), 2.4)
+		else:
+			main._show_hud_toast(Loc.t("Could not save the build", "Не удалось сохранить сборку"), 2.4)
 		return ""
 	if resolve(get_save(id)).is_empty():
 		main._show_hud_toast(Loc.t("Build added. Install the vehicle mod: ", "Сборка добавлена. Установите мод машины: ") + str(b.get("family", "")), 3.0)
@@ -435,8 +475,11 @@ func export_file(id: String, path: String) -> bool:
 	if f == null:
 		main._show_hud_toast(Loc.t("Cannot write the file", "Не удалось записать файл"), 2.0)
 		return false
-	f.store_string(to_share_text(s))
+	var ok := f.store_buffer(to_share_text(s).to_utf8_buffer())
 	f.close()
+	if not ok:
+		main._show_hud_toast(Loc.t("Cannot write the file", "Не удалось записать файл"), 2.0)
+		return false
 	main._show_hud_toast(Loc.t("Build file saved — send it to a friend", "Файл сборки сохранён — отправьте его другу"), 2.4)
 	return true
 

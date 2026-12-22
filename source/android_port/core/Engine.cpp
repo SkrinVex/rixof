@@ -38,6 +38,8 @@ Engine::Engine(float _min_rpm, float _max_rpm, float torque, float reverse_gear,
     m_gear_ratios.push_back(neutral_gear * diff_ratio);
     for (float gear : forward_gears)
         m_gear_ratios.push_back(gear * diff_ratio);
+    m_stock_ratios = m_gear_ratios;
+    m_stock_diff_ratio = diff_ratio;
 }
 
 Engine::~Engine()
@@ -666,6 +668,14 @@ void Engine::setRPM(float rpm) { m_cur_engine_rpm = rpm; }
 void Engine::setPrime(bool p) { m_engine_is_priming = p; }
 void Engine::setHydroPump(float work) { m_hydropump_state = work; }
 void Engine::setWheelSpin(float rpm) { m_cur_wheel_revolutions = rpm; }
+
+void Engine::setFinalDriveMultiplier(float multiplier)
+{
+    // Rebuild from the truck file, keeping any transfer case reduction.
+    m_diff_ratio = m_stock_diff_ratio * multiplier;
+    for (size_t i = 0; i < m_stock_ratios.size(); ++i)
+        m_gear_ratios[i] = m_stock_ratios[i] * multiplier * m_tcase_ratio;
+}
 
 void Engine::setTCaseRatio(float ratio)
 {

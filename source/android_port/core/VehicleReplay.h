@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "RoRWorld.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <vector>
+
+namespace RoR {
+
+// One time line and one memory budget for the entire local scene. Sample only
+// completed batches. The worker owns the history until the main thread syncs.
+class VehicleReplay
+{
+public:
+    static constexpr double Seconds = 15.0;
+    static constexpr size_t Budget = 8 * 1024 * 1024;
+    struct TireSound {
+        float slip = 0.f;
+        int grounded = 0;
+        void Observe(const Actor& a) {
+            for (int i = 0; i < a.ar_num_wheels; ++i) {
+                const auto& w = a.ar_wheels[i];
+                if (w.wh_is_detached) continue;
+                bool touches = false;
+                for (int j = 0; j < w.wh_num_nodes; ++j) {
+                    const auto* n = w.wh_nodes[j];
+                    if (!n || !(n->nd_has_ground_contact || n->nd_has_mesh_contact)) continue;
+                    touches = true;
+                    slip = std::max(slip, std::min(n->nd_last_collision_slip.length(), n->nd_avg_collision_slip));
+                }
+                if (touches) ++grounded;
+            }
+        }
+    };
+    struct Sound {
+        TireSound tires;
+        float rpm, turbo, wheelSpeed, fire;
+        int gear, deformed;
+        bool running, contact, starter, hydraulics, seized, trafficDriving, blinker;
+    };
+    struct Sample {
+        double time;
+        Ogre::Vector3 center;
+        float unit, speed, throttle, brake, steer, slip;
+        int broken;
+        bool handbrake, lite, traffic;
+        ActorInstanceID_t id;
+        int nodes, beams, wheels;
+        size_t offset;
+        Sound sound;
+    };
+    struct Dummy {
+        int id, seat;
+        ActorInstanceID_t host;
+        bool ejected, ragdoll;
+        Ogre::Vector3 forward, up;
+        std::array<Ogre::Vector3, CrashDummy::NUM_NODES> points;
+    };
+    struct Link {
+        int id, kind;
+        ActorInstanceID_t owner, target;
+        Ogre::Vector3 a, b;
+    };
+    struct Frame {
+        double time = 0;
+        std::vector<Sample> actors;
+        std::vector<SnowField::Change> snow;
+        std::vector<uint16_t> data;
+        std::vector<Dummy> dummies;
+        std::vector<Link> links;
+        std::vector<RoRWorld::RopeCableVisual> cables;
+        size_t Bytes() const {
+            return sizeof(Frame) + snow.capacity()*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
+                + dummies.capacity()*sizeof(Dummy) + links.capacity()*sizeof(Link)
+                + cables.capacity()*sizeof(RoRWorld::RopeCableVisual);
+        }
+        const Sample* Find(const Actor& a) const {
+            for (const auto& s : actors)
+                if (s.id == a.ar_instance_id && s.nodes == a.ar_num_nodes && s.beams == a.ar_num_beams
+                    && s.wheels == int(a.ar_wheel_shredded.size())) return &s;
+            return nullptr;
+        }
+    };
+    struct Cursor {
+        const Frame& left;
+        const Frame& right;
+        float fraction;
+    };
+    void Clear() { const auto gen = generation + 1; *this = VehicleReplay(); generation = gen; }
+    uint64_t Generation() const { return generation; }
+    double Clock() const { return clock; }
+    // Reconstruct only the requested render window. Never write into live physics.
+    void RewindSnow(const SnowField& field, double seconds, float x, float z, int n, float* pixels) const
+    {
+        if (Count() < 2) return;
+        const double time = frames.back().time - Duration() + std::clamp(seconds, 0., Duration());
+        const int x0 = int(std::floor((x - field.originX()) / SnowField::FINE + .5f));
+        const int z0 = int(std::floor((z - field.originZ()) / SnowField::FINE + .5f));
+        for (auto f = frames.rbegin(); f != frames.rend() && f->time > time + 1e-7; ++f) {
+            for (auto it = f->snow.rbegin(); it != f->snow.rend(); ++it) {
+                const int i = it->x - x0, j = it->z - z0;
+                if (i < 0 || j < 0 || i >= n || j >= n) continue;
+                float* cell = pixels + 3 * (j*n + i);
+                const float left = it->before / 255.f;
+                cell[0] += (left - cell[1]) * field.fresh(x + i * SnowField::FINE, z + j * SnowField::FINE);
+                cell[1] = left;
+            }
+        }
+    }
+    int Count() const { return int(frames.size()); }
+    size_t Bytes() const { return used; }
+    double Duration() const { return Count() < 2 ? 0. : std::min(Seconds, frames.back().time - frames.front().time); }
+    double Rate() const { return 1. / interval; }
+    int VehicleCount() const { return frames.empty() ? 0 : int(frames.back().actors.size()); }
+
+    // A deleted model cannot be drawn. Keep surviving vehicles and their
+    // offsets intact, but discard orphaned attachments and empty pre-roll.
+    void Prune(const RoRWorld& world)
+    {
+        if (frames.empty()) return;
+        auto gone = [&](ActorInstanceID_t id) {
+            if (id == ACTORINSTANCEID_INVALID) return false;
+            for (int i = 0; i < world.GetActorCount(); ++i)
+                if (world.GetActorAt(i)->ar_instance_id == id) return false;
+            return true;
+        };
+        auto detached = [&](const auto& t) { return gone(t.owner) || gone(t.target); };
+        auto remove = [](auto& v, auto test) { v.erase(std::remove_if(v.begin(), v.end(), test), v.end()); };
+        for (auto& f : frames) {
+            remove(f.actors, [&](const Sample& s) { return gone(s.id); });
+            remove(f.dummies, [&](const Dummy& d) { return gone(d.host); });
+            remove(f.links, detached);
+            remove(f.cables, detached);
+        }
+        while (!frames.empty() && frames.front().actors.empty()) {
+            used -= frames.front().Bytes();
+            frames.pop_front();
+        }
+        if (frames.empty()) Clear();
+    }
+
+    void Record(RoRWorld& world, double dt, bool end = false)
+    {
+        if (!world.GetActor()) { if (!frames.empty()) Clear(); return; }
+        if (sealed && !end) {
+            used -= frames.back().Bytes();
+            carry = std::move(frames.back().snow);
+            frames.pop_back();
+            sealed = false;
+        }
+        clock += dt;
+        if (!frames.empty() && (end ? clock <= frames.back().time : clock + 1e-8 < nextTime)) return;
+
+        // Recycle old storage, including the node data, after warm-up.
+        Frame f;
+        if (frames.size() >= 303 || (frames.size() > 1 && clock - frames[1].time >= Seconds)) {
+            used -= frames.front().Bytes();
+            f = std::move(frames.front());
+            frames.pop_front();
+        }
+        f.time = clock;
+        f.snow.clear();
+        if (!carry.empty()) f.snow.swap(carry);
+        if (auto* c = world.GetCollisions()) c->snowField().drainChanges(f.snow);
+        f.actors.clear();
+        f.dummies.clear();
+        f.links.clear();
+        size_t words = 0;
+        for (int i = 0; i < world.GetActorCount(); ++i) {
+            const auto* a = world.GetActorAt(i);
+            if (Eligible(a)) words += Stride(*a);
+        }
+        if (!words || words > Budget / 8) { Clear(); return; }
+        if (f.data.capacity() < words || f.data.capacity() > words * 2)
+            std::vector<uint16_t>(words).swap(f.data);
+        else f.data.resize(words);
+        f.actors.reserve(world.GetActorCount());
+        size_t offset = 0;
+        for (int i = 0; i < world.GetActorCount(); ++i) {
+            const auto* a = world.GetActorAt(i);
+            if (!Eligible(a)) continue;
+            Pack(f, a, offset);
+            offset += Stride(*a);
+        }
+        for (const auto& d : world.GetDummies()) {
+            const auto* host = world.GetActorAt(d.actorIdx);
+            f.dummies.push_back({d.id, d.seatSlot, host ? host->ar_instance_id : ACTORINSTANCEID_INVALID,
+                d.ejected, d.ragdollInCabin, d.headFwd, d.headUp, d.pos});
+        }
+        for (const auto& t : world.GetTethers()) {
+            if (!t.active || t.broken || t.invisible) continue;
+            const auto* a = world.GetActorAt(t.actorA);
+            if (!a || t.nodeA < 0 || t.nodeA >= a->ar_num_nodes) continue;
+            auto bpos = t.worldAnchorB;
+            auto target = ACTORINSTANCEID_INVALID;
+            if (t.actorB >= 0) {
+                const auto* b = world.GetActorAt(t.actorB);
+                if (!b || t.nodeB < 0 || t.nodeB >= b->ar_num_nodes) continue;
+                target = b->ar_instance_id;
+                bpos = b->ar_nodes[t.nodeB].AbsPosition;
+            }
+            f.links.push_back({t.id, t.kind, a->ar_instance_id, target, a->ar_nodes[t.nodeA].AbsPosition, bpos});
+        }
+        f.cables = world.GetActiveRopeCables();
+        const size_t bytes = f.Bytes();
+        if (bytes > Budget / 4) { Clear(); return; }
+        // Size the cadence for all vehicles combined, including traffic. The
+        // spare slots cover frame jitter and a final snapshot on pause.
+        const double period = Seconds / (std::min<size_t>(303, Budget / bytes) - 3);
+        if (!end) nextTime = frames.empty() || interval != period ? clock + period : std::max(nextTime + period, clock);
+        interval = period;
+        while (used + bytes > Budget) {
+            used -= frames.front().Bytes();
+            frames.pop_front();
+        }
+        used += bytes;
+        frames.push_back(std::move(f));
+        sealed = end;
+    }
+
+    // Only called with at least two samples, after syncing the worker.
+    Cursor Seek(double seconds) const {
+        const double t = frames.back().time - Duration() + std::clamp(seconds, 0., Duration());
+        int lo = 0, hi = Count() - 1;
+        while (hi - lo > 1) {
+            int mid = (hi + lo) / 2;
+            if (frames[mid].time <= t) lo = mid; else hi = mid;
+        }
+        const auto& l = frames[lo];
+        const auto& r = frames[hi];
+        return {l, r, float(std::clamp((t-l.time) / (r.time-l.time), 0., 1.))};
+    }
+
+private:
+    // AI traffic uses NETWORKED_OK for kinematic motion even in solo play.
+    static bool Eligible(const Actor* a) {
+        return a && (!a->IsNetworked() || a->m_traffic) && a->ar_num_nodes > 0;
+    }
+    static size_t Stride(const Actor& a) {
+        const size_t wheels = a.ar_wheel_shredded.size();
+        return 3ull * a.ar_num_nodes + wheels + (size_t(a.ar_num_nodes) + a.ar_num_beams + wheels + 15) / 16;
+    }
+    static void Pack(Frame& f, const Actor* a, size_t offset)
+    {
+        const int nodes = a->ar_num_nodes, beams = a->ar_num_beams, wheels = int(a->ar_wheel_shredded.size());
+        const auto stride = Stride(*a);
+        const bool lite = a->IsLitePhysicsActive();
+        const auto center = a->GetOrbitCenter();
+        float extent = 1.f;
+        for (int i = 0; i < nodes; ++i) {
+            const auto v = a->ar_nodes[i].AbsPosition - center;
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return;
+            extent = std::max({extent, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+        }
+        const float unit = extent / 32766.f;
+        const float scale = 1.f / unit;
+        uint16_t* p = f.data.data() + offset;
+        auto pack = [scale](float x) { return uint16_t(x * scale + 32768.5f); };
+        auto spin = p + 3 * nodes;
+        auto flags = spin + wheels;
+        std::fill(flags, p + stride, uint16_t(0));
+        auto mark = [flags](int i) { flags[i >> 4] |= uint16_t(1u << (i & 15)); };
+        for (int i = 0; i < nodes; ++i) {
+            const auto v = a->ar_nodes[i].AbsPosition - center;
+            *p++ = pack(v.x); *p++ = pack(v.y); *p++ = pack(v.z);
+            if (a->ar_nodes[i].nd_damaged) mark(i);
+        }
+        int broken = 0;
+        for (int i = 0; i < beams; ++i)
+            if (a->ar_beams[i].bm_broken) { mark(nodes+i); ++broken; }
+        for (int i = 0; i < wheels; ++i) {
+            if (a->ar_wheel_shredded[i]) mark(nodes+beams+i);
+            const auto& w = a->ar_wheels[i];
+            float omega = w.wh_speed / std::max(0.04f, w.wh_radius);
+            // Positive spin about the vector from hub 1 to hub 0.
+            if (lite && w.wh_axis_node_0 && w.wh_axis_node_1) {
+                const auto axis = w.wh_axis_node_0->AbsPosition - w.wh_axis_node_1->AbsPosition;
+                if (axis.crossProduct(a->GetUp()).dotProduct(a->GetDirection()) < 0.f) omega = -omega;
+            } else if (w.wh_propulsed != WheelPropulsion::BACKWARD) omega = -omega;
+            spin[i] = std::isfinite(omega) ? uint16_t(std::clamp(omega * 16.f, -32767.f, 32767.f) + 32768.f) : 32768;
+        }
+        f.actors.push_back({f.time, center, unit, a->GetSpeedKmh(), a->m_user_throttle, a->m_user_brake,
+            a->ar_hydro_dir_state, a->GetSlipAngleDeg(), broken, a->ar_parking_brake, lite, a->m_traffic,
+            a->ar_instance_id, nodes, beams, wheels, offset, {}});
+        // Record control data only. Reuse the game's vehicle samples at playback.
+        auto& sound = f.actors.back().sound;
+        sound.trafficDriving = a->m_traffic && a->IsNetworked();
+        if (!sound.trafficDriving) sound.tires.Observe(*a);
+        sound.wheelSpeed = std::abs(a->ar_wheel_speed) * 3.6f;
+        sound.deformed = a->GetDeformedBeamCount();
+        sound.fire = a->ar_fire_intensity;
+        sound.seized = a->ar_engine_seized;
+        sound.contact = a->HasIgnitionContact();
+        sound.blinker = a->GetBlinkerMode() && a->GetBlinkerPhase();
+        if (a->ar_engine) {
+            sound.rpm = a->ar_engine->getRPM();
+            sound.turbo = a->ar_engine->getTurboRPM();
+            sound.gear = a->ar_engine->getGear();
+            sound.running = a->IsEngineRunning();
+            sound.starter = a->IsStarterActive();
+        }
+        for (const auto& pair : a->ar_command_pairs)
+            if (a->GetCommandPairMovingDir(pair)) { sound.hydraulics = true; break; }
+    }
+
+public:
+    // The slot index can change when a car is deleted. Match the instance ID
+    // and topology, never a recycled index or an old Actor pointer.
+    template<class Render>
+    bool Preview(Actor& a, const Cursor& cursor, Render render)
+    {
+        const auto* l = cursor.left.Find(a);
+        const auto* r = cursor.right.Find(a);
+        float u = cursor.fraction;
+        if (!l && (u < 1.f || !r)) return false;
+        const Frame& src = l ? cursor.left : cursor.right;
+        if (!l) l = r;
+        if (!r) r = l;
+        const auto& left = *l;
+        const auto& right = *r;
+        const int nodes = left.nodes, beams = left.beams, wheels = left.wheels;
+        const uint16_t* p = src.data.data() + left.offset;
+        const uint16_t* q = r == l ? p : cursor.right.data.data() + right.offset;
+        // A recycled AI car jumps to a new road. Never fly it across the map.
+        if (u < 1.f && left.traffic && left.center.squaredDistance(right.center) > 144.f) u = 0.f;
+        const auto flags = (u < 1.f ? p : q) + nodes*3 + wheels;
+        auto marked = [flags](int i) { return bool(flags[i >> 4] & (1u << (i & 15))); };
+        auto mix = [u](float x, float y) { return x + u * (y - x); };
+        Sample pose = u < 1.f ? left : right;
+        pose.center = left.center + u * (right.center - left.center);
+        pose.speed = mix(left.speed, right.speed);
+        pose.sound.rpm = mix(left.sound.rpm, right.sound.rpm);
+        pose.sound.turbo = mix(left.sound.turbo, right.sound.turbo);
+        pose.sound.wheelSpeed = mix(left.sound.wheelSpeed, right.sound.wheelSpeed);
+        pose.sound.tires.slip = mix(left.sound.tires.slip, right.sound.tires.slip);
+        pose.steer = mix(left.steer, right.steer);
+        pose.throttle = mix(left.throttle, right.throttle);
+        pose.brake = mix(left.brake, right.brake);
+        pose.slip = left.slip + u * std::remainder(right.slip - left.slip, 360.f);
+        liveNodes.resize(nodes);
+        liveFlags.resize(beams + wheels);
+        for (int i = 0; i < nodes; ++i) {
+            auto& n = a.ar_nodes[i];
+            liveNodes[i] = {n.AbsPosition, n.RelPosition, n.nd_damaged};
+            auto axis = [&](int j) {
+                int k = i * 3 + j;
+                return mix((p[k]-32768)*left.unit, (q[k]-32768)*right.unit);
+            };
+            n.AbsPosition = pose.center + Ogre::Vector3(axis(0), axis(1), axis(2));
+            n.RelPosition = n.AbsPosition - a.ar_origin;
+            n.nd_damaged = marked(i);
+        }
+        if (u > 0.f && u < 1.f)
+            InterpolateWheels(a, left, right, p, q, u, pose.center);
+        for (int i = 0; i < beams; ++i) {
+            liveFlags[i] = a.ar_beams[i].bm_broken;
+            a.ar_beams[i].bm_broken = marked(nodes+i);
+        }
+        for (int i = 0; i < wheels; ++i) {
+            liveFlags[beams+i] = a.ar_wheel_shredded[i];
+            a.ar_wheel_shredded[i] = marked(nodes+beams+i);
+        }
+        float steer = a.ar_hydro_dir_state;
+        a.ar_hydro_dir_state = pose.steer;
+        render(pose);
+        a.ar_hydro_dir_state = steer;
+        for (int i = 0; i < wheels; ++i) a.ar_wheel_shredded[i] = liveFlags[beams+i];
+        for (int i = 0; i < beams; ++i) a.ar_beams[i].bm_broken = liveFlags[i];
+        for (int i = 0; i < nodes; ++i) {
+            auto& n = a.ar_nodes[i];
+            n.AbsPosition = liveNodes[i].abs;
+            n.RelPosition = liveNodes[i].rel;
+            n.nd_damaged = liveNodes[i].damaged;
+        }
+        return true;
+    }
+private:
+    // A straight chord between opposite tyre samples would collapse the
+    // wheel into its axle. Align both rings to the playback angle first.
+    void InterpolateWheels(Actor& a, const Sample& l, const Sample& r,
+                           const uint16_t* p, const uint16_t* q, float u, Ogre::Vector3 center) const
+    {
+        using Ogre::Vector3;
+        auto at = [](const uint16_t* data, float unit, int index) {
+            const auto* v = data + index * 3;
+            return Vector3((v[0]-32768)*unit, (v[1]-32768)*unit, (v[2]-32768)*unit);
+        };
+        for (int i = 0; i < int(a.ar_wheel_shredded.size()); ++i) {
+            const auto& w = a.ar_wheels[i];
+            if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || !w.wh_num_nodes || !w.wh_nodes[0]) continue;
+            const int hub = w.wh_axis_node_0->pos;
+            const Vector3 axis = (w.wh_axis_node_0->AbsPosition - w.wh_axis_node_1->AbsPosition).normalisedCopy();
+            const auto lp = at(p, l.unit, hub), rp = at(q, r.unit, hub);
+            const auto x = at(p, l.unit, w.wh_nodes[0]->pos) - lp;
+            const auto y = at(q, r.unit, w.wh_nodes[0]->pos) - rp;
+            if (axis.squaredLength() < .9f) continue;
+            const float arc = std::atan2(axis.dotProduct(x.crossProduct(y)),
+                                        x.dotProduct(y) - x.dotProduct(axis)*y.dotProduct(axis));
+            const int k = l.nodes*3 + i;
+            const float expected = float(r.time - l.time) * (int(p[k]) + int(q[k]) - 65536) / 32.f;
+            const float angle = expected + std::remainder(arc - expected, 6.2831853f);
+            const Ogre::Quaternion from(Ogre::Radian(u * angle), axis);
+            const Ogre::Quaternion to(Ogre::Radian((u - 1.f) * angle), axis);
+            const auto origin = center + lp + u * (rp - lp);
+            auto ring = [&](node_t* n) {
+                if (!n) return;
+                const auto v = from * (at(p, l.unit, n->pos) - lp);
+                const auto z = to * (at(q, r.unit, n->pos) - rp);
+                n->AbsPosition = origin + v + u * (z - v);
+                n->RelPosition = n->AbsPosition - a.ar_origin;
+            };
+            for (int j = 0; j < w.wh_num_nodes; ++j) ring(w.wh_nodes[j]);
+            for (int j = 0; j < w.wh_num_rim_nodes; ++j) ring(w.wh_rim_nodes[j]);
+        }
+    }
+
+    struct LiveNode { Ogre::Vector3 abs, rel; bool damaged; };
+    std::vector<LiveNode> liveNodes;
+    std::vector<uint8_t> liveFlags;
+    std::deque<Frame> frames;
+    uint64_t generation = 0;
+    std::vector<SnowField::Change> carry;
+    size_t used = 0;
+    bool sealed = false;
+    double clock = 0, nextTime = 0, interval = .05;
+};
+}

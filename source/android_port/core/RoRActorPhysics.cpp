@@ -1532,7 +1532,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         float totalBrakeCap = 0.0f;
         if (ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
-            float abrake = ar_brake_force * ar_brake;
+            float abrake = ar_brake_force * ar_brake * ar_wheels[i].wh_brake_scale;
             float hbrake = (ar_parking_brake && ar_wheels[i].wh_braking != WheelBraking::FOOT_ONLY) ? m_handbrake_force : 0.0f;
             float dbrake = 0.0f;
             if ((ar_wheels[i].wh_speed < 20.0f) &&
@@ -1769,10 +1769,121 @@ void Actor::UpdateSteering()
     ar_hydro_dir_state = Math::Clamp(m_drift_player_state + m_drift_steer_corr, -1.0f, 1.0f);
 }
 
+void Actor::ResetDriftState()
+{
+    m_drift_hold = {};
+    m_drift_player_state = m_drift_steer_corr = 0.f;
+    m_drift_throttle_factor = 1.f;
+    m_drift_applied_acc = -1.f;
+    m_drift_beta_deg = m_drift_beta_prev = m_drift_beta_rate = 0.f;
+    m_drift_lock_rad = .55f;
+    m_drift_lock_prev_state = 0.f;
+    m_drift_tick = 0;
+}
+
+void Actor::SetDriftAngle(float degrees)
+{
+    if (std::isfinite(degrees)) m_drift_angle = Math::Clamp(degrees, 20.f, 40.f);
+}
+
+// Positive slip means the velocity is to the right of the nose. A left turn
+// initiates a positive slide, then positive steering catches it.
+bool Actor::UpdateDriftHold(float speed, bool active)
+{
+    auto& h = m_drift_hold;
+    const float dt = m_step_dt;
+    const float beta = m_drift_beta_deg;
+    const float rate = Math::Clamp(m_drift_beta_rate, -240.f, 240.f);
+    auto ramp = [](float x) { return Math::Clamp(x, 0.f, 1.f); };
+    // Tyre nodes bounce between contact samples at 2 kHz. Keep intent across
+    // short gaps, but never apply yaw torque without supporting wheels.
+    h.contactTime = active ? .06f : std::max(0.f, h.contactTime - dt);
+    if (h.contactTime <= 0.f || !ar_engine || ar_engine->getGear() <= 0 || speed < 4.2f ||
+        ar_cc_enabled || ar_exploded || !ar_engine->isRunning() || ar_dash_locked ||
+        ar_dash_ties_mode || ar_num_wheels < 4 || GetUp().y < .55f || std::abs(beta) > 85.f)
+    {
+        h = {};
+        return false;
+    }
+
+    // Filter the actual command, not the speed-limited keyboard steering state.
+    // A brief tap trims the current arc; a sustained opposite input transfers it.
+    const bool powered = m_user_throttle > .22f && m_user_brake < .12f && !ar_parking_brake;
+    h.intent += (-ar_hydro_dir_command - h.intent) * (dt / (.13f + dt));
+    if (!powered || speed < 6.f)
+        h.direction = 0.f;
+    else if (std::abs(h.intent) > .58f && speed > 8.f)
+        h.direction = std::copysign(1.f, h.intent);
+    if (h.direction == 0.f && std::abs(h.target) < .1f)
+    {
+        h.target = h.yawAccel = 0.f;
+        return false;
+    }
+
+    const float power = ramp((m_user_throttle - .22f) / .48f);
+    const float trim = -ar_hydro_dir_command * h.direction * 3.f;
+    const float goal = h.direction * Math::Clamp(m_drift_angle + trim, 0.f, 40.f) * power * ramp((speed - 6.f) / 5.f);
+    const float targetRate = Math::Clamp((goal - h.target) * 7.f, -105.f, 105.f);
+    h.target += targetRate * dt;
+    const float error = beta - h.target;
+    const float lock = IsLitePhysicsActive()
+        ? Math::Clamp(.62f / (1.f + speed * .018f), .34f, .62f) * m_handling.steeringLock
+        : m_drift_lock_rad;
+    const float aim = beta - Math::Clamp(h.target * .23f, -7.f, 7.f) + .55f * error + .11f * rate;
+    const float steer = Math::Clamp(aim / (57.29578f * Math::Clamp(lock, .2f, 1.2f)), -1.f, 1.f);
+    const float diff = steer - m_drift_player_state - m_drift_steer_corr;
+    m_drift_steer_corr += Math::Clamp(diff, -10.f * dt, 10.f * dt);
+
+    // Keep power through the arc. Cut only for a predicted overshoot.
+    const float predicted = std::abs(beta + .18f * rate);
+    const float risk = ramp((predicted - std::max(16.f, std::abs(h.target) + 3.f)) / 13.f);
+    const float limit = 1.f - risk;
+    m_drift_throttle_factor += (limit - m_drift_throttle_factor) * dt /
+        ((limit < m_drift_throttle_factor ? .055f : .22f) + dt);
+
+    // Damped yaw feedback in rad/s². The target slews through zero during
+    // transitions, so changing sides never flips the torque in one step.
+    const float demand = (-48.f * error - 10.f * rate) * (Math::PI / 180.f);
+    h.yawAccel += (Math::Clamp(demand, -4.5f, 4.5f) - h.yawAccel) * dt / (.025f + dt);
+    if (active) ApplyDriftYaw(h.yawAccel);
+    return true;
+}
+
+void Actor::ApplyDriftYaw(float acceleration)
+{
+    if (IsLitePhysicsActive())
+    {
+        m_lite.angVel.y += acceleration * m_step_dt;
+        return;
+    }
+    // A horizontal force couple about the movable mass centre gives zero
+    // net thrust. The solver still owns all contacts, velocities and damage.
+    Vector3 centre = Vector3::ZERO;
+    float mass = 0.f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const auto& n = ar_nodes[i];
+        if (n.nd_immovable) continue;
+        centre += n.mass * n.RelPosition;
+        mass += n.mass;
+    }
+    if (mass <= 0.f) return;
+    centre /= mass;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        auto& n = ar_nodes[i];
+        if (n.nd_immovable) continue;
+        const Vector3 r = n.RelPosition - centre;
+        n.Forces.x += n.mass * acceleration * r.z;
+        n.Forces.z -= n.mass * acceleration * r.x;
+    }
+}
+
 void Actor::SetDriftAssist(int mode)
 {
-    mode = std::clamp(mode, 0, 2);
+    mode = std::clamp(mode, 0, 3);
     if (mode == m_drift_mode) return;
+    m_drift_hold = {};
     if (m_drift_mode == 0)
     {
         m_drift_player_state = ar_hydro_dir_state;
@@ -1839,7 +1950,7 @@ void Actor::UpdateDriftAssist()
     const float rateAlpha = std::min(1.0f, dt / 0.04f);
     m_drift_beta_rate += (dBeta / std::max(dt, 1e-5f) - m_drift_beta_rate) * rateAlpha;
 
-    const bool strong = (m_drift_mode == 2);
+    const bool strong = (m_drift_mode >= 2);
     // Active only when driving forward on the ground above ~15 km/h
     bool active = ar_engine && ar_engine->getGear() > 0 && speed > 15.0f / 3.6f && !ar_physics_paused;
     if (active && !IsLitePhysicsActive())
@@ -1880,6 +1991,17 @@ void Actor::UpdateDriftAssist()
     }
 
     if (sampleTick) m_drift_lock_prev_state = state;
+
+    if (m_drift_mode == 3)
+    {
+        if (IsLitePhysicsActive())
+        {
+            int down = 0;
+            for (const auto& wheel : m_lite.wheels) down += wheel.grounded;
+            active = active && down >= 2;
+        }
+        if (UpdateDriftHold(speed, active)) return;
+    }
 
     // ---- countersteer toward the slide (proportional on the slip angle + damping on its growth rate)
     const float absBeta = std::fabs(beta);
@@ -1957,6 +2079,7 @@ void Actor::UpdatePlayerSteering()
         return;
 
     const float sensitivity = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
+    const float returnRate = (target == 0.f) ? m_handling.steeringReturn : 1.f;
     if (ar_steer_input == SteerInput::Touch)
     {
         // Mobile screen zones: drive toward a held target without centering,
@@ -1971,7 +2094,7 @@ void Actor::UpdatePlayerSteering()
         }
         else
         {
-            const float step = m_step_dt * 2.4f * sensitivity;
+            const float step = m_step_dt * 2.4f * sensitivity * returnRate;
             next = std::abs(state) <= step ? 0.0f : state - std::copysign(step, state);
         }
         ar_hydro_dir_state = Math::Clamp(next, -1.0f, 1.0f);
@@ -1982,14 +2105,14 @@ void Actor::UpdatePlayerSteering()
     {
         // RoR limits the analog response to protect the steering hydros.
         const float diff = target - state;
-        const float gain = 10.0f * m_step_dt * std::exp(-std::min(std::abs(diff), 1.0f) / sensitivity);
+        const float gain = 10.0f * m_step_dt * returnRate * std::exp(-std::min(std::abs(diff), 1.0f) / sensitivity);
         ar_hydro_dir_state += std::min(gain, 1.0f) * diff;
         return;
     }
 
     // RoR applies self-centering even with a key held. Scale both terms
     // together so low sensitivity still permits steering at high speed.
-    const float step = m_step_dt * sensitivity;
+    const float step = m_step_dt * sensitivity * returnRate;
     float next = state;
     if (target != 0.0f)
     {
@@ -2038,7 +2161,12 @@ void Actor::CalcHydros()
             cstate = hydrobeam.hb_inertia.CalcCmdKeyDelay(cstate, m_step_dt);
             if (!(hydrobeam.hb_flags & HYDRO_FLAG_SPEED) && !hydrobeam.hb_anim_flags)
                 ar_hydro_dir_wheel_display = cstate;
-            float factor = 1.0f - cstate * hydrobeam.hb_speed;
+            float travel = cstate * hydrobeam.hb_speed;
+            // Do not scale mixed aviation controls or animated instruments.
+            if (!hydrobeam.hb_anim_flags && (hydrobeam.hb_flags & (HYDRO_FLAG_DIR | HYDRO_FLAG_SPEED))
+                && div == 1 && m_handling.steeringLock != 1.f)
+                travel = Math::Clamp(travel * m_handling.steeringLock, -.85f, .85f);
+            float factor = 1.0f - travel;
             beam_t& b = ar_beams[hydrobeam.hb_beam_index];
             // check and apply animator limits
             if (hydrobeam.hb_anim_flags)

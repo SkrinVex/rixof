@@ -166,7 +166,7 @@ func _drive_voice(v: Dictionary, c: Dictionary, delta: float, ts: float) -> void
 	var wreck := int(c.get("state", 0)) == 1
 	var speed := float(c.get("v", 0.0))
 	var throttle := clampf(float(c.get("acc", 0.0)) / 1.4, 0.0, 1.0)
-	var rpm := rpm_for(speed, throttle)
+	var rpm := float(c.rpm) if c.has("rpm") else rpm_for(speed, throttle)
 	var layers: Array = v["set"].get("eng", [])
 	var engs: Array = v["eng"]
 	var pitch_ts := clampf(ts, 0.3, 1.0)
@@ -222,7 +222,7 @@ func honk(c: Dictionary) -> bool:
 	return false
 
 
-func crash(c: Dictionary, intensity: float = 1.0) -> void:
+func crash(c: Dictionary, intensity: float = 1.0, speed := 1.0) -> void:
 	_ensure_pool()
 	var st: AudioStream = _sound_set(c.get("entry", {})).get("crash")
 	if st == null:
@@ -232,7 +232,7 @@ func crash(c: Dictionary, intensity: float = 1.0) -> void:
 	p.stream = st
 	p.global_position = Vector3(float(c["x"]), float(c["y"]) + 0.6, float(c["z"]))
 	p.volume_db = linear_to_db(clampf(intensity, 0.3, 1.0) * 0.9)
-	p.pitch_scale = randf_range(0.9, 1.1)
+	p.pitch_scale = randf_range(0.9, 1.1) * speed
 	p.play()
 
 
@@ -246,7 +246,10 @@ func _mute(v: Dictionary) -> void:
 
 
 ## Paused / menu / traffic off: everything quiet.
-func silence() -> void:
+func silence(stop_crashes := true) -> void:
+	if stop_crashes:
+		for player in _crash:
+			player.stop()
 	for v in _voices:
 		_mute(v)
 		v["actor"] = -1

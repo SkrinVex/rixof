@@ -29,6 +29,7 @@
 #include <godot_cpp/variant/vector3.hpp>
 
 #include "../core/RoRWorld.h"
+#include "../core/VehicleReplay.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -83,7 +84,10 @@ public:
     int64_t get_snow_revision() const;
     PackedFloat32Array get_snow_base_info() const;
     Ref<Image> get_snow_base_image() const;
-    Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y) const;
+    PackedByteArray capture_snow() const;
+    bool validate_snow(const PackedByteArray& data) const;
+    bool restore_snow(const PackedByteArray& data);
+    Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y, double seconds) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(
@@ -148,6 +152,7 @@ public:
     bool remove_vehicle_at(int actor_idx);
     bool set_actor_networked(int actor_idx, bool networked);
     bool is_actor_networked(int actor_idx) const;
+    bool can_enter_vehicle(int actor_idx) const;
     void set_actor_tyre_load_sensitivity(int actor_idx, bool enabled);
     bool get_actor_tyre_load_sensitivity(int actor_idx) const;
     bool is_actor_network_proxy(int actor_idx) const;
@@ -172,6 +177,9 @@ public:
 
     // Fixed-step physics simulation (2000 Hz PHYSICS_DT = 0.0005s)
     void step_simulation(double delta);
+    void set_replay_recording(bool enabled);
+    Dictionary get_replay_info() const;
+    Dictionary render_replay(double seconds, const Array& slots, int focus);
     void step_exact_substeps(int num_steps);
 
     // Geometry generation from live soft-body state
@@ -205,8 +213,9 @@ public:
     void set_brake(double value);
     void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
-    // Drift assist 0 = off, 1 = light, 2 = strong (applied to the active actor; re-apply after spawn / switch)
+    // Drift assist 0 = off, 1 = light, 2 = strong, 3 = angle hold (applied to the active actor; re-apply after spawn / switch)
     void set_drift_assist(int mode);
+    void set_drift_angle(double degrees);
     int  get_drift_assist() const;
     void set_reverse(bool reverse);
     void toggle_reverse();
@@ -263,6 +272,7 @@ public:
 
     // Live Configurator Tuning, Interactive Walk-Mode Panels & Walker Collision
     void set_vehicle_tuning(double power_mul, double grip_mul, double susp_stiff_mul, double ride_height_m);
+    void set_vehicle_handling(const Dictionary& values);
     Dictionary get_vehicle_tuning() const;
     Array get_interactive_parts_for(int actor_idx) const;
     bool toggle_interactive_part(int actor_idx, const String& part_id);
@@ -368,7 +378,9 @@ public:
     int get_cockpit_camera_count() const;
     PackedVector3Array get_camera_rail() const;
     Vector3 get_orbit_center() const;
-    void set_physics_detail(int level) { m_world.SetPhysicsDetail(level); }
+    void set_physics_detail(int level) { sync_step(); m_world.SetPhysicsDetail(level); }
+    PackedByteArray capture_world(int count);
+    bool restore_world(const PackedByteArray& data, const Array& vehicles);
     int get_physics_detail() const { return m_world.GetPhysicsDetail(); }
     void set_simplified_physics(bool enabled) { m_world.SetSimplifiedPhysics(enabled); }
     int get_last_flex_reskin_count() const { const auto* a = m_world.GetActor(); return a ? a->GetLastFlexReskinCount() : 0; }
@@ -469,12 +481,17 @@ private:
     mutable std::mutex m_step_mutex;
     mutable std::condition_variable m_step_cv;
     std::thread m_step_thread;
+    mutable double m_wait_ms = 0.0;
     std::atomic<bool> m_step_busy{false};
     bool m_step_pending = false;
     bool m_step_quit = false;
     double m_step_dt = 0.0;
     int m_drift_assist_mode = 0;
+    float m_drift_angle = 35.f;
 
+    void run_frame(double delta);
+    RoR::VehicleReplay m_replay;
+    bool m_record_replay = false;
     RoR::RoRWorld m_world;
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;
     bool m_world_initialized = false;

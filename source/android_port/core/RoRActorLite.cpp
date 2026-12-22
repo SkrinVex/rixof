@@ -389,6 +389,93 @@ void Actor::BuildLitePhysics()
     }
 }
 
+// The command beams belong to the vehicle. Use them as the persistent state
+// when meshes are replaced, or a machine forces the world into full physics.
+// Read before registering the new hinge, so progress comes from the beams.
+void Actor::ReadDoorActuator(LiteCmdDoor& door)
+{
+    const auto& cp = ar_command_pairs[door.cmdPairIdx];
+    const float progress = ComputeCommandPairProgress(cp);
+    const int moving = GetCommandPairMovingDir(cp);
+    door.openAngle = door.maxAngle() * progress;
+    door.isOpen = moving ? moving > 0 : progress > .5f;
+    door.openAngVel = 0.f;
+    door.needsCloseReskin = !door.isOpen && progress > 0.f;
+}
+
+void Actor::WriteDoorActuator(const LiteCmdDoor& door)
+{
+    const auto& cp = ar_command_pairs[door.cmdPairIdx];
+    const float progress = Math::Clamp(door.openAngle / door.maxAngle(), 0.f, 1.f);
+    const bool moving = std::abs(door.targetAngle() - door.openAngle) > .004f;
+    for (const auto& ref : cp.beamRefs)
+    {
+        if (ref.beamIdx < 0 || ref.beamIdx >= ar_num_beams) continue;
+        auto& beam = ar_beams[ref.beamIdx];
+        if (beam.bm_broken || beam.bm_disabled || beam.refL <= 0.f) continue;
+        const bool reversed = ref.swapped != cp.contractFromRest;
+        const float fraction = reversed ? 1.f - progress : progress;
+        beam.L = beam.refL * (ref.shortBound + (ref.longBound - ref.shortBound) * fraction);
+    }
+    // Both keys reference the same command state. Resume in the requested
+    // direction even if the driver changes vehicles halfway through a swing.
+    const int openKey = cp.contractFromRest ? cp.shortKey : cp.longKey;
+    for (auto& cb : ar_command_key[openKey].beams)
+    {
+        if (!cb.cmb_state) continue;
+        auto& state = *cb.cmb_state;
+        state.auto_moving_mode = moving ? ((door.isOpen != cb.cmb_is_contraction) ? 2 : -2) : 0;
+        state.has_rest_err = false;
+        state.snag_accum = state.swing_vel = 0.f;
+    }
+}
+
+// A pair of upright hinge nodes with multiple links into the body
+// defines the actual pivot. A bounding-box estimate moves the hinge
+// itself on split rear doors, stretching the braces on reactivation.
+void Actor::FitLiteDoorHinge(LiteCmdDoor& cd, const std::vector<uint8_t>& nodeMark, int seedNode, int anchorNode)
+{
+    const auto& cp = ar_command_pairs[cd.cmdPairIdx];
+    const auto& rest = m_lite.nodeLocalRest;
+    int pivot = -1;
+    for (int ni : cd.nodeIndices)
+    {
+        if (ni == seedNode || ni >= static_cast<int>(ar_node_to_node_connections.size())) continue;
+        int links = 0;
+        for (int nb : ar_node_to_node_connections[ni])
+            if (nb >= 0 && nb < ar_num_nodes && !nodeMark[nb]) ++links;
+        if (links < 2) continue;
+        if (pivot < 0) { pivot = ni; continue; }
+        const Vector3 axis = rest[ni] - rest[pivot];
+        if (std::abs(axis.y) < .15f || axis.x * axis.x + axis.z * axis.z > .0001f) continue;
+        const Vector3 origin = .5f * (rest[pivot] + rest[ni]);
+        const auto& ref = cp.beamRefs.front();
+        const bool contract = cp.contractFromRest != ref.swapped;
+        const float target = ar_beams[ref.beamIdx].refL * (contract ? ref.shortBound : ref.longBound);
+        const auto length = [&](float angle) {
+            const Quaternion rotation(Radian(angle), Vector3::UNIT_Y);
+            return (origin + rotation * (rest[seedNode] - origin)).distance(rest[anchorNode]);
+        };
+        const float sign = (length(.05f) > length(-.05f)) != contract ? 1.f : -1.f;
+        float lo = 0.f, hi = 1.8f;
+        if ((length(hi * sign) - target) * (contract ? -1.f : 1.f) < 0.f) return;
+        for (int step = 0; step < 16; ++step)
+        {
+            const float mid = .5f * (lo + hi);
+            if ((length(mid * sign) < target) != contract) lo = mid;
+            else hi = mid;
+        }
+        if (hi > .1f)
+        {
+            cd.hingeLocal = origin;
+            cd.rotSign = sign;
+            cd.travel = hi;
+            cd.handleLocal = cd.centerLocal;
+        }
+        return;
+    }
+}
+
 void Actor::BuildLitePartTable()
 {
     m_lite.partsBuilt = true;
@@ -717,6 +804,10 @@ void Actor::BuildLitePartTable()
                 const Vector3 lever = cd.centerLocal - cd.hingeLocal;
                 cd.rotSign = (lever.x >= 0.0f) ? 1.0f : -1.0f;
             }
+            cd.travel = isHoodOrTrunk ? .80f : .96f;
+            if (isDoor && !isHoodOrTrunk && cp.beamRefs.size() == 1)
+                FitLiteDoorHinge(cd, nodeMark, seedNode, anchorNode);
+            ReadDoorActuator(cd);
             m_lite.cmdDoors.push_back(std::move(cd));
         }
     }
@@ -761,7 +852,11 @@ void Actor::CaptureLitePhysics()
     m_lite.rot = Quaternion(curFwd, curUp, curRight);
     m_lite.rot.normalise();
     m_lite.angVel = Vector3::ZERO;
+    if (m_lite.partsBuilt)
+        for (auto& door : m_lite.cmdDoors) ReadDoorActuator(door);
     m_lite.active = true;
+    // The first rigid step must already know which nodes belong to open doors.
+    if (!m_lite.partsBuilt && !ar_flexbodies.empty()) BuildLitePartTable();
 }
 
 void Actor::RecordLiteImpact(const Vector3& localPt, const Vector3& worldPt, const Vector3& worldNormal, float impactSpeed)
@@ -939,7 +1034,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
 
     // Realistic speed-sensitive steering angle (36 deg low speed -> 20 deg highway, zero artificial drift assist)
     const float maxSteerRad = Math::Clamp(0.62f / (1.0f + absFwdSpeed * 0.018f), 0.34f, 0.62f);
-    const float targetSteerRad = ar_hydro_dir_state * maxSteerRad;
+    const float targetSteerRad = ar_hydro_dir_state * maxSteerRad * m_handling.steeringLock;
 
     Vector3 fTotal(0.0f, m_lite.mass * gravity, 0.0f);
     Vector3 tauTotal = Vector3::ZERO;
@@ -953,6 +1048,9 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     if (m_has_axles_section)
         engineWheelTorque *= 2.0f;
     const float perDrivenTorque = (numDriven > 0) ? (engineWheelTorque / static_cast<float>(numDriven)) : 0.0f;
+    float brakeWeight = 0.f;
+    for (const auto& w : m_lite.wheels)
+        brakeWeight += w.isFront ? m_handling.brakeFront : 1.f - m_handling.brakeFront;
     const float totalFootBrakeForce = std::max(m_lite.mass * 10.5f, ar_brake_force * 1.4f);
     const float nWheelsF = std::max(1.0f, static_cast<float>(m_lite.wheels.size()));
 
@@ -1007,7 +1105,14 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             lw.compression = bestComp;
             lw.contactPos = bestPos;
             lw.contactNormal = bestN;
-            lw.contactGm = bestGm;
+            // Only the tyre contact is seasonal. Traffic road discovery needs the original surface.
+            lw.contactGm = collisions->seasonal(bestGm);
+            // Lite uses raycasts, bypassing the full solver's node contacts.
+            // Stamp only grounded tyres, never a bridge above the snow.
+            float ground, freshTop, top, floorY;
+            if (collisions->snowAt(bestPos.x, bestPos.z, ground, freshTop, top, floorY)
+                && bestPos.y <= top && bestPos.y >= ground - .1f)
+                collisions->pressSnow(bestPos.x, bestPos.z, (bestPos.y - ground) / (freshTop - ground));
         }
         else
         {
@@ -1087,13 +1192,16 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         float muSurf = 1.06f;
         if (lw.contactGm)
         {
-            if (lw.contactGm->fx_type == Collisions::FX_DUSTY) muSurf = 0.82f;
+            // Snow and ice have their own coefficients, below the dry-road floor.
+            if (lw.contactGm->winter_class != 0) muSurf = lw.contactGm->ms;
+            else if (lw.contactGm->fx_type == Collisions::FX_DUSTY) muSurf = 0.82f;
             else if (lw.contactGm->fx_type == Collisions::FX_CLUMPY) muSurf = 0.76f;
             else muSurf = Math::Clamp(lw.contactGm->ms * 0.98f, 0.72f, 1.18f);
             muSurf *= TyreSurfaceGrip(static_cast<uint8_t>(m_tyre_kind), lw.contactGm->winter_class);
         }
 
         const bool isHandbraked = ar_parking_brake && !lw.isFront;
+        muSurf *= lw.isFront ? m_handling.frontGrip : m_handling.rearGrip;
         const float muLong = muSurf * 1.18f * m_tune_grip_mul;
         // Normal planted road tire grip (crisp radial turn-in, planted rear; only slides on handbrake or loose dirt/sand!)
         const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f));
@@ -1101,12 +1209,23 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         // Longitudinal force: engine drive + braking + rolling resistance
         float fLong = 0.0f;
         if (lw.isDriven && !isHandbraked)
-            fLong += perDrivenTorque / std::max(0.15f, lw.radius);
+        {
+            // Lite has no dynamic tyre slip solver. Under braking a wheel spinning more
+            // slowly than the road must not propel the body from stored flywheel energy.
+            // Retain engine drag and intentional throttle/brake overlap in either gear.
+            float drive = perDrivenTorque / std::max(0.15f, lw.radius);
+            if (ar_brake > 0.01f && (drive * vLong > 0.0f || std::fabs(vLong) < 0.5f))
+                drive *= m_user_throttle;
+            fLong += drive;
+        }
 
         // Foot brake / handbrake (opposes longitudinal motion cleanly, holds stationary on hills!)
         float brakeCap = 0.0f;
         if (ar_brake > 0.01f)
-            brakeCap += (totalFootBrakeForce / nWheelsF) * ar_brake;
+        {
+            const float weight = lw.isFront ? m_handling.brakeFront : 1.f - m_handling.brakeFront;
+            brakeCap += totalFootBrakeForce * (weight / brakeWeight) * ar_brake;
+        }
         if (isHandbraked)
             brakeCap += (m_lite.mass * 14.0f) / std::max(1.0f, nWheelsF * 0.5f);
 
@@ -1185,7 +1304,10 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
 
         if (lw.isDriven)
         {
-            sumDrivenOmega += lw.omega;
+            // A visual lockup is not shaft speed. Otherwise the artificial drop feeds
+            // back into clutch torque and makes the car accelerate under braking.
+            sumDrivenOmega += (ar_brake > 0.72f && !isHandbraked && std::fabs(vLong) > 2.5f)
+                ? rollOmega : lw.omega;
             groundedDriven++;
         }
         sumWheelSpeed += lw.omega * lw.radius;
@@ -1479,8 +1601,13 @@ void Actor::SyncNodesFromLite()
             const Vector3 relL = m_lite.nodeLocalRest[ni] - cd.hingeLocal;
             const Vector3 swungL = cd.hingeLocal + (qLocal * relL);
             const Vector3 rWorld = R * swungL;
-            ar_nodes[ni].AbsPosition = m_lite.pos + rWorld;
-            ar_nodes[ni].RelPosition = ar_nodes[ni].AbsPosition - origin;
+            const Vector3 ap = m_lite.pos + rWorld;
+            ar_nodes[ni].AbsPosition = ap;
+            ar_nodes[ni].RelPosition = ap - origin;
+            // Keep the swept collision bounds conservative while the door swings out.
+            minX = std::min(minX, ap.x); maxX = std::max(maxX, ap.x);
+            minY = std::min(minY, ap.y); maxY = std::max(maxY, ap.y);
+            minZ = std::min(minZ, ap.z); maxZ = std::max(maxZ, ap.z);
         }
     }
 

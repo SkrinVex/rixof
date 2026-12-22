@@ -81,6 +81,13 @@ public:
     bool IsLiteHoodPopped() const;
 
     // Live Configurator Tuning (works in BOTH FULL 2000 Hz & LITE 120 Hz!)
+    struct Handling
+    {
+        float frontGrip = 1.f, rearGrip = 1.f, steeringLock = 1.f, steeringReturn = 1.f;
+        float brakeFront = .5f, finalDrive = 1.f;
+    };
+    void SetHandling(Handling values);
+    Handling GetHandling() const { return m_handling; }
     void SetTuning(float powerMul, float gripMul, float suspStiffMul, float rideHeightMeters);
     float GetTunePowerMul() const { return m_tune_power_mul; }
     float GetTuneGripMul() const { return m_tune_grip_mul; }
@@ -99,6 +106,7 @@ public:
         int cmdLongKey = 0;
     };
     std::vector<InteractivePartInfo> GetInteractiveParts() const;
+    bool HasMovingParts() const;
     bool ToggleInteractivePart(const std::string& partId);
     void SetPanelOpenMask(uint8_t mask);
     uint8_t GetPanelOpenMask() const { return m_panel_open_mask; }
@@ -138,6 +146,15 @@ public:
         float halfTrack = 0.75f;
         float wheelbase = 2.4f;
     };
+    // Owned by the world's batch scheduler, independent of user pause and AI freezing.
+    struct ParkState {
+        float quietSeconds = 0.f;
+        float supportY = 0.f;
+        Ogre::Vector3 anchor = Ogre::Vector3::ZERO;
+        bool sleeping = false;
+    } parked;
+    void WakeParked() { parked = {}; }
+    bool m_restored_pose = false;
     bool m_traffic = false;          // spawned by the traffic system
     bool m_traffic_ghost = false;    // no collisions with other vehicles at all
     bool m_traffic_wake_pending = false;
@@ -598,9 +615,11 @@ public:
     const MechanismProbeResult& GetMechanismProbe() const;
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
-    // Drift assist (0 = off, 1 = light, 2 = strong). Physics-rate countersteer + spin protection for the
+    // Drift assist (0 = off, 1 = light, 2 = strong, 3 = angle hold). Physics-rate countersteer + spin protection for the
     // locally driven actor; mode 0 is bit-identical to no assist.
     void  SetDriftAssist(int mode);
+    void  SetDriftAngle(float degrees);
+    float GetDriftTarget() const { return m_drift_hold.target; }
     int   GetDriftAssist() const { return m_drift_mode; }
     float GetSlipAngleDeg() const;                                  // body slip angle (+ = velocity right of heading), any mode
     float GetDriftThrottleFactor() const { return m_drift_throttle_factor; }
@@ -910,7 +929,15 @@ public:
     float                           m_drift_beta_rate = 0.0f;      // deg/s, filtered
     float                           m_drift_lock_rad = 0.55f;      // learned wheel angle at full steering state (signed)
     float                           m_drift_lock_prev_state = 0.0f;
-    int                             m_drift_tick = 0;
+    unsigned                        m_drift_tick = 0;
+    float                           m_drift_angle = 35.f;
+    struct DriftHold {
+        float intent = 0.f;
+        float direction = 0.f;
+        float target = 0.f;
+        float yawAccel = 0.f;
+        float contactTime = 0.f;
+    } m_drift_hold;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
@@ -1105,6 +1132,7 @@ public:
     int GetTotalFlexBodyCount() const { return static_cast<int>(ar_flexbodies.size()); }
 
 private:
+    friend struct WorldSnapshotStream;
     void CalcNodes(Collisions* collisions, float gravity, bool hasWater, float waterLine, float waterTime);
     void CalcFuseDrag();
     void CalcDifferentials();
@@ -1115,6 +1143,9 @@ private:
     void UpdateSteering();
     void UpdatePlayerSteering();
     void UpdateDriftAssist();
+    bool UpdateDriftHold(float speed, bool active);
+    void ApplyDriftYaw(float acceleration);
+    void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();
     void UpdateCruiseControl(bool doUpdate);
@@ -1237,6 +1268,9 @@ private:
         bool isOpen = false;
         bool isHoodOrTrunk = false;
         bool needsCloseReskin = false;
+        float travel = 0.96f;
+        float maxAngle() const { return travel; }
+        float targetAngle() const { return isOpen ? maxAngle() : 0.f; }
     };
 
     struct LiteState
@@ -1276,6 +1310,7 @@ private:
     };
 
     LiteState m_lite;
+    Handling m_handling;
     float m_tune_power_mul = 1.0f;
     float m_tune_grip_mul = 1.0f;
     float m_tune_susp_mul = 1.0f;
@@ -1284,6 +1319,7 @@ private:
     std::vector<std::pair<int, float>> m_tune_base_tyre_fric;
     struct TuneShockBase { int beamIdx; float k; float d; float refL; };
     std::vector<TuneShockBase> m_tune_base_shocks;
+    const LiteCmdDoor* FindLiteDoor(const CommandPairInfo& cp) const;
     uint8_t m_panel_open_mask = 0; // bit0=Hood, bit1=Trunk, bit2=LeftDoor, bit3=RightDoor
     uint64_t m_hidden_flex_mask = 0;
     Ogre::Vector3 m_prev_panel_vel = Ogre::Vector3::ZERO;
@@ -1291,6 +1327,9 @@ private:
     void BuildLitePhysics();
     void CaptureLitePhysics();
     void BuildLitePartTable();
+    void FitLiteDoorHinge(LiteCmdDoor& door, const std::vector<uint8_t>& nodeMark, int seedNode, int anchorNode);
+    void ReadDoorActuator(LiteCmdDoor& door);
+    void WriteDoorActuator(const LiteCmdDoor& door);
     void ResetLiteDamage();
     void StepPanelHingesAndApply(float dtVis);
     void RecordLiteImpact(const Ogre::Vector3& localPt, const Ogre::Vector3& worldPt, const Ogre::Vector3& worldNormal, float impactSpeed);

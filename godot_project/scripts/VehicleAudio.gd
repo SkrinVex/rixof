@@ -653,7 +653,8 @@ func set_paused(paused: bool) -> void:
 		_stop_engine_players()
 		if is_instance_valid(_starter_player) and _starter_player.playing:
 			_starter_player.stop()
-		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player]:
+		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player,
+				_shift_player, _break_player, _blinker_player, _explosion_player, _seize_player, _puncture_player, _airbrake_player]:
 			if is_instance_valid(lp) and (lp as AudioStreamPlayer).playing:
 				(lp as AudioStreamPlayer).stop()
 		for pid in _remote_3d_audio:

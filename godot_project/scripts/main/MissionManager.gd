@@ -471,7 +471,7 @@ func api_player_vel() -> Vector3:
 
 
 func api_speed() -> float:
-	return float(main.sim_node.get_telemetry_dict().get("speed_kmh", 0.0))
+	return float(main.sim_node.get_speed_kmh())
 
 
 ## Angle between where the car points and where it goes (degrees); 0 when slow.
@@ -492,8 +492,7 @@ func api_damage() -> int:
 
 
 func _damage_now() -> int:
-	var t: Dictionary = main.sim_node.get_telemetry_dict()
-	return int(t.get("deformed_beams", 0)) + int(t.get("broken_beams", 0)) * 3
+	return main.sim_node.get_deformed_beam_count() + main.sim_node.get_broken_beam_count() * 3
 
 
 func api_is_winter() -> bool:

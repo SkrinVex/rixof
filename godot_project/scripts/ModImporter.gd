@@ -1516,6 +1516,7 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 		var extra_reg: Dictionary = {
 			"hub_id": str(opts.get("hub_id", "")),
 			"version": str(opts.get("version", "1.0.0")),
+			"archive": zip_stem.get_file() + ".zip",
 			"sha256": actual_sha,
 			"source": "modhub" if not str(opts.get("hub_id", "")).is_empty() else "manual",
 		}
@@ -1929,6 +1930,7 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 	var extra_reg := {
 		"hub_id": str(opts.get("hub_id", hub_meta_dict.get("id", ""))),
 		"version": str(opts.get("version", hub_meta_dict.get("version", "1.0.0"))),
+		"archive": zip_stem.get_file() + ".zip",
 		"sha256": actual_sha,
 		"source": "modhub" if not str(opts.get("hub_id", hub_meta_dict.get("id", ""))).is_empty() else "manual",
 		"category_slug": str(hub_meta_dict.get("category_slug", fam_cat)),
@@ -2319,6 +2321,7 @@ func _import_terrain_zip(
 		var extra_reg := {
 			"hub_id": str(opts.get("hub_id", hub_meta_f.get("id", ""))),
 			"version": str(opts.get("version", hub_meta_f.get("version", "1.0.0"))),
+			"archive": zip_stem.get_file() + ".zip",
 			"sha256": actual_sha,
 			"source": "modhub" if not str(opts.get("hub_id", hub_meta_f.get("id", ""))).is_empty() else "manual",
 			"category_slug": "maps",
@@ -3534,6 +3537,7 @@ func _import_terrain_zip(
 	var extra_reg := {
 		"hub_id": str(opts.get("hub_id", hub_meta_dict.get("id", ""))),
 		"version": str(opts.get("version", hub_meta_dict.get("version", "1.0.0"))),
+		"archive": zip_stem.get_file() + ".zip",
 		"sha256": actual_sha,
 		"source": "modhub" if not str(opts.get("hub_id", hub_meta_dict.get("id", ""))).is_empty() else "manual",
 		"category_slug": "maps",

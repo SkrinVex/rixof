@@ -684,7 +684,7 @@ bool Collisions::raycastDown(
                                     hit = true;
                                     bestT = tmin;
                                     bestN = nLoc.normalisedCopy();
-                                    bestGm = defaultgm;
+                                    bestGm = cbox.gm ? cbox.gm : defaultgm;
                                 }
                             }
                         }
@@ -1153,7 +1153,7 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
             Vector3 slip = vt;
             const float slipv = slip.normalise();
             const float Greaction = Freaction * gm->strength * node->friction_coef *
-                                    (node->nd_tyre_node ? TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
+                                    (node->nd_tyre_node ? node->nd_axle_grip * TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
             const float msGreaction = gm->ms * Greaction;
 
             if (dt > 1e-6f && Greaction > 0.0f)

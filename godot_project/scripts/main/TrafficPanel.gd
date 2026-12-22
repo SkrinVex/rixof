@@ -208,6 +208,7 @@ func setup(m: Node, t: Node) -> void:
 	_build_save_card()
 	traffic.routes_changed.connect(refresh)
 	traffic.recording_changed.connect(_on_recording_changed)
+	traffic.recording_interrupted.connect(_show_recording_card.bind(true))
 
 
 func open() -> void:
@@ -306,17 +307,14 @@ func _refresh_routes() -> void:
 
 
 func _confirm_delete(i: int, nm: String) -> void:
-	var dlg := ConfirmationDialog.new()
-	dlg.title = Loc.t("Delete route", "Удалить маршрут")
-	dlg.dialog_text = Loc.t("Delete «%s»?", "Удалить «%s»?") % nm
-	dlg.ok_button_text = Loc.t("DELETE", "УДАЛИТЬ")
-	dlg.cancel_button_text = Loc.t("CANCEL", "ОТМЕНА")
-	add_child(dlg)
-	dlg.confirmed.connect(func():
-		traffic.delete_route(i)
-		dlg.queue_free())
-	dlg.canceled.connect(func(): dlg.queue_free())
-	dlg.popup_centered()
+	var dlg = main.show_modal(Loc.t("Delete route?", "Удалить маршрут?"), Vector2(560, 216), "trash")
+	var route := Label.new()
+	route.text = nm
+	route.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	route.add_theme_font_size_override("font_size", 19)
+	dlg.body.add_child(route)
+	dlg.actions(Loc.t("Delete", "Удалить"), true)
+	dlg.confirmed.connect(traffic.delete_route.bind(i))
 
 
 func _process(delta: float) -> void:
@@ -367,6 +365,7 @@ func _build_save_card() -> void:
 	_save_len = _label("", 13, Color(0.75, 0.80, 0.88))
 	vb.add_child(_save_len)
 	_save_name = LineEdit.new()
+	RixofUI.style_input(_save_name)
 	_save_name.name = "TrafficSaveName"
 	_save_name.custom_minimum_size = Vector2(0, 40)
 	_save_name.max_length = 40
@@ -417,10 +416,20 @@ func _build_save_card() -> void:
 
 func _stop_recording() -> void:
 	traffic.stop_recording()
-	_two_way = true
-	_loop = traffic.recording_loop_possible()
-	_save_name.text = Loc.t("Route %d", "Маршрут %d") % (traffic.routes().size() + 1)
-	_save_err.visible = false
+	_show_recording_card()
+
+
+func _show_recording_card(interrupted := false) -> void:
+	if _save_name.text.is_empty():
+		_two_way = true
+		_loop = traffic.recording_loop_possible()
+		_save_name.text = Loc.t("Route %d", "Маршрут %d") % (traffic.routes().size() + 1)
+	elif not traffic.recording_loop_possible():
+		_loop = false
+	_save_err.visible = interrupted
+	if interrupted:
+		_save_err.text = Loc.t("Recording stopped after a jump. Return to the last point to continue.",
+			"После перемещения запись остановлена. Чтобы продолжить, вернитесь к концу маршрута.")
 	_sync_save_card()
 	visible = false
 	save_card.visible = true
@@ -451,6 +460,10 @@ func _save() -> void:
 
 
 func _on_recording_changed() -> void:
+	if traffic.rec_points.size() <= 1:
+		_save_name.clear()
+	if traffic.recording or traffic.rec_points.is_empty():
+		save_card.visible = false
 	rec_bar.visible = traffic.recording
 	if rec_bar.visible:
 		rec_bar.move_to_front()

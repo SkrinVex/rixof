@@ -61,6 +61,7 @@ add_library(ror_core STATIC
     core/RoRActorPhysics.cpp
     core/RoRDummy.cpp
     core/RoRWorld.cpp
+    core/WorldSnapshot.cpp
     core/RoRTraffic.cpp
     core/TorqueCurve.cpp
     core/RoRTruckCompat.cpp

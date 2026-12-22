@@ -18,6 +18,9 @@ extends Node
 
 signal routes_changed
 signal recording_changed
+signal recording_interrupted
+
+const LocalJson := preload("res://scripts/main/LocalJson.gd")
 
 const ROUTES_DIR := "user://traffic"
 const MAX_CARS := 12
@@ -51,6 +54,7 @@ var _node_edges: Array = []        # node id -> Array of [edge, end] (end 0 = a,
 var _auto_roads: Array = []        # last scan result (dictionaries from C++)
 var _scan_center := Vector3.INF
 var _scan_task := -1
+var _scan_again := false
 var _scan_result: Array = []
 var _scan_mutex := Mutex.new()
 var _scan_done := false
@@ -200,6 +204,7 @@ func set_headlights(on: bool) -> void:
 
 ## Called before the world is rebuilt for another map: the actors go away with it.
 func on_map_unloading() -> void:
+	discard_scan()
 	clear_cars()
 	_edges.clear()
 	_node_pos.clear()
@@ -207,7 +212,7 @@ func on_map_unloading() -> void:
 	_auto_roads.clear()
 	_scan_center = Vector3.INF
 	_player_prev.clear()
-	if recording:
+	if recording or not rec_points.is_empty():
 		cancel_recording()
 
 
@@ -304,7 +309,7 @@ func is_traffic_actor(ai: int) -> bool:
 func tick(delta: float) -> void:
 	if sim == null:
 		return
-	if recording:
+	if recording and main.app_state == main.AppState.PLAYING and not main.move_vehicle_mode and not sim.is_paused():
 		_record_tick()
 	_poll_scan()
 	if not enabled or _cars.is_empty() and _pending_spawns <= 0:
@@ -375,6 +380,27 @@ func tick(delta: float) -> void:
 	_update_visual_lod(cam)
 	audio.update(_cars, delta, float(main.time_scale))
 	_spawn_tick(delta)
+
+
+## Replay meshes already use world coordinates. Remove the rigid traffic
+## transform and merged proxy before posing them, including off-screen cars.
+func begin_replay() -> void:
+	audio.silence()
+	for c in _cars:
+		var ai := int(c.actor)
+		if ai < 0 or ai >= main.vehicle_slots.size():
+			continue
+		var slot: Dictionary = main.vehicle_slots[ai]
+		if c.frozen:
+			_set_frozen(c, slot, false)
+		slot.root.transform = Transform3D.IDENTITY
+		if c.has("xf"):
+			c.ref_xf = c.xf
+
+
+func end_replay() -> void:
+	if not _cars.is_empty():
+		_update_visual_lod(main.camera)
 
 
 ## Far / unseen kinematic cars skip mesh skinning: their slot root is moved rigidly instead and,
@@ -603,6 +629,7 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 	var lead_is_player := lead_id != NONE and not is_traffic_actor(lead_id)
 	if lead_is_player and v < 0.5 and gap < 15.0 and float(c["wait_t"]) > 1.5 and float(c["honk_t"]) <= 0.0:
 		audio.honk(c)
+		main.replay.record_sound(&"honk", c.actor)
 		c["honk_t"] = _rng.randf_range(6.0, 10.0)
 
 	# Stuck behind something that does not move (a wreck, a parked car, the player): go round.
@@ -976,7 +1003,9 @@ func _handle_wakes() -> void:
 	for ai in ev:
 		for c in _cars:
 			if int(c["actor"]) == ai and int(c["state"]) != STATE_WRECK:
-				audio.crash(c, clampf(float(c["v"]) / 12.0 + 0.4, 0.4, 1.0))
+				var impact := clampf(float(c["v"]) / 12.0 + 0.4, 0.4, 1.0)
+				audio.crash(c, impact)
+				main.replay.record_sound(&"crash", ai, impact, Vector3(c.x, c.y, c.z))
 				c["state"] = STATE_WRECK
 				c["wreck_t"] = 0.0
 				c["v"] = 0.0
@@ -1319,7 +1348,10 @@ func _scan_now(center: Vector3) -> Array:
 
 ## Background road scan (BETA auto routes) when the player has driven away from the last one.
 func _request_scan(force: bool) -> void:
-	if not enabled or source == SRC_MINE or _scan_task >= 0 or sim == null:
+	if not enabled or source == SRC_MINE or sim == null:
+		return
+	if _scan_task >= 0:
+		_scan_again = _scan_again or force
 		return
 	if int(sim.get_vehicle_count()) <= 0:
 		return
@@ -1340,6 +1372,20 @@ func _request_scan(force: bool) -> void:
 		_scan_mutex.unlock(), false, "traffic road scan")
 
 
+func _exit_tree() -> void:
+	discard_scan()
+
+
+func discard_scan() -> void:
+	# The worker reads terrain collision data. Join it before replacing the map.
+	if _scan_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_scan_task)
+		_scan_task = -1
+	_scan_done = false
+	_scan_again = false
+	_scan_result = []
+
+
 func _poll_scan() -> void:
 	if _scan_task < 0:
 		return
@@ -1352,6 +1398,10 @@ func _poll_scan() -> void:
 	WorkerThreadPool.wait_for_task_completion(_scan_task)
 	_scan_task = -1
 	_scan_result = []
+	if _scan_again:
+		_scan_again = false
+		_request_scan(true)
+		return
 	_auto_roads = res
 	_rebuild_network()
 	_reproject_cars()
@@ -1501,33 +1551,35 @@ func _load_routes() -> void:
 func _write_route(r: Dictionary) -> bool:
 	var out := r.duplicate()
 	out.erase("file")
-	var f := FileAccess.open(str(r["file"]), FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_string(JSON.stringify(out))
-	return true
+	return LocalJson.write(str(r["file"]), out)
 
 
 func set_route_enabled(i: int, on: bool) -> void:
-	if i < 0 or i >= _routes.size():
-		return
-	_routes[i]["enabled"] = on
-	_write_route(_routes[i])
-	_network_changed()
+	_set_route_option(i, "enabled", on)
 
 
 func set_route_two_way(i: int, on: bool) -> void:
+	_set_route_option(i, "two_way", on)
+
+
+func _set_route_option(i: int, option: String, on: bool) -> void:
 	if i < 0 or i >= _routes.size():
 		return
-	_routes[i]["two_way"] = on
-	_write_route(_routes[i])
+	var route: Dictionary = _routes[i].duplicate()
+	route[option] = on
+	if not _write_route(route):
+		main._show_hud_toast(Loc.t("Could not save route changes.", "Не удалось сохранить изменения маршрута."))
+		return
+	_routes[i] = route
 	_network_changed()
 
 
 func delete_route(i: int) -> void:
 	if i < 0 or i >= _routes.size():
 		return
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(str(_routes[i]["file"])))
+	if DirAccess.remove_absolute(str(_routes[i]["file"])) != OK:
+		main._show_hud_toast(Loc.t("Could not delete the route.", "Не удалось удалить маршрут."))
+		return
 	_routes.remove_at(i)
 	_network_changed()
 
@@ -1605,12 +1657,17 @@ func _record_tick() -> void:
 	if _rec_last != Vector3.INF:
 		var d := Vector2(p.x - _rec_last.x, p.z - _rec_last.z).length()
 		if d > 60.0:
-			_rec_last = p   # teleported / reset: do not draw a line across the map
+			# Preserve the last real point, including when the player resumes recording.
+			if rec_points.size() > 1:
+				stop_recording()
+				recording_interrupted.emit()
+				return
+			rec_points.clear()
+		elif d < 3.0:
 			return
-		if d < 3.0:
-			return
-		rec_length += d
-	var spd := float(sim.get_telemetry_dict().get("speed_kmh", 0.0)) / 3.6 if sim.has_method("get_telemetry_dict") else 0.0
+		else:
+			rec_length += d
+	var spd := float(sim.get_speed_kmh()) / 3.6
 	rec_points.append([p, absf(spd)])
 	_rec_last = p
 
@@ -1653,7 +1710,12 @@ func save_recording(route_name: String, two_way: bool, loop: bool) -> String:
 		nm = Loc.t("Route %d", "Маршрут %d") % (_routes.size() + 1)
 	var dir := _routes_dir()
 	DirAccess.make_dir_recursive_absolute(dir)
-	var fname := "%d_%s.json" % [int(Time.get_unix_time_from_system()), nm.validate_filename().left(40)]
+	var base := "%d_%s" % [int(Time.get_unix_time_from_system()), nm.validate_filename().left(40)]
+	var fname := base + ".json"
+	var suffix := 2
+	while FileAccess.file_exists(dir.path_join(fname)):
+		fname = "%s_%d.json" % [base, suffix]
+		suffix += 1
 	var r := {"v": 1, "name": nm, "map": _map_id, "enabled": true, "two_way": two_way, "loop": loop and recording_loop_possible(),
 		"length": snappedf(rec_length, 0.1), "points": out, "file": dir.path_join(fname)}
 	if not _write_route(r):

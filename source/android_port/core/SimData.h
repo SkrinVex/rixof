@@ -113,6 +113,7 @@ struct node_t
     Ogre::Real      volume_coef;
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
+    float           nd_axle_grip = 1.0f;
     uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
@@ -226,6 +227,7 @@ struct wheel_t
     float       wh_net_rp = 0.f;
     float       wh_width = 0.f;
     float       wh_phys_width = 0.f;
+    float       wh_brake_scale = 1.0f;
     bool        wh_is_detached = false;
     int         wh_base_node_idx = -1;
     bool        wh_rim_reverse = false;

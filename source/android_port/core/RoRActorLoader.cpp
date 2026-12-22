@@ -279,10 +279,7 @@ bool Actor::LoadFromTruckText(
     m_src_torque_models = torqueModelsText;
     m_src_inertia_models = inertiaModelsText;
     m_mech_probe.reset();
-    m_drift_player_state = m_drift_steer_corr = 0.0f;
-    m_drift_throttle_factor = 1.0f;
-    m_drift_applied_acc = -1.0f;
-    m_drift_beta_deg = m_drift_beta_prev = m_drift_beta_rate = 0.0f;
+    ResetDriftState();
     ar_rigid_chassis = false;
     m_rigid_active = false;
     m_rigid_partition_built = false;

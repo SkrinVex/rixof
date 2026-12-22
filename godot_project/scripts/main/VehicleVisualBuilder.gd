@@ -11,6 +11,7 @@ const SHADER_SRC := preload("res://scripts/main/ShaderSources.gd")
 
 ## TrafficManager sets this around _build_visual_slot: no instance shader parameters.
 var building_traffic := false
+var _compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
 func _init(m: Main) -> void:
@@ -22,8 +23,9 @@ func _setup_shaders() -> void:
 	# Phones: the triplanar scratch path is compiled out (single projection, like MEDIUM). Together with the
 	# shadow sampling of the HIGH preset it made the paint program too big for some drivers (Adreno 642L:
 	# bodies and rims vanished from the colour pass on HIGH while still casting shadows).
-	main.flex_std_shader.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + Main.FLEX_STANDARD_SHADER_CODE
 	var ni_code := Main.FLEX_STANDARD_SHADER_CODE.replace("instance uniform vec4 inst_params", "uniform vec4 inst_params")
+	var player_code := ni_code if _compat else Main.FLEX_STANDARD_SHADER_CODE
+	main.flex_std_shader.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + player_code
 	main.flex_std_ni = Shader.new()
 	main.flex_std_ni.code = ("#define FAST_SCRATCH_ONLY\n" if OS.has_feature("mobile") else "") + ni_code
 	main.flex_std_ni_low = Shader.new()
@@ -32,7 +34,7 @@ func _setup_shaders() -> void:
 	main.flex_glass_shader.code = Main.FLEX_GLASS_SHADER_CODE
 	# Separate programs let the driver omit expensive branches entirely on low presets.
 	main.flex_std_low = Shader.new()
-	main.flex_std_low.code = "#define LOW_DETAIL\n" + Main.FLEX_STANDARD_SHADER_CODE
+	main.flex_std_low.code = "#define LOW_DETAIL\n" + player_code
 	main.flex_glass_low = Shader.new()
 	main.flex_glass_low.code = "#define LOW_DETAIL\n" + Main.FLEX_GLASS_SHADER_CODE
 	main.flex_panes_low = Shader.new()
@@ -814,6 +816,32 @@ func _build_rigid_lods(source: Mesh) -> Mesh:
 	builder.generate_lods(60.0, 25.0, [])
 	return builder.get_mesh()
 
+# GLES allocates a fixed block of 16 global uniform slots per instance.
+# Share identical panel settings within the vehicle, keeping paint and LOD updates live.
+func _panel_params(mi: MeshInstance3D, params: Vector4, variants: Dictionary, slot: Dictionary) -> void:
+	if building_traffic:
+		return
+	if not _compat:
+		mi.set_instance_shader_parameter("inst_params", params)
+		return
+	var mat := mi.material_override as ShaderMaterial
+	if mat == null or not _is_flex_std(mat) or params == Vector4(0, 1, 0, 1):
+		return
+	for light in slot.anim_light_mats:
+		if light.get("mat") == mat:
+			return
+	if not variants.has(mat):
+		variants[mat] = {}
+	if not variants[mat].has(params):
+		var variant := mat.duplicate() as ShaderMaterial
+		variant.set_shader_parameter("inst_params", params)
+		variants[mat][params] = variant
+		slot.shader_mats.append(variant)
+		if slot.paintable_mats.has(mat):
+			slot.paintable_mats.append(variant)
+	mi.material_override = variants[mat][params]
+
+
 func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	# Load-sensitive tyre grip is a Rixof addition. Imported RoR mods (and the official pack made from
 	# RoR content) keep upstream handling.
@@ -882,6 +910,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 
 	slot["has_dashboard"] = false
 	var detailed := main.sim_node.has_flexbodies_for(actor_idx)
+	var variants := {}
+	if _compat and not building_traffic:
+		slot["panel_variants"] = variants
 	var anim_lights: Array = slot["anim_light_mats"]
 	var skin := find_skin(entry, str(entry.get("active_skin", entry.get("default_skin", ""))))
 	_skin_tex_remap = skin.get("replace_textures", {}) if skin.get("replace_textures") is Dictionary else {}
@@ -957,8 +988,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				is_rim_mat or low_mat_pre.find("band") != -1 or low_mat_pre.find("rubber") != -1
 			)
 			var ru: Vector3 = fb_info.get("rest_up", Vector3.UP)
-			if not building_traffic:   # a set parameter keeps its 16 GL slots even after the material changes
-				mi.set_instance_shader_parameter("inst_params", Vector4(ru.x, ru.y, ru.z, 0.0 if disable_mesh_scratches else 1.0))
+			_panel_params(mi, Vector4(ru.x, ru.y, ru.z, 0.0 if disable_mesh_scratches else 1.0), variants, slot)
 			if disable_mesh_scratches:
 				mi.set_meta("ror_no_scratches", true)
 			if bool(mi.material_override.get_meta("ror_invisible", false)):
@@ -999,8 +1029,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			tire_mi.name = "Tire_%d" % widx
 			tire_mi.ignore_occlusion_culling = true
 			tire_mi.material_override = band_mat
-			if not building_traffic:
-				tire_mi.set_instance_shader_parameter("inst_params", Vector4(0.0, 1.0, 0.0, 0.0))
+			_panel_params(tire_mi, Vector4(0, 1, 0, 0), variants, slot)
 			# A rubber tire band is NEVER transparent glass: hide procedural Tire_N whenever its band material
 			# is invisible, alpha-blended, or uses flex_glass_shader (prevents ghost specular shell around 3D tires!)
 			var band_is_alpha: bool = (band_mat is StandardMaterial3D and (band_mat as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA)
@@ -1361,6 +1390,12 @@ func ensure_mask_paint(actor_idx: int) -> bool:
 	for k in mats.keys():
 		if not names_of.has(mats[k]):
 			names_of[mats[k]] = str(k)
+	# Per-panel GLES materials use the same paint mask as the source atlas.
+	var variants: Dictionary = slot.get("panel_variants", {})
+	for base in variants:
+		if names_of.has(base):
+			for panel in variants[base].values():
+				names_of[panel] = names_of[base]
 	var light_mats: Dictionary = {}
 	for al in slot.get("anim_light_mats", []):
 		if al is Dictionary and al.get("mat") != null:

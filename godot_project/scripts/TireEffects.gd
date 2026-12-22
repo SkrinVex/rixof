@@ -2,11 +2,14 @@ extends Node3D
 
 # Tracks are pooled GPU instances. Smoke and dust each share one billboard batch.
 
-const QUALITY_NAMES := ["OFF", "LOW", "MEDIUM", "HIGH"]
+const SMOKE_QUALITY_NAMES := ["OFF", "LOW", "MEDIUM", "HIGH", "ULTRA"]
+const SMOKE_ULTRA := 4
+const BLAST_SMOKE_MIN := 24
 const SKID_MAX_BY_Q := [0, 160, 360, 720]
 const SKID_LIFE_BY_Q := [0.0, 12.0, 24.0, 45.0]
-const SMOKE_MAX_BY_Q := [0, 32, 72, 140]
-const SMOKE_RATE_BY_Q := [0.0, 12.0, 24.0, 42.0]
+# Up to ~206 tyre puffs at 116/s with a mean lifetime of 1.775 s, plus exhaust.
+const SMOKE_MAX_BY_Q := [0, 32, 72, 140, 256]
+const SMOKE_RATE_BY_Q := [0.0, 12.0, 24.0, 42.0, 116.0]
 const PUDDLE_MAX_BY_Q := [0, 48, 96, 220]
 const COOLANT_MAX_BY_Q := [0, 28, 60, 108]
 const COOLANT_CULL_DIST_BY_Q := [0.0, 32.0, 48.0, 68.0]
@@ -16,6 +19,10 @@ const TRACK_LIFETIME_LABELS := ["30s", "60s", "3m", "INF"]
 
 var skid_quality: int = 2
 var smoke_quality: int = 2
+var _aux_quality: int = 2 # Dust, coolant, exhaust and debris stay at HIGH on Ultra.
+var _road_sources: Array[Dictionary] = []
+var _road_acc := 0.0
+var _road_next := 0
 var tracks_lifetime_idx: int = 1 # default 60s (user can switch up to INF!)
 
 const TREAD_TEXTURES := {
@@ -60,6 +67,8 @@ var _coolant_acc_by_actor := {}
 var _flame_batch: MultiMesh
 var _flame_inst: MultiMeshInstance3D
 var _flames: Array = []
+var _burst: Dictionary = {}
+var _emitting_burst := false
 const MAX_FLAMES := 96
 var _fire_acc := 0.0
 var _fire_light: OmniLight3D = null
@@ -128,7 +137,7 @@ func _ready() -> void:
 	_debris_batch = db_res["batch"]
 	_debris_inst = db_res["inst"]
 	_debris_batch.mesh = _build_debris_shard_mesh()
-	_debris_batch.instance_count = DEBRIS_MAX_BY_Q[smoke_quality]
+	_debris_batch.instance_count = DEBRIS_MAX_BY_Q[_aux_quality]
 	_debris_batch.visible_instance_count = 0
 
 	# Ground-vehicle fluid puddles (Engine Oil / Radiator Coolant / Fuel) — 1 GPU draw call!
@@ -199,18 +208,24 @@ func set_skid_quality(q: int) -> void:
 		_puddle_active_by_key.clear()
 
 func set_smoke_quality(q: int) -> void:
-	smoke_quality = clampi(q, 0, 3)
+	smoke_quality = clampi(q, 0, SMOKE_ULTRA)
+	_aux_quality = mini(smoke_quality, 3)
+	_road_acc = 0.0
+	_road_next = 0
+	_smoke_spawn_acc = 0.0
 	var cap: int = SMOKE_MAX_BY_Q[smoke_quality]
 	if _puffs.size() > cap: _puffs.resize(cap)
 	for bi in range(_particles.size()):
 		var batch := _particles[bi]
-		if batch.instance_count != cap:
-			batch.instance_count = cap
+		# Explosion bursts and replay use the same batch even with tyre smoke off.
+		var slots := maxi(BLAST_SMOKE_MIN, cap) if bi == 0 else cap
+		if batch.instance_count != slots:
+			batch.instance_count = slots
 			batch.visible_instance_count = 0
 			if bi < _particle_insts.size() and _particle_insts[bi]:
 				_particle_insts[bi].visible = false
 	if _coolant_batch:
-		var cl_cap: int = COOLANT_MAX_BY_Q[smoke_quality]
+		var cl_cap: int = COOLANT_MAX_BY_Q[_aux_quality]
 		if _coolant_drops.size() > cl_cap:
 			_coolant_drops.resize(cl_cap)
 		if _coolant_batch.instance_count != cl_cap:
@@ -219,7 +234,7 @@ func set_smoke_quality(q: int) -> void:
 			if _coolant_inst:
 				_coolant_inst.visible = false
 	if _debris_batch:
-		var db_cap: int = DEBRIS_MAX_BY_Q[smoke_quality]
+		var db_cap: int = DEBRIS_MAX_BY_Q[_aux_quality]
 		if _debris.size() > db_cap:
 			_debris.resize(db_cap)
 			_debris_write = 0
@@ -243,6 +258,10 @@ func clear_all() -> void:
 	if _tracks: _tracks.visible_instance_count = 0
 	if _tracks_inst: _tracks_inst.visible = false
 	_puffs.clear()
+	_smoke_spawn_acc = 0.0
+	_road_acc = 0.0
+	_road_next = 0
+	_road_sources.clear()
 	for bi in range(_particles.size()):
 		_particles[bi].visible_instance_count = 0
 		if bi < _particle_insts.size() and _particle_insts[bi]:
@@ -294,7 +313,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	var max_skids: int = SKID_MAX_BY_Q[skid_quality]
 	var max_smoke: int = SMOKE_MAX_BY_Q[smoke_quality]
-	var smoke_rate: float = SMOKE_RATE_BY_Q[smoke_quality]
+	var smoke_rate: float = SMOKE_RATE_BY_Q[_aux_quality]
 	var skid_life: float = TRACK_LIFETIME_OPTIONS[tracks_lifetime_idx]
 
 	_track_time += delta
@@ -381,6 +400,11 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					else:
 						_wheel_prev_pts[key] = {"left": lift_pos, "right": lift_pos, "center": lift_pos, "fresh": true}
 
+				# The denser road profile only affects tyre smoke, never dust or snow.
+				if smoke_quality == SMOKE_ULTRA and fx_type == 1 and c.get("gm_name", "") in ["concrete", "asphalt"]:
+					if not c.is_front and (avg_slip > 5.7 or slip > 6.0) and _can_smoke(spd, wh_spd, n_force, veh_thr):
+						_road_sources.append(c)
+					continue
 				# Surface-aware particles:
 				# - On DUSTY/CLUMPY sand/dirt/gravel: kick up surface-colored desert dust/dirt clouds at speed or wheelspin!
 				# - On HARD asphalt/rock: white-grey tire smoke ONLY on heavy slip (> 6.0 / 6.5)!
@@ -395,13 +419,17 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 							1.0
 						)
 						_spawn_smoke_puff(pos + Vector3(0.0, 0.18, 0.0), vel, dust_int, max_smoke, dust_col, 1)
-					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and (spd > 1.2 or (wh_spd > 2.5 and n_force >= 650.0 and (veh_thr > 0.05 or wh_spd > 6.0))):
+					elif (not is_loose) and (avg_slip > 6.5 or slip > 6.0) and _can_smoke(spd, wh_spd, n_force, veh_thr):
 						# Perched / unloaded wheels grazing a rock hands-free NEVER smoke; genuine burnouts & hard lockup/drift smoke cleanly!
 						var cost := 1.0 if spd > 1.2 else 2.2
 						if _smoke_spawn_acc >= cost:
 							_smoke_spawn_acc -= cost
 							var intensity := clampf((maxf(avg_slip, slip) - 5.5) * 0.12, 0.35, 0.95)
 							_spawn_smoke_puff(pos + Vector3(0.0, 0.16, 0.0), vel, intensity, max_smoke, Color(0.95, 0.96, 0.99, 1.0))
+
+	if not _road_sources.is_empty():
+		_emit_road_smoke(delta, max_smoke)
+		_road_sources.clear()
 
 	# Break ribbon continuity for wheels no longer slipping
 	for k in _wheel_prev_pts.keys():
@@ -410,7 +438,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	# Exhaust smoke puffs (diesel soot vs petrol vapor, scaled by RPM & throttle, OFF when smoke_quality == 0!)
 	if max_smoke > 0:
-		_exhaust_acc = minf(_exhaust_acc + delta * (7.0 + float(smoke_quality) * 4.5), 4.0)
+		_exhaust_acc = minf(_exhaust_acc + delta * (7.0 + float(_aux_quality) * 4.5), 4.0)
 		if _exhaust_acc >= 1.0:
 			_exhaust_acc -= 1.0
 			for ai in range(n_actors):
@@ -432,7 +460,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 		# Radiator steam / overheating vapor after hard front crash (reuses pooled smoke batch = 0 extra draw calls!)
 		# Wispy translucent steam rising cleanly from the hood — never an opaque white wall blocking the car or tanking FPS!
-		_steam_acc = minf(_steam_acc + delta * (3.2 + float(smoke_quality) * 1.4), 2.0)
+		_steam_acc = minf(_steam_acc + delta * (3.2 + float(_aux_quality) * 1.4), 2.0)
 		if _steam_acc >= 1.0:
 			_steam_acc -= 1.0
 			for ai in range(n_actors):
@@ -448,8 +476,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 	# Ground-vehicle fluid puddles & pressurized radiator coolant leak stream (Oil / Coolant / Fuel)
 	# Runs for BOTH local and multiplayer NETWORKED_OK vehicles (1 pooled GPU MultiMesh each, distance-culled!)
 	var max_puddles: int = PUDDLE_MAX_BY_Q[skid_quality]
-	var max_coolant: int = COOLANT_MAX_BY_Q[smoke_quality]
-	var cull_dist_sq: float = COOLANT_CULL_DIST_BY_Q[smoke_quality] * COOLANT_CULL_DIST_BY_Q[smoke_quality]
+	var max_coolant: int = COOLANT_MAX_BY_Q[_aux_quality]
+	var cull_dist_sq: float = COOLANT_CULL_DIST_BY_Q[_aux_quality] * COOLANT_CULL_DIST_BY_Q[_aux_quality]
 	var cam_for_lod := get_viewport().get_camera_3d()
 	var cam_lod_pos := cam_for_lod.global_position if cam_for_lod else Vector3.ZERO
 	var has_cam_lod := cam_for_lod != null
@@ -503,7 +531,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	# Authentic Rigs of Rods crash sparks + color-matched paint flakes, glass shards & plastic trim chips!
 	var spark_evts: Array = sim_node.drain_spark_events()
-	var max_debris: int = DEBRIS_MAX_BY_Q[smoke_quality]
+	var max_debris: int = DEBRIS_MAX_BY_Q[_aux_quality]
 	if max_smoke > 0 and not spark_evts.is_empty():
 		for ev in spark_evts:
 			var sp_pos: Vector3 = ev.get("pos", Vector3.ZERO)
@@ -630,23 +658,48 @@ func _add_skid_segment(pl: Vector3, pr: Vector3, left: Vector3, right: Vector3, 
 	_track_write = (_track_write + 1) % _tracks.instance_count
 	_track_count = mini(_tracks.instance_count, _track_count + 1)
 
-func _spawn_smoke_puff(pos: Vector3, car_vel: Vector3, intensity: float, cap: int, base_col: Color = Color(0.95, 0.96, 0.99, 1.0), kind: int = 0) -> void:
+func _can_smoke(speed: float, wheel_speed: float, load_n: float, throttle: float) -> bool:
+	return speed > 1.2 or (wheel_speed > 2.5 and load_n >= 650.0 and (throttle > 0.05 or wheel_speed > 6.0))
+
+
+# One shared rate across all cars. Spread the samples along the wheel path,
+# including multiple emissions per wheel on a 30 FPS phone.
+func _emit_road_smoke(delta: float, cap: int) -> void:
+	var rate: float = SMOKE_RATE_BY_Q[SMOKE_ULTRA]
+	_road_acc += minf(delta, 0.05) * rate
+	while _road_acc >= 1.0:
+		_road_next %= _road_sources.size()
+		var contact := _road_sources[_road_next]
+		var cost := 1.0 if float(contact.speed_ms) > 1.2 else 2.2
+		if _road_acc < cost:
+			break
+		_road_acc -= cost
+		_road_next += 1
+		var vel: Vector3 = contact.vel
+		var pos: Vector3 = contact.pos + Vector3.UP * 0.16 - vel.slide(Vector3.UP) * (_road_acc / rate)
+		var intensity := clampf((maxf(contact.avg_slip, contact.slip) - 3.2) * 0.072, 0.27, 0.82)
+		_spawn_smoke_puff(pos, vel, intensity, cap, Color(0.95, 0.96, 0.99), 0, true)
+
+
+func _spawn_smoke_puff(pos: Vector3, car_vel: Vector3, intensity: float, cap: int, base_col: Color = Color(0.95, 0.96, 0.99, 1.0), kind: int = 0, road_ultra: bool = false) -> void:
 	if cap <= 0:
 		return
 	var jitter := Vector3(randf_range(-0.14, 0.14), randf_range(0.0, 0.08), randf_range(-0.14, 0.14))
 	var puff := {
 		"kind": kind,
 		"pos": pos + jitter,
-		"vel": car_vel * 0.22 + Vector3(randf_range(-0.55, 0.55), randf_range(0.65, 1.35), randf_range(-0.55, 0.55)),
-		"size": randf_range(0.42, 0.64),
-		"grow": randf_range(0.90, 1.38),
+		"vel": car_vel * (0.135 if road_ultra else 0.22) + Vector3(randf_range(-0.55, 0.55), randf_range(0.65, 1.35), randf_range(-0.55, 0.55)),
+		"size": randf_range(0.75, 1.01) if road_ultra else randf_range(0.42, 0.64),
+		"grow": randf_range(1.04, 1.57) if road_ultra else randf_range(0.90, 1.38),
 		"rot": randf_range(0.0, TAU),
 		"rot_v": randf_range(-1.1, 1.1),
 		"age": 0.0,
 		"max_age": randf_range(1.40, 2.15),
-		"alpha": clampf(intensity * 0.78, 0.32, 0.64),
+		"alpha": clampf(intensity * 0.85, 0.36, 0.68) if road_ultra else clampf(intensity * 0.78, 0.32, 0.64),
 		"col": base_col,
 	}
+	if _emitting_burst:
+		_burst.smoke.append(puff)
 	if _puffs.size() < cap:
 		_puffs.append(puff)
 	else:
@@ -751,7 +804,7 @@ func _update_custom_particles(sim_node: RoRSimulationNode, n_actors: int, delta:
 			var key := "%d:%d" % [ai, ei]
 			seen[key] = true
 			for e in (tpl.get("emitters", []) as Array):
-				var acc: float = float(_cparticle_acc.get(key, 0.0)) + float(e["rate"]) * delta * float(CPARTICLE_RATE_SCALE_BY_Q[smoke_quality])
+				var acc: float = float(_cparticle_acc.get(key, 0.0)) + float(e["rate"]) * delta * float(CPARTICLE_RATE_SCALE_BY_Q[_aux_quality])
 				var n := mini(int(acc), 6)
 				_cparticle_acc[key] = minf(acc - float(n), 6.0)
 				for _k in range(n):
@@ -841,6 +894,8 @@ func _spawn_spark(pos: Vector3, car_vel: Vector3, intensity: float) -> void:
 		"rot": randf_range(-PI, PI),
 		"rot_v": deg_to_rad(randf_range(-60.0, 60.0)),
 	}
+	if _emitting_burst:
+		_burst.sparks.append(sp)
 	if _sparks.size() < MAX_SPARKS:
 		_sparks.append(sp)
 	else:
@@ -1010,6 +1065,8 @@ func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mu
 		"max_age": randf_range(0.36, 0.62) * (0.85 + 0.25 * size_mul),
 		"alpha": clampf(0.80 + intensity * 0.20, 0.72, 1.0),
 	}
+	if _emitting_burst:
+		_burst.flames.append(fl)
 	if _flames.size() < MAX_FLAMES:
 		_flames.append(fl)
 	else:
@@ -1124,16 +1181,19 @@ func spawn_explosion_burst(pos: Vector3, radius: float = 5.5, actor_idx: int = 0
 	var sc := clampf(radius / 5.5, 0.75, 1.5)
 	_blast_flash_timer = 0.42
 	_blast_flash_pos = pos + Vector3(0.0, 0.9, 0.0)
+	_burst = {"flames": [], "smoke": [], "sparks": [], "flash": _blast_flash_pos}
+	_emitting_burst = true
 	for _i in range(20):
 		var dir := Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.15), randf_range(-1.0, 1.0)).normalized()
 		_spawn_flame_puff(pos + dir * randf_range(0.2, 1.1) * sc + Vector3(0.0, 0.35, 0.0), dir * randf_range(2.5, 6.5) * sc, 1.0, 1.75 * sc)
-	var max_smoke: int = maxi(24, SMOKE_MAX_BY_Q[smoke_quality])
+	var max_smoke: int = maxi(BLAST_SMOKE_MIN, SMOKE_MAX_BY_Q[smoke_quality])
 	for _s in range(14):
 		var sdir := Vector3(randf_range(-1.0, 1.0), randf_range(0.45, 1.35), randf_range(-1.0, 1.0)).normalized()
 		_spawn_smoke_puff(pos + sdir * randf_range(0.4, 1.6) * sc + Vector3(0.0, 0.85, 0.0), sdir * randf_range(3.5, 8.0) * sc, 0.94, max_smoke, Color(0.07, 0.07, 0.08, 1.0), 0)
 	for _k in range(14):
 		_spawn_spark(pos + Vector3(0.0, 0.4, 0.0), Vector3(randf_range(-8.0, 8.0), randf_range(-3.0, 2.0), randf_range(-8.0, 8.0)), 1.0)
-	var max_debris: int = DEBRIS_MAX_BY_Q[smoke_quality]
+	_emitting_burst = false
+	var max_debris: int = DEBRIS_MAX_BY_Q[_aux_quality]
 	if max_debris > 0:
 		var paint_col: Color = _actor_paint_colors.get(actor_idx, Color(0.55, 0.58, 0.62, 1.0))
 		for _dp in range(16):
@@ -1142,6 +1202,31 @@ func spawn_explosion_burst(pos: Vector3, radius: float = 5.5, actor_idx: int = 0
 			_spawn_debris_shard(pos + Vector3(0.0, 0.9, 0.0), Vector3(randf_range(-6.5, 6.5), randf_range(2.0, 6.5), randf_range(-6.5, 6.5)), pos.y - 0.5, Color(0.68, 0.71, 0.73, 1.0), 1, 1.0, max_debris)
 		for _dt in range(10):
 			_spawn_debris_shard(pos + Vector3(0.0, 0.5, 0.0), Vector3(randf_range(-6.0, 6.0), randf_range(2.0, 6.0), randf_range(-6.0, 6.0)), pos.y - 0.5, Color(0.11, 0.11, 0.13, 1.0), 2, 1.0, max_debris)
+
+# Capture the particles just emitted by spawn_explosion_burst, including
+# their random velocities. A separate renderer advances these during replay.
+func burst_state() -> Dictionary:
+	return _burst.duplicate(true)
+
+
+func seek_burst(state: Dictionary, age: float, previous: float) -> void:
+	if previous < 0 or age < previous:
+		_flames = state.flames.duplicate(true)
+		_puffs = state.smoke.duplicate(true)
+		_sparks = state.sparks.duplicate(true)
+		_blast_flash_timer = 0.42
+		_blast_flash_pos = state.flash
+		previous = 0.0
+	var remaining := age - previous
+	while true:
+		var step := minf(remaining, 0.05)
+		_update_flames(step, 0, Vector3.ZERO)
+		_update_smoke_puffs(step)
+		_update_sparks(step)
+		remaining -= step
+		if remaining <= 0.00001:
+			break
+
 
 func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> void:
 	if _flame_batch == null:

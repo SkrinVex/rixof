@@ -36,6 +36,7 @@ void Actor::ResetPosition(const Vector3& spawnPos, const Quaternion& spawnRot)
 void Actor::SoftReset()
 {
     ar_ongoing_reset = true;
+    WakeParked();
     ar_origin = m_spawn_position;
     for (int i = 0; i < ar_num_nodes; i++)
     {
@@ -118,6 +119,7 @@ void Actor::SoftReset()
     InvalidateInterCollisionRates();
     SetSteering(0.0f);
     ar_hydro_dir_state = 0.0f;
+    ResetDriftState();
     ar_brake = 0.0f;
     ar_cc_enabled = false;
     ar_cc_integral = 0.0f;
@@ -1657,12 +1659,13 @@ void Actor::SetSteering(float steer, SteerInput src)
 
 void Actor::SetParkingBrake(bool engaged)
 {
+    if (!engaged) WakeParked();
     ar_parking_brake = engaged;
 }
 
 void Actor::ToggleParkingBrake()
 {
-    ar_parking_brake = !ar_parking_brake;
+    SetParkingBrake(!ar_parking_brake);
 }
 
 void Actor::SetReverse(bool reverse)
@@ -1708,11 +1711,16 @@ void Actor::ToggleGearboxMode()
 void Actor::SetCommandInput(int cmdIndex, float val)
 {
     if (cmdIndex >= 1 && cmdIndex <= MAX_COMMANDS)
+    {
+        if (val > 0) WakeParked();
         ar_command_key[cmdIndex].playerInputValue = Math::Clamp(val, 0.0f, 1.0f);
+    }
 }
 
 float Actor::ComputeCommandPairProgress(const CommandPairInfo& cp) const
 {
+    if (const auto* door = FindLiteDoor(cp))
+        return Math::Clamp(door->openAngle / door->maxAngle(), 0.f, 1.f);
     if (cp.isRotator && cp.rotatorIndex >= 0 && cp.rotatorIndex < ar_num_rotators)
     {
         float deg = std::fmod(ar_rotators[cp.rotatorIndex].angle * (180.0f / Math::PI), 360.0f);
@@ -1757,17 +1765,24 @@ float Actor::ComputeCommandPairProgress(const CommandPairInfo& cp) const
 
 int Actor::GetCommandPairMovingDir(const CommandPairInfo& cp) const
 {
+    if (const auto* door = FindLiteDoor(cp))
+    {
+        if (std::abs(door->targetAngle() - door->openAngle) > .004f ||
+            std::abs(door->openAngVel) > .01f || door->needsCloseReskin)
+            return door->isOpen ? 1 : -1;
+        return 0;
+    }
     if (cp.isRotator)
     {
-        if (cp.longKey >= 1 && cp.longKey <= MAX_COMMANDS && const_cast<Actor*>(this)->ar_command_key[cp.longKey].commandValue > 0.1f)
+        if (cp.longKey >= 1 && cp.longKey <= MAX_COMMANDS && ar_command_key[cp.longKey].commandValue > 0.1f)
             return 1;
-        if (cp.shortKey >= 1 && cp.shortKey <= MAX_COMMANDS && const_cast<Actor*>(this)->ar_command_key[cp.shortKey].commandValue > 0.1f)
+        if (cp.shortKey >= 1 && cp.shortKey <= MAX_COMMANDS && ar_command_key[cp.shortKey].commandValue > 0.1f)
             return -1;
         return 0;
     }
     const int openKey = cp.contractFromRest ? cp.shortKey : cp.longKey;
     if (openKey < 1 || openKey > MAX_COMMANDS) return 0;
-    const auto& ck = const_cast<Actor*>(this)->ar_command_key[openKey];
+    const auto& ck = ar_command_key[openKey];
     for (const auto& cb : ck.beams)
     {
         if (cb.cmb_state && cb.cmb_state->auto_moving_mode != 0)
@@ -1795,6 +1810,21 @@ void Actor::ToggleCommandPair(int shortKey, int longKey)
         }
     }
 
+    WakeParked();
+    // Walk handles and the driver's command panel must operate the same hinge.
+    if (m_lite.active && found)
+    {
+        if (!m_lite.partsBuilt && !ar_flexbodies.empty()) BuildLitePartTable();
+        for (auto& door : m_lite.cmdDoors)
+        {
+            if (door.cmdPairIdx != found - ar_command_pairs.data()) continue;
+            door.isOpen = !door.isOpen;
+            door.openAngVel = door.isOpen ? 3.2f : -3.8f;
+            door.needsCloseReskin = !door.isOpen;
+            WriteDoorActuator(door);
+            return;
+        }
+    }
     float avgProgress = found ? ComputeCommandPairProgress(*found) : 0.0f;
     int movingDir = found ? GetCommandPairMovingDir(*found) : 0;
     const bool contractFromRest = found ? found->contractFromRest : false;

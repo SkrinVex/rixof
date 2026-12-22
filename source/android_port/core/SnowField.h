@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace RoR {
@@ -27,6 +28,73 @@ public:
     static constexpr int   TILE = 64;        // packing tile = 64 x 64 cells = 16 m
     static constexpr float FLOOR = 0.30f;    // packed snow is hard below this fraction of the fresh depth
 
+    struct Change { int x, z; uint8_t before; };
+    // Called at the frame barrier, outside the parallel vehicle step.
+    void recordChanges(bool on) {
+        m_record = on;
+        if (!on) m_changes.clear();
+    }
+    void drainChanges(std::vector<Change>& out) {
+        out.insert(out.end(), m_changes.begin(), m_changes.end());
+        m_changes.clear();
+    }
+
+    // Sparse packing only. Terrain and fresh snow are rebuilt by map load.
+    // Tile indices must be strictly ordered so a save cannot allocate duplicates.
+    static constexpr int TILE_BYTES = TILE * TILE;
+    static constexpr int RECORD_BYTES = 4 + TILE_BYTES;
+    static constexpr int MAX_PACKING = 32 * 1024 * 1024;
+
+    std::vector<uint8_t> savePacking() const {
+        std::vector<uint8_t> bytes;
+        if (!m_active) return bytes;
+        auto put = [&](uint32_t n) {
+            for (int j = 0; j < 4; ++j) bytes.push_back(uint8_t(n >> (8*j)));
+        };
+        put(m_tw); put(m_th);
+        for (int i = 0; i < m_tw*m_th; ++i) {
+            const auto* t = m_tiles[i].load(std::memory_order_acquire);
+            if (!t) continue;
+            if (bytes.size() + RECORD_BYTES > MAX_PACKING) return {};
+            put(i);
+            bytes.insert(bytes.end(), t, t + TILE_BYTES);
+        }
+        return bytes;
+    }
+
+    static uint32_t read32(const uint8_t* v) {
+        return uint32_t(v[0]) | uint32_t(v[1]) << 8 | uint32_t(v[2]) << 16 | uint32_t(v[3]) << 24;
+    }
+
+    static bool validPacking(const uint8_t* bytes, size_t size) {
+        if (size < 8 || size > MAX_PACKING || (size - 8) % RECORD_BYTES) return false;
+        const uint64_t count = uint64_t(read32(bytes)) * read32(bytes + 4);
+        if (!count || count > INT32_MAX) return false;
+        int64_t previous = -1;
+        for (size_t off = 8; off < size; off += RECORD_BYTES) {
+            const uint32_t i = read32(bytes + off);
+            if (i >= count || int64_t(i) <= previous) return false;
+            previous = i;
+            for (int j = 0; j < TILE_BYTES; ++j)
+                if (bytes[off + 4 + j] < uint8_t(FLOOR * 255)) return false;
+        }
+        return true;
+    }
+
+    bool restorePacking(const uint8_t* bytes, size_t size) {
+        if (!active() || !validPacking(bytes, size) || int(read32(bytes)) != m_tw || int(read32(bytes+4)) != m_th)
+            return false;
+        for (int i = 0; i < m_tw*m_th; ++i) delete[] m_tiles[i].exchange(nullptr);
+        for (size_t off = 8; off < size; off += RECORD_BYTES) {
+            auto* t = new uint8_t[TILE_BYTES];
+            std::memcpy(t, bytes + off + 4, TILE_BYTES);
+            m_tiles[read32(bytes + off)].store(t, std::memory_order_release);
+        }
+        m_changes.clear();
+        m_revision.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
+
     ~SnowField() { reset(); }
 
     bool  active() const { return m_active; }
@@ -37,6 +105,7 @@ public:
     void reset()
     {
         m_active = false;
+        m_changes.clear();
         if (m_tiles)
         {
             for (int i = 0; i < m_tw * m_th; ++i)
@@ -133,8 +202,12 @@ public:
         }
         uint8_t& c = t[(cz % TILE) * TILE + (cx % TILE)];
         const uint8_t v = static_cast<uint8_t>(std::clamp(frac, FLOOR, 1.0f) * 255.0f);
+        // Preserve the order of writes to the same cell by different actors.
+        std::unique_lock<std::mutex> lock(m_change_mutex, std::defer_lock);
+        if (m_record) lock.lock();
         if (v + 3 < c)
         {
+            if (m_record && m_changes.size() < 32768) m_changes.push_back({cx, cz, c});
             c = v;
             m_revision.fetch_add(1, std::memory_order_relaxed);
         }
@@ -152,6 +225,9 @@ private:
         return cx < m_tw * TILE && cz < m_th * TILE;
     }
 
+    bool m_record = false;
+    std::mutex m_change_mutex;
+    std::vector<Change> m_changes;
     bool  m_active = false;
     float m_x0 = 0.0f, m_z0 = 0.0f, m_sx = 0.0f, m_sz = 0.0f;
     float m_depth = 0.0f, m_max = 0.0f, m_cell = 1.0f;

@@ -24,6 +24,7 @@ func _load_persistent_settings() -> void:
 		var previous := 1 if bool(cfg.get_value("gameplay", "simplified_physics", false)) else 0
 		var saved: Variant = cfg.get_value("gameplay", "physics_detail", previous)
 		main.physics_detail = (1 if int(saved) > 0 else 0) if typeof(saved) == TYPE_INT else 0
+		main.replay.enabled = bool(cfg.get_value("gameplay", "instant_replay", true))
 		main.lite_prompt_dismissed = bool(cfg.get_value("gameplay", "lite_prompt_dismissed", false))
 		main.camera_static = true
 		main.cam_auto_return = bool(cfg.get_value("gameplay", "cam_auto_return", true))
@@ -37,7 +38,9 @@ func _load_persistent_settings() -> void:
 		# Migration 1: builds before 1.5.2 saved auto-open = ON as the old default; switch it off once.
 		if int(cfg.get_value("general", "settings_migration", 0)) < 1:
 			main.mech_panel_auto_open = false
-		main.drift_assist_mode = clampi(int(cfg.get_value("gameplay", "drift_assist", 0)), 0, 2)
+		main.drift_assist_mode = clampi(int(cfg.get_value("gameplay", "drift_assist", 0)), 0, Main.DRIFT_HOLD)
+		var drift_angle := int(cfg.get_value("gameplay", "drift_angle", 35))
+		main.drift_angle = drift_angle if drift_angle in Main.DRIFT_ANGLES else 35
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
 		main.section_config_choice = (sc_choice as Dictionary).duplicate() if sc_choice is Dictionary else {}
@@ -87,7 +90,7 @@ func _load_persistent_settings() -> void:
 				main.render_scale_idx = clampi(int(cfg.get_value("graphics", "render_scale_idx", 4)), 0, Main.RENDER_SCALE_VALUES.size() - 1)
 				main.shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", 2)), 0, 2)
 				main.view_distance_idx = clampi(int(cfg.get_value("graphics", "view_distance_idx", 3)), 0, Main.VIEW_DIST_FAR.size() - 1)
-				main.tire_smoke_quality = clampi(int(cfg.get_value("graphics", "tire_smoke_quality", 2)), 0, 3)
+				main.tire_smoke_quality = clampi(int(cfg.get_value("graphics", "tire_smoke_quality", 2)), 0, Main.TIRE_FX.SMOKE_ULTRA)
 				main.skidmarks_quality = clampi(int(cfg.get_value("graphics", "skidmarks_quality", 2)), 0, 3)
 				main.reflections_quality = clampi(int(cfg.get_value("graphics", "reflections_quality", 2)), 0, 3)
 				main.mirrors_quality = clampi(int(cfg.get_value("graphics", "mirrors_quality", 2)), 0, 3)
@@ -137,6 +140,7 @@ func _save_persistent_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(Main.SETTINGS_CFG_PATH)
 	cfg.set_value("general", "language", main.language_code)
+	cfg.set_value("gameplay", "instant_replay", main.replay.enabled)
 	cfg.set_value("general", "settings_migration", 1)
 	cfg.set_value("gameplay", "physics_detail", main.physics_detail)
 	cfg.set_value("gameplay", "lite_prompt_dismissed", main.lite_prompt_dismissed)
@@ -158,6 +162,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
 	cfg.set_value("gameplay", "drift_assist", main.drift_assist_mode)
+	cfg.set_value("gameplay", "drift_angle", main.drift_angle)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)
 	cfg.set_value("garage", "section_configs", main.section_config_choice)
 	cfg.set_value("gameplay", "saved_slowmo_scale", main.saved_slowmo_scale)
@@ -265,7 +270,7 @@ func _load_preset_defaults_only(preset_idx: int) -> void:
 func _apply_graphics_preset(preset_idx: int) -> void:
 	_load_preset_defaults_only(preset_idx)
 	if main.tire_effects != null:
-		main.tire_effects.set_smoke_quality(main.tire_smoke_quality)
+		main._apply_smoke_quality()
 		main.tire_effects.set_skid_quality(main.skidmarks_quality)
 	main._probe_force_refresh = true
 	_apply_graphics_settings()
@@ -337,50 +342,19 @@ func _reset_dynamic_resolution() -> void:
 	main._scale_pressure = 0.0
 	main.get_viewport().scaling_3d_scale = Main.RENDER_SCALE_VALUES[main.render_scale_idx]
 
-func _apply_graphics_settings() -> void:
-	main._scale_pressure = 0.0
-	# 1. 3D Viewport Render Scale (2D HUD stays 100% crisp native resolution!)
-	var vp := main.get_viewport()
-	if vp != null:
-		var is_mob_vp := (OS.get_name() == "Android" or OS.get_name() == "iOS")
-		var rs: float = float(Main.RENDER_SCALE_VALUES[clampi(main.render_scale_idx, 0, Main.RENDER_SCALE_VALUES.size() - 1)])
-		# FSR 1 is only available in Forward+, including on desktop.
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (rs < 0.999 and not is_mob_vp and RenderingServer.get_current_rendering_method() == "forward_plus") else Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = rs
-		# Anti-aliasing: without it every edge, fence and distant tree crawls and reads as grain.
-		var aa := main.aa_mode
-		if aa == 0:
-			if main.gfx_preset == 0:
-				aa = 1
-			elif main.gfx_preset == 1:
-				aa = 2
-			elif main.gfx_preset <= 3:
-				aa = 3 # 2x MSAA costs next to nothing; 4x stays a manual choice
-			else:
-				aa = 2 if rs < 0.999 else 3
-		vp.msaa_3d = Viewport.MSAA_4X if aa == 4 else (Viewport.MSAA_2X if aa == 3 else Viewport.MSAA_DISABLED)
-		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 2 and RenderingServer.get_current_rendering_method() != "gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
-		vp.use_debanding = (main.gfx_preset >= 1)
-		# Anisotropic filtering on the grazing-angle terrain is among the most expensive things a weak iGPU
-		# does every frame: off on VERY LOW, 2x on LOW, the project default (8x desktop / 4x mobile) above.
-		if main.gfx_preset == 0:
-			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_DISABLED
-		elif _low_gpu_preset():
-			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_2X
-		else:
-			vp.anisotropic_filtering_level = int(ProjectSettings.get_setting_with_override("rendering/textures/default_filters/anisotropic_filtering_level")) as Viewport.AnisotropicFiltering
-
+func apply_sun_shadows() -> void:
+	var quality := maxi(0, main.shadow_quality - 1) if main._gpu_relief else main.shadow_quality
 	# 2. Directional Sun Shadows (ZERO effect on physics or vehicle sky reflections!)
 	var is_mob_sh := (OS.get_name() == "Android" or OS.get_name() == "iOS")
 	# Desktop HIGH follows Rigs of Rods PSSM: the whole visible scene is shadowed, not only the car's surroundings.
 	var sh_dist_values: Array = [40.0, 75.0, 130.0]
-	if main.shadow_quality >= 2 and not is_mob_sh:
+	if quality >= 2 and not is_mob_sh:
 		sh_dist_values = [70.0, 150.0, 320.0]
 	var sh_dist_base: float = float(sh_dist_values[clampi(main.light_shadow_dist_idx, 0, 2)])
 	if main.sun_light != null:
-		if main.shadow_quality <= 0:
+		if quality <= 0:
 			main.sun_light.shadow_enabled = false
-		elif main.shadow_quality == 1:
+		elif quality == 1:
 			# LOW: one tight vehicle-focused orthogonal map. Mobile keeps the 1-tap hard filter; the desktop uses
 			# enough PCF taps that the per-pixel sample rotation no longer shows as noise.
 			RenderingServer.directional_shadow_atlas_set_size(768 if is_mob_sh else 2048, true)
@@ -426,6 +400,42 @@ func _apply_graphics_settings() -> void:
 			main.sun_light.shadow_bias = 0.10
 			main.sun_light.shadow_normal_bias = 1.6
 			main.sun_light.shadow_blur = 1.0
+
+func _apply_graphics_settings() -> void:
+	main._set_gpu_relief(false)
+	main._scale_pressure = 0.0
+	# 1. 3D Viewport Render Scale (2D HUD stays 100% crisp native resolution!)
+	var vp := main.get_viewport()
+	if vp != null:
+		var is_mob_vp := (OS.get_name() == "Android" or OS.get_name() == "iOS")
+		var rs: float = float(Main.RENDER_SCALE_VALUES[clampi(main.render_scale_idx, 0, Main.RENDER_SCALE_VALUES.size() - 1)])
+		# FSR 1 is only available in Forward+, including on desktop.
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (rs < 0.999 and not is_mob_vp and RenderingServer.get_current_rendering_method() == "forward_plus") else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = rs
+		# Anti-aliasing: without it every edge, fence and distant tree crawls and reads as grain.
+		var aa := main.aa_mode
+		if aa == 0:
+			if main.gfx_preset == 0:
+				aa = 1
+			elif main.gfx_preset == 1:
+				aa = 2
+			elif main.gfx_preset <= 3:
+				aa = 3 # 2x MSAA costs next to nothing; 4x stays a manual choice
+			else:
+				aa = 2 if rs < 0.999 else 3
+		vp.msaa_3d = Viewport.MSAA_4X if aa == 4 else (Viewport.MSAA_2X if aa == 3 else Viewport.MSAA_DISABLED)
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 2 and RenderingServer.get_current_rendering_method() != "gl_compatibility" else Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_debanding = (main.gfx_preset >= 1)
+		# Anisotropic filtering on the grazing-angle terrain is among the most expensive things a weak iGPU
+		# does every frame: off on VERY LOW, 2x on LOW, the project default (8x desktop / 4x mobile) above.
+		if main.gfx_preset == 0:
+			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_DISABLED
+		elif _low_gpu_preset():
+			vp.anisotropic_filtering_level = Viewport.ANISOTROPY_2X
+		else:
+			vp.anisotropic_filtering_level = int(ProjectSettings.get_setting_with_override("rendering/textures/default_filters/anisotropic_filtering_level")) as Viewport.AnisotropicFiltering
+
+	apply_sun_shadows()
 
 	# 3. View Distance: Camera far plane, depth fog, terrain chunk culling & terrain object culling
 	var vidx := clampi(main.view_distance_idx, 0, Main.VIEW_DIST_FAR.size() - 1)

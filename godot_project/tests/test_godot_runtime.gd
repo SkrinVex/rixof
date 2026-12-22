@@ -190,9 +190,12 @@ func _check_dynamic_resolution(main: Node) -> void:
 	check(is_equal_approx(root.scaling_3d_scale, 0.45), "Sustained overload lowers 3D scale by one step")
 	for i in 80: main._sample_dynamic_resolution(0.1, 57.0)
 	check(is_equal_approx(root.scaling_3d_scale, 0.40), "Very low never goes below 40 percent")
+	check(main._gpu_relief, "30 FPS profile reduces effects at the resolution floor")
 	for i in 80: main._sample_dynamic_resolution(0.1, 29.0)
 	check(is_equal_approx(root.scaling_3d_scale, 0.40), "Hysteresis avoids repeated render buffer changes")
+	check(main._gpu_relief, "30 FPS profile keeps effects stable near target")
 	for i in 100: main._sample_dynamic_resolution(0.1, 13.0)
+	check(not main._gpu_relief, "Headroom restores effects")
 	check(is_equal_approx(root.scaling_3d_scale, 0.50), "Sustained GPU headroom restores user scale")
 	main.dynamic_target_fps = 60
 	main.frame_limit = 30
@@ -961,6 +964,8 @@ func _test_traffic(main: Node) -> void:
 	var sim: Node = main.sim_node
 	var tr: Node = main.traffic
 	var was := [tr.enabled, tr.source, tr.collisions, tr._routes]
+	var rng_state: int = tr._rng.state
+	tr._rng.seed = 154
 	var p0: Vector3 = sim.get_vehicle_position()
 	var pts: Array = []
 	for i in 48:
@@ -1019,13 +1024,22 @@ func _test_traffic(main: Node) -> void:
 	await _wait(40)
 	check(int(sim.get_light_state_for(ai0).get("headlight_mode", 1)) == 0, "Traffic: headlights off by day")
 	main.set_time_hours(hours_was, false)
+	# Keep the collision target under the falling car. A moving target can
+	# leave the drop zone before contact, depending on frame timing.
+	c0["v"] = 0.0
+	c0["drv"] = 0.0
 	# A hit still wakes the car: full model back, soft body.
 	var cp: Vector3 = sim.get_vehicle_position_for(ai0)
 	sim.teleport_active_vehicle(cp + Vector3(0, 2.2, 0), 0.0, false)
 	guard = 0
-	while int(c0["state"]) != tr.STATE_WRECK and guard < 240:
+	# Use simulated seconds, independent of headless frame rate. Update the
+	# collision zone before dropping and consume the real native wake event.
+	tr.tick(1.0 / 60.0)
+	check(not c0.ghost, "Traffic: drop target is inside the collision zone")
+	while int(c0["state"]) != tr.STATE_WRECK and guard < 120:
 		guard += 1
-		await _wait(1)
+		sim.step_simulation(1.0 / 60.0)
+		tr.tick(1.0 / 60.0)
 	await _wait(3)
 	var shown := not parts.is_empty()
 	for p in parts:
@@ -1039,6 +1053,7 @@ func _test_traffic(main: Node) -> void:
 	tr.source = was[1]
 	tr.collisions = was[2]
 	tr._routes = was[3]
+	tr._rng.state = rng_state
 	tr._rebuild_network()
 
 
@@ -2055,6 +2070,9 @@ func _test_touch_scrolling(main: Node) -> void:
 	print("\n--- SUITE: Touch scrolling (swipe / tap / slider / inertia) ---")
 	var vp := main.get_viewport()
 	var ts: Node = main.touch_scroll
+	# The preceding test closed the commands panel with a fling in flight.
+	# Let TouchScroll see that the target is no longer visible.
+	await _wait(2)
 	check(ts != null and not ts.is_processing(), "TouchScroll gesture layer present and idle (no per-frame cost)")
 	# 1. Tuning / customization menu
 	main._set_app_state(main.AppState.PLAYING)
@@ -2174,6 +2192,14 @@ func _test_touch_scrolling(main: Node) -> void:
 	main._set_app_state(main.AppState.PLAYING)
 	await _wait(2)
 
+func _wait_for_hold(main: Node, key: int) -> void:
+	# Production uses monotonic milliseconds. Simulated frame delta can run
+	# ahead of the actual touch timer in a headless run.
+	var deadline := Time.get_ticks_msec() + 500
+	while int(main._mech_hold_keys.get(0, -1)) != key and Time.get_ticks_msec() < deadline:
+		await process_frame
+
+
 func _test_touch_mechanism_panel(main: Node, holds: Array) -> void:
 	var vp := main.get_viewport()
 	var sc: ScrollContainer = main.commands_scroll
@@ -2195,12 +2221,13 @@ func _test_touch_mechanism_panel(main: Node, holds: Array) -> void:
 	_push_touch(vp, 0, p, false)
 	await process_frame
 	check(sc.scroll_vertical > sv0 + 50 and main._mech_hold_keys.is_empty(), "Commands panel: quick swipe from a hold button scrolls (%d -> %d)" % [sv0, sc.scroll_vertical])
+	main.touch_scroll.stop_flings()
 	sc.scroll_vertical = 0
 	await _wait(2)
 	c = b.get_global_rect().get_center()
 	# hold without moving -> key held until release
 	_push_touch(vp, 0, c, true)
-	await create_timer(0.2).timeout
+	await _wait_for_hold(main, key)
 	check(int(main._mech_hold_keys.get(0, -1)) == key, "Hold without moving starts the mechanism after the short delay")
 	_push_drag(vp, 0, c + Vector2(3, 4), Vector2(3, 4))
 	await process_frame
@@ -2210,7 +2237,7 @@ func _test_touch_mechanism_panel(main: Node, holds: Array) -> void:
 	check(main._mech_hold_keys.is_empty(), "Lifting the finger releases the mechanism")
 	# hold, then the gesture turns into a scroll -> mechanism released first
 	_push_touch(vp, 0, c, true)
-	await create_timer(0.2).timeout
+	await _wait_for_hold(main, key)
 	var held_ok := int(main._mech_hold_keys.get(0, -1)) == key
 	p = c
 	for _i in range(6):

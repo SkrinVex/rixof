@@ -329,6 +329,7 @@ func delete_installed_mod_safely(local_mod_id: String) -> bool:
 			main._replace_active_vehicle(fallback_idx, 0)
 		else:
 			used_indices.reverse()
+			main._prepare_vehicle_change()
 			for slot_i in used_indices:
 				if main.vehicle_slots.size() > 1:
 					main.sim_node.set_active_vehicle(slot_i)

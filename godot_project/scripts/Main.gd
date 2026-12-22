@@ -14,6 +14,10 @@ const MODS_MULTIPLAYER_SCRIPT := preload("res://scripts/main/ModsMultiplayer.gd"
 var _mods_mp := MODS_MULTIPLAYER_SCRIPT.new(self)
 const GRAPHICS_SETTINGS_SCRIPT := preload("res://scripts/main/GraphicsSettings.gd")
 var _gfx_settings := GRAPHICS_SETTINGS_SCRIPT.new(self)
+var replay := preload("res://scripts/main/InstantReplay.gd").new(self)
+const Modal := preload("res://scripts/RixofModal.gd")
+var active_modal: Modal
+var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
@@ -317,6 +321,8 @@ var btn_menu_about: Button = null
 var btn_menu_multiplayer: Button = null
 
 var loaded_terrain_idx: int = -1
+var command_bindings := preload("res://scripts/main/CommandBindings.gd").new(self)
+var clean_hud := false
 var command_row_widgets: Array = []
 # Vehicle compatibility report popup + RoR section configs (sectionconfig) chosen in the garage
 var compat_overlay: Control = null
@@ -325,7 +331,10 @@ var section_config_choice: Dictionary = {} # "<family id>/<config id>" -> sectio
 var garage_config_cards: Array = [] # garage step-2 card index -> {"c_idx": int, "section": String}
 # Adaptive mechanism menu (cranes, excavators, loaders...): grouped layout of the commands panel
 var mech_panel_auto_open: bool = false # Settings: open the mechanism panel when entering such a vehicle (off by default: keeps previews/screenshots clean)
-var drift_assist_mode: int = 0 # Settings: 0 = off, 1 = light, 2 = strong (native countersteer + spin protection)
+const DRIFT_HOLD := 3
+const DRIFT_ANGLES := [20, 25, 30, 35, 40]
+var drift_assist_mode: int = 0
+var drift_angle := 35
 var commands_view_list: bool = false # user switched the commands panel to the flat list
 var mech_widgets: Array = [] # live-update records of the grouped layout
 var _mech_layout: Dictionary = {}
@@ -495,6 +504,14 @@ var _prof_measure_enabled: bool = false
 const DYNAMIC_TARGETS := [0, 30, 60]
 var dynamic_target_fps := 0
 var _scale_pressure := 0.0
+var _gpu_pressure := 0.0
+var _gpu_relief := false
+var _prof_traffic_ms := 0.0
+var _prof_snow_ms := 0.0
+var _prof_mission_ms := 0.0
+var _prof_telemetry_ms := 0.0
+var _prof_wait_total := 0.0
+var _prof_wait_ms := 0.0
 var _prof_hi_chunks: int = 0
 # Graphics settings (zero impact on 2000 Hz soft-body physics!)
 const RENDER_SCALE_VALUES := [0.50, 0.65, 0.75, 0.85, 1.00]
@@ -512,7 +529,8 @@ const AA_LABELS := ["AUTO", "OFF", "FXAA", "MSAA 2X", "MSAA 4X"]
 var aa_mode: int = 0 # 0=AUTO (by preset), 1=OFF, 2=FXAA, 3=MSAA 2X, 4=MSAA 4X
 var view_distance_idx: int = 3 # 0=VERY NEAR, 1=NEAR, 2=MEDIUM, 3=FAR
 var _has_saved_gfx_settings: bool = false
-var tire_smoke_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
+const TIRE_FX := preload("res://scripts/TireEffects.gd")
+var tire_smoke_quality: int = 2
 var skidmarks_quality: int = 2  # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 const TIME_OF_DAY_LABELS := ["DAY", "SUNSET", "NIGHT"]
 const REFLECT_MIRROR_LABELS := ["OFF", "LOW", "MEDIUM", "HIGH"]
@@ -944,6 +962,8 @@ func _ready() -> void:
 	_build_profiler_overlay()
 	_setup_base_materials()
 	_connect_ui_signals()
+	world_saves.setup()
+	replay.setup()
 	_init_free_hud_layout_controls()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	get_viewport().size_changed.connect(_apply_hud_scale)
@@ -971,7 +991,7 @@ func _complete_deferred_startup() -> void:
 	# and HIGH preset on Desktop unless the user saved custom graphics settings.
 	if _has_saved_gfx_settings:
 		if tire_effects != null:
-			tire_effects.set_smoke_quality(tire_smoke_quality)
+			_apply_smoke_quality()
 			tire_effects.set_skid_quality(skidmarks_quality)
 		_apply_graphics_settings()
 	else:
@@ -1305,12 +1325,29 @@ func _loading_step(frac: float, stage: String = "") -> void:
 		return
 	if loading_screen != null:
 		loading_screen.set_progress(frac, stage)
-	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() == "headless":
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
 	_loading_last_yield_us = Time.get_ticks_usec()
 
 ## For long loops: yield at most every ~50 ms (keeps the screen live without slowing the load).
 func _loading_due() -> bool:
 	return loading_async and Time.get_ticks_usec() - _loading_last_yield_us > 50000
+
+func _begin_loading(terrain_idx: int) -> void:
+	if loading_screen == null:
+		loading_screen = LoadingScreen.new()
+		loading_screen.name = "LoadingScreen"
+		var layer := CanvasLayer.new()
+		layer.name = "LoadingLayer"
+		layer.layer = 120
+		add_child(layer)
+		layer.add_child(loading_screen)
+	var t_entry: Dictionary = TERRAIN_CATALOG[clampi(terrain_idx, 0, TERRAIN_CATALOG.size() - 1)] if not TERRAIN_CATALOG.is_empty() else {}
+	loading_screen.begin(_terrain_display_name(t_entry), _load_texture(str(t_entry.get("preview", ""))))
+	loading_async = true
+
 
 ## Map selector "Load & Play": map + vehicle behind the loading screen, then play.
 func _load_map_and_play() -> void:
@@ -1331,17 +1368,7 @@ func _load_map_and_play() -> void:
 		if want_winter != winter_mode or _winter.applied != want_winter:
 			set_winter_mode(want_winter)
 	if need_reload:
-		if loading_screen == null:
-			loading_screen = LoadingScreen.new()
-			loading_screen.name = "LoadingScreen"
-			var layer := CanvasLayer.new()
-			layer.name = "LoadingLayer"
-			layer.layer = 120
-			add_child(layer)
-			layer.add_child(loading_screen)
-		var t_entry: Dictionary = TERRAIN_CATALOG[clampi(selected_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)] if not TERRAIN_CATALOG.is_empty() else {}
-		loading_screen.begin(_terrain_display_name(t_entry), _load_texture(str(t_entry.get("preview", ""))))
-		loading_async = true
+		_begin_loading(selected_terrain_idx)
 		var was_paused := bool(sim_node.is_paused()) if sim_node.has_method("is_paused") else false
 		sim_node.set_paused(true)
 		_loading_last_yield_us = 0
@@ -1680,7 +1707,7 @@ func _update_vehicle_lod_visibility() -> void:
 				hidden_panels.append(part_idx)
 		s["hidden_panels"] = hidden_panels
 
-func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
+func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = false) -> void:
 	var active_idx := sim_node.get_active_vehicle_index()
 	if active_idx < 0 or active_idx >= vehicle_slots.size():
 		return
@@ -1690,6 +1717,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
 	sim_node.set_gearbox_mode(gearbox_mode)
+	sim_node.set_drift_angle(drift_angle)
 	sim_node.set_drift_assist(drift_assist_mode)
 	_apply_overlay_mode()
 	is_reverse_engaged = (sim_node.get_current_gear() < 0)
@@ -1715,7 +1743,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false) -> void:
 	if not has_eng:
 		vehicle_audio.load_vehicle_sounds(entry, false)
 		vehicle_audio.stop_engine_audio()
-	elif not auto_start_engine:
+	elif not auto_start_engine and not restored:
 		sim_node.set_ignition_contact(false)
 		vehicle_audio.load_vehicle_sounds(entry, false)
 		vehicle_audio.stop_engine_audio()
@@ -1861,6 +1889,7 @@ func _load_initial_vehicle() -> void:
 	var truck_text := _read_asset_text(entry["path"])
 	if truck_text.is_empty():
 		return
+	_prepare_vehicle_change()
 	if traffic != null:
 		traffic.clear_cars()
 	_clear_all_vehicle_slots()
@@ -1889,6 +1918,7 @@ func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 		return false
 	var new_actor_idx: int = -1
 	# Traffic actors live after the player's: they step aside while this one is added.
+	_prepare_vehicle_change()
 	var traffic_n: int = traffic.suspend() if traffic != null else 0
 	_apply_pending_section_config(entry)
 	if _pending_spawn_at_freecam:
@@ -1927,6 +1957,7 @@ func _replace_active_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 	if truck_text.is_empty():
 		return false
 	_apply_pending_section_config(entry)
+	_prepare_vehicle_change()
 	if not sim_node.replace_active_vehicle(truck_text, entry["path"]):
 		return false
 	var a_idx := sim_node.get_active_vehicle_index()
@@ -1957,6 +1988,7 @@ func _remove_active_vehicle() -> bool:
 	if player_vehicle_count() <= 1:
 		return false
 	var a_idx := sim_node.get_active_vehicle_index()
+	_prepare_vehicle_change()
 	if not sim_node.remove_active_vehicle():
 		return false
 	if a_idx >= 0 and a_idx < vehicle_slots.size():
@@ -1973,6 +2005,7 @@ func _remove_active_vehicle() -> bool:
 func _switch_next_vehicle() -> void:
 	if player_vehicle_count() <= 1:
 		return
+	_prepare_vehicle_change()
 	sim_node.switch_next_vehicle()
 	_sync_active_vehicle_settings()
 
@@ -2106,10 +2139,10 @@ func _update_all_vehicle_visuals() -> void:
 		_update_vehicle_lamp_emission_for(i, s)
 	_update_all_dummy_visuals()
 
-func _update_all_dummy_visuals() -> void:
+func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 	if sim_node == null:
 		return
-	_dummy_cached_states = sim_node.get_dummy_states()
+	_dummy_cached_states = sim_node.get_dummy_states() if replay_states == null else replay_states
 	if _dummy_cached_states.is_empty():
 		if not _dummy_rigs.is_empty():
 			for rig in _dummy_rigs.values():
@@ -2349,7 +2382,11 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_on
 # ----------------------------------------------------------------------------
 # Lightweight Explosion Visual Effect (pure shader/unshaded sphere, zero lights)
 # ----------------------------------------------------------------------------
-func _spawn_explosion_fx(world_pos: Vector3) -> void:
+func _spawn_explosion_fx(world_pos: Vector3, burst := false) -> void:
+	replay.record_blast(world_pos, burst)
+	active_blasts.append(_make_blast(world_pos))
+
+func _make_blast(world_pos: Vector3) -> Dictionary:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = 0.65
@@ -2365,7 +2402,7 @@ func _spawn_explosion_fx(world_pos: Vector3) -> void:
 	mi.material_override = mat
 	effects_root.add_child(mi)
 	mi.global_position = world_pos + Vector3(0.0, 0.4, 0.0)
-	active_blasts.append({"node": mi, "mat": mat, "age": 0.0, "dur": 0.48})
+	return {"node": mi, "mat": mat, "age": 0.0, "dur": 0.48}
 
 func _update_explosion_fx(delta: float) -> void:
 	var i := active_blasts.size() - 1
@@ -2379,11 +2416,15 @@ func _update_explosion_fx(delta: float) -> void:
 				mi.queue_free()
 			active_blasts.remove_at(i)
 		else:
-			var sc := 1.0 + t * 7.5
-			mi.scale = Vector3.ONE * sc
-			var mat: StandardMaterial3D = b["mat"]
-			mat.albedo_color = Color(1.0, lerpf(0.68, 0.22, t), lerpf(0.24, 0.05, t), (1.0 - t) * (1.0 - t) * 0.92)
+			_pose_blast(b, t)
 		i -= 1
+
+func _pose_blast(b: Dictionary, t: float) -> void:
+	var mi: MeshInstance3D = b.node
+	var sc := 1.0 + t * 7.5
+	mi.scale = Vector3.ONE * sc
+	var mat: StandardMaterial3D = b["mat"]
+	mat.albedo_color = Color(1.0, lerpf(0.68, 0.22, t), lerpf(0.24, 0.05, t), (1.0 - t) * (1.0 - t) * 0.92)
 
 func _terrain_display_name(t: Dictionary) -> String:
 	return _garage_ui._terrain_display_name(t)
@@ -2543,7 +2584,7 @@ func _update_commands_panel_live() -> void:
 				locked_hooks += 1
 		if locked_hooks != _hook_last_locked:
 			_hook_last_locked = locked_hooks
-			_hook_toggle_btn.text = ("RELEASE (%d)" % locked_hooks) if locked_hooks > 0 else "HOOK (L)"
+			_hook_toggle_btn.text = ("RELEASE (%d)" % locked_hooks) if locked_hooks > 0 else Loc.t("HOOK", "ЗАЦЕПИТЬ")
 			if locked_hooks > 0:
 				_style_button(_hook_toggle_btn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
 			else:
@@ -2813,8 +2854,10 @@ func show_lite_physics_prompt() -> void:
 	if _lite_prompt_panel != null:
 		_lite_prompt_panel.visible = true
 
-func _monitor_low_fps_for_lite_prompt(delta: float, fps: float) -> void:
-	if physics_detail != 0 or lite_prompt_dismissed or physics_frozen:
+func _monitor_low_fps_for_lite_prompt(delta: float, fps: float, full_required: bool = false) -> void:
+	if full_required and _lite_prompt_panel != null and _lite_prompt_panel.visible:
+		_lite_prompt_panel.hide()
+	if full_required or physics_detail != 0 or lite_prompt_dismissed or physics_frozen:
 		_low_fps_timer = 0.0
 		return
 	if DisplayServer.get_name() == "headless":
@@ -2835,7 +2878,35 @@ func _monitor_low_fps_for_lite_prompt(delta: float, fps: float) -> void:
 	else:
 		_low_fps_timer = maxf(0.0, _low_fps_timer - delta * 1.5)
 
+func _release_handbrake() -> void:
+	if keyboard_handbrake:
+		keyboard_handbrake = false
+		sim_node.set_parking_brake(saved_parking_brake)
+
+
+func _release_horn() -> void:
+	if not _horn_key_held:
+		return
+	_horn_key_held = false
+	if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
+		vehicle_audio.set_horn_active(false)
+		replay.record_sound(&"horn", sim_node.get_active_vehicle_index(), 0.0)
+
+
+func _prepare_vehicle_change() -> void:
+	# Return temporary controls to the vehicle that received the press.
+	_clear_all_touch_inputs()
+	_live_repair_auto_timer = 0.0
+
+
 func _clear_all_touch_inputs() -> void:
+	if replay.active:
+		replay.reset_input()
+	_release_handbrake()
+	_release_horn()
+	_live_repair_holding = false
+	_walk_jump_queued = false
+	_sandbox_panels._release_all_mech_holds()
 	if touch_scroll != null:
 		touch_scroll.reset()
 	active_touches.clear()
@@ -2860,8 +2931,18 @@ func _clear_all_touch_inputs() -> void:
 		_end_node_grab()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if active_modal:
+			active_modal.dismiss()
+		elif replay.active:
+			replay.back()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_clear_all_touch_inputs()
+	if what == NOTIFICATION_APPLICATION_PAUSED and _startup_ready:
+		if replay.active:
+			replay._pause()
+		if OS.get_name() == "Android":
+			world_saves.autosave()
 
 func _init_free_hud_layout_controls() -> void:
 	if _hud_controls_detached or hud_root == null:
@@ -3147,7 +3228,7 @@ func _update_touch_controls_visibility() -> void:
 	if (photo_mode_active or camera_mode == View.FREE) and dummies_panel != null:
 		dummies_panel.visible = false
 
-func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int = -1, brk_b: int = -1) -> void:
+func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int = -1, brk_b: int = -1, drift: float = 0.0) -> void:
 	if status_pill == null:
 		return
 	if vname.is_empty() and sim_node != null and sim_node.get_vehicle_count() > 0:
@@ -3159,6 +3240,8 @@ func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int =
 		def_b = int(td.get("deformed_beams", 0))
 		brk_b = int(td.get("broken_beams", 0))
 	var parts: Array[String] = []
+	if drift_assist_mode == DRIFT_HOLD and absf(drift) >= 3.0:
+		parts.append(Loc.t("DRIFT", "ДРИФТ") + " %d°" % roundi(absf(drift)))
 	if show_vehicle_name and not vname.is_empty():
 		parts.append(vname)
 	if show_fps_counter:
@@ -3625,6 +3708,7 @@ func _refresh_signals_ui() -> void:
 	_style_button(btn_sig_right, (amb_on if ph else amb_dim) if bm == 2 else idle_bg, amb_on if bm == 2 else idle_h, 6, 6, 3)
 
 func _reset_active_vehicle() -> void:
+	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
 	smoothed_cam_target = sim_node.get_orbit_center()
 	orbit_velocity = Vector3.ZERO
@@ -3662,12 +3746,23 @@ func _reset_active_vehicle() -> void:
 		mp_client.notify_local_reset()
 	_refresh_signals_ui()
 
+func _set_clean_hud(on: bool) -> void:
+	clean_hud = on
+	# Keep touch hit testing, controls and their layout active.
+	hud_root.modulate.a = 0.0 if on else 1.0
+	for items in [radial_menu.driving_items, radial_menu.freecam_items]:
+		for item in items:
+			if item.id == "clean_hud":
+				item.label = "SHOW HUD" if on else "HIDE HUD"
+
+
 func _toggle_radial_menu(show_menu: bool) -> void:
+	if show_menu:
+		_clear_all_touch_inputs()
 	radial_menu.visible = show_menu
 	if show_menu:
 		slowmo_dropdown.visible = false
 		signals_dropdown.visible = false
-		active_touches.clear()
 		radial_menu.reset_to_root()
 		_sync_radial_state()
 
@@ -3705,6 +3800,8 @@ func _on_radial_action(action_id: String) -> void:
 		return
 	_toggle_radial_menu(false)
 	match action_id:
+		"clean_hud":
+			_set_clean_hud(not clean_hud)
 		"respawn":
 			_reset_active_vehicle()
 		"configurator":
@@ -4146,10 +4243,7 @@ func _enter_freecam() -> void:
 	for hb in _walk_handle_buttons:
 		if is_instance_valid(hb):
 			hb.visible = false
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if fc_joystick != null:
-		fc_joystick.release()
+	_clear_all_touch_inputs()
 	freecam_pos = start_pos
 	freecam_yaw = atan2(-start_fwd.x, -start_fwd.z)
 	freecam_pitch = clampf(asin(clampf(start_fwd.y, -0.99, 0.99)), -1.45, 1.45)
@@ -4163,10 +4257,7 @@ func _enter_freecam() -> void:
 	_show_hud_toast("FREE CAM  •  Radial Menu: Move / Spawn / Set Spawn")
 
 func _exit_freecam() -> void:
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if fc_joystick != null:
-		fc_joystick.release()
+	_clear_all_touch_inputs()
 	camera_mode = View.ORBIT
 	cam_orbit_yaw = 0.0
 	cam_orbit_pitch = 0.22
@@ -4212,10 +4303,7 @@ func _enter_move_vehicle_mode() -> void:
 		camera_mode = View.ORBIT
 		cam_orbit_yaw = 0.35
 		cam_orbit_pitch = 0.26
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if mv_joystick != null:
-		mv_joystick.release()
+	_clear_all_touch_inputs()
 	_move_car_saved_pos = sim_node.get_vehicle_position()
 	var d: Vector3 = sim_node.get_vehicle_direction()
 	_move_car_saved_yaw = atan2(d.z, -d.x)
@@ -4230,10 +4318,7 @@ func _enter_move_vehicle_mode() -> void:
 func _exit_move_vehicle_mode(cancel: bool = false) -> void:
 	if not move_vehicle_mode:
 		return
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if mv_joystick != null:
-		mv_joystick.release()
+	_clear_all_touch_inputs()
 	if cancel:
 		sim_node.teleport_active_vehicle(_move_car_saved_pos, _move_car_saved_yaw, false)
 		_update_all_vehicle_visuals()
@@ -4344,13 +4429,49 @@ func _apply_env_quality() -> void:
 	_gfx_settings._apply_env_quality()
 
 func _reset_dynamic_resolution() -> void:
+	_set_gpu_relief(false)
 	_gfx_settings._reset_dynamic_resolution()
+
+
+func _apply_smoke_quality() -> void:
+	tire_effects.set_smoke_quality(maxi(0, tire_smoke_quality - 1) if _gpu_relief else tire_smoke_quality)
+
+
+# A temporary visual budget for the 30 FPS profile. Never write these overrides
+# to user preferences or change the physics mode under the player.
+func _set_gpu_relief(enabled: bool) -> void:
+	_gpu_pressure = 0.0
+	if _gpu_relief == enabled:
+		return
+	_gpu_relief = enabled
+	_gfx_settings.apply_sun_shadows()
+	if tire_effects != null:
+		_apply_smoke_quality()
+	_winter.refresh_snowfall()
+
+
+func _sample_effects_budget(delta: float, gpu_ms: float, budget: float, at_floor: bool) -> void:
+	if dynamic_target_fps != 30:
+		if _gpu_relief:
+			_set_gpu_relief(false)
+		return
+	if not _gpu_relief and at_floor and gpu_ms > budget * 1.07:
+		_gpu_pressure = maxf(0.0, _gpu_pressure) + delta
+		if _gpu_pressure >= 1.5:
+			_set_gpu_relief(true)
+	elif _gpu_relief and gpu_ms < budget * 0.72:
+		_gpu_pressure = minf(0.0, _gpu_pressure) - delta
+		if _gpu_pressure <= -4.5:
+			_set_gpu_relief(false)
+	else:
+		_gpu_pressure = move_toward(_gpu_pressure, 0.0, delta)
 
 # Only react to sustained GPU pressure. Resizing the render targets is expensive,
 # so require longer headroom for recovery and allow for the next step's pixel cost.
 func _sample_dynamic_resolution(delta: float, gpu_ms: float) -> void:
 	if dynamic_target_fps == 0 or not is_finite(gpu_ms) or gpu_ms <= 0.0:
 		_scale_pressure = 0.0
+		_gpu_pressure = 0.0
 		return
 	var vp := get_viewport()
 	var ceiling: float = RENDER_SCALE_VALUES[render_scale_idx]
@@ -4359,6 +4480,7 @@ func _sample_dynamic_resolution(delta: float, gpu_ms: float) -> void:
 	var target := mini(dynamic_target_fps, frame_limit) if frame_limit > 0 else dynamic_target_fps
 	var budget := 1000.0 / target
 	var step_time := minf(delta, 0.10)
+	_sample_effects_budget(step_time, gpu_ms, budget, current <= floor_scale + 0.001)
 	if gpu_ms > budget * 1.07 and current > floor_scale + 0.001:
 		_scale_pressure = maxf(0.0, _scale_pressure) + step_time
 	elif current < ceiling - 0.001 and gpu_ms * (current + 0.05) ** 2 < budget * 0.90 * current * current:
@@ -4407,6 +4529,8 @@ func set_language(code: String) -> void:
 
 func apply_language_live() -> void:
 	Loc.set_lang(language_code)
+	world_saves.refresh_labels()
+	replay.refresh()
 	_refresh_settings_labels()
 	if not TERRAIN_CATALOG.is_empty() or not VEHICLE_CATALOG.is_empty():
 		_build_selector_cards()
@@ -4432,26 +4556,19 @@ func _refresh_settings_labels() -> void:
 	_settings_ui._refresh_settings_labels()
 
 func _set_app_state(new_state: AppState) -> void:
+	if app_state == AppState.PLAYING and new_state == AppState.PAUSED:
+		world_saves.capture_preview()
+	_clear_all_touch_inputs()
+	if new_state != AppState.PLAYING and clean_hud:
+		_set_clean_hud(false)
+	if replay.active:
+		replay.close()
 	app_state = new_state
 	if dynamic_target_fps > 0 and app_state != AppState.PLAYING:
 		_reset_dynamic_resolution()
-	active_touches.clear()
-	_orbit_touch_positions.clear()
-	_pinch_prev_dist = 0.0
 	_ui_scroll_target = null
 	_ui_scroll_touch_id = -999
 	_ui_scroll_accum = 0.0
-	if touch_scroll != null:
-		touch_scroll.stop_flings()
-	_touch_clutch_id = -999
-	_touch_clutch_val = 0.0
-	_touch_gas_id = -999
-	_touch_gas_val = 0.0
-	_touch_brake_id = -999
-	_touch_brake_val = 0.0
-	_joystick_touch_id = -999
-	if fc_joystick != null: fc_joystick.release()
-	if mv_joystick != null: mv_joystick.release()
 	radial_menu.visible = false
 	slowmo_dropdown.visible = false
 	signals_dropdown.visible = false
@@ -4497,11 +4614,13 @@ func _set_app_state(new_state: AppState) -> void:
 	if app_state == AppState.SETTINGS and settings_panel != null:
 		var bg_a: float = 0.78 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.92
 		_style_panel(settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
+	world_saves.refresh_labels()
 	pause_panel.visible = (app_state == AppState.PAUSED)
 	hud_root.visible = (app_state == AppState.PLAYING)
 	var is_paused := (app_state != AppState.PLAYING) or move_vehicle_mode or physics_frozen
 	sim_node.set_paused(is_paused)
 	vehicle_audio.set_paused(is_paused)
+	replay.state_changed()
 	_refresh_settings_labels()
 	_update_node_grab_hud_pill()
 	if using_gamepad_hud:
@@ -4653,7 +4772,25 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 				return sc as ScrollContainer
 	return null
 
+func show_modal(title: String, extent: Vector2, symbol := "save") -> Modal:
+	if app_state == AppState.PLAYING and not active_modal:
+		_clear_all_touch_inputs()
+	var previous := active_modal
+	var quit_on_back := get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+	menu_nav.clear()
+	active_modal = Modal.new()
+	active_modal.setup(ui_layer, title, extent, symbol)
+	active_modal.dismissed.connect(func():
+		active_modal = previous
+		get_tree().quit_on_go_back = quit_on_back
+		menu_nav.clear())
+	return active_modal
+
+
 func _menu_scope() -> Control:
+	if active_modal:
+		return active_modal.panel
 	if is_instance_valid(gauge_editor):
 		return gauge_editor
 	if compat_overlay != null and is_instance_valid(compat_overlay) and compat_overlay.visible:
@@ -4684,6 +4821,9 @@ func _menu_scope() -> Control:
 	return null
 
 func _menu_back(scope: Control) -> void:
+	if active_modal:
+		active_modal.dismiss()
+		return
 	if compat_overlay != null and scope == compat_overlay:
 		compat_overlay.go_back()
 	elif scope == gauge_editor:
@@ -4749,21 +4889,58 @@ func _menu_input(event: InputEvent) -> bool:
 	return true
 
 func _input(event: InputEvent) -> void:
+	if world_saves.restoring:
+		return
+	if active_modal:
+		if touch_scroll != null and touch_scroll.handle_input(event):
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START:
+			if event.pressed:
+				_menu_back(_menu_scope())
+		elif event is InputEventKey and event.keycode == KEY_BACK:
+			if event.pressed and not event.echo:
+				_menu_back(_menu_scope())
+		elif not _menu_input(event):
+			return
+		get_viewport().set_input_as_handled()
+		return
 	if not _startup_ready:
 		return
-	if event is InputEventKey and event.keycode == KEY_SPACE and not event.pressed and keyboard_handbrake:
-		sim_node.set_parking_brake(saved_parking_brake)
-		keyboard_handbrake = false
-		return
 	if event is InputEventKey and not event.pressed:
-		if event.keycode == KEY_H and _horn_key_held:
-			_horn_key_held = false
-			if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
-				vehicle_audio.set_horn_active(false)
+		if event.keycode == KEY_SPACE and keyboard_handbrake:
+			_release_handbrake()
+			return
+		if event.keycode == KEY_H:
+			_release_horn()
 		elif event.keycode == KEY_L:
 			_live_repair_holding = false
+	if replay.active:
+		if replay.handle_input(event):
+			get_viewport().set_input_as_handled()
+		return
 	if (boot_splash != null and boot_splash.visible) or (hardware_notice != null and hardware_notice.visible):
 		return
+	if app_state == AppState.PLAYING and not photo_mode_active and not is_instance_valid(gauge_editor):
+		if event is InputEventKey and event.pressed and get_viewport().gui_get_focus_owner() is LineEdit and event.keycode not in [KEY_ESCAPE, KEY_TAB]:
+			return
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F8, KEY_F9] and not move_vehicle_mode and not radial_menu.visible:
+			get_viewport().set_input_as_handled()
+			if event.keycode == KEY_F8:
+				world_saves.quick_save()
+			else:
+				world_saves.quick_load()
+			return
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F2, KEY_F5]:
+			if event.keycode == KEY_F2:
+				_set_clean_hud(not clean_hud)
+			elif not move_vehicle_mode and not is_walking:
+				_on_radial_action("commands")
+			get_viewport().set_input_as_handled()
+			return
+		if command_bindings.handle(event):
+			get_viewport().set_input_as_handled()
+			return
 	if _menu_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -5027,7 +5204,12 @@ func _input(event: InputEvent) -> void:
 			return
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
-			if ke.keycode == KEY_F3:
+			if ke.keycode == KEY_F6 and not photo_mode_active and not move_vehicle_mode:
+				if replay.enabled and sim_node.get_replay_info().frames >= 2:
+					_set_app_state(AppState.PAUSED)
+					replay.open()
+				return
+			elif ke.keycode == KEY_F3:
 				profiler_overlay_enabled = not profiler_overlay_enabled
 				if profiler_panel != null:
 					profiler_panel.visible = profiler_overlay_enabled or developer_mode
@@ -5112,6 +5294,7 @@ func _input(event: InputEvent) -> void:
 				_horn_key_held = true
 				if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
 					vehicle_audio.set_horn_active(true)
+					replay.record_sound(&"horn", sim_node.get_active_vehicle_index())
 			elif ke.keycode == KEY_T:
 				_trigger_tow_or_ties()
 			elif ke.keycode == KEY_K:
@@ -5722,13 +5905,28 @@ func _update_camera(delta: float) -> void:
 	camera.look_at(look_target, Vector3.UP)
 
 func _process(delta: float) -> void:
+	if replay.active:
+		replay.tick(delta)
+		return
+	if world_saves.restoring:
+		return
+	command_bindings.tick(delta)
+	var frame_t0 := Time.get_ticks_usec()
+	var profiling := profiler_overlay_enabled or developer_mode
 	_winter.update(delta)
 	if not _startup_ready:
 		return
+	var snow_end := Time.get_ticks_usec() if profiling else 0
 	if missions != null:
 		missions.tick(delta)
+	var missions_end := Time.get_ticks_usec() if profiling else 0
 	if traffic != null:
 		traffic.tick(delta)
+	if profiling:
+		var traffic_end := Time.get_ticks_usec()
+		_prof_snow_ms = lerpf(_prof_snow_ms, (snow_end - frame_t0) * 0.001, 0.2)
+		_prof_mission_ms = lerpf(_prof_mission_ms, (missions_end - snow_end) * 0.001, 0.2)
+		_prof_traffic_ms = lerpf(_prof_traffic_ms, (traffic_end - missions_end) * 0.001, 0.2)
 	if siren != null:
 		siren.tick(delta)
 	_process_time_flow(delta)
@@ -5744,7 +5942,6 @@ func _process(delta: float) -> void:
 					gauge_anchor = (gauge_anchor + offset * delta * 0.55).clamp(Vector2.ZERO, Vector2.ONE)
 					if gauge_editor.has_method("_sync_all_handles"):
 						gauge_editor._sync_all_handles()
-	var frame_t0 := Time.get_ticks_usec()
 	if not _terrain_uv_scroll_mats.is_empty():
 		for sc_item in _terrain_uv_scroll_mats:
 			var sc_mat: StandardMaterial3D = sc_item["mat"]
@@ -5860,8 +6057,13 @@ func _process(delta: float) -> void:
 	if hud_root.visible:
 		var hud_t0 := Time.get_ticks_usec()
 		var t: Dictionary = sim_node.get_telemetry_dict()
+		var total_wait := float(t.get("worker_wait_total_ms", 0.0))
+		if profiling:
+			_prof_telemetry_ms = lerpf(_prof_telemetry_ms, (Time.get_ticks_usec() - hud_t0) * 0.001, 0.2)
+			_prof_wait_ms = lerpf(_prof_wait_ms, maxf(0.0, total_wait - _prof_wait_total), 0.2)
+		_prof_wait_total = total_wait
 		var fps := Engine.get_frames_per_second()
-		_monitor_low_fps_for_lite_prompt(delta, float(fps))
+		_monitor_low_fps_for_lite_prompt(delta, float(fps), bool(t.get("full_required", false)))
 		var vname := str(t.get("name", "Vehicle"))
 		var spd := float(t.get("speed_kmh", 0.0))
 		var rpm := float(t.get("rpm", 0.0))
@@ -5899,7 +6101,7 @@ func _process(delta: float) -> void:
 			var erad: float = float(ev.get("radius", 6.0))
 			var eai: int = int(ev.get("actor_idx", sim_node.get_active_vehicle_index()))
 			tire_effects.spawn_explosion_burst(epos, erad, eai)
-			_spawn_explosion_fx(epos)
+			_spawn_explosion_fx(epos, true)
 			vehicle_audio.play_explosion(1.0)
 		var flood_ev: int = sim_node.pop_flood_event() if sim_node.has_method("pop_flood_event") else 0
 		if sim_node.pop_engine_seize_event():
@@ -5949,6 +6151,7 @@ func _process(delta: float) -> void:
 			var p_wheel := int(t.get("last_punctured_wheel", -1))
 			if p_wheel >= 0:
 				vehicle_audio.play_tyre_puncture()
+				replay.record_sound(&"puncture", sim_node.get_active_vehicle_index())
 				_show_hud_toast(Loc.rf("ПРОКОЛ ШИНЫ! Колесо #%d" if language_code == "ru" else "TYRE PUNCTURE! Wheel #%d") % (p_wheel + 1), 2.6)
 			if tyres_panel != null and tyres_panel.visible:
 				_refresh_tyres_panel()
@@ -5973,7 +6176,8 @@ func _process(delta: float) -> void:
 		if _damage_poll_counter >= 6:
 			_damage_poll_counter = 0
 			damage_diagram.set_damage_zones(sim_node.get_damage_zones())
-			_update_status_pill_display(vname, fps, def_b, brk_b)
+			var drift := float(t.get("slip_angle_deg", 0.0)) if absf(float(t.get("drift_target_deg", 0.0))) > 0.1 else 0.0
+			_update_status_pill_display(vname, fps, def_b, brk_b, drift)
 			_update_xray_telemetry_hud()
 			if profiler_panel != null:
 				var show_prof := (profiler_overlay_enabled or developer_mode) and (not photo_mode_active)
@@ -6001,11 +6205,21 @@ func _process(delta: float) -> void:
 					var glow_i := 1 if (world_env != null and world_env.environment != null and world_env.environment.glow_enabled) else 0
 					var p_names: PackedStringArray = PackedStringArray(["VL", "LOW", "MED", "HI", "CST"])
 					var p_lbl: String = p_names[clampi(gfx_preset, 0, 4)]
-					var phys_lbl := "LITE" if physics_detail > 0 else "FULL"
+					var hz := int(t.get("physics_hz", 2000))
+					var mode := "LITE" if hz == 120 else "FULL"
+					var reason := ""
+					if bool(t.get("full_required", false)):
+						reason = Loc.t("  •  Full required by ", "  •  Full нужен для ") + str(t.full_required_by).left(32)
 					var main_ms := last_frame_time_ms + _prof_hud_ms
-					profiler_label.text = "Frame %.1fms | CPU %.1f (Phys %.1f • Vis %.1f • FX %.1f • HUD %.1f) | RCPU %.1f • GPU %.1fms\n%d DC • %.0fK tris • %d obj | %dx%d (%.0f%%) • %s • Shd:%s • Ref:%d • Mir:%d • Glow:%d • %s • Lim:%d" % [
-						_prof_frame_ms, main_ms, _prof_phys_ms, _prof_vis_ms, _prof_fx_ms, _prof_hud_ms, rcpu_ms, gpu_ms,
-						dc, prims, objs, vp_w, vp_h, r_sc * 100.0, p_lbl, shd_str, reflections_quality, mirrors_quality, glow_i, phys_lbl, frame_limit
+					profiler_label.text = ("Frame %.1f ms | CPU %.1f • GPU %.1f • RCPU %.1f | Vis %.1f • FX %.1f • HUD %.1f\n" +
+						"%s %d Hz • %d steps • %.2f ms | Wait %.2f ms • Sleep %d%s\n" +
+						"Traffic %.2f • Missions %.2f • HUD data %.2f • Snow %.2f ms | Grid %.2f + upload %.2f ms\n" +
+						"%d DC • %.0fK tris • %d obj | %dx%d %.0f%% • %s • Shd %s • Ref %d • Mir %d • Glow %d • Lim %d%s") % [
+						_prof_frame_ms, main_ms, gpu_ms, rcpu_ms, _prof_vis_ms, _prof_fx_ms, _prof_hud_ms,
+						mode, hz, int(t.substeps), _prof_phys_ms, _prof_wait_ms, int(t.parked_sleeping), reason,
+						_prof_traffic_ms, _prof_mission_ms, _prof_telemetry_ms, _prof_snow_ms, _winter.grid_ms, _winter.upload_ms,
+						dc, prims, objs, vp_w, vp_h, r_sc * 100.0, p_lbl, shd_str, reflections_quality, mirrors_quality, glow_i, frame_limit,
+						" • AUTO 30" if _gpu_relief else ""
 					]
 		_prof_hud_ms = lerpf(_prof_hud_ms, float(Time.get_ticks_usec() - hud_t0) * 0.001, 0.25)
 
@@ -6369,12 +6583,12 @@ func _update_road_headlights() -> void:
 		sp.global_position = positions[i]
 		sp.look_at(positions[i] + aim_dir * 18.0, up)
 
-func _update_tether_and_grab_visuals() -> void:
+func _update_tether_and_grab_visuals(replay_frame: Dictionary = {}) -> void:
 	if sim_node == null:
 		return
-	var tethers: Array = sim_node.get_active_tethers()
-	var rope_cables: Array = sim_node.get_active_rope_cables() if sim_node.has_method("get_active_rope_cables") else []
-	var grab_info: Dictionary = sim_node.get_node_grab_info()
+	var tethers: Array = sim_node.get_active_tethers() if replay_frame.is_empty() else replay_frame.links
+	var rope_cables: Array = sim_node.get_active_rope_cables() if replay_frame.is_empty() else replay_frame.cables
+	var grab_info: Dictionary = sim_node.get_node_grab_info() if replay_frame.is_empty() else {}
 	var has_grab := bool(grab_info.get("active", false))
 	var ctrl_held := _grab_ctrl_override or Input.is_key_pressed(KEY_CTRL)
 	var show_grab_nodes := (app_state == AppState.PLAYING) and (not photo_mode_active) and (ctrl_held or (node_grab_mode and node_grab_mesh_visible))
@@ -6914,10 +7128,7 @@ func enter_walk_mode() -> void:
 		_gas_prompt_panel.visible = false
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if walk_joystick != null:
-		walk_joystick.release()
+	_prepare_vehicle_change()
 
 	var ai: int = sim_node.get_active_vehicle_index()
 	var cpos: Vector3 = sim_node.get_vehicle_position_for(ai)
@@ -6930,6 +7141,8 @@ func enter_walk_mode() -> void:
 	var side_offset := 1.65 if (_pre_walk_camera_mode == View.COCKPIT or _pre_walk_camera_mode == View.DUMMY) else 2.05
 	var exit_pt: Vector3 = cpos - cright * side_offset
 	var gy: float = float(sim_node.get_surface_height_at(exit_pt.x, exit_pt.z))
+	_walk_nearest_car_idx = -1
+	_walk_nearest_car_dist = 999.0
 	walk_pos = Vector3(exit_pt.x, gy + 0.02, exit_pt.z)
 	walk_vel = Vector3.ZERO
 	walk_grounded = true
@@ -6958,14 +7171,13 @@ func exit_walk_mode(target_actor_idx: int = -1) -> void:
 	is_walking = false
 	walk_sprint = false
 	_walk_jump_queued = false
-	active_touches.clear()
-	_joystick_touch_id = -999
-	if walk_joystick != null:
-		walk_joystick.release()
+	_prepare_vehicle_change()
 	for hb in _walk_handle_buttons:
 		if is_instance_valid(hb):
 			hb.visible = false
-	var chosen := target_actor_idx if target_actor_idx >= 0 else _walk_nearest_car_idx
+	var chosen := target_actor_idx
+	if chosen < 0 and _walk_nearest_car_dist <= 5.0 and sim_node.can_enter_vehicle(_walk_nearest_car_idx):
+		chosen = _walk_nearest_car_idx
 	if chosen >= 0 and chosen < sim_node.get_vehicle_count() and not sim_node.is_actor_networked(chosen):
 		if chosen != sim_node.get_active_vehicle_index():
 			sim_node.set_active_vehicle(chosen)
@@ -7034,12 +7246,13 @@ func _step_walk_mode(delta: float) -> void:
 	if mp_client != null and mp_client.in_room:
 		mp_client.send_walk_state(true, walk_pos, walk_yaw, walk_vel, walk_grounded, false)
 
-	# Nearest local drivable vehicle lookup for ENTER CAR button
+	# A pallet inside a van can be closer than the van's centre. Only offer seats
+	# in local vehicles. Cargo is still selectable with the normal switch button.
 	_walk_nearest_car_idx = -1
 	_walk_nearest_car_dist = 999.0
 	var n_veh: int = sim_node.get_vehicle_count()
 	for i in range(n_veh):
-		if sim_node.is_actor_networked(i):
+		if not sim_node.can_enter_vehicle(i):
 			continue
 		var d := walk_pos.distance_to(sim_node.get_vehicle_position_for(i))
 		if d < _walk_nearest_car_dist:
@@ -7208,7 +7421,7 @@ func _enter_photo_mode() -> void:
 		_gas_prompt_panel.visible = false
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
-	active_touches.clear()
+	_clear_all_touch_inputs()
 	_refresh_photo_pause_btn()
 	_refresh_settings_labels()
 	_update_touch_controls_visibility()

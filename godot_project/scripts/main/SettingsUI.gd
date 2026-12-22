@@ -5,10 +5,45 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 var main: Main
+var _drift_row: HBoxContainer
+var _drift_hint: Label
+var _smoke_hint: Label
 
 
 func _init(m: Main) -> void:
 	main = m
+
+
+func _build_drift_angles() -> void:
+	_drift_row = HBoxContainer.new()
+	_drift_row.name = "DriftAngles"
+	_drift_row.add_theme_constant_override("separation", 6)
+	main.tab_gameplay.add_child(_drift_row)
+	var group := ButtonGroup.new()
+	for angle in Main.DRIFT_ANGLES:
+		var button := Button.new()
+		button.text = "%d°" % angle
+		button.toggle_mode = true
+		button.button_group = group
+		button.custom_minimum_size.y = 44
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		main._style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
+		var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
+		for state in ["pressed", "hover_pressed"]:
+			button.add_theme_stylebox_override(state, selected)
+			button.add_theme_color_override("font_" + state + "_color", RixofUI.COL_TEXT_DARK)
+		button.pressed.connect(func():
+			main.drift_angle = angle
+			main.sim_node.set_drift_angle(angle)
+			main._save_persistent_settings()
+		)
+		_drift_row.add_child(button)
+	_drift_hint = Label.new()
+	_drift_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_drift_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_drift_hint.add_theme_font_size_override("font_size", 13)
+	_drift_hint.add_theme_color_override("font_color", Color(0.76, 0.81, 0.88))
+	main.tab_gameplay.add_child(_drift_hint)
 
 
 func _build_display_controls() -> void:
@@ -285,7 +320,9 @@ func _build_pc_controls_tab() -> void:
 		["Shift", "Clutch"], ["X / Z", "Shift up / down in manual"], ["Q", "Change gearbox mode"],
 		["Space", "Hold parking brake"], ["P", "Toggle parking brake"], ["V", "Ignition / starter"],
 		["N", "Headlights"], ["H", "Horn"], ["K", "Cruise control"],
-		["T", "Tow rope / cargo ties"], ["L", "Live repair (hold)"],
+		["T", "Tow rope / cargo ties"], ["L", Loc.t("Hooks / ropes or hold for live repair", "Крюки / тросы или удерживать для ремонта")],
+		["O", Loc.t("Ties / slings", "Стяжки / стропы")], ["F", Loc.t("Walk / enter", "Выйти / сесть")],
+		["G", Loc.t("Refuel / vehicle particles", "Заправка / эффекты техники")],
 		[", / .", "Left / right indicator"], ["/", "Hazard lights"]])
 	_binding_rows(guide, "Time and cameras", [
 		["J", "Freeze / resume physics"], ["Alt + ↑ / ↓", "Toggle slow motion"],
@@ -296,6 +333,18 @@ func _build_pc_controls_tab() -> void:
 		["Esc", "Pause / back"], ["Arrows / Enter", "Navigate / select"], ["F3", "Performance display"],
 		["Backspace", "Lift / place vehicle"], ["WASD, R / F, Q / E", "Move, raise / lower, rotate"],
 		["L, Enter, Esc", "Level, place, cancel"], ["WASD, E / Q", "Fly free camera"]])
+	_binding_rows(guide, Loc.t("Recording and commands", "Съёмка и команды"), [
+		["F2", Loc.t("Hide / show HUD, keep driving", "Скрыть / вернуть HUD, управление остаётся")],
+		["F4", Loc.t("X-ray view", "Режим рентгена")], ["U", Loc.t("Map", "Карта")], ["Y", Loc.t("Time of day", "Время суток")],
+		["F5", Loc.t("Vehicle commands", "Команды техники")],
+		["1–8 / LB + ↑ ↓ Y A ← → X B", Loc.t("Hold several commands at once", "Несколько команд одновременно")],
+		["9 / 0  ·  RB", Loc.t("Command pages", "Страницы команд")],
+		["F6", Loc.t("Instant replay", "Открыть повтор")],
+		["F8 / F9", Loc.t("Quick save / load world", "Быстро сохранить / загрузить мир")],
+		["Space / Tab / C / V", Loc.t("Play, speed, camera, next vehicle", "Пуск, скорость, камера, смена техники")],
+		["H / LB", Loc.t("Hide replay UI, double tap to restore", "Скрыть панели повтора, двойное касание возвращает их")],
+		["← / →  ·  Shift + ← / →", Loc.t("Seek 1 second / one sample", "На секунду / на один кадр")],
+		["Home / End", Loc.t("Replay start / end", "Начало / конец повтора")]])
 	_refresh_pc_controls_labels()
 
 func _binding_rows(parent: VBoxContainer, title: String, entries: Array) -> void:
@@ -333,7 +382,7 @@ func _build_profiler_overlay() -> void:
 	main.profiler_panel.offset_left = 14.0
 	main.profiler_panel.offset_top = 60.0
 	main.profiler_panel.offset_right = 700.0
-	main.profiler_panel.offset_bottom = 102.0
+	main.profiler_panel.offset_bottom = 132.0
 	main._style_panel(main.profiler_panel, Color(0.05, 0.07, 0.10, 0.86), Color(0.26, 0.34, 0.44, 0.72), 8, 10, 4, 1)
 	main.hud_root.add_child(main.profiler_panel)
 
@@ -723,12 +772,14 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_drift_assist.add_theme_font_size_override("font_size", 14)
 		main._style_button(main.btn_drift_assist, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
 		main.btn_drift_assist.pressed.connect(func():
-			main.drift_assist_mode = (main.drift_assist_mode + 1) % 3
+			main.drift_assist_mode = (main.drift_assist_mode + 1) % (Main.DRIFT_HOLD + 1)
+			main.sim_node.set_drift_angle(main.drift_angle)
 			main.sim_node.set_drift_assist(main.drift_assist_mode)
 			main._save_persistent_settings()
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_drift_assist)
+		_build_drift_angles()
 	if main.btn_show_fps == null and main.tab_gameplay != null:
 		var hud_hdr := Label.new()
 		hud_hdr.text = "HUD & INDICATORS"
@@ -798,6 +849,15 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		cam_target.add_child(main.btn_photo_watermark)
+	if _smoke_hint == null and main.tab_graphics != null:
+		_smoke_hint = Label.new()
+		_smoke_hint.name = "UltraSmokeHint"
+		_smoke_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_smoke_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_smoke_hint.add_theme_font_size_override("font_size", 13)
+		_smoke_hint.add_theme_color_override("font_color", Color(0.76, 0.81, 0.88))
+		main.tab_graphics.add_child(_smoke_hint)
+		main.tab_graphics.move_child(_smoke_hint, main.btn_tire_smoke.get_index() + 1)
 	if main.btn_tracks_lifetime == null and main.tab_graphics != null:
 		main.btn_tracks_lifetime = Button.new()
 		main.btn_tracks_lifetime.name = "BtnTracksLifetime"
@@ -1214,8 +1274,15 @@ func _refresh_settings_labels() -> void:
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_drift_assist != null:
-		var da_names := [Loc.t("Off", "Выкл"), Loc.t("Light", "Лёгкий"), Loc.t("Strong", "Сильный")]
-		main.btn_drift_assist.text = Loc.t("Drift assist", "Ассистент дрифта") + ": " + str(da_names[clampi(main.drift_assist_mode, 0, 2)])
+		var da_names := [Loc.t("Off", "Выкл"), Loc.t("Light", "Лёгкий"), Loc.t("Strong", "Сильный"), Loc.t("Angle hold", "Удержание угла")]
+		main.btn_drift_assist.text = Loc.t("Drift assist", "Ассистент дрифта") + ": " + str(da_names[clampi(main.drift_assist_mode, 0, Main.DRIFT_HOLD)])
+		_drift_row.visible = main.drift_assist_mode == Main.DRIFT_HOLD
+		_drift_hint.visible = _drift_row.visible
+		_drift_hint.text = Loc.t(
+			"Above 30 km/h, hold the throttle and turn sharply. Centre the steering to hold the slide. Steer the other way to switch sides. Lift off to exit.",
+			"После 30 км/ч держи газ и резко поверни. Отпусти руль для удержания угла. Для перекладки поверни в другую сторону. Для выхода отпусти газ.")
+		for i in Main.DRIFT_ANGLES.size():
+			(_drift_row.get_child(i) as Button).button_pressed = Main.DRIFT_ANGLES[i] == main.drift_angle
 	if main.btn_show_fps != null:
 		main.btn_show_fps.text = "FPS COUNTER: " + ("ON" if main.show_fps_counter else "OFF")
 	if main.btn_show_vehicle_name != null:
@@ -1281,13 +1348,19 @@ func _refresh_settings_labels() -> void:
 	main._apply_analog_pedals_mode()
 	main.btn_gfx_preset.text = "QUALITY PRESET: " + Main.GFX_PRESET_LABELS[clampi(main.gfx_preset, 0, Main.GFX_PRESET_LABELS.size() - 1)]
 	main.btn_render_scale.text = "RENDER SCALE: " + Main.RENDER_SCALE_LABELS[clampi(main.render_scale_idx, 0, Main.RENDER_SCALE_LABELS.size() - 1)]
+	main.btn_dynamic_resolution.tooltip_text = Loc.t("30 FPS also reduces shadows and particles during sustained GPU overload.", "В режиме 30 FPS при длительной перегрузке видеочипа снижается качество теней и частиц.")
 	main.btn_dynamic_resolution.text = "DYNAMIC RESOLUTION: " + ("OFF" if main.dynamic_target_fps == 0 else "%d FPS" % main.dynamic_target_fps)
 	main.btn_anti_aliasing.text = "ANTI-ALIASING: " + Main.AA_LABELS[clampi(main.aa_mode, 0, Main.AA_LABELS.size() - 1)]
 	main.btn_shadows.text = "SHADOWS: " + Main.SHADOW_LABELS[clampi(main.shadow_quality, 0, Main.SHADOW_LABELS.size() - 1)]
 	main.btn_view_dist.text = "VIEW DISTANCE: " + Main.VIEW_DIST_LABELS[clampi(main.view_distance_idx, 0, Main.VIEW_DIST_LABELS.size() - 1)]
 	main.btn_beam_mode.text = "SKELETON: " + Main.OVERLAY_MODES[main.overlay_mode]
 	const QNAMES := ["OFF", "LOW", "MEDIUM", "HIGH"]
-	main.btn_tire_smoke.text = "TIRE SMOKE: " + QNAMES[clampi(main.tire_smoke_quality, 0, 3)]
+	main.btn_tire_smoke.text = "TIRE SMOKE: " + Main.TIRE_FX.SMOKE_QUALITY_NAMES[main.tire_smoke_quality]
+	if _smoke_hint != null:
+		_smoke_hint.visible = main.tire_smoke_quality == Main.TIRE_FX.SMOKE_ULTRA
+		_smoke_hint.text = Loc.t(
+			"Dense smoke trails behind the rear tyres on asphalt and concrete. May reduce frame rate on phones.",
+			"Густой дым за задними колёсами на асфальте и бетоне. На телефонах может снизиться FPS.")
 	main.btn_skidmarks.text = "SKIDMARKS: " + QNAMES[clampi(main.skidmarks_quality, 0, 3)]
 	main._update_touch_controls_visibility()
 	main._refresh_gamepad_labels()

@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -98,7 +99,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_snow_revision"), &RoRSimulationNode::get_snow_revision);
     ClassDB::bind_method(D_METHOD("get_snow_base_info"), &RoRSimulationNode::get_snow_base_info);
     ClassDB::bind_method(D_METHOD("get_snow_base_image"), &RoRSimulationNode::get_snow_base_image);
-    ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y"), &RoRSimulationNode::get_snow_window);
+    ClassDB::bind_method(D_METHOD("capture_snow"), &RoRSimulationNode::capture_snow);
+    ClassDB::bind_method(D_METHOD("validate_snow", "data"), &RoRSimulationNode::validate_snow);
+    ClassDB::bind_method(D_METHOD("restore_snow", "data"), &RoRSimulationNode::restore_snow);
+    ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
     ClassDB::bind_method(D_METHOD("get_water_level"), &RoRSimulationNode::get_water_level);
@@ -130,6 +134,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("remove_active_vehicle"), &RoRSimulationNode::remove_active_vehicle);
     ClassDB::bind_method(D_METHOD("remove_vehicle_at", "actor_idx"), &RoRSimulationNode::remove_vehicle_at);
     ClassDB::bind_method(D_METHOD("set_actor_networked", "actor_idx", "networked"), &RoRSimulationNode::set_actor_networked);
+    ClassDB::bind_method(D_METHOD("can_enter_vehicle", "actor_idx"), &RoRSimulationNode::can_enter_vehicle);
     ClassDB::bind_method(D_METHOD("is_actor_networked", "actor_idx"), &RoRSimulationNode::is_actor_networked);
     ClassDB::bind_method(D_METHOD("set_actor_tyre_load_sensitivity", "actor_idx", "enabled"), &RoRSimulationNode::set_actor_tyre_load_sensitivity);
     ClassDB::bind_method(D_METHOD("get_actor_tyre_load_sensitivity", "actor_idx"), &RoRSimulationNode::get_actor_tyre_load_sensitivity);
@@ -153,6 +158,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("teleport_active_vehicle", "pos", "yaw_rad", "reset_damage"), &RoRSimulationNode::teleport_active_vehicle, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("move_active_vehicle", "delta_pos", "delta_yaw_rad", "level_upright"), &RoRSimulationNode::move_active_vehicle, DEFVAL(false));
 
+    ClassDB::bind_method(D_METHOD("set_replay_recording", "enabled"), &RoRSimulationNode::set_replay_recording);
+    ClassDB::bind_method(D_METHOD("get_replay_info"), &RoRSimulationNode::get_replay_info);
+    ClassDB::bind_method(D_METHOD("render_replay", "seconds", "slots", "focus"), &RoRSimulationNode::render_replay);
     ClassDB::bind_method(D_METHOD("step_simulation", "delta"), &RoRSimulationNode::step_simulation);
     ClassDB::bind_method(D_METHOD("step_simulation_async", "delta"), &RoRSimulationNode::step_simulation_async);
     ClassDB::bind_method(D_METHOD("sync_step"), &RoRSimulationNode::sync_step);
@@ -187,6 +195,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_brake", "value"), &RoRSimulationNode::set_brake);
     ClassDB::bind_method(D_METHOD("set_steering", "value", "source"), &RoRSimulationNode::set_steering, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_steering_sensitivity", "value"), &RoRSimulationNode::set_steering_sensitivity);
+    ClassDB::bind_method(D_METHOD("set_drift_angle", "degrees"), &RoRSimulationNode::set_drift_angle);
     ClassDB::bind_method(D_METHOD("set_drift_assist", "mode"), &RoRSimulationNode::set_drift_assist);
     ClassDB::bind_method(D_METHOD("get_drift_assist"), &RoRSimulationNode::get_drift_assist);
     ClassDB::bind_method(D_METHOD("set_reverse", "reverse"), &RoRSimulationNode::set_reverse);
@@ -246,6 +255,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_command_key", "cmd_key", "val"), &RoRSimulationNode::set_command_key);
     ClassDB::bind_method(D_METHOD("toggle_command_pair", "short_key", "long_key"), &RoRSimulationNode::toggle_command_pair);
     ClassDB::bind_method(D_METHOD("set_vehicle_tuning", "power_mul", "grip_mul", "susp_stiff_mul", "ride_height_m"), &RoRSimulationNode::set_vehicle_tuning);
+    ClassDB::bind_method(D_METHOD("set_vehicle_handling", "values"), &RoRSimulationNode::set_vehicle_handling);
     ClassDB::bind_method(D_METHOD("get_vehicle_tuning"), &RoRSimulationNode::get_vehicle_tuning);
     ClassDB::bind_method(D_METHOD("get_interactive_parts_for", "actor_idx"), &RoRSimulationNode::get_interactive_parts_for);
     ClassDB::bind_method(D_METHOD("toggle_interactive_part", "actor_idx", "part_id"), &RoRSimulationNode::toggle_interactive_part);
@@ -275,6 +285,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_camera_rail"), &RoRSimulationNode::get_camera_rail);
     ClassDB::bind_method(D_METHOD("get_orbit_center"), &RoRSimulationNode::get_orbit_center);
     ClassDB::bind_method(D_METHOD("set_physics_detail", "level"), &RoRSimulationNode::set_physics_detail);
+    ClassDB::bind_method(D_METHOD("capture_world", "count"), &RoRSimulationNode::capture_world);
+    ClassDB::bind_method(D_METHOD("restore_world", "data", "vehicles"), &RoRSimulationNode::restore_world);
     ClassDB::bind_method(D_METHOD("get_physics_detail"), &RoRSimulationNode::get_physics_detail);
     ClassDB::bind_method(D_METHOD("set_simplified_physics", "enabled"), &RoRSimulationNode::set_simplified_physics);
     ClassDB::bind_method(D_METHOD("get_last_flex_reskin_count"), &RoRSimulationNode::get_last_flex_reskin_count);
@@ -382,6 +394,7 @@ void RoRSimulationNode::_bind_methods()
 bool RoRSimulationNode::init_world(const String& ground_models_cfg, const String& torque_models_cfg, const String& inertia_models_cfg)
 {
     sync_step();
+    m_replay.Clear();
     m_world_initialized = m_world.Initialize(
         to_std_string(ground_models_cfg),
         to_std_string(torque_models_cfg),
@@ -398,6 +411,7 @@ void RoRSimulationNode::load_thermal_config(const String& thermal_cfg)
 bool RoRSimulationNode::load_proving_ground()
 {
     sync_step();
+    m_replay.Clear();
     if (!m_world_initialized) init_world("", "", "");
     return m_world.LoadProvingGround();
 }
@@ -413,6 +427,7 @@ bool RoRSimulationNode::load_custom_terrain(
     const PackedFloat32Array& hm_heights)
 {
     sync_step();
+    m_replay.Clear();
     if (!m_world_initialized) init_world("", "", "");
     std::vector<float> hvec;
     hvec.resize(static_cast<size_t>(hm_heights.size()));
@@ -440,6 +455,7 @@ bool RoRSimulationNode::load_custom_terrain_r16(
     const PackedByteArray& raw16_bytes)
 {
     sync_step();
+    m_replay.Clear();
     if (!m_world_initialized) init_world("", "", "");
     const uint16_t* raw_ptr = raw16_bytes.is_empty() ? nullptr : reinterpret_cast<const uint16_t*>(raw16_bytes.ptr());
     const size_t sample_cnt = static_cast<size_t>(raw16_bytes.size()) / sizeof(uint16_t);
@@ -484,6 +500,7 @@ void RoRSimulationNode::set_winter_mode(bool enabled)
 void RoRSimulationNode::set_snow_depth(double depth)
 {
     sync_step();
+    m_replay.Clear();
     m_world.SetSnowDepth(static_cast<float>(depth));
 }
 
@@ -520,10 +537,36 @@ Ref<Image> RoRSimulationNode::get_snow_base_image() const
     return Image::create_from_data(f.baseW(), f.baseH(), false, Image::FORMAT_R8, px);
 }
 
+PackedByteArray RoRSimulationNode::capture_snow() const
+{
+    sync_step();
+    PackedByteArray out;
+    const auto* c = m_world.GetCollisions();
+    if (!c) return out;
+    const auto bytes = c->snowField().savePacking();
+    out.resize(bytes.size());
+    if (!bytes.empty()) std::memcpy(out.ptrw(), bytes.data(), bytes.size());
+    return out;
+}
+
+bool RoRSimulationNode::validate_snow(const PackedByteArray& data) const
+{
+    return RoR::SnowField::validPacking(data.ptr(), data.size());
+}
+
+bool RoRSimulationNode::restore_snow(const PackedByteArray& data)
+{
+    sync_step();
+    auto* c = m_world.GetCollisions();
+    if (!m_world.IsPaused() || !c || !c->snowField().restorePacking(data.ptr(), data.size())) return false;
+    m_replay.Clear();
+    return true;
+}
+
 // The snow surface on an n x n grid of 0.25 m points starting at (origin_x, origin_z), RGF:
 // R = surface height - base_y, G = fraction of the fresh depth left, B = snow cover (0 = none .. 1).
 
-Ref<Image> RoRSimulationNode::get_snow_window(double origin_x, double origin_z, int64_t n, double base_y) const
+Ref<Image> RoRSimulationNode::get_snow_window(double origin_x, double origin_z, int64_t n, double base_y, double seconds) const
 {
     sync_step();
     const RoR::Collisions* c = m_world.GetCollisions();
@@ -550,6 +593,8 @@ Ref<Image> RoRSimulationNode::get_snow_window(double origin_x, double origin_z, 
             out += 3;
         }
     }
+    if (seconds >= 0. && m_world.IsPaused())
+        m_replay.RewindSnow(f, seconds, origin_x, origin_z, nn, reinterpret_cast<float*>(px.ptrw()));
     return Image::create_from_data(nn, nn, false, Image::FORMAT_RGBF, px);
 }
 
@@ -909,6 +954,7 @@ bool RoRSimulationNode::load_vehicle_from_text(const String& truck_text, const S
         Ogre::Vector3(spawn_offset.x, spawn_offset.y, spawn_offset.z));
     if (ok)
     {
+        m_replay.Clear();
         m_actor_visuals.clear();
         m_actor_visuals.resize(1);
     }
@@ -943,6 +989,7 @@ bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const S
     bool ok = m_world.ReplaceActiveVehicleFromText(to_std_string(truck_text), to_std_string(filename));
     if (ok)
     {
+        m_replay.Prune(m_world);
         int idx = m_world.GetActiveActorIndex();
         if (idx >= 0)
         {
@@ -959,6 +1006,7 @@ bool RoRSimulationNode::replace_vehicle_at_from_text(int actor_idx, const String
     sync_step();
     if (!m_world.ReplaceVehicleAtFromText(actor_idx, to_std_string(truck_text), to_std_string(filename)))
         return false;
+    m_replay.Prune(m_world);
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals[static_cast<size_t>(actor_idx)] = ActorVisualCache{};
     return true;
@@ -969,6 +1017,7 @@ bool RoRSimulationNode::remove_active_vehicle()
     sync_step();
     int idx = m_world.GetActiveActorIndex();
     if (!m_world.RemoveActiveVehicle()) return false;
+    m_replay.Prune(m_world);
     if (idx >= 0 && idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals.erase(m_actor_visuals.begin() + idx);
     return true;
@@ -978,6 +1027,7 @@ bool RoRSimulationNode::remove_vehicle_at(int actor_idx)
 {
     sync_step();
     if (!m_world.RemoveVehicleAt(actor_idx)) return false;
+    m_replay.Prune(m_world);
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals.erase(m_actor_visuals.begin() + actor_idx);
     return true;
@@ -987,6 +1037,13 @@ bool RoRSimulationNode::set_actor_networked(int actor_idx, bool networked)
 {
     sync_step();
     return m_world.SetActorNetworked(actor_idx, networked);
+}
+
+bool RoRSimulationNode::can_enter_vehicle(int actor_idx) const
+{
+    sync_step();
+    const auto* actor = m_world.GetActorAt(actor_idx);
+    return actor && !actor->IsNetworked() && !m_world.IsTrafficActor(actor_idx) && actor->HasEngine();
 }
 
 bool RoRSimulationNode::is_actor_networked(int actor_idx) const
@@ -1109,6 +1166,7 @@ int RoRSimulationNode::switch_next_vehicle()
 void RoRSimulationNode::reset_vehicle()
 {
     sync_step();
+    m_replay.Clear();
     m_world.ResetVehicle();
 }
 
@@ -1338,22 +1396,208 @@ bool RoRSimulationNode::set_vehicle_spawn_point(const Vector3& pos, double yaw_r
 bool RoRSimulationNode::teleport_active_vehicle(const Vector3& pos, double yaw_rad, bool reset_damage)
 {
     sync_step();
+    m_replay.Clear();
     return m_world.TeleportActiveVehicle(Ogre::Vector3(pos.x, pos.y, pos.z), static_cast<float>(yaw_rad), reset_damage);
 }
 
 bool RoRSimulationNode::move_active_vehicle(const Vector3& delta_pos, double delta_yaw_rad, bool level_upright)
 {
     sync_step();
+    m_replay.Clear();
     return m_world.MoveActiveVehicleInPlace(
         Ogre::Vector3(delta_pos.x, delta_pos.y, delta_pos.z),
         static_cast<float>(delta_yaw_rad),
         level_upright);
 }
 
+void RoRSimulationNode::run_frame(double delta)
+{
+    if (auto* c = m_world.GetCollisions()) c->snowField().recordChanges(m_record_replay);
+    m_world.StepFrame(static_cast<float>(delta));
+    if (m_record_replay && m_world.GetLastSubstepCount() > 0)
+        m_replay.Record(m_world, m_world.GetLastSimulatedSeconds());
+}
+
+void RoRSimulationNode::set_replay_recording(bool enabled)
+{
+    sync_step();
+    m_record_replay = enabled;
+    if (!enabled) {
+        m_replay.Clear();
+        if (auto* c = m_world.GetCollisions()) c->snowField().recordChanges(false);
+    }
+}
+
+Dictionary RoRSimulationNode::get_replay_info() const
+{
+    sync_step();
+    Dictionary info;
+    info["clock"] = m_replay.Clock();
+    info["generation"] = int64_t(m_replay.Generation());
+    info["actors"] = m_replay.VehicleCount();
+    info["enabled"] = m_record_replay;
+    info["duration"] = m_replay.Duration();
+    info["frames"] = m_replay.Count();
+    info["rate"] = m_replay.Rate();
+    info["bytes"] = int64_t(m_replay.Bytes());
+    return info;
+}
+
+Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, int focus)
+{
+    sync_step();
+    Dictionary info;
+    if (!m_world.IsPaused() || !std::isfinite(seconds) || m_replay.Count() < 2) return info;
+
+    const auto cursor = m_replay.Seek(seconds);
+    PackedInt32Array indices;
+    Array voices;
+    int broken = 0, deformed = 0;
+    for (int i = 0; i < m_world.GetActorCount() && i < slots.size(); ++i) {
+        auto* a = m_world.GetActorAt(i);
+        Dictionary slot = slots[i];
+        if (!a || !slot.has("flex_instances")) continue;
+        m_replay.Preview(*a, cursor, [&](const auto& sample) {
+            // Only the renderer runs with the sampled coordinates. The solver,
+            // panel animations, scrape queues and traffic remain paused.
+            if (a->HasFlexBodies()) {
+                for (auto& fb : a->ar_flexbodies) fb.ComputeReplay(*a, sample.lite);
+                for (auto& wheel : a->ar_wheel_visuals) wheel.UpdateTire(*a);
+                if (int(m_actor_visuals.size()) <= i) m_actor_visuals.resize(i + 1);
+                if (int(m_flex_options.size()) <= i) m_flex_options.resize(i + 1);
+                m_actor_visuals[i].flex_preskinned = true;
+                m_flex_options[i].skip = false;
+                update_flexbody_visuals_for(i, slot["flex_instances"], slot["tire_instances"],
+                    slot["rim_instances"], slot["prop_instances"]);
+            }
+            auto visible = [&](const char* name) -> MeshInstance3D* {
+                Object* obj = slot.get(name, Variant());
+                auto* mi = Object::cast_to<MeshInstance3D>(obj);
+                return mi && mi->is_visible() ? mi : nullptr;
+            };
+            update_vehicle_meshes_for(i, visible("body_mesh_inst"), visible("wheel_mesh_inst"), visible("beam_mesh_inst"));
+            indices.append(i);
+            const auto& sound = sample.sound;
+            broken += sample.broken;
+            deformed += sound.deformed;
+            if (sound.trafficDriving || sound.running) {
+                Dictionary voice;
+                voice["actor"] = i;
+                voice["x"] = sample.center.x;
+                voice["y"] = sample.center.y;
+                voice["z"] = sample.center.z;
+                voice["v"] = sample.speed / 3.6f;
+                voice["acc"] = sample.throttle * 1.4f;
+                if (!sound.trafficDriving) voice["rpm"] = sound.rpm;
+                voices.append(voice);
+            }
+            if (i == focus || info.is_empty()) {
+                info["focus"] = i;
+                info["center"] = Vector3(sample.center.x, sample.center.y, sample.center.z);
+                info["speed"] = sample.speed;
+                info["throttle"] = sample.throttle;
+                info["brake"] = sample.brake;
+                info["steer"] = sample.steer;
+                info["slip"] = sample.slip;
+                info["broken"] = sample.broken;
+                info["handbrake"] = sample.handbrake;
+                info["speed_kmh"] = sample.speed;
+                info["rpm"] = sound.rpm;
+                info["gear"] = sound.gear;
+                info["turbo_rpm"] = sound.turbo;
+                info["redline_rpm"] = a->ar_engine ? a->ar_engine->getShiftUpRPM() : 0.f;
+                info["engine_running"] = sound.running;
+                info["has_contact"] = sound.contact;
+                info["starter_active"] = sound.starter;
+                info["traffic_driving"] = sound.trafficDriving;
+                info["wheel_speed_kmh"] = sound.wheelSpeed;
+                info["wheel_slip"] = sound.tires.slip;
+                info["grounded_wheels"] = sound.tires.grounded;
+                info["fire_intensity"] = sound.fire;
+                info["engine_seized"] = sound.seized;
+                info["hydraulics_moving"] = sound.hydraulics;
+                info["blinker_mode"] = int(sound.blinker);
+                info["blinker_phase"] = sound.blinker;
+            }
+        });
+    }
+    info["visible"] = indices;
+    info["voices"] = voices;
+    info["world_actor_count"] = indices.size();
+    info["world_broken_beams"] = broken;
+    info["world_deformed_beams"] = deformed;
+
+    const auto& src = cursor.fraction < 1.f ? cursor.left : cursor.right;
+    const auto& dst = cursor.right;
+    auto interpolate = [&](const Ogre::Vector3& a, const Ogre::Vector3& b) {
+        const auto v = a + cursor.fraction * (b - a);
+        return Vector3(v.x, v.y, v.z);
+    };
+    auto next = [](const auto& items, const auto& item) -> const auto& {
+        for (const auto& candidate : items)
+            if (candidate.id == item.id) return candidate;
+        return item;
+    };
+    Array links, cables, dummies;
+    for (const auto& t : src.links) {
+        const auto& r = next(dst.links, t);
+        Dictionary d;
+        d["id"] = t.id;
+        d["kind"] = t.kind;
+        d["pos_a"] = interpolate(t.a, r.a);
+        d["pos_b"] = interpolate(t.b, r.b);
+        links.append(d);
+    }
+    for (size_t i = 0; i < src.cables.size(); ++i) {
+        const auto& c = src.cables[i];
+        auto same = [&](const auto& other) {
+            return c.owner == other.owner && c.target == other.target && c.kind == other.kind && c.element == other.element;
+        };
+        // Most wires stay at the same index, even on large cranes.
+        auto* match = &c;
+        if (i < dst.cables.size() && same(dst.cables[i])) match = &dst.cables[i];
+        else for (const auto& wire : dst.cables)
+            if (same(wire)) { match = &wire; break; }
+        const auto& r = *match;
+        Dictionary d;
+        d["kind"] = c.kind;
+        d["radius"] = c.radius;
+        d["pos_a"] = interpolate(c.posA, r.posA);
+        d["pos_b"] = interpolate(c.posB, r.posB);
+        cables.append(d);
+    }
+    for (const auto& dm : src.dummies) {
+        const auto& r = next(dst.dummies, dm);
+        int host = -1;
+        for (int i = 0; i < m_world.GetActorCount(); ++i) {
+            const auto* actor = m_world.GetActorAt(i);
+            if (actor && actor->ar_instance_id == dm.host) { host = i; break; }
+        }
+        Dictionary d;
+        d["id"] = dm.id;
+        d["seat_slot"] = dm.seat;
+        d["actor_idx"] = host;
+        d["ejected"] = dm.ejected;
+        d["ragdoll_in_cabin"] = dm.ragdoll;
+        d["head_fwd"] = interpolate(dm.forward, r.forward);
+        d["head_up"] = interpolate(dm.up, r.up);
+        PackedVector3Array pts;
+        pts.resize(dm.points.size());
+        for (size_t i = 0; i < dm.points.size(); ++i)
+            pts.set(i, interpolate(dm.points[i], r.points[i]));
+        d["nodes"] = pts;
+        dummies.append(d);
+    }
+    info["links"] = links;
+    info["cables"] = cables;
+    info["dummies"] = dummies;
+    return info;
+}
+
 void RoRSimulationNode::step_simulation(double delta)
 {
     sync_step();
-    m_world.StepFrame(static_cast<float>(delta));
+    run_frame(delta);
 }
 
 RoRSimulationNode::~RoRSimulationNode()
@@ -1374,8 +1618,10 @@ void RoRSimulationNode::sync_step() const
 {
     if (!m_step_busy.load(std::memory_order_acquire))
         return;
+    const auto start = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lk(m_step_mutex);
     m_step_cv.wait(lk, [this]() { return !m_step_busy.load(std::memory_order_acquire); });
+    m_wait_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
 bool RoRSimulationNode::is_step_running() const
@@ -1410,7 +1656,7 @@ void RoRSimulationNode::step_worker_loop()
             dt = m_step_dt;
             m_step_pending = false;
         }
-        m_world.StepFrame(static_cast<float>(dt));
+        run_frame(dt);
         {
             std::lock_guard<std::mutex> lk(m_step_mutex);
             m_step_busy.store(false, std::memory_order_release);
@@ -2429,8 +2675,14 @@ void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vect
         if (!a || !a->HasFlexBodies()) continue;
         if (cache.visual_frozen) { opt.skip = true; continue; }
 
-        // Apply the parked-car throttle before skinning as well as before upload.
-        if (i != m_world.GetActiveActorIndex() && !a->IsNetworked() && !m_world.IsActorCoupled(i))
+        // Near a player or camera we need every frame of local deformation, even
+        // when equal and opposite forces leave the chassis at rest.
+        const auto& lo = a->ar_bounding_box.getMinimum();
+        const auto& hi = a->ar_bounding_box.getMaximum();
+        const Vector3 nearest = eye.clamp(Vector3(lo.x, lo.y, lo.z), Vector3(hi.x, hi.y, hi.z));
+        const float distanceSq = eye.distance_squared_to(nearest);
+        if (!m_world.IsPaused() && i != m_world.GetActiveActorIndex() && !a->IsNetworked() &&
+            (a->parked.sleeping || distanceSq > 9.f * 9.f) && !m_world.IsActorCoupled(i) && !a->HasMovingParts())
         {
             const bool ready = !cache.flex_meshes.empty() ? cache.flex_meshes[0].initialized
                 : (!cache.tire_meshes.empty() && cache.tire_meshes[0].initialized);
@@ -2447,10 +2699,7 @@ void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vect
         // when the camera is close to either end. Cap error at 15 mm.
         if (angular_tolerance > 0.0)
         {
-            const auto& lo = a->ar_bounding_box.getMinimum();
-            const auto& hi = a->ar_bounding_box.getMaximum();
-            const Vector3 nearest = eye.clamp(Vector3(lo.x, lo.y, lo.z), Vector3(hi.x, hi.y, hi.z));
-            const float distance = eye.distance_to(nearest);
+            const float distance = std::sqrt(distanceSq);
             opt.tolerance = std::clamp((distance - 6.f) * static_cast<float>(angular_tolerance), 0.f, 0.015f);
         }
         if (i >= slots.size()) continue;
@@ -2551,7 +2800,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     const size_t nWheels = a->ar_wheel_visuals.size();
     if (cache.tire_meshes.size() != nWheels) cache.tire_meshes.resize(nWheels);
     const bool isActive = actor_idx == m_world.GetActiveActorIndex();
-    const bool wheelMoving = isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f);
+    const bool wheelMoving = m_world.IsPaused() || isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f);
     for (size_t i = 0; i < nWheels; ++i)
     {
         const auto& wv = a->ar_wheel_visuals[i];
@@ -2865,12 +3114,23 @@ void RoRSimulationNode::set_steering_sensitivity(double value)
 void RoRSimulationNode::set_drift_assist(int mode)
 {
     sync_step();
-    m_drift_assist_mode = std::clamp(mode, 0, 2);
+    m_drift_assist_mode = std::clamp(mode, 0, 3);
     // Only the locally driven (active) actor gets the assist; parked / other vehicles run without it.
     const int active = m_world.GetActiveActorIndex();
     for (int i = 0; i < m_world.GetActorCount(); ++i)
         if (auto* a = m_world.GetActorAt(i))
+        {
+            if (i == active) a->SetDriftAngle(m_drift_angle);
             a->SetDriftAssist(i == active ? m_drift_assist_mode : 0);
+        }
+}
+
+void RoRSimulationNode::set_drift_angle(double degrees)
+{
+    if (!std::isfinite(degrees)) return;
+    sync_step();
+    m_drift_angle = static_cast<float>(std::clamp(degrees, 20., 40.));
+    if (auto* a = m_world.GetActor()) a->SetDriftAngle(m_drift_angle);
 }
 
 int RoRSimulationNode::get_drift_assist() const
@@ -3009,6 +3269,8 @@ void RoRSimulationNode::toggle_gearbox_mode()
 void RoRSimulationNode::set_paused(bool paused)
 {
     sync_step();
+    if (paused && !m_world.IsPaused() && m_record_replay && m_replay.Count())
+        m_replay.Record(m_world, 0, true);
     m_world.SetPaused(paused);
 }
 
@@ -3473,11 +3735,36 @@ void RoRSimulationNode::set_vehicle_tuning(double power_mul, double grip_mul, do
         a->SetTuning(static_cast<float>(power_mul), static_cast<float>(grip_mul), static_cast<float>(susp_stiff_mul), static_cast<float>(ride_height_m));
 }
 
+void RoRSimulationNode::set_vehicle_handling(const Dictionary& values)
+{
+    sync_step();
+    if (auto* a = m_world.GetActor())
+    {
+        auto h = a->GetHandling();
+        h.frontGrip = values.get("front_grip", h.frontGrip);
+        h.rearGrip = values.get("rear_grip", h.rearGrip);
+        h.steeringLock = values.get("steering_lock", h.steeringLock);
+        h.steeringReturn = values.get("steering_return", h.steeringReturn);
+        h.brakeFront = values.get("brake_front", h.brakeFront);
+        h.finalDrive = values.get("final_drive", h.finalDrive);
+        a->SetHandling(h);
+    }
+}
+
 Dictionary RoRSimulationNode::get_vehicle_tuning() const
 {
     sync_step();
     Dictionary d;
     const auto* a = m_world.GetActor();
+    const auto h = a ? a->GetHandling() : RoR::Actor::Handling{};
+    Dictionary handling;
+    handling["front_grip"] = h.frontGrip;
+    handling["rear_grip"] = h.rearGrip;
+    handling["steering_lock"] = h.steeringLock;
+    handling["steering_return"] = h.steeringReturn;
+    handling["brake_front"] = h.brakeFront;
+    handling["final_drive"] = h.finalDrive;
+    d["handling"] = handling;
     d["power_mul"] = a ? static_cast<double>(a->GetTunePowerMul()) : 1.0;
     d["grip_mul"] = a ? static_cast<double>(a->GetTuneGripMul()) : 1.0;
     d["susp_stiff_mul"] = a ? static_cast<double>(a->GetTuneSuspMul()) : 1.0;
@@ -4861,6 +5148,20 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_wheels <= 0) return out;
 
+    // Wheel order is mod-defined. Use the complete wheelbase, including
+    // airborne wheels, so lifting one axle cannot flip front and rear.
+    const Ogre::Vector3 forward = a->GetDirection();
+    float front = -1.e9f, rear = 1.e9f;
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
+        const auto& wh = a->ar_wheels[wi];
+        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1) continue;
+        const auto hub = .5f * (wh.wh_axis_node_0->RelPosition + wh.wh_axis_node_1->RelPosition);
+        const float along = hub.dotProduct(forward);
+        front = std::max(front, along);
+        rear = std::min(rear, along);
+    }
+
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
         const auto& wh = a->ar_wheels[wi];
@@ -4921,6 +5222,8 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
         float wheelTangential = std::fabs(wh.wh_speed);
 
         Dictionary d;
+        const auto hubLocal = .5f * (wh.wh_axis_node_0->RelPosition + wh.wh_axis_node_1->RelPosition);
+        d["is_front"] = front - rear > .25f && hubLocal.dotProduct(forward) >= .5f * (front + rear);
         d["wheel_idx"] = wi;
         d["pos"] = Vector3(cPos.x, cPos.y, cPos.z);
         d["right"] = Vector3(axis.x, axis.y, axis.z);
@@ -5144,6 +5447,13 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["vehicle_count"] = get_vehicle_count();
     d["active_vehicle"] = get_active_vehicle_index();
     d["physics_ms"] = get_physics_step_time_ms();
+    const int blocker = m_world.FullPhysicsActor();
+    const auto* forced = m_world.GetActorAt(blocker);
+    d["full_required_by"] = forced ? String::utf8(forced->ar_design_name.c_str()) : String();
+    d["full_required"] = blocker >= 0;
+    d["physics_hz"] = m_world.GetPhysicsDetail() && !forced ? 120 : 2000;
+    d["parked_sleeping"] = m_world.SleepingCount();
+    d["worker_wait_total_ms"] = m_wait_ms;
     d["substep_us"] = get_substep_time_us();
     d["substeps"] = get_last_substep_count();
     d["in_water"] = a ? a->ar_in_water : false;
@@ -5152,28 +5462,8 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
         : 0.0;
 
     // Real tire slip & wheel ground speed for authentic RoR skid / rolling audio
-    double maxSlip = 0.0;
-    int groundedWheels = 0;
-    if (a)
-    {
-        for (int wi = 0; wi < a->ar_num_wheels; ++wi)
-        {
-            const auto& wh = a->ar_wheels[wi];
-            if (wh.wh_is_detached) continue;
-            bool whGround = false;
-            for (int j = 0; j < wh.wh_num_nodes; ++j)
-            {
-                if (wh.wh_nodes[j] && (wh.wh_nodes[j]->nd_has_ground_contact || wh.wh_nodes[j]->nd_has_mesh_contact))
-                {
-                    whGround = true;
-                    float slipv = wh.wh_nodes[j]->nd_last_collision_slip.length();
-                    double s = static_cast<double>(std::min(slipv, wh.wh_nodes[j]->nd_avg_collision_slip));
-                    if (s > maxSlip) maxSlip = s;
-                }
-            }
-            if (whGround) groundedWheels++;
-        }
-    }
+    RoR::VehicleReplay::TireSound tires;
+    if (a) tires.Observe(*a);
     d["has_engine"] = has_engine();
     d["is_coupled"] = m_world.IsActorCoupled(m_world.GetActiveActorIndex());
     {
@@ -5190,9 +5480,14 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
         d["fog_lights"] = (a && a->HasIgnitionContact() && hasFog && a->ar_fog_lights_on);
         d["beacons"] = (a && a->HasIgnitionContact() && hasBeacons && a->ar_beacons_on);
     }
-    d["wheel_slip"] = maxSlip;
+    if (a && a->GetDriftAssist() == 3)
+    {
+        d["slip_angle_deg"] = a->GetSlipAngleDeg();
+        d["drift_target_deg"] = a->GetDriftTarget();
+    }
+    d["wheel_slip"] = tires.slip;
     d["wheel_speed_kmh"] = a ? static_cast<double>(std::fabs(a->ar_wheel_speed) * 3.6f) : 0.0;
-    d["grounded_wheels"] = groundedWheels;
+    d["grounded_wheels"] = tires.grounded;
     return d;
 }
 
@@ -5396,6 +5691,7 @@ Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
     d["steer_input"] = static_cast<double>(a->ar_hydro_dir_state);
     d["slip_angle_deg"] = static_cast<double>(a->GetSlipAngleDeg());
     d["drift_assist"] = a->GetDriftAssist();
+    d["drift_target_deg"] = a->GetDriftTarget();
     d["drift_throttle_factor"] = static_cast<double>(a->GetDriftThrottleFactor());
     d["drift_steer_correction"] = static_cast<double>(a->GetDriftSteerCorrection());
     d["front_weight_pct"] = static_cast<double>(frontPct);
@@ -6990,4 +7286,34 @@ Array RoRSimulationNode::get_dummy_states() const
         out.append(d);
     }
     return out;
+}
+
+PackedByteArray RoRSimulationNode::capture_world(int count)
+{
+    sync_step();
+    auto data = m_world.SaveSnapshot(count);
+    PackedByteArray result;
+    if (!data.empty() && result.resize(data.size()) == OK)
+        std::memcpy(result.ptrw(), data.data(), data.size());
+    return result;
+}
+
+bool RoRSimulationNode::restore_world(const PackedByteArray& data, const Array& vehicles)
+{
+    sync_step();
+    if (vehicles.is_empty() || vehicles.size() > RoR::RoRWorld::MAX_WORLD_ACTORS ||
+        data.is_empty() || data.size() > 64 * 1024 * 1024) return false;
+    std::vector<RoR::RoRWorld::SnapshotVehicle> specs;
+    for (int i = 0; i < vehicles.size(); ++i) {
+        Dictionary v = vehicles[i];
+        specs.push_back({to_std_string(v["text"]), to_std_string(v["path"]), to_std_string(v["section"])});
+    }
+    if (!m_world.RestoreSnapshot({data.ptr(), data.ptr() + data.size()}, specs)) return false;
+    m_replay.Clear();
+    m_pending_section_config.clear();
+    m_actor_visuals.clear();
+    m_actor_visuals.resize(specs.size());
+    for (int i = 0; i < vehicles.size(); ++i)
+        m_world.GetActorAt(i)->ar_fire_enabled = m_fire_enabled;
+    return true;
 }

@@ -80,6 +80,14 @@ static func rf(ru_template: String) -> String:
 
 # Exact EN -> RU dictionary (Main Menu, Settings, HUD, Garage, Maps, Pause, Radial Menu, Configurator, Photo Mode, Sandbox)
 const EN_TO_RU := {
+	"HANDLING": "УПРАВЛЯЕМОСТЬ",
+	"Axle grip multiplies tyre grip. A higher final drive shortens every gear.": "Сцепление оси умножается на общее сцепление шин. Чем выше число главной передачи, тем короче передачи.",
+	"Front tyre grip": "Сцепление передних шин",
+	"Rear tyre grip": "Сцепление задних шин",
+	"Steering lock": "Выворот колёс",
+	"Steering return speed": "Скорость возврата руля",
+	"Brake balance · front / rear": "Тормоза · перед / зад",
+	"Final drive ratio": "Главная передача",
 	# Main menu & navigation
 	"PLAY": "ИГРАТЬ",
 	"GARAGE": "ГАРАЖ",
@@ -113,6 +121,10 @@ const EN_TO_RU := {
 
 	# Pause Menu
 	"PAUSED": "ПАУЗА",
+	"MY WORLDS": "МОИ МИРЫ",
+	"TRAFFIC": "ТРАФИК",
+	"MISSIONS": "ЗАДАНИЯ",
+	"SAVE / LOAD WORLD": "СОХРАНИТЬ / ЗАГРУЗИТЬ МИР",
 	"RESUME": "ПРОДОЛЖИТЬ",
 	"RESET VEHICLE": "СБРОСИТЬ АВТО",
 	"CHANGE VEHICLE": "СМЕНИТЬ АВТО",
@@ -184,6 +196,8 @@ const EN_TO_RU := {
 	"FRAME: ON": "ВОДЯНОЙ ЗНАК: ВКЛ",
 	"FRAME: OFF": "ВОДЯНОЙ ЗНАК: ВЫКЛ",
 	"PHOTO": "ФОТО",
+	"HIDE HUD": "СКРЫТЬ HUD",
+	"SHOW HUD": "ВЕРНУТЬ HUD",
 	"PHOTO MODE": "ФОТОРЕЖИМ",
 	"PHOTO SAVE FAILED": "ОШИБКА СОХРАНЕНИЯ ФОТО",
 	"MAP SCRIPTS ARE NOT SUPPORTED YET": "СКРИПТЫ КАРТЫ ПОКА НЕ ПОДДЕРЖИВАЮТСЯ",

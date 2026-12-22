@@ -944,13 +944,17 @@ func _refresh_saved_details() -> void:
 	main.specs_list.add_child(sep)
 	var name_edit := LineEdit.new()
 	name_edit.name = "GarageSaveName"
+	RixofUI.style_input(name_edit)
 	name_edit.text = str(sv.get("name", ""))
 	name_edit.max_length = 48
 	name_edit.custom_minimum_size = Vector2(0, 36)
 	name_edit.select_all_on_focus = true
 	var sid := str(sv["id"])
 	var do_rename := func(_t = null):
-		gs.rename(sid, name_edit.text)
+		if not gs.rename(sid, name_edit.text):
+			main._show_hud_toast(Loc.t("Could not rename the build", "Не удалось переименовать сборку"))
+			return
+		name_edit.text = str(gs.get_save(sid).get("name", ""))
 		main.specs_title.text = str(gs.get_save(sid).get("name", ""))
 		name_edit.release_focus()
 		_rebuild_vehicle_grid()
@@ -971,7 +975,9 @@ func _refresh_saved_details() -> void:
 	b_over.disabled = main.sim_node.get_vehicle_count() <= 0
 	b_over.pressed.connect(func():
 		if b_over.get_meta("armed", false):
-			gs.save_active(str(gs.get_save(sid).get("name", "")), sid)
+			if gs.save_active(str(gs.get_save(sid).get("name", "")), sid).is_empty():
+				main._show_hud_toast(Loc.t("Could not overwrite the build", "Не удалось перезаписать сборку"))
+				return
 			main._show_hud_toast(Loc.t("Build overwritten", "Сборка перезаписана"), 1.6)
 			_rebuild_vehicle_grid()
 			_refresh_selector_highlights()
@@ -984,7 +990,9 @@ func _refresh_saved_details() -> void:
 	b_del.add_theme_color_override("font_color", Color(1.0, 0.55, 0.50))
 	b_del.pressed.connect(func():
 		if b_del.get_meta("armed", false):
-			gs.delete(sid)
+			if not gs.delete(sid):
+				main._show_hud_toast(Loc.t("Could not delete the build", "Не удалось удалить сборку"))
+				return
 			main.pending_save_id = ""
 			_rebuild_vehicle_grid()
 			_refresh_selector_highlights()

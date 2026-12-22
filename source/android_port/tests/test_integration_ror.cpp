@@ -1,5 +1,6 @@
 #include "RoRActor.h"
 #include "RoRWorld.h"
+#include "VehicleReplay.h"
 
 #include <atomic>
 #include <algorithm>
@@ -713,6 +714,27 @@ static void verifyTieSemantics(RoRWorld& world)
     assert(t.actorB == bi && t.nodeB == 7);                       // only ropables, never the nearer body nodes
     assert(std::fabs(t.minLength - 0.5f) < 1e-3f);                // 0.25 * max_reach 2.0
     assert(startLen <= 2.0f + 1e-3f && t.tying);
+    // Round-trip a contracting tie. A truncated file must leave the live actors untouched.
+    const std::vector<RoRWorld::SnapshotVehicle> specs{
+        {truck, "mini_ties.truck", ""},
+        {MiniBoxLoad("ropables\n7\n"), "mini_box.load", ""}
+    };
+    b->ar_nodes[7].nd_damaged = true;
+    b->ar_nodes[7].nd_scrape = 0.65f;
+    const auto saved = world.SaveSnapshot(2);
+    assert(!saved.empty());
+    auto incomplete = saved;
+    incomplete.pop_back();
+    assert(!world.RestoreSnapshot(incomplete, specs));
+    assert(world.GetActorAt(0) == a && world.GetActorAt(bi) == b && world.GetTethers().size() == 1);
+    const auto pos = b->ar_nodes[7].AbsPosition;
+    assert(world.LoadVehicleFromText(truck, "mini_ties.truck"));
+    assert(world.RestoreSnapshot(saved, specs));
+    a = world.GetActorAt(0);
+    b = world.GetActorAt(bi);
+    assert(b->ar_nodes[7].nd_damaged && b->ar_nodes[7].nd_scrape == 0.65f);
+    assert((b->ar_nodes[7].AbsPosition - pos).length() < 0.001f);
+    assert(world.GetTethers().size() == 1 && world.GetTethers()[0].tying);
     world.StepExactSubsteps(8000);                                // 4 s at 0.5 m/s
     const RoRWorld::WorldTether& t2 = world.GetTethers().back();
     const float dEnd = (b->ar_nodes[7].AbsPosition - a->ar_nodes[a->ar_ties[0].rootNode].AbsPosition).length();
@@ -798,6 +820,270 @@ static DriftRun RunDriftScenario(const std::string& text, const std::string& nam
     return r;
 }
 
+static void verifyReplay(const std::string& assetsDir, const std::string& gm,
+                         const std::string& tq, const std::string& in)
+{
+    RoRWorld world;
+    SetupFlatDriftWorld(world, gm, tq, in);
+    const std::string name = "kurogane_s86_gt.truck";
+    assert(world.LoadVehicleFromText(readFileStr(assetsDir + "/vehicles/kurogane_s86/" + name), name));
+    auto& a = *world.GetActor();
+    VehicleReplay replay;
+    for (int fps : {30, 60, 120}) {
+        replay.Clear();
+        for (int i = 0; i < fps * 24; ++i) {
+            replay.Record(world, 1. / fps);
+            if (i % 7 == 0) replay.Record(world, 0, true);
+        }
+        assert(replay.Duration() > 14.99 && replay.Duration() <= 15);
+        assert(replay.Count() <= 303 && replay.Bytes() <= VehicleReplay::Budget);
+    }
+
+    // Two samples half a revolution apart should not flatten the wheel midway.
+    replay.Clear();
+    auto& wheel = a.ar_wheels[0];
+    auto& tyre = *wheel.wh_nodes[0];
+    const auto hub = wheel.wh_axis_node_0->AbsPosition;
+    const auto radial = tyre.AbsPosition - hub;
+    const auto old = tyre.AbsPosition;
+    a.ar_beams[0].bm_broken = false;
+    tyre.nd_damaged = false;
+    replay.Record(world, .05);
+    tyre.AbsPosition = hub - radial;
+    a.ar_beams[0].bm_broken = true;
+    tyre.nd_damaged = true;
+    replay.Record(world, .05);
+    auto live = world.SaveSnapshot(1);
+    int first = -1, last = -1;
+    replay.Preview(a, replay.Seek(0.), [&](const auto& pose) {
+        first = pose.broken;
+        assert((tyre.AbsPosition-old).length() < .001f);
+        assert(!tyre.nd_damaged && !a.ar_beams[0].bm_broken);
+    });
+    replay.Preview(a, replay.Seek(.025), [&](const auto&) {
+        assert((tyre.AbsPosition - wheel.wh_axis_node_0->AbsPosition).length() > .85f * radial.length());
+    });
+    replay.Preview(a, replay.Seek(100.), [&](const auto& pose) {
+        last = pose.broken;
+        assert(tyre.nd_damaged && a.ar_beams[0].bm_broken);
+    });
+    assert(first >= 0 && last == first + 1);
+    assert(live == world.SaveSnapshot(1));
+    replay.Clear();
+    assert(!replay.Bytes() && !replay.Count());
+
+    // A full world shares one budget even when every vehicle has the same topology.
+    const auto car = readFileStr(assetsDir + "/vehicles/kurogane_s86/" + name);
+    for (int i = 1; i < RoRWorld::MAX_WORLD_ACTORS; ++i)
+        assert(world.SpawnAdditionalVehicleFromText(car, name) == i);
+    for (int i = 0; i < 1200; ++i) {
+        replay.Record(world, 1. / 60);
+        assert(replay.Bytes() <= VehicleReplay::Budget);
+    }
+    assert(replay.VehicleCount() == world.GetActorCount());
+    assert(replay.Rate() < 20. && replay.Duration() > 14.99);
+    const auto survivor = world.GetActorAt(1)->ar_instance_id;
+    assert(world.RemoveVehicleAt(0));
+    replay.Prune(world);
+    assert(replay.VehicleCount() == world.GetActorCount());
+    const auto cursor = replay.Seek(3.);
+    assert(cursor.left.Find(*world.GetActorAt(0))->id == survivor);
+}
+
+static void verifyHandlingAndParking(const std::string& assetsDir, const std::string& gm,
+                                     const std::string& tq, const std::string& in)
+{
+    const std::string name = "kurogane_s86_gt.truck";
+    const auto car = readFileStr(assetsDir + "/vehicles/kurogane_s86/" + name);
+    {
+        RoRWorld w;
+        SetupFlatDriftWorld(w, gm, tq, in);
+        assert(w.LoadVehicleFromText(car, name));
+        Actor* a = w.GetActor();
+        float stock = a->ar_engine->getDiffRatio();
+        float first = a->ar_engine->getGearRatio(1);
+        a->SetHandling({1.8f, .1f, 4.f, .2f, .65f, 1.2f});
+        a->SetHandling(a->GetHandling());
+        assert(std::abs(a->ar_engine->getDiffRatio() - stock * 1.2f) < 1e-5f);
+        assert(std::abs(a->ar_engine->getGearRatio(1) - first) < 1e-5f);
+        assert(a->GetHandling().steeringLock == 1.2f && a->GetHandling().steeringReturn == .5f);
+        int fronts = 0;
+        for (int i = 0; i < a->ar_num_wheels; ++i) {
+            const auto& wheel = a->ar_wheels[i];
+            auto hub = (wheel.wh_axis_node_0->AbsPosition + wheel.wh_axis_node_1->AbsPosition) * .5f;
+            bool front = (hub - a->GetPosition()).dotProduct(a->GetDirection()) > 0;
+            fronts += front;
+            assert(wheel.wh_nodes[0]->nd_axle_grip == (front ? 1.3f : .7f));
+            assert(std::abs(wheel.wh_brake_scale - (front ? 1.3f : .7f)) < .001f);
+        }
+        assert(fronts == 2);
+        auto legacy = w.SaveSnapshot(1);
+        assert(legacy.size() > 124 && legacy.front() == 2);
+        // 1.5.3 had no six handling floats after the header, pose and base tuning.
+        legacy[0] = 1;
+        legacy.erase(legacy.begin() + 100, legacy.begin() + 124);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        assert(w.GetActor()->GetHandling().rearGrip == 1.f);
+        assert(w.GetActor()->ar_engine->getDiffRatio() == stock);
+    }
+    auto settle = [&](RoRWorld& w, bool lite) {
+        SetupFlatDriftWorld(w, gm, tq, in);
+        assert(w.LoadVehicleFromText(car, name));
+        assert(w.SpawnAdditionalVehicleAt(car, name, Vector3(2048, 0, 2060), 0) == 1);
+        w.SetActiveActor(0);
+        w.SetPhysicsDetail(lite);
+        for (int i = 0; i < 2; ++i) {
+            w.GetActorAt(i)->SetParkingBrake(true);
+            w.GetActorAt(i)->SetEngineRunning(false);
+        }
+        for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
+        assert(w.SleepingCount() == 1 && w.GetActorAt(1)->parked.sleeping);
+    };
+    for (bool lite : {false, true}) {
+        RoRWorld w;
+        settle(w, lite);
+        auto* target = w.GetActorAt(1);
+        assert(w.SetNodeGrab(1, 0, target->ar_nodes[0].AbsPosition));
+        assert(!target->parked.sleeping);
+        w.ClearNodeGrab();
+        for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
+        assert(target->parked.sleeping);
+        w.SetWaterLevel(true, -10.f);
+        assert(!target->parked.sleeping);
+        for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
+        assert(target->parked.sleeping);
+        int pin = w.AddWorldPinTether(1, 0, target->ar_nodes[0].AbsPosition + Vector3::UNIT_Y);
+        assert(pin > 0);
+        for (int i = 0; i < 120; ++i) {
+            w.StepFrame(1.f / 60);
+            assert(!target->parked.sleeping);
+        }
+        assert(w.RemoveTether(pin));
+        for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
+        assert(target->parked.sleeping);
+        w.SetActiveActor(1);
+        assert(!target->parked.sleeping);
+    }
+    // Walk up to a sleeping car, open a real commands2 door and enter during travel.
+    {
+        RoRWorld w;
+        settle(w, false);
+        auto* van = w.GetActorAt(1);
+        assert(van->ToggleInteractivePart("cmd_1"));
+        assert(!van->parked.sleeping && van->HasMovingParts());
+        const auto& door = van->ar_command_pairs.at(1);
+        for (int i = 0; i < 30; ++i) w.StepFrame(1.f / 60);
+        const float progress = van->ComputeCommandPairProgress(door);
+        assert(progress > .1f && progress < .95f);
+        assert(w.SetActiveActor(1));
+        assert(van->ComputeCommandPairProgress(door) == progress);
+        for (int i = 0; i < 120; ++i) w.StepFrame(1.f / 60);
+        assert(van->ComputeCommandPairProgress(door) > .95f);
+        assert(w.SetActiveActor(0));
+        for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
+        assert(van->ComputeCommandPairProgress(door) > .95f);
+        assert(van->ToggleInteractivePart("cmd_1"));
+        assert(!van->parked.sleeping && van->HasMovingParts());
+        for (int i = 0; i < 150; ++i) w.StepFrame(1.f / 60);
+        assert(van->ComputeCommandPairProgress(door) < .05f);
+    }
+    // Same initial positions and velocities. Drop the active vehicle on the roof.
+    // The swept bounds must schedule both vehicles for the very first impact.
+    auto drop = [&](bool awake) {
+        RoRWorld w;
+        settle(w, false);
+        auto* lead = w.GetActor();
+        auto* target = w.GetActorAt(1);
+        if (awake) target->WakeParked();
+        float roof = -1.e6f, floor = 1.e6f;
+        for (int i = 0; i < target->ar_num_nodes; ++i) roof = std::max(roof, target->ar_nodes[i].AbsPosition.y);
+        for (int i = 0; i < lead->ar_num_nodes; ++i) floor = std::min(floor, lead->ar_nodes[i].AbsPosition.y);
+        float gap = roof - floor;
+        auto delta = target->GetPosition() - lead->GetPosition();
+        delta.y = gap + .01f;
+        // Offset a wheel over the roof instead of straddling the cabin.
+        delta.z += .65f;
+        delta.x += 1.f;
+        lead->TranslateAndRotateInPlace(delta, 0);
+        for (int i = 0; i < lead->ar_num_nodes; ++i) lead->ar_nodes[i].Velocity = Vector3(0, -16, 0);
+        w.StepFrame(1.f / 60);
+        assert(!target->parked.sleeping);
+        float peak = 0;
+        for (int i = 0; i < target->ar_num_nodes; ++i)
+            peak = std::max(peak, target->ar_nodes[i].Velocity.length());
+        std::cout << "First impact, awake=" << awake << ", peak=" << peak << std::endl;
+        for (int i = 0; i < 6; ++i) w.StepFrame(1.f / 60);
+        return std::make_pair(peak, std::make_pair(target->GetBrokenBeamCount(), target->GetDeformedBeamCount()));
+    };
+    const auto reference = drop(true), impact = drop(false);
+    assert(reference.first > 2.f && std::abs(impact.first - reference.first) < .001f);
+    assert(reference.second == impact.second);
+    assert(impact.second.first + impact.second.second > 0);
+    std::cout << "Roof impact broken=" << impact.second.first << " deformed=" << impact.second.second << std::endl;
+}
+
+// The dedicated angle-hold mode should sustain a powered slide even after
+// steering is centred, transfer on opposite lock and release on throttle lift.
+static void verifyDriftHold(const std::string& path, const std::string& gm,
+                            const std::string& tq, const std::string& in)
+{
+    const std::string text = readFileStr(path);
+    for (int lite : {0, 1})
+    for (auto src : {SteerInput::Keyboard, SteerInput::Analog, SteerInput::Touch})
+    {
+        RoRWorld w;
+        SetupFlatDriftWorld(w, gm, tq, in);
+        assert(w.LoadVehicleFromText(text, path));
+        w.SetPhysicsDetail(lite);
+        auto& car = *w.GetActor();
+        const float angle = src == SteerInput::Keyboard ? 20.f : src == SteerInput::Touch ? 35.f : 40.f;
+        car.SetDriftAssist(3);
+        car.SetDriftAngle(angle);
+        car.SetParkingBrake(true);
+        w.StepExactSubsteps(2000);
+        car.SetEngineRunning(true);
+        car.SetParkingBrake(false);
+        car.SetBrake(0.f);
+        car.SetThrottle(1.f);
+        car.SetSteering(0.f, src);
+        for (int k = 0; k < 2000 && car.GetSpeedKmh() < 105.f; ++k)
+        {
+            w.StepExactSubsteps(20);
+            assert(car.GetDriftTarget() == 0.f);
+        }
+        assert(car.GetSpeedKmh() >= 105.f && car.IsLitePhysicsActive() == bool(lite));
+        float worst = 0.f;
+        int onTarget = 0;
+        for (int t = 0; t < 1000; ++t)
+        {
+            const float cmd = t < 80 ? -1.f : (t >= 480 && t < 560 ? 1.f : 0.f);
+            car.SetSteering(src == SteerInput::Analog ? .85f * cmd : cmd, src);
+            car.SetThrottle(t < 830 ? 1.f : 0.f);
+            w.StepExactSubsteps(20);
+            const float slip = car.GetSlipAngleDeg();
+            assert(std::isfinite(slip) && std::abs(slip) < 60.f);
+            if ((t >= 160 && t < 470) || (t >= 650 && t < 820))
+            {
+                const float error = std::abs(slip - (t < 480 ? angle : -angle));
+                worst = std::max(worst, error);
+                if (error <= 5.f && car.GetDriftThrottleFactor() > .7f) ++onTarget;
+            }
+        }
+        std::cout << "Angle hold lite=" << lite << " src=" << int(src) << " target=" << angle
+                  << " on target=" << onTarget << "/480 worst=" << worst << std::endl;
+        assert(onTarget > 425 && worst < 10.f);
+        assert(std::abs(car.GetSlipAngleDeg()) < 5.f && car.GetDriftTarget() == 0.f);
+        assert(car.GetBrokenBeamCount() == 0);
+        car.SetThrottle(1.f);
+        car.SetSteering(-1.f, src);
+        w.StepExactSubsteps(900);
+        assert(car.GetDriftTarget() > 5.f);
+        car.SetDriftAssist(0);
+        assert(car.GetDriftTarget() == 0.f && car.GetDriftSteerCorrection() == 0.f);
+        assert(car.GetDriftThrottleFactor() == 1.f);
+    }
+}
+
 static void verifyDriftAssist(const std::string& assetsDir, const std::string& gm, const std::string& tq, const std::string& in)
 {
     struct Car { std::string label, path; };
@@ -806,6 +1092,8 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
     if (std::ifstream(etk).good()) cars.push_back({ "ETK I-Series 2400ti Evo (440 Nm RWD)", etk });
     else std::cout << "  Drift assist: SKIP ETK (not found: " << etk << ")\n";
     cars.push_back({ "Kurogane S86 Drift", assetsDir + "/vehicles/kurogane_s86/kurogane_s86_drift.truck" });
+
+    verifyDriftHold(cars.back().path, gm, tq, in);
 
     // Off is bit-identical: never calling the setter vs SetDriftAssist(0) (and querying the slip angle) gives the
     // exact same node state after a scripted drive.
@@ -876,7 +1164,7 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
 int main()
 {
     const std::string assetsDir = ROR_ASSETS_DIR;
-    const std::string gmCfg = readFileStr(assetsDir + "/config/simple2_groundmodel.cfg");
+    const std::string gmCfg = readFileStr(assetsDir + "/config/ground_models.cfg");
     const std::string tqCfg = readFileStr(assetsDir + "/config/torque_models.cfg");
     const std::string inCfg = readFileStr(assetsDir + "/config/inertia_models.cfg");
 
@@ -884,17 +1172,17 @@ int main()
     assert(world.Initialize(gmCfg, tqCfg, inCfg));
 
     {
-        // World actor capacity: 10 (5 MP players + their trailers, or 10 local vehicles); the 11th is refused.
+        // World capacity includes traffic. The UI limits player vehicles separately.
         RoRWorld cap;
         assert(cap.Initialize(gmCfg, tqCfg, inCfg));
         const std::string s86 = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
         assert(cap.LoadVehicleFromText(s86, "kurogane_s86_gt.truck"));
         for (int i = 1; i < RoRWorld::MAX_WORLD_ACTORS; ++i)
             assert(cap.SpawnAdditionalVehicleFromText(s86, "kurogane_s86_gt.truck") == i);
-        assert(cap.GetActorCount() == 10);
+        assert(cap.GetActorCount() == RoRWorld::MAX_WORLD_ACTORS);
         assert(cap.SpawnAdditionalVehicleFromText(s86, "kurogane_s86_gt.truck") == -1);
-        cap.StepExactSubsteps(200); // all 10 actors step through the component partition without overflow
-        std::cout << "  World actor capacity: " << cap.GetActorCount() << " vehicles spawned, 11th refused\n";
+        cap.StepExactSubsteps(200); // all actors step through the component partition without overflow
+        std::cout << "  World actor capacity: " << cap.GetActorCount() << " vehicles spawned, extra actor refused\n";
     }
 
     // Authentic 2000 Hz stability regression across all Kurogane S86 variants (GT, Drift, Rally AWD):
@@ -1539,8 +1827,12 @@ int main()
     // 10. Fleet P2/P3/P6/P7 regressions (hooks, spawn height, ties) on small inline rigs.
     verifyHookSemantics(world);
     verifySpawnIgnoresNoContactNodes(world);
+    // Keep the 2 m reach test away from the proving ground ramps and ledges.
+    assert(world.LoadCustomTerrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81f, 2, 2, std::vector<float>(4, 0)));
     verifyTieSemantics(world);
 
+    verifyReplay(assetsDir, gmCfg, tqCfg, inCfg);
+    verifyHandlingAndParking(assetsDir, gmCfg, tqCfg, inCfg);
     verifyDriftAssist(assetsDir, gmCfg, tqCfg, inCfg);
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";

@@ -5,6 +5,8 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 var main: Main
+var _command_revision := 0
+var _handle_presses := {}
 
 
 func _init(m: Main) -> void:
@@ -384,6 +386,9 @@ func _build_sandbox_overlays() -> void:
 		main.sim_node.set_vehicle_tuning(pwr, grip, susp, ride_h)
 		main.sim_node.set_tyre_pressure(psi)
 	)
+	main.configurator_ui.handling_changed.connect(func(values: Dictionary):
+		main.sim_node.set_vehicle_handling(values)
+	)
 	main.configurator_ui.tyre_kind_selected.connect(func(kind: int):
 		main.sim_node.set_tyre_kind(kind)
 		var ai: int = main.sim_node.get_active_vehicle_index()
@@ -437,9 +442,17 @@ func _build_sandbox_overlays() -> void:
 		main._style_walk_trigger(hbtn, false)
 		hbtn.set_meta("styled_open", false)
 		var cap_btn := hbtn
+		# The pool may project a different handle under the same finger next frame.
+		hbtn.button_down.connect(func():
+			_handle_presses[cap_btn] = [cap_btn.get_meta("actor_idx", -1), cap_btn.get_meta("part_id", "")]
+		)
 		hbtn.pressed.connect(func():
 			var a_i: int = int(cap_btn.get_meta("actor_idx", -1))
 			var pid: String = str(cap_btn.get_meta("part_id", ""))
+			var target: Array = _handle_presses.get(cap_btn, [])
+			_handle_presses.erase(cap_btn)
+			if target != [a_i, pid] or not cap_btn.is_visible_in_tree():
+				return
 			if a_i >= 0 and not pid.is_empty():
 				if main.sim_node.toggle_interactive_part(a_i, pid):
 					var pmask: int = main.sim_node.get_panel_open_mask_for(a_i)
@@ -1150,7 +1163,12 @@ func _rebuild_couplers_panel() -> void:
 # Floating RoR Vehicle Commands Panel (doors, hood, trunk, crane booms, etc.)
 # ----------------------------------------------------------------------------
 func _rebuild_commands_panel() -> void:
+	# Removed controls stay alive until the end of the frame. A late release
+	# must never send the old key pair to the newly selected vehicle.
+	_command_revision += 1
+	var revision := _command_revision
 	_release_all_mech_holds()
+	main.command_bindings.reset()
 	_ensure_commands_header()
 	for c in main.commands_list.get_children():
 		c.queue_free()
@@ -1198,9 +1216,10 @@ func _rebuild_commands_panel() -> void:
 			var ow: int = owner
 			var cr: bool = crane
 			tbtn.pressed.connect(func():
-				if main._cmd_scroll_accum < 12.0:
+				if revision == _command_revision and main.commands_panel.is_visible_in_tree() and main._cmd_scroll_accum < 12.0:
 					main.toggle_cargo_ties(ow, cr)
 			)
+			main.command_bindings.register(tbtn, 0, true)
 			trow.add_child(tbtn)
 			main.commands_list.add_child(tie_panel)
 			var row := {"owner": owner, "btn": tbtn, "lbl": tlbl, "crane": crane, "total": total, "trailer": owner != act, "last": -1}
@@ -1231,7 +1250,7 @@ func _rebuild_commands_panel() -> void:
 		hook_panel.add_child(hrow)
 
 		var hlbl := Label.new()
-		hlbl.text = "Crane Hook (L)"
+		hlbl.text = Loc.t("Crane hook", "Крюк крана")
 		hlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hlbl.add_theme_font_size_override("font_size", 15)
@@ -1242,17 +1261,18 @@ func _rebuild_commands_panel() -> void:
 		hbtn.custom_minimum_size = Vector2(126, 44)
 		hbtn.mouse_filter = Control.MOUSE_FILTER_PASS
 		hbtn.add_theme_font_size_override("font_size", 14)
-		hbtn.text = ("RELEASE (%d)" % locked_hooks) if locked_hooks > 0 else "HOOK (L)"
+		hbtn.text = ("RELEASE (%d)" % locked_hooks) if locked_hooks > 0 else Loc.t("HOOK", "ЗАЦЕПИТЬ")
 		if locked_hooks > 0:
 			main._style_button(hbtn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
 		else:
 			main._style_button(hbtn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
 		hbtn.pressed.connect(func():
-			if main._cmd_scroll_accum < 12.0:
+			if revision == _command_revision and main.commands_panel.is_visible_in_tree() and main._cmd_scroll_accum < 12.0:
 				main._trigger_hooks_or_ropes()
 		)
 		hrow.add_child(hbtn)
 		main.commands_list.add_child(hook_panel)
+		main.command_bindings.register(hbtn, 0, true)
 		main._hook_toggle_btn = hbtn
 		main._hook_last_locked = locked_hooks
 
@@ -1268,8 +1288,10 @@ func _rebuild_commands_panel() -> void:
 				main._btn_cmd_view_mode.text = Loc.t("LAYOUT", "СХЕМА") if main.commands_view_list else Loc.t("LIST", "СПИСОК")
 			if not main.commands_view_list:
 				_build_mechanism_layout(layout, cmds)
+				main.command_bindings.finish()
 				return
 	if cmds.is_empty():
+		main.command_bindings.finish()
 		main.commands_bulk_row.visible = false
 		if not has_crane_hook and main._tie_rows.is_empty():
 			var empty_lbl := Label.new()
@@ -1321,9 +1343,10 @@ func _rebuild_commands_panel() -> void:
 			toggle_btn.text = "CLOSE" if prog > 0.5 else "OPEN"
 			main._style_button(toggle_btn, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 12, 5)
 			toggle_btn.pressed.connect(func():
-				if main._cmd_scroll_accum < 12.0:
+				if revision == _command_revision and main.commands_panel.is_visible_in_tree() and main._cmd_scroll_accum < 12.0:
 					main.sim_node.toggle_command_pair(sk, lk)
 			)
+			main.command_bindings.register(toggle_btn, sk, true)
 			top_r.add_child(toggle_btn)
 		else:
 			var btn_m := Button.new()
@@ -1333,8 +1356,9 @@ func _rebuild_commands_panel() -> void:
 			btn_m.set_meta("touch_hold", true)
 			btn_m.add_theme_font_size_override("font_size", 22)
 			main._style_button(btn_m, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 6, 3)
-			btn_m.button_down.connect(func(): main.sim_node.set_command_key(sk, 1.0))
-			btn_m.button_up.connect(func(): main.sim_node.set_command_key(sk, 0.0))
+			main.command_bindings.register(btn_m, sk)
+			btn_m.button_down.connect(func(): _mech_press(-1000 - sk, sk))
+			btn_m.button_up.connect(func(): _mech_release(-1000 - sk))
 			top_r.add_child(btn_m)
 
 			var btn_p := Button.new()
@@ -1344,8 +1368,9 @@ func _rebuild_commands_panel() -> void:
 			btn_p.set_meta("touch_hold", true)
 			btn_p.add_theme_font_size_override("font_size", 22)
 			main._style_button(btn_p, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 6, 3)
-			btn_p.button_down.connect(func(): main.sim_node.set_command_key(lk, 1.0))
-			btn_p.button_up.connect(func(): main.sim_node.set_command_key(lk, 0.0))
+			main.command_bindings.register(btn_p, lk)
+			btn_p.button_down.connect(func(): _mech_press(-1000 - lk, lk))
+			btn_p.button_up.connect(func(): _mech_release(-1000 - lk))
 			top_r.add_child(btn_p)
 
 		var pb := ProgressBar.new()
@@ -1359,6 +1384,7 @@ func _rebuild_commands_panel() -> void:
 
 		main.commands_list.add_child(row_panel)
 		main.command_row_widgets.append({"sk": sk, "lk": lk, "is_1p": is_1p, "btn": toggle_btn, "pb": pb, "last_open": prog > 0.5})
+	main.command_bindings.finish()
 
 	main.commands_bulk_row.visible = (one_press_count >= 2)
 
@@ -1369,7 +1395,7 @@ func _rebuild_commands_panel() -> void:
 # Hold buttons: press = set_command_key(key, 1), release = 0. Every touch index is tracked separately
 # (InputEventScreenTouch via gui_input), so two mechanisms can be moved at once with two fingers;
 # Godot's emulated mouse click from the first finger is swallowed. Mouse and gamepad (ui_accept) use
-# button_down / button_up. Keyboard bindings are untouched.
+# button_down / button_up. Hardware shortcuts share the same hold table.
 # ----------------------------------------------------------------------------
 const MECH_PTR_MOUSE := -1
 
@@ -1408,13 +1434,16 @@ func _set_commands_title(t: String) -> void:
 		tl.text = t
 
 func _release_all_mech_holds() -> void:
+	_handle_presses.clear()
+	main.command_bindings.release()
 	if main.sim_node != null:
 		for ptr in main._mech_hold_keys.keys():
 			main.sim_node.set_command_key(int(main._mech_hold_keys[ptr]), 0.0)
 	main._mech_hold_keys.clear()
 	for w in main.mech_widgets:
-		if str(w.get("kind", "")) == "hold":
+		if str(w.get("kind", "")) == "hold" and w.get("held", false):
 			w["held"] = false
+			_apply_hold_style(w)
 
 func _mech_press(ptr: int, key: int) -> void:
 	if main._mech_hold_keys.has(ptr):
@@ -1473,7 +1502,7 @@ func _mech_progress_bar(parent: Control) -> ProgressBar:
 	parent.add_child(pb)
 	return pb
 
-func _make_mech_hold(text: String, key: int, cmd_i: int, cmd: Dictionary, font_sz: int = 13) -> Button:
+func _make_mech_hold(text: String, key: int, cmd_i: int, cmd: Dictionary, font_sz: int = 13, tracks := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 52)
@@ -1484,6 +1513,7 @@ func _make_mech_hold(text: String, key: int, cmd_i: int, cmd: Dictionary, font_s
 	RixofUI.apply_mono(b, false)
 	main._style_button(b, Color(0.16, 0.21, 0.28, 0.95), Color(0.24, 0.32, 0.42, 1.0), 8, 8, 4)
 	b.focus_mode = Control.FOCUS_ALL
+	main.command_bindings.register(b, key, false, tracks)
 	b.set_meta("mech_key", key)
 	b.set_meta("touch_hold", true) # TouchScroll: press after a short delay, a quick swipe scrolls instead
 	b.gui_input.connect(func(ev: InputEvent):
@@ -1516,14 +1546,16 @@ func _make_mech_toggle(text: String, sk: int, lk: int, cmd_i: int, cmd: Dictiona
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	RixofUI.apply_mono(b, false)
 	b.focus_mode = Control.FOCUS_ALL
+	var revision := _command_revision
 	b.pressed.connect(func():
-		if main._cmd_scroll_accum < 12.0:
+		if revision == _command_revision and main.commands_panel.is_visible_in_tree() and main._cmd_scroll_accum < 12.0:
 			main.sim_node.toggle_command_pair(sk, lk)
 	)
 	var prog := float(cmd.get("progress", 0.0))
 	var moving := int(cmd.get("moving", 0))
 	var is_open := (moving > 0) or (moving == 0 and prog > 0.5)
 	var rec := {"kind": "toggle", "cmd": cmd_i, "btn": b, "last_open": not is_open}
+	main.command_bindings.register(b, sk, true)
 	main.mech_widgets.append(rec)
 	_apply_toggle_style(rec, is_open)
 	return b
@@ -1559,7 +1591,10 @@ func _build_mechanism_layout(layout: Dictionary, cmds: Array) -> void:
 			gl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 			RixofUI.apply_mono(gl, true)
 			box.add_child(gl)
-		for row in g.get("rows", []):
+		var group_rows: Array = g.get("rows", [])
+		var tracks_first := group_rows.filter(func(r): return not r.is_empty() and r[0].get("role") == "tracks")
+		tracks_first.append_array(group_rows.filter(func(r): return r.is_empty() or r[0].get("role") != "tracks"))
+		for row in tracks_first:
 			var hb := HBoxContainer.new()
 			hb.mouse_filter = Control.MOUSE_FILTER_PASS
 			hb.add_theme_constant_override("separation", 8)
@@ -1576,7 +1611,7 @@ func _build_mechanism_layout(layout: Dictionary, cmds: Array) -> void:
 				var cmd: Dictionary = cmds[ci] if ci >= 0 and ci < cmds.size() else {}
 				match str(cell.get("kind", "")):
 					"hold":
-						hb.add_child(_make_mech_hold(str(cell["text"]), int(cell["key"]), ci, cmd))
+						hb.add_child(_make_mech_hold(str(cell["text"]), int(cell["key"]), ci, cmd, 13, cell.get("role") == "tracks"))
 					"toggle":
 						hb.add_child(_make_mech_toggle(str(cell["text"]), int(cell["short_key"]), int(cell["long_key"]), ci, cmd))
 					"pair":
@@ -1636,7 +1671,7 @@ func update_mechanism_live() -> void:
 func style_tie_row(row: Dictionary, tied: int) -> void:
 	var total := int(row["total"])
 	var crane := bool(row["crane"])
-	var what := Loc.rf("Крановые стропы (O)") if crane else (Loc.rf("Стяжки груза прицепа") if bool(row["trailer"]) else Loc.rf("Стяжки груза (O)"))
+	var what := Loc.t("Crane slings", "Крановые стропы") if crane else (Loc.rf("Стяжки груза прицепа") if bool(row["trailer"]) else Loc.t("Cargo ties", "Стяжки груза"))
 	(row["lbl"] as Label).text = "%s  %d/%d" % [what, tied, total]
 	var btn: Button = row["btn"]
 	btn.text = Loc.rf("ОТПУСТИТЬ") if tied > 0 else (Loc.rf("ЗАЦЕПИТЬ") if crane else Loc.rf("ЗАКРЕПИТЬ"))

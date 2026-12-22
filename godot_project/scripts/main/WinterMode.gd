@@ -33,6 +33,9 @@ var _base_tex: ImageTexture = null
 var _surface: MeshInstance3D = null
 var _surface_mat: ShaderMaterial = null
 var _win_tex: ImageTexture = null
+# Last actual grid refresh. Upload measures CPU submission, not GPU completion.
+var grid_ms := 0.0
+var upload_ms := 0.0
 var _win_n := 0
 var _win_origin := Vector2(INF, INF)
 var _win_rev := -1
@@ -516,6 +519,8 @@ func _window_cells() -> int:
 
 
 func _set_surface(on: bool) -> void:
+	grid_ms = 0.0
+	upload_ms = 0.0
 	if not on:
 		if _surface != null and is_instance_valid(_surface):
 			_surface.queue_free()
@@ -610,15 +615,23 @@ func _push_ground_params() -> void:
 
 
 ## Per frame: keep the rut surface around the car, refreshed when it moves or new ruts appear.
-func _update_deep(delta: float) -> void:
+func restore_live_snow() -> void:
+	_win_rev = -1
+	_update_deep(0.06)
+
+
+func _update_deep(delta: float, seconds := -1.0, replay_focus := Vector3.ZERO) -> void:
 	if _surface == null or not is_instance_valid(_surface):
 		return
 	_win_t += delta
 	if _win_t < 0.05:
 		return
+	_win_t = 0.0
 	var sim = main.sim_node
 	var focus: Vector3
-	if bool(main.get("is_walking")):
+	if seconds >= 0.0:
+		focus = replay_focus
+	elif bool(main.get("is_walking")):
 		focus = main.walk_pos
 	elif sim.get_vehicle_count() > 0:
 		focus = sim.get_vehicle_position()
@@ -628,19 +641,22 @@ func _update_deep(delta: float) -> void:
 		return
 	var size := (_win_n - 1) * 0.25
 	var origin := Vector2(floorf(focus.x - size * 0.5), floorf(focus.z - size * 0.5))
-	var rev: int = sim.get_snow_revision()
+	var rev: int = sim.get_snow_revision() if seconds < 0 else -2 - floori(seconds * 20.0)
 	if origin == _win_origin and rev == _win_rev:
 		return
-	_win_t = 0.0
 	var base_y := floorf(focus.y)
-	var img: Image = sim.get_snow_window(origin.x, origin.y, _win_n, base_y)
+	var t0 := Time.get_ticks_usec()
+	var img: Image = sim.get_snow_window(origin.x, origin.y, _win_n, base_y, seconds)
 	if img == null:
 		return
+	var t1 := Time.get_ticks_usec()
+	grid_ms = (t1 - t0) * 0.001
 	if _win_tex == null:
 		_win_tex = ImageTexture.create_from_image(img)
 		_surface_mat.set_shader_parameter("win_tex", _win_tex)
 	else:
 		_win_tex.update(img)
+	upload_ms = (Time.get_ticks_usec() - t1) * 0.001
 	_surface_mat.set_shader_parameter("base_y", base_y)
 	_surface.global_position = Vector3(origin.x, 0.0, origin.y)
 	_win_rev = rev
@@ -672,6 +688,8 @@ func _update_snowfall_node() -> void:
 	if _snowfall == null or not is_instance_valid(_snowfall):
 		_snowfall = _make_snowfall()
 		main.add_child(_snowfall)
+	if main._gpu_relief:
+		amount = maxi(1, amount / 2)
 	if _snowfall.amount != amount:
 		_snowfall.amount = amount
 	var pm := _snowfall.process_material as ParticleProcessMaterial

@@ -306,6 +306,7 @@ void RoRWorld::DispatchParallel(int count, const std::function<void(int)>& fn)
 
 void RoRWorld::RebuildCollisions(const Vector3& worldSize)
 {
+    WakeParkedActors();
     m_collisions = std::make_unique<Collisions>(worldSize);
     m_collisions->setTerrainQuery(m_use_custom_terrain ? static_cast<TerrainHeightQuery*>(&m_custom_terrain)
                                                        : static_cast<TerrainHeightQuery*>(&m_terrain));
@@ -316,6 +317,7 @@ void RoRWorld::RebuildCollisions(const Vector3& worldSize)
 
 void RoRWorld::SetWinterMode(bool on)
 {
+    WakeParkedActors();
     m_winter = on;
     if (m_collisions)
         m_collisions->setWinterMode(on);
@@ -331,6 +333,7 @@ void RoRWorld::SetSnowDepth(float depth)
         sx = m_custom_terrain.GetWorldSizeX();
         sz = m_custom_terrain.GetWorldSizeZ();
     }
+    WakeParkedActors();
     m_collisions->buildSnowField(depth, 0.0f, 0.0f, sx, sz, m_has_water, m_water_line);
 }
 
@@ -417,11 +420,13 @@ void RoRWorld::SetTerrainGroundMap(
     const std::vector<uint8_t>& data,
     const std::vector<std::string>& palette)
 {
+    WakeParkedActors();
     m_custom_terrain.SetGroundModelMap(mapW, mapH, data, palette);
 }
 
 void RoRWorld::SetWaterLevel(bool enabled, float waterLine)
 {
+    WakeParkedActors();
     m_has_water = enabled;
     m_water_line = waterLine;
 }
@@ -900,6 +905,7 @@ bool RoRWorld::ApplyRemoteImpact(int actorIdx, const Vector3& worldPos, const Ve
 {
     Actor* a = GetActorAt(actorIdx);
     if (!a) return false;
+    a->WakeParked();
     return a->ApplyRemoteImpactImpulse(worldPos, impulse, impactSpeed, attackerMass);
 }
 
@@ -934,6 +940,7 @@ bool RoRWorld::SetActiveActor(int idx)
         GetActor()->SetBrake(0.0f);
     }
     m_active_actor_idx = idx;
+    m_actors[idx]->WakeParked();
     return true;
 }
 
@@ -979,8 +986,19 @@ void RoRWorld::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vec
 
 void RoRWorld::LoadFlexBodyMeshesFor(int actorIdx, const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers)
 {
-    if (auto* a = GetActorAt(actorIdx))
-        a->LoadFlexBodyMeshes(meshBuffers);
+    auto* a = GetActorAt(actorIdx);
+    if (!a) return;
+    // Flexbody locators must bind to the undamaged rig, even on a saved wreck.
+    if (!a->m_restored_pose || int(a->ar_initial_node_positions.size()) != a->ar_num_nodes)
+        return a->LoadFlexBodyMeshes(meshBuffers);
+    std::vector<Vector3> pose(a->ar_num_nodes);
+    for (int i = 0; i < a->ar_num_nodes; ++i) {
+        pose[i] = a->ar_nodes[i].AbsPosition;
+        a->ar_nodes[i].AbsPosition = a->ar_initial_node_positions[i] + a->ar_origin;
+    }
+    a->LoadFlexBodyMeshes(meshBuffers);
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+        a->ar_nodes[i].AbsPosition = pose[i];
 }
 
 bool RoRWorld::LoadVehicleFromFile(const std::string& filePath, const Vector3& spawnOffset)
@@ -1596,6 +1614,7 @@ bool RoRWorld::SetNodeGrab(int actorIdx, NodeNum_t nodeIdx, const Vector3& targe
 {
     Actor* a = GetActorAt(actorIdx);
     if (!a || nodeIdx < 0 || nodeIdx >= a->ar_num_nodes) return false;
+    a->WakeParked();
     m_node_grab.active = true;
     m_node_grab.actorIdx = actorIdx;
     m_node_grab.nodeIdx = nodeIdx;
@@ -1820,6 +1839,11 @@ int RoRWorld::ToggleTiesForActor(int actorIdx, int group)
             if (lk.locked && ((lk.actorA == actorIdx && lk.actorB == oi) || (lk.actorA == oi && lk.actorB == actorIdx)))
                 return false;
         if (sharedRootTies) return true;
+        // A powered tow vehicle with one or two leads can reach authored tow
+        // points behind it. Never extend the generic chassis fallback or a
+        // platform's multi-point straps beyond its deck.
+        if (a->ar_engine && a->ar_ties.size() <= 2 && !m_actors[oi]->ar_ropables.empty())
+            return true;
         const Vector3 c = m_actors[oi]->GetOrbitCenter();
         return c.x >= ownBox.getMinimum().x && c.x <= ownBox.getMaximum().x &&
                c.z >= ownBox.getMinimum().z && c.z <= ownBox.getMaximum().z &&
@@ -2508,6 +2532,8 @@ std::vector<RoRWorld::RopeCableVisual> RoRWorld::GetActiveRopeCables() const
             cv.posA = b.p1->AbsPosition;
             cv.posB = b.p2->AbsPosition;
             cv.kind = 0;
+            cv.owner = act->ar_instance_id;
+            cv.element = bi;
             const float diam = (static_cast<size_t>(bi) < diamSz) ? act->ar_beams_diameter[static_cast<size_t>(bi)] : 0.02f;
             cv.radius = Math::Clamp(diam * 0.5f, 0.007f, 0.028f);
             out.push_back(cv);
@@ -2531,6 +2557,9 @@ std::vector<RoRWorld::RopeCableVisual> RoRWorld::GetActiveRopeCables() const
         cv.posA = pA;
         cv.posB = pB;
         cv.kind = 1;
+        cv.owner = a->ar_instance_id;
+        cv.target = b->ar_instance_id;
+        cv.element = lk.hookIdx;
         cv.radius = 0.012f;
         out.push_back(cv);
     }
@@ -2691,17 +2720,107 @@ void RoRWorld::CalcHooksForActors(const int* actorIds, int count)
     }
 }
 
+int RoRWorld::FullPhysicsActor() const
+{
+    for (int i = 0; i < GetActorCount(); ++i)
+    {
+        const auto& a = m_actors[i];
+        if (a && a->ar_state == ActorState::LOCAL_SIMULATED && a->RequiresFullPhysics())
+            return i;
+    }
+    return -1;
+}
+
+int RoRWorld::SleepingCount() const
+{
+    int n = 0;
+    for (auto& a : m_actors) if (a && a->parked.sleeping) ++n;
+    return n;
+}
+
+void RoRWorld::WakeParkedActors()
+{
+    for (auto& a : m_actors) if (a) a->WakeParked();
+}
+
+// Only called for isolated components, after swept bounds and attachments have
+// been checked. The sleeping car remains in broad phase with its full geometry.
+bool RoRWorld::CanSkipParked(int index, float seconds)
+{
+    auto& a = *m_actors[index];
+    auto& park = a.parked;
+    const auto wake = [&a] { a.WakeParked(); return false; };
+    if (index == m_active_actor_idx || a.m_traffic || !a.ar_parking_brake || !a.ar_engine ||
+        a.IsEngineRunning() || a.IsStarterActive() || a.ar_num_wheels < 3 || a.RequiresFullPhysics() ||
+        a.ar_fire_intensity > 0 || a.ar_fire_risk > 0 || a.ar_fire_burn_rem > 0 || a.ar_exploded ||
+        a.ar_in_water || (m_has_water && a.ar_bounding_box.getMinimum().y <= m_water_line + .1f) ||
+        a.m_user_throttle > .001f || a.m_user_brake > .001f || a.ar_blinker_mode || a.ar_beacons_on ||
+        std::abs(a.ar_hydro_dir_command) > .001f || (m_node_grab.active && m_node_grab.actorIdx == index) ||
+        !m_collisions || m_collisions->snowField().active() || seconds > .051f)
+        return wake();
+    for (const auto& t : m_tethers)
+        if (t.active && !t.broken && (t.actorA == index || t.actorB == index)) return wake();
+    for (const auto& l : m_coupler_locks)
+        if ((l.armed || l.locked) && (l.actorA == index || l.actorB == index)) return wake();
+    for (const auto& h : m_hook_locks)
+        if (h.actorA == index || h.actorB == index) return wake();
+    if (a.HasMovingParts()) return wake();
+    if (a.GetSpeedMs() > .045f || a.GetUp().y < .98f) return wake();
+    // A settled soft tyre can have individual tread nodes oscillating at 1 m/s.
+    // Reject chassis motion independently and bound the whole rig's RMS speed.
+    float motion = 0;
+    for (int n = 0; n < a.ar_num_nodes; ++n)
+    {
+        const auto& node = a.ar_nodes[n];
+        const float v2 = node.Velocity.squaredLength();
+        if (v2 > (node.nd_tyre_node || node.nd_rim_node ? 4.f : .81f)) return wake();
+        motion += v2;
+    }
+    if (motion > .0225f * a.ar_num_nodes) return wake();
+
+    // Check support under every tyre, including removable collision boxes.
+    // A material/terrain rebuild also explicitly wakes all cars.
+    float supportY = 0;
+    for (int i = 0; i < a.ar_num_wheels; ++i)
+    {
+        const auto& w = a.ar_wheels[i];
+        if (w.wh_is_detached || !w.wh_axis_node_0 || !w.wh_axis_node_1 ||
+            std::abs(w.wh_speed) > .15f || (i < int(a.ar_wheel_punctured.size()) && a.ar_wheel_punctured[i]))
+            return wake();
+        bool contact = false;
+        for (int k = 0; k < w.wh_num_nodes; ++k)
+            if (w.wh_nodes[k] && w.wh_nodes[k]->nd_has_ground_contact) { contact = true; break; }
+        if (!contact) return wake();
+        const auto hub = .5f * (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition);
+        Vector3 normal;
+        float dist = 0;
+        ground_model_t* gm = nullptr;
+        if (!m_collisions->raycastDown(hub, -Vector3::UNIT_Y, w.wh_radius + .12f, dist, normal, gm) ||
+            normal.y < .9998f || dist < .60f * w.wh_radius) return wake();
+        if (!i) supportY = hub.y - dist;
+        if (std::abs(hub.y - dist - supportY) > .025f ||
+            (park.sleeping && std::abs(hub.y - dist - park.supportY) > .025f)) return wake();
+    }
+    const Vector3 pos = a.ar_nodes[0].AbsPosition;
+    if (!park.quietSeconds || (pos - park.anchor).squaredLength() > .0004f)
+    {
+        park.anchor = pos;
+        park.quietSeconds = 0;
+        park.supportY = supportY;
+        park.sleeping = false;
+    }
+    if (!park.sleeping)
+    {
+        park.quietSeconds += seconds;
+        park.sleeping = park.quietSeconds >= 1.0f;
+    }
+    return park.sleeping;
+}
+
 void RoRWorld::RefreshEffectiveStepDt()
 {
-    bool forceFull = false;
-    for (const auto& act : m_actors)
-    {
-        if (act && act->ar_state == ActorState::LOCAL_SIMULATED && act->RequiresFullPhysics())
-        {
-            forceFull = true;
-            break;
-        }
-    }
+    const bool forceFull = FullPhysicsActor() >= 0;
+    if (forceFull != m_force_full_physics) WakeParkedActors();
     m_force_full_physics = forceFull;
     m_step_dt = (m_physics_detail == 0 || m_force_full_physics) ? PHYSICS_DT : (1.0f / 120.0f);
 }
@@ -2710,6 +2829,7 @@ bool RoRWorld::RepairActorInPlaceStep(int actorIdx, float dtSec)
 {
     Actor* a = GetActorAt(actorIdx);
     if (!a || a->ar_state != ActorState::LOCAL_SIMULATED) return false;
+    a->WakeParked();
     return a->RepairInPlaceStep(dtSec);
 }
 
@@ -2719,7 +2839,10 @@ void RoRWorld::SetPhysicsDetail(int level)
     // Legacy saved values 1..4 map cleanly to LITE (1).
     const int next = (level > 0) ? 1 : 0;
     if (next != m_physics_detail)
+    {
+        WakeParkedActors();
         m_accumulator = 0.0;
+    }
     m_physics_detail = next;
     RefreshEffectiveStepDt();
     const bool useLite = (m_physics_detail != 0) && !m_force_full_physics;
@@ -2904,6 +3027,18 @@ void RoRWorld::RunSubsteps(int numSteps)
     int activeCompCount = 0;
     for (int ci = 0; ci < compCount; ++ci)
     {
+        // Never skip an actor sharing a swept component, even on the first
+        // frame of an impact. Static pins are checked by CanSkipParked.
+        if (compSize[ci] == 1)
+        {
+            const int id = compIds[ci][0];
+            Actor& a = *m_actors[id];
+            if (a.ar_state == ActorState::LOCAL_SIMULATED && CanSkipParked(id, batchTime))
+                continue;
+            if (a.ar_state != ActorState::LOCAL_SIMULATED) a.WakeParked();
+        }
+        else
+            for (int k = 0; k < compSize[ci]; ++k) m_actors[compIds[ci][k]]->WakeParked();
         bool hasLocal = false;
         for (int k = 0; k < compSize[ci]; ++k)
         {
