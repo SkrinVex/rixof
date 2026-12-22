@@ -116,7 +116,7 @@ func _run() -> void:
 			check(hands().source == {"L": "wheel", "R": "wheel"}, file + ": both hands on the wheel")
 			check(seen.angle > 200.0 and seen.moves > 0 and not seen.both and seen.off < 0.03, "%s: %d degrees, never lets go with both hands, off by %.3f" % [file, seen.angle, seen.off])
 			check(absf(hands().angle) < 5.0 and absf(hands().wheel.clock.L - 9.25) < 0.1 and absf(hands().wheel.clock.R - 2.75) < 0.1, "%s: hands come home on a straight road, wheel %.1f, %s" % [file, hands().angle, hands().wheel.clock])
-		var eye: Vector3 = occ.first_person_eye(sim.get_first_person_camera(0).pos, -game.sim_node.get_cabin_mount_for(0, Vector3.ZERO).transform.basis.z, Vector3.UP, game._dummy_rigs)
+		var eye: Vector3 = occ.first_person_eye(sim.get_first_person_camera(0).pos, -game.sim_node.get_cabin_mount_for(0, Vector3.ZERO).transform.basis.z, Vector3.UP, game._dummy_rigs, 0)
 		check(rig(0).eye_position().distance_to(eye) < 0.32, file + ": the driver camera is at the eyes, %.2f m" % rig(0).eye_position().distance_to(eye))
 
 	load_car("kurogane_s86_gt.truck")

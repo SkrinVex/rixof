@@ -29,6 +29,9 @@ func _draw() -> void:
 		"pause":
 			for x in [5, 14]:
 				draw_rect(Rect2(x, 3, 5, 18), ink)
+		"camera":
+			_line([Vector2(2, 7), Vector2(15, 7), Vector2(15, 18), Vector2(2, 18), Vector2(2, 7)])
+			draw_colored_polygon(PackedVector2Array([Vector2(16, 12.5), Vector2(22, 8), Vector2(22, 17)]), ink)
 		"play":
 			draw_colored_polygon(PackedVector2Array([Vector2(6, 3), Vector2(20, 12), Vector2(6, 21)]), ink)
 		"record":

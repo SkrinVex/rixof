@@ -15,6 +15,8 @@ const SEGMENTS := [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]
 const SEG_R := 80
 const SEG_N := 84
 const BASE := 0.0785 # from the foot to the middle of the screen
+const CORNERS := [Vector3(-0.09, 0.121, 0.0), Vector3(0.09, 0.121, 0.0), Vector3(-0.09, 0.119, -0.024), Vector3(0.09, 0.119, -0.024),
+	Vector3(-0.069, 0.078, -0.056), Vector3(0.069, 0.078, -0.056)]
 
 const SHADER := """
 shader_type spatial;
@@ -124,9 +126,13 @@ func _init() -> void:
 	show_values(0.0, 0.0, 1.0, 0, false)
 
 
+static func case_basis(cfg: Dictionary) -> Basis:
+	return (Basis(Vector3.UP, deg_to_rad(cfg.turn)) * Basis(Vector3.RIGHT, deg_to_rad(-cfg.tilt))).scaled(Vector3.ONE * float(cfg.size))
+
+
 func configure(cfg: Dictionary) -> void:
 	set_meta("cabin_offset", Vector3(cfg.x, cfg.y + cfg.lift, cfg.z))
-	pivot.basis = (Basis(Vector3.UP, deg_to_rad(cfg.turn)) * Basis(Vector3.RIGHT, deg_to_rad(-cfg.tilt))).scaled(Vector3.ONE * float(cfg.size))
+	pivot.basis = case_basis(cfg)
 	_screen.set_shader_parameter("accent", COLORS[int(cfg.color)])
 
 

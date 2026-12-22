@@ -569,6 +569,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
 	if main.btn_driver_in_cabin == null and main.tab_gameplay != null:
 		main.btn_driver_in_cabin = _gameplay_button("BtnDriverInCabin", func(): main.occupants.set_driver_enabled(not main.occupants.driver_enabled))
+	if main.btn_first_person == null and main.tab_gameplay != null:
+		main.btn_first_person = _gameplay_button("BtnFirstPerson", func(): main.cameras.set_driver_eyes(not main.occupants.driver_eyes))
 	if main.btn_live_repair == null and main.tab_gameplay != null:
 		main.btn_live_repair = Button.new()
 		main.btn_live_repair.name = "BtnLiveRepair"
@@ -1263,6 +1265,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_brake_reverses.text = Loc.t("BRAKE ENGAGES REVERSE: ", "ТОРМОЗ ВКЛЮЧАЕТ ЗАДНЮЮ: ") + (Loc.t("ON", "ВКЛ") if main.brake_reverses else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_driver_in_cabin != null:
 		main.btn_driver_in_cabin.text = Loc.t("DRIVER IN CABIN: ", "ВОДИТЕЛЬ В КАБИНЕ: ") + (Loc.t("ON", "ВКЛ") if main.occupants.driver_enabled else Loc.t("OFF", "ВЫКЛ"))
+	if main.btn_first_person != null:
+		main.btn_first_person.text = Loc.t("FIRST PERSON: ", "ВИД ИЗ САЛОНА: ") + (Loc.t("EYES OF THE DRIVER", "ГЛАЗАМИ ВОДИТЕЛЯ") if main.occupants.driver_eyes else Loc.t("CABIN CAMERA", "КАМЕРА САЛОНА"))
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")
 	if main.btn_analog_pedals != null:
 		main.btn_analog_pedals.text = "ANALOG GAS & BRAKE: " + ("ON" if main.analog_pedals else "OFF")
@@ -1366,13 +1370,9 @@ func _refresh_settings_labels() -> void:
 	main._update_touch_controls_visibility()
 	main._refresh_gamepad_labels()
 	_refresh_pc_controls_labels()
-	main.cam_btn.text = "ORBIT" if main.camera_mode == Main.View.ORBIT else "FREE CAM"
-	if main.camera_mode == Main.View.COCKPIT:
-		main.cam_btn.text = "FPV" if main.cockpit_index == 0 else "CAM %d" % (main.cockpit_index + 1)
-	elif main.camera_mode == Main.View.DUMMY:
-		main.cam_btn.text = "DUMMY"
-	elif main.camera_mode == Main.View.RAIL:
-		main.cam_btn.text = "RAIL"
+	main.cam_btn.text = main.cameras.short_title()
+	if main.fc_btn_speed != null:
+		main.fc_btn_speed.text = Loc.t("SPEED ", "СКОРОСТЬ ") + Main.FREECAM_SPEED_LABELS[main.freecam_speed_idx]
 
 	var v_cnt := main.player_vehicle_count()
 	var a_idx := main.sim_node.get_active_vehicle_index()

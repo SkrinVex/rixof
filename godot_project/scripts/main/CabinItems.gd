@@ -1,6 +1,6 @@
 extends RefCounted
-## Accessories in the cabin: installs the dash display, keeps its values live, lets the player drag it along the dash
-## and remembers it per vehicle.
+## Accessories in the cabin: installs the dash display and the dashcam, keeps the values live, lets the player drag them
+## and remembers them per vehicle.
 
 const PATH := "user://cabin_items.cfg"
 const REACH := 1.5 # metres from the eye where items may be placed
@@ -9,6 +9,7 @@ var main: Node
 var _store := ConfigFile.new()
 var _drag_id := -999
 var _drag_shift := Vector2.ZERO
+var _drag_what := "display"
 var _prop_shapes := {} # Mesh -> TriangleMesh
 var _view := [] # camera to return to after leaving the INTERIOR tab
 
@@ -19,8 +20,15 @@ func _init(m: Node) -> void:
 
 
 static func clean(raw: Variant) -> Dictionary:
-	var display := CabinDisplay.clean(raw.get("display") if raw is Dictionary else null)
-	return {} if display.is_empty() else {"display": display}
+	var out := {}
+	if raw is Dictionary:
+		var display := CabinDisplay.clean(raw.get("display"))
+		if not display.is_empty():
+			out["display"] = display
+		var cam := CabinCamera.clean(raw.get("camera"))
+		if not cam.is_empty():
+			out["camera"] = cam
+	return out
 
 
 # --- installed items ---------------------------------------------------------------------------------------------
@@ -29,29 +37,45 @@ func _slot(actor: int) -> Dictionary:
 	return main.vehicle_slots[actor] if actor >= 0 and actor < main.vehicle_slots.size() else {}
 
 
-func display_config(actor := -1) -> Dictionary:
+func _config(what: String, actor := -1) -> Dictionary:
 	var custom: Dictionary = _slot(actor if actor >= 0 else main.sim_node.get_active_vehicle_index()).get("custom", {})
-	return clean(custom.get("cabin")).get("display", {})
+	return clean(custom.get("cabin")).get(what, {})
 
 
-## Creates, moves or removes the display to match slot.custom.
+func display_config(actor := -1) -> Dictionary:
+	return _config("display", actor)
+
+
+func camera_config(actor := -1) -> Dictionary:
+	return _config("camera", actor)
+
+
+func camera_node(actor: int) -> CabinCamera:
+	return _slot(actor).get("cabin_camera")
+
+
+## Creates, moves or removes the items to match slot.custom.
 func apply(actor: int) -> void:
+	_apply_item(actor, "cabin_display", display_config(actor), CabinDisplay)
+	_apply_item(actor, "cabin_camera", camera_config(actor), CabinCamera)
+
+
+func _apply_item(actor: int, key: String, cfg: Dictionary, kind: GDScript) -> void:
 	var slot := _slot(actor)
 	if slot.is_empty():
 		return
-	var cfg := display_config(actor)
-	var node: CabinDisplay = slot.get("cabin_display")
+	var node: MeshInstance3D = slot.get(key)
 	if cfg.is_empty():
 		if node != null:
 			slot.prop_instances.erase(node)
 			node.queue_free()
-			slot.erase("cabin_display")
+			slot.erase(key)
 		return
 	if node == null:
-		node = CabinDisplay.new()
+		node = kind.new()
 		slot.root.add_child(node)
 		slot.prop_instances.append(node)
-		slot["cabin_display"] = node
+		slot[key] = node
 	node.configure(cfg)
 
 
@@ -63,6 +87,8 @@ func restore(actor: int) -> void:
 	var key := _key(slot)
 	if not key.is_empty() and _store.has_section_key("cabin", key):
 		slot.custom["cabin"] = clean(_store.get_value("cabin", key))
+		if slot.custom.cabin.has("display") and actor == main.sim_node.get_active_vehicle_index():
+			slot.custom.cabin.display = inside_glass(slot.custom.cabin.display)
 		apply(actor)
 		main._update_vehicle_lod_visibility()
 
@@ -72,11 +98,21 @@ func _key(slot: Dictionary) -> String:
 
 
 func set_display(cfg: Dictionary, remember := true) -> void:
+	_set_item("display", cfg, remember)
+
+
+func set_camera(cfg: Dictionary, remember := true) -> void:
+	_set_item("camera", cfg, remember)
+
+
+func _set_item(what: String, cfg: Dictionary, remember: bool) -> void:
 	var actor: int = main.sim_node.get_active_vehicle_index()
 	var slot := _slot(actor)
 	if slot.is_empty():
 		return
-	slot.custom["cabin"] = clean({"display": cfg})
+	var all := clean(slot.custom.get("cabin"))
+	all[what] = cfg
+	slot.custom["cabin"] = clean(all)
 	apply(actor)
 	main._update_vehicle_lod_visibility()
 	main._update_all_vehicle_visuals()
@@ -188,28 +224,91 @@ func default_config() -> Dictionary:
 			top = p.y
 			cfg.y = p.y
 			cfg.z = z - 0.03
+	return inside_glass(cfg)
+
+
+## Moves a display that pokes through the windscreen toward the driver until the whole case is inside.
+func inside_glass(cfg: Dictionary) -> Dictionary:
+	if cfg.is_empty() or not available():
+		return cfg
+	var eye: Transform3D = main.sim_node.get_cabin_mount_for(main.sim_node.get_active_vehicle_index(), Vector3.ZERO).transform
+	var body := CabinDisplay.case_basis(cfg)
+	var out := cfg.duplicate()
+	for step in 24:
+		var at := Vector3(out.x, out.y + out.lift, out.z)
+		if not CabinDisplay.CORNERS.any(func(c: Vector3) -> bool: return _behind_glass(eye.origin, eye * (at + body * c))):
+			return out
+		out.z += 0.02
+		if out.z > -0.35: # that is no longer the dash: leave it to the player
+			break
 	return cfg
 
 
+## Ready places for the dashcam: "road" and "driver" at the top of the windscreen, "behind" between the seats.
+func camera_preset(place: String) -> Dictionary:
+	var actor: int = main.sim_node.get_active_vehicle_index()
+	var eye: Transform3D = main.sim_node.get_cabin_mount_for(actor, Vector3.ZERO).transform
+	var middle: float = -(eye.origin - main.sim_node.get_vehicle_position()).dot(eye.basis.x)
+	if absf(middle) > 1.2:
+		middle = 0.0
+	var shown := display_config()
+	if place != "behind" and not shown.is_empty() and absf(shown.x - middle) < 0.2: # not with the display in the picture
+		middle = shown.x + (0.2 if shown.x > 0.0 else -0.2)
+	# As far forward as the windscreen lets it, in sight of the driver's seat; the mirror may be in the way higher up.
+	var at := Vector3(middle, 0.05, -0.35)
+	var heights := [0.1, 0.05, 0.0, 0.15]
+	var depth := [-0.9, -0.35]
+	if place == "behind":
+		at = Vector3(middle, 0.05, 0.4)
+		heights = [0.1, 0.05]
+		depth = [0.9, 0.4]
+	var steps := 11
+	for i in steps * heights.size():
+		@warning_ignore("integer_division")
+		var try := Vector3(middle, heights[i % heights.size()], lerpf(depth[0], depth[1], float(i / heights.size()) / (steps - 1)))
+		var to := eye * try
+		var dir := (to - eye.origin).normalized()
+		if not _behind_glass(eye.origin, to + dir * 0.06) and _surface(eye.origin + dir * 0.12, dir, eye.origin.distance_to(to) - 0.07).is_empty():
+			at = try
+			break
+	var cfg := CabinCamera.clean({"x": at.x, "y": at.y, "z": at.z, "tilt": -2.0})
+	if place == "driver":
+		var look := Vector3(0, -0.12, 0.05) - at
+		cfg.turn = rad_to_deg(atan2(look.x, -look.z))
+		cfg.tilt = rad_to_deg(atan2(look.y, Vector2(look.x, look.z).length()))
+		cfg.fov = 80.0
+	elif place == "behind":
+		cfg.tilt = -8.0
+	return CabinCamera.clean(cfg)
+
+
 func press(screen: Vector2, id: int) -> bool:
-	if _drag_id != -999 or main.configurator_ui == null or not main.configurator_ui.is_interior_open():
+	if _drag_id != -999 or main.configurator_ui == null or not main.configurator_ui.is_interior_open() or main.camera_mode == Main.View.ITEM:
 		return false
-	var node: CabinDisplay = _slot(main.sim_node.get_active_vehicle_index()).get("cabin_display")
-	if node == null or not node.is_visible_in_tree() or main.camera.is_position_behind(node.global_position):
-		return false
-	var middle: Vector2 = main.camera.unproject_position(node.pivot.global_transform * Vector3(0, CabinDisplay.BASE, 0))
-	var edge: Vector2 = main.camera.unproject_position(node.pivot.global_transform * Vector3(0.09, CabinDisplay.BASE, 0))
-	if middle.distance_to(screen) > maxf(56.0, middle.distance_to(edge) * 1.3):
+	var slot := _slot(main.sim_node.get_active_vehicle_index())
+	var best := INF
+	for key: String in ["cabin_display", "cabin_camera"]:
+		var node: Node3D = slot.get(key)
+		if node == null or not node.is_visible_in_tree() or main.camera.is_position_behind(node.global_position):
+			continue
+		var up := Vector3(0, CabinDisplay.BASE if key == "cabin_display" else 0.0, 0)
+		var wide := 0.09 if key == "cabin_display" else 0.04
+		var middle: Vector2 = main.camera.unproject_position(node.pivot.global_transform * up)
+		var edge: Vector2 = main.camera.unproject_position(node.pivot.global_transform * (up + Vector3(wide, 0, 0)))
+		if middle.distance_to(screen) < minf(best, maxf(56.0, middle.distance_to(edge) * 1.3)):
+			best = middle.distance_to(screen)
+			_drag_what = key.trim_prefix("cabin_")
+			_drag_shift = main.camera.unproject_position(node.global_position) - screen
+	if best == INF:
 		return false
 	_drag_id = id
-	_drag_shift = main.camera.unproject_position(node.global_position) - screen
 	return true
 
 
 func drag(screen: Vector2, id: int) -> bool:
 	if id != _drag_id:
 		return false
-	var cfg := display_config()
+	var cfg := _config(_drag_what)
 	if cfg.is_empty():
 		_drag_id = -999
 		return true
@@ -218,7 +317,7 @@ func drag(screen: Vector2, id: int) -> bool:
 	var dir: Vector3 = main.camera.project_ray_normal(screen + _drag_shift)
 	var here := Vector3(cfg.x, cfg.y, cfg.z)
 	var mount: Transform3D = main.sim_node.get_cabin_mount_for(actor, here).transform
-	var hit := _surface(from, dir, REACH)
+	var hit := _surface(from, dir, REACH) if _drag_what == "display" else {} # the camera hangs in the air
 	var target: Vector3
 	if not hit.is_empty() and not _behind_glass(from, hit.pos + mount.basis.y * 0.02):
 		# On a steep surface keep the case in front of it instead of half inside.
@@ -226,17 +325,19 @@ func drag(screen: Vector2, id: int) -> bool:
 		# Back along the view ray, so it stays under the finger.
 		target = hit.pos - dir * (0.07 * float(cfg.size) * steep / maxf(-(hit.normal as Vector3).dot(dir), 0.5))
 	else: # over glass or outside: slide in the plane it is in now
-		var facing: float = dir.dot(-mount.basis.z)
-		if facing < 0.2:
+		var plane: Vector3 = -mount.basis.z
+		if _drag_what == "camera" and absf(dir.dot(plane)) < 0.5: # beside or above the driver: across the view
+			plane = -main.camera.global_basis.z
+		if absf(dir.dot(plane)) < 0.2:
 			return true
-		target = from + dir * ((mount.origin - from).dot(-mount.basis.z) / facing)
+		target = from + dir * ((mount.origin - from).dot(plane) / dir.dot(plane))
 	var at := here + mount.basis.inverse() * (target - mount.origin)
 	if at.length() > REACH:
 		return true
 	cfg.x = at.x
 	cfg.y = at.y
 	cfg.z = at.z
-	set_display(cfg, false)
+	_set_item(_drag_what, inside_glass(cfg) if _drag_what == "display" else cfg, false)
 	return true
 
 
@@ -265,10 +366,20 @@ func show_cabin(on: bool) -> void:
 			main.cam_orbit_pitch = 0.12
 	else:
 		release(_drag_id)
-		if main.camera_mode == Main.View.COCKPIT and _view[0] != Main.View.COCKPIT:
+		if main.camera_mode in [Main.View.COCKPIT, Main.View.ITEM] and _view[0] != main.camera_mode:
 			main.camera_mode = _view[0]
 			main.cam_orbit_yaw = _view[1]
 			main.cam_orbit_pitch = _view[2]
 		_view = []
+	main._refresh_settings_labels()
+	main._update_vehicle_lod_visibility()
+
+
+## Through the dashcam and back to the seat, without leaving the tab.
+func look_through(on: bool) -> void:
+	main.camera_mode = Main.View.ITEM if on else Main.View.COCKPIT
+	main.cockpit_index = 0
+	main.cam_orbit_yaw = 0.0 if on else 0.12
+	main.cam_orbit_pitch = 0.0 if on else 0.12
 	main._refresh_settings_labels()
 	main._update_vehicle_lod_visibility()

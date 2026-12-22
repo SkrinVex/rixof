@@ -19,6 +19,7 @@ const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
+var cameras := preload("res://scripts/main/Cameras.gd").new(self)
 var car_parts := preload("res://scripts/main/CarParts.gd").new(self)
 var occupants := preload("res://scripts/main/Occupants.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
@@ -72,7 +73,7 @@ var _sandbox_panels := SANDBOX_PANELS_SCRIPT.new(self)
 const UI_SETUP_SCRIPT := preload("res://scripts/main/UiSetup.gd")
 var _ui_setup := UI_SETUP_SCRIPT.new(self)
 
-enum View { ORBIT, COCKPIT, RAIL, FREE, DUMMY }
+enum View { ORBIT, COCKPIT, RAIL, FREE, DUMMY, ITEM } # ITEM: through the dashcam
 const OVERLAY_MODES := ["All + Stress", "Shocks & Hydros", "Hidden", "X-Ray + Telemetry", "Skeleton + Telemetry"]
 const MAX_VEHICLES := 10 # must match RoRWorld::MAX_WORLD_ACTORS
 const TOUCH_JOYSTICK_SCRIPT := preload("res://scripts/TouchJoystick.gd")
@@ -384,6 +385,7 @@ var gearbox_mode: int = 0 # 0=AUTO, 1=SEMI-AUTO (own gears, automatic clutch), 2
 var brake_reverses := false # holding the brake at a standstill engages reverse (upstream "arcade controls")
 var btn_brake_reverses: Button
 var btn_driver_in_cabin: Button
+var btn_first_person: Button
 var auto_start_engine: bool = true
 # 0 = VSync (display refresh rate, no tearing, lowest power on phones)
 const FRAME_LIMITS := [0, 30, 60, 120, 240]
@@ -807,12 +809,12 @@ var is_reverse_engaged: bool = false
 var last_frame_time_ms: float = 0.0
 
 # Free Camera (camera_mode == View.FREE) + Precision Vehicle Lift / Place (RoR Backspace-style)
-const FREECAM_SPEEDS := [12.0, 36.0, 95.0]
-const FREECAM_SPEED_LABELS := ["1x", "3x", "8x"]
+const FREECAM_SPEEDS := [0.6, 1.2, 3.0, 6.0, 12.0, 36.0, 95.0]
+const FREECAM_SPEED_LABELS := ["0.05x", "0.1x", "0.25x", "0.5x", "1x", "3x", "8x"]
 var freecam_pos: Vector3 = Vector3.ZERO
 var freecam_yaw: float = 0.0
 var freecam_pitch: float = -0.15
-var freecam_speed_idx: int = 1
+var freecam_speed_idx: int = 4
 var _pending_spawn_at_freecam: bool = false
 var _pending_spawn_pos: Vector3 = Vector3.ZERO
 var _pending_spawn_yaw: float = 0.0
@@ -1689,11 +1691,28 @@ static func ror_camera_mode_visible(mode: int, viewing_from_cinecam: bool, cinec
 		return not viewing_from_cinecam
 	return viewing_from_cinecam and cinecam_idx == mode
 
+func _sync_lod_to_view() -> void:
+	if _lod_in_cockpit != _in_cabin_view() or (_lod_in_cockpit and _lod_cockpit_index != (cockpit_index if camera_mode == View.COCKPIT else 0)):
+		_update_vehicle_lod_visibility()
+
+## The vehicle the view belongs to.
+func view_actor() -> int:
+	return replay._focus if replay.active else sim_node.get_active_vehicle_index()
+
+## The view is inside the cabin: the cockpit cameras, everybody on board, the dashcam.
+func _in_cabin_view() -> bool:
+	if is_walking:
+		return false
+	if camera_mode == View.DUMMY:
+		return not bool(_get_dummy_state_by_id(_dummy_cam_id).get("ejected", false))
+	return camera_mode in [View.COCKPIT, View.ITEM]
+
 func _update_vehicle_lod_visibility() -> void:
 	if sim_node == null:
 		return
-	var active_idx := sim_node.get_active_vehicle_index()
-	var in_cockpit := (camera_mode == View.COCKPIT) and not is_walking
+	var active_idx := view_actor()
+	var in_cockpit := _in_cabin_view()
+	var cockpit_index := self.cockpit_index if camera_mode == View.COCKPIT else 0
 	_lod_in_cockpit = in_cockpit
 	_lod_cockpit_index = cockpit_index
 	var show_dash := in_cockpit and active_idx >= 0 and active_idx < vehicle_slots.size() and bool(vehicle_slots[active_idx].get("has_dashboard", false))
@@ -2185,7 +2204,7 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 		_dummy_root = Node3D.new()
 		_dummy_root.name = "CrashDummiesRoot"
 		add_child(_dummy_root)
-	var active_ai: int = sim_node.get_active_vehicle_index()
+	var active_ai := view_actor()
 	var seen_ids := {}
 	var dt := get_process_delta_time() * (time_scale if replay_states == null else 1.0) if not physics_frozen or replay_states != null else 0.0
 	for st in _dummy_cached_states:
@@ -2212,7 +2231,7 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 ## The cockpit camera looks out of this person's head (a hood camera does not).
 func _cockpit_eye_near(st: Dictionary) -> bool:
 	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
-	return nodes.size() >= 12 and Vector3(sim_node.get_first_person_camera(cockpit_index).get("pos", Vector3.INF)).distance_to(nodes[3]) < 0.55
+	return nodes.size() >= 12 and Vector3((replay.cockpit if replay.active else sim_node.get_first_person_camera(cockpit_index)).get("pos", Vector3.INF)).distance_to(nodes[3]) < 0.55
 
 ## lens_only: rigidly moved traffic cars. Lamp lens materials only; the shader-space glow uses
 ## world positions that would trail a car that is not re-skinned, so it is switched off.
@@ -3795,6 +3814,7 @@ func _toggle_radial_menu(show_menu: bool) -> void:
 		_clear_all_touch_inputs()
 	radial_menu.visible = show_menu
 	if show_menu:
+		cameras.close()
 		slowmo_dropdown.visible = false
 		signals_dropdown.visible = false
 		radial_menu.reset_to_root()
@@ -4718,6 +4738,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 				return true
 	if slowmo_dropdown.visible and slowmo_dropdown.get_global_rect().has_point(pos):
 		return true
+	if cameras.covers(pos):
+		return true
 	if signals_dropdown.visible and signals_dropdown.get_global_rect().has_point(pos):
 		return true
 	if vehicle_panel.visible and vehicle_panel.get_global_rect().has_point(pos):
@@ -4857,7 +4879,7 @@ func _menu_scope() -> Control:
 				return mp_ui._pw_backdrop
 			return mp_ui
 	if not radial_menu.visible:
-		for panel in [skin_picker, commands_panel, vehicle_panel, couplers_panel, slowmo_dropdown, signals_dropdown]:
+		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, slowmo_dropdown, signals_dropdown]:
 			if is_instance_valid(panel) and panel.is_visible_in_tree():
 				return panel
 	return null
@@ -4957,7 +4979,12 @@ func _input(event: InputEvent) -> void:
 			_release_horn()
 		elif event.keycode == KEY_L:
 			_live_repair_holding = false
+	cameras.watch(event)
 	if replay.active:
+		if cameras.is_open() and touch_scroll != null and (touch_scroll.is_replaying() or touch_scroll.handle_input(event)):
+			if not touch_scroll.is_replaying():
+				get_viewport().set_input_as_handled()
+			return
 		if replay.handle_input(event):
 			get_viewport().set_input_as_handled()
 		return
@@ -5083,7 +5110,7 @@ func _input(event: InputEvent) -> void:
 				JOY_BUTTON_A:
 					sim_node.toggle_parking_brake()
 				JOY_BUTTON_Y:
-					_cycle_camera()
+					cameras.pad_button(jb.device, JOY_BUTTON_Y)
 				JOY_BUTTON_B:
 					if gamepad_layout == 0 and gearbox_mode > 0:
 						sim_node.shift_up()
@@ -5278,6 +5305,8 @@ func _input(event: InputEvent) -> void:
 			elif move_vehicle_mode and ke.keycode == KEY_L:
 				sim_node.move_active_vehicle(Vector3.ZERO, 0.0, true)
 				_update_all_vehicle_visuals()
+			elif ke.keycode == KEY_C and ke.alt_pressed and not move_vehicle_mode:
+				cameras.open_list()
 			elif ke.keycode == KEY_C and ke.shift_pressed:
 				if camera_mode == View.FREE:
 					_exit_freecam()
@@ -5554,7 +5583,7 @@ func _apply_camera_drag(rel: Vector2) -> void:
 		var closed := points.size() > 2 and points[0].distance_to(points[-1]) < 1.0
 		rail_position = fposmod(position_on_rail, 1.0) if closed else clampf(position_on_rail, 0.0, 1.0)
 		cam_orbit_pitch = clampf(cam_orbit_pitch + rel.y * 0.0055, -0.35, 1.48)
-	elif camera_mode == View.COCKPIT or camera_mode == View.DUMMY:
+	elif camera_mode in [View.COCKPIT, View.DUMMY, View.ITEM]:
 		# FPV cockpit / Dummy Head-Cam look: full vertical pitch + realistic yaw
 		cam_orbit_yaw = clampf(cam_orbit_yaw - rel.x * 0.0055, -3.05, 3.05)
 		cam_orbit_pitch = clampf(cam_orbit_pitch + rel.y * 0.0050, -0.85, 0.95)
@@ -5620,7 +5649,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
-	var is_hud_popup := m_scope != null and m_scope in [skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, slowmo_dropdown, signals_dropdown]
+	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, slowmo_dropdown, signals_dropdown]
 	# Never block touch/keyboard driving while compact HUD popups (Lights, Engine, SlowMo, Commands, Couplers) are open!
 	if photo_mode_active or (m_scope != null and (not is_hud_popup or using_gamepad_hud)) or (get_viewport().gui_get_focus_owner() is LineEdit):
 		sim_node.set_throttle(0.0)
@@ -5733,29 +5762,127 @@ func _highlight_pad(pad: Control, active: bool, active_col: Color = Color(1.0, 0
 			sb.bg_color = col
 
 func _cycle_camera() -> void:
-	if camera_mode == View.FREE:
-		_exit_freecam()
-		return
-	if camera_mode == View.ORBIT:
-		camera_mode = View.COCKPIT
-		cockpit_index = 0
-	elif camera_mode == View.COCKPIT and cockpit_index + 1 < sim_node.get_cockpit_camera_count():
-		cockpit_index += 1
-	elif camera_mode == View.COCKPIT and _find_first_dummy_for_active(true) >= 0:
-		camera_mode = View.DUMMY
-		_dummy_cam_id = _find_first_dummy_for_active(true)
-	elif (camera_mode == View.COCKPIT or camera_mode == View.DUMMY) and not sim_node.get_camera_rail().is_empty():
-		camera_mode = View.RAIL
-		rail_position = 0.5
+	cameras.next()
+
+func set_freecam_speed(idx: int) -> void:
+	freecam_speed_idx = posmod(idx, FREECAM_SPEEDS.size())
+	fc_btn_speed.text = Loc.t("SPEED ", "СКОРОСТЬ ") + FREECAM_SPEED_LABELS[freecam_speed_idx]
+	_save_persistent_settings()
+
+## Out of the head of a person: st is the live or the recorded state.
+func _place_dummy_camera(dst: Dictionary, pos: Vector3, dir: Vector3) -> void:
+	var h_nodes: PackedVector3Array = dst.get("nodes", PackedVector3Array())
+	var h_pos: Vector3 = dst.get("head_pos", h_nodes[3] if h_nodes.size() > 3 else pos + Vector3(0.0, 1.1, 0.0)) # a replay has no head_pos
+	var h_fwd: Vector3 = Vector3(dst.get("head_fwd", dir)).normalized()
+	var h_up: Vector3 = Vector3(dst.get("head_up", Vector3.UP)).normalized()
+	if h_fwd.length_squared() < 0.01: h_fwd = dir
+	if h_up.length_squared() < 0.01: h_up = Vector3.UP
+	var h_right := h_fwd.cross(h_up)
+	if h_right.length_squared() < 0.01: h_right = Vector3.RIGHT
+	else: h_right = h_right.normalized()
+	h_up = h_right.cross(h_fwd).normalized()
+
+	# True 6-DOF ragdoll head camera: zero artificial horizon dampening so every bump, turn G-force,
+	# crash whiplash & unbuckled airborne tumble is felt directly through the dummy's eyes!
+	var look_yaw := clampf(cam_orbit_yaw, -2.35, 2.35)
+	var look_pitch := clampf(cam_orbit_pitch, -1.15, 0.95)
+	var eye_pos := h_pos + h_fwd * 0.095 + h_up * 0.025
+	var eyes: OccupantRig = _dummy_rigs.get(_dummy_cam_id)
+	if is_instance_valid(eyes) and eyes.is_human:
+		eye_pos = eyes.eye_position() + h_fwd * 0.03
+	var look_dir := h_fwd.rotated(h_up, look_yaw)
+	var look_right := look_dir.cross(h_up)
+	if look_right.length_squared() < 0.01: look_right = h_right
+	else: look_right = look_right.normalized()
+	look_dir = look_dir.rotated(look_right, -look_pitch).normalized()
+
+	var is_ej := bool(dst.get("ejected", false))
+	_last_fpv_window_open = 1.0 if is_ej else 0.0
+	_last_cam_dist = 1.2 if not is_ej else eye_pos.distance_to(pos)
+	camera.near = 0.025
+	camera.fov = clampf(camera_fov_cockpit, 55.0, 115.0)
+	eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.14)
+	camera.global_position = eye_pos
+	camera.look_at(eye_pos + look_dir * 10.0, h_up)
+
+## First Person cockpit camera (BeamNG Driver camera: horizon-stabilized upright head + lean-out-window!)
+func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
+	var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
+	var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
+	var car_up: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
+	if cockpit_index == 0:
+		eye_pos = occupants.first_person_eye(eye_pos, fwd, car_up, _dummy_rigs, view_actor())
+	if fwd.length_squared() < 0.01: fwd = Vector3(-1, 0, 0)
+	if car_up.length_squared() < 0.01: car_up = Vector3.UP
+	var car_right := fwd.cross(car_up).normalized()
+	if car_right.length_squared() < 0.01: car_right = Vector3(0, 0, -1)
+	car_up = car_right.cross(fwd).normalized()
+
+	# BeamNG-style Driver head horizon stabilization:
+	# When upright (car_up.y > 0.30), blend head_up ~78% toward world UP so turning your head left/right
+	# or cornering body roll NEVER feels like lying on your side ("боком"), while smoothly yielding to
+	# car_up during rollovers / upside-down flips!
+	var upright_w := smoothstep(0.20, 0.68, car_up.y)
+	var head_up := car_up.lerp(Vector3.UP, 0.78 * upright_w)
+	if head_up.length_squared() < 0.01:
+		head_up = car_up
 	else:
-		camera_mode = View.ORBIT
-		orbit_velocity = Vector3.ZERO
-		smoothed_cam_target = sim_node.get_orbit_center()
-	cam_orbit_yaw = 0.0
-	cam_orbit_pitch = occupants.first_person_pitch() if camera_mode == View.COCKPIT else 0.04 if camera_mode == View.DUMMY else 0.22
-	_cam_manual_hold = 0.0
-	_cam_reverse_active = false
-	_refresh_settings_labels()
+		head_up = head_up.normalized()
+	# Project forward cleanly onto the stabilized head plane (preserving subtle 45% road-slope pitch)
+	var fwd_horiz := fwd - head_up * fwd.dot(head_up)
+	if fwd_horiz.length_squared() < 0.01:
+		fwd_horiz = fwd
+	else:
+		fwd_horiz = fwd_horiz.normalized()
+	var base_fwd := fwd_horiz.lerp(fwd, 0.45 + 0.55 * (1.0 - upright_w)).normalized()
+	var right_vec := base_fwd.cross(head_up).normalized()
+	if right_vec.length_squared() < 0.01: right_vec = car_right
+
+	# Auto-detect LHD vs RHD driver side purely from cinecam seat position relative to vehicle center!
+	var seat_lateral := (eye_pos - pos).dot(car_right)
+	var driver_is_left := (seat_lateral <= 0.0)
+	var min_yaw := -2.18 if driver_is_left else -3.05
+	var max_yaw := 3.05 if driver_is_left else 2.18
+	cam_orbit_yaw = clampf(cam_orbit_yaw, min_yaw, max_yaw)
+	var look_yaw := cam_orbit_yaw
+	var look_pitch := clampf(cam_orbit_pitch, -0.85, 0.95)
+
+	# BeamNG-style lean out driver side window ONLY when turning far back past ~85 deg toward the window!
+	var window_yaw := look_yaw if driver_is_left else -look_yaw
+	var lean_t := 0.0
+	if cockpit_index == 0 and window_yaw > 1.50:
+		lean_t = smoothstep(1.50, 2.35, window_yaw)
+		var out_dir := -car_right if driver_is_left else car_right
+		eye_pos += out_dir * (0.44 * lean_t) + head_up * (0.04 * lean_t) - fwd * (0.06 * lean_t)
+	# Authentic closed-cabin acoustics: turning your head inside the closed cabin NEVER un-muffles audio!
+	# Exterior sound opens ONLY when actually leaning out the window (or when doors/glass open/break via door_open_frac).
+	_last_fpv_window_open = smoothstep(0.45, 0.95, lean_t)
+	_last_cam_dist = 1.6
+
+	var look_dir := base_fwd.rotated(head_up, look_yaw)
+	var look_right := look_dir.cross(head_up).normalized()
+	if look_right.length_squared() < 0.01: look_right = right_vec
+	look_dir = look_dir.rotated(look_right, -look_pitch)
+
+	camera.near = 0.025
+	camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
+	eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
+	camera.global_position = eye_pos
+	camera.look_at(eye_pos + look_dir * 10.0, head_up)
+
+## Through the dashcam; dragging turns it a little. False when the vehicle has none.
+func _place_item_camera() -> bool:
+	var node := cabin_items.camera_node(view_actor())
+	if node == null:
+		return false
+	cam_orbit_yaw = clampf(cam_orbit_yaw, -1.2, 1.2)
+	cam_orbit_pitch = clampf(cam_orbit_pitch, -0.8, 0.8)
+	_last_fpv_window_open = 0.0
+	_last_cam_dist = 1.2
+	camera.near = 0.02
+	camera.fov = node.fov
+	camera.global_transform = node.lens.global_transform.orthonormalized() * Transform3D(Basis.from_euler(Vector3(-cam_orbit_pitch, cam_orbit_yaw, 0.0), EULER_ORDER_YXZ), Vector3.ZERO)
+	return true
 
 func _update_camera(delta: float) -> void:
 	if is_walking and app_state == AppState.PLAYING:
@@ -5790,105 +5917,19 @@ func _update_camera(delta: float) -> void:
 				_dummy_cam_id = fallback_id
 				dst = _get_dummy_state_by_id(_dummy_cam_id)
 		if not dst.is_empty():
-			var h_pos: Vector3 = dst.get("head_pos", pos + Vector3(0.0, 1.1, 0.0))
-			var h_fwd: Vector3 = Vector3(dst.get("head_fwd", dir)).normalized()
-			var h_up: Vector3 = Vector3(dst.get("head_up", Vector3.UP)).normalized()
-			if h_fwd.length_squared() < 0.01: h_fwd = dir
-			if h_up.length_squared() < 0.01: h_up = Vector3.UP
-			var h_right := h_fwd.cross(h_up)
-			if h_right.length_squared() < 0.01: h_right = Vector3.RIGHT
-			else: h_right = h_right.normalized()
-			h_up = h_right.cross(h_fwd).normalized()
-
-			# True 6-DOF ragdoll head camera: zero artificial horizon dampening so every bump, turn G-force,
-			# crash whiplash & unbuckled airborne tumble is felt directly through the dummy's eyes!
-			var look_yaw := clampf(cam_orbit_yaw, -2.35, 2.35)
-			var look_pitch := clampf(cam_orbit_pitch, -1.15, 0.95)
-			var eye_pos := h_pos + h_fwd * 0.095 + h_up * 0.025
-			var eyes: OccupantRig = _dummy_rigs.get(_dummy_cam_id)
-			if is_instance_valid(eyes) and eyes.is_human:
-				eye_pos = eyes.eye_position() + h_fwd * 0.03
-			var look_dir := h_fwd.rotated(h_up, look_yaw)
-			var look_right := look_dir.cross(h_up)
-			if look_right.length_squared() < 0.01: look_right = h_right
-			else: look_right = look_right.normalized()
-			look_dir = look_dir.rotated(look_right, -look_pitch).normalized()
-
-			var is_ej := bool(dst.get("ejected", false))
-			_last_fpv_window_open = 1.0 if is_ej else 0.0
-			_last_cam_dist = 1.2 if not is_ej else eye_pos.distance_to(pos)
-			camera.fov = clampf(camera_fov_cockpit, 55.0, 115.0)
-			eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.14)
-			camera.global_position = eye_pos
-			camera.look_at(eye_pos + look_dir * 10.0, h_up)
+			_place_dummy_camera(dst, pos, dir)
 			return
 		else:
 			camera_mode = View.ORBIT
 
+	if camera_mode == View.ITEM and (app_state == AppState.PLAYING or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED])):
+		if _place_item_camera():
+			return
+		camera_mode = View.ORBIT
+		_refresh_settings_labels()
+
 	if camera_mode == View.COCKPIT and (app_state == AppState.PLAYING or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED])): # First Person cockpit camera (BeamNG Driver camera: horizon-stabilized upright head + lean-out-window!)
-		var fpv: Dictionary = sim_node.get_first_person_camera(cockpit_index)
-		var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
-		var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
-		var car_up: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
-		if cockpit_index == 0:
-			eye_pos = occupants.first_person_eye(eye_pos, fwd, car_up, _dummy_rigs)
-		if fwd.length_squared() < 0.01: fwd = Vector3(-1, 0, 0)
-		if car_up.length_squared() < 0.01: car_up = Vector3.UP
-		var car_right := fwd.cross(car_up).normalized()
-		if car_right.length_squared() < 0.01: car_right = Vector3(0, 0, -1)
-		car_up = car_right.cross(fwd).normalized()
-
-		# BeamNG-style Driver head horizon stabilization:
-		# When upright (car_up.y > 0.30), blend head_up ~78% toward world UP so turning your head left/right
-		# or cornering body roll NEVER feels like lying on your side ("боком"), while smoothly yielding to
-		# car_up during rollovers / upside-down flips!
-		var upright_w := smoothstep(0.20, 0.68, car_up.y)
-		var head_up := car_up.lerp(Vector3.UP, 0.78 * upright_w)
-		if head_up.length_squared() < 0.01:
-			head_up = car_up
-		else:
-			head_up = head_up.normalized()
-		# Project forward cleanly onto the stabilized head plane (preserving subtle 45% road-slope pitch)
-		var fwd_horiz := fwd - head_up * fwd.dot(head_up)
-		if fwd_horiz.length_squared() < 0.01:
-			fwd_horiz = fwd
-		else:
-			fwd_horiz = fwd_horiz.normalized()
-		var base_fwd := fwd_horiz.lerp(fwd, 0.45 + 0.55 * (1.0 - upright_w)).normalized()
-		var right_vec := base_fwd.cross(head_up).normalized()
-		if right_vec.length_squared() < 0.01: right_vec = car_right
-
-		# Auto-detect LHD vs RHD driver side purely from cinecam seat position relative to vehicle center!
-		var seat_lateral := (eye_pos - pos).dot(car_right)
-		var driver_is_left := (seat_lateral <= 0.0)
-		var min_yaw := -2.18 if driver_is_left else -3.05
-		var max_yaw := 3.05 if driver_is_left else 2.18
-		cam_orbit_yaw = clampf(cam_orbit_yaw, min_yaw, max_yaw)
-		var look_yaw := cam_orbit_yaw
-		var look_pitch := clampf(cam_orbit_pitch, -0.85, 0.95)
-
-		# BeamNG-style lean out driver side window ONLY when turning far back past ~85 deg toward the window!
-		var window_yaw := look_yaw if driver_is_left else -look_yaw
-		var lean_t := 0.0
-		if cockpit_index == 0 and window_yaw > 1.50:
-			lean_t = smoothstep(1.50, 2.35, window_yaw)
-			var out_dir := -car_right if driver_is_left else car_right
-			eye_pos += out_dir * (0.44 * lean_t) + head_up * (0.04 * lean_t) - fwd * (0.06 * lean_t)
-		# Authentic closed-cabin acoustics: turning your head inside the closed cabin NEVER un-muffles audio!
-		# Exterior sound opens ONLY when actually leaning out the window (or when doors/glass open/break via door_open_frac).
-		_last_fpv_window_open = smoothstep(0.45, 0.95, lean_t)
-		_last_cam_dist = 1.6
-
-		var look_dir := base_fwd.rotated(head_up, look_yaw)
-		var look_right := look_dir.cross(head_up).normalized()
-		if look_right.length_squared() < 0.01: look_right = right_vec
-		look_dir = look_dir.rotated(look_right, -look_pitch)
-
-		camera.near = 0.025
-		camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
-		eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
-		camera.global_position = eye_pos
-		camera.look_at(eye_pos + look_dir * 10.0, head_up)
+		_place_cockpit_camera(sim_node.get_first_person_camera(cockpit_index), pos, dir)
 		return
 
 	_last_fpv_window_open = 0.0
@@ -6193,14 +6234,14 @@ func _process(delta: float) -> void:
 			_photo_flash_timer = maxf(0.0, _photo_flash_timer - delta)
 			photo_flash_rect.color.a = clampf(_photo_flash_timer / 0.28, 0.0, 1.0) * 0.85
 			photo_flash_rect.visible = _photo_flash_timer > 0.005
-		if _lod_in_cockpit != (camera_mode == View.COCKPIT and not is_walking) or (_lod_in_cockpit and _lod_cockpit_index != cockpit_index):
-			_update_vehicle_lod_visibility()
-		vehicle_audio.update_from_telemetry(t, time_scale, delta, camera_mode == View.COCKPIT)
+		_sync_lod_to_view()
+		var in_cabin := _in_cabin_view()
+		vehicle_audio.update_from_telemetry(t, time_scale, delta, in_cabin)
 		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
 		_last_cam_dist = cam_d
 		var open_door_frac := 0.0
-		if camera_mode == View.COCKPIT:
+		if in_cabin:
 			var pmask := sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index())
 			if pmask != 0:
 				open_door_frac = 0.85
@@ -6210,10 +6251,10 @@ func _process(delta: float) -> void:
 					if clbl.find("door") != -1 or clbl.find("window") != -1 or clbl.find("двер") != -1:
 						open_door_frac = maxf(open_door_frac, float(cmd.get("progress", 0.0)))
 		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
-		vehicle_audio.update_acoustics(camera_mode == View.COCKPIT and not is_walking, _last_fpv_window_open, open_door_frac, cam_d, delta)
+		vehicle_audio.update_acoustics(in_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
 		if radio != null and radio.has_tracks():
 			var radio_door := open_door_frac
-			if camera_mode != View.COCKPIT or is_walking:
+			if not in_cabin:
 				if sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index()) != 0:
 					radio_door = 1.0
 				else:
@@ -6221,7 +6262,7 @@ func _process(delta: float) -> void:
 						var rl := str(cmd.get("label", "")).to_lower()
 						if rl.find("door") != -1 or rl.find("двер") != -1:
 							radio_door = maxf(radio_door, float(cmd.get("progress", 0.0)))
-			radio.feed(delta, sim_node.get_vehicle_position(), camera_mode == View.COCKPIT and not is_walking, radio_door)
+			radio.feed(delta, sim_node.get_vehicle_position(), in_cabin, radio_door)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:
@@ -7067,7 +7108,7 @@ func _update_mirrors(delta: float) -> void:
 	if mirrors_quality <= 0 or sim_node == null or sim_node.get_vehicle_count() <= 0 or _active_videocams.is_empty():
 		return
 	# Mirrors are only visible inside COCKPIT view: completely pause all mirror SubViewports in ORBIT/WALK/FREE!
-	if camera_mode != View.COCKPIT:
+	if not _in_cabin_view():
 		for rec in _active_videocams:
 			var vp_off: SubViewport = rec.get("vp", null)
 			if is_instance_valid(vp_off) and vp_off.render_target_update_mode != SubViewport.UPDATE_DISABLED:

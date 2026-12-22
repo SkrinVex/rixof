@@ -95,14 +95,11 @@ func _build_sandbox_overlays() -> void:
 	main.fc_right_pad = fc_right
 
 	main.fc_btn_speed = Button.new()
-	main.fc_btn_speed.text = "SPEED 3x"
+	main.fc_btn_speed.text = Loc.t("SPEED ", "СКОРОСТЬ ") + Main.FREECAM_SPEED_LABELS[main.freecam_speed_idx]
 	main.fc_btn_speed.custom_minimum_size = Vector2(148, 42)
 	main.fc_btn_speed.add_theme_font_size_override("font_size", 14)
 	main._style_button(main.fc_btn_speed, neutral, neutral_h, 10, 10, 6)
-	main.fc_btn_speed.pressed.connect(func():
-		main.freecam_speed_idx = (main.freecam_speed_idx + 1) % Main.FREECAM_SPEEDS.size()
-		main.fc_btn_speed.text = "SPEED " + Main.FREECAM_SPEED_LABELS[main.freecam_speed_idx]
-	)
+	main.cameras.tap_or_hold(main.fc_btn_speed, func(): main.set_freecam_speed(main.freecam_speed_idx + 1), main.cameras.open_speeds)
 	fc_right.add_child(main.fc_btn_speed)
 
 	main.fc_btn_photo = Button.new()
@@ -408,7 +405,9 @@ func _build_sandbox_overlays() -> void:
 			cust["tyre_kind"] = kind
 			main.vehicle_slots[ai]["custom"] = cust
 	)
-	var refresh_interior := func(): main.configurator_ui.refresh_interior(main.cabin_items.available(), main.cabin_items.display_config())
+	var refresh_interior := func():
+		main.configurator_ui.refresh_interior(main.cabin_items.available(), main.cabin_items.display_config())
+		main.configurator_ui.refresh_dashcam(main.cabin_items.available(), main.cabin_items.camera_config(), main.camera_mode == Main.View.ITEM)
 	main.configurator_ui.interior_shown.connect(func(on: bool):
 		main.cabin_items.show_cabin(on)
 		if on:
@@ -423,6 +422,22 @@ func _build_sandbox_overlays() -> void:
 		if not cfg.is_empty():
 			cfg[key] = value
 			main.cabin_items.set_display(cfg, false)
+	)
+	main.configurator_ui.dashcam_placed.connect(func(place: String):
+		main.cabin_items.set_camera(main.cabin_items.camera_preset(place) if place else {})
+		if place.is_empty() and main.camera_mode == Main.View.ITEM:
+			main.cabin_items.look_through(false)
+		refresh_interior.call()
+	)
+	main.configurator_ui.dashcam_changed.connect(func(key: String, value: float):
+		var cfg: Dictionary = main.cabin_items.camera_config()
+		if not cfg.is_empty():
+			cfg[key] = value
+			main.cabin_items.set_camera(cfg, false)
+	)
+	main.configurator_ui.dashcam_viewed.connect(func():
+		main.cabin_items.look_through(main.camera_mode != Main.View.ITEM)
+		refresh_interior.call()
 	)
 	main.configurator_ui.save_build_requested.connect(func(): main.garage_save_current_prompt())
 	main.configurator_ui.drivetrain_action.connect(func(act: String):
@@ -1112,10 +1127,26 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		_refresh_dummies_panel())
 	row.add_child(b)
 
+	if present:
+		var id_here := _person_at(ai, slot_i)
+		var watching: bool = main.camera_mode == Main.View.DUMMY and main._dummy_cam_id == id_here
+		var cb := Button.new()
+		cb.name = "BtnEyes"
+		cb.custom_minimum_size = Vector2(44, 44)
+		cb.tooltip_text = Loc.t("Look with the eyes of this person", "Смотреть глазами этого человека")
+		preload("res://scripts/RixofGlyph.gd").attach(cb, "camera", RixofUI.COL_TEXT, 10)
+		if watching:
+			RixofUI.style_accent_button(cb, 7, 4, 2)
+		else:
+			RixofUI.style_button(cb, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 4, 2)
+		cb.pressed.connect(func() -> void:
+			main.cameras.select({"mode": Main.View.ORBIT} if watching else {"mode": Main.View.DUMMY, "id": id_here}))
+		row.add_child(cb)
+
 	var id: String = main.occupants.skin(main.occupants.skin_of(ai, slot_i)).id
 	var sb := Button.new()
 	sb.name = "BtnSkin"
-	sb.custom_minimum_size = Vector2(158, 44)
+	sb.custom_minimum_size = Vector2(150 if not present else 126, 44)
 	sb.clip_text = true
 	sb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sb.expand_icon = true

@@ -30,6 +30,12 @@ var timeline: HSlider
 var play_button: Button
 var speed_button: Button
 var orbit_button: Button
+var views_button: Button
+var view := {}      # a view of Cameras.views() instead of orbit and free camera; stays chosen while its person is away
+var cockpit := {}   # the cabin camera of the followed vehicle at this moment
+var _people: Array = []
+var _start_look := Vector2.ZERO
+var _start_ids := [] # cockpit_index, _dummy_cam_id
 var free_button: Button
 var hide_button: Button
 var focus_button: Button
@@ -227,8 +233,9 @@ func _build() -> void:
 	row.add_child(cameras)
 	orbit_button = _button(cameras, Loc.t("ORBIT", "ОРБИТА"), _select_camera.bind(false))
 	free_button = _button(cameras, Loc.t("FREE CAMERA", "СВОБОДНАЯ"), _select_camera.bind(true))
-	for btn in [orbit_button, free_button]:
-		btn.custom_minimum_size.x = 122
+	views_button = _button(cameras, "", _open_views)
+	for btn in [orbit_button, free_button, views_button]:
+		btn.custom_minimum_size.x = 116
 
 
 func _hide(node: Node3D) -> void:
@@ -325,6 +332,7 @@ func open() -> void:
 	audio = ReplayAudio.new()
 	audio.setup(main)
 	free = false
+	view = {}
 	duration = info.duration
 	_clip_start = info.clock - duration
 	if info.generation != _generation:
@@ -339,6 +347,8 @@ func open() -> void:
 	_start_camera = main.camera.global_transform
 	_start_fov = main.camera.fov
 	_start_mode = main.camera_mode
+	_start_look = Vector2(main.cam_orbit_yaw, main.cam_orbit_pitch)
+	_start_ids = [main.cockpit_index, main._dummy_cam_id]
 	main.camera_mode = Main.View.ORBIT
 	main.camera.fov = 60.0
 	_focus = index
@@ -381,7 +391,12 @@ func close() -> void:
 	_hidden.clear()
 	_close_blasts()
 	main._winter.restore_live_snow()
+	main.cameras.close()
 	main.camera_mode = _start_mode
+	main.cam_orbit_yaw = _start_look.x
+	main.cam_orbit_pitch = _start_look.y
+	main.cockpit_index = _start_ids[0]
+	main._dummy_cam_id = _start_ids[1]
 	main.camera.fov = _start_fov
 	main.camera.global_transform = _start_camera
 	main._update_vehicle_lod_visibility()
@@ -454,12 +469,13 @@ func _next_vehicle() -> void:
 	reset_input()
 	_focus = _shown[(_shown.find(_focus) + 1) % _shown.size()]
 	free = false
+	_set_view({})
 	_camera_labels()
 	_render(cursor)
 
 
 func _render(seconds: float, elapsed := 0.0) -> void:
-	var frame: Dictionary = main.sim_node.render_replay(seconds, main.vehicle_slots, _focus)
+	var frame: Dictionary = main.sim_node.render_replay(seconds, main.vehicle_slots, _focus, int(view.get("index", 0)))
 	if frame.is_empty():
 		close()
 		return
@@ -468,7 +484,11 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 	_shown = frame.visible
 	for i in main.vehicle_slots.size():
 		main.vehicle_slots[i].root.visible = _shown.has(i)
+	_people = frame.dummies
+	cockpit = frame.get("cockpit", {})
+	_apply_view()
 	main._update_all_dummy_visuals(frame.dummies)
+	main._sync_lod_to_view()
 	main._update_tether_and_grab_visuals(frame)
 	main.cabin_items.show_replay(frame)
 	focus_button.visible = _shown.size() > 1
@@ -504,21 +524,103 @@ func _change_camera() -> void:
 func _select_camera(use_free: bool) -> void:
 	reset_input()
 	free = use_free
+	_set_view({})
 	_camera_labels()
 	_place_camera()
 
 
 func _camera_labels() -> void:
 	flight.visible = free and flight.available and not ui_hidden
-	RixofUI.style_accent_button(free_button if free else orbit_button)
-	RixofUI.style_button(orbit_button if free else free_button, RixofUI.COL_ASPHALT_HOVER, Color("373f4a"))
-	if free:
+	views_button.text = str(view.title).to_upper() if not view.is_empty() else Loc.t("CAMERAS", "КАМЕРЫ")
+	views_button.tooltip_text = Loc.t("Cabin, people and dashcam (Shift+C)", "Салон, люди и видеорегистратор (Shift+C)")
+	views_button.clip_text = true
+	for btn: Button in [orbit_button, free_button, views_button]:
+		if btn == (views_button if not view.is_empty() else free_button if free else orbit_button):
+			RixofUI.style_accent_button(btn)
+		else:
+			RixofUI.style_button(btn, RixofUI.COL_ASPHALT_HOVER, Color("373f4a"))
+	if not view.is_empty():
+		hint.text = Loc.t("Drag to look around", "Свайп — осмотреться")
+	elif free:
 		hint.text = Loc.t("Stick to fly · Drag to look", "Стик — полёт · Свайп — обзор") if flight.available else Loc.t("WASD to fly · Q/E for height", "WASD — полёт · Q/E — высота")
 	else:
-		hint.text = Loc.t("Drag to orbit · Pinch to zoom", "Свайп — обзор · Щипок — зум") if flight.available else Loc.t("Wheel to zoom · C for free camera", "Колесо — зум · C — свободная камера")
+		hint.text = Loc.t("Drag to orbit · Pinch to zoom", "Свайп — обзор · Щипок — зум") if flight.available else Loc.t("Wheel to zoom · C, Shift+C", "Колесо — зум · C, Shift+C")
+
+
+func _open_views() -> void:
+	var rows := []
+	for v: Dictionary in main.cameras.views(_focus, _people):
+		if v.mode == Main.View.ORBIT:
+			rows.append({"text": v.title, "on": view.is_empty() and not free, "do": _select_camera.bind(false)})
+		else:
+			rows.append({"text": v.title, "on": v == view, "do": _select_view.bind(v)})
+	rows.append({"text": Loc.t("Free camera", "Свободная камера"), "on": free, "do": _select_camera.bind(true)})
+	main.cameras.pick(views_button, Loc.t("CAMERA", "КАМЕРА"), rows, layer)
+
+
+func _select_view(v: Dictionary) -> void:
+	reset_input()
+	free = false
+	if v.mode == Main.View.COCKPIT and v.index == 0 and v.eyes != main.occupants.driver_eyes:
+		main.cameras.set_driver_eyes(v.eyes)
+	_set_view(v)
+	main.cam_orbit_yaw = 0.0
+	main.cam_orbit_pitch = main.cameras.start_pitch(v.mode)
+	_camera_labels()
+	_render(cursor)
+
+
+func _set_view(v: Dictionary) -> void:
+	var inside := not view.is_empty()
+	view = v
+	_apply_view()
+	if inside and v.is_empty():
+		main.camera.near = 0.15
+		main.camera.fov = 60.0
+		main._sync_lod_to_view()
+		main._update_all_dummy_visuals(_people)
+
+
+func _apply_view() -> void:
+	main.camera_mode = view.get("mode", Main.View.ORBIT)
+	main.cockpit_index = view.get("index", 0)
+	main._dummy_cam_id = view.get("id", -1)
+	if main.camera_mode == Main.View.DUMMY and _person().is_empty():
+		main.camera_mode = Main.View.ORBIT
+
+
+func _person() -> Dictionary:
+	for st: Dictionary in _people:
+		if int(st.id) == view.get("id", -1):
+			return st
+	return {}
+
+
+## False while there is nothing to look through: the person has not been seated yet, the vehicle is gone.
+func _place_view() -> bool:
+	if view.is_empty() or not _shown.has(_focus):
+		return false
+	match int(view.mode):
+		Main.View.DUMMY:
+			var st := _person()
+			if not st.is_empty():
+				main._place_dummy_camera(st, _center, st.get("head_fwd", Vector3.FORWARD))
+				return true
+		Main.View.COCKPIT:
+			if not cockpit.is_empty():
+				main._place_cockpit_camera(cockpit, _center, cockpit.get("forward", Vector3.FORWARD))
+				return true
+		Main.View.ITEM:
+			return main._place_item_camera()
+	return false
 
 
 func _place_camera() -> void:
+	if _place_view():
+		return
+	if not view.is_empty():
+		main.camera.near = 0.15
+		main.camera.fov = 60.0
 	var basis := Basis.from_euler(Vector3(_rotation.x, _rotation.y, 0.0))
 	var pos := main.camera.global_position if free else _center + basis.z * _distance
 	pos.y = maxf(pos.y, main.sim_node.get_surface_height_at(pos.x, pos.z) + 0.3)
@@ -526,6 +628,8 @@ func _place_camera() -> void:
 
 
 func _zoom(amount: float) -> void:
+	if not view.is_empty():
+		return
 	if free:
 		main.camera.global_position -= main.camera.global_basis.z * amount
 	else:
@@ -567,8 +671,11 @@ func _camera_input(event: InputEvent) -> void:
 			if free:
 				main.camera.global_position += main.camera.global_basis * Vector3(-event.relative.x, event.relative.y, 0) * 0.01
 		_fingers[event.index] = event.position
-	_rotation.y -= drag.x * 0.005
-	_rotation.x = clampf(_rotation.x - drag.y * 0.005, -1.5, 1.5)
+	if view.is_empty():
+		_rotation.y -= drag.x * 0.005
+		_rotation.x = clampf(_rotation.x - drag.y * 0.005, -1.5, 1.5)
+	elif drag != Vector2.ZERO:
+		main._apply_camera_drag(drag)
 	_place_camera()
 
 
@@ -591,7 +698,11 @@ func handle_input(event: InputEvent) -> bool:
 			KEY_SPACE: toggle()
 			KEY_LEFT: seek(cursor - (_sample_time if event.shift_pressed else 1.0))
 			KEY_RIGHT: seek(cursor + (_sample_time if event.shift_pressed else 1.0))
-			KEY_C: _change_camera()
+			KEY_C:
+				if event.shift_pressed:
+					_open_views()
+				else:
+					_change_camera()
 			KEY_TAB: _change_speed()
 			KEY_HOME: seek(0)
 			KEY_END: seek(duration)
@@ -630,8 +741,11 @@ func tick(delta: float) -> void:
 		var look := Vector2(
 			Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
 		if look.length() > main.gamepad_deadzone:
-			_rotation.y -= look.x * 2.4 * delta
-			_rotation.x = clampf(_rotation.x - look.y * 2.4 * delta, -1.5, 1.5)
+			if view.is_empty():
+				_rotation.y -= look.x * 2.4 * delta
+				_rotation.x = clampf(_rotation.x - look.y * 2.4 * delta, -1.5, 1.5)
+			else:
+				main._apply_camera_drag(look * delta * 380.0)
 			_place_camera()
 		if not free:
 			var zoom := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)

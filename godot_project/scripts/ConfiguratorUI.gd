@@ -26,6 +26,9 @@ signal save_build_requested()
 signal interior_shown(on: bool)
 signal display_toggled(on: bool)
 signal display_changed(key: String, value: float)
+signal dashcam_placed(place: String) # "" = take it off
+signal dashcam_changed(key: String, value: float)
+signal dashcam_viewed()
 
 const PAINT_PRESETS := [
 	{"name": "Factory",   "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
@@ -739,6 +742,80 @@ func _build_interior_page(parent: Control) -> void:
 	_style_btn(reset, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
 	reset.pressed.connect(func(): display_toggled.emit(true))
 	_display_box.add_child(reset)
+	_build_dashcam(page)
+
+
+const DASHCAM_SLIDERS := [ # setting, label, shown units per stored unit, step
+	["x", "To the side", 100.0, 1.0], ["y", "Up", 100.0, 1.0], ["z", "Back", 100.0, 1.0],
+	["turn", "Camera turn", 1.0, 1.0], ["tilt", "Camera tilt", 1.0, 1.0], ["fov", "Angle of view", 1.0, 1.0],
+]
+var _dashcam_rows := {}
+var _dashcam_box: VBoxContainer
+var _dashcam_view: Button
+var _dashcam_off: Button
+var _dashcam_places: HBoxContainer
+
+func _build_dashcam(page: Control) -> void:
+	var line := HSeparator.new()
+	page.add_child(line)
+	var title := Label.new()
+	title.text = "DASHCAM"
+	title.add_theme_font_size_override("font_size", 15)
+	page.add_child(title)
+	page.add_child(_note("A camera of your own anywhere in the cabin. It joins the list of cameras and works in replays."))
+	_dashcam_places = HBoxContainer.new()
+	_dashcam_places.add_theme_constant_override("separation", 6)
+	page.add_child(_dashcam_places)
+	for place: Array in [["road", "ROAD"], ["driver", "DRIVER"], ["behind", "FROM BEHIND"]]:
+		var b := Button.new()
+		b.name = "BtnDashcam_" + place[0]
+		b.text = place[1]
+		b.custom_minimum_size = Vector2(0, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_btn(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+		b.pressed.connect(func(): dashcam_placed.emit(place[0]))
+		_dashcam_places.add_child(b)
+	_dashcam_box = VBoxContainer.new()
+	_dashcam_box.add_theme_constant_override("separation", 10)
+	page.add_child(_dashcam_box)
+	_dashcam_view = Button.new()
+	_dashcam_view.name = "BtnDashcamView"
+	_dashcam_view.custom_minimum_size = Vector2(0, 44)
+	_dashcam_view.pressed.connect(func(): dashcam_viewed.emit())
+	_dashcam_box.add_child(_dashcam_view)
+	_dashcam_box.add_child(_note("Drag the camera with a finger or set it with the sliders."))
+	for spec: Array in DASHCAM_SLIDERS:
+		var limit: Array = CabinCamera.LIMITS[spec[0]]
+		var row := _make_slider_row(_dashcam_box, spec[1], limit[0] * spec[2], limit[1] * spec[2], spec[3], limit[2] * spec[2])
+		_dashcam_rows[spec[0]] = row
+		row.slider.value_changed.connect(func(v: float):
+			_label_dashcam(spec[0], v)
+			if not _suppress_display:
+				dashcam_changed.emit(spec[0], v / spec[2])
+		)
+	_dashcam_off = Button.new()
+	_dashcam_off.name = "BtnDashcamOff"
+	_dashcam_off.text = "REMOVE"
+	_dashcam_off.custom_minimum_size = Vector2(0, 40)
+	_style_btn(_dashcam_off, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	_dashcam_off.pressed.connect(func(): dashcam_placed.emit(""))
+	_dashcam_box.add_child(_dashcam_off)
+
+func _label_dashcam(key: String, v: float) -> void:
+	_dashcam_rows[key].val.text = Loc.t("%+d cm", "%+d см") % roundi(v) if key in ["x", "y", "z"] else ("%d°" if key == "fov" else "%+d°") % roundi(v)
+
+func refresh_dashcam(can_mount: bool, cfg: Dictionary, looking: bool) -> void:
+	_dashcam_places.visible = can_mount
+	_dashcam_box.visible = can_mount and not cfg.is_empty()
+	_dashcam_view.text = Loc.t("BACK TO THE SEAT", "ВЕРНУТЬСЯ ЗА РУЛЬ") if looking else Loc.t("LOOK THROUGH IT", "СМОТРЕТЬ ЧЕРЕЗ НЕЁ")
+	_style_btn(_dashcam_view, Color(0.16, 0.19, 0.25, 0.95) if looking else Color(0.92, 0.42, 0.14, 0.96), Color(0.25, 0.30, 0.38, 1.0) if looking else Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+	if cfg.is_empty():
+		return
+	_suppress_display = true
+	for spec: Array in DASHCAM_SLIDERS:
+		_dashcam_rows[spec[0]].slider.value = cfg[spec[0]] * spec[2]
+		_label_dashcam(spec[0], _dashcam_rows[spec[0]].slider.value)
+	_suppress_display = false
 
 func _note(text: String) -> Label:
 	var l := Label.new()

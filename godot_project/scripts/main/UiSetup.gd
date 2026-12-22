@@ -517,7 +517,7 @@ func _connect_ui_signals() -> void:
 
 	# HUD TopBar buttons (Vehicle & Map spawning live inside Radial Menu!)
 	main.radial_btn.pressed.connect(func(): main._toggle_radial_menu(not main.radial_menu.visible))
-	main.cam_btn.pressed.connect(main._cycle_camera)
+	main.cameras.tap_or_hold(main.cam_btn, main._cycle_camera, main.cameras.open_list)
 	main.switch_car_btn.pressed.connect(func(): main._switch_next_vehicle())
 	main.slowmo_btn.pressed.connect(func():
 		main.slowmo_dropdown.visible = not main.slowmo_dropdown.visible

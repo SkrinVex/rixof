@@ -34,6 +34,8 @@ func _load_persistent_settings() -> void:
 		main.live_repair_enabled = bool(cfg.get_value("gameplay", "live_repair_enabled", false))
 		main.fire_enabled = bool(cfg.get_value("gameplay", "fire_enabled", true))
 		main.occupants.driver_enabled = bool(cfg.get_value("gameplay", "driver_in_cabin", true))
+		main.occupants.driver_eyes = bool(cfg.get_value("gameplay", "driver_eyes", false))
+		main.freecam_speed_idx = clampi(int(cfg.get_value("gameplay", "freecam_speed", 4)), 0, Main.FREECAM_SPEEDS.size() - 1)
 		main.occupants.driver_skin = str(cfg.get_value("occupants", "driver_skin", ""))
 		var worn: Variant = cfg.get_value("occupants", "passenger_skins", {})
 		main.occupants.passenger_skins = worn.duplicate(true) if worn is Dictionary else {}
@@ -156,6 +158,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "live_repair_enabled", main.live_repair_enabled)
 	cfg.set_value("gameplay", "fire_enabled", main.fire_enabled)
 	cfg.set_value("gameplay", "driver_in_cabin", main.occupants.driver_enabled)
+	cfg.set_value("gameplay", "driver_eyes", main.occupants.driver_eyes)
+	cfg.set_value("gameplay", "freecam_speed", main.freecam_speed_idx)
 	cfg.set_value("occupants", "driver_skin", main.occupants.driver_skin)
 	cfg.set_value("occupants", "passenger_skins", main.occupants.passenger_skins)
 	cfg.set_value("gameplay", "show_cockpit_hud_gauges", main.show_cockpit_hud_gauges)
