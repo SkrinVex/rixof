@@ -68,6 +68,7 @@ public:
     float getTurboPSI();
     SimGearboxMode getAutoMode() const { return m_auto_mode; }
     int   getGear() const { return m_cur_gear; }
+    int   getTargetGear() const { return m_cur_gear + (m_shifting ? m_shift_val : 0); } //!< where a running shift ends
     int   getGearRange() const { return m_cur_gear_range; }
     bool  isRunning() const { return m_engine_is_running; }
     bool  hasContact() const { return m_contact; }

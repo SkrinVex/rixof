@@ -117,6 +117,9 @@ struct CrashDummy
     float ejectGraceTimer = 0.0f;
     float ejectExitTimer = 0.0f;  // brief windshield-exit pass for ejected mode
     float peakImpactG = 0.0f;
+    // An open door beside the seat lets a limp person fall out. Looked up now and then.
+    float doorLookTimer = 0.0f;
+    bool doorOpen[2] = {false, false};      // left, right of the person
 
     // 12-node world-space positions (0.000 mm lag while driving, full 120 Hz Verlet once crashed/rolled!)
     std::array<Ogre::Vector3, NUM_NODES> pos;
@@ -157,6 +160,19 @@ bool VehicleWantsDriver(const Actor& actor);
 std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor);
 // Props that move with commands (levers and joysticks): prop slot and the command keys.
 std::vector<std::pair<int, std::vector<int>>> FindCommandProps(const Actor& actor);
+
+/// The prop drawn as a gear lever (`source: shifterman1/2, shifterlin, autoshifterlin, sequential`).
+struct GearLeverInfo
+{
+    int prop = -1;            // index in ar_prop_defs, -1 = none
+    bool automatic = false;   // P-R-N-D selector
+    Ogre::Vector3 knob;       // its handle in neutral, `nodes` coordinates
+};
+GearLeverInfo FindGearLever(const Actor& actor);
+/// Value of a shifter animation source for the pose of ar_gear_lever; false for other sources.
+bool GearLeverValue(const Actor& actor, const std::string& source, const float pose[4], float& value);
+/// Moves points of the lever from their place in neutral to where they are now.
+OccupantTransform ComputeGearLeverTransform(const Actor& actor, int prop, const float pose[4]);
 
 /// Follows the cab when the section names `attach` nodes.
 OccupantTransform ComputeOccupantTransform(const Actor& actor);

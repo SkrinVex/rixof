@@ -938,6 +938,13 @@ public:
     std::vector<FlexBodyInstance>   ar_flexbodies;
     std::vector<FlexWheelVisual>    ar_wheel_visuals;
     OccupantSection                 ar_occupants; // seats and controls from the `occupants` section
+    // The driver's hand moves the gear lever: shifterman1, shifterman2, gear number, shifterseq. Used while fresh.
+    float                           ar_gear_lever[4] = {-1.f, 0.5f, 0.f, 0.f};
+    int                             ar_gear_lever_fresh = 0; // visual updates left
+    mutable int                     ar_gear_lever_prop = -1; // the prop drawn as the lever, found by get_occupants_for
+    // Tailpipe ends set by the fitted parts, in `nodes` coordinates. Empty = the `exhausts` section.
+    struct ExhaustPoint { int node = 0; Ogre::Vector3 offset; };
+    std::vector<ExhaustPoint>       ar_exhaust_points;
     std::vector<std::pair<std::string, int>> ar_part_zones; // mesh name in lower case (or prefix*) -> part
     std::unordered_map<std::string, RawMeshData> ar_loaded_meshes;
     std::unordered_map<std::string, std::vector<RawMeshData>> ar_loaded_submeshes;

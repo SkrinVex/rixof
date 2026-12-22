@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <limits>
 
@@ -490,7 +491,8 @@ void ConfineNodeInsideCabin(
     const Ogre::Vector3& vehVel,
     const Ogre::Vector3& cabMin,
     const Ogre::Vector3& cabMax,
-    float dt)
+    float dt,
+    float grip = 0.65f)
 {
     const Ogre::Vector3 preVel = (worldP - worldPrevP) / dt;
     Ogre::Vector3 lp = ToLocal(vf, worldP);
@@ -525,13 +527,30 @@ void ConfineNodeInsideCabin(
         const Ogre::Vector3 vNorm = nWorld * vn;
         const Ogre::Vector3 vTan = vRel - vNorm;
         // Soft inelastic interior collision + strong friction so limp body slumps realistically on dash/roof/door!
-        vRel = vTan * 0.65f - vNorm * 0.14f;
+        vRel = vTan * grip - vNorm * 0.14f;
     }
     else
     {
         vRel *= 0.85f;
     }
     worldPrevP = worldP - (vehVel + vRel) * dt;
+}
+
+// Which doors next to this seat stand open.
+void LookForOpenDoors(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
+{
+    // An open door has no lock: torn off or slapped back in the crash, it still does not hold anybody.
+    const Ogre::Vector3 seat = dummy.baseSeatLocal + dummy.manualOffset;
+    for (const auto& part : actor.GetInteractiveParts())
+    {
+        std::string name = part.id + " " + part.label;
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!part.isOpen || name.find("door") == std::string::npos)
+            continue;
+        const Ogre::Vector3 at = ToLocal(f, part.worldPos) - seat;
+        if (std::abs(at.z) < 1.1f && std::abs(at.x) > 0.2f && std::abs(at.x) < 1.6f)
+            dummy.doorOpen[at.x > 0.0f] = true;
+    }
 }
 
 void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
@@ -751,6 +770,106 @@ std::vector<std::pair<int, std::vector<int>>> FindCommandProps(const Actor& acto
         if (!keys.empty()) out.emplace_back(mySlot, std::move(keys));
     }
     return out;
+}
+
+bool GearLeverValue(const Actor& actor, const std::string& source, const float pose[4], float& value)
+{
+    if (source == "shifterman1") value = pose[0];
+    else if (source == "shifterman2") value = pose[1];
+    else if (source == "shifterlin")
+    {
+        const int gears = actor.ar_engine ? std::max(1, actor.ar_engine->getNumGears()) : 1;
+        value = -(pose[2] + 2.f) / static_cast<float>(gears + 2);
+    }
+    else if (source == "autoshifterlin" || source == "shifterauto") value = -(std::min(pose[2], 1.f) + 2.f) / 3.f;
+    else if (source == "shifterseq" || source == "sequential") value = pose[3];
+    else return false;
+    return true;
+}
+
+namespace {
+
+constexpr float GEAR_NEUTRAL[4] = {-1.f, 0.5f, 0.f, 0.f};
+
+// Rest coordinates or the coordinates of now of a prop whose gear animations stand at `pose`.
+void PlaceGearLever(const Actor& actor, int prop, const float pose[4], bool rest, Ogre::Vector3& pos, Ogre::Quaternion& rot)
+{
+    const PropDef& pd = actor.ar_prop_defs[static_cast<size_t>(prop)];
+    Ogre::Vector3 off = pd.offset, turn = pd.rotDeg;
+    for (const auto& an : actor.ar_prop_anims[static_cast<size_t>(prop)])
+    {
+        float v = 0.f;
+        if (!GearLeverValue(actor, an.source, pose, v)) continue;
+        v *= an.factor;
+        if (an.lowerLimit != 0.f || an.upperLimit != 0.f) v = std::clamp(v, an.lowerLimit, an.upperLimit);
+        Ogre::Vector3& to = an.mode.find("offset") != std::string::npos ? off : turn;
+        (an.mode[0] == 'x' ? to.x : an.mode[0] == 'y' ? to.y : to.z) += v;
+    }
+    const auto at = [&](int n) { return rest ? InitNodePos(actor, n) : actor.ar_nodes[n].AbsPosition; };
+    const Ogre::Vector3 ref = at(pd.refNode), dx = at(pd.xNode) - ref, dy = at(pd.yNode) - ref;
+    const Ogre::Vector3 normal = dy.crossProduct(dx).normalisedCopy(), refX = dx.normalisedCopy();
+    pos = ref + dx * off.x + dy * off.y + normal * off.z;
+    rot = Ogre::Quaternion(refX, normal, refX.crossProduct(normal)) *
+        Ogre::Quaternion(Ogre::Degree(turn.z), Ogre::Vector3::UNIT_Z) *
+        Ogre::Quaternion(Ogre::Degree(turn.y), Ogre::Vector3::UNIT_Y) *
+        Ogre::Quaternion(Ogre::Degree(turn.x), Ogre::Vector3::UNIT_X);
+}
+
+} // namespace
+
+GearLeverInfo FindGearLever(const Actor& actor)
+{
+    GearLeverInfo out;
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes || !actor.ar_engine) return out;
+    for (size_t pi = 0; pi < actor.ar_prop_defs.size() && pi < actor.ar_prop_anims.size(); ++pi)
+    {
+        const PropDef& pd = actor.ar_prop_defs[pi];
+        const auto mesh = actor.ar_loaded_submeshes.find(pd.meshName);
+        if (pd.isSteeringWheel || mesh == actor.ar_loaded_submeshes.end()) continue;
+        if (pd.refNode >= actor.ar_num_nodes || pd.xNode >= actor.ar_num_nodes || pd.yNode >= actor.ar_num_nodes) continue;
+        bool gear = false, linear = false;
+        for (const auto& an : actor.ar_prop_anims[pi])
+        {
+            float v;
+            if (an.mode.empty() || !GearLeverValue(actor, an.source, GEAR_NEUTRAL, v)) continue;
+            gear = true;
+            linear = linear || an.source == "shifterlin" || an.source == "autoshifterlin" || an.source == "shifterauto";
+        }
+        if (!gear) continue;
+
+        Ogre::Vector3 pos;
+        Ogre::Quaternion rot;
+        PlaceGearLever(actor, static_cast<int>(pi), GEAR_NEUTRAL, true, pos, rot);
+        // The handle is what stands highest.
+        const Ogre::Vector3 up = rot.Inverse() * ComputeCanonicalInitFrame(actor).up;
+        float top = -1e9f;
+        for (const auto& m : mesh->second)
+            for (const auto& p : m.positions) top = std::max(top, p.dotProduct(up));
+        Ogre::Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+        for (const auto& m : mesh->second)
+            for (const auto& p : m.positions)
+                if (p.dotProduct(up) > top - 0.04f)
+                {
+                    lo = Ogre::Vector3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+                    hi = Ogre::Vector3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+                }
+        if (top < -1e8f) continue;
+        out.prop = static_cast<int>(pi);
+        out.automatic = linear;
+        out.knob = pos + rot * ((lo + hi) * 0.5f);
+        break;
+    }
+    return out;
+}
+
+OccupantTransform ComputeGearLeverTransform(const Actor& actor, int prop, const float pose[4])
+{
+    Ogre::Vector3 from, to;
+    Ogre::Quaternion a, b;
+    PlaceGearLever(actor, prop, GEAR_NEUTRAL, true, from, a);
+    PlaceGearLever(actor, prop, pose, false, to, b);
+    const Ogre::Quaternion turn = b * a.Inverse();
+    return {to - turn * from, turn * Ogre::Vector3::UNIT_X, turn * Ogre::Vector3::UNIT_Y, turn * Ogre::Vector3::UNIT_Z};
 }
 
 std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor)
@@ -1125,6 +1244,8 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.ejected = false;
     dummy.ejectGraceTimer = 0.45f;
     dummy.ejectExitTimer = 0.0f;
+    dummy.doorLookTimer = 0.0f;
+    dummy.doorOpen[0] = dummy.doorOpen[1] = false;
     dummy.peakImpactG = 0.0f;
 
     dummy.pelvisSway = Ogre::Vector3::ZERO;
@@ -1229,6 +1350,7 @@ void StepCrashDummy(
                 // PATH B HANDOFF: Go permanently LIMP RAGDOLL INSIDE THE CABIN!
                 // Never snaps back upright — slams forward into wheel/dash or drops onto roof on rollover!
                 dummy.ragdollInCabin = true;
+                dummy.doorOpen[0] = dummy.doorOpen[1] = false;
                 Ogre::Vector3 launchVel = preImpactVel;
                 if (!rolledOver || peakSampleG > 4.5f)
                 {
@@ -1334,6 +1456,13 @@ void StepCrashDummy(
         constexpr float RAG_DT = 1.0f / 120.0f;
         const int ragSteps = std::clamp(static_cast<int>(std::round(batchDt / RAG_DT)), 1, 6);
         const float dt = batchDt / static_cast<float>(ragSteps);
+        dummy.doorLookTimer -= batchDt;
+        if (dummy.doorLookTimer <= 0.0f)
+        {
+            dummy.doorLookTimer = 0.15f;
+            LookForOpenDoors(dummy, *hostActor, f);
+        }
+        const bool wayOut = dummy.doorOpen[0] || dummy.doorOpen[1];
 
         for (int rs = 0; rs < ragSteps; ++rs)
         {
@@ -1379,9 +1508,25 @@ void StepCrashDummy(
                 {
                     nMin.y = std::max(nMin.y, effSeat.y - 0.16f);
                 }
+                if (wayOut)
+                {
+                    const float x = ToLocal(f, dummy.pos[i]).x;
+                    if ((dummy.doorOpen[0] && x < dummy.cabMinLocal.x) || (dummy.doorOpen[1] && x > dummy.cabMaxLocal.x))
+                        continue;                   // through the door already
+                    if (dummy.doorOpen[0]) nMin.x -= 2.0f;
+                    if (dummy.doorOpen[1]) nMax.x += 2.0f;
+                }
                 ConfineNodeInsideCabin(
-                    dummy.pos[i], dummy.prevPos[i], r, f, carVel, nMin, nMax, dt);
+                    dummy.pos[i], dummy.prevPos[i], r, f, carVel, nMin, nMax, dt, wayOut ? 0.94f : 0.65f);
             }
+        }
+
+        const float hipX = ToLocal(f, dummy.pos[CrashDummy::N_PELVIS]).x;
+        if ((dummy.doorOpen[0] && hipX < dummy.cabMinLocal.x) || (dummy.doorOpen[1] && hipX > dummy.cabMaxLocal.x))
+        {
+            dummy.ragdollInCabin = false;           // from here on a body outside, at the speed it has
+            dummy.ejected = true;
+            dummy.ejectExitTimer = 0.35f;
         }
 
         UpdateRagdollHeadOrientation(dummy);

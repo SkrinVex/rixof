@@ -166,7 +166,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_replay_recording", "enabled"), &RoRSimulationNode::set_replay_recording);
     ClassDB::bind_method(D_METHOD("set_replay_length", "seconds"), &RoRSimulationNode::set_replay_length);
     ClassDB::bind_method(D_METHOD("get_replay_info"), &RoRSimulationNode::get_replay_info);
-    ClassDB::bind_method(D_METHOD("render_replay", "seconds", "slots", "focus"), &RoRSimulationNode::render_replay);
+    ClassDB::bind_method(D_METHOD("render_replay", "seconds", "slots", "focus", "cockpit"), &RoRSimulationNode::render_replay, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("step_simulation", "delta"), &RoRSimulationNode::step_simulation);
     ClassDB::bind_method(D_METHOD("step_simulation_async", "delta"), &RoRSimulationNode::step_simulation_async);
     ClassDB::bind_method(D_METHOD("sync_step"), &RoRSimulationNode::sync_step);
@@ -371,6 +371,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("adjust_tyre_pressure", "delta_psi"), &RoRSimulationNode::adjust_tyre_pressure);
     ClassDB::bind_method(D_METHOD("get_vehicle_seats_for", "actor_idx"), &RoRSimulationNode::get_vehicle_seats_for);
     ClassDB::bind_method(D_METHOD("get_occupants_for", "actor_idx"), &RoRSimulationNode::get_occupants_for);
+    ClassDB::bind_method(D_METHOD("set_gear_lever_for", "actor_idx", "pose"), &RoRSimulationNode::set_gear_lever_for);
+    ClassDB::bind_method(D_METHOD("set_exhaust_points_for", "actor_idx", "points"), &RoRSimulationNode::set_exhaust_points_for);
     ClassDB::bind_method(D_METHOD("get_command_values_for", "actor_idx", "keys"), &RoRSimulationNode::get_command_values_for);
     ClassDB::bind_method(D_METHOD("set_dummy_body", "dummy_id", "scale", "recline_deg", "seat_shift"), &RoRSimulationNode::set_dummy_body, DEFVAL(Vector3()));
     ClassDB::bind_method(D_METHOD("spawn_dummy", "actor_idx", "seat_slot", "stay_in_cabin"), &RoRSimulationNode::spawn_dummy, DEFVAL(true));
@@ -1490,6 +1492,13 @@ static void add_occupant_controls(Dictionary& d, const RoR::Actor& a, int seat_s
     d["gas"] = a.ar_engine ? a.ar_engine->getAcc() : 0.f;
     d["brake"] = a.ar_brake;
     d["clutch"] = a.ar_engine && a.ar_engine->isRunning() ? std::fabs(1.f - a.ar_engine->getClutch()) : 0.f;
+    if (a.ar_engine)
+    {
+        d["gear"] = a.ar_engine->getTargetGear();
+        d["gearbox"] = static_cast<int>(a.ar_engine->getAutoMode());
+        d["parked"] = a.IsParkingBrakeOn() && a.GetSpeedMs() < 5.f;
+        if (a.ar_gear_lever_prop >= 0) d["gear_lever"] = gt(RoR::ComputeGearLeverTransform(a, a.ar_gear_lever_prop, a.ar_gear_lever));
+    }
     for (const auto& o : a.ar_occupants.seats)
         for (int side = 0; o.driver && side < 2; ++side)
             if (o.hold[side].set) d[side == 0 ? "hold_L" : "hold_R"] = gt(RoR::ComputeOccupantTransform(a, o.hold[side].nodes));
@@ -1511,7 +1520,7 @@ Dictionary RoRSimulationNode::get_replay_info() const
     return info;
 }
 
-Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, int focus)
+Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, int focus, int cockpit)
 {
     sync_step();
     Dictionary info;
@@ -1553,6 +1562,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                         d["brake"] = sample.brake;
                         d["gear"] = sample.sound.gear;
                         d["clutch"] = 0.f;
+                        d["parked"] = sample.handbrake && sample.speed < 18.f;
                     }
                     controls[dm.id] = d;
                 }
@@ -1575,6 +1585,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
             if (i == focus || info.is_empty()) {
                 info["focus"] = i;
                 info["center"] = Vector3(sample.center.x, sample.center.y, sample.center.z);
+                info["cockpit"] = first_person_camera(a, cockpit);
                 info["speed"] = sample.speed;
                 info["throttle"] = sample.throttle;
                 info["brake"] = sample.brake;
@@ -2975,7 +2986,9 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 // Note: permanent & steeringwheel are POSITIVE, while speedo/tacho/accel/brakes/parking/clutch are NEGATIVE
                 // so negative .truck factors (e.g. MV4 speedo -252, tacho -178) sweep CLOCKWISE across the dial!
                 float srcVal = 0.0f;
-                if (anim.source == "permanent") srcVal = 1.0f;
+                if (a->ar_gear_lever_fresh > 0 && RoR::GearLeverValue(*a, anim.source, a->ar_gear_lever, srcVal))
+                    anim.smoothInit = false; // the hand of the driver moves it
+                else if (anim.source == "permanent") srcVal = 1.0f;
                 else if (anim.source == "steeringwheel" || anim.source == "steering") srcVal = a->ar_hydro_dir_state;
                 else if (anim.source == "speedo")
                 {
@@ -3184,6 +3197,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
             updatePropInstance(pi, pd, pd.meshName, false);
         }
     }
+    if (a->ar_gear_lever_fresh > 0) --a->ar_gear_lever_fresh;
     // Accessories the player mounted in the cabin follow the vehicle's own props.
     for (int i = propSlot; i < prop_instances.size(); ++i)
     {
@@ -4428,8 +4442,12 @@ Vector3 RoRSimulationNode::get_orbit_center() const
 Dictionary RoRSimulationNode::get_first_person_camera(int index) const
 {
     sync_step();
+    return first_person_camera(m_world.GetActor(), index);
+}
+
+Dictionary RoRSimulationNode::first_person_camera(const RoR::Actor* a, int index) const
+{
     Dictionary d;
-    const auto* a = m_world.GetActor();
     if (!a || a->ar_num_nodes <= 0)
     {
         d["valid"] = false;
@@ -4447,7 +4465,8 @@ Dictionary RoRSimulationNode::get_first_person_camera(int index) const
     Ogre::Vector3 eyePos;
     if (!a->ar_cinecam_nodes.empty())
     {
-        const int slot = (a->ar_driver_camera + std::clamp(index, 0, get_cockpit_camera_count() - 1)) % get_cockpit_camera_count();
+        const int count = static_cast<int>(a->ar_cinecam_nodes.size());
+        const int slot = (a->ar_driver_camera + std::clamp(index, 0, count - 1)) % count;
         const auto bestNode = a->ar_cinecam_nodes[slot];
         const int frame = slot < a->ar_num_cameras ? slot : 0;
         const int p = a->ar_camera_node_pos[frame], back = a->ar_camera_node_dir[frame], side = a->ar_camera_node_roll[frame];
@@ -6970,6 +6989,22 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     // Authentic upstream RoR (GfxActor.cpp:2058-2075): emit exhaust smoke strictly from
     // vehicle-defined `exhausts` section entries and legacy `nodes` 'x'/'y' exhaust flags.
     // Vehicles without any exhaust definition emit zero fake center-bumper smoke!
+    const auto emit = [&](const Ogre::Vector3& pos, const Ogre::Vector3& dir) {
+        Dictionary d;
+        d["pos"] = gv(pos);
+        d["dir"] = gv(dir);
+        d["rpm_ratio"] = std::clamp(rpm / maxRpm, 0.0, 1.0);
+        d["throttle"] = throttle;
+        d["is_diesel"] = isDiesel;
+        out.append(d);
+    };
+    if (!a->ar_exhaust_points.empty())
+    {
+        const auto t = RoR::ComputeOccupantTransform(*a);
+        for (const auto& e : a->ar_exhaust_points)
+            emit(a->ar_nodes[e.node].AbsPosition + t.x * e.offset.x + t.y * e.offset.y + t.z * e.offset.z, -a->GetDirection());
+        return out;
+    }
     for (const auto& ex : a->ar_exhausts)
     {
         if (ex.emitterNode < 0 || ex.emitterNode >= a->ar_num_nodes ||
@@ -6979,13 +7014,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
         Ogre::Vector3 dir = pos - a->ar_nodes[ex.directionNode].AbsPosition;
         if (dir.squaredLength() < 1e-6f) dir = -a->GetDirection();
         else dir.normalise();
-        Dictionary d;
-        d["pos"] = Vector3(pos.x, pos.y, pos.z);
-        d["dir"] = Vector3(dir.x, dir.y, dir.z);
-        d["rpm_ratio"] = std::clamp(rpm / maxRpm, 0.0, 1.0);
-        d["throttle"] = throttle;
-        d["is_diesel"] = isDiesel;
-        out.append(d);
+        emit(pos, dir);
     }
     return out;
 }
@@ -7600,6 +7629,7 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
                 ad["deg"] = ax.degrees;
                 ad["keys"] = Array::make(ax.keyPlus, ax.keyMinus);
                 if (ax.gear) ad["gear"] = true;
+                if (ax.gearAuto) ad["gear_auto"] = true;
                 axes.append(ad);
             }
             Dictionary ld;
@@ -7660,6 +7690,16 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
             lever_props.append(d);
         }
     out["lever_props"] = lever_props;
+
+    const auto gear = RoR::FindGearLever(*a);
+    a->ar_gear_lever_prop = gear.prop;
+    if (gear.prop >= 0)
+    {
+        Dictionary d;
+        d["knob"] = gv(gear.knob);
+        d["automatic"] = gear.automatic;
+        out["gear_lever"] = d;
+    }
     return out;
 }
 
@@ -7726,6 +7766,41 @@ void RoRSimulationNode::reset_dummies_for(int actor_idx)
 {
     sync_step();
     m_world.ResetDummiesForActor(actor_idx);
+}
+
+// Where the gear lever stands, as the hand of the driver moves it: see ar_gear_lever.
+void RoRSimulationNode::set_gear_lever_for(int actor_idx, const Vector4& pose)
+{
+    sync_step();
+    auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || !pose.is_finite()) return;
+    for (int i = 0; i < 4; ++i) a->ar_gear_lever[i] = pose[i];
+    a->ar_gear_lever_fresh = 4;
+}
+
+// Ends of the tailpipes of the fitted parts, in the coordinates of the `nodes` section. Empty = `exhausts` of the file.
+void RoRSimulationNode::set_exhaust_points_for(int actor_idx, const PackedVector3Array& points)
+{
+    sync_step();
+    auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return;
+    a->ar_exhaust_points.clear();
+    if (a->ar_exhausts.empty() || static_cast<int>(a->ar_initial_node_positions.size()) < a->ar_num_nodes) return;
+    for (int i = 0; i < points.size() && i < 16; ++i)
+    {
+        const Ogre::Vector3 p(points[i].x, points[i].y, points[i].z);
+        // Rides on the nearest node of the body, so it goes with a bent bumper. Wheels turn: not on them.
+        RoR::Actor::ExhaustPoint e;
+        float best = 1e9f;
+        for (int n = 0; n < a->ar_num_nodes; ++n)
+        {
+            if (a->ar_nodes[n].nd_tyre_node || a->ar_nodes[n].nd_rim_node) continue;
+            const float d = p.squaredDistance(a->ar_initial_node_positions[n]);
+            if (d < best) { best = d; e.node = n; }
+        }
+        e.offset = p - a->ar_initial_node_positions[e.node];
+        a->ar_exhaust_points.push_back(e);
+    }
 }
 
 Array RoRSimulationNode::get_dummy_states() const

@@ -21,6 +21,7 @@ struct OccupantLeverAxis
     float degrees = 0.f;
     int keyPlus = 0, keyMinus = 0; // command numbers, 0 = none
     bool gear = false;             // "gear gear": moves when the driver changes gear
+    bool gearAuto = false;         // "gear auto": P-R-N-D selector, moves when the direction changes
 };
 
 struct OccupantLever

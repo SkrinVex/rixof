@@ -1513,6 +1513,10 @@ props
 ; Real rotating steering wheel aligned to exact steering column axis
 5, 9, 4, 0.198344, 0.085450, 0.491768, 0.00, 0.00, 17.99, kurogane_s86_steeringwheel_steeringwheel_0.mesh
 add_animation -450.0, 0.0, 0.0, mode: x-rotation, source: steeringwheel
+; Gear lever: 1-2, 3-4, 5-6 from left to right, odd gears forward, reverse further left
+5, 9, 4, 0.175858, 0.500000, 0.116700, 6.0, 0.0, -10.0, kurogane_s86_gearlever.mesh
+add_animation 6.0, 0.0, 0.0, mode: x-rotation, source: shifterman1
+add_animation 20.0, 0.0, 0.0, mode: z-rotation, source: shifterman2
 
 videocamera
 ; Live 3D Left & Right Side Mirrors
@@ -1741,7 +1745,8 @@ occupants
 version 1
 seat driver driver 0.035, 0.405, -0.366, 19, 0, 0.92
 wheel auto
-legs -0.480, 0.210, -0.276, -0.480, 0.210, -0.456
+legs -0.660, 0.235, -0.271, -0.660, 0.235, -0.461
+pedals -0.845, 0.360, -0.453, -0.845, 0.347, -0.349, -0.834, 0.325, -0.253
 seat front passenger 0.040, 0.405, 0.366, 20, 0, 0.92
 hands knees
 legs -0.450, 0.210, 0.451, -0.450, 0.210, 0.281

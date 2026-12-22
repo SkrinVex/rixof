@@ -204,7 +204,11 @@ struct Parser
             a.axis = Vec(t, 9);
             a.degrees = Num(t, 12);
             if (a.axis.length() < 1e-4f) Fail("lever axis is zero");
-            if (Word(t, 13) == "gear" && Word(t, 14) == "gear") a.gear = true;
+            if (Word(t, 13) == "gear" && (Word(t, 14) == "gear" || t[14] == "auto"))
+            {
+                a.gear = true;
+                a.gearAuto = t[14] == "auto";
+            }
             else { a.keyPlus = Int(t, 13); a.keyMinus = Int(t, 14); }
             auto it = std::find_if(s.levers.begin(), s.levers.end(), [&](const OccupantLever& l) { return l.name == name; });
             if (it == s.levers.end())

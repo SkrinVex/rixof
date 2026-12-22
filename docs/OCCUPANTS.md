@@ -131,7 +131,16 @@ second to −degrees. A second line with the same name adds another axis, as on 
 If the vehicle has a lever prop animated by the same commands (`add_animation … source: event, event: COMMANDS_01`),
 the hand follows that prop, and the angle of this line is only used when there is none.
 
-`gear gear` instead of the command numbers makes it a gear lever: the hand goes there for each shift.
+`gear gear` instead of the command numbers makes it a gear lever: the hand goes there for each shift. `gear auto` is the
+selector of an automatic gearbox: the hand goes there only for P, R, N, D and when the player shifts himself.
+
+```
+lever gear R -0.350, 0.860, 0.030, -0.350, 0.640, 0.030, 0,0,1, 20, gear, gear
+```
+
+Usually this line is not needed. If the vehicle has a prop animated by `shifterman1`, `shifterman2`, `shifterlin`,
+`sequential` or `autoshifterlin` within reach of the driver, the game takes it for the gear lever, and the hand holds its
+upper end. A lever that is part of the cabin mesh cannot move: make it a prop of its own, with the origin at the pivot.
 
 - With a wheel, the hand is on the wheel and goes to the lever while its command is worked. `lever_return` is the time
   in seconds after which it comes back.
@@ -174,6 +183,12 @@ prop.
 4. A trailer, a load or a vehicle without a driver camera gets no driver by default. One can be seated by hand.
 
 What the hands do, by priority: limp after a crash, a worked lever, `hold`, the steering wheel, the knees.
+
+## Open doors
+
+In a crash a limp person stays inside the cabin. If a door of the vehicle is open at that moment, the person can fall out
+on that side. The game takes for doors the parts opened by the player whose name contains "door", so nothing has to be
+written for this.
 
 ## Errors
 

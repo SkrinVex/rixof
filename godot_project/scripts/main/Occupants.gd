@@ -17,6 +17,7 @@ var driver_enabled := true           # setting "Driver in cabin"
 var driver_skin := ""
 var passenger_skins := {}            # vehicle file -> {seat slot: skin id}
 
+var driver_eyes := false             # setting "First person": the eyes of the driver instead of the cabin camera
 var fixed_dt := -1.0                 # tests step the game without frames
 
 var _skins: Array = []
@@ -26,6 +27,7 @@ var _hands := {}                     # dummy id -> OccupantHands
 var _body := {}                      # dummy id -> what set_dummy_body was last told
 var _manual := {}                    # dummy id -> true: a driver the player seated while the setting was off
 var _sent := ""
+var _eye := {}                       # where the eyes of the driver are from the cabin camera, see first_person_eye
 
 
 func _init(m: Node) -> void:
@@ -206,18 +208,31 @@ func _announce(active: int) -> void:
 
 # ---------------------------------------------------------------- drawing
 
-## First person: normally the driver camera of the vehicle. When the vehicle file seats the driver so that this camera
-## ends up inside the body or the head (motorcycles), the driver's own eyes are used.
-func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Dictionary) -> Vector3:
-	var active: int = main.sim_node.get_active_vehicle_index()
+## First person: normally the driver camera of the vehicle, or the driver's own eyes when the player chose them or when the
+## vehicle file seats the driver so that this camera ends up inside the body or the head (motorcycles). That is decided
+## once, from the driver at rest: a head nodding under braking must not throw the view from one point to the other.
+func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Dictionary, ai: int) -> Vector3:
 	for id: int in rigs:
 		var rig: OccupantRig = rigs[id] if is_instance_valid(rigs[id]) else null
-		if rig == null or rig.seat_slot != 0 or rig.actor_idx != active or not rig.visible or rig.limp or not info(active).get("found", false):
+		if rig == null or rig.seat_slot != 0 or rig.actor_idx != ai or rig.get_meta("away", false):
 			continue
-		var eyes := rig.eye_position()
-		var d := eye - eyes
-		if d.length() < 0.6 and (d.dot(forward) < 0.01 or d.dot(up) < -0.12):
-			return eyes + forward * 0.05
+		var axes := Basis(forward.cross(up).normalized(), up, -forward)
+		var d := axes.inverse() * (rig.eye_position() - eye)
+		var key := [rig.get_instance_id(), _body.get(id)]
+		if _eye.get("key") != key:
+			_eye = {"key": key, "home": d, "now": d, "own": false, "frames": 0}
+		if _eye.frames < 6 and not rig.limp:      # a change of seat or height reaches the body a moment later
+			_eye.frames += 1
+			_eye.home = d
+			_eye.now = d
+			_eye.own = info(ai).get("found", false) and d.length() < 0.6 and (d.z < 0.01 or d.y > 0.12)
+		if not _eye.own and not driver_eyes or (_eye.home as Vector3).length() > 1.2:
+			return eye
+		# The view goes along with the head, softly and not far; in a crash it stays with the seat.
+		var home: Vector3 = _eye.home
+		var sway := (d - home).limit_length(0.05) if not rig.limp else Vector3.ZERO
+		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-8.0 * main.get_process_delta_time()))
+		return eye + axes * (_eye.now as Vector3) + forward * (0.05 if _eye.own else 0.03)
 	return eye
 
 
@@ -276,6 +291,7 @@ func draw(st: Dictionary, rigs: Dictionary, parent: Node3D, dt: float, live: boo
 	rig.cast_shadows = main.shadow_quality >= 1 and main.gfx_preset >= 2
 	_place_hands(st, id, ai, rig, dt)
 	rig.apply_state(st)
+	rig.set_meta("away", st.get("ejected", false))
 	if rig.is_human and not (st.get("ejected", false) or st.get("ragdoll_in_cabin", false)):
 		rig.blink(dt)
 	return rig
@@ -328,7 +344,9 @@ func _place_hands(st: Dictionary, id: int, ai: int, rig: OccupantRig, dt: float)
 	for s: String in ["L", "R"]:
 		if st.has("hold_" + s):
 			hands.set_hold_frame(s, st["hold_" + s])
-	hands.update(dt, st.frame, prop, float(st.get("steer", 0.0)), values, int(st.get("gear", 0)), rig, main.vehicle_slots[ai].get("prop_instances", []) if ai < main.vehicle_slots.size() else [])
+	hands.update(dt, st.frame, prop, float(st.get("steer", 0.0)), values, st, rig, main.vehicle_slots[ai].get("prop_instances", []) if ai < main.vehicle_slots.size() else [])
+	if int(st.get("seat_slot", 0)) == 0 and hands.has_gear_lever() and not (rig.limp or st.get("ejected", false)):
+		main.sim_node.set_gear_lever_for(ai, hands.gear_pose)
 	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
 	rig.feet = {}
 	if int(st.get("seat_slot", 0)) == 0 and nodes.size() >= 12:

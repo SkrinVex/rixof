@@ -184,7 +184,7 @@ public:
     void set_replay_recording(bool enabled);
     void set_replay_length(double seconds);
     Dictionary get_replay_info() const;
-    Dictionary render_replay(double seconds, const Array& slots, int focus);
+    Dictionary render_replay(double seconds, const Array& slots, int focus, int cockpit = 0);
     void step_exact_substeps(int num_steps);
 
     // Geometry generation from live soft-body state
@@ -364,6 +364,8 @@ public:
 
     // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
     Dictionary get_occupants_for(int actor_idx) const;
+    void set_gear_lever_for(int actor_idx, const Vector4& pose);
+    void set_exhaust_points_for(int actor_idx, const PackedVector3Array& points);
     PackedFloat32Array get_command_values_for(int actor_idx, const PackedInt32Array& keys) const;
     bool set_dummy_body(int dummy_id, double scale, double recline_deg, const Vector3& seat_shift);
     Array get_vehicle_seats_for(int actor_idx) const;
@@ -384,6 +386,7 @@ public:
     Vector3 get_vehicle_direction() const;
     Vector3 get_vehicle_up() const;
     Dictionary get_first_person_camera(int index = 0) const;
+    Dictionary first_person_camera(const RoR::Actor* a, int index) const;
     int get_cockpit_camera_count() const;
     PackedVector3Array get_camera_rail() const;
     Vector3 get_orbit_center() const;

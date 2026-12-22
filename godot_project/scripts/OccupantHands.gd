@@ -1,11 +1,12 @@
 extends RefCounted
 class_name OccupantHands
 ## Decides what each hand of a seated person holds and where that is now:
-## worked lever -> fixed grip (handlebar) -> steering wheel -> knees.
+## gear lever -> worked lever -> fixed grip (handlebar) -> steering wheel -> knees.
 
 const Rig := preload("OccupantRig.gd")
 const LEVER_TIME := 0.15     # s from rest to full stroke
 const TAKE_TIME := 0.28      # s for a hand to move from one control to another
+const GEAR_TIME := 0.24      # s for the gear lever to go from one gear to another
 
 var wheel := WheelHands.new()
 var angle := 0.0             # shown angle of the wheel, degrees, + clockwise for the driver
@@ -19,8 +20,14 @@ var _keys := PackedInt32Array()
 var _return := 1.2
 var _last_lever := {"L": null, "R": null}
 var _lever_idle := {"L": INF, "R": INF}
-var _gear := 0
-var _gear_t := INF
+var _gl := {}                # the gear lever: {side, auto, knob} or {side, auto, axes}, {} = none
+var _gl_try := {}            # one drawn in the vehicle, not measured yet
+var _gear_at := 99           # where the lever stands: -2 P, -1 R, 0 N, 1.. ; 99 = not known yet
+var _gear_from := Vector4.ZERO
+var _gear_move := 1.0        # 0..1 along the gate
+var _gear_rest := INF        # s since the lever stopped
+var _parked := 0.0
+var gear_pose := Vector4(-1, 0.5, 0, 0)      # see Actor::ar_gear_lever
 var _from := {"L": Transform3D.IDENTITY, "R": Transform3D.IDENTITY}
 var _take := {"L": 1.0, "R": 1.0}
 var _last_angle := INF
@@ -39,11 +46,21 @@ func setup(occ: Dictionary, seat: Dictionary) -> void:
 	var levers: Dictionary = seat.get("levers", {})
 	for n: String in levers:
 		var l: Dictionary = levers[n]
+		if l.axes.any(func(a: Dictionary) -> bool: return a.get("gear", false)):
+			_gl = {"side": l.side, "auto": l.axes[0].get("gear_auto", false), "axes": l.axes}
+			continue
 		var axes: Array = []
 		for a: Dictionary in l.axes:
 			axes.append({"def": a, "k": _keys.size(), "v": 0.0})
 			_keys.append_array(PackedInt32Array([a.keys[0], a.keys[1]]))
 		_levers[l.side].append({"name": n, "axes": axes, "prop": _prop_of(l, occ.get("lever_props", [])), "rest": null, "still": 0.0})
+
+
+	if occ.has("gear_lever") and _seat.get("hold", {}).is_empty() and _seat.get("hands", "") != "knees" and _seat.get("role", "driver") == "driver":
+		if _gl.is_empty():
+			_gl_try = {"auto": occ.gear_lever.automatic, "knob": occ.gear_lever.knob}
+		else:
+			_gl["drawn"] = true
 
 
 ## The drawn lever worked by the same commands, or -1.
@@ -66,16 +83,20 @@ func command_keys() -> PackedInt32Array:
 
 ## frame: vehicle file coordinates -> world. prop: {"xf": transform of the shown wheel, "info": its measures} or {}.
 ## steer: -1..1 for a wheel described by hand. rig: receives the grips.
-func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, values: PackedFloat32Array, gear: int, rig: OccupantRig, props: Array = []) -> void:
+func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, values: PackedFloat32Array, st: Dictionary, rig: OccupantRig, props: Array = []) -> void:
 	var column: Variant = null
 	if not bool(_seat.get("hands", "") == "knees"):
 		column = _column(frame, prop, steer)
 	if column != null:
 		wheel.update(angle, dt)
-	if gear != _gear:
-		_gear = gear
-		_gear_t = 0.0
-	_gear_t += dt
+	if not _gl_try.is_empty() and column != null:
+		# The hand on that side of the wheel works it, if it is within reach.
+		var away: Vector3 = frame.affine_inverse() * (column as Transform3D).origin - (_gl_try.knob as Vector3)
+		if away.length() < 0.75:
+			_gl = _gl_try
+			_gl["side"] = "L" if away.dot(_forward.cross(_up)) > 0.0 else "R"
+		_gl_try = {}
+	var shifting := _shift(dt, st)
 
 	rig.twist = 0.0
 	if _seat.get("hold", {}).size() == 2:      # shoulders follow the handlebar
@@ -87,7 +108,11 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 		var target: Variant = Rig.KNEES
 		var curl := 0.25
 		var lever: Variant = _lever(s, dt, values, column != null)
-		if lever != null:
+		if shifting and s == _gl.side:
+			want = "gear"
+			target = _gear_grip(s, frame, st)
+			curl = 0.8
+		elif lever != null:
 			want = "lever " + str(lever.name)
 			target = _lever_grip(lever, s, frame)
 			curl = 0.95
@@ -192,21 +217,85 @@ func _lever(s: String, dt: float, values: PackedFloat32Array, has_wheel: bool) -
 	for l: Dictionary in _levers[s]:
 		for a: Dictionary in l.axes:
 			var v := 0.0
-			if a.def.get("gear", false):
-				v = (1.0 if absi(_gear) % 2 == 1 else -1.0) if _gear != 0 else 0.0
-				if _gear_t < 0.35:
-					_last_lever[s] = l
-					_lever_idle[s] = 0.0
-			elif values.size() > a.k + 1:
+			if values.size() > a.k + 1:
 				v = (1.0 if values[a.k] > 0.05 else 0.0) - (1.0 if values[a.k + 1] > 0.05 else 0.0)
 				if v != 0.0:
 					_last_lever[s] = l
 					_lever_idle[s] = 0.0
 			a.v = move_toward(a.v, v, dt / LEVER_TIME)
 	if has_wheel or _seat.get("hands") == "knees":
-		var gear_only: bool = _last_lever[s] != null and _last_lever[s].axes.all(func(a: Dictionary) -> bool: return a.def.get("gear", false))
-		return _last_lever[s] if _lever_idle[s] < (0.25 if gear_only else _return) else null
+		return _last_lever[s] if _lever_idle[s] < _return else null
 	return _last_lever[s] if _last_lever[s] != null else _levers[s][0]
+
+
+## Where the lever stands in a gear: sideways (0 = 1-2, -1 = 3-4, -2 = 5-6, 1 = R), along (1 = odd, 0 = even), number, 0.
+static func gear_spot(g: int) -> Vector4:
+	if g == 0 or g == -2:
+		return Vector4(-1.0, 0.5, g, 0.0)
+	return Vector4(1.0, 1.0, g, 0.0) if g < 0 else Vector4(-floorf((g - 1) / 2.0), g % 2, g, 0.0)
+
+
+## The gear lever. Returns whether the hand is needed on it: first it reaches for the lever, then moves it, then lets go.
+func _shift(dt: float, st: Dictionary) -> bool:
+	if _gl.is_empty():
+		return false
+	var to := int(st.get("gear", 0))
+	if _gl.auto:
+		# A selector: only the direction matters unless the player shifts himself.
+		_parked = _parked + dt if st.get("parked", false) else 0.0
+		to = -2 if _parked > 0.6 or _gear_at == 99 and st.get("parked", false) else mini(to, 1) if int(st.get("gearbox", 0)) == 0 else to
+	if _gear_at == 99:
+		_gear_at = to
+		gear_pose = gear_spot(to)
+		return false
+	if to != _gear_at and _gear_move >= 1.0:
+		if source[_gl.side] != "gear" or _take[_gl.side] < 1.0:
+			return true
+		_gear_from = gear_pose
+		_gear_move = 0.0
+		_gear_rest = 0.0
+		_gear_at = to
+	if _gear_move < 1.0:
+		_gear_move = minf(1.0, _gear_move + dt / GEAR_TIME)
+		var goal := gear_spot(_gear_at)
+		var t := _gear_move
+		if _gl.auto or _gear_from.x == goal.x:
+			gear_pose = _gear_from.lerp(goal, smoothstep(0.0, 1.0, t))
+		else:      # out of the gear, across the gate, into the other one
+			gear_pose.x = lerpf(_gear_from.x, goal.x, smoothstep(0.25, 0.75, t))
+			gear_pose.y = lerpf(_gear_from.y, 0.5, smoothstep(0.0, 0.35, t)) if t < 0.5 else lerpf(0.5, goal.y, smoothstep(0.65, 1.0, t))
+			gear_pose.z = lerpf(_gear_from.z, goal.z, t)
+		gear_pose.w = sin(PI * t) * signf(goal.z - _gear_from.z)
+		return true
+	_gear_rest += dt
+	return _gear_rest < 0.15
+
+
+func has_gear_lever() -> bool:
+	return not _gl.is_empty() and _gear_at != 99
+
+
+func _gear_grip(s: String, frame: Transform3D, st: Dictionary) -> Transform3D:
+	var side := _forward.cross(_up) * (1.0 if s == "L" else -1.0)
+	var at: Transform3D = frame
+	var knob: Vector3
+	if _gl.has("knob"):
+		at = st.get("gear_lever", frame)
+		knob = _gl.knob
+	else:
+		var d: Dictionary = _gl.axes[0]
+		knob = d.knob
+		if _gl.get("drawn", false) and st.has("gear_lever"):
+			at = st.gear_lever
+		else:
+			var turn := Basis((d.axis as Vector3).normalized(), deg_to_rad(d.deg) * (gear_pose.y * 2.0 - 1.0))
+			if _gl.axes.size() > 1:
+				turn = turn * Basis((_gl.axes[1].axis as Vector3).normalized(), deg_to_rad(_gl.axes[1].deg) * clampf(-gear_pose.x - 1.0, -1.5, 1.5))
+			if _gl.auto:
+				turn = Basis((d.axis as Vector3).normalized(), deg_to_rad(d.deg) * clampf(-gear_pose.z, -1.0, 2.0) * 0.5)
+			knob = d.pivot + turn * (knob - d.pivot)
+	var down := (at.basis * -_up).normalized()
+	return Rig.hand_frame(at * knob, (frame.basis * (_forward + side * 0.35)).slide(down), down, s)
 
 
 ## A drawn lever leads the hand: remember where it stands at rest, then read how far it went.
