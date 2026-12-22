@@ -1,11 +1,13 @@
 # People in vehicles: the `occupants` section and character skins
 
-*[Русская версия](OCCUPANTS.ru.md)*
+*[Русская версия](OCCUPANTS.ru.md)* · *[Other extensions of the `.truck` format](TRUCK_EXTENSIONS.md)*
 
 The `occupants` section of a vehicle file tells Rixof where people sit, how big they are, which steering wheel the
 driver holds and which levers belong to which commands. If the section is present, everything is taken from it and
 nothing is guessed. Vehicles without it keep working: the game looks for seats itself, puts the driver's hands on the
 steering wheel if the vehicle has a real one, and on the knees if it does not.
+
+Available in Rixof 1.5.4 and later.
 
 - [Where the section goes](#where-the-section-goes)
 - [Coordinates](#coordinates)
@@ -60,7 +62,7 @@ direction is taken from the `cameras` section.
 | Line | Meaning |
 |---|---|
 | `version 1` | version of the format |
-| `driver auto` | the driver sits down by himself; the default |
+| `driver auto` | the driver appears automatically; the default |
 | `driver off` | no driver ever: a model with its own driver, a vehicle without a cabin |
 | `attach n0 nx ny` | nodes of the origin, the x axis and the y axis of the part that carries the seats: a slewing cabin, a tilting cab. Without this line the seats belong to the frame |
 
@@ -73,7 +75,7 @@ seat <name> <driver|passenger> x, y, z, backrest, yaw, size
 | Value | Meaning |
 |---|---|
 | name | unique within the file. `driver`, `front`, `rear_left`, `rear_middle`, `rear_right` are translated in the menu, other names are shown as written |
-| role | at most one `driver`; any number of passengers |
+| role | at most one `driver`; the number of passengers is not limited in the file, but there can be at most 48 people in the world at a time |
 | `x, y, z` | the hip point, between the hip joints. The top of the cushion is about 0.09 m below it |
 | backrest | degrees back: 14–20 in a car, 5–12 in a truck or a van. Negative leans forward, for motorcycles. −90…90 |
 | yaw | 0 faces forward, 90 to the left, 180 backward |
@@ -141,9 +143,9 @@ the hand follows that prop, and the angle of this line is only used when there i
 pedals gx, gy, gz, bx, by, bz[, cx, cy, cz]
 ```
 
-Where the ball of the foot presses the gas, the brake and the clutch pedal. The right foot goes from gas to brake, the left one works the clutch if
-its point is given. Without this line a driver with a steering wheel works pedals in front of the feet; write it when
-the pedals are visible or animated.
+Where the ball of the foot presses the gas, the brake and the clutch pedal. The right foot goes from gas to brake, the
+left one works the clutch if its point is given. Without this line a driver with a steering wheel works pedals in front
+of the feet; write it when the pedals are visible or animated.
 
 ### `hold`
 
@@ -181,9 +183,9 @@ load in older builds.
 
 ## Seats and tuning parts
 
-The game reads the steering wheel that is shown at the moment: if a part of a
-[configurator slot](CONFIGURATOR_PARTS.md) replaces it, the hands go to the new rim. A part that brings another seat can
-move a person with the item `seat:<name>=<right> <up> <forward> [backrest]`, in metres and degrees:
+The game reads the steering wheel that is shown at the moment: if a part of a [configurator
+slot](TRUCK_EXTENSIONS.md#exchangeable-parts) replaces it, the hands go to the new rim. A part that brings another seat
+can move a person with the item `seat:<name>=<right> <up> <forward> [backrest]`, in metres and degrees:
 
 ```
 ;rixof_part seats, bucket, Bucket seats, Ковши, bucket_seats.mesh, seat:driver=0 -0.03 -0.02 22, seat:front=0 -0.03 -0.02 22
@@ -256,8 +258,15 @@ end
 
 ## Character skins
 
-Built-in characters are in `godot_project/assets/characters/`. Players can add their own in the `characters` folder of
-the game data (`user://characters/`) with the same `skins.json`:
+Players can add their own characters. Create a folder `characters` in the data folder of the game and put the models, the
+pictures and a file `skins.json` there:
+
+- Windows: `%APPDATA%\Godot\app_userdata\Rixof\characters`
+- Linux: `~/.local/share/godot/app_userdata/Rixof/characters`
+
+The built-in characters in
+[`godot_project/assets/characters/`](https://github.com/SkrinVex/rixof/tree/main/godot_project/assets/characters) are
+made the same way and can serve as an example.
 
 ```json
 {
@@ -285,7 +294,8 @@ the game data (`user://characters/`) with the same `skins.json`:
 Requirements for the model:
 
 - glTF binary (`.glb`), T-pose, facing +Z, metres.
-- The skeleton of `crash_dummy.glb`: the same bone names (`DEF-hips`, `DEF-spine.001` …) and the same orientation of
+- The skeleton of
+  [`crash_dummy.glb`](https://github.com/SkrinVex/rixof/blob/main/godot_project/assets/models/crash_dummy.glb): the same bone names (`DEF-hips`, `DEF-spine.001` …) and the same orientation of
   the bones. Proportions may differ. Optional bones `EYE.L` and `EYE.R` set the position of the eyes.
 - A mesh `Body` and a separate mesh `Head`: in first person the head is hidden and only casts a shadow. Everything on
   the head (hair, cap) belongs to `Head`.

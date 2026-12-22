@@ -28,6 +28,12 @@ Soft-body vehicle simulator powered by the [Rigs of Rods](https://www.rigsofrods
 - **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`) — body-on-frame 4x4 pickup in three configs. Its body model is licensed for use in official builds only, so the public repository contains the physics configs and sounds but not the meshes and textures; builds made from this repository simply don't list the K-250.
 - **Rixof Proving Grounds** (`godot_project/assets/terrains/rixof_proving_grounds/`, `godot_project/scenes/RixofProvingGrounds.tscn`) — 1024×1024m test map with crash barriers, Euro NCAP pole, ramps, bridge, suspension tracks, 8 surface traction pads, skidpad, runway, hills, and fuel station.
 
+## Modding
+
+- [Extensions of the `.truck` format](docs/TRUCK_EXTENSIONS.md) ([по-русски](docs/TRUCK_EXTENSIONS.ru.md)): cabin light, parking sensors, traction control limit, body zones, exchangeable parts
+- [People in vehicles](docs/OCCUPANTS.md) ([по-русски](docs/OCCUPANTS.ru.md)): seats, driver, steering wheel, levers, pedals, character skins
+- [Missions](docs/MISSIONS.md): AngelScript missions
+
 ## Project Structure
 
 ```text

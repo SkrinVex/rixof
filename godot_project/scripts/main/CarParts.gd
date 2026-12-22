@@ -1,6 +1,6 @@
 extends RefCounted
 ## Exchangeable parts of a vehicle: bumpers, hoods, spoilers, wheels, liveries. The .truck lists them in lines
-## RoR reads as comments (docs/CONFIGURATOR_PARTS.md):
+## RoR reads as comments (docs/TRUCK_EXTENSIONS.md):
 ##   ;rixof_slot <id>, <English name>, <Russian name>
 ##   ;rixof_part <slot>, <id>, <English name>, <Russian name>, <item>, ...
 ##   ;rixof_fitted <slot>=<part>, ...      what this version leaves the factory with; else the first part of a slot

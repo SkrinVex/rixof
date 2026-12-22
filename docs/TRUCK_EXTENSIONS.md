@@ -1,0 +1,187 @@
+# Rixof extensions of the `.truck` format
+
+*[Русская версия](TRUCK_EXTENSIONS.ru.md)*
+
+Rixof reads the usual Rigs of Rods vehicle files and adds a few things of its own. All of them are optional: a vehicle
+without them works as before, and a vehicle with them still loads in Rigs of Rods, which does not see them.
+
+The extensions are available in Rixof 1.5.4 and later.
+
+| Extension | What it does |
+|---|---|
+| [`;rixof_cabin_light`](#cabin-light) | a lamp on the cabin ceiling |
+| [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
+| [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
+| [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
+| [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
+| [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
+
+## How to write them
+
+Lines that start with `;rixof_` are comments for Rigs of Rods.
+
+- Put them anywhere before the `end` line, but not on the first line: that is the name of the vehicle. A good place is
+  right below the name.
+- Write the keyword in lower case, with no space after `;` and one space before the values.
+- One entry is one line; it cannot be continued on the next one.
+- Each `.truck` file needs its own lines. Several versions of a car in one archive do not share them.
+
+The `occupants` section is different: it is written after `end`.
+
+A short example:
+
+```
+My Car GT
+;rixof_cabin_light #ffe0b0
+;rixof_parking_sensors rear
+;rixof_tc_slip 0.05
+;rixof_zone hood: mycar_hood.mesh
+```
+
+## Cabin light
+
+```
+;rixof_cabin_light [#rrggbb]
+```
+
+Adds a lamp to the ceiling of the cabin. The value is the colour of the light; without it the lamp is warm white
+(`#ffe0b0`).
+
+The place is found automatically: the ceiling in the middle of the car, slightly behind the driver's eyes. The vehicle
+needs a driver camera (`cinecam`). No separate mesh is required.
+
+The player switches the lamp in the radial menu, LIGHTS → CABIN:
+
+| Mode | Behaviour |
+|---|---|
+| AUTO | the default: on while a door is open and for two seconds after it is shut |
+| ON | always on |
+| OFF | always off |
+
+AUTO reacts to doors that Rixof recognises (see [body zones](#body-zones)) and to `commands` whose description contains
+the word "door".
+
+## Parking sensors
+
+```
+;rixof_parking_sensors [front] [rear]
+```
+
+Write the ends that have sensors. Without values both ends have them.
+
+| Line | Result |
+|---|---|
+| `;rixof_parking_sensors rear` | rear only |
+| `;rixof_parking_sensors front rear` | front and rear |
+| `;rixof_parking_sensors` | the same as `front rear` |
+
+There are four sensors at each end. They are placed along the outline of the body, so no coordinates are needed. The
+vehicle needs a driver camera (`cinecam`). Coupled trailers and loads are not taken for obstacles.
+
+- The sensors see up to 1.5 m. The closer the obstacle, the faster the beeps; from 0.3 m the tone is continuous and the
+  display shows STOP.
+- They switch on with reverse gear and stay on until the car goes faster than 15 km/h.
+- Front sensors also work when driving forward slowly, below 10 km/h, for obstacles nearer than 0.8 m.
+- The ignition must be on.
+
+The player switches them in the radial menu, DRIVE → PARKING. They are on by default.
+
+## Traction control limit
+
+```
+;rixof_tc_slip 0.05
+```
+
+The wheel slip at which traction control starts to hold back the driven wheels: a fraction from `0.01` to `1`. The lower
+the number, the earlier it steps in. Without the line the limit is `0.25`, as in Rigs of Rods.
+
+- It only changes the limit. Traction control itself is set up by the usual `TractionControl` line, and the player can
+  switch it off.
+- For a powerful road car that spins its wheels in every gear, try `0.02`–`0.05`. A drift car does not need the line.
+- With this line, 10 m/s is added to the speeds that are compared, so a low limit does not strangle the car when it moves
+  off.
+
+## Body zones
+
+```
+;rixof_zone <zone>: mesh.mesh, other.mesh, prefix*
+```
+
+Says which part of the car a mesh belongs to. Rixof uses this for opening panels, damage and the cabin light. Without
+these lines it goes by the names of the meshes and by their forsets.
+
+Zones: `body`, `hood`, `trunk`, `front_bumper`, `rear_bumper`, `door_left`, `door_right`.
+
+- Write the full mesh name with `.mesh`. Upper and lower case do not matter.
+- `prefix*` takes every mesh whose name starts with the prefix.
+- Several lines for one zone add up. If a mesh fits several zones, the first one in the file counts.
+- A mesh named here is never guessed; the others still are.
+
+```
+;rixof_zone door_left: mycar_door_l.mesh, mycar_door_l_glass.mesh, mycar_mirror_l*
+;rixof_zone hood: mycar_hood.mesh, mycar_hood_scoop.mesh
+```
+
+## Exchangeable parts
+
+```
+;rixof_slot <slot id>, <English name>, <Russian name>
+;rixof_part <slot id>, <part id>, <English name>, <Russian name>, <item>, <item> ...
+;rixof_fitted <slot id>=<part id>, <slot id>=<part id> ...
+```
+
+Every slot becomes a category on the STYLING tab of the configurator. The player swaps the parts on the live car, and the
+choice is saved with the vehicle.
+
+- `rixof_slot` comes before the parts of that slot. The order in the file is the order on the screen.
+- The first part of a slot is the stock one, unless `rixof_fitted` names another. This way two versions of a car can
+  share one list of parts and differ only in what is fitted.
+- Fields are separated by commas, so names cannot contain them.
+- The Russian name may be left empty; the English one is then used. The comma stays.
+
+### Items of a part
+
+| Item | Meaning |
+|---|---|
+| `spoiler.mesh` | a mesh of the `flexbodies` or `props` section, shown while the part is fitted |
+| `wheel:rim2.mesh` | the rim mesh for all wheels. The size and the axes must match the stock rim |
+| `tex:material=file.png` | another texture of a managed material, for liveries |
+| `seat:name=0 -0.03 -0.02 22` | moves a seat of the [`occupants`](OCCUPANTS.md) section: right, up, forward in metres, then the backrest angle in degrees (optional) |
+| `-` | nothing: no spoiler, stock livery |
+
+A part can have several items.
+
+### Meshes
+
+- List every mesh of every part in `flexbodies` (or `props`) with its own forset. A spoiler whose forset is on the boot
+  lid opens with it.
+- One mesh may belong to several parts.
+- A mesh that no part names is always shown.
+- A steering wheel can be exchanged too. It is a prop, and the driver's hands go to the rim that is shown.
+
+### Colour
+
+In textures given with `tex:` and in the textures of rims, the alpha channel is the paint mask. Opaque areas take the
+colour chosen by the player, transparent areas keep their own.
+
+### Example
+
+```
+;rixof_slot hood, Hood, Капот
+;rixof_part hood, stock, Stock, Заводской, mycar_hood.mesh
+;rixof_part hood, scoop, Scoop, С воздухозаборником, mycar_hood_scoop.mesh
+
+;rixof_slot spoiler, Spoiler, Спойлер
+;rixof_part spoiler, none, None, Нет, -
+;rixof_part spoiler, wing, Wing, Крыло, mycar_wing.mesh, mycar_wing_mounts.mesh
+
+;rixof_slot wheels, Wheels, Диски
+;rixof_part wheels, stock, Stock, Заводские, wheel:mycar_rim.mesh
+;rixof_part wheels, mesh, Mesh, Сетка, wheel:mycar_rim_mesh.mesh
+
+;rixof_slot livery, Livery, Ливрея
+;rixof_part livery, none, None, Нет, -
+;rixof_part livery, race, Race, Гоночная, tex:mycar_paint=mycar_livery_race.png
+
+;rixof_fitted spoiler=wing, wheels=mesh
+```
