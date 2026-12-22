@@ -49,7 +49,9 @@ struct SteeringWheelInfo
     Ogre::Vector3 center;            // rim centre, in mesh coordinates
     Ogre::Vector3 axis;              // unit, towards the driver
     Ogre::Vector3 up;                // unit, 12 o'clock while driving straight ahead
+    Ogre::Vector3 upRest;            // the same direction in the coordinates of the `nodes` section
     float radius = 0.18f;
+    float thickness = 0.0f;       // of the rim, along the axis
     Ogre::Vector3 local;             // rim centre in the canonical vehicle frame (x=right, y=up, z=fwd)
 };
 
@@ -153,9 +155,15 @@ bool VehicleWantsDriver(const Actor& actor);
 
 /// Steering wheel props, nearest to the driver first.
 std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor);
+// Props that move with commands (levers and joysticks): prop slot and the command keys.
+std::vector<std::pair<int, std::vector<int>>> FindCommandProps(const Actor& actor);
 
 /// Follows the cab when the section names `attach` nodes.
 OccupantTransform ComputeOccupantTransform(const Actor& actor);
+/// The same for a part of the vehicle carried by three nodes (handlebars).
+OccupantTransform ComputeOccupantTransform(const Actor& actor, const int nodes[3]);
+/// Canonical forward and up in the coordinates of the `nodes` section.
+void GetOccupantAxes(const Actor& actor, Ogre::Vector3& forward, Ogre::Vector3& up);
 
 // Initialize or re-seat a dummy cleanly into its target seat on the actor
 void SeatCrashDummy(CrashDummy& dummy, const Actor& actor);

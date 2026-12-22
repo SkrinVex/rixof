@@ -12,6 +12,7 @@
 #include "FlexBody.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -579,7 +580,18 @@ void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
     }
     // The file says where the person sits: the head has room there whatever the nodes suggest.
     if (dummy.anchorHip)
+    {
+        // The outermost nodes are the skin of the body. The door panel is nearer: about a shoulder from the seat.
+        constexpr float DOOR = 0.34f;
+        const float middle = cnt >= 4 ? (cabMinX + cabMaxX) * 0.5f : eff.x;
+        const float side = std::abs(eff.x - middle);
+        if (side > 0.15f)      // two abreast: the same on the far side, a limp person can fall across
+        {
+            dummy.cabMinLocal.x = std::max(dummy.cabMinLocal.x, middle - side - DOOR);
+            dummy.cabMaxLocal.x = std::min(dummy.cabMaxLocal.x, middle + side + DOOR);
+        }
         dummy.cabMaxLocal.y = std::max(dummy.cabMaxLocal.y, eff.y + 0.72f * dummy.bodyScale / DUMMY_BODY_SCALE);
+    }
 }
 
 void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
@@ -721,6 +733,26 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
 
 } // namespace
 
+std::vector<std::pair<int, std::vector<int>>> FindCommandProps(const Actor& actor)
+{
+    std::vector<std::pair<int, std::vector<int>>> out;
+    int slot = 0;      // same order as in FindSteeringWheels
+    for (size_t pi = 0; pi < actor.ar_prop_defs.size(); ++pi)
+    {
+        const PropDef& pd = actor.ar_prop_defs[pi];
+        const auto loaded = [&](const std::string& mesh) { return actor.ar_loaded_submeshes.count(mesh) != 0; };
+        if (pd.isSteeringWheel && !pd.meshName.empty() && pd.meshName != pd.steerMeshName && loaded(pd.meshName)) ++slot;
+        if (!loaded(pd.isSteeringWheel ? pd.steerMeshName : pd.meshName)) continue;
+        const int mySlot = slot++;
+        std::vector<int> keys;
+        if (pi < actor.ar_prop_anims.size())
+            for (const auto& an : actor.ar_prop_anims[pi])
+                if (an.eventCmdKey > 0 && an.mode.find("rotation") != std::string::npos) keys.push_back(an.eventCmdKey);
+        if (!keys.empty()) out.emplace_back(mySlot, std::move(keys));
+    }
+    return out;
+}
+
 std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor)
 {
     std::vector<SteeringWheelInfo> out;
@@ -789,25 +821,36 @@ std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor)
 
         const auto& surfaces = actor.ar_loaded_submeshes.at(mesh);
         const auto radial = [&](const Ogre::Vector3& p) { return (p - w.axis * p.dotProduct(w.axis)).length(); };
-        float outer = 0.0f;
+        // The rim is what goes all the way round: the median over directions leaves out a column, a stalk or a knob.
+        std::array<float, 24> reach{};
+        const Ogre::Vector3 side = w.axis.perpendicular().normalisedCopy(), side2 = w.axis.crossProduct(side);
         for (const auto& m : surfaces)
-            for (const auto& p : m.positions) outer = std::max(outer, radial(p));
+            for (const auto& p : m.positions)
+            {
+                const float a = std::atan2(p.dotProduct(side2), p.dotProduct(side)) / Ogre::Math::TWO_PI + 0.5f;
+                float& r = reach[std::min<size_t>(reach.size() - 1, static_cast<size_t>(a * reach.size()))];
+                r = std::max(r, radial(p));
+            }
+        std::sort(reach.begin(), reach.end());
+        const float outer = reach[reach.size() / 2];
         float lo = 1e9f, hi = -1e9f;
         for (const auto& m : surfaces)
             for (const auto& p : m.positions)
-                if (radial(p) > outer * 0.90f)
+                if (radial(p) > outer * 0.90f && radial(p) < outer * 1.02f)
                 {
                     lo = std::min(lo, p.dotProduct(w.axis));
                     hi = std::max(hi, p.dotProduct(w.axis));
                 }
         if (outer < 0.06f || outer > 0.7f) continue;
         w.center = w.axis * ((lo + hi) * 0.5f);
+        w.thickness = hi - lo;
         w.radius = outer - std::min(0.014f, outer * 0.08f); // middle of the rim, not its outer edge
 
         const Ogre::Vector3 axisWorld = rot * w.axis;
         Ogre::Vector3 up = canon.up - axisWorld * canon.up.dotProduct(axisWorld);
         if (up.squaredLength() < 1e-4f) up = canon.fwd - axisWorld * canon.fwd.dotProduct(axisWorld); // lies flat
-        w.up = rot.Inverse() * up.normalisedCopy();
+        w.upRest = up.normalisedCopy();
+        w.up = rot.Inverse() * w.upRest;
         w.local = ToLocal(canon, pos + rot * w.center);
         out.push_back(w);
     }
@@ -818,16 +861,30 @@ std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor)
     return out;
 }
 
+static OccupantTransform Between(const LiveActorFrame& rest, const LiveActorFrame& now)
+{
+    const auto turn = [&](const Ogre::Vector3& v) { return ToWorldDir(now, ToLocalDir(rest, v)); };
+    return {ToWorld(now, ToLocal(rest, Ogre::Vector3::ZERO)), turn(Ogre::Vector3::UNIT_X), turn(Ogre::Vector3::UNIT_Y), turn(Ogre::Vector3::UNIT_Z)};
+}
+
 OccupantTransform ComputeOccupantTransform(const Actor& actor)
 {
     OccupantTransform t{Ogre::Vector3::ZERO, Ogre::Vector3::UNIT_X, Ogre::Vector3::UNIT_Y, Ogre::Vector3::UNIT_Z};
     if (actor.ar_num_nodes <= 0 || !actor.ar_nodes) return t;
-    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor), now = ComputeOccupantLiveFrame(actor);
-    t.origin = ToWorld(now, ToLocal(canon, Ogre::Vector3::ZERO));
-    t.x = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_X));
-    t.y = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_Y));
-    t.z = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_Z));
-    return t;
+    return Between(ComputeCanonicalInitFrame(actor), ComputeOccupantLiveFrame(actor));
+}
+
+OccupantTransform ComputeOccupantTransform(const Actor& actor, const int n[3])
+{
+    return Between(NodeFrame(InitNodePos(actor, n[0]), InitNodePos(actor, n[1]), InitNodePos(actor, n[2])),
+                   NodeFrame(actor.ar_nodes[n[0]].AbsPosition, actor.ar_nodes[n[1]].AbsPosition, actor.ar_nodes[n[2]].AbsPosition));
+}
+
+void GetOccupantAxes(const Actor& actor, Ogre::Vector3& forward, Ogre::Vector3& up)
+{
+    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor);
+    forward = canon.fwd;
+    up = canon.up;
 }
 
 namespace {

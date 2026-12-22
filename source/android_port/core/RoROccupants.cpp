@@ -125,7 +125,7 @@ struct Parser
         }
 
         static const char* const SEAT_WORDS[] = {
-            "wheel", "grip", "regrip", "regrip_time", "lever", "lever_return", "legs", "hands", "hold"};
+            "wheel", "grip", "regrip", "regrip_time", "lever", "lever_return", "legs", "pedals", "hands", "hold"};
         if (std::none_of(std::begin(SEAT_WORDS), std::end(SEAT_WORDS), [&](const char* w) { return k == w; }))
             Fail("unknown word '" + t[0] + "'");
         if (seat < 0) Fail(seatFailed ? "belongs to a seat that was skipped" : "'" + k + "' before the first seat");
@@ -227,6 +227,15 @@ struct Parser
             s.legs[0] = l;
             s.legs[1] = r;
             s.hasLegs = true;
+        }
+        else if (k == "pedals")
+        {
+            if (t.size() != 7 && t.size() != 10) Fail("pedals: two or three points, gas, brake and clutch");
+            Ogre::Vector3 p[3];
+            const int n = t.size() == 10 ? 3 : 2;
+            for (int i = 0; i < n; ++i) p[i] = Vec(t, 1 + static_cast<size_t>(i) * 3);
+            std::copy(p, p + n, s.pedals);
+            s.pedalCount = n;
         }
         else if (k == "hold")
         {

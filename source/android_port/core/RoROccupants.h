@@ -64,6 +64,8 @@ struct OccupantSeat
     OccupantHold hold[2];
     bool hasLegs = false;
     Ogre::Vector3 legs[2];
+    int pedalCount = 0;                         // gas, brake, clutch: where the ball of the foot presses
+    Ogre::Vector3 pedals[3];
 };
 
 struct OccupantSection

@@ -1478,10 +1478,21 @@ void RoRSimulationNode::set_replay_length(double seconds)
 
 static Vector3 gv(const Ogre::Vector3& v) { return Vector3(v.x, v.y, v.z); }
 
-static Transform3D occupant_transform(const RoR::Actor& a)
+static Transform3D gt(const RoR::OccupantTransform& t) { return Transform3D(Basis(gv(t.x), gv(t.y), gv(t.z)), gv(t.origin)); }
+
+// What the hands need besides the body: where the cab is, the steering and grips on moving parts.
+static void add_occupant_controls(Dictionary& d, const RoR::Actor& a, int seat_slot)
 {
-    const auto t = RoR::ComputeOccupantTransform(a);
-    return Transform3D(Basis(gv(t.x), gv(t.y), gv(t.z)), gv(t.origin));
+    d["frame"] = gt(RoR::ComputeOccupantTransform(a));
+    d["steer"] = a.ar_hydro_dir_state;
+    d["gear"] = a.ar_engine ? a.ar_engine->getGear() : 0;
+    if (seat_slot != 0) return;
+    d["gas"] = a.ar_engine ? a.ar_engine->getAcc() : 0.f;
+    d["brake"] = a.ar_brake;
+    d["clutch"] = a.ar_engine && a.ar_engine->isRunning() ? std::fabs(1.f - a.ar_engine->getClutch()) : 0.f;
+    for (const auto& o : a.ar_occupants.seats)
+        for (int side = 0; o.driver && side < 2; ++side)
+            if (o.hold[side].set) d[side == 0 ? "hold_L" : "hold_R"] = gt(RoR::ComputeOccupantTransform(a, o.hold[side].nodes));
 }
 
 Dictionary RoRSimulationNode::get_replay_info() const
@@ -1509,7 +1520,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     const auto cursor = m_replay.Seek(seconds);
     PackedInt32Array indices;
     Array voices;
-    std::unordered_map<int, Transform3D> occupant_frames;
+    std::unordered_map<int, Dictionary> controls;
     int broken = 0, deformed = 0;
     for (int i = 0; i < m_world.GetActorCount() && i < slots.size(); ++i) {
         auto* a = m_world.GetActorAt(i);
@@ -1533,7 +1544,18 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 auto* mi = Object::cast_to<MeshInstance3D>(obj);
                 return mi && mi->is_visible() ? mi : nullptr;
             };
-            occupant_frames[i] = occupant_transform(*a);
+            for (const auto& dm : (cursor.fraction < 1.f ? cursor.left : cursor.right).dummies)
+                if (dm.host == a->ar_instance_id) {
+                    Dictionary d;
+                    add_occupant_controls(d, *a, dm.seat);
+                    if (dm.seat == 0) {      // the pedals of that moment, not of the paused car
+                        d["gas"] = sample.throttle;
+                        d["brake"] = sample.brake;
+                        d["gear"] = sample.sound.gear;
+                        d["clutch"] = 0.f;
+                    }
+                    controls[dm.id] = d;
+                }
             update_vehicle_meshes_for(i, visible("body_mesh_inst"), visible("wheel_mesh_inst"), visible("beam_mesh_inst"));
             indices.append(i);
             const auto& sound = sample.sound;
@@ -1632,14 +1654,12 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
             const auto* actor = m_world.GetActorAt(i);
             if (actor && actor->ar_instance_id == dm.host) { host = i; break; }
         }
-        Dictionary d;
+        Dictionary d = controls[dm.id];
         d["id"] = dm.id;
         d["seat_slot"] = dm.seat;
         d["actor_idx"] = host;
         d["ejected"] = dm.ejected;
         d["ragdoll_in_cabin"] = dm.ragdoll;
-        const auto frame = occupant_frames.find(host);
-        if (frame != occupant_frames.end()) d["frame"] = frame->second;
         d["head_fwd"] = interpolate(dm.forward, r.forward);
         d["head_up"] = interpolate(dm.up, r.up);
         PackedVector3Array pts;
@@ -7513,6 +7533,10 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
     out["wants_driver"] = RoR::VehicleWantsDriver(*a);
     out["version"] = s.version > 0 ? Variant(s.version) : Variant();
     out["driver"] = s.driverOff ? "off" : "auto";
+    Ogre::Vector3 forward, up;
+    RoR::GetOccupantAxes(*a, forward, up);
+    out["forward"] = gv(forward);
+    out["up"] = gv(up);
     Array attach;
     for (int n : s.attach) attach.append(n);
     out["attach"] = s.hasAttach ? Variant(attach) : Variant();
@@ -7592,6 +7616,13 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
             legs["R"] = gv(o.legs[1]);
             d["legs"] = legs;
         }
+        if (o.pedalCount)
+        {
+            Dictionary pedals;
+            static const char* const NAMES[] = {"gas", "brake", "clutch"};
+            for (int i = 0; i < o.pedalCount; ++i) pedals[NAMES[i]] = gv(o.pedals[i]);
+            d["pedals"] = pedals;
+        }
         seats.append(d);
     }
     out["seats"] = seats;
@@ -7610,10 +7641,25 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
         d["center"] = gv(w.center);
         d["axis"] = gv(w.axis);
         d["up"] = gv(w.up);
+        d["up_rest"] = gv(w.upRest);
         d["radius"] = w.radius;
+        d["thickness"] = w.thickness;
         wheels.append(d);
     }
     out["wheels"] = wheels;
+
+    Array lever_props;
+    if (s.found)
+        for (const auto& p : RoR::FindCommandProps(*a))
+        {
+            Dictionary d;
+            PackedInt32Array keys;
+            for (int k : p.second) keys.append(k);
+            d["prop"] = p.first;
+            d["keys"] = keys;
+            lever_props.append(d);
+        }
+    out["lever_props"] = lever_props;
     return out;
 }
 
@@ -7706,7 +7752,7 @@ Array RoRSimulationNode::get_dummy_states() const
         d["anchor_hip"] = dm.anchorHip;
         d["scale"] = static_cast<double>(dm.bodyScale);
         d["recline"] = static_cast<double>(dm.reclineDeg);
-        if (const auto* host = m_world.GetActorAt(dm.actorIdx)) d["frame"] = occupant_transform(*host);
+        if (const auto* host = m_world.GetActorAt(dm.actorIdx)) add_occupant_controls(d, *host, dm.seatSlot);
         d["seat_pos"] = Vector3(dm.seatWorldPos.x, dm.seatWorldPos.y, dm.seatWorldPos.z);
         d["manual_offset"] = Vector3(dm.manualOffset.x, dm.manualOffset.y, dm.manualOffset.z);
 

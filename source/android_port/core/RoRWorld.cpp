@@ -1065,11 +1065,11 @@ bool RoRWorld::TeleportActiveVehicle(const Vector3& worldPos, float yawRad, bool
     ClearCouplerLocksForActor(m_active_actor_idx, false);
     ClearHookLocksForActor(m_active_actor_idx, false);
     ClearTethersForActor(m_active_actor_idx, false);
-    ClearDummiesForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
     const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 4.0f);
     const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
     a->TeleportTo(targetGround, yawRad, resetDamage);
+    ResetDummiesForActor(m_active_actor_idx);
     m_accumulator = 0.0f;
     return true;
 }

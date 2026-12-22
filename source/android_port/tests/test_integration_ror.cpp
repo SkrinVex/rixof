@@ -118,11 +118,17 @@ static void verifyVehicleDrivingCycle(RoRWorld& world, const std::string& truckP
     assert(!beamLines.empty());
 }
 
+/// Where the vehicle's own `end` begins. An `occupants` section comes after it and has an `end` too.
+static size_t vehicleEnd(const std::string& truck)
+{
+    return truck.rfind("\nend", truck.rfind("\noccupants"));
+}
+
 // .truck engine directives that used to be ignored: speedlimiter, cruisecontrol (min speed + autobrake), engturbo.
 // Each one is checked against the same car without the line, on the flat pad.
 static std::string withDirectives(const std::string& truck, const std::string& extra)
 {
-    const size_t endPos = truck.rfind("\nend");
+    const size_t endPos = vehicleEnd(truck);
     assert(endPos != std::string::npos);
     return truck.substr(0, endPos + 1) + extra + "\n" + truck.substr(endPos + 1);
 }
@@ -473,7 +479,7 @@ static void verifyTransferCases(RoRWorld& world, const std::string& rig)
 {
     auto load = [&](const std::string& sections) {
         auto text = rig;
-        text.insert(text.rfind("\nend"), "\n" + sections + "\n");
+        text.insert(vehicleEnd(text), "\n" + sections + "\n");
         assert(world.LoadVehicleFromText(text, "drivetrain.truck"));
         return world.GetActor();
     };
@@ -875,7 +881,7 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 124 && legacy.front() == 2);
+        assert(legacy.size() > 124 && legacy.front() == 3);
         // 1.5.3 had no six handling floats after the header, pose and base tuning.
         legacy[0] = 1;
         legacy.erase(legacy.begin() + 100, legacy.begin() + 124);
