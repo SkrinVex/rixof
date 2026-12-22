@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -389,6 +390,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("repair_active_vehicle_step", "dt_sec"), &RoRSimulationNode::repair_active_vehicle_step);
     ClassDB::bind_method(D_METHOD("get_actor_audio_state_for", "actor_idx"), &RoRSimulationNode::get_actor_audio_state_for);
     ClassDB::bind_method(D_METHOD("get_videocameras_for", "actor_idx"), &RoRSimulationNode::get_videocameras_for);
+    ClassDB::bind_method(D_METHOD("get_cabin_mount_for", "actor_idx", "offset"), &RoRSimulationNode::get_cabin_mount_for);
+    ClassDB::bind_method(D_METHOD("raycast_flexbodies_for", "actor_idx", "from", "dir", "max_dist", "skip"), &RoRSimulationNode::raycast_flexbodies_for);
 }
 
 bool RoRSimulationNode::init_world(const String& ground_models_cfg, const String& torque_models_cfg, const String& inertia_models_cfg)
@@ -2718,6 +2721,8 @@ void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vect
     m_world.UpdateAllFlexBodiesParallel(m_flex_options);
 }
 
+static bool cabin_mount(const RoR::Actor& a, const Vector3& offset, Transform3D& out);
+
 void RoRSimulationNode::update_flexbody_visuals_for(
     int actor_idx,
     const Array& flex_instances,
@@ -3082,6 +3087,14 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         {
             updatePropInstance(pi, pd, pd.meshName, false);
         }
+    }
+    // Accessories the player mounted in the cabin follow the vehicle's own props.
+    for (int i = propSlot; i < prop_instances.size(); ++i)
+    {
+        auto* mi = Object::cast_to<MeshInstance3D>(prop_instances[i]);
+        if (!mi || !mi->is_visible() || !mi->has_meta("cabin_offset")) continue;
+        Transform3D t;
+        if (cabin_mount(*a, mi->get_meta("cabin_offset"), t)) mi->set_global_transform(t);
     }
 }
 
@@ -7127,6 +7140,132 @@ Dictionary RoRSimulationNode::get_actor_audio_state_for(int actor_idx) const
         if (a->GetCommandPairMovingDir(cp) != 0) { hydMoving = true; break; }
     }
     d["hydraulics_moving"] = hydMoving;
+    return d;
+}
+
+// Point fixed to the cabin. The offset is in metres right / up / back from the driver's eye in the undeformed
+// vehicle. It follows the body nodes around that point, so an item on the dash moves with the dash.
+static bool cabin_mount(const RoR::Actor& a, const Vector3& offset, Transform3D& out)
+{
+    const auto& rest = a.ar_initial_node_positions;
+    if (a.ar_cinecam_nodes.empty() || a.ar_num_cameras <= 0 || static_cast<int>(rest.size()) < a.ar_num_nodes) return false;
+    const int slot = std::clamp(a.ar_driver_camera, 0, static_cast<int>(a.ar_cinecam_nodes.size()) - 1);
+    const int frame = slot < a.ar_num_cameras ? slot : 0;
+    const int p = a.ar_camera_node_pos[frame], back = a.ar_camera_node_dir[frame], side = a.ar_camera_node_roll[frame];
+    const int eye = a.ar_cinecam_nodes[slot];
+    for (int n : { p, back, side, eye })
+        if (n < 0 || n >= a.ar_num_nodes) return false;
+
+    auto axes = [](const Ogre::Vector3& o, const Ogre::Vector3& b, const Ogre::Vector3& s, Basis& m) {
+        const Vector3 f(o.x - b.x, o.y - b.y, o.z - b.z), l(o.x - s.x, o.y - s.y, o.z - s.z);
+        const Vector3 n = f.cross(l);
+        if (f.length_squared() < 1e-6f || n.length_squared() < 1e-8f) return false;
+        const Vector3 x = f.normalized(), y = n.normalized();
+        m = Basis(x, y, x.cross(y));
+        return true;
+    };
+    Basis was, now;
+    if (!axes(rest[p], rest[back], rest[side], was) ||
+        !axes(a.ar_nodes[p].AbsPosition, a.ar_nodes[back].AbsPosition, a.ar_nodes[side].AbsPosition, now)) return false;
+    const Basis turn = now * was.transposed();
+    Vector3 fwd(rest[p].x - rest[back].x, 0.f, rest[p].z - rest[back].z);
+    if (fwd.length_squared() < 1e-6f) return false;
+    fwd.normalize();
+    const Vector3 up(0.f, 1.f, 0.f);
+    const Basis level(fwd.cross(up), up, -fwd);
+    const Vector3 at = Vector3(rest[eye].x, rest[eye].y, rest[eye].z) + level.xform(offset);
+
+    struct Near { float d; int n; };
+    std::array<Near, 8> near;
+    near.fill({ 1e9f, -1 });
+    for (int i = 0; i < a.ar_num_nodes; ++i)
+    {
+        const auto& n = a.ar_nodes[i];
+        if (n.nd_tyre_node || n.nd_rim_node ||
+            std::find(a.ar_cinecam_nodes.begin(), a.ar_cinecam_nodes.end(), i) != a.ar_cinecam_nodes.end()) continue;
+        const float d = at.distance_squared_to(Vector3(rest[i].x, rest[i].y, rest[i].z));
+        if (d >= near.back().d) continue;
+        near.back() = { d, i };
+        for (size_t k = near.size() - 1; k > 0 && near[k].d < near[k - 1].d; --k) std::swap(near[k], near[k - 1]);
+    }
+    if (near.back().n < 0) return false;
+    // Average the middle half per axis: a door or a panel torn off nearby must not drag the item along.
+    std::array<std::array<float, 8>, 3> guess;
+    for (size_t k = 0; k < near.size(); ++k)
+    {
+        const auto& r = rest[near[k].n];
+        const auto& c = a.ar_nodes[near[k].n].AbsPosition;
+        const Vector3 g = Vector3(c.x, c.y, c.z) + turn.xform(at - Vector3(r.x, r.y, r.z));
+        for (int j = 0; j < 3; ++j) guess[j][k] = g[j];
+    }
+    for (int j = 0; j < 3; ++j)
+    {
+        std::sort(guess[j].begin(), guess[j].end());
+        out.origin[j] = (guess[j][2] + guess[j][3] + guess[j][4] + guess[j][5]) * .25f;
+    }
+    out.basis = turn * level;
+    return out.is_finite();
+}
+
+Dictionary RoRSimulationNode::get_cabin_mount_for(int actor_idx, const Vector3& offset) const
+{
+    sync_step();
+    Dictionary d;
+    Transform3D t;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    d["valid"] = a && cabin_mount(*a, offset, t);
+    d["transform"] = t;
+    return d;
+}
+
+// Nearest triangle of the current body meshes, for placing things in the cabin.
+Dictionary RoRSimulationNode::raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir,
+                                                     double max_dist, const PackedInt32Array& skip) const
+{
+    sync_step();
+    Dictionary d;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || !dir.is_normalized()) return d;
+    float best = static_cast<float>(max_dist);
+    Vector3 normal;
+    bool found = false;
+    for (int i = 0; i < static_cast<int>(a->ar_flexbodies.size()); ++i)
+    {
+        const auto& fb = a->ar_flexbodies[i];
+        if (skip.has(i) || fb.GetWheelIndex() >= 0) continue;
+        const auto& m = fb.GetFrameBasis();
+        const auto c0 = m.GetColumn(0), c1 = m.GetColumn(1), c2 = m.GetColumn(2);
+        const auto& fo = fb.GetFrameOrigin();
+        const Basis basis(Vector3(c0.x, c0.y, c0.z), Vector3(c1.x, c1.y, c1.z), Vector3(c2.x, c2.y, c2.z));
+        const Transform3D inv = Transform3D(basis, Vector3(fo.x, fo.y, fo.z)).affine_inverse();
+        const Vector3 o = inv.xform(from), r = inv.basis.xform(dir);
+        const auto& pos = fb.GetPositions();
+        const auto& idx = fb.GetIndices();
+        for (size_t k = 0; k + 2 < idx.size(); k += 3)
+        {
+            if (idx[k] >= pos.size() || idx[k + 1] >= pos.size() || idx[k + 2] >= pos.size()) continue;
+            const auto &p0 = pos[idx[k]], &p1 = pos[idx[k + 1]], &p2 = pos[idx[k + 2]];
+            const Vector3 v0(p0.x, p0.y, p0.z), e1 = Vector3(p1.x, p1.y, p1.z) - v0, e2 = Vector3(p2.x, p2.y, p2.z) - v0;
+            const Vector3 h = r.cross(e2);
+            const float det = e1.dot(h);
+            if (std::fabs(det) < 1e-12f) continue;
+            const Vector3 s = o - v0;
+            const float u = s.dot(h) / det;
+            if (u < 0.f || u > 1.f) continue;
+            const Vector3 q = s.cross(e1);
+            const float v = r.dot(q) / det;
+            if (v < 0.f || u + v > 1.f) continue;
+            const float t = e2.dot(q) / det;
+            if (t <= 1e-4f || t >= best) continue;
+            best = t;
+            normal = basis.xform(e1.cross(e2)).normalized();
+            found = true;
+        }
+    }
+    if (!found) return d;
+    d["dist"] = best;
+    d["pos"] = from + dir * best;
+    d["normal"] = normal.dot(dir) > 0.f ? -normal : normal;
     return d;
 }
 

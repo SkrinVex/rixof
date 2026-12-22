@@ -18,6 +18,7 @@ var replay := preload("res://scripts/main/InstantReplay.gd").new(self)
 const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
+var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
@@ -1728,6 +1729,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	gauge_cluster.max_rpm = max_disp
 	dash_gauges.redline_rpm = redline
 	dash_gauges.max_rpm = max_disp
+	cabin_items.restore(active_idx)
 
 	cam_orbit_dist = float(entry.get("cam_dist", 5.5))
 	cockpit_index = 0
@@ -5160,6 +5162,8 @@ func _input(event: InputEvent) -> void:
 				_touch_brake_id = st.index
 				_touch_brake_val = analog_brake_pedal.compute_value_from_global_y(st.position.y)
 			elif role == "orbit":
+				if cabin_items.press(st.position, st.index):
+					return
 				if node_grab_mode and _begin_node_grab(st.position, st.index):
 					return
 				_orbit_touch_positions[st.index] = st.position
@@ -5168,6 +5172,8 @@ func _input(event: InputEvent) -> void:
 					_pinch_prev_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
 			active_touches[st.index] = role
 		else:
+			if cabin_items.release(st.index):
+				return
 			if _grab_active and st.index == _grab_touch_id:
 				_end_node_grab()
 				return
@@ -5330,6 +5336,8 @@ func _input(event: InputEvent) -> void:
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
+		if cabin_items.drag(sd.position, sd.index):
+			return
 		if _grab_active and sd.index == _grab_touch_id:
 			_update_node_grab_pos(sd.position)
 			return
@@ -5404,6 +5412,8 @@ func _input(event: InputEvent) -> void:
 				if (mb.ctrl_pressed or node_grab_mode) and _begin_node_grab(mb.position, -1):
 					return
 				var role := _hit_pad(mb.position)
+				if role == "orbit" and cabin_items.press(mb.position, -1):
+					return
 				if role == "walk_stick" and walk_joystick != null:
 					_joystick_touch_id = -1
 					walk_joystick.update_from_global_pos(mb.position)
@@ -5434,6 +5444,8 @@ func _input(event: InputEvent) -> void:
 					_touch_brake_val = analog_brake_pedal.compute_value_from_global_y(mb.position.y)
 				active_touches[-1] = role
 			else:
+				if cabin_items.release(-1):
+					return
 				if _grab_active and _grab_touch_id == -1:
 					_end_node_grab()
 				if _cmd_scroll_touch_id == -1:
@@ -5460,6 +5472,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if cabin_items.drag(mm.position, -1):
 			return
 		if _joystick_touch_id == -1:
 			if is_walking and walk_joystick != null:
@@ -6048,6 +6062,7 @@ func _process(delta: float) -> void:
 	_update_other_headlights()
 	_update_dynamic_reflections(delta)
 	_update_mirrors(delta)
+	cabin_items.tick()
 	_update_tether_and_grab_visuals()
 	_update_terrain_chunk_lod(false)
 

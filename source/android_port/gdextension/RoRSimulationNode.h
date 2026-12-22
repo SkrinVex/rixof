@@ -355,6 +355,8 @@ public:
     bool repair_active_vehicle_step(double dt_sec);
     Dictionary get_actor_audio_state_for(int actor_idx) const;
     Array get_videocameras_for(int actor_idx) const;
+    Dictionary get_cabin_mount_for(int actor_idx, const Vector3& offset) const;
+    Dictionary raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir, double max_dist, const PackedInt32Array& skip) const;
 
     // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
     Array get_vehicle_seats_for(int actor_idx) const;

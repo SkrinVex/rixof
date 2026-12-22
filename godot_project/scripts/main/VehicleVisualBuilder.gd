@@ -1204,6 +1204,7 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 			continue
 		var is_cfg_hid: bool = hidden_map.has(mi.name)
 		mi.set_meta("configurator_hidden", is_cfg_hid)
+	main.cabin_items.apply(actor_idx)
 	main._update_vehicle_lod_visibility()
 
 	if cur.has("panel_mask") and main.sim_node != null:

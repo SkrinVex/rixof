@@ -397,6 +397,22 @@ func _build_sandbox_overlays() -> void:
 			cust["tyre_kind"] = kind
 			main.vehicle_slots[ai]["custom"] = cust
 	)
+	var refresh_interior := func(): main.configurator_ui.refresh_interior(main.cabin_items.available(), main.cabin_items.display_config())
+	main.configurator_ui.interior_shown.connect(func(on: bool):
+		main.cabin_items.show_cabin(on)
+		if on:
+			refresh_interior.call()
+	)
+	main.configurator_ui.display_toggled.connect(func(on: bool):
+		main.cabin_items.set_display(main.cabin_items.default_config() if on else {})
+		refresh_interior.call()
+	)
+	main.configurator_ui.display_changed.connect(func(key: String, value: float):
+		var cfg: Dictionary = main.cabin_items.display_config()
+		if not cfg.is_empty():
+			cfg[key] = value
+			main.cabin_items.set_display(cfg, false)
+	)
 	main.configurator_ui.save_build_requested.connect(func(): main.garage_save_current_prompt())
 	main.configurator_ui.drivetrain_action.connect(func(act: String):
 		match act:

@@ -7,6 +7,7 @@ class_name ConfiguratorUI
 #   1: PAINT   (presets + custom RGB + strength + Gloss/Metallic/Matte/Chrome)
 #   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
 #   3: TUNING  (Engine Power, Tire Grip, Suspension Stiffness, Ride Height, Tyre PSI, Drivetrain)
+#   4: INTERIOR (dash display, placed from the driver's seat)
 
 signal config_selected(config_idx: int)
 signal skin_selected(skin_name: String)
@@ -19,6 +20,9 @@ signal drivetrain_action(action_id: String)
 signal tyre_kind_selected(kind: int)
 signal closed()
 signal save_build_requested()
+signal interior_shown(on: bool)
+signal display_toggled(on: bool)
+signal display_changed(key: String, value: float)
 
 const PAINT_PRESETS := [
 	{"name": "Factory",   "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
@@ -203,11 +207,11 @@ func _ready() -> void:
 	)
 	hdr.add_child(close_btn)
 
-	# 4-Tab Bar
+	# Tab bar
 	var tab_hb := HBoxContainer.new()
 	tab_hb.add_theme_constant_override("separation", 5)
 	root_vb.add_child(tab_hb)
-	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING"]
+	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING", "INTERIOR"]
 	for i in range(tab_names.size()):
 		var tb := Button.new()
 		tb.text = tab_names[i]
@@ -234,6 +238,8 @@ func _ready() -> void:
 	_build_paint_page(content_holder)
 	_build_parts_page(content_holder)
 	_build_tuning_page(content_holder)
+	_build_interior_page(content_holder)
+	visibility_changed.connect(_sync_interior)
 
 	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
 	var save_btn := Button.new()
@@ -531,6 +537,116 @@ func _build_tuning_page(parent: Control) -> void:
 	)
 	page.add_child(reset_btn)
 
+# Tab 4: Interior
+const DISPLAY_SLIDERS := [ # setting, label, shown units per stored unit, step
+	["size", "Display size", 100.0, 5.0], ["lift", "Display height", 100.0, 0.5],
+	["tilt", "Display tilt", 1.0, 1.0], ["turn", "Display turn", 1.0, 1.0],
+]
+var _interior_on := false
+var _display_rows := {}
+var _display_colors: Array[Button] = []
+var _display_box: VBoxContainer
+var _display_btn: Button
+var _display_none: Label
+var _display_installed := false
+var _suppress_display := false
+
+func is_interior_open() -> bool:
+	return visible and active_tab == 4
+
+func _sync_interior() -> void:
+	if _interior_on != is_interior_open():
+		_interior_on = not _interior_on
+		interior_shown.emit(_interior_on)
+
+func _build_interior_page(parent: Control) -> void:
+	var page := VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 10)
+	parent.add_child(page)
+	_pages.append(page)
+
+	var title := Label.new()
+	title.text = "DIGITAL SPEEDOMETER"
+	title.add_theme_font_size_override("font_size", 15)
+	page.add_child(title)
+	page.add_child(_note("Speed, gear and shift lights on the dash."))
+	_display_none = _note("This vehicle has no driver's view to mount it in.")
+	page.add_child(_display_none)
+
+	_display_btn = Button.new()
+	_display_btn.name = "BtnDisplay"
+	_display_btn.custom_minimum_size = Vector2(0, 44)
+	_display_btn.pressed.connect(func(): display_toggled.emit(not _display_installed))
+	page.add_child(_display_btn)
+
+	_display_box = VBoxContainer.new()
+	_display_box.add_theme_constant_override("separation", 10)
+	page.add_child(_display_box)
+	_display_box.add_child(_note("Drag the display along the dash. Drag elsewhere to look around."))
+	_display_box.add_child(_note("DISPLAY COLOUR"))
+	var colors := HBoxContainer.new()
+	colors.add_theme_constant_override("separation", 6)
+	_display_box.add_child(colors)
+	for i in CabinDisplay.COLORS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(0, 42)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		RixofUI.style_button(b, CabinDisplay.COLORS[i], (CabinDisplay.COLORS[i] as Color).lightened(0.2), 2, 4, 4, true)
+		b.pressed.connect(func():
+			_mark_display_color(i)
+			display_changed.emit("color", i)
+		)
+		colors.add_child(b)
+		_display_colors.append(b)
+	for spec: Array in DISPLAY_SLIDERS:
+		var limit: Array = CabinDisplay.LIMITS[spec[0]]
+		var row := _make_slider_row(_display_box, spec[1], limit[0] * spec[2], limit[1] * spec[2], spec[3], limit[2] * spec[2])
+		_display_rows[spec[0]] = row
+		row.slider.value_changed.connect(func(v: float):
+			_label_display(spec[0], v)
+			if not _suppress_display:
+				display_changed.emit(spec[0], v / spec[2])
+		)
+	var reset := Button.new()
+	reset.text = "PUT BACK BY THE WHEEL"
+	reset.custom_minimum_size = Vector2(0, 40)
+	_style_btn(reset, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset.pressed.connect(func(): display_toggled.emit(true))
+	_display_box.add_child(reset)
+
+func _note(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
+	return l
+
+func _label_display(key: String, v: float) -> void:
+	_display_rows[key].val.text = {"size": "%d%%" % roundi(v), "lift": Loc.t("%+.1f cm", "%+.1f см") % v}.get(key, "%+d°" % roundi(v))
+
+func _mark_display_color(idx: int) -> void:
+	for i in _display_colors.size():
+		_display_colors[i].text = "✓" if i == idx else ""
+
+func refresh_interior(can_mount: bool, cfg: Dictionary) -> void:
+	_display_installed = not cfg.is_empty()
+	_display_none.visible = not can_mount
+	_display_btn.visible = can_mount
+	_display_box.visible = can_mount and _display_installed
+	_display_btn.text = Loc.tr_text("REMOVE" if _display_installed else "INSTALL")
+	if _display_installed:
+		_style_btn(_display_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 13)
+		_suppress_display = true
+		for spec: Array in DISPLAY_SLIDERS:
+			_display_rows[spec[0]].slider.value = cfg[spec[0]] * spec[2]
+			_label_display(spec[0], _display_rows[spec[0]].slider.value)
+		_suppress_display = false
+		_mark_display_color(int(cfg.color))
+	else:
+		_style_btn(_display_btn, Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+
 func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: float, step_v: float, def_v: float) -> Dictionary:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -571,6 +687,7 @@ func select_tab(tab_idx: int) -> void:
 			_style_btn(_tab_buttons[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
 		else:
 			_style_btn(_tab_buttons[i], Color(0.13, 0.16, 0.22, 0.92), Color(0.20, 0.25, 0.33, 1.0), 8, 11)
+	_sync_interior()
 
 func _refresh_finish_buttons() -> void:
 	for i in range(_finish_btns.size()):

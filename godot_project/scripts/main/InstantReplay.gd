@@ -456,6 +456,7 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 		main.vehicle_slots[i].root.visible = _shown.has(i)
 	main._update_all_dummy_visuals(frame.dummies)
 	main._update_tether_and_grab_visuals(frame)
+	main.cabin_items.show_replay(frame)
 	focus_button.visible = _shown.size() > 1
 	if not _shown.is_empty():
 		_center = frame.center

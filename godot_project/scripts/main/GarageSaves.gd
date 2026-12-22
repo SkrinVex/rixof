@@ -254,6 +254,8 @@ func apply_to_active(s: Dictionary) -> void:
 	var ai: int = sim.get_active_vehicle_index()
 	var custom: Dictionary = (s.get("custom", {}) as Dictionary).duplicate(true)
 	if ai >= 0 and ai < main.vehicle_slots.size():
+		if not custom.has("cabin"): # saved before cabin accessories existed
+			custom["cabin"] = main.vehicle_slots[ai].custom.get("cabin", {})
 		main.apply_vehicle_custom_for(ai, custom)
 		main.vehicle_slots[ai]["custom"] = custom
 		if main.mp_client != null and main.mp_client.in_room:
