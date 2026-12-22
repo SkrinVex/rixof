@@ -357,6 +357,8 @@ public:
     Dictionary get_actor_audio_state_for(int actor_idx) const;
     Array get_videocameras_for(int actor_idx) const;
     Dictionary get_cabin_mount_for(int actor_idx, const Vector3& offset) const;
+    /// Parking sensors: metres to the nearest obstacle for 4 front and 4 rear sensors (each left to right), -1 = clear.
+    PackedFloat32Array get_parking_distances_for(int actor_idx, double range) const;
     Dictionary raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir, double max_dist, const PackedInt32Array& skip) const;
 
     // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)

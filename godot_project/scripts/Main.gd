@@ -19,6 +19,7 @@ const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
+var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
@@ -2778,6 +2779,7 @@ func _sync_radial_state() -> void:
 	)
 	var sai_r: int = sim_node.get_active_vehicle_index()
 	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
+	radial_menu.set_gadget_state(car_gadgets.light_mode(sai_r) if car_gadgets.has_light(sai_r) else -1, int(car_gadgets.sensors_on(sai_r)) if car_gadgets.has_sensors(sai_r) else -1)
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
 	for dst_r in _dummy_cached_states:
@@ -3794,8 +3796,12 @@ func _on_radial_action(action_id: String) -> void:
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
 		return
-	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode"]:
+	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors"]:
 		match action_id:
+			"light_cabin":
+				car_gadgets.cycle_light(sim_node.get_active_vehicle_index())
+			"parking_sensors":
+				car_gadgets.toggle_sensors(sim_node.get_active_vehicle_index())
 			"light_siren":
 				siren.toggle(sim_node.get_active_vehicle_index())
 			"light_siren_mode":
@@ -6096,6 +6102,7 @@ func _process(delta: float) -> void:
 	_update_dynamic_reflections(delta)
 	_update_mirrors(delta)
 	cabin_items.tick()
+	car_gadgets.tick(delta)
 	_update_tether_and_grab_visuals()
 	_update_terrain_chunk_lod(false)
 
@@ -6870,7 +6877,8 @@ func _ensure_reflection_probe() -> void:
 
 func _set_subtree_layers(node: Node, mask: int) -> void:
 	if node is VisualInstance3D:
-		(node as VisualInstance3D).layers = mask
+		var item := node as VisualInstance3D
+		item.layers = mask | (item.layers & car_gadgets.LIGHT_LAYER)
 	for ch in node.get_children():
 		_set_subtree_layers(ch, mask)
 

@@ -393,6 +393,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_actor_audio_state_for", "actor_idx"), &RoRSimulationNode::get_actor_audio_state_for);
     ClassDB::bind_method(D_METHOD("get_videocameras_for", "actor_idx"), &RoRSimulationNode::get_videocameras_for);
     ClassDB::bind_method(D_METHOD("get_cabin_mount_for", "actor_idx", "offset"), &RoRSimulationNode::get_cabin_mount_for);
+    ClassDB::bind_method(D_METHOD("get_parking_distances_for", "actor_idx", "range"), &RoRSimulationNode::get_parking_distances_for, DEFVAL(1.5));
     ClassDB::bind_method(D_METHOD("raycast_flexbodies_for", "actor_idx", "from", "dir", "max_dist", "skip"), &RoRSimulationNode::raycast_flexbodies_for);
 }
 
@@ -7237,6 +7238,93 @@ Dictionary RoRSimulationNode::get_cabin_mount_for(int actor_idx, const Vector3& 
     d["valid"] = a && cabin_mount(*a, offset, t);
     d["transform"] = t;
     return d;
+}
+
+PackedFloat32Array RoRSimulationNode::get_parking_distances_for(int actor_idx, double range) const
+{
+    sync_step();
+    PackedFloat32Array out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    Transform3D cabin;
+    if (!a || !(range > 0.1) || !cabin_mount(*a, Vector3(), cabin)) return out;
+
+    // Body outline at bumper height, from the undamaged shape in the cabin's own axes (x right, y up, z back).
+    const auto& rest = a->ar_initial_node_positions;
+    const int slot = std::clamp(a->ar_driver_camera, 0, static_cast<int>(a->ar_cinecam_nodes.size()) - 1);
+    const int frame = slot < a->ar_num_cameras ? slot : 0;
+    const auto &p = rest[a->ar_camera_node_pos[frame]], &back = rest[a->ar_camera_node_dir[frame]], &eye = rest[a->ar_cinecam_nodes[slot]];
+    const Vector3 up(0.f, 1.f, 0.f), fwd = Vector3(p.x - back.x, 0.f, p.z - back.z).normalized(), right = fwd.cross(up);
+    std::vector<Vector3> body;
+    float ground = 1e9f, left_x = 1e9f, right_x = -1e9f;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        const Vector3 v(rest[i].x - eye.x, rest[i].y - eye.y, rest[i].z - eye.z);
+        ground = std::min(ground, v.y);
+        if (a->ar_nodes[i].nd_tyre_node || a->ar_nodes[i].nd_rim_node) continue;
+        body.push_back(Vector3(v.dot(right), v.y, -v.dot(fwd)));
+    }
+    const float height = ground + 0.48f;
+    std::array<float, 2> edge = { 0.f, 0.f };   // furthest front (-z) and rear (+z)
+    for (const auto& v : body)
+    {
+        if (v.y > height + 0.55f) continue;
+        left_x = std::min(left_x, v.x);
+        right_x = std::max(right_x, v.x);
+        edge[0] = std::min(edge[0], v.z);
+        edge[1] = std::max(edge[1], v.z);
+    }
+    if (left_x >= right_x) return out;
+    const float mid = (left_x + right_x) * .5f, half = (right_x - left_x) * .5f;
+
+    // Trailers and loads coupled to this vehicle are not obstacles.
+    std::vector<bool> own(static_cast<size_t>(m_world.GetActorCount()), false);
+    own[static_cast<size_t>(actor_idx)] = true;
+    for (size_t pass = 0; pass < own.size(); ++pass)
+    {
+        bool grew = false;
+        const auto join = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= static_cast<int>(own.size()) || y >= static_cast<int>(own.size()) || own[x] == own[y]) return;
+            own[x] = own[y] = grew = true;
+        };
+        for (const auto& c : m_world.GetCouplerLocks()) if (c.locked) join(c.actorA, c.actorB);
+        for (const auto& h : m_world.GetHookLocks()) if (h.state == 2) join(h.actorA, h.actorB);
+        if (!grew) break;
+    }
+
+    out.resize(8);
+    for (int s = 0; s < 8; ++s)
+    {
+        const bool rear = s >= 4;
+        const float side = std::array<float, 4>{ -.82f, -.3f, .3f, .82f }[s % 4], x = mid + side * half;
+        float z = edge[rear] + (rear ? -.3f : .3f);
+        for (const auto& v : body)
+            if (std::fabs(v.x - x) < half * .4f && std::fabs(v.y - height) < .4f) z = rear ? std::max(z, v.z) : std::min(z, v.z);
+        const float turn = std::fabs(side) > .5f ? .5f * (side > 0 ? 1.f : -1.f) : 0.f;   // the corner sensors look outwards
+        const Vector3 dir = cabin.basis.xform(Vector3(std::sin(turn), 0.f, rear ? std::cos(turn) : -std::cos(turn)));
+        const Vector3 at = cabin.xform(Vector3(x, height, z)), vup = cabin.basis.xform(up);
+        RoR::Collisions::SensorView view;
+        view.at = Ogre::Vector3(at.x, at.y, at.z);
+        view.dir = Ogre::Vector3(dir.x, dir.y, dir.z);
+        view.up = Ogre::Vector3(vup.x, vup.y, vup.z);
+        view.range = static_cast<float>(range);
+        float best = m_world.GetCollisions() ? m_world.GetCollisions()->sensorClearance(view) : view.range;
+        for (int i = 0; i < static_cast<int>(own.size()); ++i)
+        {
+            const auto* o = own[i] ? nullptr : m_world.GetActorAt(i);
+            if (!o || !o->ar_nodes || o->GetPosition().distance(view.at) > 25.f) continue;
+            for (int b = 0; b < o->ar_num_beams; ++b)
+            {
+                const auto& beam = o->ar_beams[b];
+                if (!beam.p1 || !beam.p2 || beam.bm_broken || beam.bm_inter_actor) continue;
+                const Ogre::Vector3 &p0 = beam.p1->AbsPosition, ab = beam.p2->AbsPosition - p0;
+                if (view.at.squaredDistance(p0) > (best + 4.f) * (best + 4.f)) continue;
+                const float t = std::clamp((view.at - p0).dotProduct(ab) / std::max(ab.squaredLength(), 1e-9f), 0.f, 1.f);
+                view.see(p0 + ab * t, best);
+            }
+        }
+        out.set(s, best < view.range ? best : -1.f);
+    }
+    return out;
 }
 
 // Nearest triangle of the current body meshes, for placing things in the cabin.

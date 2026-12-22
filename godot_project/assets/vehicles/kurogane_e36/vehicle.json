@@ -1,0 +1,1705 @@
+{
+ "id": "kurogane_e36",
+ "name": "Kurogane E36",
+ "category": "vehicle",
+ "author": "Rixof Team (3D Base: Martin Trafas, CC-BY-4.0)",
+ "license": "CC-BY-4.0",
+ "description": "Two-door straight-six coupe with rear-wheel drive: street and drift setups, opening doors/hood/boot, full lighting with high beam and fog lamps, cabin light, parking sensors, live mirrors and staged soft-body crumple zones.",
+ "description_ru": "Двухдверное купе с рядной шестёркой и задним приводом: уличная и дрифт-комплектация, открываются двери, капот и багажник, полный свет с дальним и противотуманками, свет в салоне, парктроник, живые зеркала и зоны деформации.",
+ "truck_file": "kurogane_e36_street.truck",
+ "preview": "preview.png",
+ "has_flexbodies": true,
+ "meshes": [
+  "kurogane_e36_carbody__blinker_l_ref.mesh",
+  "kurogane_e36_carbody__blinker_l_ref2.mesh",
+  "kurogane_e36_carbody__blinker_r_ref.mesh",
+  "kurogane_e36_carbody__blinker_r_ref2.mesh",
+  "kurogane_e36_carbody__brakelight_ref.mesh",
+  "kurogane_e36_carbody__engine.mesh",
+  "kurogane_e36_carbody__exhaust.mesh",
+  "kurogane_e36_carbody__headlight_reflector.mesh",
+  "kurogane_e36_carbody__highbeam_ref.mesh",
+  "kurogane_e36_carbody__primary.mesh",
+  "kurogane_e36_carbody__reverse_ref.mesh",
+  "kurogane_e36_carbody__shadow.mesh",
+  "kurogane_e36_carbody__taillight_ref.mesh",
+  "kurogane_e36_carbody__trim1.mesh",
+  "kurogane_e36_carbody_glass__lamp_glass.mesh",
+  "kurogane_e36_carbody_glass__windows_glass.mesh",
+  "kurogane_e36_carbody_licenseplate_0.mesh",
+  "kurogane_e36_door_left__inner_interior.mesh",
+  "kurogane_e36_door_left__inner_interiorplastic.mesh",
+  "kurogane_e36_door_left__inner_interiorplastic2.mesh",
+  "kurogane_e36_door_left__mirror_left.mesh",
+  "kurogane_e36_door_left__primary.mesh",
+  "kurogane_e36_door_left__trim1.mesh",
+  "kurogane_e36_door_left_glass__windows_glass.mesh",
+  "kurogane_e36_door_right__inner_interior.mesh",
+  "kurogane_e36_door_right__inner_interiorplastic.mesh",
+  "kurogane_e36_door_right__inner_interiorplastic2.mesh",
+  "kurogane_e36_door_right__mirror_right.mesh",
+  "kurogane_e36_door_right__primary.mesh",
+  "kurogane_e36_door_right__trim1.mesh",
+  "kurogane_e36_door_right_glass__windows_glass.mesh",
+  "kurogane_e36_front_bumper__foglight_ref.mesh",
+  "kurogane_e36_front_bumper__grille.mesh",
+  "kurogane_e36_front_bumper__primary.mesh",
+  "kurogane_e36_front_bumper__shadow.mesh",
+  "kurogane_e36_front_bumper__trim1.mesh",
+  "kurogane_e36_hood__primary.mesh",
+  "kurogane_e36_interior_interior_0.mesh",
+  "kurogane_e36_interior_interiorplastic2_0.mesh",
+  "kurogane_e36_interior_interiorplastic_0.mesh",
+  "kurogane_e36_interior_seatbelt_0.mesh",
+  "kurogane_e36_rear_bumper__primary.mesh",
+  "kurogane_e36_rear_bumper__shadow.mesh",
+  "kurogane_e36_rear_bumper__trim1.mesh",
+  "kurogane_e36_steeringwheel_steeringwheel_0.mesh",
+  "kurogane_e36_trunk__primary.mesh",
+  "kurogane_e36_trunk__shadow.mesh",
+  "kurogane_e36_wheel.mesh"
+ ],
+ "engine_type": "Gasoline 3.2L Inline-6",
+ "engine_type_ru": "Бензин 3.2 л, рядная шестёрка",
+ "drivetrain": "RWD",
+ "torque_nm": 350,
+ "idle_rpm": 920,
+ "max_rpm": 7400,
+ "gears": 5,
+ "est_top_speed_kmh": 250,
+ "approx_mass_kg": 1410,
+ "node_count": 137,
+ "beam_count": 689,
+ "command_count": 5,
+ "cam_dist": 5.4,
+ "cam_height": 1.55,
+ "default_overlay": 2,
+ "extra_materials": {
+  "kurogane_e36_seatbelt": {
+   "texture": "kurogane_e36_seatbelt.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_interiorplastic2": {
+   "texture": "kurogane_e36_interiorplastic2.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_interiorplastic": {
+   "texture": "kurogane_e36_interiorplastic.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_interior": {
+   "texture": "kurogane_e36_interior.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_steeringwheel": {
+   "texture": "kurogane_e36_steeringwheel.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_headlight_reflector": {
+   "texture": "kurogane_e36_headlight_reflector.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_taillight_ref": {
+   "texture": "kurogane_e36_rearlamp.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_brakelight_ref": {
+   "texture": "kurogane_e36_rearlamp.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_blinker_l_ref": {
+   "texture": "kurogane_e36_cornerlamp.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_blinker_r_ref": {
+   "texture": "kurogane_e36_cornerlamp.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_reverse_ref": {
+   "texture": "kurogane_e36_rearlamp.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_blinker_l_ref2": {
+   "texture": "kurogane_e36_rearamber.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_blinker_r_ref2": {
+   "texture": "kurogane_e36_rearamber.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_highbeam_ref": {
+   "texture": "kurogane_e36_highbeam_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_foglight_ref": {
+   "texture": "kurogane_e36_foglight_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_exhaust": {
+   "texture": "kurogane_e36_exhaust.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_engine": {
+   "texture": "kurogane_e36_engine.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_grille": {
+   "texture": "kurogane_e36_grille.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_lamp_glass": {
+   "texture": "kurogane_e36_lamp_glass.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": true,
+   "double_sided": true
+  },
+  "kurogane_e36_windows_glass": {
+   "texture": "kurogane_e36_windows_glass.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": true,
+   "double_sided": true
+  },
+  "kurogane_e36_primary": {
+   "texture": "kurogane_e36_primary.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_trim1": {
+   "texture": "kurogane_e36_trim1.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_mirror": {
+   "texture": "kurogane_e36_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_mirror_left": {
+   "texture": "kurogane_e36_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_mirror_right": {
+   "texture": "kurogane_e36_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_shadow": {
+   "texture": "kurogane_e36_shadow.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_licenseplate": {
+   "texture": "kurogane_e36_licenseplate.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_wheelband": {
+   "texture": "kurogane_e36_wheelband.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_e36_rimmaterial": {
+   "texture": "kurogane_e36_rimmaterial.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  }
+ },
+ "sounds": {
+  "engine": {
+   "pitch_source": "engine_rpm",
+   "pitch_factors": [
+    0.0,
+    0.95
+   ],
+   "gain_source": "injector_ratio",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 2350.0,
+     "file": "kurogane_e36_4age_low.ogg"
+    },
+    {
+     "ref_pitch": 4150.0,
+     "file": "kurogane_e36_4age_high.ogg"
+    }
+   ],
+   "start_sound": null
+  },
+  "starter": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_e36_starter.ogg"
+   }
+  },
+  "skid": {
+   "pitch_source": "screetch",
+   "pitch_factors": [
+    1.0,
+    0.15
+   ],
+   "gain_source": "screetch",
+   "gain_factors": [
+    0.0,
+    0.18
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 1.0,
+    "file": "kurogane_e36_skid.wav"
+   }
+  },
+  "wind": {
+   "pitch_source": "air_speed_knots",
+   "pitch_factors": [
+    0.02,
+    0.6
+   ],
+   "gain_source": "air_speed_knots",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_e36_wind.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "rollin": {
+   "pitch_source": "wheel_speed_kmph",
+   "pitch_factors": [
+    30.0,
+    0.2
+   ],
+   "gain_source": "wheel_speed_kmph",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_e36_rollin.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "break": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "break",
+   "gain_factors": [
+    0.15,
+    0.015
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_e36_break.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "shift": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_e36_shift.wav"
+   }
+  },
+  "horn": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_e36_horn.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "hydraulics": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.35,
+    0.45
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_e36_headlights.ogg"
+    }
+   ],
+   "start_sound": null
+  }
+ },
+ "configs": [
+  {
+   "id": "kurogane_e36_street",
+   "name": "Kurogane E36 Street",
+   "category": "vehicle",
+   "description": "350 Nm straight-six RWD coupe • 7400 RPM • ABS & Sport TC • Cabin light • Parking sensors",
+   "description_ru": "Рядная шестёрка 350 Н·м, задний привод • 7400 об/мин • ABS и Sport TC • Свет в салоне • Парктроник",
+   "truck_file": "kurogane_e36_street.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_e36_carbody__blinker_l_ref.mesh",
+    "kurogane_e36_carbody__blinker_l_ref2.mesh",
+    "kurogane_e36_carbody__blinker_r_ref.mesh",
+    "kurogane_e36_carbody__blinker_r_ref2.mesh",
+    "kurogane_e36_carbody__brakelight_ref.mesh",
+    "kurogane_e36_carbody__engine.mesh",
+    "kurogane_e36_carbody__exhaust.mesh",
+    "kurogane_e36_carbody__headlight_reflector.mesh",
+    "kurogane_e36_carbody__highbeam_ref.mesh",
+    "kurogane_e36_carbody__primary.mesh",
+    "kurogane_e36_carbody__reverse_ref.mesh",
+    "kurogane_e36_carbody__shadow.mesh",
+    "kurogane_e36_carbody__taillight_ref.mesh",
+    "kurogane_e36_carbody__trim1.mesh",
+    "kurogane_e36_carbody_glass__lamp_glass.mesh",
+    "kurogane_e36_carbody_glass__windows_glass.mesh",
+    "kurogane_e36_carbody_licenseplate_0.mesh",
+    "kurogane_e36_door_left__inner_interior.mesh",
+    "kurogane_e36_door_left__inner_interiorplastic.mesh",
+    "kurogane_e36_door_left__inner_interiorplastic2.mesh",
+    "kurogane_e36_door_left__mirror_left.mesh",
+    "kurogane_e36_door_left__primary.mesh",
+    "kurogane_e36_door_left__trim1.mesh",
+    "kurogane_e36_door_left_glass__windows_glass.mesh",
+    "kurogane_e36_door_right__inner_interior.mesh",
+    "kurogane_e36_door_right__inner_interiorplastic.mesh",
+    "kurogane_e36_door_right__inner_interiorplastic2.mesh",
+    "kurogane_e36_door_right__mirror_right.mesh",
+    "kurogane_e36_door_right__primary.mesh",
+    "kurogane_e36_door_right__trim1.mesh",
+    "kurogane_e36_door_right_glass__windows_glass.mesh",
+    "kurogane_e36_front_bumper__foglight_ref.mesh",
+    "kurogane_e36_front_bumper__grille.mesh",
+    "kurogane_e36_front_bumper__primary.mesh",
+    "kurogane_e36_front_bumper__shadow.mesh",
+    "kurogane_e36_front_bumper__trim1.mesh",
+    "kurogane_e36_hood__primary.mesh",
+    "kurogane_e36_interior_interior_0.mesh",
+    "kurogane_e36_interior_interiorplastic2_0.mesh",
+    "kurogane_e36_interior_interiorplastic_0.mesh",
+    "kurogane_e36_interior_seatbelt_0.mesh",
+    "kurogane_e36_rear_bumper__primary.mesh",
+    "kurogane_e36_rear_bumper__shadow.mesh",
+    "kurogane_e36_rear_bumper__trim1.mesh",
+    "kurogane_e36_steeringwheel_steeringwheel_0.mesh",
+    "kurogane_e36_trunk__primary.mesh",
+    "kurogane_e36_trunk__shadow.mesh",
+    "kurogane_e36_wheel.mesh"
+   ],
+   "engine_type": "Gasoline 3.2L Inline-6",
+   "engine_type_ru": "Бензин 3.2 л, рядная шестёрка",
+   "drivetrain": "RWD",
+   "torque_nm": 350,
+   "idle_rpm": 920,
+   "max_rpm": 7400,
+   "gears": 5,
+   "est_top_speed_kmh": 250,
+   "approx_mass_kg": 1410,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.4,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_e36_seatbelt": {
+     "texture": "kurogane_e36_seatbelt.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interiorplastic2": {
+     "texture": "kurogane_e36_interiorplastic2.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interiorplastic": {
+     "texture": "kurogane_e36_interiorplastic.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interior": {
+     "texture": "kurogane_e36_interior.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_steeringwheel": {
+     "texture": "kurogane_e36_steeringwheel.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_headlight_reflector": {
+     "texture": "kurogane_e36_headlight_reflector.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_taillight_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_brakelight_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_l_ref": {
+     "texture": "kurogane_e36_cornerlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_r_ref": {
+     "texture": "kurogane_e36_cornerlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_reverse_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_l_ref2": {
+     "texture": "kurogane_e36_rearamber.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_r_ref2": {
+     "texture": "kurogane_e36_rearamber.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_highbeam_ref": {
+     "texture": "kurogane_e36_highbeam_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_foglight_ref": {
+     "texture": "kurogane_e36_foglight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_exhaust": {
+     "texture": "kurogane_e36_exhaust.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_engine": {
+     "texture": "kurogane_e36_engine.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_grille": {
+     "texture": "kurogane_e36_grille.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_lamp_glass": {
+     "texture": "kurogane_e36_lamp_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_e36_windows_glass": {
+     "texture": "kurogane_e36_windows_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_e36_primary": {
+     "texture": "kurogane_e36_primary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_trim1": {
+     "texture": "kurogane_e36_trim1.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror_left": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror_right": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_shadow": {
+     "texture": "kurogane_e36_shadow.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_licenseplate": {
+     "texture": "kurogane_e36_licenseplate.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_wheelband": {
+     "texture": "kurogane_e36_wheelband.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_rimmaterial": {
+     "texture": "kurogane_e36_rimmaterial.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 2350.0,
+       "file": "kurogane_e36_4age_low.ogg"
+      },
+      {
+       "ref_pitch": 4150.0,
+       "file": "kurogane_e36_4age_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_e36_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_e36_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_e36_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_e36_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_e36_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   }
+  },
+  {
+   "id": "kurogane_e36_drift",
+   "name": "Kurogane E36 Drift",
+   "category": "vehicle",
+   "description": "470 Nm turbo RWD • Drift diff • Deep high-angle steering • Cabin light",
+   "description_ru": "470 Н·м, турбо, задний привод • Дрифт-дифференциал • Увеличенный выворот • Свет в салоне",
+   "truck_file": "kurogane_e36_drift.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_e36_carbody__blinker_l_ref.mesh",
+    "kurogane_e36_carbody__blinker_l_ref2.mesh",
+    "kurogane_e36_carbody__blinker_r_ref.mesh",
+    "kurogane_e36_carbody__blinker_r_ref2.mesh",
+    "kurogane_e36_carbody__brakelight_ref.mesh",
+    "kurogane_e36_carbody__engine.mesh",
+    "kurogane_e36_carbody__exhaust.mesh",
+    "kurogane_e36_carbody__headlight_reflector.mesh",
+    "kurogane_e36_carbody__highbeam_ref.mesh",
+    "kurogane_e36_carbody__primary.mesh",
+    "kurogane_e36_carbody__reverse_ref.mesh",
+    "kurogane_e36_carbody__shadow.mesh",
+    "kurogane_e36_carbody__taillight_ref.mesh",
+    "kurogane_e36_carbody__trim1.mesh",
+    "kurogane_e36_carbody_glass__lamp_glass.mesh",
+    "kurogane_e36_carbody_glass__windows_glass.mesh",
+    "kurogane_e36_carbody_licenseplate_0.mesh",
+    "kurogane_e36_door_left__inner_interior.mesh",
+    "kurogane_e36_door_left__inner_interiorplastic.mesh",
+    "kurogane_e36_door_left__inner_interiorplastic2.mesh",
+    "kurogane_e36_door_left__mirror_left.mesh",
+    "kurogane_e36_door_left__primary.mesh",
+    "kurogane_e36_door_left__trim1.mesh",
+    "kurogane_e36_door_left_glass__windows_glass.mesh",
+    "kurogane_e36_door_right__inner_interior.mesh",
+    "kurogane_e36_door_right__inner_interiorplastic.mesh",
+    "kurogane_e36_door_right__inner_interiorplastic2.mesh",
+    "kurogane_e36_door_right__mirror_right.mesh",
+    "kurogane_e36_door_right__primary.mesh",
+    "kurogane_e36_door_right__trim1.mesh",
+    "kurogane_e36_door_right_glass__windows_glass.mesh",
+    "kurogane_e36_front_bumper__foglight_ref.mesh",
+    "kurogane_e36_front_bumper__grille.mesh",
+    "kurogane_e36_front_bumper__primary.mesh",
+    "kurogane_e36_front_bumper__shadow.mesh",
+    "kurogane_e36_front_bumper__trim1.mesh",
+    "kurogane_e36_hood__primary.mesh",
+    "kurogane_e36_interior_interior_0.mesh",
+    "kurogane_e36_interior_interiorplastic2_0.mesh",
+    "kurogane_e36_interior_interiorplastic_0.mesh",
+    "kurogane_e36_interior_seatbelt_0.mesh",
+    "kurogane_e36_rear_bumper__primary.mesh",
+    "kurogane_e36_rear_bumper__shadow.mesh",
+    "kurogane_e36_rear_bumper__trim1.mesh",
+    "kurogane_e36_steeringwheel_steeringwheel_0.mesh",
+    "kurogane_e36_trunk__primary.mesh",
+    "kurogane_e36_trunk__shadow.mesh",
+    "kurogane_e36_wheel.mesh"
+   ],
+   "engine_type": "Gasoline 3.2L Inline-6 Turbo",
+   "engine_type_ru": "Бензин 3.2 л, рядная шестёрка, турбо",
+   "drivetrain": "RWD",
+   "torque_nm": 470,
+   "idle_rpm": 920,
+   "max_rpm": 7600,
+   "gears": 5,
+   "est_top_speed_kmh": 245,
+   "approx_mass_kg": 1410,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.4,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_e36_seatbelt": {
+     "texture": "kurogane_e36_seatbelt.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interiorplastic2": {
+     "texture": "kurogane_e36_interiorplastic2.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interiorplastic": {
+     "texture": "kurogane_e36_interiorplastic.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_interior": {
+     "texture": "kurogane_e36_interior.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_steeringwheel": {
+     "texture": "kurogane_e36_steeringwheel.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_headlight_reflector": {
+     "texture": "kurogane_e36_headlight_reflector.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_taillight_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_brakelight_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_l_ref": {
+     "texture": "kurogane_e36_cornerlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_r_ref": {
+     "texture": "kurogane_e36_cornerlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_reverse_ref": {
+     "texture": "kurogane_e36_rearlamp.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_l_ref2": {
+     "texture": "kurogane_e36_rearamber.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_blinker_r_ref2": {
+     "texture": "kurogane_e36_rearamber.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_highbeam_ref": {
+     "texture": "kurogane_e36_highbeam_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_foglight_ref": {
+     "texture": "kurogane_e36_foglight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_exhaust": {
+     "texture": "kurogane_e36_exhaust.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_engine": {
+     "texture": "kurogane_e36_engine.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_grille": {
+     "texture": "kurogane_e36_grille.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_lamp_glass": {
+     "texture": "kurogane_e36_lamp_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_e36_windows_glass": {
+     "texture": "kurogane_e36_windows_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_e36_primary": {
+     "texture": "kurogane_e36_primary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_trim1": {
+     "texture": "kurogane_e36_trim1.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror_left": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_mirror_right": {
+     "texture": "kurogane_e36_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_shadow": {
+     "texture": "kurogane_e36_shadow.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_licenseplate": {
+     "texture": "kurogane_e36_licenseplate.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_wheelband": {
+     "texture": "kurogane_e36_wheelband.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_e36_rimmaterial": {
+     "texture": "kurogane_e36_rimmaterial.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 2350.0,
+       "file": "kurogane_e36_4age_low.ogg"
+      },
+      {
+       "ref_pitch": 4150.0,
+       "file": "kurogane_e36_4age_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_e36_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_e36_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_e36_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_e36_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_e36_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_e36_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   }
+  }
+ ]
+}

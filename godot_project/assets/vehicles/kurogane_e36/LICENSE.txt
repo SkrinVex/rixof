@@ -1,0 +1,13 @@
+Kurogane E36 — Rixof Vehicle Pack
+=================================
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Attribution:
+- Body and wheel mesh: "BMW E36 M3" by Martin Trafas (TinoD2 on Sketchfab), CC-BY-4.0
+  https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac
+  modified by Rixof Team (badges and wheel lettering removed, split into opening panels, lamps
+  separated, fog lamps added, wheel simplified, rescaled, paintable body, new materials).
+- Interior and steering wheel: from the Kurogane S86, based on a coupe by Martin Trafas (CC-BY-4.0).
+- Engine audio: qopsinonstudios (CC0 / CC-BY).
+- Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

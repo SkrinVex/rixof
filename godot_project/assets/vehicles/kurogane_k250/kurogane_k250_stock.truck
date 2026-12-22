@@ -3,6 +3,8 @@ author chassis -1 Rixof Team
 author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
 fileinfo kurogane_k250_stock, 1, 1
 guid k2500000-rixof-kurogane-k250-stock
+;rixof_cabin_light #ffe0b0
+;rixof_parking_sensors rear
 
 globals
 60.0, 220.0, tracks/semi

@@ -320,6 +320,18 @@ func set_siren_state(has: bool, on: bool, mode: String) -> void:
 			items = lights_items
 		queue_redraw()
 
+## Cabin light (LIGHTS) and parking sensors (DRIVE) of vehicles that have them; -1 = not fitted. Call after the pages are rebuilt.
+func set_gadget_state(light: int, sensors: int) -> void:
+	for list in [lights_items, drive_items]:
+		for i in range(list.size() - 1, -1, -1):
+			if str(list[i]["id"]) in ["light_cabin", "parking_sensors"]:
+				list.remove_at(i)
+	if light >= 0:
+		lights_items.append({"id": "light_cabin", "label": ["CABIN: AUTO", "CABIN: ON", "CABIN: OFF"][light], "accent": Color(1.0, 0.86, 0.6), "enabled": true, "active": light == 1})
+	if sensors >= 0:
+		drive_items.append({"id": "parking_sensors", "label": "PARKING: ON" if sensors == 1 else "PARKING: OFF", "accent": Color(0.35, 0.85, 0.45), "enabled": true, "active": sensors == 1})
+	queue_redraw()
+
 ## WORLD -> MAP is an on/off switch for the corner map (state saved by Main).
 func set_map_shown(shown: bool) -> void:
 	for it in world_items:
@@ -336,7 +348,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "fc_slowmo", "pause_physics", "survey_map",
@@ -518,6 +530,17 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_line(p + Vector2(1.0, -7.0), p + Vector2(1.0, 7.0), col, sw, true)
 			draw_arc(p + Vector2(2.0, 0.0), 4.5, -0.9, 0.9, 8, col, sw, true)
 			draw_arc(p + Vector2(2.0, 0.0), 8.0, -0.9, 0.9, 10, col, sw, true)
+		"light_cabin":
+			# ceiling lamp and its light
+			draw_line(p + Vector2(-9.0, -7.5), p + Vector2(9.0, -7.5), col, sw, true)
+			draw_arc(p + Vector2(0, -7.0), 5.0, 0.0, PI, 12, col, sw, true)
+			for lx: float in [-1.0, 0.0, 1.0]:
+				draw_line(p + Vector2(lx * 4.5, 1.5), p + Vector2(lx * 8.5, 8.0), col, sw, true)
+		"parking_sensors":
+			# car tail and waves
+			draw_polyline(PackedVector2Array([p + Vector2(-7.0, -9.0), p + Vector2(-7.0, -2.0), p + Vector2(7.0, -2.0), p + Vector2(7.0, -9.0)]), col, sw, true)
+			for wr: float in [5.0, 8.5, 12.0]:
+				draw_arc(p + Vector2(0, -3.0), wr, 0.75, PI - 0.75, 10, col, sw, true)
 		"light_particles":
 			# three rising puffs
 			draw_arc(p + Vector2(-4.5, 5.0), 3.6, 0, TAU, 12, col, sw, true)

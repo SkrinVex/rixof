@@ -148,6 +148,24 @@ public:
         Ogre::Vector3& outNormal,
         float& outPenetration,
         ground_model_t*& outGm) const;
+    /// What a bumper sensor sees: `at` its position, `dir` where it looks, `up` the vehicle's vertical.
+    struct SensorView
+    {
+        Ogre::Vector3 at, dir, up;
+        float range = 1.5f;
+        float below = 0.28f, above = 0.7f;   // obstacles reaching neither band are driven over / under
+        float min_cos = 0.5f;                // half angle of the cone
+        /// Shortens `best` when this point of an obstacle is seen and nearer.
+        void see(const Ogre::Vector3& point, float& best) const
+        {
+            const Ogre::Vector3 v = point - at;
+            const float h = v.dotProduct(up), d = v.length();
+            if (d < best && h > -below && h < above && (d < 0.02f || v.dotProduct(dir) > d * min_cos))
+                best = d;
+        }
+    };
+    /// Distance from a parking sensor to the nearest wall, post, box or steep bank; view.range when clear.
+    float sensorClearance(const SensorView& view) const;
     ground_model_t* resolveTerrainGroundModel(float x, float z) const;
 
     const std::vector<collision_box_t>& getCollisionBoxes() const { return m_collision_boxes; }

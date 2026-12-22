@@ -19,6 +19,14 @@
   - Base 3D coupe and wheel mesh: ["Nissan Silvia S13"](https://sketchfab.com/3d-models/nissan-silvia-s13-7776c73c55f246849e291e3fd47f0305) by **IVA** (W1ZZERZ) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, split into opening panels, separated lamps, paintable body)
   - Interior and sounds: from the Kurogane S86 (Martin Trafas, qopsinonstudios)
   - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
+- **Kurogane E36** (`godot_project/assets/vehicles/kurogane_e36/`):
+  - Base 3D coupe and wheel mesh: ["BMW E36 M3"](https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac) by **Martin Trafas** (TinoD2) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, split into opening panels, separated lamps, own fog lamps, grille and engine bay, paintable body)
+  - Interior and sounds: from the Kurogane S86 (Martin Trafas, qopsinonstudios)
+  - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
+- **Sever 107** (official builds only, converted from the mod archive):
+  - Base 3D sedan mesh: ["Old Car - VAZ 2107"](https://sketchfab.com/3d-models/old-car-vaz-2107-91270dab9d1a47c7ba7ffaaf8c8b0beb) by **Arkady Gribachev** (prephonat) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified by SkrinVex (wheels separated, glass, lighting, camera and deformation rig; police livery and light bar)
+  - Engine audio: [Beeld en Geluid](https://commons.wikimedia.org/wiki/File:Lada_1500_S,_starten,_stationair_en_stoppen_-_SoundCloud_-_Beeld_en_Geluid.ogg) ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), [Adrian _](https://commons.wikimedia.org/wiki/File:Lada_2101_-_engine_and_exhaust_sound_(YouTube_yh69aBgYD30).opus) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), adapted by SkrinVex
+  - Tow hitch textures: Poly Haven, CC0. Police lettering: Inter Bold, The Inter Project Authors, SIL Open Font License 1.1
 - **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`):
   - Base 3D pickup mesh: "lowpoly Nissan Frontier 2016" by **car-bag** ([CGTrader](https://www.cgtrader.com/), model #6073458), CGTrader Royalty Free License (no AI) — not covered by the CC BY 4.0 / GPL terms of this repository. Adapted by SkrinVex / Rixof (debadged, separated lamps, paintable body, articulated hood/doors/tailgate and controls)
   - Rixof work on this vehicle (frame, suspension, lighting, configs, mesh adaptation): CC BY 4.0

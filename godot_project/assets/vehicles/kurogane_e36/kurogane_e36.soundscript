@@ -1,0 +1,72 @@
+kurogane_e36_Engine
+{
+	trigger_source engine
+	pitch_source engine_rpm
+	pitch_factors 0.0 0.95
+	gain_source injector_ratio
+	gain_factors 0.22 0.30
+	sound 2350.0 kurogane_e36_4age_low.ogg
+	sound 4150.0 kurogane_e36_4age_high.ogg
+}
+
+kurogane_e36_Starter
+{
+	trigger_source starter
+	start_sound 0.0 kurogane_e36_starter.ogg
+}
+
+kurogane_e36_Skid
+{
+	trigger_source screetch
+	pitch_source screetch
+	pitch_factors 1.0 0.15
+	gain_source screetch
+	gain_factors 0.0 0.18
+	start_sound 1.0 kurogane_e36_skid.wav
+}
+
+kurogane_e36_Wind
+{
+	trigger_source always_on
+	pitch_source air_speed_knots
+	pitch_factors 0.02 0.6
+	gain_source air_speed_knots
+	gain_factors 0.0 0.003
+	sound 60.0 kurogane_e36_wind.wav
+}
+
+kurogane_e36_Rollin
+{
+	trigger_source always_on
+	pitch_source wheel_speed_kmph
+	pitch_factors 30.0 0.2
+	gain_source wheel_speed_kmph
+	gain_factors 0.0 0.003
+	sound 60.0 kurogane_e36_rollin.wav
+}
+
+kurogane_e36_Break
+{
+	trigger_source break
+	gain_source break
+	gain_factors 0.15 0.015
+	sound 0.0 kurogane_e36_break.wav
+}
+
+kurogane_e36_Shift
+{
+	trigger_source shift
+	start_sound 0.0 kurogane_e36_shift.wav
+}
+
+kurogane_e36_Horn
+{
+	trigger_source horn
+	sound 0.0 kurogane_e36_horn.wav
+}
+
+kurogane_e36_Hydraulics
+{
+	trigger_source hydraulics
+	sound 0.0 kurogane_e36_headlights.ogg
+}

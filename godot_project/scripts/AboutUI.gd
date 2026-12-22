@@ -10,6 +10,7 @@ const UPSTREAM_URL := "https://github.com/RigsOfRods/rigs-of-rods"
 const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
 ## Shipped with the van; its author asks for the text to stay with the model.
 const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
+const SEVER_CREDITS := "res://assets/official/vehicles/sever107/CREDITS.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
 
 const GODOT_CPP_LICENSE := """MIT License
@@ -169,8 +170,10 @@ func _build_about() -> void:
 		"Juan Linietsky, Ariel Manzur и участники Godot Engine"))
 
 	_section(_about_vb, Loc.t("VEHICLES & SOUND", "МАШИНЫ И ЗВУК"))
-	_credit(_about_vb, "Martin Trafas", Loc.t("Original body model of the Kurogane S86 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S86 (CC BY 4.0, с изменениями)"))
+	_credit(_about_vb, "Martin Trafas", Loc.t("Original body models of the Kurogane S86 and E36 (CC BY 4.0, modified)", "Исходные модели кузовов Kurogane S86 и E36 (CC BY 4.0, с изменениями)"))
 	_credit(_about_vb, "IVA (W1ZZERZ)", Loc.t("Original body model of the Kurogane S13 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S13 (CC BY 4.0, с изменениями)"))
+	if FileAccess.file_exists(SEVER_CREDITS):
+		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recordings", "Записи двигателей"))
@@ -276,6 +279,30 @@ func _build_licenses() -> void:
 		"Creative Commons Attribution 4.0 International",
 		str(godot_lic.get("CC-BY-4.0", "")),
 		"https://creativecommons.org/licenses/by/4.0/")
+	_license_card(
+		"Kurogane E36",
+		[
+			Loc.t("Body and wheel model: \"BMW E36 M3\" by Martin Trafas (TinoD2 on Sketchfab), modified by SkrinVex (badges removed, opening panels and lamps separated, own fog lamps, grille and engine bay, paintable body)",
+				"Модель кузова и дисков: «BMW E36 M3», автор Martin Trafas (TinoD2 на Sketchfab), изменена SkrinVex (убраны эмблемы, отделены открывающиеся панели и фонари, свои противотуманки, решётка и моторный отсек, окрашиваемый кузов)"),
+			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
+			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
+			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
+		],
+		Loc.t("Vehicle", "Автомобиль"),
+		"Creative Commons Attribution 4.0 International",
+		str(godot_lic.get("CC-BY-4.0", "")),
+		"https://creativecommons.org/licenses/by/4.0/")
+	if FileAccess.file_exists(SEVER_CREDITS):
+		_license_card(
+			Loc.t("Sever 107", "Север 107"),
+			[
+				Loc.t("Body model: \"Old Car - VAZ 2107\" by Arkady Gribachev (prephonat), CC BY 4.0, modified by SkrinVex", "Модель кузова: «Old Car - VAZ 2107», автор Arkady Gribachev (prephonat), CC BY 4.0, изменена SkrinVex"),
+				Loc.t("Engine sounds: Beeld en Geluid (CC BY-SA 3.0), Adrian _ (CC BY 3.0), adapted by SkrinVex", "Звуки двигателя: Beeld en Geluid (CC BY-SA 3.0), Adrian _ (CC BY 3.0), адаптация SkrinVex"),
+			],
+			Loc.t("Vehicle", "Автомобиль"),
+			Loc.t("Sources and licenses", "Источники и лицензии"),
+			FileAccess.get_file_as_string(SEVER_CREDITS),
+			"https://sketchfab.com/3d-models/old-car-vaz-2107-91270dab9d1a47c7ba7ffaaf8c8b0beb")
 	if FileAccess.file_exists(VAN_README):
 		_license_card(
 			"Furgon III 4x4",

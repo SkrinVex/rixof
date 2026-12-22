@@ -874,6 +874,104 @@ bool Collisions::queryPointCollision(
     return hit;
 }
 
+static Vector3 closestOnTriangle(const Vector3& p, const Vector3& a, const Vector3& b, const Vector3& c)
+{
+    const Vector3 ab = b - a, ac = c - a, ap = p - a;
+    const float d1 = ab.dotProduct(ap), d2 = ac.dotProduct(ap);
+    if (d1 <= 0.f && d2 <= 0.f) return a;
+    const Vector3 bp = p - b;
+    const float d3 = ab.dotProduct(bp), d4 = ac.dotProduct(bp);
+    if (d3 >= 0.f && d4 <= d3) return b;
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.f && d1 >= 0.f && d3 <= 0.f) return a + ab * (d1 / std::max(d1 - d3, 1e-9f));
+    const Vector3 cp = p - c;
+    const float d5 = ab.dotProduct(cp), d6 = ac.dotProduct(cp);
+    if (d6 >= 0.f && d5 <= d6) return c;
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.f && d2 >= 0.f && d6 <= 0.f) return a + ac * (d2 / std::max(d2 - d6, 1e-9f));
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0.f && (d4 - d3) >= 0.f && (d5 - d6) >= 0.f)
+        return b + (c - b) * ((d4 - d3) / std::max((d4 - d3) + (d5 - d6), 1e-9f));
+    const float sum = va + vb + vc;
+    if (sum < 1e-12f) return a;
+    return a + ab * (vb / sum) + ac * (vc / sum);
+}
+
+float Collisions::sensorClearance(const SensorView& view) const
+{
+    float best = view.range;
+    const Vector3& pos = view.at;
+    const float radius = view.range;
+
+    // Heightfield: only ground rising steeply out of the vehicle's own plane counts.
+    if (m_terrain)
+    {
+        for (float d = 0.1f; d < best; d += 0.1f)
+        {
+            const Vector3 p = pos + view.dir * d;
+            if (m_terrain->getHeightAt(p.x, p.z) > p.y - 0.1f)
+            {
+                best = d;
+                break;
+            }
+        }
+    }
+    if ((m_collision_tris.empty() && m_collision_boxes.empty()) ||
+        pos.y - radius > m_collision_aab.getMaximum().y || pos.y + radius < m_collision_aab.getMinimum().y)
+        return best;
+
+    const auto cell = [](float v) { return Math::Clamp(static_cast<int>(std::floor(v / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL); };
+    for (int cx = cell(pos.x - radius); cx <= cell(pos.x + radius); ++cx)
+    {
+        for (int cz = cell(pos.z - radius); cz <= cell(pos.z + radius); ++cz)
+        {
+            const int hash = hash_find(cx, cz);
+            const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+            for (const auto& elem : hashtable[hash])
+            {
+                if (elem.cell_id != cell_id) continue;
+                if (elem.IsCollisionBox())
+                {
+                    const collision_box_t& cbox = m_collision_boxes[elem.element_index];
+                    if (!cbox.enabled || cbox.virt) continue;
+                    Vector3 lp = pos, lo = cbox.lo, hi = cbox.hi;
+                    const bool turned = cbox.refined || cbox.selfrotated;
+                    if (turned)
+                    {
+                        lp = pos - cbox.center;
+                        if (cbox.refined) lp = cbox.unrot * lp;
+                        if (cbox.selfrotated) lp = cbox.selfunrot * (lp - cbox.selfcenter) + cbox.selfcenter;
+                        lo = cbox.relo;
+                        hi = cbox.rehi;
+                    }
+                    Vector3 q(Math::Clamp(lp.x, lo.x, hi.x), Math::Clamp(lp.y, lo.y, hi.y), Math::Clamp(lp.z, lo.z, hi.z));
+                    if (turned)
+                    {
+                        if (cbox.selfrotated) q = cbox.selfrot * (q - cbox.selfcenter) + cbox.selfcenter;
+                        if (cbox.refined) q = cbox.rot * q;
+                        q += cbox.center;
+                    }
+                    view.see(q, best);
+                }
+                else
+                {
+                    const collision_tri_t& tri = m_collision_tris[elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX];
+                    if (!tri.enabled) continue;
+                    const Vector3 &mn = tri.aab.getMinimum(), &mx = tri.aab.getMaximum();
+                    if (pos.x + best < mn.x || pos.x - best > mx.x || pos.y + best < mn.y || pos.y - best > mx.y ||
+                        pos.z + best < mn.z || pos.z - best > mx.z)
+                        continue;
+                    // Road surfaces and ramps the wheels can climb are not obstacles.
+                    const Vector3 n = (tri.b - tri.a).crossProduct(tri.c - tri.a);
+                    if (std::fabs(n.dotProduct(view.up)) > 0.8f * n.length()) continue;
+                    view.see(closestOnTriangle(pos, tri.a, tri.b, tri.c), best);
+                }
+            }
+        }
+    }
+    return best;
+}
+
 bool Collisions::groundCollision(node_t* node, float dt)
 {
     if (!m_terrain) return false;
