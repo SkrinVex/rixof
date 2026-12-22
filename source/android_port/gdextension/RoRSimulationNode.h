@@ -213,10 +213,9 @@ public:
     void set_brake(double value);
     void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
-    // Drift assist 0 = off, 1 = light, 2 = strong, 3 = drift mode (applied to the active actor; re-apply after spawn / switch)
-    void set_drift_assist(int mode);
-    void set_drift_angle(double degrees);
-    int  get_drift_assist() const;
+    void set_drift_mode_for(int actor_idx, bool on);
+    bool get_drift_mode_for(int actor_idx) const;
+    bool can_drift_for(int actor_idx) const;
     void set_reverse(bool reverse);
     void toggle_reverse();
     void set_parking_brake(bool engaged);
@@ -488,8 +487,6 @@ private:
     bool m_step_pending = false;
     bool m_step_quit = false;
     double m_step_dt = 0.0;
-    int m_drift_assist_mode = 0;
-    float m_drift_angle = 35.f;
 
     void run_frame(double delta);
     RoR::VehicleReplay m_replay;

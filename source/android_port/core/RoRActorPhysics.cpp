@@ -29,6 +29,18 @@
 using namespace Ogre;
 using namespace RoR;
 
+// Drift mode, shared by all cars. Everything that depends on the car is worked out from the car.
+static constexpr float DRIFT_WATTS_PER_KG = 210.f;
+static constexpr float DRIFT_LOCK_RAD = .87f;     // 50 degrees
+static constexpr float DRIFT_PULL_IN = 11.f;      // degrees of front slip at full steering into the slide
+static constexpr float DRIFT_PULL_OUT = 13.f;     // and out of it
+static constexpr float DRIFT_CASTER_LEAD = .08f;  // s
+static constexpr float DRIFT_DAMPING = 2.f;       // 1/s
+static constexpr float DRIFT_SWING_RATE = 60.f;   // deg/s
+static constexpr float DRIFT_SWING_GAIN = 3.f;    // 1/s
+static constexpr float DRIFT_FREE_DEG = 36.f;
+static constexpr float DRIFT_CUSHION = 9.f;       // 1/s^2
+
 
 void Actor::RecalculateNodeMasses()
 {
@@ -1182,7 +1194,7 @@ void Actor::CycleDifferentials(bool between_axles)
 
 bool Actor::CanToggleTransferMode() const
 {
-    return ar_engine && m_transfer_case && m_transfer_case->tr_2wd && m_transfer_case->tr_ax_2 >= 0;
+    return ar_engine && !m_drift_on && m_transfer_case && m_transfer_case->tr_2wd && m_transfer_case->tr_ax_2 >= 0;
 }
 
 bool Actor::CanToggleTransferRange() const
@@ -1238,6 +1250,24 @@ void Actor::CalcDifferentials()
             ar_wheels[i].wh_torque = 0.0f;
             ar_wheels[i].wh_speed = 0.0f;
             ar_wheels[i].wh_avg_speed = 0.0f;
+        }
+        return;
+    }
+    if (m_drift_on)
+    {
+        // Welded rear end: engine torque straight to the rear wheels, both sides turn together.
+        const float torque = m_num_proped_wheels > 0
+            ? ar_engine->getTorque() * m_tune_power_mul * m_drift_power * (m_has_axles_section ? 2.f : 1.f) / m_num_proped_wheels : 0.f;
+        for (int k = 0; k + 1 < m_num_proped_wheels; k += 2)
+        {
+            wheel_t *l = &ar_wheels[m_proped_wheel_pairs[k]], *r = &ar_wheels[m_proped_wheel_pairs[k + 1]];
+            if (l->wh_is_detached) l->wh_speed = r->wh_speed;
+            if (r->wh_is_detached) r->wh_speed = l->wh_speed;
+            DifferentialData d = { { l->wh_speed, r->wh_speed }, 0.f, { 0.f, 0.f }, l->wh_torque + r->wh_torque + 2.f * torque,
+                m_step_dt, std::min(l->wh_mass * l->wh_radius, r->wh_mass * r->wh_radius) };
+            Differential::CalcLockedDiff(d);
+            l->wh_torque = d.out_torque[0];
+            r->wh_torque = d.out_torque[1];
         }
         return;
     }
@@ -1752,228 +1782,117 @@ void Actor::CalcShocks(bool doUpdate, int num_steps)
     }
 }
 
-// Steering for both solvers. With the drift assist on, the player's own input pipeline keeps its state in
-// m_drift_player_state and the assist adds its countersteer on top; with it off this is exactly the player
-// pipeline (bit-identical to builds without the assist).
+// Steering for both solvers. In drift mode the player's own input pipeline keeps its state in
+// m_drift_player_state; with it off this is exactly the player pipeline (bit-identical).
 void Actor::UpdateSteering()
 {
-    if (m_drift_mode == 0)
+    if (!m_drift_on)
     {
         UpdatePlayerSteering();
         return;
     }
-    ar_hydro_dir_state = m_drift_player_state;
-    UpdatePlayerSteering();
-    m_drift_player_state = ar_hydro_dir_state;
-    UpdateDriftAssist();
+    if (ar_steer_input == SteerInput::Analog)
+    {
+        ar_hydro_dir_state = m_drift_player_state;
+        UpdatePlayerSteering();
+        m_drift_player_state = ar_hydro_dir_state;
+    }
+    else
+    {
+        // Keys and touch: the stock rates slow down with wheel speed, which is spinning here, and the caster
+        // already protects against too much angle. A switch of direction has to take a fraction of a second.
+        const float step = m_step_dt * 4.5f * Math::Clamp(ar_steering_sensitivity, .5f, 2.f);
+        m_drift_player_state += Math::Clamp(ar_hydro_dir_command - m_drift_player_state, -step, step);
+    }
+    UpdateDrift();
     ar_hydro_dir_state = Math::Clamp(m_drift_player_state + m_drift_steer_corr, -1.0f, 1.0f);
 }
 
 void Actor::ResetDriftState()
 {
-    m_drift_hold = {};
     m_drift_player_state = m_drift_steer_corr = 0.f;
     m_drift_throttle_factor = 1.f;
     m_drift_applied_acc = -1.f;
     m_drift_beta_deg = m_drift_beta_prev = m_drift_beta_rate = 0.f;
-    m_drift_lock_rad = .55f;
-    m_drift_lock_prev_state = 0.f;
+    m_drift_yaw_accel = m_drift_contact = 0.f;
     m_drift_tick = 0;
 }
 
-void Actor::SetDriftAngle(float degrees)
+// Bikes (also those built with doubled wheels), trailers and boats have nothing to drift with.
+bool Actor::CanDrift() const
 {
-    if (std::isfinite(degrees)) m_drift_angle = Math::Clamp(degrees, 20.f, 40.f);
+    if (!ar_engine || ar_num_wheels < 4 || ar_initial_node_positions.size() != size_t(ar_num_nodes)) return false;
+    Vector3 axle = Vector3::ZERO;
+    float lo = 1e20f, hi = -1e20f, largest = 0.f;
+    int wheels = 0;
+    for (int i = 0; i < ar_num_wheels; ++i) largest = std::max(largest, ar_wheels[i].wh_radius);
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        const wheel_t& w = ar_wheels[i];
+        if (!w.wh_axis_node_0 || !w.wh_axis_node_1) return false;
+        if (w.wh_radius < largest * .5f) continue; // stabilisers of a bike
+        const Vector3 a = ar_initial_node_positions[w.wh_axis_node_0->pos], b = ar_initial_node_positions[w.wh_axis_node_1->pos];
+        if (wheels++ == 0) axle = (b - a).normalisedCopy();
+        const float across = axle.dotProduct((a + b) * .5f);
+        lo = std::min(lo, across);
+        hi = std::max(hi, across);
+    }
+    return wheels >= 4 && hi - lo > .8f;
 }
 
-// Drift mode. Positive slip means the velocity is to the right of the nose: a left turn (negative command)
-// makes a positive slide. Two phases share one yaw controller:
-//   grip  (direction == 0) - keeps the car straight under full on/off throttle, never starts a slide by itself;
-//   slide (direction != 0) - steering sets the angle, opposite steering switches sides, centring ends it.
-bool Actor::UpdateDriftHold(float speed, bool active)
+void Actor::SetDriftMode(bool on)
 {
-    auto& h = m_drift_hold;
-    const float dt = m_step_dt;
-    const float beta = m_drift_beta_deg;
-    const float rate = Math::Clamp(m_drift_beta_rate, -240.f, 240.f);
-    auto ramp = [](float x) { return Math::Clamp(x, 0.f, 1.f); };
-    // Tyre nodes bounce between contact samples at 2 kHz. Keep intent across
-    // short gaps, but never apply yaw torque without supporting wheels.
-    h.contactTime = active ? .06f : std::max(0.f, h.contactTime - dt);
-    if (h.contactTime <= 0.f || !ar_engine || ar_engine->getGear() <= 0 || speed < 4.2f ||
-        ar_cc_enabled || ar_exploded || !ar_engine->isRunning() || ar_dash_locked ||
-        ar_dash_ties_mode || ar_num_wheels < 4 || GetUp().y < .55f || std::abs(beta) > 100.f)
+    on = on && CanDrift();
+    if (on == m_drift_on) return;
+    WakeParked();
+    if (on)
     {
-        h = {};
-        return false;
-    }
-
-    const float command = -ar_hydro_dir_command; // + = into a positive slide
-    h.intent += (command - h.intent) * (dt / (.10f + dt));
-    const float held = std::abs(h.intent);
-    const bool gas = m_user_throttle > .22f;
-    h.offGas = gas ? 0.f : h.offGas + dt;
-
-    if (h.direction == 0.f)
-    {
-        // Deliberate entries only: handbrake, a throttle kick in the bend, or hard steering held on full
-        // throttle. A slide that already started with the steering is taken over instead of being fought.
-        const bool hard = held > .8f && m_user_throttle > .8f && m_user_brake < .12f;
-        h.hardTime = hard ? h.hardTime + dt : 0.f;
-        const bool kick = gas && h.lastOffGas > .04f && h.lastOffGas < .6f;
-        const bool own = std::abs(beta) > 12.f && beta * h.intent > 0.f;
-        if (speed > 8.f && held > .45f && (ar_parking_brake || (gas && (kick || own || h.hardTime > .3f))))
-        {
-            h.direction = std::copysign(1.f, h.intent);
-            h.target = beta;
-            h.neutralTime = 0.f;
-        }
+        ResetDriftState();
+        m_drift_player_state = ar_hydro_dir_state;
+        // Weight sets how much power is enough to keep the rear spinning in second and third gear.
+        float peak = 0.f;
+        for (float rpm = 1000.f; rpm <= ar_engine->getShiftUpRPM(); rpm += 250.f)
+            peak = std::max(peak, ar_engine->getEnginePower(rpm) * rpm / RAD_PER_SEC_TO_RPM);
+        float mass = 0.f;
+        for (int i = 0; i < ar_num_nodes; ++i) mass += ar_nodes[i].mass;
+        m_drift_power = peak > 1.f ? Math::Clamp(DRIFT_WATTS_PER_KG * mass / peak, 1.f, 5.f) : 1.f;
     }
     else
     {
-        if (h.intent * h.direction < -.45f)
-        {
-            h.direction = -h.direction;
-            h.neutralTime = 0.f;
-        }
-        h.neutralTime = held < .15f ? h.neutralTime + dt : 0.f;
-        if (speed < 6.f || m_user_brake > .5f || h.offGas > .35f || h.neutralTime > 1.4f)
-            h.direction = h.hardTime = 0.f;
-    }
-    // Remember how long the throttle was lifted, for the kick above.
-    h.lastOffGas = gas ? (h.lastOffGas > .6f ? 0.f : std::max(0.f, h.lastOffGas - dt)) : h.offGas;
-
-    const bool slide = h.direction != 0.f;
-    float goal = 0.f;
-    if (slide)
-    {
-        const float into = Math::Clamp(h.intent * h.direction, -1.f, 1.f);
-        const float fade = 1.f - ramp((h.neutralTime - .4f) / .9f);
-        goal = h.direction * m_drift_angle * (.5f + .5f * into) * fade * ramp((speed - 5.f) / 4.f);
-    }
-    h.target += Math::Clamp((goal - h.target) * 7.f, -115.f, 115.f) * dt;
-    if (!slide && std::abs(h.target) < .5f) h.target = 0.f;
-    const bool guided = h.target != 0.f || slide;
-
-    // Normal cornering needs a few degrees of slip. Only correct what goes beyond it.
-    // With the wheel centred there is no corner to allow for, so hold the road.
-    const float slack = guided ? 0.f : .4f + 2.6f * ramp(held / .3f);
-    const float raw = beta - h.target;
-    const float error = std::copysign(std::max(0.f, std::abs(raw) - slack), raw);
-    const float authority = guided ? 1.f : ramp(std::abs(error) / 4.f);
-
-    const float lock = IsLitePhysicsActive()
-        ? Math::Clamp(.62f / (1.f + speed * .018f), .34f, .62f) * m_handling.steeringLock
-        : m_drift_lock_rad;
-    const float aim = beta - Math::Clamp(h.target * .23f, -7.f, 7.f) + .55f * error + .11f * rate;
-    const float steer = Math::Clamp(aim / (57.29578f * Math::Clamp(lock, .2f, 1.2f)), -1.f, 1.f);
-    const float diff = authority * (steer - m_drift_player_state) - m_drift_steer_corr;
-    m_drift_steer_corr += Math::Clamp(diff, -10.f * dt, 10.f * dt);
-
-    // Keep power through the arc and cut only for a predicted overshoot. While gripping, limit wheelspin:
-    // an on/off throttle must not turn the car round on a straight road.
-    const float predicted = std::abs(beta + .18f * rate);
-    float limit = 1.f - ramp((predicted - std::max(16.f, std::abs(h.target) + 6.f)) / 16.f);
-    if (!guided)
-    {
-        float wheel = 0.f;
-        if (IsLitePhysicsActive())
-            for (const auto& w : m_lite.wheels) wheel = std::max(wheel, w.omega * w.radius);
-        else
-            for (int i = 0; i < ar_num_wheels; ++i)
-                if (!ar_wheels[i].wh_is_detached) wheel = std::max(wheel, ar_wheels[i].wh_speed);
-        limit = std::min(limit, 1.f - .8f * ramp((wheel - speed - std::max(1.5f, speed * .12f)) / 4.f));
-    }
-    m_drift_throttle_factor += (limit - m_drift_throttle_factor) * dt /
-        ((limit < m_drift_throttle_factor ? .055f : .22f) + dt);
-
-    // Damped yaw feedback in rad/s². The target slews through zero during
-    // transitions, so changing sides never flips the torque in one step.
-    const float demand = authority * (-48.f * error - 10.f * rate) * (Math::PI / 180.f);
-    h.yawAccel += (Math::Clamp(demand, -4.5f, 4.5f) - h.yawAccel) * dt / (.025f + dt);
-    // In a slide the steering also sets how tight the arc is, otherwise the car just goes where the tyres
-    // throw it. h.target passes through zero on a switch, so the arc changes sides smoothly.
-    float pathGoal = 0.f;
-    if (slide && speed > 7.f)
-        pathGoal = 9.81f * (.45f * Math::Clamp(h.target / m_drift_angle, -1.f, 1.f) + .45f * Math::Clamp(h.intent, -1.f, 1.f));
-    if (active) ApplyDriftForces(h.yawAccel, pathGoal);
-    return true;
-}
-
-void Actor::ApplyDriftForces(float yawAccel, float pathGoal)
-{
-    auto& h = m_drift_hold;
-    // Trim the turn rate of the velocity toward pathGoal (m/s², + = left) with a bounded sideways force.
-    // It is perpendicular to the motion, so it neither speeds the car up nor brakes it.
-    auto side = [&](const Vector3& v) {
-        const float v2 = v.x * v.x + v.z * v.z, last2 = h.lastVelX * h.lastVelX + h.lastVelZ * h.lastVelZ;
-        if (last2 > 1.f && v2 > 1.f)
-        {
-            const float turn = (h.lastVelZ * v.x - h.lastVelX * v.z) / (std::sqrt(v2 * last2) * m_step_dt);
-            h.pathRate += (Math::Clamp(turn, -4.f, 4.f) - h.pathRate) * m_step_dt / (.10f + m_step_dt);
-        }
-        h.lastVelX = v.x;
-        h.lastVelZ = v.z;
-        if (pathGoal != 0.f)
-            h.pathAccel += (pathGoal - h.pathRate * std::sqrt(v2)) * 3.f * m_step_dt;
-        else
-            h.pathAccel -= h.pathAccel * m_step_dt / (.12f + m_step_dt);
-        h.pathAccel = Math::Clamp(h.pathAccel, -3.5f, 3.5f); // about a third of what a tyre gives
-        const float inv = v2 > 1.f ? 1.f / std::sqrt(v2) : 0.f;
-        return Vector3(v.z * inv, 0.f, -v.x * inv) * h.pathAccel;
-    };
-    if (IsLitePhysicsActive())
-    {
-        m_lite.angVel.y += yawAccel * m_step_dt;
-        m_lite.vel += side(m_lite.vel) * m_step_dt;
-        return;
-    }
-    // A horizontal force couple about the movable mass centre gives zero
-    // net thrust. The solver still owns all contacts, velocities and damage.
-    Vector3 centre = Vector3::ZERO, velocity = Vector3::ZERO;
-    float mass = 0.f;
-    for (int i = 0; i < ar_num_nodes; ++i)
-    {
-        const auto& n = ar_nodes[i];
-        if (n.nd_immovable) continue;
-        centre += n.mass * n.RelPosition;
-        velocity += n.mass * n.Velocity;
-        mass += n.mass;
-    }
-    if (mass <= 0.f) return;
-    centre /= mass;
-    const Vector3 lateral = side(velocity / mass);
-    for (int i = 0; i < ar_num_nodes; ++i)
-    {
-        auto& n = ar_nodes[i];
-        if (n.nd_immovable) continue;
-        const Vector3 r = n.RelPosition - centre;
-        n.Forces.x += n.mass * (yawAccel * r.z + lateral.x);
-        n.Forces.z += n.mass * (lateral.z - yawAccel * r.x);
-    }
-}
-
-void Actor::SetDriftAssist(int mode)
-{
-    mode = std::clamp(mode, 0, 3);
-    if (mode == m_drift_mode) return;
-    m_drift_hold = {};
-    if (m_drift_mode == 0)
-    {
-        m_drift_player_state = ar_hydro_dir_state;
-        m_drift_steer_corr = 0.0f;
-        m_drift_throttle_factor = 1.0f;
-        m_drift_beta_prev = m_drift_beta_deg = 0.0f;
-        m_drift_beta_rate = 0.0f;
-    }
-    else if (mode == 0)
-    {
         ar_hydro_dir_state = m_drift_player_state;
-        m_drift_steer_corr = 0.0f;
-        m_drift_throttle_factor = 1.0f;
-        if (ar_engine && !ar_cc_enabled) ar_engine->autoSetAcc(m_user_throttle);
+        ResetDriftState();
     }
-    m_drift_mode = mode;
+    m_drift_on = on;
+    SetHandling(m_handling); // finds the axles and applies the tyre balance
+    ApplyDriftDrive();
+}
+
+// Rear wheel drive for every layout.
+void Actor::ApplyDriftDrive()
+{
+    if (m_drift_on)
+    {
+        float largest = 0.f;
+        for (int i = 0; i < ar_num_wheels; ++i) largest = std::max(largest, ar_wheels[i].wh_radius);
+        m_stock_propulsion.resize(ar_num_wheels);
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            m_stock_propulsion[i] = ar_wheels[i].wh_propulsed;
+            ar_wheels[i].wh_propulsed = m_wheel_front[i] || ar_wheels[i].wh_radius < largest * .5f ? WheelPropulsion::NONE : WheelPropulsion::FORWARD;
+        }
+    }
+    else if (static_cast<int>(m_stock_propulsion.size()) == ar_num_wheels)
+    {
+        for (int i = 0; i < ar_num_wheels; ++i) ar_wheels[i].wh_propulsed = m_stock_propulsion[i];
+        m_stock_propulsion.clear();
+        for (int i = 0; i < m_num_axle_diffs; ++i) m_axle_diffs[i]->di_delta_rotation = 0.f;
+        for (int i = 0; i < m_num_wheel_diffs; ++i) m_wheel_diffs[i]->di_delta_rotation = 0.f;
+    }
+    m_num_proped_wheels = 0;
+    for (int i = 0; i < ar_num_wheels; ++i)
+        if (ar_wheels[i].wh_propulsed != WheelPropulsion::NONE) m_proped_wheel_pairs[m_num_proped_wheels++] = i;
+    for (auto& w : m_lite.wheels)
+        w.isDriven = ar_wheels[w.wheelIdx].wh_propulsed != WheelPropulsion::NONE;
 }
 
 // Body slip angle (deg, + = ground-plane velocity to the right of the heading) and ground-plane speed (m/s).
@@ -2005,139 +1924,142 @@ void Actor::ComputeSlip(float& betaDeg, float& speed) const
 
 float Actor::GetSlipAngleDeg() const
 {
-    if (m_drift_mode != 0) return m_drift_beta_deg;
+    if (m_drift_on) return m_drift_beta_deg;
     float b = 0.0f, v = 0.0f;
     ComputeSlip(b, v);
     return b;
 }
 
-void Actor::UpdateDriftAssist()
+// Positive slip: the car travels to the right of its nose. Positive steering turns right.
+void Actor::UpdateDrift()
 {
     const float dt = m_step_dt;
-    float beta = 0.0f, speed = 0.0f;
+    const bool lite = IsLitePhysicsActive();
+    float beta = 0.f, speed = 0.f;
     ComputeSlip(beta, speed);
     float dBeta = beta - m_drift_beta_prev;
-    if (dBeta > 180.0f) dBeta -= 360.0f;
-    if (dBeta < -180.0f) dBeta += 360.0f;
-    m_drift_beta_prev = beta;
-    m_drift_beta_deg = beta;
-    const float rateAlpha = std::min(1.0f, dt / 0.04f);
-    m_drift_beta_rate += (dBeta / std::max(dt, 1e-5f) - m_drift_beta_rate) * rateAlpha;
+    if (dBeta > 180.f) dBeta -= 360.f;
+    if (dBeta < -180.f) dBeta += 360.f;
+    m_drift_beta_prev = m_drift_beta_deg = beta;
+    m_drift_beta_rate += (dBeta / std::max(dt, 1e-5f) - m_drift_beta_rate) * std::min(1.f, dt / .04f);
+    auto ramp = [](float x, float a, float b) { return Math::Clamp((x - a) / (b - a), 0.f, 1.f); };
 
-    const bool strong = (m_drift_mode >= 2);
-    // Active only when driving forward on the ground above ~15 km/h
-    bool active = ar_engine && ar_engine->getGear() > 0 && speed > 15.0f / 3.6f && !ar_physics_paused;
-    if (active && !IsLitePhysicsActive())
-    {
-        int wheelsDown = 0;
-        for (int w = 0; w < ar_num_wheels && wheelsDown < 2; ++w)
+    int down = 0;
+    if (lite)
+        for (const auto& w : m_lite.wheels) down += w.grounded;
+    else
+        for (int w = 0; w < ar_num_wheels && down < 2; ++w)
             for (int k = 0; k < ar_wheels[w].wh_num_nodes; ++k)
-                if (ar_wheels[w].wh_nodes[k] && ar_wheels[w].wh_nodes[k]->nd_has_ground_contact) { ++wheelsDown; break; }
-        active = wheelsDown >= 2;
-    }
+                if (ar_wheels[w].wh_nodes[k] && ar_wheels[w].wh_nodes[k]->nd_has_ground_contact) { ++down; break; }
+    // Tyre nodes bounce between contact samples at 2 kHz.
+    m_drift_contact = down >= 2 ? .06f : std::max(0.f, m_drift_contact - dt);
 
-    // Learn the steering lock (front-wheel angle at full steering state, signed) from the real wheels
-    const float state = ar_hydro_dir_state;
-    const bool sampleTick = ((++m_drift_tick) & 7) == 0;
-    if (!IsLitePhysicsActive() && std::fabs(state) > 0.5f && ar_num_wheels > 0 && sampleTick &&
-        std::fabs(beta) < 4.0f && std::fabs(m_drift_steer_corr) < 0.02f) // grip driving only: tyres deform in a slide
+    // Stock steering lock from the real wheels, then as much more as a drift car has.
+    const float state = Math::Clamp(m_drift_player_state + m_drift_steer_corr, -1.f, 1.f);
+    if (!lite && std::fabs(state) > .3f && ((++m_drift_tick) & 7) == 0)
     {
-        const Vector3 fwd = GetDirection(), up = GetUp();
-        const Vector3 right = fwd.crossProduct(up);
-        float best = 0.0f;
+        const Vector3 fwd = GetDirection(), up = GetUp(), right = fwd.crossProduct(up);
+        float best = 0.f;
         for (int w = 0; w < ar_num_wheels; ++w)
         {
             const wheel_t& wh = ar_wheels[w];
-            if (!wh.wh_axis_node_0 || !wh.wh_axis_node_1) continue;
+            if (!m_wheel_front[w] || !wh.wh_axis_node_0 || !wh.wh_axis_node_1) continue;
             Vector3 ax = wh.wh_axis_node_1->RelPosition - wh.wh_axis_node_0->RelPosition;
             ax -= up * ax.dotProduct(up);
             if (ax.squaredLength() < 1e-6f) continue;
-            if (ax.dotProduct(right) < 0.0f) ax = -ax;
+            if (ax.dotProduct(right) < 0.f) ax = -ax;
             const Vector3 h = up.crossProduct(ax);
             const float ang = std::atan2(h.dotProduct(right), h.dotProduct(fwd));
             if (std::fabs(ang) > std::fabs(best)) best = ang;
         }
-        // RoR convention: positive steering state turns the wheels right. Only steady, sign-consistent samples
-        // (no hydro lag while the state swings through zero) refine the magnitude.
-        const float est = best / state;
-        if (std::isfinite(est) && est > 0.12f && est < 1.3f && std::fabs(state - m_drift_lock_prev_state) < 0.01f)
-            m_drift_lock_rad += (est - m_drift_lock_rad) * 0.05f;
+        const float est = best / (state * m_drift_lock_mul);
+        if (std::isfinite(est) && est > .15f && est < 1.1f) m_drift_lock_rad += (est - m_drift_lock_rad) * .01f;
+        m_drift_lock_mul += (Math::Clamp(DRIFT_LOCK_RAD / m_drift_lock_rad, 1.f, 1.5f) - m_drift_lock_mul) * .01f;
     }
+    const float lock = lite ? DRIFT_LOCK_RAD : m_drift_lock_rad * m_drift_lock_mul;
 
-    if (sampleTick) m_drift_lock_prev_state = state;
+    const bool forward = ar_engine->getGear() > 0 && std::fabs(beta) < 110.f && GetUp().y > .5f;
+    const float rolling = forward && m_drift_contact > 0.f ? ramp(speed, 1.5f, 5.f) : 0.f;
 
-    if (m_drift_mode == 3)
+    // Caster: the front wheels follow the way the front axle travels. The player's input is the pull to one side
+    // of that, up to the slip where a tyre pulls hardest, instead of a raw wheel angle.
+    const float input = m_drift_player_state;
+    const float travel = beta + DRIFT_CASTER_LEAD * m_drift_beta_rate;
+    // A gripping car needs more of it, part of the angle goes into simply following the bend.
+    const float pull = std::copysign(std::pow(std::fabs(input), .6f), input) *
+        (input * beta > 0.f ? DRIFT_PULL_OUT : DRIFT_PULL_IN) * (1.6f - .6f * ramp(std::fabs(beta), 5.f, 20.f));
+    const float aim = Math::Clamp((travel + pull) / (57.29578f * std::max(.2f, lock)), -1.f, 1.f);
+    const float want = rolling * (aim - input);
+    m_drift_steer_corr += Math::Clamp(want - m_drift_steer_corr, -9.f * dt, 9.f * dt);
+
+    // Wheelspin control, not a cut on the angle: an on/off throttle keeps the tyres smoking at a useful speed.
+    float wheel = 0.f;
+    if (lite)
+        for (const auto& w : m_lite.wheels) wheel = std::max(wheel, w.isDriven ? w.omega * w.radius : 0.f);
+    else
+        for (int i = 0; i < ar_num_wheels; ++i)
+            if (!m_wheel_front[i] && !ar_wheels[i].wh_is_detached) wheel = std::max(wheel, ar_wheels[i].wh_speed);
+    const float sliding = std::max(ramp(std::fabs(beta), 4.f, 14.f), std::fabs(input));
+    const float allowed = std::max(3.f, speed * .22f) + sliding * std::max(2.f, speed * .22f);
+    const float limit = 1.f - .9f * ramp(wheel - speed, allowed, allowed + 6.f);
+    m_drift_throttle_factor += (limit - m_drift_throttle_factor) * dt / ((limit < m_drift_throttle_factor ? .04f : .12f) + dt);
+
+    // Damping of the rotation, and a cushion where the front wheels run out of lock. Inside that range the
+    // angle is free.
+    const float room = std::min(DRIFT_FREE_DEG, 57.29578f * lock * .75f); // a car with little lock can't go as deep
+    const float far = std::max(0.f, std::fabs(beta) + .12f * std::max(0.f, m_drift_beta_rate * (beta < 0.f ? -1.f : 1.f)) - room);
+    float demand = rolling * (-DRIFT_DAMPING * m_drift_beta_rate - std::copysign(DRIFT_CUSHION * far, beta)) * (Math::PI / 180.f);
+    // Weight transfer that keys and thumbs can't do: on the gas, a firm turn swings a lazy tail out as briskly as
+    // on a nimble car. It fades as the slide opens up and never pushes past it.
+    const float swing = rolling * ramp(speed, 6.f, 10.f) * m_user_throttle * ramp(std::fabs(input), .45f, .9f);
+    if (swing > 0.f)
     {
-        if (IsLitePhysicsActive())
-        {
-            int down = 0;
-            for (const auto& wheel : m_lite.wheels) down += wheel.grounded;
-            active = active && down >= 2;
-        }
-        if (UpdateDriftHold(speed, active)) return;
+        const float side = input < 0.f ? 1.f : -1.f; // turning left opens a slide to the right
+        const float back = ramp(-side * beta, 0.f, 15.f); // switching sides is a flick, more so than an entry
+        const float rate = DRIFT_SWING_RATE * (ramp(-side * beta, -room, 0.f) + .5f * back);
+        demand += swing * side * DRIFT_SWING_GAIN * (1.f + back) * std::max(0.f, rate - side * m_drift_beta_rate) * (Math::PI / 180.f);
     }
+    m_drift_yaw_accel += (Math::Clamp(demand, -5.f, 5.f) - m_drift_yaw_accel) * dt / (.025f + dt);
+    if (m_drift_contact > 0.f) ApplyDriftYaw(m_drift_yaw_accel);
+}
 
-    // ---- countersteer toward the slide (proportional on the slip angle + damping on its growth rate)
-    const float absBeta = std::fabs(beta);
-    const float sgn = (beta >= 0.0f) ? 1.0f : -1.0f;
-    const float growth = Math::Clamp(m_drift_beta_rate * sgn, -400.0f, 400.0f); // deg/s, + = slide getting bigger
-    float corrTarget = 0.0f;
-    if (active && absBeta < 120.0f)
+void Actor::ApplyDriftYaw(float acceleration)
+{
+    if (IsLitePhysicsActive())
     {
-        auto ramp = [](float x, float a, float b) { return Math::Clamp((x - a) / (b - a), 0.0f, 1.0f); };
-        const float authority = ramp(absBeta, 3.0f, 10.0f) * ramp(speed * 3.6f, 15.0f, 25.0f);
-        const float k = strong ? 1.0f : 0.9f;    // fraction of the slip angle steered into
-        const float kd = strong ? 0.12f : 0.1f;  // s: extra countersteer while the slide grows
-        const float lock = Math::Clamp(m_drift_lock_rad, 0.2f, 1.2f);
-        const float aim = k * beta + kd * std::max(0.0f, growth) * sgn;
-        const float uStar = Math::Clamp(aim * (Math::PI / 180.0f) / lock, -1.0f, 1.0f);
-        const float p = m_drift_player_state;
-        corrTarget = authority * (uStar - p);
-        if (p * uStar > 0.0f && std::fabs(p) >= std::fabs(uStar))
-            corrTarget = 0.0f; // the player already countersteers at least as much
-        else if (p * uStar < 0.0f && std::fabs(p) > 0.2f)
-        {
-            // deliberate input into the turn: never override it by more than a set amount
-            // (the cap rises toward a full override only past the mode's spin limit, where the car is lost anyway)
-            const float betaLimit = strong ? 40.0f : 55.0f;
-            const float baseFight = strong ? 0.75f : 0.6f;
-            const float maxFight = baseFight + (1.25f - baseFight) * ramp(absBeta + std::max(0.0f, growth) * 0.3f, 10.0f, betaLimit);
-            corrTarget = Math::Clamp(corrTarget, -maxFight, maxFight);
-        }
+        m_lite.angVel.y += acceleration * m_step_dt;
+        return;
     }
-    const float corrRate = (corrTarget != 0.0f ? 16.0f : 4.0f) * dt;
-    m_drift_steer_corr += Math::Clamp(corrTarget - m_drift_steer_corr, -corrRate, corrRate);
-
-    // ---- spin protection: smooth throttle reduction on the predicted slip angle (never brakes)
-    float tfTarget = 1.0f;
-    if (active)
+    // A horizontal force couple about the movable mass centre: no net thrust.
+    Vector3 centre = Vector3::ZERO;
+    float mass = 0.f;
+    for (int i = 0; i < ar_num_nodes; ++i)
     {
-        // A slide is only recoverable while the front wheels can still point along the velocity: scale the
-        // thresholds down for cars with little steering lock (learned from the wheels, see above).
-        const float lockDeg = Math::Clamp(m_drift_lock_rad, 0.2f, 1.2f) * (180.0f / Math::PI);
-        const float soft = std::min(strong ? 10.0f : 15.0f, lockDeg * (strong ? 0.45f : 0.6f));   // throttle starts to close
-        const float hard = std::min(strong ? 25.0f : 30.0f, lockDeg * (strong ? 1.0f : 1.2f));    // fully closed (down to the zero-torque point)
-        const float predicted = absBeta + std::max(0.0f, growth) * (absBeta > 5.0f ? 1.0f : 0.0f);
-        if (predicted > soft)
-            tfTarget = 1.0f - Math::Clamp((predicted - soft) / std::max(1.0f, hard - soft), 0.0f, 1.0f);
-        // Countersteer at full lock and the slide still growing: the rear has no grip left for the power
-        const float steerNow = std::fabs(m_drift_player_state + m_drift_steer_corr);
-        if (steerNow > 0.8f && absBeta > 10.0f && growth > 0.0f && (m_drift_player_state + m_drift_steer_corr) * beta > 0.0f)
-            tfTarget = std::min(tfTarget, Math::Clamp(1.0f - growth / 40.0f, strong ? 0.2f : 0.35f, 0.7f));
+        const auto& n = ar_nodes[i];
+        if (n.nd_immovable) continue;
+        centre += n.mass * n.RelPosition;
+        mass += n.mass;
     }
-    const float tau = (tfTarget < m_drift_throttle_factor) ? 0.05f : 0.35f;
-    m_drift_throttle_factor += (tfTarget - m_drift_throttle_factor) * std::min(1.0f, dt / tau);
+    if (mass <= 0.f) return;
+    centre /= mass;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        auto& n = ar_nodes[i];
+        if (n.nd_immovable) continue;
+        const Vector3 r = n.RelPosition - centre;
+        n.Forces.x += n.mass * acceleration * r.z;
+        n.Forces.z -= n.mass * acceleration * r.x;
+    }
 }
 
 void Actor::ApplyDriftThrottle()
 {
-    if (m_drift_mode == 0 || !ar_engine || ar_cc_enabled) return;
+    if (!m_drift_on || !ar_engine || ar_cc_enabled) return;
     float want = m_user_throttle * m_drift_throttle_factor;
-    // Spin protection only takes power away; it never closes the throttle below the point where the engine
-    // starts braking the driven wheels (that would make a slide worse, like a lift-off).
-    if (m_drift_throttle_factor < 1.0f)
+    // Never below the point where the engine starts braking the driven wheels.
+    if (m_drift_throttle_factor < 1.f)
         want = std::max(want, std::min(m_user_throttle, ar_engine->getZeroTorqueAcc()));
-    if (want != m_drift_applied_acc || m_drift_throttle_factor < 1.0f)
+    if (want != m_drift_applied_acc || m_drift_throttle_factor < 1.f)
     {
         ar_engine->autoSetAcc(want);
         m_drift_applied_acc = want;
@@ -2238,8 +2160,8 @@ void Actor::CalcHydros()
             float travel = cstate * hydrobeam.hb_speed;
             // Do not scale mixed aviation controls or animated instruments.
             if (!hydrobeam.hb_anim_flags && (hydrobeam.hb_flags & (HYDRO_FLAG_DIR | HYDRO_FLAG_SPEED))
-                && div == 1 && m_handling.steeringLock != 1.f)
-                travel = Math::Clamp(travel * m_handling.steeringLock, -.85f, .85f);
+                && div == 1 && (m_handling.steeringLock != 1.f || m_drift_on))
+                travel = Math::Clamp(travel * m_handling.steeringLock * (m_drift_on ? m_drift_lock_mul : 1.f), -.85f, .85f);
             float factor = 1.0f - travel;
             beam_t& b = ar_beams[hydrobeam.hb_beam_index];
             // check and apply animator limits
@@ -2752,7 +2674,7 @@ void Actor::CalcTruckEngine(bool doUpdate)
     if (ar_engine)
     {
         UpdateCruiseControl(doUpdate);
-        if (m_drift_mode != 0) ApplyDriftThrottle();
+        if (m_drift_on) ApplyDriftThrottle();
         ApplySpeedLimiter();
         ar_engine->UpdateEngine(m_step_dt, doUpdate ? 1 : 0);
     }

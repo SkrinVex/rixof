@@ -772,7 +772,7 @@ static DriftRun RunDriftScenario(const std::string& text, const std::string& nam
     SetupFlatDriftWorld(w, gm, tq, in);
     assert(w.LoadVehicleFromText(text, name));
     Actor* a = w.GetActor();
-    if (callSetter) a->SetDriftAssist(mode);
+    if (callSetter) a->SetDriftMode(mode != 0);
     a->SetParkingBrake(true);
     w.StepExactSubsteps(2000);
     a->SetEngineRunning(true);
@@ -1022,9 +1022,9 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
     std::cout << "Roof impact broken=" << impact.second.first << " deformed=" << impact.second.second << std::endl;
 }
 
-// Drift mode should hold the chosen angle while steering is held, transfer on
-// opposite lock and straighten up once the steering is centred.
-static void verifyDriftHold(const std::string& path, const std::string& gm,
+// Drift mode with nothing but on/off keys and full gas: straight ahead stays straight, held steering slides,
+// opposite steering transfers, released steering lets the car catch itself. Off restores the stock car.
+static void verifyDriftMode(const std::string& path, const std::string& gm,
                             const std::string& tq, const std::string& in)
 {
     const std::string text = readFileStr(path);
@@ -1036,9 +1036,10 @@ static void verifyDriftHold(const std::string& path, const std::string& gm,
         assert(w.LoadVehicleFromText(text, path));
         w.SetPhysicsDetail(lite);
         auto& car = *w.GetActor();
-        const float angle = src == SteerInput::Keyboard ? 20.f : src == SteerInput::Touch ? 35.f : 40.f;
-        car.SetDriftAssist(3);
-        car.SetDriftAngle(angle);
+        std::vector<int> drive;
+        for (int i = 0; i < car.ar_num_wheels; ++i) drive.push_back(int(car.ar_wheels[i].wh_propulsed));
+        car.SetDriftMode(true);
+        assert(car.GetDriftMode());
         car.SetParkingBrake(true);
         w.StepExactSubsteps(2000);
         car.SetEngineRunning(true);
@@ -1046,57 +1047,48 @@ static void verifyDriftHold(const std::string& path, const std::string& gm,
         car.SetBrake(0.f);
         car.SetThrottle(1.f);
         car.SetSteering(0.f, src);
-        for (int k = 0; k < 2000 && car.GetSpeedKmh() < 105.f; ++k)
+        float straight = 0.f;
+        for (int k = 0; k < 2000 && car.GetSpeedKmh() < 65.f; ++k)
         {
             w.StepExactSubsteps(20);
-            assert(car.GetDriftTarget() == 0.f);
+            if (car.GetSpeedKmh() > 15.f) straight = std::max(straight, std::abs(car.GetSlipAngleDeg()));
         }
-        assert(car.GetSpeedKmh() >= 105.f && car.IsLitePhysicsActive() == bool(lite));
-        float worst = 0.f;
-        int onTarget = 0;
-        for (int t = 0; t < 1000; ++t)
+        assert(car.GetSpeedKmh() >= 65.f && car.IsLitePhysicsActive() == bool(lite));
+        float worst = 0.f, left = 0.f, right = 0.f;
+        for (int t = 0; t < 900; ++t)
         {
-            const float cmd = t < 480 ? -1.f : (t < 830 ? 1.f : 0.f);
-            car.SetSteering(cmd, src);
-            car.SetThrottle(t < 830 ? 1.f : 0.f);
+            car.SetSteering(t < 250 ? -1.f : (t < 500 ? 1.f : 0.f), src);
             w.StepExactSubsteps(20);
             const float slip = car.GetSlipAngleDeg();
-            assert(std::isfinite(slip) && std::abs(slip) < 60.f);
-            if ((t >= 160 && t < 470) || (t >= 650 && t < 820))
-            {
-                const float error = std::abs(slip - (t < 480 ? angle : -angle));
-                worst = std::max(worst, error);
-                if (error <= 5.f && car.GetDriftThrottleFactor() > .7f) ++onTarget;
-            }
+            assert(std::isfinite(slip));
+            worst = std::max(worst, std::abs(slip));
+            if (t < 250) left = std::max(left, slip);
+            else if (t < 500) right = std::max(right, -slip);
         }
-        std::cout << "Angle hold lite=" << lite << " src=" << int(src) << " target=" << angle
-                  << " on target=" << onTarget << "/480 worst=" << worst << std::endl;
-        assert(onTarget > 425 && worst < 10.f);
-        assert(std::abs(car.GetSlipAngleDeg()) < 5.f && car.GetDriftTarget() == 0.f);
+        const float end = std::abs(car.GetSlipAngleDeg());
+        std::cout << "Drift mode lite=" << lite << " src=" << int(src) << " straight=" << straight << " left=" << left
+                  << " right=" << right << " worst=" << worst << " released=" << end << std::endl;
+        assert(straight < 8.f && worst < 75.f && end < std::max(6.f, right * .8f)); // still on full gas
+        if (!lite) assert(left > 18.f && right > 18.f);
         assert(car.GetBrokenBeamCount() == 0);
-        car.SetThrottle(1.f);
-        car.SetSteering(-1.f, src);
-        w.StepExactSubsteps(1600); // a steering-only entry takes about half a second
-        std::cout << "  re-entry target=" << car.GetDriftTarget() << " kmh=" << car.GetSpeedKmh() << std::endl;
-        assert(car.GetDriftTarget() > 5.f);
-        car.SetDriftAssist(0);
-        assert(car.GetDriftTarget() == 0.f && car.GetDriftSteerCorrection() == 0.f);
-        assert(car.GetDriftThrottleFactor() == 1.f);
+        car.SetDriftMode(false);
+        assert(!car.GetDriftMode() && car.GetDriftSteerCorrection() == 0.f && car.GetDriftThrottleFactor() == 1.f);
+        for (int i = 0; i < car.ar_num_wheels; ++i) assert(int(car.ar_wheels[i].wh_propulsed) == drive[i]);
     }
 }
 
-static void verifyDriftAssist(const std::string& assetsDir, const std::string& gm, const std::string& tq, const std::string& in)
+static void verifyDrift(const std::string& assetsDir, const std::string& gm, const std::string& tq, const std::string& in)
 {
     struct Car { std::string label, path; };
     std::vector<Car> cars;
     const std::string etk = std::string(ROR_DEFAULT_TEST_MODS_DIR) + "/etk-i-series/etki2400tievo.truck";
     if (std::ifstream(etk).good()) cars.push_back({ "ETK I-Series 2400ti Evo (440 Nm RWD)", etk });
-    else std::cout << "  Drift assist: SKIP ETK (not found: " << etk << ")\n";
+    else std::cout << "  Drift mode: SKIP ETK (not found: " << etk << ")\n";
     cars.push_back({ "Kurogane S86 Drift", assetsDir + "/vehicles/kurogane_s86/kurogane_s86_drift.truck" });
 
-    verifyDriftHold(cars.back().path, gm, tq, in);
+    verifyDriftMode(cars.back().path, gm, tq, in);
 
-    // Off is bit-identical: never calling the setter vs SetDriftAssist(0) (and querying the slip angle) gives the
+    // Off is bit-identical: never calling the setter vs SetDriftMode(false) (and querying the slip angle) gives the
     // exact same node state after a scripted drive.
     {
         const std::string text = readFileStr(cars.back().path);
@@ -1105,7 +1097,7 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
         RunDriftScenario(text, "kurogane_s86_drift.truck", 0, SteerInput::Touch, 1, gm, tq, in, true, &tb);
         assert(!ta.empty() && ta.size() == tb.size());
         const bool same = std::memcmp(ta.data(), tb.data(), ta.size() * sizeof(float)) == 0;
-        std::cout << "  Drift assist Off bit-identical to no assist (" << ta.size() / 4 << " nodes): " << (same ? "yes" : "NO") << "\n";
+        std::cout << "  Drift mode off bit-identical to never set (" << ta.size() / 4 << " nodes): " << (same ? "yes" : "NO") << "\n";
         assert(same);
     }
 
@@ -1114,7 +1106,7 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
     for (size_t c = 0; c < cars.size(); ++c)
         for (int scen = 0; scen < 4; ++scen)
             for (int src : { 0, 2 })
-                for (int mode = 0; mode < 3; ++mode)
+                for (int mode = 0; mode < 2; ++mode)
                     jobs.push_back({ c, scen, src, mode, {} });
     std::vector<std::string> texts;
     for (const Car& c : cars) texts.push_back(readFileStr(c.path));
@@ -1133,10 +1125,10 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
     for (auto& th : pool) th.join();
 
     const char* scenNames[] = { "launch 0-12s straight", "pulses @70", "initiation @55", "stress: hold lock @70" };
-    const char* modeNames[] = { "Off", "Light", "Strong" };
+    const char* modeNames[] = { "Off", "Drift" };
     for (size_t c = 0; c < cars.size(); ++c)
     {
-        std::cout << "  Drift assist: " << cars[c].label << "\n";
+        std::cout << "  Drift mode: " << cars[c].label << "\n";
         std::cout << "    scenario               input     mode    v0   spins  drift15-45  longest  max|b|  minTf\n";
         int offSpins = 0;
         float bestLongest = 0.0f;
@@ -1151,14 +1143,12 @@ static void verifyDriftAssist(const std::string& assetsDir, const std::string& g
             else
             {
                 bestLongest = std::max(bestLongest, jb.r.longestSec);
-                // No spins with the assist on (the stress case may still spin: the assist never overrides a
-                // player who holds full lock into the slide by more than its fight limit)
-                if (jb.scen != 3) assert(jb.r.spins == 0);
+                assert(jb.r.spins == 0);
                 if (jb.scen != 0) assert(jb.r.v0 >= 50.0f); // the launch itself no longer spins the car out
             }
         }
-        assert(offSpins > 0);       // without assist the scripted inputs do spin the car (the test is meaningful)
-        assert(bestLongest >= 0.5f); // the assist holds a 15-45 deg drift instead of only straightening the car
+        assert(offSpins > 0);       // the stock car spins on the scripted inputs (the test is meaningful)
+        assert(bestLongest >= 0.5f); // a 15-45 deg drift lasts, the car isn't just straightened
     }
 }
 
@@ -1834,7 +1824,7 @@ int main()
 
     verifyReplay(assetsDir, gmCfg, tqCfg, inCfg);
     verifyHandlingAndParking(assetsDir, gmCfg, tqCfg, inCfg);
-    verifyDriftAssist(assetsDir, gmCfg, tqCfg, inCfg);
+    verifyDrift(assetsDir, gmCfg, tqCfg, inCfg);
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";
     return 0;

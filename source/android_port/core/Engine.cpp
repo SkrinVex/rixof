@@ -459,10 +459,10 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         if (!m_engine_is_electric && m_auto_mode == SimGearboxMode::AUTO && (m_autoselect == DRIVE || m_autoselect == TWO) && m_cur_gear > 0)
         {
             // In drift mode spinning wheels must not run the box up to top gear at 40 km/h.
-            // Hold the gear until the road speed itself is worth the next one.
-            const bool holdGear = m_actor->GetDriftAssist() == 3 && m_cur_gear < m_num_gears &&
+            // Hold the gear until the road speed itself has used it up.
+            const bool holdGear = m_actor->GetDriftMode() && m_cur_gear < m_num_gears &&
                 std::max(velocity, m_actor->GetSpeedMs()) / std::max(.05f, m_actor->ar_wheels[0].wh_radius) * RAD_PER_SEC_TO_RPM *
-                    m_gear_ratios[m_cur_gear + 1] < m_engine_max_rpm * .82f;
+                    m_gear_ratios[m_cur_gear + 1] < m_engine_max_rpm * .72f; // +1: reverse and neutral come first
             if (holdGear && m_cur_engine_rpm > m_engine_max_rpm - 100.0f)
                 ;
             else if ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||

@@ -413,6 +413,11 @@ func _build_sandbox_overlays() -> void:
 			cfg[key] = value
 			main.cabin_items.set_display(cfg, false)
 	)
+	main.configurator_ui.drift_toggled.connect(func():
+		main.drift_mode.toggle()
+		main.configurator_ui.refresh_drift(main.drift_mode.available(), main.drift_mode.is_on())
+		main.configurator_ui.refresh_drivetrain(main.sim_node.get_drivetrain_state())
+	)
 	main.configurator_ui.save_build_requested.connect(func(): main.garage_save_current_prompt())
 	main.configurator_ui.drivetrain_action.connect(func(act: String):
 		match act:

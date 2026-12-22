@@ -196,9 +196,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_brake", "value"), &RoRSimulationNode::set_brake);
     ClassDB::bind_method(D_METHOD("set_steering", "value", "source"), &RoRSimulationNode::set_steering, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_steering_sensitivity", "value"), &RoRSimulationNode::set_steering_sensitivity);
-    ClassDB::bind_method(D_METHOD("set_drift_angle", "degrees"), &RoRSimulationNode::set_drift_angle);
-    ClassDB::bind_method(D_METHOD("set_drift_assist", "mode"), &RoRSimulationNode::set_drift_assist);
-    ClassDB::bind_method(D_METHOD("get_drift_assist"), &RoRSimulationNode::get_drift_assist);
+    ClassDB::bind_method(D_METHOD("set_drift_mode_for", "actor_idx", "on"), &RoRSimulationNode::set_drift_mode_for);
+    ClassDB::bind_method(D_METHOD("get_drift_mode_for", "actor_idx"), &RoRSimulationNode::get_drift_mode_for);
+    ClassDB::bind_method(D_METHOD("can_drift_for", "actor_idx"), &RoRSimulationNode::can_drift_for);
     ClassDB::bind_method(D_METHOD("set_reverse", "reverse"), &RoRSimulationNode::set_reverse);
     ClassDB::bind_method(D_METHOD("toggle_reverse"), &RoRSimulationNode::toggle_reverse);
     ClassDB::bind_method(D_METHOD("set_parking_brake", "engaged"), &RoRSimulationNode::set_parking_brake);
@@ -3124,31 +3124,24 @@ void RoRSimulationNode::set_steering_sensitivity(double value)
     if (auto* a = m_world.GetActor()) a->ar_steering_sensitivity = static_cast<float>(value);
 }
 
-void RoRSimulationNode::set_drift_assist(int mode)
+void RoRSimulationNode::set_drift_mode_for(int actor_idx, bool on)
 {
     sync_step();
-    m_drift_assist_mode = std::clamp(mode, 0, 3);
-    // Only the locally driven (active) actor gets the assist; parked / other vehicles run without it.
-    const int active = m_world.GetActiveActorIndex();
-    for (int i = 0; i < m_world.GetActorCount(); ++i)
-        if (auto* a = m_world.GetActorAt(i))
-        {
-            if (i == active) a->SetDriftAngle(m_drift_angle);
-            a->SetDriftAssist(i == active ? m_drift_assist_mode : 0);
-        }
+    if (auto* a = m_world.GetActorAt(actor_idx)) a->SetDriftMode(on);
 }
 
-void RoRSimulationNode::set_drift_angle(double degrees)
+bool RoRSimulationNode::can_drift_for(int actor_idx) const
 {
-    if (!std::isfinite(degrees)) return;
     sync_step();
-    m_drift_angle = static_cast<float>(std::clamp(degrees, 20., 40.));
-    if (auto* a = m_world.GetActor()) a->SetDriftAngle(m_drift_angle);
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->CanDrift();
 }
 
-int RoRSimulationNode::get_drift_assist() const
+bool RoRSimulationNode::get_drift_mode_for(int actor_idx) const
 {
-    return m_drift_assist_mode;
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->GetDriftMode();
 }
 
 void RoRSimulationNode::set_reverse(bool reverse)
@@ -5493,11 +5486,8 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
         d["fog_lights"] = (a && a->HasIgnitionContact() && hasFog && a->ar_fog_lights_on);
         d["beacons"] = (a && a->HasIgnitionContact() && hasBeacons && a->ar_beacons_on);
     }
-    if (a && a->GetDriftAssist() == 3)
-    {
+    if (a && a->GetDriftMode())
         d["slip_angle_deg"] = a->GetSlipAngleDeg();
-        d["drift_target_deg"] = a->GetDriftTarget();
-    }
     d["wheel_slip"] = tires.slip;
     d["wheel_speed_kmh"] = a ? static_cast<double>(std::fabs(a->ar_wheel_speed) * 3.6f) : 0.0;
     d["grounded_wheels"] = tires.grounded;
@@ -5703,8 +5693,7 @@ Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
     d["brake"] = static_cast<double>(a->ar_brake);
     d["steer_input"] = static_cast<double>(a->ar_hydro_dir_state);
     d["slip_angle_deg"] = static_cast<double>(a->GetSlipAngleDeg());
-    d["drift_assist"] = a->GetDriftAssist();
-    d["drift_target_deg"] = a->GetDriftTarget();
+    d["drift_mode"] = a->GetDriftMode();
     d["drift_throttle_factor"] = static_cast<double>(a->GetDriftThrottleFactor());
     d["drift_steer_correction"] = static_cast<double>(a->GetDriftSteerCorrection());
     d["front_weight_pct"] = static_cast<double>(frontPct);

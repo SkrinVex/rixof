@@ -34,6 +34,7 @@ var vehicle_items: Array = [
 
 var drive_items: Array = [
 	{"id": "vehicle_panel", "label": "ENGINE",      "accent": Color(0.96, 0.64, 0.14), "enabled": true},
+	{"id": "drift_mode",    "label": "DRIFT MODE",  "accent": Color(0.94, 0.34, 0.24), "enabled": true},
 	{"id": "cruise",        "label": "CRUISE",      "accent": Color(0.28, 0.82, 0.56), "enabled": true},
 	{"id": "tyre_psi",      "label": "TYRES 50PSI", "accent": Color(0.58, 0.68, 0.86), "enabled": true},
 	{"id": "radio",         "label": "RADIO",       "accent": Color(0.92, 0.42, 0.62), "enabled": true},
@@ -158,6 +159,15 @@ func open_page(page_id: String) -> void:
 		_page_switch_msec = Time.get_ticks_msec()
 	hovered_idx = -1
 	queue_redraw()
+
+func set_drift_mode(can: bool, on: bool) -> void:
+	for it in drive_items:
+		if it["id"] == "drift_mode":
+			it["enabled"] = can
+			it["label"] = "DRIFT: ON" if on else "DRIFT MODE"
+			it["active"] = on
+	queue_redraw()
+
 
 func set_drivetrain_state(state: Dictionary) -> void:
 	var menu_index := drive_items.find_custom(func(item): return item.id == "drivetrain")
@@ -330,7 +340,7 @@ func has_icon_for(id: String) -> bool:
 	return id in [
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
-		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "cruise", "tyre_psi", "radio",
+		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drift_mode", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
@@ -551,6 +561,13 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_circle(p, 9.0, col, false, sw - 0.2)
 			draw_rect(Rect2(p.x - 4.4, p.y - 4.8, 3.0, 9.6), col, true)
 			draw_rect(Rect2(p.x + 1.4, p.y - 4.8, 3.0, 9.6), col, true)
+		"drift_mode":
+			# Car sideways to its curved tyre marks
+			draw_arc(p + Vector2(-9.0, 6.0), 9.0, deg_to_rad(-80.0), deg_to_rad(0.0), 10, col, sw, true)
+			draw_arc(p + Vector2(-9.0, 6.0), 14.0, deg_to_rad(-80.0), deg_to_rad(-15.0), 12, col, sw, true)
+			draw_set_transform(p + Vector2(4.5, -3.5), deg_to_rad(20.0))
+			draw_rect(Rect2(-6.0, -3.2, 12.0, 6.4), col, false, sw)
+			draw_set_transform(Vector2.ZERO)
 		"cruise":
 			# Speedometer dial with cruise indicator needle
 			draw_arc(p + Vector2(0, 2.0), 8.5, deg_to_rad(180.0), deg_to_rad(360.0), 14, col, sw, true)

@@ -38,10 +38,6 @@ func _load_persistent_settings() -> void:
 		# Migration 1: builds before 1.5.2 saved auto-open = ON as the old default; switch it off once.
 		if int(cfg.get_value("general", "settings_migration", 0)) < 1:
 			main.mech_panel_auto_open = false
-		# The former light / strong levels are now the single drift mode.
-		main.drift_assist_mode = Main.DRIFT_HOLD if int(cfg.get_value("gameplay", "drift_assist", 0)) > 0 else 0
-		var drift_angle := int(cfg.get_value("gameplay", "drift_angle", 35))
-		main.drift_angle = drift_angle if drift_angle in Main.DRIFT_ANGLES else 35
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
 		main.section_config_choice = (sc_choice as Dictionary).duplicate() if sc_choice is Dictionary else {}
@@ -162,8 +158,6 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "show_damage_counter", main.show_damage_counter)
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
-	cfg.set_value("gameplay", "drift_assist", main.drift_assist_mode)
-	cfg.set_value("gameplay", "drift_angle", main.drift_angle)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)
 	cfg.set_value("garage", "section_configs", main.section_config_choice)
 	cfg.set_value("gameplay", "saved_slowmo_scale", main.saved_slowmo_scale)

@@ -5,8 +5,6 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 var main: Main
-var _drift_row: HBoxContainer
-var _drift_hint: Label
 var _smoke_hint: Label
 
 
@@ -14,36 +12,7 @@ func _init(m: Main) -> void:
 	main = m
 
 
-func _build_drift_angles() -> void:
-	_drift_row = HBoxContainer.new()
-	_drift_row.name = "DriftAngles"
-	_drift_row.add_theme_constant_override("separation", 6)
-	main.tab_gameplay.add_child(_drift_row)
-	var group := ButtonGroup.new()
-	for angle in Main.DRIFT_ANGLES:
-		var button := Button.new()
-		button.text = "%d°" % angle
-		button.toggle_mode = true
-		button.button_group = group
-		button.custom_minimum_size.y = 44
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		main._style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
-		var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
-		for state in ["pressed", "hover_pressed"]:
-			button.add_theme_stylebox_override(state, selected)
-			button.add_theme_color_override("font_" + state + "_color", RixofUI.COL_TEXT_DARK)
-		button.pressed.connect(func():
-			main.drift_angle = angle
-			main.sim_node.set_drift_angle(angle)
-			main._save_persistent_settings()
-		)
-		_drift_row.add_child(button)
-	_drift_hint = Label.new()
-	_drift_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_drift_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_drift_hint.add_theme_font_size_override("font_size", 13)
-	_drift_hint.add_theme_color_override("font_color", Color(0.76, 0.81, 0.88))
-	main.tab_gameplay.add_child(_drift_hint)
+
 
 
 func _build_display_controls() -> void:
@@ -765,21 +734,6 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_mech_auto_open)
-	if main.btn_drift_assist == null and main.tab_gameplay != null:
-		main.btn_drift_assist = Button.new()
-		main.btn_drift_assist.name = "BtnDriftAssist"
-		main.btn_drift_assist.custom_minimum_size = Vector2(0, 44)
-		main.btn_drift_assist.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_drift_assist, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-		main.btn_drift_assist.pressed.connect(func():
-			main.drift_assist_mode = 0 if main.drift_assist_mode == Main.DRIFT_HOLD else Main.DRIFT_HOLD
-			main.sim_node.set_drift_angle(main.drift_angle)
-			main.sim_node.set_drift_assist(main.drift_assist_mode)
-			main._save_persistent_settings()
-			_refresh_settings_labels()
-		)
-		main.tab_gameplay.add_child(main.btn_drift_assist)
-		_build_drift_angles()
 	if main.btn_show_fps == null and main.tab_gameplay != null:
 		var hud_hdr := Label.new()
 		hud_hdr.text = "HUD & INDICATORS"
@@ -1273,15 +1227,6 @@ func _refresh_settings_labels() -> void:
 		main.btn_fire_enabled.text = "VEHICLE FIRE & EXPLOSIONS: " + ("ON" if main.fire_enabled else "OFF")
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))
-	if main.btn_drift_assist != null:
-		main.btn_drift_assist.text = Loc.t("Drift mode", "Дрифт-режим") + ": " + (Loc.t("ON", "ВКЛ") if main.drift_assist_mode == Main.DRIFT_HOLD else Loc.t("OFF", "ВЫКЛ"))
-		_drift_row.visible = main.drift_assist_mode == Main.DRIFT_HOLD
-		_drift_hint.visible = _drift_row.visible
-		_drift_hint.text = Loc.t(
-			"From 30 km/h, hold the throttle and turn hard, or tap the handbrake in a bend. Steering sets the angle, up to the value above. Steer the other way to switch sides. Centre the steering or lift off to straighten up.",
-			"От 30 км/ч держи газ и резко поверни, или дёрни ручник в повороте. Руль задаёт угол, максимум выбран выше. Руль в другую сторону делает перекладку. Отпусти руль или газ, и машина выровняется.")
-		for i in Main.DRIFT_ANGLES.size():
-			(_drift_row.get_child(i) as Button).button_pressed = Main.DRIFT_ANGLES[i] == main.drift_angle
 	if main.btn_show_fps != null:
 		main.btn_show_fps.text = "FPS COUNTER: " + ("ON" if main.show_fps_counter else "OFF")
 	if main.btn_show_vehicle_name != null:

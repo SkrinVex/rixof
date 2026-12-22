@@ -615,13 +615,13 @@ public:
     const MechanismProbeResult& GetMechanismProbe() const;
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
-    // Drift assist (0 = off, 1 = light, 2 = strong, 3 = drift mode). Physics-rate countersteer + spin protection for the
-    // locally driven actor; mode 0 is bit-identical to no assist.
-    void  SetDriftAssist(int mode);
-    void  SetDriftAngle(float degrees);
-    float GetDriftTarget() const { return m_drift_hold.target; }
-    int   GetDriftAssist() const { return m_drift_mode; }
-    float GetSlipAngleDeg() const;                                  // body slip angle (+ = velocity right of heading), any mode
+    // Drift mode: turns any car into a drift build (rear drive with a locked axle, enough power for its weight,
+    // more steering lock, tyres balanced for sliding) and steers relative to the direction of travel, like caster:
+    // released wheels follow the road, held steering pulls the nose that way. The slide angle is up to the player.
+    void  SetDriftMode(bool on);
+    bool  CanDrift() const;
+    bool  GetDriftMode() const { return m_drift_on; }
+    float GetSlipAngleDeg() const;
     float GetDriftThrottleFactor() const { return m_drift_throttle_factor; }
     float GetDriftSteerCorrection() const { return m_drift_steer_corr; }
     void  UpdatePhysicsOrigin();
@@ -918,33 +918,23 @@ public:
     std::string                     m_src_torque_models;
     std::string                     m_src_inertia_models;
     mutable std::shared_ptr<MechanismProbeResult> m_mech_probe;
-    // Drift assist state (see SetDriftAssist)
-    int                             m_drift_mode = 0;
+    // Drift mode state (see SetDriftMode)
+    bool                            m_drift_on = false;
     float                           m_drift_player_state = 0.0f;   // steering state of the player's own input pipeline
-    float                           m_drift_steer_corr = 0.0f;     // applied countersteer (steering units)
+    float                           m_drift_steer_corr = 0.0f;     // what the caster adds to it (steering units)
     float                           m_drift_throttle_factor = 1.0f;
     float                           m_drift_applied_acc = -1.0f;
     float                           m_drift_beta_deg = 0.0f;
     float                           m_drift_beta_prev = 0.0f;
     float                           m_drift_beta_rate = 0.0f;      // deg/s, filtered
-    float                           m_drift_lock_rad = 0.55f;      // learned wheel angle at full steering state (signed)
-    float                           m_drift_lock_prev_state = 0.0f;
+    float                           m_drift_yaw_accel = 0.0f;
+    float                           m_drift_contact = 0.0f;        // s left of "wheels on the ground"
+    float                           m_drift_lock_rad = 0.55f;      // stock wheel angle at full steering, learned from the wheels
+    float                           m_drift_lock_mul = 1.0f;       // extra lock of the drift build
+    float                           m_drift_power = 1.0f;
     unsigned                        m_drift_tick = 0;
-    float                           m_drift_angle = 35.f;
-    struct DriftHold {
-        float intent = 0.f;
-        float direction = 0.f;
-        float target = 0.f;
-        float yawAccel = 0.f;
-        float contactTime = 0.f;
-        float hardTime = 0.f;    // full throttle with hard steering held
-        float neutralTime = 0.f; // steering centred during a slide
-        float offGas = 0.f;
-        float lastOffGas = 0.f;
-        float pathAccel = 0.f;   // sideways help that makes the steering set the arc, m/s²
-        float pathRate = 0.f;    // filtered turn rate of the velocity, rad/s, + = left
-        float lastVelX = 0.f, lastVelZ = 0.f;
-    } m_drift_hold;
+    bool                            m_wheel_front[MAX_WHEELS] = {};
+    std::vector<WheelPropulsion>    m_stock_propulsion;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
@@ -1149,9 +1139,10 @@ private:
     void CalcShocks(bool doUpdate, int num_steps);
     void UpdateSteering();
     void UpdatePlayerSteering();
-    void UpdateDriftAssist();
-    bool UpdateDriftHold(float speed, bool active);
-    void ApplyDriftForces(float yawAccel, float pathGoal);
+    void UpdateDrift();
+    void ApplyDriftYaw(float acceleration);
+    void ApplyDriftDrive();
+    float DriftGrip(bool front) const { return m_drift_on ? (front ? 1.15f : .95f) : 1.f; }
     void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();

@@ -256,6 +256,8 @@ func apply_to_active(s: Dictionary) -> void:
 	if ai >= 0 and ai < main.vehicle_slots.size():
 		if not custom.has("cabin"): # saved before cabin accessories existed
 			custom["cabin"] = main.vehicle_slots[ai].custom.get("cabin", {})
+		if not custom.has("drift"):
+			custom["drift"] = main.vehicle_slots[ai].custom.get("drift", false)
 		main.apply_vehicle_custom_for(ai, custom)
 		main.vehicle_slots[ai]["custom"] = custom
 		if main.mp_client != null and main.mp_client.in_room:

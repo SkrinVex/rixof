@@ -255,6 +255,8 @@ const EN_TO_RU := {
 	"ENGINE": "МОТОР",
 	"DRIVETRAIN": "ПРИВОД",
 	"CRUISE": "КРУИЗ",
+	"DRIFT MODE": "ДРИФТ-РЕЖИМ",
+	"DRIFT: ON": "ДРИФТ: ВКЛ",
 	"RADIO": "РАДИО",
 	"COMMANDS": "КОМАНДЫ",
 	"COUPLERS": "СЦЕПКИ",

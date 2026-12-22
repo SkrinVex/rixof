@@ -18,6 +18,7 @@ signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h
 signal handling_changed(values: Dictionary)
 signal drivetrain_action(action_id: String)
 signal tyre_kind_selected(kind: int)
+signal drift_toggled()
 signal closed()
 signal save_build_requested()
 signal interior_shown(on: bool)
@@ -92,6 +93,8 @@ const HANDLING := {
 	"final_drive": ["Final drive ratio", 75, 135, 100],
 }
 var _handling_rows := {}
+var _drift_btn: Button
+var _drift_note: Label
 
 static func clean_handling(raw: Variant) -> Dictionary:
 	var values := {}
@@ -481,6 +484,14 @@ func _build_tuning_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
+	_drift_btn = Button.new()
+	_drift_btn.name = "BtnDrift"
+	_drift_btn.custom_minimum_size = Vector2(0, 48)
+	_drift_btn.pressed.connect(func(): drift_toggled.emit())
+	page.add_child(_drift_btn)
+	_drift_note = _note("")
+	page.add_child(_drift_note)
+
 	var r1 := _make_slider_row(page, "Engine Power", 50.0, 250.0, 5.0, 100.0)
 	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]
 	var r2 := _make_slider_row(page, "Tire Grip", 60.0, 160.0, 5.0, 100.0)
@@ -536,6 +547,18 @@ func _build_tuning_page(parent: Control) -> void:
 		handling_changed.emit(clean_handling({}))
 	)
 	page.add_child(reset_btn)
+
+func refresh_drift(can: bool, on: bool) -> void:
+	_drift_btn.disabled = not can
+	_drift_btn.text = Loc.t("DRIFT MODE: ", "ДРИФТ-РЕЖИМ: ") + (Loc.t("ON", "ВКЛ") if on else Loc.t("OFF", "ВЫКЛ"))
+	if on:
+		_style_btn(_drift_btn, Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 14)
+	else:
+		_style_btn(_drift_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 14)
+	_drift_note.text = Loc.t(
+		"Rear-wheel drive with a locked axle, more steering lock, and power and tyres to match this car. Hold the gas and steer; let go of the steering and it catches itself.",
+		"Задний привод с заваренным мостом, большой выворот, мощность и шины под эту машину. Держи газ и рули; отпустишь руль, и она выровняется сама.") if can else Loc.t(
+		"This vehicle can't drift.", "Этот транспорт дрифтить не умеет.")
 
 # Tab 4: Interior
 const DISPLAY_SLIDERS := [ # setting, label, shown units per stored unit, step
@@ -944,6 +967,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	refresh_tyres(info.get("tyres", {}))
 	refresh_drivetrain(info.get("drivetrain", {}))
+	refresh_drift(bool(info.get("can_drift", false)), bool(info.get("drift", false)))
 	Loc.apply_tree(self)
 	visible = true
 

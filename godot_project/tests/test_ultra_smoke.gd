@@ -62,7 +62,7 @@ func _run() -> void:
 	sim.step_exact_substeps(2000)
 	sim.set_engine_running(true)
 	sim.set_parking_brake(false)
-	sim.set_drift_assist(3)
+	sim.set_drift_mode_for(0, true)
 	sim.set_throttle(1)
 	for i in 1000:
 		sim.step_exact_substeps(20)
