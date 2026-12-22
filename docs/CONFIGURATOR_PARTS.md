@@ -23,13 +23,15 @@ of a slot is the stock one, unless `rixof_fitted` names another for this truck f
 
 | Item | Meaning |
 |---|---|
-| `spoiler.mesh` | a mesh of the `flexbodies` section, shown while the part is fitted |
+| `spoiler.mesh` | a mesh of the `flexbodies` or `props` section, shown while the part is fitted |
 | `wheel:rim2.mesh` | rim mesh for all wheels; it must have the size and axes of the stock rim |
 | `tex:material=file.png` | texture of a managed material, for liveries |
+| `seat:name=0 -0.03 -0.02 22` | moves a seat of the [`occupants`](OCCUPANTS.md) section: right, up, forward in metres, then the backrest angle (optional) |
 | `-` | nothing (no spoiler, stock livery) |
 
 Every mesh of every part is listed in `flexbodies` with its own forset, so a spoiler bound to the boot lid opens
 with it. A mesh may be used by several parts. Meshes that no part names are always shown.
+A steering wheel can be swapped as well: it is a prop, and the driver's hands go to the rim that is shown.
 
 In textures used by `tex:` and on rims, alpha is the paint mask: opaque takes the colour chosen by the player,
 transparent keeps its own.

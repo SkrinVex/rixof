@@ -72,14 +72,17 @@ func _run() -> void:
 		check(got.wants_driver == (expected[f].driver == "auto"), "%s: driver %s" % [f, expected[f].driver])
 
 	var bad := load_with(FileAccess.get_file_as_string(DIR + "broken.txt"))
-	var before := FileAccess.get_file_as_string(S86).split("\noccupants")[0].count("\n") + 1
+	var before := FileAccess.get_file_as_string(S86).split("\noccupants")[0].count("\n") + 2
 	check(bad.errors.map(func(e: String) -> int: return int(e) - before) == [4, 5, 7, 8, 9, 10, 11, 12, 13], "Every broken line is reported with its number")
 	check(JSON.stringify(sim.get_vehicle_compatibility(0).sections).contains("already a driver"), "The compatibility report shows them")
 	check(bad.seats.size() == 1 and bad.seats[0].id == "driver" and bad.seats[0].wheel == null, "Lines of a skipped seat do not reach the seat before it")
 	for line: String in ["seat a driver nan, 0, 0, 0, 0, 1", "seat a driver 0, 0, 0, 0, 0, 1.6", "seat a driver 0, 0, 0, 0, 0", "seat a pilot 0, 0, 0, 0, 0, 1", "attach 1 2 99999", "attach 1 1 2"]:
 		check(load_with("occupants\n%s\nend\n" % line).errors.size() == 1, "Refused: " + line)
-	for line: String in ["wheel auto 0.02", "wheel 0, 0, 0, 20, 0.7, 900", "lever a L 0,0,0, 0,0,0, 0,0,0, 10, 1, 2", "grip L 2", "regrip_time 9 0", "legs 0, 0, 0", "hold L 0,0,0, 1,0,0, 1, 2, 99999", "flag 1"]:
+	for line: String in ["wheel auto 0.02", "wheel 0, 0, 0, 20, 0.7, 900", "lever a L 0,0,0, 0,0,0, 0,0,0, 10, 1, 2", "grip L 2", "regrip_time 9 0", "legs 0, 0, 0", "hold L 0,0,0, 1,0,0, 1, 2, 99999", "flag 1", "pedals 0,0,0", "pedals 0,0,0, 0,0,nan"]:
 		check(load_with("occupants\nseat a driver 0, 0.5, 0, 10, 0, 0.92\n%s\nend\n" % line).errors.size() == 1, "Refused: " + line)
 	check(load_with("occupants\nend\noccupants\nseat a driver 0, 0, 0, 0, 0, 1\nend\n").seats.is_empty(), "A second section is ignored")
+	var two: Dictionary = load_with("occupants\nseat a driver 0, 0.5, 0, 10, 0, 0.92\npedals -1, 0.3, 0.1, -1, 0.3, 0.2\nend\n").seats[0].pedals
+	var three: Dictionary = load_with("occupants\nseat a driver 0, 0.5, 0, 10, 0, 0.92\npedals -1, 0.3, 0.1, -1, 0.3, 0.2, -1, 0.3, 0.3\nend\n").seats[0].pedals
+	check(two.keys() == ["gas", "brake"] and three.keys() == ["gas", "brake", "clutch"] and three.clutch.is_equal_approx(Vector3(-1, 0.3, 0.3)), "Pedals: two for an automatic, three with a clutch")
 	quit(1 if failures else 0)
 

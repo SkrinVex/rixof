@@ -74,6 +74,9 @@ func _run() -> void:
 		print("Travel ", first.distance_to(viewer._center), " mesh ", first_mesh.distance_to(mesh.global_position))
 		check(first.distance_to(viewer._center) > 0.2 and first_mesh.distance_to(mesh.global_position) > 0.2, "Scrubbing moves actual mesh")
 		check(before == sim.capture_world(1), "Seek leaves live world byte-identical")
+		var driver: Dictionary = game._dummy_cached_states[0] if game._dummy_cached_states.size() == 1 else {}
+		check(driver.get("seat_slot") == 0 and driver.has("frame") and driver.has("steer")
+			and game.occupants._hands[int(driver.id)].source == {"L": "wheel", "R": "wheel"}, "The driver holds the wheel in the replay")
 		viewer.toggle()
 		check(viewer.playing and viewer.cursor == 0.0, "Restart from end")
 		viewer._change_speed()
@@ -148,6 +151,7 @@ func _run() -> void:
 		check(before != sim.capture_world(1), "Live physics resumes")
 		sim.reset_vehicle()
 		check(sim.get_replay_info().frames == 0, "Reset clears stale frames")
+	game.occupants.set_driver_enabled(false)      # only the dummy added below
 	for i in 12:
 		sim.step_simulation(0.033)
 	var key := InputEventKey.new()
@@ -162,6 +166,7 @@ func _run() -> void:
 	check(game._spawn_additional_vehicle(game.selected_vehicle_idx, game.selected_config_idx), "Second vehicle")
 	check(sim.get_replay_info().frames > 1, "Adding a car preserves scene history")
 	check(sim.spawn_dummy(0, 0, true) >= 0, "Add dummy")
+	game.occupants.note_manual_driver(int(sim.get_dummy_states()[0].id))
 	check(sim.add_vehicle_tether(0, 0, 1, 0, -1.0, 1) >= 0, "Link both vehicles")
 	for i in 12:
 		sim.step_simulation(0.033)
