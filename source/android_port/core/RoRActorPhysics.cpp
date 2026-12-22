@@ -32,14 +32,18 @@ using namespace RoR;
 // Drift mode, shared by all cars. Everything that depends on the car is worked out from the car.
 static constexpr float DRIFT_WATTS_PER_KG = 210.f;
 static constexpr float DRIFT_LOCK_RAD = .87f;     // 50 degrees
-static constexpr float DRIFT_PULL_IN = 11.f;      // degrees of front slip at full steering into the slide
+static constexpr float DRIFT_PULL_IN = 7.f;       // degrees of front slip at full steering into the slide
 static constexpr float DRIFT_PULL_OUT = 13.f;     // and out of it
+static constexpr float DRIFT_PULL_POWER = 3.6f;   // at full gas with the tail out, on top of the player's own
+static constexpr float DRIFT_POWER_FROM = 13.f;   // degrees of slide where the gas starts to hold it open;
+static constexpr float DRIFT_POWER_FULL = 32.f;   // a shallower one is a correction and closes by itself
 static constexpr float DRIFT_CASTER_LEAD = .08f;  // s
-static constexpr float DRIFT_DAMPING = 2.f;       // 1/s
-static constexpr float DRIFT_SWING_RATE = 60.f;   // deg/s
+static constexpr float DRIFT_DAMPING = 1.6f;      // 1/s
+static constexpr float DRIFT_SWING_RATE = 70.f;   // deg/s
 static constexpr float DRIFT_SWING_GAIN = 3.f;    // 1/s
-static constexpr float DRIFT_FREE_DEG = 36.f;
-static constexpr float DRIFT_CUSHION = 9.f;       // 1/s^2
+static constexpr float DRIFT_SHIFT_TIME = .35f;   // s the weight takes to settle back on the rear axle
+static constexpr float DRIFT_FREE_DEG = 27.f;
+static constexpr float DRIFT_CUSHION = 7.f;       // 1/s^2
 
 
 void Actor::RecalculateNodeMasses()
@@ -1812,6 +1816,8 @@ void Actor::ResetDriftState()
 {
     m_drift_player_state = m_drift_steer_corr = 0.f;
     m_drift_throttle_factor = 1.f;
+    m_drift_gas = m_drift_gas_slow = m_user_throttle;
+    m_drift_shift = 0.f;
     m_drift_applied_acc = -1.f;
     m_drift_beta_deg = m_drift_beta_prev = m_drift_beta_rate = 0.f;
     m_drift_yaw_accel = m_drift_contact = 0.f;
@@ -1986,9 +1992,14 @@ void Actor::UpdateDrift()
     const float input = m_drift_player_state;
     const float travel = beta + DRIFT_CASTER_LEAD * m_drift_beta_rate;
     // A gripping car needs more of it, part of the angle goes into simply following the bend.
-    const float pull = std::copysign(std::pow(std::fabs(input), .6f), input) *
+    const float hand = std::copysign(std::pow(std::fabs(input), .6f), input) *
         (input * beta > 0.f ? DRIFT_PULL_OUT : DRIFT_PULL_IN) * (1.6f - .6f * ramp(std::fabs(beta), 5.f, 20.f));
-    const float aim = Math::Clamp((travel + pull) / (57.29578f * std::max(.2f, lock)), -1.f, 1.f);
+    // The gas steers as well. On power an open slide stays open; lifting lets the rear tyres bite
+    // and closes it.
+    m_drift_gas += (m_user_throttle - m_drift_gas) * dt / (.15f + dt);
+    const float power = -std::copysign(DRIFT_PULL_POWER * m_drift_gas *
+        ramp(std::fabs(beta), DRIFT_POWER_FROM, DRIFT_POWER_FULL), beta);
+    const float aim = Math::Clamp((travel + hand + power) / (57.29578f * std::max(.2f, lock)), -1.f, 1.f);
     const float want = rolling * (aim - input);
     m_drift_steer_corr += Math::Clamp(want - m_drift_steer_corr, -9.f * dt, 9.f * dt);
 
@@ -2000,7 +2011,7 @@ void Actor::UpdateDrift()
         for (int i = 0; i < ar_num_wheels; ++i)
             if (!m_wheel_front[i] && !ar_wheels[i].wh_is_detached) wheel = std::max(wheel, ar_wheels[i].wh_speed);
     const float sliding = std::max(ramp(std::fabs(beta), 4.f, 14.f), std::fabs(input));
-    const float allowed = std::max(3.f, speed * .22f) + sliding * std::max(2.f, speed * .22f);
+    const float allowed = std::max(3.f, speed * .22f) + sliding * std::max(2.f, speed * .35f);
     const float limit = 1.f - .9f * ramp(wheel - speed, allowed, allowed + 6.f);
     m_drift_throttle_factor += (limit - m_drift_throttle_factor) * dt / ((limit < m_drift_throttle_factor ? .04f : .12f) + dt);
 
@@ -2009,9 +2020,13 @@ void Actor::UpdateDrift()
     const float room = std::min(DRIFT_FREE_DEG, 57.29578f * lock * .75f); // a car with little lock can't go as deep
     const float far = std::max(0.f, std::fabs(beta) + .12f * std::max(0.f, m_drift_beta_rate * (beta < 0.f ? -1.f : 1.f)) - room);
     float demand = rolling * (-DRIFT_DAMPING * m_drift_beta_rate - std::copysign(DRIFT_CUSHION * far, beta)) * (Math::PI / 180.f);
-    // Weight transfer that keys and thumbs can't do: on the gas, a firm turn swings a lazy tail out as briskly as
-    // on a nimble car. It fades as the slide opens up and never pushes past it.
-    const float swing = rolling * ramp(speed, 6.f, 10.f) * m_user_throttle * ramp(std::fabs(input), .45f, .9f);
+    // Weight transfer: braking or lifting unloads the rear, and turning in at that moment throws the tail out. It
+    // fades as the slide opens up and never pushes past it. The change of sides needs no pedal, the car swings back.
+    m_drift_gas_slow += (m_user_throttle - m_drift_gas_slow) * dt / (.6f + dt);
+    m_drift_shift = std::max(m_drift_shift - m_drift_shift * dt / (DRIFT_SHIFT_TIME + dt),
+        Math::Clamp(1.5f * std::max(m_user_brake, m_drift_gas_slow - m_user_throttle), 0.f, 1.f));
+    const float across = ramp(input * beta, 0.f, 10.f) * m_user_throttle;
+    const float swing = rolling * ramp(speed, 6.f, 10.f) * std::max(m_drift_shift, across) * ramp(std::fabs(input), .45f, .9f);
     if (swing > 0.f)
     {
         const float side = input < 0.f ? 1.f : -1.f; // turning left opens a slide to the right

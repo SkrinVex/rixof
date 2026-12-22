@@ -74,8 +74,12 @@ func _run() -> void:
 	sim.step_exact_substeps(4000)
 	check(float(sim.get_telemetry_dict().slip_angle_deg) < -15.0, "Opposite key transfers the slide (%d)" % sim.get_telemetry_dict().slip_angle_deg)
 	game._apply_steering_input(false, false, 0, 0)
-	sim.step_exact_substeps(7000)
-	check(absf(sim.get_telemetry_dict().slip_angle_deg) < 10.0, "Released steering catches itself on full throttle")
+	sim.step_exact_substeps(4000)
+	var on_gas: float = sim.get_telemetry_dict().slip_angle_deg
+	check(on_gas < -18.0 and on_gas > -60.0, "The gas alone keeps the slide open (%d)" % on_gas)
+	sim.set_throttle(0)
+	sim.step_exact_substeps(6000)
+	check(absf(sim.get_telemetry_dict().slip_angle_deg) < 10.0, "Lifting closes it (%d)" % sim.get_telemetry_dict().slip_angle_deg)
 	var catalog_idx: int = game.selected_vehicle_idx
 	var config_idx: int = game.selected_config_idx
 	check(game._spawn_additional_vehicle(catalog_idx, (config_idx + 1) % 3), "Spawn another configuration")

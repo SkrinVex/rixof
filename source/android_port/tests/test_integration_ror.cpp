@@ -1040,7 +1040,7 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
 }
 
 // Drift mode with nothing but on/off keys and full gas: straight ahead stays straight, held steering slides,
-// opposite steering transfers, released steering lets the car catch itself. Off restores the stock car.
+// opposite steering transfers, the gas alone keeps the slide open and lifting closes it. Off restores the stock car.
 static void verifyDriftMode(const std::string& path, const std::string& gm,
                             const std::string& tq, const std::string& in)
 {
@@ -1071,9 +1071,10 @@ static void verifyDriftMode(const std::string& path, const std::string& gm,
             if (car.GetSpeedKmh() > 15.f) straight = std::max(straight, std::abs(car.GetSlipAngleDeg()));
         }
         assert(car.GetSpeedKmh() >= 65.f && car.IsLitePhysicsActive() == bool(lite));
-        float worst = 0.f, left = 0.f, right = 0.f;
-        for (int t = 0; t < 900; ++t)
+        float worst = 0.f, left = 0.f, right = 0.f, power = 0.f;
+        for (int t = 0; t < 1000; ++t)
         {
+            if (t == 700) { power = std::abs(car.GetSlipAngleDeg()); car.SetThrottle(0.f); }
             car.SetSteering(t < 250 ? -1.f : (t < 500 ? 1.f : 0.f), src);
             w.StepExactSubsteps(20);
             const float slip = car.GetSlipAngleDeg();
@@ -1084,9 +1085,9 @@ static void verifyDriftMode(const std::string& path, const std::string& gm,
         }
         const float end = std::abs(car.GetSlipAngleDeg());
         std::cout << "Drift mode lite=" << lite << " src=" << int(src) << " straight=" << straight << " left=" << left
-                  << " right=" << right << " worst=" << worst << " released=" << end << std::endl;
-        assert(straight < 8.f && worst < 75.f && end < std::max(6.f, right * .8f)); // still on full gas
-        if (!lite) assert(left > 18.f && right > 18.f);
+                  << " right=" << right << " worst=" << worst << " power=" << power << " lifted=" << end << std::endl;
+        assert(straight < 8.f && worst < 75.f && end < (lite ? 15.f : 10.f));
+        if (!lite) assert(left > 18.f && right > 18.f && power > 15.f);
         assert(car.GetBrokenBeamCount() == 0);
         car.SetDriftMode(false);
         assert(!car.GetDriftMode() && car.GetDriftSteerCorrection() == 0.f && car.GetDriftThrottleFactor() == 1.f);

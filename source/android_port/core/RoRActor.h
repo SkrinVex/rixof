@@ -924,6 +924,9 @@ public:
     float                           m_drift_steer_corr = 0.0f;     // what the caster adds to it (steering units)
     float                           m_drift_throttle_factor = 1.0f;
     float                           m_drift_applied_acc = -1.0f;
+    float                           m_drift_gas = 0.0f;            // the player's pedal, filtered
+    float                           m_drift_gas_slow = 0.0f;       // and over a longer time, to tell a lift from coasting
+    float                           m_drift_shift = 0.0f;          // 0..1, weight thrown forward by a lift or the brake
     float                           m_drift_beta_deg = 0.0f;
     float                           m_drift_beta_prev = 0.0f;
     float                           m_drift_beta_rate = 0.0f;      // deg/s, filtered
@@ -1142,7 +1145,7 @@ private:
     void UpdateDrift();
     void ApplyDriftYaw(float acceleration);
     void ApplyDriftDrive();
-    float DriftGrip(bool front) const { return m_drift_on ? (front ? 1.15f : .95f) : 1.f; }
+    float DriftGrip(bool front) const { return m_drift_on ? (front ? 1.f : .86f) : 1.f; }
     void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();
