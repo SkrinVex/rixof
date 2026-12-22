@@ -1837,3 +1837,19 @@ position_nodes
 include 0-47
 
 end
+
+occupants
+version 1
+seat driver driver -0.018, 0.405, -0.353, 19, 0, 0.92
+wheel auto
+legs -0.533, 0.210, -0.263, -0.533, 0.210, -0.443
+seat front passenger -0.013, 0.405, 0.353, 20, 0, 0.92
+hands knees
+legs -0.503, 0.210, 0.438, -0.503, 0.210, 0.268
+seat rear_left passenger 0.807, 0.470, 0.330, 24, 0, 0.84
+hands knees
+legs 0.367, 0.200, 0.410, 0.367, 0.200, 0.250
+seat rear_right passenger 0.807, 0.470, -0.330, 24, 0, 0.84
+hands knees
+legs 0.367, 0.200, -0.250, 0.367, 0.200, -0.410
+end
