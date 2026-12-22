@@ -178,6 +178,7 @@ public:
     // Fixed-step physics simulation (2000 Hz PHYSICS_DT = 0.0005s)
     void step_simulation(double delta);
     void set_replay_recording(bool enabled);
+    void set_replay_length(double seconds);
     Dictionary get_replay_info() const;
     Dictionary render_replay(double seconds, const Array& slots, int focus);
     void step_exact_substeps(int num_steps);

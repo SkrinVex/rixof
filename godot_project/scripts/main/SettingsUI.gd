@@ -13,8 +13,6 @@ func _init(m: Main) -> void:
 
 
 
-
-
 func _build_display_controls() -> void:
 	main._apply_frame_limit()
 	main.btn_frame_limit = Button.new()
@@ -127,7 +125,44 @@ func _build_display_controls() -> void:
 	edit.pressed.connect(main._open_gauge_editor)
 	main.tab_gameplay.add_child(edit)
 	main.btn_gauge_editor = edit
+	_build_replay_length()
 	_build_lite_physics_prompt()
+
+
+func _build_replay_length() -> void:
+	var row := HBoxContainer.new()
+	row.name = "ReplayLength"
+	row.add_theme_constant_override("separation", 10)
+	main.tab_gameplay.add_child(row)
+	var title := Label.new()
+	title.text = Loc.t("REPLAY LENGTH", "ДЛИНА ПОВТОРА")
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+	row.add_child(title)
+	var slider := HSlider.new()
+	slider.name = "Slider"
+	RixofUI.style_slider(slider)
+	slider.min_value = main.replay.LENGTHS.x
+	slider.max_value = main.replay.LENGTHS.y
+	slider.step = 15
+	slider.value = main.replay.length
+	slider.custom_minimum_size.y = 40
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var value := Label.new()
+	value.name = "Value"
+	value.text = main.replay.length_text()
+	value.custom_minimum_size.x = 84
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.add_theme_font_size_override("font_size", 13)
+	value.add_theme_color_override("font_color", Color(0.96, 0.72, 0.28))
+	row.add_child(value)
+	slider.value_changed.connect(func(v: float):
+		main.replay.length = int(v)
+		value.text = main.replay.length_text()
+		main._save_persistent_settings()
+	)
 
 func _build_lite_physics_prompt() -> void:
 	if main._lite_prompt_panel != null and is_instance_valid(main._lite_prompt_panel):

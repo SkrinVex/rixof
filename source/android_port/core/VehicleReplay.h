@@ -15,8 +15,24 @@ namespace RoR {
 class VehicleReplay
 {
 public:
-    static constexpr double Seconds = 15.0;
-    static constexpr size_t Budget = 8 * 1024 * 1024;
+    // Length is up to the player. Memory grows with it at the rate of the 15 s clip (8 MB) up to a ceiling a phone
+    // can spare; past that a crowded scene is sampled less often instead.
+    static constexpr double MinSeconds = 15.0, MaxSeconds = 300.0;
+    static constexpr size_t BaseBudget = 8 * 1024 * 1024, MaxBudget = 96 * 1024 * 1024;
+    double Seconds() const { return seconds; }
+    size_t Budget() const { return std::min(MaxBudget, size_t(double(BaseBudget) * seconds / MinSeconds)); }
+    // 20 samples a second, with spare slots for frame jitter and a final snapshot on pause.
+    size_t MaxFrames() const { return size_t(seconds * 20.) + 3; }
+    void SetSeconds(double value) {
+        value = std::isfinite(value) ? std::clamp(value, MinSeconds, MaxSeconds) : MinSeconds;
+        if (value == seconds) return;
+        seconds = value;
+        while (frames.size() > 1 && (frames.size() > MaxFrames() || used > Budget() || frames.back().time - frames[1].time >= seconds)) {
+            used -= frames.front().Bytes();
+            frames.pop_front();
+        }
+        nextTime = 0;
+    }
     struct TireSound {
         float slip = 0.f;
         int grounded = 0;
@@ -89,7 +105,7 @@ public:
         const Frame& right;
         float fraction;
     };
-    void Clear() { const auto gen = generation + 1; *this = VehicleReplay(); generation = gen; }
+    void Clear() { const auto gen = generation + 1; const double keep = seconds; *this = VehicleReplay(); generation = gen; seconds = keep; }
     uint64_t Generation() const { return generation; }
     double Clock() const { return clock; }
     // Reconstruct only the requested render window. Never write into live physics.
@@ -112,7 +128,7 @@ public:
     }
     int Count() const { return int(frames.size()); }
     size_t Bytes() const { return used; }
-    double Duration() const { return Count() < 2 ? 0. : std::min(Seconds, frames.back().time - frames.front().time); }
+    double Duration() const { return Count() < 2 ? 0. : std::min(seconds, frames.back().time - frames.front().time); }
     double Rate() const { return 1. / interval; }
     int VehicleCount() const { return frames.empty() ? 0 : int(frames.back().actors.size()); }
 
@@ -156,7 +172,7 @@ public:
 
         // Recycle old storage, including the node data, after warm-up.
         Frame f;
-        if (frames.size() >= 303 || (frames.size() > 1 && clock - frames[1].time >= Seconds)) {
+        if (frames.size() >= MaxFrames() || (frames.size() > 1 && clock - frames[1].time >= seconds)) {
             used -= frames.front().Bytes();
             f = std::move(frames.front());
             frames.pop_front();
@@ -173,7 +189,7 @@ public:
             const auto* a = world.GetActorAt(i);
             if (Eligible(a)) words += Stride(*a);
         }
-        if (!words || words > Budget / 8) { Clear(); return; }
+        if (!words || words > BaseBudget / 8) { Clear(); return; }
         if (f.data.capacity() < words || f.data.capacity() > words * 2)
             std::vector<uint16_t>(words).swap(f.data);
         else f.data.resize(words);
@@ -206,13 +222,12 @@ public:
         }
         f.cables = world.GetActiveRopeCables();
         const size_t bytes = f.Bytes();
-        if (bytes > Budget / 4) { Clear(); return; }
-        // Size the cadence for all vehicles combined, including traffic. The
-        // spare slots cover frame jitter and a final snapshot on pause.
-        const double period = Seconds / (std::min<size_t>(303, Budget / bytes) - 3);
+        if (bytes > BaseBudget / 4) { Clear(); return; }
+        // Size the cadence for all vehicles combined, including traffic.
+        const double period = seconds / (std::min(MaxFrames(), Budget() / bytes) - 3);
         if (!end) nextTime = frames.empty() || interval != period ? clock + period : std::max(nextTime + period, clock);
         interval = period;
-        while (used + bytes > Budget) {
+        while (used + bytes > Budget()) {
             used -= frames.front().Bytes();
             frames.pop_front();
         }
@@ -424,6 +439,7 @@ private:
     uint64_t generation = 0;
     std::vector<SnowField::Change> carry;
     size_t used = 0;
+    double seconds = MinSeconds;
     bool sealed = false;
     double clock = 0, nextTime = 0, interval = .05;
 };

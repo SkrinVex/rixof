@@ -1,0 +1,13 @@
+Kurogane S13 — Rixof Vehicle Pack
+=================================
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Attribution:
+- Body and wheel mesh: "Nissan Silvia S13" by IVA (W1ZZERZ / dxmhl on Sketchfab), CC-BY-4.0
+  https://sketchfab.com/3d-models/nissan-silvia-s13-7776c73c55f246849e291e3fd47f0305
+  modified by Rixof Team (badge removed, split into opening panels, lamps separated, rescaled,
+  paintable body, new materials).
+- Interior and steering wheel: from the Kurogane S86, based on a coupe by Martin Trafas (CC-BY-4.0).
+- Engine audio: qopsinonstudios (CC0 / CC-BY).
+- Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

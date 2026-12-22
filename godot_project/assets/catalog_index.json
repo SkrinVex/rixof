@@ -9,6 +9,11 @@
       "id": "kurogane_k250",
       "dir": "res://assets/vehicles/kurogane_k250",
       "manifest": "res://assets/vehicles/kurogane_k250/vehicle.json"
+    },
+    {
+      "id": "kurogane_s13",
+      "dir": "res://assets/vehicles/kurogane_s13",
+      "manifest": "res://assets/vehicles/kurogane_s13/vehicle.json"
     }
   ],
   "terrains": [

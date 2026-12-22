@@ -877,6 +877,8 @@ func _load_texture(path: String) -> Texture2D:
 				ok = img.load_png_from_buffer(bytes)
 			elif low.ends_with(".jpg") or low.ends_with(".jpeg"):
 				ok = img.load_jpg_from_buffer(bytes)
+			elif low.ends_with(".webp"):
+				ok = img.load_webp_from_buffer(bytes)
 			if ok == OK:
 				img.generate_mipmaps()
 				tex = ImageTexture.create_from_image(img)
@@ -893,17 +895,20 @@ func _resolve_tex_png(tex_dir: String, raw_name: String) -> Texture2D:
 	var stem := clean.get_basename()
 	var direct := tex_dir.path_join(stem + ".png")
 	var tex := _load_texture(direct)
+	if tex == null:
+		# The official pack keeps its large pictures as WebP.
+		tex = _load_texture(tex_dir.path_join(stem + ".webp"))
 	if tex != null:
 		return tex
 	# Case-insensitive lookup inside vehicle tex_dir (Linux/Android filesystems are case-sensitive)
 	if not tex_dir.is_empty() and DirAccess.dir_exists_absolute(tex_dir):
-		var want_low := (stem + ".png").to_lower()
+		var want_low := [(stem + ".png").to_lower(), (stem + ".webp").to_lower()]
 		var da := DirAccess.open(tex_dir)
 		if da != null:
 			da.list_dir_begin()
 			var fn := da.get_next()
 			while not fn.is_empty():
-				if not da.current_is_dir() and fn.to_lower() == want_low:
+				if not da.current_is_dir() and want_low.has(fn.to_lower()):
 					da.list_dir_end()
 					return _load_texture(tex_dir.path_join(fn))
 				fn = da.get_next()

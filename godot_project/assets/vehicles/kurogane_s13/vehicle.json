@@ -1,0 +1,1461 @@
+{
+ "id": "kurogane_s13",
+ "name": "Kurogane S13",
+ "category": "vehicle",
+ "author": "Rixof Team (3D Base: IVA / W1ZZERZ, CC-BY-4.0)",
+ "license": "CC-BY-4.0",
+ "description": "Two-door 2.0L turbo coupe with fixed lamps, rear-wheel drive and a drift setup, opening doors/hood/trunk, live mirrors and staged soft-body crumple zones.",
+ "description_ru": "Двухдверное турбо-купе 2.0 л с задним приводом и дрифт-комплектацией: открываются двери, капот и багажник, живые зеркала и зоны деформации.",
+ "truck_file": "kurogane_s13_street.truck",
+ "preview": "preview.png",
+ "has_flexbodies": true,
+ "meshes": [
+  "kurogane_s13_carbody__blinker_l_ref.mesh",
+  "kurogane_s13_carbody__blinker_r_ref.mesh",
+  "kurogane_s13_carbody__brakelight_ref.mesh",
+  "kurogane_s13_carbody__headlight_reflector.mesh",
+  "kurogane_s13_carbody__primary.mesh",
+  "kurogane_s13_carbody__reverse_ref.mesh",
+  "kurogane_s13_carbody__shadow.mesh",
+  "kurogane_s13_carbody__taillight_ref.mesh",
+  "kurogane_s13_carbody__trim1.mesh",
+  "kurogane_s13_carbody__windows_glass.mesh",
+  "kurogane_s13_carbody_licenseplate_0.mesh",
+  "kurogane_s13_carbody_shadow_0.mesh",
+  "kurogane_s13_door_left__inner_interior.mesh",
+  "kurogane_s13_door_left__inner_interiorplastic.mesh",
+  "kurogane_s13_door_left__inner_interiorplastic2.mesh",
+  "kurogane_s13_door_left__mirror_left.mesh",
+  "kurogane_s13_door_left__primary.mesh",
+  "kurogane_s13_door_left__trim1.mesh",
+  "kurogane_s13_door_left_glass__windows_glass.mesh",
+  "kurogane_s13_door_right__inner_interior.mesh",
+  "kurogane_s13_door_right__inner_interiorplastic.mesh",
+  "kurogane_s13_door_right__inner_interiorplastic2.mesh",
+  "kurogane_s13_door_right__mirror_right.mesh",
+  "kurogane_s13_door_right__primary.mesh",
+  "kurogane_s13_door_right__trim1.mesh",
+  "kurogane_s13_door_right_glass__windows_glass.mesh",
+  "kurogane_s13_front_bumper__blinker_l_ref.mesh",
+  "kurogane_s13_front_bumper__blinker_r_ref.mesh",
+  "kurogane_s13_front_bumper__primary.mesh",
+  "kurogane_s13_front_bumper__shadow.mesh",
+  "kurogane_s13_front_bumper__trim1.mesh",
+  "kurogane_s13_hood__primary.mesh",
+  "kurogane_s13_interior_interior_0.mesh",
+  "kurogane_s13_interior_interiorplastic2_0.mesh",
+  "kurogane_s13_interior_interiorplastic_0.mesh",
+  "kurogane_s13_interior_seatbelt_0.mesh",
+  "kurogane_s13_rear_bumper__primary.mesh",
+  "kurogane_s13_rear_bumper__secondary.mesh",
+  "kurogane_s13_rear_bumper__shadow.mesh",
+  "kurogane_s13_rear_bumper__trim1.mesh",
+  "kurogane_s13_steeringwheel_steeringwheel_0.mesh",
+  "kurogane_s13_trunk__primary.mesh",
+  "kurogane_s13_wheel.mesh"
+ ],
+ "engine_type": "Gasoline 2.0L Turbo",
+ "engine_type_ru": "Бензин 2.0 л турбо",
+ "drivetrain": "RWD",
+ "torque_nm": 274,
+ "idle_rpm": 920,
+ "max_rpm": 7200,
+ "gears": 5,
+ "est_top_speed_kmh": 228,
+ "approx_mass_kg": 1230,
+ "node_count": 137,
+ "beam_count": 689,
+ "command_count": 5,
+ "cam_dist": 5.3,
+ "cam_height": 1.55,
+ "default_overlay": 2,
+ "extra_materials": {
+  "kurogane_s13_seatbelt": {
+   "texture": "kurogane_s13_seatbelt.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_interiorplastic2": {
+   "texture": "kurogane_s13_interiorplastic2.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_interiorplastic": {
+   "texture": "kurogane_s13_interiorplastic.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_interior": {
+   "texture": "kurogane_s13_interior.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_steeringwheel": {
+   "texture": "kurogane_s13_steeringwheel.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_headlight_reflector": {
+   "texture": "kurogane_s13_headlight_reflector.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_taillight_ref": {
+   "texture": "kurogane_s13_taillight_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_brakelight_ref": {
+   "texture": "kurogane_s13_taillight_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_blinker_l_ref": {
+   "texture": "kurogane_s13_blinker_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_blinker_r_ref": {
+   "texture": "kurogane_s13_blinker_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_reverse_ref": {
+   "texture": "kurogane_s13_reverse_ref.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_windows_glass": {
+   "texture": "kurogane_s13_windows_glass.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": true,
+   "double_sided": true
+  },
+  "kurogane_s13_primary": {
+   "texture": "kurogane_s13_primary.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_secondary": {
+   "texture": "kurogane_s13_secondary.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_trim1": {
+   "texture": "kurogane_s13_trim1.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_mirror": {
+   "texture": "kurogane_s13_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_mirror_left": {
+   "texture": "kurogane_s13_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_mirror_right": {
+   "texture": "kurogane_s13_mirror.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_shadow": {
+   "texture": "kurogane_s13_shadow.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_licenseplate": {
+   "texture": "kurogane_s13_licenseplate.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_wheelband": {
+   "texture": "kurogane_s13_wheelband.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  },
+  "kurogane_s13_rimmaterial": {
+   "texture": "kurogane_s13_rimmaterial.png",
+   "diffuse": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "transparent": false,
+   "double_sided": true
+  }
+ },
+ "sounds": {
+  "engine": {
+   "pitch_source": "engine_rpm",
+   "pitch_factors": [
+    0.0,
+    0.95
+   ],
+   "gain_source": "injector_ratio",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 2350.0,
+     "file": "kurogane_s13_4age_low.ogg"
+    },
+    {
+     "ref_pitch": 4150.0,
+     "file": "kurogane_s13_4age_high.ogg"
+    }
+   ],
+   "start_sound": null
+  },
+  "starter": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_s13_starter.ogg"
+   }
+  },
+  "skid": {
+   "pitch_source": "screetch",
+   "pitch_factors": [
+    1.0,
+    0.15
+   ],
+   "gain_source": "screetch",
+   "gain_factors": [
+    0.0,
+    0.18
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 1.0,
+    "file": "kurogane_s13_skid.wav"
+   }
+  },
+  "wind": {
+   "pitch_source": "air_speed_knots",
+   "pitch_factors": [
+    0.02,
+    0.6
+   ],
+   "gain_source": "air_speed_knots",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_s13_wind.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "rollin": {
+   "pitch_source": "wheel_speed_kmph",
+   "pitch_factors": [
+    30.0,
+    0.2
+   ],
+   "gain_source": "wheel_speed_kmph",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_s13_rollin.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "break": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "break",
+   "gain_factors": [
+    0.15,
+    0.015
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_s13_break.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "shift": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_s13_shift.wav"
+   }
+  },
+  "horn": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_s13_horn.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "hydraulics": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.35,
+    0.45
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_s13_headlights.ogg"
+    }
+   ],
+   "start_sound": null
+  }
+ },
+ "configs": [
+  {
+   "id": "kurogane_s13_street",
+   "name": "Kurogane S13 Street",
+   "category": "vehicle",
+   "description": "274 Nm turbo RWD coupe • 7200 RPM • Progressive shocks2 • ABS & Sport TC",
+   "description_ru": "Турбо-купе 274 Н·м, задний привод • 7200 об/мин • Прогрессивная подвеска • ABS и Sport TC",
+   "truck_file": "kurogane_s13_street.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_s13_carbody__blinker_l_ref.mesh",
+    "kurogane_s13_carbody__blinker_r_ref.mesh",
+    "kurogane_s13_carbody__brakelight_ref.mesh",
+    "kurogane_s13_carbody__headlight_reflector.mesh",
+    "kurogane_s13_carbody__primary.mesh",
+    "kurogane_s13_carbody__reverse_ref.mesh",
+    "kurogane_s13_carbody__shadow.mesh",
+    "kurogane_s13_carbody__taillight_ref.mesh",
+    "kurogane_s13_carbody__trim1.mesh",
+    "kurogane_s13_carbody__windows_glass.mesh",
+    "kurogane_s13_carbody_licenseplate_0.mesh",
+    "kurogane_s13_carbody_shadow_0.mesh",
+    "kurogane_s13_door_left__inner_interior.mesh",
+    "kurogane_s13_door_left__inner_interiorplastic.mesh",
+    "kurogane_s13_door_left__inner_interiorplastic2.mesh",
+    "kurogane_s13_door_left__mirror_left.mesh",
+    "kurogane_s13_door_left__primary.mesh",
+    "kurogane_s13_door_left__trim1.mesh",
+    "kurogane_s13_door_left_glass__windows_glass.mesh",
+    "kurogane_s13_door_right__inner_interior.mesh",
+    "kurogane_s13_door_right__inner_interiorplastic.mesh",
+    "kurogane_s13_door_right__inner_interiorplastic2.mesh",
+    "kurogane_s13_door_right__mirror_right.mesh",
+    "kurogane_s13_door_right__primary.mesh",
+    "kurogane_s13_door_right__trim1.mesh",
+    "kurogane_s13_door_right_glass__windows_glass.mesh",
+    "kurogane_s13_front_bumper__blinker_l_ref.mesh",
+    "kurogane_s13_front_bumper__blinker_r_ref.mesh",
+    "kurogane_s13_front_bumper__primary.mesh",
+    "kurogane_s13_front_bumper__shadow.mesh",
+    "kurogane_s13_front_bumper__trim1.mesh",
+    "kurogane_s13_hood__primary.mesh",
+    "kurogane_s13_interior_interior_0.mesh",
+    "kurogane_s13_interior_interiorplastic2_0.mesh",
+    "kurogane_s13_interior_interiorplastic_0.mesh",
+    "kurogane_s13_interior_seatbelt_0.mesh",
+    "kurogane_s13_rear_bumper__primary.mesh",
+    "kurogane_s13_rear_bumper__secondary.mesh",
+    "kurogane_s13_rear_bumper__shadow.mesh",
+    "kurogane_s13_rear_bumper__trim1.mesh",
+    "kurogane_s13_steeringwheel_steeringwheel_0.mesh",
+    "kurogane_s13_trunk__primary.mesh",
+    "kurogane_s13_wheel.mesh"
+   ],
+   "engine_type": "Gasoline 2.0L Turbo",
+   "engine_type_ru": "Бензин 2.0 л турбо",
+   "drivetrain": "RWD",
+   "torque_nm": 274,
+   "idle_rpm": 920,
+   "max_rpm": 7200,
+   "gears": 5,
+   "est_top_speed_kmh": 228,
+   "approx_mass_kg": 1230,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.3,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_s13_seatbelt": {
+     "texture": "kurogane_s13_seatbelt.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interiorplastic2": {
+     "texture": "kurogane_s13_interiorplastic2.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interiorplastic": {
+     "texture": "kurogane_s13_interiorplastic.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interior": {
+     "texture": "kurogane_s13_interior.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_steeringwheel": {
+     "texture": "kurogane_s13_steeringwheel.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_headlight_reflector": {
+     "texture": "kurogane_s13_headlight_reflector.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_taillight_ref": {
+     "texture": "kurogane_s13_taillight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_brakelight_ref": {
+     "texture": "kurogane_s13_taillight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_blinker_l_ref": {
+     "texture": "kurogane_s13_blinker_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_blinker_r_ref": {
+     "texture": "kurogane_s13_blinker_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_reverse_ref": {
+     "texture": "kurogane_s13_reverse_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_windows_glass": {
+     "texture": "kurogane_s13_windows_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_s13_primary": {
+     "texture": "kurogane_s13_primary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_secondary": {
+     "texture": "kurogane_s13_secondary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_trim1": {
+     "texture": "kurogane_s13_trim1.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror_left": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror_right": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_shadow": {
+     "texture": "kurogane_s13_shadow.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_licenseplate": {
+     "texture": "kurogane_s13_licenseplate.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_wheelband": {
+     "texture": "kurogane_s13_wheelband.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_rimmaterial": {
+     "texture": "kurogane_s13_rimmaterial.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 2350.0,
+       "file": "kurogane_s13_4age_low.ogg"
+      },
+      {
+       "ref_pitch": 4150.0,
+       "file": "kurogane_s13_4age_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_s13_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_s13_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_s13_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_s13_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_s13_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   },
+   "drift_mode": false
+  },
+  {
+   "id": "kurogane_s13_drift",
+   "name": "Kurogane S13 Drift",
+   "category": "vehicle",
+   "description": "400 Nm RWD • Drift diff • Deep high-angle steering",
+   "description_ru": "400 Н·м, задний привод • Дрифт-дифференциал • Увеличенный выворот",
+   "truck_file": "kurogane_s13_drift.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_s13_carbody__blinker_l_ref.mesh",
+    "kurogane_s13_carbody__blinker_r_ref.mesh",
+    "kurogane_s13_carbody__brakelight_ref.mesh",
+    "kurogane_s13_carbody__headlight_reflector.mesh",
+    "kurogane_s13_carbody__primary.mesh",
+    "kurogane_s13_carbody__reverse_ref.mesh",
+    "kurogane_s13_carbody__shadow.mesh",
+    "kurogane_s13_carbody__taillight_ref.mesh",
+    "kurogane_s13_carbody__trim1.mesh",
+    "kurogane_s13_carbody__windows_glass.mesh",
+    "kurogane_s13_carbody_licenseplate_0.mesh",
+    "kurogane_s13_carbody_shadow_0.mesh",
+    "kurogane_s13_door_left__inner_interior.mesh",
+    "kurogane_s13_door_left__inner_interiorplastic.mesh",
+    "kurogane_s13_door_left__inner_interiorplastic2.mesh",
+    "kurogane_s13_door_left__mirror_left.mesh",
+    "kurogane_s13_door_left__primary.mesh",
+    "kurogane_s13_door_left__trim1.mesh",
+    "kurogane_s13_door_left_glass__windows_glass.mesh",
+    "kurogane_s13_door_right__inner_interior.mesh",
+    "kurogane_s13_door_right__inner_interiorplastic.mesh",
+    "kurogane_s13_door_right__inner_interiorplastic2.mesh",
+    "kurogane_s13_door_right__mirror_right.mesh",
+    "kurogane_s13_door_right__primary.mesh",
+    "kurogane_s13_door_right__trim1.mesh",
+    "kurogane_s13_door_right_glass__windows_glass.mesh",
+    "kurogane_s13_front_bumper__blinker_l_ref.mesh",
+    "kurogane_s13_front_bumper__blinker_r_ref.mesh",
+    "kurogane_s13_front_bumper__primary.mesh",
+    "kurogane_s13_front_bumper__shadow.mesh",
+    "kurogane_s13_front_bumper__trim1.mesh",
+    "kurogane_s13_hood__primary.mesh",
+    "kurogane_s13_interior_interior_0.mesh",
+    "kurogane_s13_interior_interiorplastic2_0.mesh",
+    "kurogane_s13_interior_interiorplastic_0.mesh",
+    "kurogane_s13_interior_seatbelt_0.mesh",
+    "kurogane_s13_rear_bumper__primary.mesh",
+    "kurogane_s13_rear_bumper__secondary.mesh",
+    "kurogane_s13_rear_bumper__shadow.mesh",
+    "kurogane_s13_rear_bumper__trim1.mesh",
+    "kurogane_s13_steeringwheel_steeringwheel_0.mesh",
+    "kurogane_s13_trunk__primary.mesh",
+    "kurogane_s13_wheel.mesh"
+   ],
+   "engine_type": "Gasoline 2.0L Turbo (Tuned)",
+   "engine_type_ru": "Бензин 2.0 л турбо (тюнинг)",
+   "drivetrain": "RWD",
+   "torque_nm": 400,
+   "idle_rpm": 920,
+   "max_rpm": 7800,
+   "gears": 5,
+   "est_top_speed_kmh": 240,
+   "approx_mass_kg": 1230,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.3,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_s13_seatbelt": {
+     "texture": "kurogane_s13_seatbelt.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interiorplastic2": {
+     "texture": "kurogane_s13_interiorplastic2.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interiorplastic": {
+     "texture": "kurogane_s13_interiorplastic.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_interior": {
+     "texture": "kurogane_s13_interior.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_steeringwheel": {
+     "texture": "kurogane_s13_steeringwheel.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_headlight_reflector": {
+     "texture": "kurogane_s13_headlight_reflector.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_taillight_ref": {
+     "texture": "kurogane_s13_taillight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_brakelight_ref": {
+     "texture": "kurogane_s13_taillight_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_blinker_l_ref": {
+     "texture": "kurogane_s13_blinker_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_blinker_r_ref": {
+     "texture": "kurogane_s13_blinker_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_reverse_ref": {
+     "texture": "kurogane_s13_reverse_ref.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_windows_glass": {
+     "texture": "kurogane_s13_windows_glass.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": true,
+     "double_sided": true
+    },
+    "kurogane_s13_primary": {
+     "texture": "kurogane_s13_primary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_secondary": {
+     "texture": "kurogane_s13_secondary.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_trim1": {
+     "texture": "kurogane_s13_trim1.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror_left": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_mirror_right": {
+     "texture": "kurogane_s13_mirror.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_shadow": {
+     "texture": "kurogane_s13_shadow.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_licenseplate": {
+     "texture": "kurogane_s13_licenseplate.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_wheelband": {
+     "texture": "kurogane_s13_wheelband.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    },
+    "kurogane_s13_rimmaterial": {
+     "texture": "kurogane_s13_rimmaterial.png",
+     "diffuse": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "transparent": false,
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 2350.0,
+       "file": "kurogane_s13_4age_low.ogg"
+      },
+      {
+       "ref_pitch": 4150.0,
+       "file": "kurogane_s13_4age_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_s13_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_s13_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_s13_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_s13_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_s13_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_s13_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   },
+   "drift_mode": true
+  }
+ ]
+}

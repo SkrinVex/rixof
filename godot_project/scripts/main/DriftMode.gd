@@ -29,12 +29,12 @@ func apply(actor: int) -> void:
 	main.sim_node.set_drift_mode_for(actor, bool(_slot(actor).get("custom", {}).get("drift", false)))
 
 
-## The player's own vehicle gets back the mode it was last driven in.
+## The player's own vehicle gets back the mode it was last driven in ("drift_mode" of its config before that).
 func restore(actor: int) -> void:
 	var slot := _slot(actor)
 	if slot.is_empty() or slot.custom.has("drift"):
 		return
-	slot.custom["drift"] = bool(_store.get_value("drift", _key(slot), false))
+	slot.custom["drift"] = bool(_store.get_value("drift", _key(slot), slot.get("entry", {}).get("drift_mode", false)))
 	apply(actor)
 
 

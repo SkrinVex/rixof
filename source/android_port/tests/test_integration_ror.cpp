@@ -836,8 +836,25 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
             if (i % 7 == 0) replay.Record(world, 0, true);
         }
         assert(replay.Duration() > 14.99 && replay.Duration() <= 15);
-        assert(replay.Count() <= 303 && replay.Bytes() <= VehicleReplay::Budget);
+        assert(replay.Count() <= 303 && replay.Bytes() <= replay.Budget());
     }
+
+    // The player picks the length. The rate stays, memory is bounded, shortening trims the oldest part.
+    replay.Clear();
+    replay.SetSeconds(300.);
+    for (int i = 0; i < 60 * 330; ++i) replay.Record(world, 1. / 60);
+    assert(replay.Duration() > 299.9 && replay.Duration() <= 300. && replay.Rate() > 19.9);
+    assert(replay.Bytes() <= replay.Budget() && replay.Budget() <= VehicleReplay::MaxBudget);
+    std::cout << "Replay 300 s: frames=" << replay.Count() << " MB=" << replay.Bytes() / 1048576. << std::endl;
+    replay.Clear();
+    assert(replay.Seconds() == 300.);
+    for (int i = 0; i < 60 * 120; ++i) replay.Record(world, 1. / 60);
+    replay.SetSeconds(90.);
+    assert(replay.Duration() > 89.8 && replay.Duration() <= 90.);
+    replay.SetSeconds(1e9);
+    assert(replay.Seconds() == VehicleReplay::MaxSeconds);
+    replay.SetSeconds(0.);
+    assert(replay.Seconds() == 15. && replay.Duration() > 14.9 && replay.Duration() <= 15. && replay.Bytes() <= replay.Budget());
 
     // Two samples half a revolution apart should not flatten the wheel midway.
     replay.Clear();
@@ -878,7 +895,7 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
         assert(world.SpawnAdditionalVehicleFromText(car, name) == i);
     for (int i = 0; i < 1200; ++i) {
         replay.Record(world, 1. / 60);
-        assert(replay.Bytes() <= VehicleReplay::Budget);
+        assert(replay.Bytes() <= replay.Budget());
     }
     assert(replay.VehicleCount() == world.GetActorCount());
     assert(replay.Rate() < 20. && replay.Duration() > 14.99);

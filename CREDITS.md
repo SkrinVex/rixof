@@ -15,6 +15,10 @@
   - Base 3D coupe mesh: **Martin Trafas** ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, custom plates, steering wheel alignment, separated lamps and mirrors)
   - 4A-GE engine audio: **qopsinonstudios** (CC0 / CC-BY)
   - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
+- **Kurogane S13** (`godot_project/assets/vehicles/kurogane_s13/`):
+  - Base 3D coupe and wheel mesh: ["Nissan Silvia S13"](https://sketchfab.com/3d-models/nissan-silvia-s13-7776c73c55f246849e291e3fd47f0305) by **IVA** (W1ZZERZ) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, split into opening panels, separated lamps, paintable body)
+  - Interior and sounds: from the Kurogane S86 (Martin Trafas, qopsinonstudios)
+  - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
 - **Kurogane K-250** (`godot_project/assets/vehicles/kurogane_k250/`):
   - Base 3D pickup mesh: "lowpoly Nissan Frontier 2016" by **car-bag** ([CGTrader](https://www.cgtrader.com/), model #6073458), CGTrader Royalty Free License (no AI) — not covered by the CC BY 4.0 / GPL terms of this repository. Adapted by SkrinVex / Rixof (debadged, separated lamps, paintable body, articulated hood/doors/tailgate and controls)
   - Rixof work on this vehicle (frame, suspension, lighting, configs, mesh adaptation): CC BY 4.0

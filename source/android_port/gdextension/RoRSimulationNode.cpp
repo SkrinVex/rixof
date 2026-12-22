@@ -160,6 +160,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("move_active_vehicle", "delta_pos", "delta_yaw_rad", "level_upright"), &RoRSimulationNode::move_active_vehicle, DEFVAL(false));
 
     ClassDB::bind_method(D_METHOD("set_replay_recording", "enabled"), &RoRSimulationNode::set_replay_recording);
+    ClassDB::bind_method(D_METHOD("set_replay_length", "seconds"), &RoRSimulationNode::set_replay_length);
     ClassDB::bind_method(D_METHOD("get_replay_info"), &RoRSimulationNode::get_replay_info);
     ClassDB::bind_method(D_METHOD("render_replay", "seconds", "slots", "focus"), &RoRSimulationNode::render_replay);
     ClassDB::bind_method(D_METHOD("step_simulation", "delta"), &RoRSimulationNode::step_simulation);
@@ -1431,6 +1432,12 @@ void RoRSimulationNode::set_replay_recording(bool enabled)
     }
 }
 
+void RoRSimulationNode::set_replay_length(double seconds)
+{
+    sync_step();
+    m_replay.SetSeconds(seconds);
+}
+
 Dictionary RoRSimulationNode::get_replay_info() const
 {
     sync_step();
@@ -1442,6 +1449,7 @@ Dictionary RoRSimulationNode::get_replay_info() const
     info["duration"] = m_replay.Duration();
     info["frames"] = m_replay.Count();
     info["rate"] = m_replay.Rate();
+    info["length"] = m_replay.Seconds();
     info["bytes"] = int64_t(m_replay.Bytes());
     return info;
 }

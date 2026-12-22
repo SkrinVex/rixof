@@ -8,6 +8,8 @@ signal back_requested
 const REPO_URL := "https://github.com/SkrinVex/rixof"
 const UPSTREAM_URL := "https://github.com/RigsOfRods/rigs-of-rods"
 const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
+## Shipped with the van; its author asks for the text to stay with the model.
+const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
 
 const GODOT_CPP_LICENSE := """MIT License
@@ -168,6 +170,9 @@ func _build_about() -> void:
 
 	_section(_about_vb, Loc.t("VEHICLES & SOUND", "МАШИНЫ И ЗВУК"))
 	_credit(_about_vb, "Martin Trafas", Loc.t("Original body model of the Kurogane S86 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S86 (CC BY 4.0, с изменениями)"))
+	_credit(_about_vb, "IVA (W1ZZERZ)", Loc.t("Original body model of the Kurogane S13 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S13 (CC BY 4.0, с изменениями)"))
+	if FileAccess.file_exists(VAN_README):
+		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recordings", "Записи двигателей"))
 
 	_section(_about_vb, Loc.t("SOURCE CODE", "ИСХОДНЫЙ КОД"))
@@ -258,6 +263,30 @@ func _build_licenses() -> void:
 		"Creative Commons Attribution 4.0 International",
 		str(godot_lic.get("CC-BY-4.0", "")),
 		"https://creativecommons.org/licenses/by/4.0/")
+	_license_card(
+		"Kurogane S13",
+		[
+			Loc.t("Body and wheel model: \"Nissan Silvia S13\" by IVA (W1ZZERZ on Sketchfab), modified by SkrinVex (badge removed, opening panels and lamps separated, paintable body)",
+				"Модель кузова и дисков: «Nissan Silvia S13», автор IVA (W1ZZERZ на Sketchfab), изменена SkrinVex (убрана эмблема, отделены открывающиеся панели и фонари, окрашиваемый кузов)"),
+			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
+			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
+			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
+		],
+		Loc.t("Vehicle", "Автомобиль"),
+		"Creative Commons Attribution 4.0 International",
+		str(godot_lic.get("CC-BY-4.0", "")),
+		"https://creativecommons.org/licenses/by/4.0/")
+	if FileAccess.file_exists(VAN_README):
+		_license_card(
+			"Furgon III 4x4",
+			[
+				Loc.t("3D model: free3dart. Truck, textures and tyre: Masa", "3D-модель: free3dart. Трак, текстуры и шина: Masa"),
+				Loc.t("Sounds: victormalloy, Bansemer, joedeshon, FreqMan, themfish", "Звуки: victormalloy, Bansemer, joedeshon, FreqMan, themfish"),
+			],
+			Loc.t("Vehicle, free of charge only", "Автомобиль, только бесплатное распространение"),
+			Loc.t("Author's terms (readme)", "Условия авторов (readme)"),
+			FileAccess.get_file_as_string(VAN_README),
+			"http://gfx-3d-model.blogspot.com/")
 	_license_card(
 		"Kurogane K-250",
 		[

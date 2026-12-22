@@ -249,6 +249,13 @@ func _run() -> void:
 	for i in 10:
 		sim.step_simulation(0.033)
 	check(sim.get_replay_info().bytes == 0, "Recording off frees ring")
+	var slider: HSlider = game.tab_gameplay.get_node("ReplayLength/Slider")
+	check(slider.min_value == 15 and slider.max_value == 300, "Length from 15 s to 5 min in settings")
+	slider.value = 90
+	check(sim.get_replay_info().length == 90.0 and game.tab_gameplay.get_node("ReplayLength/Value").text == "1:30 мин", "Slider reaches the recorder")
+	viewer.length = 15
+	game._load_persistent_settings()
+	check(viewer.length == 90, "Length survives reload")
 	game._set_app_state(Main.AppState.PAUSED)
 	viewer.record.button_pressed = original
 	game.queue_free()

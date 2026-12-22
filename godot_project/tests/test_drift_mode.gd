@@ -36,6 +36,9 @@ func _run() -> void:
 	game._load_initial_vehicle()
 	game._set_app_state(Main.AppState.PLAYING)
 	check(not game.drift_mode.is_on() and game.drift_mode.available(), "Drift mode is opt-in")
+	for c in game.VEHICLE_CATALOG.reduce(func(a, f): return a + f.configs, []):
+		if str(c.path).contains("kurogane_s13"):
+			check(bool(c.drift_mode) == str(c.path).contains("_drift"), "Only the S13 Drift starts in drift mode")
 	game.open_configurator()
 	game.configurator_ui.select_tab(3)
 	var button: Button = game.configurator_ui._drift_btn

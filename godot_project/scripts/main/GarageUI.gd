@@ -79,6 +79,7 @@ func _discover_catalogs() -> void:
 				"compat": cfg.get("compat", {}) if cfg.get("compat", {}) is Dictionary else {},
 				"ror_handling": bool(cfg.get("ror_handling", m.get("ror_handling", false))),
 				"traffic": bool(cfg.get("traffic", m.get("traffic", true))),
+				"drift_mode": bool(cfg.get("drift_mode", false)),
 			}
 			# RoR skins (.skin) usable by this config: matched by truck GUID like upstream SkinManager
 			var all_skins: Array = m.get("skins", [])

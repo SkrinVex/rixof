@@ -25,6 +25,7 @@ func _load_persistent_settings() -> void:
 		var saved: Variant = cfg.get_value("gameplay", "physics_detail", previous)
 		main.physics_detail = (1 if int(saved) > 0 else 0) if typeof(saved) == TYPE_INT else 0
 		main.replay.enabled = bool(cfg.get_value("gameplay", "instant_replay", true))
+		main.replay.length = int(cfg.get_value("gameplay", "replay_seconds", 15))
 		main.lite_prompt_dismissed = bool(cfg.get_value("gameplay", "lite_prompt_dismissed", false))
 		main.camera_static = true
 		main.cam_auto_return = bool(cfg.get_value("gameplay", "cam_auto_return", true))
@@ -138,6 +139,7 @@ func _save_persistent_settings() -> void:
 	cfg.load(Main.SETTINGS_CFG_PATH)
 	cfg.set_value("general", "language", main.language_code)
 	cfg.set_value("gameplay", "instant_replay", main.replay.enabled)
+	cfg.set_value("gameplay", "replay_seconds", main.replay.length)
 	cfg.set_value("general", "settings_migration", 1)
 	cfg.set_value("gameplay", "physics_detail", main.physics_detail)
 	cfg.set_value("gameplay", "lite_prompt_dismissed", main.lite_prompt_dismissed)

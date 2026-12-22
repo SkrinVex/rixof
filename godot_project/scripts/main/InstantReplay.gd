@@ -11,6 +11,11 @@ var audio: ReplayAudio
 const SPEEDS := [1.0, 0.5, 0.25, 0.1]
 var main: Main
 var enabled := true
+const LENGTHS := Vector2i(15, 300) # seconds
+var length := 15:
+	set(value):
+		length = clampi(value, LENGTHS.x, LENGTHS.y)
+		main.sim_node.set_replay_length(length)
 var active := false
 var playing := false
 var free := false
@@ -56,6 +61,15 @@ var _sample_time := 0.05
 
 func _init(owner: Main) -> void:
 	main = owner
+
+
+func length_text() -> String:
+	@warning_ignore("integer_division")
+	return Loc.t("%d s", "%d с") % length if length < 60 else Loc.t("%d:%02d min", "%d:%02d мин") % [length / 60, length % 60]
+
+
+func _stamp(t: float) -> String:
+	return "%05.2f" % t if duration < 60.0 else "%d:%04.1f" % [int(t / 60.0), fmod(t, 60.0)]
 
 
 func _online() -> bool:
@@ -110,8 +124,8 @@ func refresh() -> void:
 		return
 	entry.get_parent().visible = not _online()
 	record.text = Loc.t("RECORD  ON", "ЗАПИСЬ  ВКЛ") if enabled else Loc.t("RECORD  OFF", "ЗАПИСЬ  ВЫКЛ")
-	record.tooltip_text = Loc.t("Keep up to 15 seconds in RAM. Turning off clears the clip.",
-		"До 15 секунд в оперативной памяти. Отключение стирает повтор.")
+	record.tooltip_text = Loc.t("Keeps the last %s in RAM (Settings, Gameplay). Turning off clears the clip.",
+		"Хранит последние %s в памяти (Настройки, Игра). Отключение стирает повтор.") % length_text()
 	record.set_pressed_no_signal(enabled)
 	record.get_node("Glyph").queue_redraw()
 	var info: Dictionary = main.sim_node.get_replay_info()
@@ -243,7 +257,7 @@ func record_sound(kind: StringName, actor: int, value := 1.0, position := Vector
 	if time < 0:
 		return
 	# A slot can be reindexed after deleting another vehicle. Keep only the visual ID.
-	while _sounds.size() >= 128:
+	while _sounds.size() >= 128 * length / LENGTHS.x:
 		_sounds.pop_front()
 	_sounds.append({"time": time, "kind": kind, "value": value,
 		"position": position, "id": main.vehicle_slots[actor].root.get_instance_id()})
@@ -253,7 +267,7 @@ func record_blast(pos: Vector3, burst: bool) -> void:
 	var time := _event_time()
 	if time < 0:
 		return
-	while not _blasts.is_empty() and (_blasts.size() >= 16 or time - _blasts[0].time > 18.0):
+	while not _blasts.is_empty() and (_blasts.size() >= 48 or time - _blasts[0].time > length + 3.0):
 		_blasts.pop_front()
 	_blasts.append({"time": time, "pos": pos, "state": main.tire_effects.burst_state() if burst else {},
 		"age": -1.0, "flash": {}, "particles": null})
@@ -467,7 +481,7 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 		audio.play_frame(frame, previous, cursor, elapsed, SPEEDS[speed_index])
 	_render_blasts(previous)
 	timeline.set_value_no_signal(seconds)
-	clock.text = "%05.2f / %05.2f" % [cursor, duration]
+	clock.text = "%s / %s" % [_stamp(cursor), _stamp(duration)]
 	if _shown.is_empty():
 		telemetry.text = ""
 		return
