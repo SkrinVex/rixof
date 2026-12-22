@@ -196,17 +196,24 @@ bool connections(Stream& s, const Actors& actors, int count, std::vector<RoRWorl
     });
 }
 
-bool dummies(Stream& s, std::vector<CrashDummy>& passengers, int count)
+bool dummies(Stream& s, int version, std::vector<CrashDummy>& passengers, int count)
 {
     int size = int(passengers.size());
     s.field(size);
-    if (!s.ok || size < 0 || size > 12) return false;
+    if (!s.ok || size < 0 || size > int(CrashDummy::MAX_COUNT)) return false;
     if (s.input) passengers.resize(size);
     for (auto& d : passengers) {
         s.fields(d.id, d.actorIdx, d.seatSlot, d.baseSeatLocal, d.manualOffset, d.hasSteeringWheel,
                  d.steerLocal, d.cabMinLocal, d.cabMaxLocal, d.hasCabinBounds, d.stayInCabin,
                  d.ragdollInCabin, d.ejected, d.ejectGraceTimer, d.ejectExitTimer, d.peakImpactG,
                  d.headPos, d.headFwd, d.headUp);
+        if (version >= 3)
+            s.fields(d.bodyScale, d.reclineDeg, d.yawDeg, d.anchorHip, d.isDriver, d.customSeat, d.hasFeet,
+                     d.feetLocal[0], d.feetLocal[1]);
+        else if (s.input) {
+            d.isDriver = d.seatSlot == 0;
+            d.customSeat = d.seatSlot >= 4;
+        }
         if (!s.ok || d.actorIdx < 0 || d.actorIdx >= count || d.id < 1 || d.id >= INT32_MAX) return false;
         int n = int(d.seatLabel.size());
         s.field(n);
@@ -228,7 +235,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 2;
+    constexpr int version = 3;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -244,7 +251,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
     if (!connections(s, m_actors, count, locks, hooks, ropes)) return {};
     std::vector<CrashDummy> passengers;
     for (auto& d : m_dummies) if (d.actorIdx >= 0 && d.actorIdx < count) passengers.push_back(d);
-    if (!dummies(s, passengers, count)) return {};
+    if (!dummies(s, version, passengers, count)) return {};
     return std::move(s.output);
 }
 
@@ -256,7 +263,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version != 1 && version != 2) return false;
+    if (version < 1 || version > 3) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;
@@ -280,7 +287,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     std::vector<WorldTether> ropes;
     std::vector<CrashDummy> passengers;
     if (!connections(s, actors, count, locks, hooks, ropes) ||
-        !dummies(s, passengers, count) || s.cursor != bytes.size()) return false;
+        !dummies(s, version, passengers, count) || s.cursor != bytes.size()) return false;
     m_actors.swap(actors);
     m_actor_spawn_positions.swap(positions);
     m_actor_spawn_rotations.swap(rotations);

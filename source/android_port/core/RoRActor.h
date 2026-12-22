@@ -19,6 +19,7 @@
 #include "Engine.h"
 #include "FlexBody.h"
 #include "PointColDetector.h"
+#include "RoROccupants.h"
 #include "RoRTruckCompat.h"
 #include "RoRDashboardData.h"
 #include "CmdKeyInertia.h"
@@ -936,6 +937,7 @@ public:
     bool                            ar_trailer_reverse_light = false;
     std::vector<FlexBodyInstance>   ar_flexbodies;
     std::vector<FlexWheelVisual>    ar_wheel_visuals;
+    OccupantSection                 ar_occupants; // seats and controls from the `occupants` section
     std::vector<std::pair<std::string, int>> ar_part_zones; // mesh name in lower case (or prefix*) -> part
     std::unordered_map<std::string, RawMeshData> ar_loaded_meshes;
     std::unordered_map<std::string, std::vector<RawMeshData>> ar_loaded_submeshes;

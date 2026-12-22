@@ -770,7 +770,8 @@ bool Actor::LoadFromTruckText(
     };
 
     // ---- Comment/description blocks + section configs (sectionconfig / section / end_section)
-    const TruckPreprocessResult pre = PreprocessTruckText(truckContent, sectionConfig);
+    // The occupants section follows `end`; it is taken out before anything else looks at the lines.
+    const TruckPreprocessResult pre = PreprocessTruckText(ExtractOccupantSection(truckContent, ar_occupants), sectionConfig);
     ar_section_config = pre.activeConfig;
     ar_compat.configs = pre.configs;
     ar_compat.activeConfig = pre.activeConfig;
@@ -4105,6 +4106,7 @@ bool Actor::LoadFromTruckText(
                 cp.description += " " + std::to_string(++nameSeen[cp.description]);
         }
     }
+    ValidateOccupantNodes(ar_occupants, ar_num_nodes);
     FinalizeTruckMetadata(numCollisionBoxes);
     return true;
 }

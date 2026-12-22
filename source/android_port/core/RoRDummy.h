@@ -9,6 +9,7 @@
 #pragma once
 
 #include "OgreMathCompat.h"
+#include "RoROccupants.h"
 
 #include <array>
 #include <memory>
@@ -21,6 +22,9 @@ class Actor;
 class Collisions;
 class TerrainHeightQuery;
 
+// Height scale the seated pose below was drawn for
+constexpr float DUMMY_BODY_SCALE = 0.78f;
+
 struct VehicleSeatInfo
 {
     int slot = 0;            // 0=Driver, 1=Passenger, 2=Rear Left, 3=Rear Right
@@ -29,11 +33,36 @@ struct VehicleSeatInfo
     bool isSingleSeatCab = false;
     bool hasSteeringWheel = false;
     Ogre::Vector3 steerLocal{0.0f, 0.0f, 0.0f}; // steering wheel center (x=right, y=up, z=fwd)
+    // From the `occupants` section
+    bool fromSection = false;
+    bool isDriver = false;
+    float yawDeg = 0.0f, reclineDeg = 0.0f, scale = DUMMY_BODY_SCALE;
+    bool hasFeet = false;
+    Ogre::Vector3 feetLocal[2];      // soles, left and right
+};
+
+// The steering wheel as its prop shows it. The rim is measured on the mesh, so hands fit any wheel.
+struct SteeringWheelInfo
+{
+    int propSlot = 0;                // index among the props that have a loaded mesh
+    std::string meshName;
+    Ogre::Vector3 center;            // rim centre, in mesh coordinates
+    Ogre::Vector3 axis;              // unit, towards the driver
+    Ogre::Vector3 up;                // unit, 12 o'clock while driving straight ahead
+    float radius = 0.18f;
+    Ogre::Vector3 local;             // rim centre in the canonical vehicle frame (x=right, y=up, z=fwd)
+};
+
+// Rigid transform from the coordinates of the `nodes` section to the world.
+struct OccupantTransform
+{
+    Ogre::Vector3 origin, x, y, z;
 };
 
 struct CrashDummy
 {
     static constexpr int NUM_NODES = 12;
+    static constexpr size_t MAX_COUNT = 48; // in the whole world
     enum NodeId : int
     {
         N_PELVIS  = 0,
@@ -60,6 +89,17 @@ struct CrashDummy
     Ogre::Vector3 manualOffset{0.0f, 0.0f, 0.0f};
     bool hasSteeringWheel = false;
     Ogre::Vector3 steerLocal{0.0f, 0.0f, 0.0f};
+
+    // Body: 1.0 = full human height. A larger body than DUMMY_BODY_SCALE grows around the head (the driver camera
+    // stays where it was) or, when the vehicle file gives the hip point, around the hip.
+    float bodyScale = DUMMY_BODY_SCALE;
+    float reclineDeg = 0.0f;
+    float yawDeg = 0.0f;
+    bool anchorHip = false;
+    bool isDriver = false;
+    bool customSeat = false;
+    bool hasFeet = false;
+    Ogre::Vector3 feetLocal[2];
 
     // Per-vehicle cabin interior bounds (for realistic in-cabin limp ragdoll containment!)
     Ogre::Vector3 cabMinLocal{-0.70f, -0.45f, -0.80f};
@@ -107,6 +147,15 @@ struct CrashDummy
 
 // Auto-detect valid cabin seats (handles single-seat cranes/special equipment, 2-seat trucks & 4-seat sedans!)
 std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor);
+
+/// Whether the game may seat a driver by itself: not in trailers and cargo, not where the file says `driver off`.
+bool VehicleWantsDriver(const Actor& actor);
+
+/// Steering wheel props, nearest to the driver first.
+std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor);
+
+/// Follows the cab when the section names `attach` nodes.
+OccupantTransform ComputeOccupantTransform(const Actor& actor);
 
 // Initialize or re-seat a dummy cleanly into its target seat on the actor
 void SeatCrashDummy(CrashDummy& dummy, const Actor& actor);

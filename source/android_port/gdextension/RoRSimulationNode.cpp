@@ -370,6 +370,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_tyre_pressure", "psi"), &RoRSimulationNode::set_tyre_pressure);
     ClassDB::bind_method(D_METHOD("adjust_tyre_pressure", "delta_psi"), &RoRSimulationNode::adjust_tyre_pressure);
     ClassDB::bind_method(D_METHOD("get_vehicle_seats_for", "actor_idx"), &RoRSimulationNode::get_vehicle_seats_for);
+    ClassDB::bind_method(D_METHOD("get_occupants_for", "actor_idx"), &RoRSimulationNode::get_occupants_for);
+    ClassDB::bind_method(D_METHOD("get_command_values_for", "actor_idx", "keys"), &RoRSimulationNode::get_command_values_for);
+    ClassDB::bind_method(D_METHOD("set_dummy_body", "dummy_id", "scale", "recline_deg", "seat_shift"), &RoRSimulationNode::set_dummy_body, DEFVAL(Vector3()));
     ClassDB::bind_method(D_METHOD("spawn_dummy", "actor_idx", "seat_slot", "stay_in_cabin"), &RoRSimulationNode::spawn_dummy, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("remove_dummy", "dummy_id"), &RoRSimulationNode::remove_dummy);
     ClassDB::bind_method(D_METHOD("clear_dummies_for", "actor_idx"), &RoRSimulationNode::clear_dummies_for);
@@ -1473,6 +1476,14 @@ void RoRSimulationNode::set_replay_length(double seconds)
     m_replay.SetSeconds(seconds);
 }
 
+static Vector3 gv(const Ogre::Vector3& v) { return Vector3(v.x, v.y, v.z); }
+
+static Transform3D occupant_transform(const RoR::Actor& a)
+{
+    const auto t = RoR::ComputeOccupantTransform(a);
+    return Transform3D(Basis(gv(t.x), gv(t.y), gv(t.z)), gv(t.origin));
+}
+
 Dictionary RoRSimulationNode::get_replay_info() const
 {
     sync_step();
@@ -1498,6 +1509,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     const auto cursor = m_replay.Seek(seconds);
     PackedInt32Array indices;
     Array voices;
+    std::unordered_map<int, Transform3D> occupant_frames;
     int broken = 0, deformed = 0;
     for (int i = 0; i < m_world.GetActorCount() && i < slots.size(); ++i) {
         auto* a = m_world.GetActorAt(i);
@@ -1521,6 +1533,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 auto* mi = Object::cast_to<MeshInstance3D>(obj);
                 return mi && mi->is_visible() ? mi : nullptr;
             };
+            occupant_frames[i] = occupant_transform(*a);
             update_vehicle_meshes_for(i, visible("body_mesh_inst"), visible("wheel_mesh_inst"), visible("beam_mesh_inst"));
             indices.append(i);
             const auto& sound = sample.sound;
@@ -1625,6 +1638,8 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
         d["actor_idx"] = host;
         d["ejected"] = dm.ejected;
         d["ragdoll_in_cabin"] = dm.ragdoll;
+        const auto frame = occupant_frames.find(host);
+        if (frame != occupant_frames.end()) d["frame"] = frame->second;
         d["head_fwd"] = interpolate(dm.forward, r.forward);
         d["head_up"] = interpolate(dm.up, r.up);
         PackedVector3Array pts;
@@ -7476,9 +7491,153 @@ Array RoRSimulationNode::get_vehicle_seats_for(int actor_idx) const
         d["local_pos"] = Vector3(s.localPos.x, s.localPos.y, s.localPos.z);
         d["is_single_seat"] = s.isSingleSeatCab;
         d["has_steer"] = s.hasSteeringWheel;
+        d["is_driver"] = s.isDriver;
+        d["from_section"] = s.fromSection;
+        d["scale"] = static_cast<double>(s.scale);
+        d["recline"] = static_cast<double>(s.reclineDeg);
         out.append(d);
     }
     return out;
+}
+
+// The occupants section as written (docs/OCCUPANTS.md) plus what the vehicle has: steering wheel props.
+Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
+{
+    sync_step();
+    Dictionary out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return out;
+    const auto& s = a->ar_occupants;
+    static const char* const SIDES[2] = {"L", "R"};
+    out["found"] = s.found;
+    out["wants_driver"] = RoR::VehicleWantsDriver(*a);
+    out["version"] = s.version > 0 ? Variant(s.version) : Variant();
+    out["driver"] = s.driverOff ? "off" : "auto";
+    Array attach;
+    for (int n : s.attach) attach.append(n);
+    out["attach"] = s.hasAttach ? Variant(attach) : Variant();
+
+    Array seats;
+    for (const auto& o : s.seats)
+    {
+        Dictionary d;
+        d["id"] = String::utf8(o.name.c_str());
+        d["role"] = o.driver ? "driver" : "passenger";
+        d["hip"] = gv(o.hip);
+        d["recline"] = o.recline;
+        d["yaw"] = o.yaw;
+        d["scale"] = o.scale;
+        d["hands"] = o.hands == RoR::OccupantSeat::HANDS_UNSET ? Variant() : Variant(o.hands == RoR::OccupantSeat::HANDS_KNEES ? "knees" : "auto");
+        Dictionary wheel, grip, regrip, levers, hold;
+        if (o.wheel == RoR::OccupantSeat::WHEEL_AUTO)
+        {
+            wheel["auto"] = true;
+            wheel["radius"] = o.wheelRadius > 0.f ? Variant(o.wheelRadius) : Variant();
+        }
+        else if (o.wheel == RoR::OccupantSeat::WHEEL_MANUAL)
+        {
+            wheel["center"] = gv(o.wheelCenter);
+            wheel["tilt"] = o.wheelTilt;
+            wheel["radius"] = o.wheelRadius;
+            wheel["turn"] = o.wheelTurn;
+        }
+        d["wheel"] = wheel.is_empty() ? Variant() : Variant(wheel);
+        for (int side = 0; side < 2; ++side)
+        {
+            if (o.grip[side] >= 0.f) grip[SIDES[side]] = o.grip[side];
+            Dictionary turns;
+            for (int dir = 0; dir < 2; ++dir)
+                if (o.regrip[side][dir][0] >= 0.f)
+                    turns[dir == 0 ? "cw" : "ccw"] = Array::make(o.regrip[side][dir][0], o.regrip[side][dir][1]);
+            if (!turns.is_empty()) regrip[SIDES[side]] = turns;
+            if (o.hold[side].set)
+            {
+                const auto& h = o.hold[side];
+                Dictionary hd;
+                hd["point"] = gv(h.point);
+                hd["reach"] = gv(h.reach);
+                hd["nodes"] = Array::make(h.nodes[0], h.nodes[1], h.nodes[2]);
+                hold[SIDES[side]] = hd;
+            }
+        }
+        d["grip"] = grip;
+        d["regrip"] = regrip;
+        if (!hold.is_empty()) d["hold"] = hold;
+        if (o.regripTime >= 0.f) d["regrip_time"] = Array::make(o.regripTime, o.regripLift);
+        for (const auto& l : o.levers)
+        {
+            Array axes;
+            for (const auto& ax : l.axes)
+            {
+                Dictionary ad;
+                ad["knob"] = gv(ax.knob);
+                ad["pivot"] = gv(ax.pivot);
+                ad["axis"] = gv(ax.axis);
+                ad["deg"] = ax.degrees;
+                ad["keys"] = Array::make(ax.keyPlus, ax.keyMinus);
+                if (ax.gear) ad["gear"] = true;
+                axes.append(ad);
+            }
+            Dictionary ld;
+            ld["side"] = SIDES[l.side];
+            ld["axes"] = axes;
+            levers[String::utf8(l.name.c_str())] = ld;
+        }
+        d["levers"] = levers;
+        if (o.leverReturn >= 0.f) d["lever_return"] = o.leverReturn;
+        if (o.hasLegs)
+        {
+            Dictionary legs;
+            legs["L"] = gv(o.legs[0]);
+            legs["R"] = gv(o.legs[1]);
+            d["legs"] = legs;
+        }
+        seats.append(d);
+    }
+    out["seats"] = seats;
+
+    Array issues;
+    for (const auto& i : s.issues)
+        issues.append(String::num_int64(i.line) + ": " + String::utf8(i.text.c_str()));
+    out["errors"] = issues;
+
+    Array wheels;
+    for (const auto& w : RoR::FindSteeringWheels(*a))
+    {
+        Dictionary d;
+        d["prop"] = w.propSlot;
+        d["mesh"] = String::utf8(w.meshName.c_str());
+        d["center"] = gv(w.center);
+        d["axis"] = gv(w.axis);
+        d["up"] = gv(w.up);
+        d["radius"] = w.radius;
+        wheels.append(d);
+    }
+    out["wheels"] = wheels;
+    return out;
+}
+
+// How far each command is worked now, 0..1.
+PackedFloat32Array RoRSimulationNode::get_command_values_for(int actor_idx, const PackedInt32Array& keys) const
+{
+    sync_step();
+    PackedFloat32Array out;
+    out.resize(keys.size());
+    const auto* a = m_world.GetActorAt(actor_idx);
+    for (int i = 0; i < keys.size(); ++i)
+    {
+        const int k = keys[i];
+        out.set(i, a && k >= 1 && k <= RoR::MAX_COMMANDS
+            ? std::max(std::fabs(a->ar_command_key[k].commandValue), a->ar_command_key[k].playerInputValue) : 0.f);
+    }
+    return out;
+}
+
+bool RoRSimulationNode::set_dummy_body(int dummy_id, double scale, double recline_deg, const Vector3& seat_shift)
+{
+    sync_step();
+    return m_world.SetDummyBody(dummy_id, static_cast<float>(scale), static_cast<float>(recline_deg),
+        Ogre::Vector3(seat_shift.x, seat_shift.y, seat_shift.z));
 }
 
 int RoRSimulationNode::spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin)
@@ -7542,6 +7701,12 @@ Array RoRSimulationNode::get_dummy_states() const
         d["head_pos"] = Vector3(dm.headPos.x, dm.headPos.y, dm.headPos.z);
         d["head_fwd"] = Vector3(dm.headFwd.x, dm.headFwd.y, dm.headFwd.z);
         d["head_up"] = Vector3(dm.headUp.x, dm.headUp.y, dm.headUp.z);
+        d["is_driver"] = dm.isDriver;
+        d["custom"] = dm.customSeat;
+        d["anchor_hip"] = dm.anchorHip;
+        d["scale"] = static_cast<double>(dm.bodyScale);
+        d["recline"] = static_cast<double>(dm.reclineDeg);
+        if (const auto* host = m_world.GetActorAt(dm.actorIdx)) d["frame"] = occupant_transform(*host);
         d["seat_pos"] = Vector3(dm.seatWorldPos.x, dm.seatWorldPos.y, dm.seatWorldPos.z);
         d["manual_offset"] = Vector3(dm.manualOffset.x, dm.manualOffset.y, dm.manualOffset.z);
 

@@ -9,6 +9,7 @@
 #include "RoRDummy.h"
 #include "RoRActor.h"
 #include "Collisions.h"
+#include "FlexBody.h"
 
 #include <algorithm>
 #include <cmath>
@@ -223,28 +224,81 @@ inline void SolveMaxDistance(
     b -= delta * (diff * (invMassB / wSum));
 }
 
+Ogre::Vector3 InitNodePos(const Actor& actor, int i)
+{
+    return actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes)
+        ? actor.ar_initial_node_positions[i] : actor.ar_nodes[i].AbsPosition;
+}
+
+LiveActorFrame NodeFrame(const Ogre::Vector3& origin, const Ogre::Vector3& onX, const Ogre::Vector3& onY)
+{
+    LiveActorFrame f;
+    f.origin = origin;
+    f.right = (onX - origin).normalisedCopy();
+    f.fwd = f.right.crossProduct(onY - origin).normalisedCopy();
+    f.up = f.fwd.crossProduct(f.right).normalisedCopy();
+    return f;
+}
+
+// The canonical vehicle frame as it is now. With `attach` nodes it rides on them (a slewing cab).
+LiveActorFrame ComputeOccupantLiveFrame(const Actor& actor)
+{
+    const OccupantSection& s = actor.ar_occupants;
+    if (!s.found || !s.hasAttach) return ComputeLiveActorFrame(actor);
+    const int* n = s.attach;
+    const LiveActorFrame rest = NodeFrame(InitNodePos(actor, n[0]), InitNodePos(actor, n[1]), InitNodePos(actor, n[2]));
+    const LiveActorFrame now = NodeFrame(actor.ar_nodes[n[0]].AbsPosition, actor.ar_nodes[n[1]].AbsPosition, actor.ar_nodes[n[2]].AbsPosition);
+    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor);
+    LiveActorFrame f;
+    f.origin = ToWorld(now, ToLocal(rest, canon.origin));
+    f.right = ToWorldDir(now, ToLocalDir(rest, canon.right));
+    f.up = ToWorldDir(now, ToLocalDir(rest, canon.up));
+    f.fwd = ToWorldDir(now, ToLocalDir(rest, canon.fwd));
+    return f;
+}
+
+// Turns a vehicle frame about the seat, so "forward" is where the person faces. The seat keeps its coordinates.
+LiveActorFrame TurnToSeat(LiveActorFrame f, const CrashDummy& dummy)
+{
+    if (dummy.yawDeg == 0.0f) return f;
+    const Ogre::Vector3 eff = dummy.baseSeatLocal + dummy.manualOffset;
+    const Ogre::Vector3 seat = ToWorld(f, eff);
+    const float a = dummy.yawDeg * 0.017453293f;
+    const Ogre::Vector3 fwd = f.fwd * std::cos(a) - f.right * std::sin(a); // + turns left
+    f.right = f.right * std::cos(a) + f.fwd * std::sin(a);
+    f.fwd = fwd;
+    f.origin = seat - (f.right * eff.x + f.up * eff.y + f.fwd * eff.z);
+    return f;
+}
+
+LiveActorFrame SeatFrame(const CrashDummy& dummy, const Actor& actor)
+{
+    return TurnToSeat(ComputeOccupantLiveFrame(actor), dummy);
+}
+
 void SolveRagdollAnatomicalConstraints(CrashDummy& dummy)
 {
+    const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
     auto& P = dummy.pos;
     const auto& W = dummy.invMass;
-    SolveDistanceConstraint(P[0], W[0], P[1], W[1], 0.28f, 1.0f);
-    SolveDistanceConstraint(P[1], W[1], P[2], W[2], 0.135f, 1.0f);
-    SolveDistanceConstraint(P[2], W[2], P[3], W[3], 0.135f, 1.0f);
-    SolveMinDistance(P[0], W[0], P[2], W[2], 0.36f, 0.75f);
-    SolveMinDistance(P[1], W[1], P[3], W[3], 0.22f, 0.85f);
+    SolveDistanceConstraint(P[0], W[0], P[1], W[1], 0.28f * k, 1.0f);
+    SolveDistanceConstraint(P[1], W[1], P[2], W[2], 0.135f * k, 1.0f);
+    SolveDistanceConstraint(P[2], W[2], P[3], W[3], 0.135f * k, 1.0f);
+    SolveMinDistance(P[0], W[0], P[2], W[2], 0.36f * k, 0.75f);
+    SolveMinDistance(P[1], W[1], P[3], W[3], 0.22f * k, 0.85f);
 
-    SolveDistanceConstraint(P[1], W[1], P[4], W[4], 0.29f, 0.95f);
-    SolveDistanceConstraint(P[4], W[4], P[5], W[5], 0.24f, 0.95f);
-    SolveDistanceConstraint(P[1], W[1], P[6], W[6], 0.29f, 0.95f);
-    SolveDistanceConstraint(P[6], W[6], P[7], W[7], 0.24f, 0.95f);
-    SolveMinDistance(P[4], W[4], P[6], W[6], 0.30f, 0.55f);
+    SolveDistanceConstraint(P[1], W[1], P[4], W[4], 0.29f * k, 0.95f);
+    SolveDistanceConstraint(P[4], W[4], P[5], W[5], 0.24f * k, 0.95f);
+    SolveDistanceConstraint(P[1], W[1], P[6], W[6], 0.29f * k, 0.95f);
+    SolveDistanceConstraint(P[6], W[6], P[7], W[7], 0.24f * k, 0.95f);
+    SolveMinDistance(P[4], W[4], P[6], W[6], 0.30f * k, 0.55f);
 
-    SolveDistanceConstraint(P[0], W[0], P[8], W[8], 0.38f, 0.95f);
-    SolveDistanceConstraint(P[8], W[8], P[9], W[9], 0.37f, 0.95f);
-    SolveDistanceConstraint(P[0], W[0], P[10], W[10], 0.38f, 0.95f);
-    SolveDistanceConstraint(P[10], W[10], P[11], W[11], 0.37f, 0.95f);
-    SolveMinDistance(P[8], W[8], P[10], W[10], 0.20f, 0.55f);
-    SolveMaxDistance(P[8], W[8], P[10], W[10], 0.48f, 0.60f);
+    SolveDistanceConstraint(P[0], W[0], P[8], W[8], 0.38f * k, 0.95f);
+    SolveDistanceConstraint(P[8], W[8], P[9], W[9], 0.37f * k, 0.95f);
+    SolveDistanceConstraint(P[0], W[0], P[10], W[10], 0.38f * k, 0.95f);
+    SolveDistanceConstraint(P[10], W[10], P[11], W[11], 0.37f * k, 0.95f);
+    SolveMinDistance(P[8], W[8], P[10], W[10], 0.20f * k, 0.55f);
+    SolveMaxDistance(P[8], W[8], P[10], W[10], 0.48f * k, 0.60f);
 }
 
 void UpdateRagdollHeadOrientation(CrashDummy& dummy)
@@ -481,11 +535,8 @@ void ConfineNodeInsideCabin(
 
 void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
 {
-    const LiveActorFrame initF = ComputeCanonicalInitFrame(actor);
-    const bool hasInitPos = actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes);
-    auto getNodeInitPos = [&](int idx) -> Ogre::Vector3 {
-        return hasInitPos ? actor.ar_initial_node_positions[idx] : actor.ar_nodes[idx].AbsPosition;
-    };
+    const LiveActorFrame initF = TurnToSeat(ComputeCanonicalInitFrame(actor), dummy);
+    auto getNodeInitPos = [&](int idx) { return InitNodePos(actor, idx); };
 
     const Ogre::Vector3 eff = dummy.baseSeatLocal + dummy.manualOffset;
     float cabMinX = 1e9f, cabMaxX = -1e9f;
@@ -506,7 +557,7 @@ void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
         }
     }
 
-    const bool isCabinSeat = (dummy.seatSlot < 4 && dummy.manualOffset.length() < 0.40f);
+    const bool isCabinSeat = (!dummy.customSeat && dummy.manualOffset.length() < 0.40f);
     if (cnt >= 4 && cabRoofY > eff.y + 0.45f)
     {
         dummy.cabMinLocal = Ogre::Vector3(
@@ -526,6 +577,9 @@ void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
         dummy.cabMaxLocal = Ogre::Vector3(eff.x + 0.46f, eff.y + 0.68f, eff.z + 0.42f);
         dummy.hasCabinBounds = isCabinSeat;
     }
+    // The file says where the person sits: the head has room there whatever the nodes suggest.
+    if (dummy.anchorHip)
+        dummy.cabMaxLocal.y = std::max(dummy.cabMaxLocal.y, eff.y + 0.72f * dummy.bodyScale / DUMMY_BODY_SCALE);
 }
 
 void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
@@ -552,15 +606,36 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
         nLoc = cLoc + (hLoc - cLoc) * 0.48f;
     }
 
+    const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
+    if (k != 1.0f || dummy.reclineDeg != 0.0f)
+    {
+        const float a = dummy.reclineDeg * 0.017453293f, cs = std::cos(a), sn = std::sin(a);
+        const Ogre::Vector3 fix = dummy.anchorHip ? pLoc : hLoc;
+        for (Ogre::Vector3* p : {&pLoc, &cLoc, &nLoc, &hLoc})
+        {
+            const Ogre::Vector3 d = (*p - fix) * k;
+            *p = fix + Ogre::Vector3(d.x, d.y * cs + d.z * sn, d.z * cs - d.y * sn);
+        }
+    }
+    const Ogre::Vector3 hip = pLoc - dummy.pelvisSway; // legs start here
+
     dummy.pos[CrashDummy::N_PELVIS] = ToWorld(f, pLoc);
     dummy.pos[CrashDummy::N_CHEST]  = ToWorld(f, cLoc);
     dummy.pos[CrashDummy::N_NECK]   = ToWorld(f, nLoc);
     dummy.pos[CrashDummy::N_HEAD]   = ToWorld(f, hLoc);
 
-    const Ogre::Vector3 lKneeLoc = effLocal + Ogre::Vector3(-0.12f, 0.02f, 0.36f) + dummy.pelvisSway * 0.30f;
-    const Ogre::Vector3 rKneeLoc = effLocal + Ogre::Vector3( 0.12f, 0.02f, 0.36f) + dummy.pelvisSway * 0.30f;
-    const Ogre::Vector3 lFootLoc = effLocal + Ogre::Vector3(-0.12f, -0.31f, 0.50f);
-    const Ogre::Vector3 rFootLoc = effLocal + Ogre::Vector3( 0.12f, -0.31f, 0.50f);
+    const Ogre::Vector3 lKneeLoc = hip + Ogre::Vector3(-0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f;
+    const Ogre::Vector3 rKneeLoc = hip + Ogre::Vector3( 0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f;
+    // A body that grew around the head keeps its feet on the floor of the vehicle.
+    const float footK = dummy.anchorHip ? k : 1.0f;
+    Ogre::Vector3 lFootLoc = effLocal + Ogre::Vector3(-0.12f, -0.31f, 0.50f) * footK;
+    Ogre::Vector3 rFootLoc = effLocal + Ogre::Vector3( 0.12f, -0.31f, 0.50f) * footK;
+    if (dummy.hasFeet)
+    {
+        const Ogre::Vector3 ankle(0.0f, 0.02f, 0.0f);
+        lFootLoc = dummy.feetLocal[0] + dummy.manualOffset + ankle;
+        rFootLoc = dummy.feetLocal[1] + dummy.manualOffset + ankle;
+    }
     dummy.pos[CrashDummy::N_L_KNEE] = ToWorld(f, lKneeLoc);
     dummy.pos[CrashDummy::N_R_KNEE] = ToWorld(f, rKneeLoc);
     dummy.pos[CrashDummy::N_L_FOOT] = ToWorld(f, lFootLoc);
@@ -646,11 +721,185 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
 
 } // namespace
 
+std::vector<SteeringWheelInfo> FindSteeringWheels(const Actor& actor)
+{
+    std::vector<SteeringWheelInfo> out;
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes) return out;
+    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor);
+
+    Ogre::Vector3 eye = canon.origin + canon.up * 0.6f;
+    if (!actor.ar_cinecam_nodes.empty())
+    {
+        const int cam = std::clamp(actor.ar_driver_camera, 0, static_cast<int>(actor.ar_cinecam_nodes.size()) - 1);
+        if (actor.ar_cinecam_nodes[cam] < actor.ar_num_nodes) eye = InitNodePos(actor, actor.ar_cinecam_nodes[cam]);
+    }
+
+    const auto euler = [](const Ogre::Vector3& deg) {
+        return Ogre::Quaternion(Ogre::Degree(deg.z), Ogre::Vector3::UNIT_Z) *
+               Ogre::Quaternion(Ogre::Degree(deg.y), Ogre::Vector3::UNIT_Y) *
+               Ogre::Quaternion(Ogre::Degree(deg.x), Ogre::Vector3::UNIT_X);
+    };
+    int slot = 0;
+    for (size_t pi = 0; pi < actor.ar_prop_defs.size(); ++pi)
+    {
+        // Same order as the prop instances of the renderer
+        const PropDef& pd = actor.ar_prop_defs[pi];
+        const auto loaded = [&](const std::string& mesh) { return actor.ar_loaded_submeshes.count(mesh) != 0; };
+        if (pd.isSteeringWheel && !pd.meshName.empty() && pd.meshName != pd.steerMeshName && loaded(pd.meshName)) ++slot;
+        const std::string& mesh = pd.isSteeringWheel ? pd.steerMeshName : pd.meshName;
+        if (!loaded(mesh)) continue;
+        const int mySlot = slot++;
+
+        Ogre::Quaternion rot = euler(pd.rotDeg);
+        Ogre::Vector3 axis; // in mesh coordinates
+        if (pd.isSteeringWheel)
+        {
+            rot = rot * Ogre::Quaternion(Ogre::Degree(-59.0f), Ogre::Vector3::UNIT_X);
+            axis = Ogre::Vector3::UNIT_Y;
+        }
+        else
+        {
+            const Actor::PropAnimDef* turn = nullptr;
+            if (pi < actor.ar_prop_anims.size())
+                for (const auto& an : actor.ar_prop_anims[pi])
+                    if ((an.source == "steeringwheel" || an.source == "steering") && an.mode.find("rotation") != std::string::npos)
+                        turn = &an;
+            if (!turn) continue;
+            const Ogre::Quaternion rx(Ogre::Degree(pd.rotDeg.x), Ogre::Vector3::UNIT_X), ry(Ogre::Degree(pd.rotDeg.y), Ogre::Vector3::UNIT_Y);
+            axis = turn->mode[0] == 'x' ? Ogre::Vector3::UNIT_X
+                 : turn->mode[0] == 'y' ? rx.Inverse() * Ogre::Vector3::UNIT_Y
+                                        : (ry * rx).Inverse() * Ogre::Vector3::UNIT_Z;
+        }
+        if (pd.refNode >= actor.ar_num_nodes || pd.xNode >= actor.ar_num_nodes || pd.yNode >= actor.ar_num_nodes) continue;
+
+        // ComputeNodeFrameTransform on the undeformed vehicle
+        const Ogre::Vector3 ref = InitNodePos(actor, pd.refNode);
+        const Ogre::Vector3 dx = InitNodePos(actor, pd.xNode) - ref, dy = InitNodePos(actor, pd.yNode) - ref;
+        const Ogre::Vector3 normal = dy.crossProduct(dx).normalisedCopy(), refX = dx.normalisedCopy();
+        const Ogre::Quaternion frame(refX, normal, refX.crossProduct(normal));
+        Ogre::Vector3 pos = ref + dx * pd.offset.x + dy * pd.offset.y + normal * pd.offset.z;
+        if (pd.isSteeringWheel) pos = pos + frame * euler(pd.rotDeg) * pd.steerOffset;
+        rot = frame * rot;
+
+        SteeringWheelInfo w;
+        w.propSlot = mySlot;
+        w.meshName = mesh;
+        w.axis = axis.normalisedCopy();
+        if ((rot * w.axis).dotProduct(eye - pos) < 0.0f) w.axis = -w.axis;
+
+        const auto& surfaces = actor.ar_loaded_submeshes.at(mesh);
+        const auto radial = [&](const Ogre::Vector3& p) { return (p - w.axis * p.dotProduct(w.axis)).length(); };
+        float outer = 0.0f;
+        for (const auto& m : surfaces)
+            for (const auto& p : m.positions) outer = std::max(outer, radial(p));
+        float lo = 1e9f, hi = -1e9f;
+        for (const auto& m : surfaces)
+            for (const auto& p : m.positions)
+                if (radial(p) > outer * 0.90f)
+                {
+                    lo = std::min(lo, p.dotProduct(w.axis));
+                    hi = std::max(hi, p.dotProduct(w.axis));
+                }
+        if (outer < 0.06f || outer > 0.7f) continue;
+        w.center = w.axis * ((lo + hi) * 0.5f);
+        w.radius = outer - std::min(0.014f, outer * 0.08f); // middle of the rim, not its outer edge
+
+        const Ogre::Vector3 axisWorld = rot * w.axis;
+        Ogre::Vector3 up = canon.up - axisWorld * canon.up.dotProduct(axisWorld);
+        if (up.squaredLength() < 1e-4f) up = canon.fwd - axisWorld * canon.fwd.dotProduct(axisWorld); // lies flat
+        w.up = rot.Inverse() * up.normalisedCopy();
+        w.local = ToLocal(canon, pos + rot * w.center);
+        out.push_back(w);
+    }
+    const Ogre::Vector3 eyeLocal = ToLocal(canon, eye);
+    std::sort(out.begin(), out.end(), [&](const auto& a, const auto& b) {
+        return a.local.squaredDistance(eyeLocal) < b.local.squaredDistance(eyeLocal);
+    });
+    return out;
+}
+
+OccupantTransform ComputeOccupantTransform(const Actor& actor)
+{
+    OccupantTransform t{Ogre::Vector3::ZERO, Ogre::Vector3::UNIT_X, Ogre::Vector3::UNIT_Y, Ogre::Vector3::UNIT_Z};
+    if (actor.ar_num_nodes <= 0 || !actor.ar_nodes) return t;
+    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor), now = ComputeOccupantLiveFrame(actor);
+    t.origin = ToWorld(now, ToLocal(canon, Ogre::Vector3::ZERO));
+    t.x = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_X));
+    t.y = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_Y));
+    t.z = ToWorldDir(now, ToLocalDir(canon, Ogre::Vector3::UNIT_Z));
+    return t;
+}
+
+namespace {
+
+// Seats as the file describes them; nothing is guessed.
+std::vector<VehicleSeatInfo> SeatsFromSection(const Actor& actor)
+{
+    std::vector<VehicleSeatInfo> seats;
+    const OccupantSection& s = actor.ar_occupants;
+    const LiveActorFrame canon = ComputeCanonicalInitFrame(actor);
+    const auto wheels = FindSteeringWheels(actor);
+    int next = 1; // slot 0 is always the driver
+    for (const OccupantSeat& o : s.seats)
+    {
+        if (o.driver && s.driverOff) continue;
+        VehicleSeatInfo info;
+        info.slot = o.driver ? 0 : next++;
+        info.label = o.name;
+        info.localPos = ToLocal(canon, o.hip);
+        info.fromSection = true;
+        info.isDriver = o.driver;
+        info.yawDeg = o.yaw;
+        info.reclineDeg = o.recline;
+        info.scale = o.scale;
+        info.isSingleSeatCab = s.seats.size() == 1;
+        info.hasFeet = o.hasLegs;
+        if (o.hasLegs)
+            for (int i = 0; i < 2; ++i) info.feetLocal[i] = ToLocal(canon, o.legs[i]);
+        if (o.wheel == OccupantSeat::WHEEL_MANUAL)
+        {
+            info.hasSteeringWheel = true;
+            info.steerLocal = ToLocal(canon, o.wheelCenter);
+        }
+        else if (o.wheel == OccupantSeat::WHEEL_AUTO && !wheels.empty())
+        {
+            info.hasSteeringWheel = true;
+            info.steerLocal = wheels.front().local;
+        }
+        if (info.hasFeet && o.yaw != 0.0f)
+        {
+            // Feet are drawn in the turned frame of the seat
+            CrashDummy d;
+            d.baseSeatLocal = info.localPos;
+            d.yawDeg = o.yaw;
+            const LiveActorFrame turned = TurnToSeat(canon, d);
+            for (int i = 0; i < 2; ++i) info.feetLocal[i] = ToLocal(turned, o.legs[i]);
+        }
+        seats.push_back(info);
+    }
+    return seats;
+}
+
+} // namespace
+
+bool VehicleWantsDriver(const Actor& actor)
+{
+    const OccupantSection& s = actor.ar_occupants;
+    if (s.found)
+        return !s.driverOff && std::any_of(s.seats.begin(), s.seats.end(), [](const OccupantSeat& o) { return o.driver; });
+    if (actor.ar_cinecam_nodes.empty()) return false;
+    std::string ext = actor.m_src_filename.substr(std::min(actor.m_src_filename.size(), actor.m_src_filename.find_last_of('.')));
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext != ".trailer" && ext != ".load";
+}
+
 std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor)
 {
     std::vector<VehicleSeatInfo> seats;
     if (actor.ar_num_nodes <= 0 || !actor.ar_nodes)
         return seats;
+    if (actor.ar_occupants.found)
+        return SeatsFromSection(actor);
 
     const LiveActorFrame initF = ComputeCanonicalInitFrame(actor);
     const bool hasInitPos = actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes);
@@ -733,40 +982,14 @@ std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor)
         driverEyeLocal.z - 0.06f);
 
     Ogre::Vector3 steerLocal(driverPelvis.x, driverPelvis.y + 0.28f, driverPelvis.z + 0.44f);
-    for (size_t pi = 0; pi < actor.ar_prop_defs.size(); ++pi)
+    // Without a wheel within reach the hands rest on the knees.
+    bool hasWheel = false;
+    for (const auto& w : FindSteeringWheels(actor))
     {
-        const auto& pd = actor.ar_prop_defs[pi];
-        bool isSteer = pd.isSteeringWheel;
-        if (!isSteer && pi < actor.ar_prop_anims.size())
-        {
-            for (const auto& an : actor.ar_prop_anims[pi])
-                if (an.source == "steeringwheel") { isSteer = true; break; }
-        }
-        if (isSteer && pd.refNode < actor.ar_num_nodes && pd.xNode < actor.ar_num_nodes && pd.yNode < actor.ar_num_nodes)
-        {
-            const Ogre::Vector3 pRef = getNodeInitPos(pd.refNode);
-            Ogre::Vector3 axX = getNodeInitPos(pd.xNode) - pRef;
-            Ogre::Vector3 axY = getNodeInitPos(pd.yNode) - pRef;
-            if (axX.squaredLength() > 1e-5f && axY.squaredLength() > 1e-5f)
-            {
-                axX.normalise();
-                axY.normalise();
-                Ogre::Vector3 axZ = axX.crossProduct(axY).normalisedCopy();
-                axY = axZ.crossProduct(axX).normalisedCopy();
-                const Ogre::Vector3 sWorld = pRef + axX * pd.offset.x + axY * pd.offset.y + axZ * pd.offset.z;
-                const Ogre::Vector3 cand = ToLocal(initF, sWorld);
-                if (std::abs(cand.x - driverPelvis.x) <= 0.24f &&
-                    cand.y >= driverPelvis.y + 0.04f && cand.y <= driverPelvis.y + 0.52f &&
-                    cand.z >= driverPelvis.z + 0.22f && cand.z <= driverPelvis.z + 0.68f)
-                {
-                    steerLocal = Ogre::Vector3(
-                        std::clamp(cand.x, driverPelvis.x - 0.14f, driverPelvis.x + 0.14f),
-                        std::clamp(cand.y, driverPelvis.y + 0.10f, driverPelvis.y + 0.42f),
-                        std::clamp(cand.z, driverPelvis.z + 0.28f, driverPelvis.z + 0.52f));
-                    break;
-                }
-            }
-        }
+        if (w.local.distance(driverPelvis + Ogre::Vector3(0.0f, 0.36f, 0.0f)) > 0.95f || w.local.z < driverPelvis.z + 0.05f) continue;
+        hasWheel = true;
+        steerLocal = w.local;
+        break;
     }
 
     VehicleSeatInfo drv;
@@ -774,7 +997,8 @@ std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor)
     drv.label = "Driver";
     drv.localPos = driverPelvis;
     drv.isSingleSeatCab = isSingleSeat;
-    drv.hasSteeringWheel = true;
+    drv.hasSteeringWheel = hasWheel;
+    drv.isDriver = true;
     drv.steerLocal = steerLocal;
     seats.push_back(drv);
 
@@ -865,7 +1089,7 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.smoothedWorldAccel = Ogre::Vector3::ZERO;
     dummy.hasPrevCarVel = true;
 
-    const LiveActorFrame f = ComputeLiveActorFrame(actor);
+    const LiveActorFrame f = SeatFrame(dummy, actor);
     ComposeSeatedNodes(dummy, actor, f);
 
     const float initDt = 1.0f / 120.0f;
@@ -898,7 +1122,7 @@ void StepCrashDummy(
     // =========================================================================
     if (hasHost && !dummy.ejected && !dummy.ragdollInCabin)
     {
-        const LiveActorFrame f = ComputeLiveActorFrame(*hostActor);
+        const LiveActorFrame f = SeatFrame(dummy, *hostActor);
         const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
         const Ogre::Vector3 preImpactVel = dummy.hasPrevCarVel ? dummy.prevCarVel : carVel;
 
@@ -974,10 +1198,11 @@ void StepCrashDummy(
                 dummy.ejected = true;
                 dummy.ejectExitTimer = 0.24f;
                 const float kickMag = std::clamp(std::max(fwdDecelG, peakSampleG) * 0.85f, 4.5f, 16.5f);
-                Ogre::Vector3 ejectDir = hostExploded ? (f.up * 0.85f + f.fwd * 0.45f) : (f.fwd * 0.82f + f.up * 0.57f);
+                const Ogre::Vector3 ahead = ComputeLiveActorFrame(*hostActor).fwd; // not where the seat faces
+                Ogre::Vector3 ejectDir = hostExploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
                 ejectDir.normalise();
                 const Ogre::Vector3 launchVel = preImpactVel + ejectDir * kickMag;
-                const Ogre::Vector3 exitNudge = f.up * 0.14f + f.fwd * 0.16f;
+                const Ogre::Vector3 exitNudge = f.up * 0.14f + ahead * 0.16f;
                 for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
                 {
                     dummy.pos[i] += exitNudge;
@@ -1038,7 +1263,7 @@ void StepCrashDummy(
     // =========================================================================
     if (hasHost && dummy.ragdollInCabin && !dummy.ejected)
     {
-        const LiveActorFrame f = ComputeLiveActorFrame(*hostActor);
+        const LiveActorFrame f = SeatFrame(dummy, *hostActor);
         const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
         dummy.seatWorldPos = ToWorld(f, dummy.baseSeatLocal + dummy.manualOffset);
 

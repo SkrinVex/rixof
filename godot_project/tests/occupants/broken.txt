@@ -1,0 +1,14 @@
+; Every bad line is skipped with its number, the rest still counts.
+occupants
+version 1
+sofa red
+grip L 9
+seat driver driver 0, 1, 0, 10, 0, 0.92
+seat second driver 0, 1, 0, 10, 0, 0.92
+wheel auto
+grip L 3
+grip R 2.5
+regrip L cw 7 11
+regrip R ccw 0.5 4.5
+hands behind
+end

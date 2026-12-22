@@ -3700,8 +3700,10 @@ int RoRWorld::SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin)
     const Actor* a = GetActorAt(actorIdx);
     if (!a) return -1;
 
-    // Replace existing dummy occupying the same (actorIdx, seatSlot) if any (except custom slot >= 4)
-    if (seatSlot >= 0 && seatSlot < 4)
+    // Replace whoever sits there. Places the vehicle does not have (4 and up) are set by hand and may repeat.
+    const auto seats = DetectVehicleSeats(*a);
+    const bool known = std::any_of(seats.begin(), seats.end(), [&](const VehicleSeatInfo& s) { return s.slot == seatSlot; });
+    if (known || (seatSlot >= 0 && seatSlot < 4))
     {
         for (auto it = m_dummies.begin(); it != m_dummies.end(); )
         {
@@ -3712,11 +3714,9 @@ int RoRWorld::SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin)
         }
     }
 
-    // Cap total dummies to keep mobile FPS locked high
-    if (m_dummies.size() >= 12)
+    if (m_dummies.size() >= CrashDummy::MAX_COUNT)
         return -1;
 
-    const auto seats = DetectVehicleSeats(*a);
     VehicleSeatInfo chosen;
     bool found = false;
     for (const auto& s : seats)
@@ -3730,6 +3730,8 @@ int RoRWorld::SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin)
             chosen = seats[0];
             chosen.slot = seatSlot;
             chosen.hasSteeringWheel = false;
+            chosen.isDriver = false;
+            chosen.hasFeet = false;
             if (seatSlot == 1)
             {
                 chosen.label = "Passenger";
@@ -3770,6 +3772,15 @@ int RoRWorld::SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin)
     d.hasSteeringWheel = chosen.hasSteeringWheel;
     d.steerLocal = chosen.steerLocal;
     d.stayInCabin = stayInCabin;
+    d.isDriver = chosen.isDriver;
+    d.customSeat = !known && seatSlot >= 4;
+    d.anchorHip = chosen.fromSection;
+    d.yawDeg = chosen.yawDeg;
+    d.reclineDeg = chosen.reclineDeg;
+    d.bodyScale = chosen.scale;
+    d.hasFeet = chosen.hasFeet;
+    d.feetLocal[0] = chosen.feetLocal[0];
+    d.feetLocal[1] = chosen.feetLocal[1];
     SeatCrashDummy(d, *a);
     m_dummies.push_back(d);
     return d.id;
@@ -3853,6 +3864,24 @@ bool RoRWorld::SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset)
                 SeatCrashDummy(d, *a);
             return true;
         }
+    }
+    return false;
+}
+
+bool RoRWorld::SetDummyBody(int dummyId, float scale, float reclineDeg, const Ogre::Vector3& seatShift)
+{
+    for (auto& d : m_dummies)
+    {
+        if (d.id != dummyId) continue;
+        const Actor* a = GetActorAt(d.actorIdx);
+        if (!a) return false;
+        const auto seats = DetectVehicleSeats(*a);
+        for (const auto& s : seats)
+            if (s.slot == d.seatSlot && !d.customSeat) d.baseSeatLocal = s.localPos + seatShift;
+        d.bodyScale = std::clamp(scale, 0.4f, 1.5f);
+        d.reclineDeg = std::clamp(reclineDeg, -90.0f, 90.0f);
+        if (!d.ejected && !d.ragdollInCabin) SeatCrashDummy(d, *a);
+        return true;
     }
     return false;
 }

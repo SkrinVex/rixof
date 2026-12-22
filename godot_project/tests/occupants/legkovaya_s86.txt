@@ -1,0 +1,16 @@
+; Дописать в самый конец kurogane_s86_*.truck, ПОСЛЕ строки end.
+; Числа посчитаны от cinecam и руля этой машины, глазами в игре не подгонялись.
+occupants
+version 1
+seat driver driver -0.258, 0.431, -0.366, 16, 0, 0.92
+wheel auto 0.175
+grip L 9.25
+grip R 2.75
+regrip L cw 11.6 7.6
+regrip L ccw 7.0 11.0
+regrip R cw 5.0 1.0
+regrip R ccw 0.4 4.4
+regrip_time 0.22 0.045
+seat front passenger -0.258, 0.431, 0.366, 18, 0, 0.92
+hands knees
+end

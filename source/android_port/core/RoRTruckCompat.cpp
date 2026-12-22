@@ -121,6 +121,7 @@ const TruckKeywordInfo kKeywords[] = {
     // ---- interior / cameras
     {"props",                        K::Block,     S::Supported,     "interior",   ""},
     {"prop_camera_mode",             K::Directive, S::Supported,     "interior",   ""},
+    {"occupants",                    K::Block,     S::Supported,     "interior",   ""},
     {"cinecam",                      K::Block,     S::Supported,     "interior",   ""},
     {"cameras",                      K::Block,     S::Supported,     "interior",   ""},
     {"camerarail",                   K::Block,     S::Supported,     "interior",   ""},
@@ -774,6 +775,18 @@ void Actor::FinalizeTruckMetadata(int numCollisionBoxes)
         ar_compat.Downgrade("add_animation", CompatStatus::Partial, "modes ignored: " + joinList(ar_compat.propAnimModesMissing));
     if (!ar_compat.animatorOptionsMissing.empty())
         ar_compat.Downgrade("animators", CompatStatus::Partial, "options/sources not supported: " + joinList(ar_compat.animatorOptionsMissing));
+    if (ar_occupants.found)
+    {
+        CompatKeywordEntry& e = ar_compat.Touch("occupants");
+        e.count = 1;
+        e.entries = static_cast<int>(ar_occupants.seats.size());
+        std::string notes;
+        if (ar_occupants.version > 1)
+            notes = "version " + std::to_string(ar_occupants.version) + " is newer than this build reads";
+        for (const auto& i : ar_occupants.issues)
+            notes += (notes.empty() ? "" : "; ") + (i.line > 0 ? "line " + std::to_string(i.line) + ": " : std::string()) + i.text;
+        if (!notes.empty()) ar_compat.Downgrade("occupants", CompatStatus::Partial, notes);
+    }
     if (!ar_compat.requestedConfigFound && !ar_compat.requestedConfig.empty())
     {
         const char* kw = ar_compat.Find("sectionconfig") ? "sectionconfig" : "section";

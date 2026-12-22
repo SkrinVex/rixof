@@ -1,0 +1,13 @@
+; Автобус: водитель и пассажиры. Сколько строк seat, столько и мест, парсер ничего не угадывает.
+; Числа условные.
+occupants
+version 1
+seat driver driver -3.900, 1.350, 0.750, 5, 0, 0.95
+wheel -4.350, 1.650, 0.750, 60, 0.230, 900
+seat r1a passenger -2.200, 1.400, 0.900, 10, 0, 0.92
+hands knees
+seat r1b passenger -2.200, 1.400, 0.450, 10, 0, 0.92
+hands knees
+seat back1 passenger 3.600, 1.500, 0.000, 10, 180, 0.92
+hands knees
+end

@@ -363,6 +363,9 @@ public:
     Dictionary raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir, double max_dist, const PackedInt32Array& skip) const;
 
     // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
+    Dictionary get_occupants_for(int actor_idx) const;
+    PackedFloat32Array get_command_values_for(int actor_idx, const PackedInt32Array& keys) const;
+    bool set_dummy_body(int dummy_id, double scale, double recline_deg, const Vector3& seat_shift);
     Array get_vehicle_seats_for(int actor_idx) const;
     int spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin = true);
     bool remove_dummy(int dummy_id);

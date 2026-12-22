@@ -1,0 +1,392 @@
+{
+ "avtobus.txt": {
+  "version": 1,
+  "driver": "auto",
+  "attach": null,
+  "seats": [
+   {
+    "id": "driver",
+    "role": "driver",
+    "hip": [
+     -3.9,
+     1.35,
+     0.75
+    ],
+    "recline": 5.0,
+    "yaw": 0.0,
+    "scale": 0.95,
+    "hands": null,
+    "wheel": {
+     "center": [
+      -4.35,
+      1.65,
+      0.75
+     ],
+     "tilt": 60.0,
+     "radius": 0.23,
+     "turn": 900.0
+    },
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   },
+   {
+    "id": "r1a",
+    "role": "passenger",
+    "hip": [
+     -2.2,
+     1.4,
+     0.9
+    ],
+    "recline": 10.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": "knees",
+    "wheel": null,
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   },
+   {
+    "id": "r1b",
+    "role": "passenger",
+    "hip": [
+     -2.2,
+     1.4,
+     0.45
+    ],
+    "recline": 10.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": "knees",
+    "wheel": null,
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   },
+   {
+    "id": "back1",
+    "role": "passenger",
+    "hip": [
+     3.6,
+     1.5,
+     0.0
+    ],
+    "recline": 10.0,
+    "yaw": 180.0,
+    "scale": 0.92,
+    "hands": "knees",
+    "wheel": null,
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   }
+  ]
+ },
+ "bez_voditelya.txt": {
+  "version": 1,
+  "driver": "off",
+  "attach": null,
+  "seats": []
+ },
+ "buldozer_s_rulem.txt": {
+  "version": 1,
+  "driver": "auto",
+  "attach": null,
+  "seats": [
+   {
+    "id": "driver",
+    "role": "driver",
+    "hip": [
+     0.1,
+     1.45,
+     0.0
+    ],
+    "recline": 8.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": null,
+    "wheel": {
+     "center": [
+      -0.42,
+      1.8,
+      0.0
+     ],
+     "tilt": 35.0,
+     "radius": 0.2,
+     "turn": 900.0
+    },
+    "levers": {
+     "blade": {
+      "side": "R",
+      "axes": [
+       {
+        "knob": [
+         -0.15,
+         1.78,
+         -0.35
+        ],
+        "pivot": [
+         -0.15,
+         1.5,
+         -0.35
+        ],
+        "axis": [
+         0.0,
+         0.0,
+         1.0
+        ],
+        "deg": 20.0,
+        "keys": [
+         1,
+         2
+        ]
+       }
+      ]
+     }
+    },
+    "grip": {
+     "L": 9.5,
+     "R": 2.5
+    },
+    "regrip": {},
+    "lever_return": 1.2
+   }
+  ]
+ },
+ "ekskavator.txt": {
+  "version": 1,
+  "driver": "auto",
+  "attach": [
+   12,
+   13,
+   14
+  ],
+  "seats": [
+   {
+    "id": "driver",
+    "role": "driver",
+    "hip": [
+     0.1,
+     1.45,
+     0.0
+    ],
+    "recline": 8.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": null,
+    "wheel": null,
+    "levers": {
+     "left": {
+      "side": "L",
+      "axes": [
+       {
+        "knob": [
+         -0.25,
+         1.72,
+         0.3
+        ],
+        "pivot": [
+         -0.25,
+         1.5,
+         0.3
+        ],
+        "axis": [
+         0.0,
+         0.0,
+         1.0
+        ],
+        "deg": 18.0,
+        "keys": [
+         1,
+         2
+        ]
+       },
+       {
+        "knob": [
+         -0.25,
+         1.72,
+         0.3
+        ],
+        "pivot": [
+         -0.25,
+         1.5,
+         0.3
+        ],
+        "axis": [
+         1.0,
+         0.0,
+         0.0
+        ],
+        "deg": 18.0,
+        "keys": [
+         3,
+         4
+        ]
+       }
+      ]
+     },
+     "right": {
+      "side": "R",
+      "axes": [
+       {
+        "knob": [
+         -0.25,
+         1.72,
+         -0.3
+        ],
+        "pivot": [
+         -0.25,
+         1.5,
+         -0.3
+        ],
+        "axis": [
+         0.0,
+         0.0,
+         1.0
+        ],
+        "deg": 18.0,
+        "keys": [
+         5,
+         6
+        ]
+       },
+       {
+        "knob": [
+         -0.25,
+         1.72,
+         -0.3
+        ],
+        "pivot": [
+         -0.25,
+         1.5,
+         -0.3
+        ],
+        "axis": [
+         1.0,
+         0.0,
+         0.0
+        ],
+        "deg": 18.0,
+        "keys": [
+         7,
+         8
+        ]
+       }
+      ]
+     }
+    },
+    "grip": {},
+    "regrip": {},
+    "legs": {
+     "L": [
+      -0.45,
+      1.08,
+      0.12
+     ],
+     "R": [
+      -0.45,
+      1.08,
+      -0.12
+     ]
+    }
+   }
+  ]
+ },
+ "legkovaya_s86.txt": {
+  "version": 1,
+  "driver": "auto",
+  "attach": null,
+  "seats": [
+   {
+    "id": "driver",
+    "role": "driver",
+    "hip": [
+     -0.258,
+     0.431,
+     -0.366
+    ],
+    "recline": 16.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": null,
+    "wheel": {
+     "auto": true,
+     "radius": 0.175
+    },
+    "levers": {},
+    "grip": {
+     "L": 9.25,
+     "R": 2.75
+    },
+    "regrip": {
+     "L": {
+      "cw": [
+       11.6,
+       7.6
+      ],
+      "ccw": [
+       7.0,
+       11.0
+      ]
+     },
+     "R": {
+      "cw": [
+       5.0,
+       1.0
+      ],
+      "ccw": [
+       0.4,
+       4.4
+      ]
+     }
+    },
+    "regrip_time": [
+     0.22,
+     0.045
+    ]
+   },
+   {
+    "id": "front",
+    "role": "passenger",
+    "hip": [
+     -0.258,
+     0.431,
+     0.366
+    ],
+    "recline": 18.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": "knees",
+    "wheel": null,
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   }
+  ]
+ },
+ "unitaz_na_kolesah.txt": {
+  "version": 1,
+  "driver": "auto",
+  "attach": null,
+  "seats": [
+   {
+    "id": "driver",
+    "role": "driver",
+    "hip": [
+     0.0,
+     0.48,
+     0.0
+    ],
+    "recline": 0.0,
+    "yaw": 0.0,
+    "scale": 0.92,
+    "hands": "knees",
+    "wheel": null,
+    "levers": {},
+    "grip": {},
+    "regrip": {}
+   }
+  ]
+ }
+}
