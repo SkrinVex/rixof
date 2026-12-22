@@ -1152,13 +1152,8 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
             const Vector3 vt = velocity - Vnormal * normal;
             Vector3 slip = vt;
             const float slipv = slip.normalise();
-            float Greaction = Freaction * gm->strength * node->friction_coef *
+            const float Greaction = Freaction * gm->strength * node->friction_coef *
                                     (node->nd_tyre_node ? node->nd_axle_grip * TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
-            if (node->nd_tyre_node && node->nd_side_grip != 1.f)
-            {
-                const float side = std::min(1.f, node->nd_lateral_speed / std::max(slipv, .5f));
-                Greaction *= 1.f - (1.f - node->nd_side_grip) * side * side;
-            }
             const float msGreaction = gm->ms * Greaction;
 
             if (dt > 1e-6f && Greaction > 0.0f)

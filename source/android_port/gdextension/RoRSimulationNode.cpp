@@ -197,9 +197,6 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_brake", "value"), &RoRSimulationNode::set_brake);
     ClassDB::bind_method(D_METHOD("set_steering", "value", "source"), &RoRSimulationNode::set_steering, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_steering_sensitivity", "value"), &RoRSimulationNode::set_steering_sensitivity);
-    ClassDB::bind_method(D_METHOD("set_drift_mode_for", "actor_idx", "on"), &RoRSimulationNode::set_drift_mode_for);
-    ClassDB::bind_method(D_METHOD("get_drift_mode_for", "actor_idx"), &RoRSimulationNode::get_drift_mode_for);
-    ClassDB::bind_method(D_METHOD("can_drift_for", "actor_idx"), &RoRSimulationNode::can_drift_for);
     ClassDB::bind_method(D_METHOD("set_reverse", "reverse"), &RoRSimulationNode::set_reverse);
     ClassDB::bind_method(D_METHOD("toggle_reverse"), &RoRSimulationNode::toggle_reverse);
     ClassDB::bind_method(D_METHOD("set_parking_brake", "engaged"), &RoRSimulationNode::set_parking_brake);
@@ -3132,26 +3129,6 @@ void RoRSimulationNode::set_steering_sensitivity(double value)
     if (auto* a = m_world.GetActor()) a->ar_steering_sensitivity = static_cast<float>(value);
 }
 
-void RoRSimulationNode::set_drift_mode_for(int actor_idx, bool on)
-{
-    sync_step();
-    if (auto* a = m_world.GetActorAt(actor_idx)) a->SetDriftMode(on);
-}
-
-bool RoRSimulationNode::can_drift_for(int actor_idx) const
-{
-    sync_step();
-    const auto* a = m_world.GetActorAt(actor_idx);
-    return a && a->CanDrift();
-}
-
-bool RoRSimulationNode::get_drift_mode_for(int actor_idx) const
-{
-    sync_step();
-    const auto* a = m_world.GetActorAt(actor_idx);
-    return a && a->GetDriftMode();
-}
-
 void RoRSimulationNode::set_reverse(bool reverse)
 {
     sync_step();
@@ -5494,8 +5471,6 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
         d["fog_lights"] = (a && a->HasIgnitionContact() && hasFog && a->ar_fog_lights_on);
         d["beacons"] = (a && a->HasIgnitionContact() && hasBeacons && a->ar_beacons_on);
     }
-    if (a && a->GetDriftMode())
-        d["slip_angle_deg"] = a->GetSlipAngleDeg();
     d["wheel_slip"] = tires.slip;
     d["wheel_speed_kmh"] = a ? static_cast<double>(std::fabs(a->ar_wheel_speed) * 3.6f) : 0.0;
     d["grounded_wheels"] = tires.grounded;
@@ -5701,9 +5676,6 @@ Dictionary RoRSimulationNode::get_chassis_telemetry_for(int actor_idx) const
     d["brake"] = static_cast<double>(a->ar_brake);
     d["steer_input"] = static_cast<double>(a->ar_hydro_dir_state);
     d["slip_angle_deg"] = static_cast<double>(a->GetSlipAngleDeg());
-    d["drift_mode"] = a->GetDriftMode();
-    d["drift_throttle_factor"] = static_cast<double>(a->GetDriftThrottleFactor());
-    d["drift_steer_correction"] = static_cast<double>(a->GetDriftSteerCorrection());
     d["front_weight_pct"] = static_cast<double>(frontPct);
     d["rear_weight_pct"] = static_cast<double>(100.0f - frontPct);
     d["ride_height_m"] = static_cast<double>(rideHeightM);

@@ -968,8 +968,7 @@
      ],
      "start_sound": null
     }
-   },
-   "drift_mode": false
+   }
   },
   {
    "id": "kurogane_s13_drift",
@@ -1454,8 +1453,7 @@
      ],
      "start_sound": null
     }
-   },
-   "drift_mode": true
+   }
   }
  ]
 }

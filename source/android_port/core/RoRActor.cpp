@@ -119,7 +119,6 @@ void Actor::SoftReset()
     InvalidateInterCollisionRates();
     SetSteering(0.0f);
     ar_hydro_dir_state = 0.0f;
-    ResetDriftState();
     ar_brake = 0.0f;
     ar_cc_enabled = false;
     ar_cc_integral = 0.0f;

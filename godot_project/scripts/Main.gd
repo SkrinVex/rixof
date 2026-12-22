@@ -19,7 +19,6 @@ const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
-var drift_mode := preload("res://scripts/main/DriftMode.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
@@ -1729,7 +1728,6 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	dash_gauges.redline_rpm = redline
 	dash_gauges.max_rpm = max_disp
 	cabin_items.restore(active_idx)
-	drift_mode.restore(active_idx)
 
 	cam_orbit_dist = float(entry.get("cam_dist", 5.5))
 	cockpit_index = 0
@@ -2722,7 +2720,6 @@ func _toggle_custom_particles() -> void:
 func _sync_radial_state() -> void:
 	radial_menu.set_freecam_mode(camera_mode == View.FREE)
 	radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
-	radial_menu.set_drift_mode(drift_mode.available(), drift_mode.is_on())
 	var cpls: Array = sim_node.get_coupler_infos()
 	var my_cpl_cnt := 0
 	var locked_cnt := 0
@@ -3231,7 +3228,7 @@ func _update_touch_controls_visibility() -> void:
 	if (photo_mode_active or camera_mode == View.FREE) and dummies_panel != null:
 		dummies_panel.visible = false
 
-func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int = -1, brk_b: int = -1, drift: float = 0.0) -> void:
+func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int = -1, brk_b: int = -1) -> void:
 	if status_pill == null:
 		return
 	if vname.is_empty() and sim_node != null and sim_node.get_vehicle_count() > 0:
@@ -3243,8 +3240,6 @@ func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int =
 		def_b = int(td.get("deformed_beams", 0))
 		brk_b = int(td.get("broken_beams", 0))
 	var parts: Array[String] = []
-	if absf(drift) >= 5.0:
-		parts.append(Loc.t("DRIFT", "ДРИФТ") + " %d°" % roundi(absf(drift)))
 	if show_vehicle_name and not vname.is_empty():
 		parts.append(vname)
 	if show_fps_counter:
@@ -3937,9 +3932,6 @@ func _on_radial_action(action_id: String) -> void:
 			if not node_grab_mode:
 				_end_node_grab()
 			_show_hud_toast("NODE GRABBER: ON (Drag car to pull)" if node_grab_mode else "NODE GRABBER: OFF")
-		"drift_mode":
-			drift_mode.toggle()
-			_sync_radial_state()
 		"cruise":
 			sim_node.toggle_cruise_control()
 			var cc: Dictionary = sim_node.get_cruise_control_state()
@@ -6195,8 +6187,7 @@ func _process(delta: float) -> void:
 		if _damage_poll_counter >= 6:
 			_damage_poll_counter = 0
 			damage_diagram.set_damage_zones(sim_node.get_damage_zones())
-			var drift := float(t.get("slip_angle_deg", 0.0)) # only sent in drift mode
-			_update_status_pill_display(vname, fps, def_b, brk_b, drift)
+			_update_status_pill_display(vname, fps, def_b, brk_b)
 			_update_xray_telemetry_hud()
 			if profiler_panel != null:
 				var show_prof := (profiler_overlay_enabled or developer_mode) and (not photo_mode_active)
@@ -7082,8 +7073,6 @@ func open_configurator() -> void:
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
 	var paint_info := vehicle_paint_info(ai)
 	configurator_ui.open_for_vehicle({
-		"can_drift": drift_mode.available(),
-		"drift": drift_mode.is_on(),
 		"paint_mode": str(paint_info["mode"]),
 		"paint_reason": str(paint_info.get("reason", "")),
 		"skins": paint_info.get("skins", []),

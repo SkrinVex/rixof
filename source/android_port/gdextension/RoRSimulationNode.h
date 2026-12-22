@@ -214,9 +214,6 @@ public:
     void set_brake(double value);
     void set_steering(double value, int source = 0);
     void set_steering_sensitivity(double value);
-    void set_drift_mode_for(int actor_idx, bool on);
-    bool get_drift_mode_for(int actor_idx) const;
-    bool can_drift_for(int actor_idx) const;
     void set_reverse(bool reverse);
     void toggle_reverse();
     void set_parking_brake(bool engaged);

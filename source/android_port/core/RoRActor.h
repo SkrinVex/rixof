@@ -615,14 +615,7 @@ public:
     const MechanismProbeResult& GetMechanismProbe() const;
     bool  HasMechanismProbe() const { return m_mech_probe != nullptr; }
 
-    // Drift mode: turns any car into a drift build (rear drive with a locked axle, enough power for its weight,
-    // more steering lock, tyres that slide sideways). Steering and the slide angle are up to the player.
-    void  SetDriftMode(bool on);
-    bool  CanDrift() const;
-    bool  GetDriftMode() const { return m_drift_on; }
     float GetSlipAngleDeg() const;
-    float GetDriftThrottleFactor() const { return m_drift_throttle_factor; }
-    float GetDriftSteerCorrection() const { return m_drift_steer_corr; }
     void  UpdatePhysicsOrigin();
     void  CalcNodeConnectivityGraph();
 
@@ -917,26 +910,6 @@ public:
     std::string                     m_src_torque_models;
     std::string                     m_src_inertia_models;
     mutable std::shared_ptr<MechanismProbeResult> m_mech_probe;
-    // Drift mode state (see SetDriftMode)
-    bool                            m_drift_on = false;
-    float                           m_drift_player_state = 0.0f;   // steering state of the player's own input pipeline
-    float                           m_drift_steer_corr = 0.0f;     // what the drift mode adds to it (steering units)
-    float                           m_drift_throttle_factor = 1.0f;
-    float                           m_drift_applied_acc = -1.0f;
-    float                           m_drift_gas = 0.0f;            // the player's pedal, filtered
-    float                           m_drift_gas_slow = 0.0f;       // and over a longer time, to tell a lift from coasting
-    float                           m_drift_shift = 0.0f;          // 0..1, weight thrown forward by a lift or the brake
-    float                           m_drift_beta_deg = 0.0f;
-    float                           m_drift_beta_prev = 0.0f;
-    float                           m_drift_beta_rate = 0.0f;      // deg/s, filtered
-    float                           m_drift_yaw_accel = 0.0f;
-    float                           m_drift_contact = 0.0f;        // s left of "wheels on the ground"
-    float                           m_drift_lock_rad = 0.55f;      // stock wheel angle at full steering, learned from the wheels
-    float                           m_drift_lock_mul = 1.0f;       // extra lock of the drift build
-    float                           m_drift_power = 1.0f;
-    unsigned                        m_drift_tick = 0;
-    bool                            m_wheel_front[MAX_WHEELS] = {};
-    std::vector<WheelPropulsion>    m_stock_propulsion;
     bool                            ar_headlights_on = false;
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
@@ -1140,16 +1113,6 @@ private:
     void CalcSnowResistance(Collisions* collisions);
     void CalcShocks(bool doUpdate, int num_steps);
     void UpdateSteering();
-    void UpdatePlayerSteering();
-    void UpdateDrift();
-    void ApplyDriftYaw(float acceleration);
-    void ApplyDriftDrive();
-    // Drift tyres pull and brake as usual but slide sideways easily. The front ones hold less: the car doesn't spin
-    // by itself, and the gas, which takes sideways grip from the rear, opens and closes the slide.
-    float DriftSideGrip(bool front) const { return m_drift_on ? (front ? .52f : .76f) : 1.f; }
-    void ResetDriftState();
-    void ComputeSlip(float& betaDeg, float& speed) const;
-    void ApplyDriftThrottle();
     void UpdateCruiseControl(bool doUpdate);
     void ApplySpeedLimiter();
     void CalcHydros();

@@ -1017,7 +1017,6 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     if (ar_engine)
     {
         UpdateCruiseControl(doUpdate);
-        if (m_drift_on) ApplyDriftThrottle();
         ApplySpeedLimiter();
         const float engDt = dt * 0.125f;
         for (int es = 0; es < 8; ++es)
@@ -1033,7 +1032,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     const float absFwdSpeed = std::fabs(fwdSpeed);
 
     // Realistic speed-sensitive steering angle (36 deg low speed -> 20 deg highway, zero artificial drift assist)
-    const float maxSteerRad = m_drift_on ? .87f : Math::Clamp(0.62f / (1.0f + absFwdSpeed * 0.018f), 0.34f, 0.62f);
+    const float maxSteerRad = Math::Clamp(0.62f / (1.0f + absFwdSpeed * 0.018f), 0.34f, 0.62f);
     const float targetSteerRad = ar_hydro_dir_state * maxSteerRad * m_handling.steeringLock;
 
     Vector3 fTotal(0.0f, m_lite.mass * gravity, 0.0f);
@@ -1043,7 +1042,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     for (const auto& lw : m_lite.wheels)
         if (lw.isDriven) ++numDriven;
     float engineWheelTorque = (ar_engine && ar_engine->isRunning())
-        ? ar_engine->getTorque() * m_tune_power_mul * (m_drift_on ? m_drift_power : 1.f) * (1.0f - 0.30f * m_lite.dmgEngine)
+        ? ar_engine->getTorque() * m_tune_power_mul * (1.0f - 0.30f * m_lite.dmgEngine)
         : 0.0f;
     if (m_has_axles_section)
         engineWheelTorque *= 2.0f;
@@ -1204,7 +1203,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         muSurf *= lw.isFront ? m_handling.frontGrip : m_handling.rearGrip;
         const float muLong = muSurf * 1.18f * m_tune_grip_mul;
         // Normal planted road tire grip (crisp radial turn-in, planted rear; only slides on handbrake or loose dirt/sand!)
-        const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f)) * DriftSideGrip(lw.isFront);
+        const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f));
 
         // Longitudinal force: engine drive + braking + rolling resistance
         float fLong = 0.0f;
