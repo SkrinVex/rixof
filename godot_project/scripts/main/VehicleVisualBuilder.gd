@@ -1136,6 +1136,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var p_cam_mode := int(p_info.get("camera_mode", -2))
 			if p_cam_mode != -2:
 				prop_mi.set_meta("ror_camera_mode", p_cam_mode)
+			prop_mi.set_meta("mesh_stem", p_stem)
 			root_n.add_child(prop_mi)
 			slot["prop_instances"].append(prop_mi)
 

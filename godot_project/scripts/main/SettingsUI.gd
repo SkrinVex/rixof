@@ -567,6 +567,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.tab_gameplay.add_child(main.btn_analog_pedals)
 	if main.btn_brake_reverses == null and main.tab_gameplay != null:
 		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
+	if main.btn_driver_in_cabin == null and main.tab_gameplay != null:
+		main.btn_driver_in_cabin = _gameplay_button("BtnDriverInCabin", func(): main.occupants.set_driver_enabled(not main.occupants.driver_enabled))
 	if main.btn_live_repair == null and main.tab_gameplay != null:
 		main.btn_live_repair = Button.new()
 		main.btn_live_repair.name = "BtnLiveRepair"
@@ -1259,6 +1261,8 @@ func _refresh_settings_labels() -> void:
 	main.btn_gearbox_mode.text = "GEARBOX: " + ["AUTOMATIC", "SEMI-AUTO", "MANUAL + CLUTCH"][main.gearbox_mode]
 	if main.btn_brake_reverses != null:
 		main.btn_brake_reverses.text = Loc.t("BRAKE ENGAGES REVERSE: ", "ТОРМОЗ ВКЛЮЧАЕТ ЗАДНЮЮ: ") + (Loc.t("ON", "ВКЛ") if main.brake_reverses else Loc.t("OFF", "ВЫКЛ"))
+	if main.btn_driver_in_cabin != null:
+		main.btn_driver_in_cabin.text = Loc.t("DRIVER IN CABIN: ", "ВОДИТЕЛЬ В КАБИНЕ: ") + (Loc.t("ON", "ВКЛ") if main.occupants.driver_enabled else Loc.t("OFF", "ВЫКЛ"))
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")
 	if main.btn_analog_pedals != null:
 		main.btn_analog_pedals.text = "ANALOG GAS & BRAKE: " + ("ON" if main.analog_pedals else "OFF")

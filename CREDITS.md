@@ -11,6 +11,7 @@
 
 - **Rixof Proving Grounds** (`godot_project/assets/terrains/rixof_proving_grounds/`, `godot_project/scenes/RixofProvingGrounds.tscn`) — built by hand by SkrinVex / Rixof
 - **UI & Artwork** (`docs/banner.png`, `godot_project/assets/ui/`) — SkrinVex / Rixof
+- **Characters** (`godot_project/assets/characters/`) — made with MakeHuman; body, skin, hair and clothing base assets: MakeHuman Community, CC0. Details in `LICENSE.md` of that folder
 - **Kurogane S86** (`godot_project/assets/vehicles/kurogane_s86/`):
   - Base 3D coupe mesh: **Martin Trafas** ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, custom plates, steering wheel alignment, separated lamps and mirrors)
   - 4A-GE engine audio: **qopsinonstudios** (CC0 / CC-BY)

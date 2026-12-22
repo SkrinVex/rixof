@@ -20,6 +20,7 @@ var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
 var car_parts := preload("res://scripts/main/CarParts.gd").new(self)
+var occupants := preload("res://scripts/main/Occupants.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
@@ -84,7 +85,6 @@ const MULTIPLAYER_UI_SCRIPT := preload("res://scripts/MultiplayerUI.gd")
 const ABOUT_UI_SCRIPT := preload("res://scripts/AboutUI.gd")
 const LIGHTING := preload("res://scripts/LightingController.gd")
 const CONFIGURATOR_UI_SCRIPT := preload("res://scripts/ConfiguratorUI.gd")
-const CRASH_DUMMY_RIG_SCRIPT := preload("res://scripts/CrashDummyRig.gd")
 const HUD_LAYOUT_EDITOR_SCRIPT := preload("res://scripts/HudLayoutEditor.gd")
 const SETTINGS_CFG_PATH := "user://rixof_settings.cfg"
 const COMPAT_REPORT_SCRIPT := preload("res://scripts/CompatReport.gd")
@@ -383,6 +383,7 @@ var ui_scale_effective: float = 1.0
 var gearbox_mode: int = 0 # 0=AUTO, 1=SEMI-AUTO (own gears, automatic clutch), 2=MANUAL
 var brake_reverses := false # holding the brake at a standstill engages reverse (upstream "arcade controls")
 var btn_brake_reverses: Button
+var btn_driver_in_cabin: Button
 var auto_start_engine: bool = true
 # 0 = VSync (display refresh rate, no tearing, lowest power on phones)
 const FRAME_LIMITS := [0, 30, 60, 120, 240]
@@ -718,6 +719,7 @@ var _tyre_row_widgets: Array[Dictionary] = []
 
 # Crash-Test Dummies (120 Hz C++ Ragdoll Drivers/Passengers, Seatbelt & 6-DOF Dummy Head-Cam)
 var dummies_panel: PanelContainer = null
+var skin_picker: PanelContainer = null
 var _dummy_root: Node3D = null
 var _dummy_rigs: Dictionary = {} # dummy_id: int -> CrashDummyRig
 var _dummy_cached_states: Array = []
@@ -2165,11 +2167,15 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 	if sim_node == null:
 		return
 	_dummy_cached_states = sim_node.get_dummy_states() if replay_states == null else replay_states
+	if replay_states == null and occupants.sync(_dummy_cached_states):
+		_dummy_cached_states = sim_node.get_dummy_states()
 	if _dummy_cached_states.is_empty():
 		if not _dummy_rigs.is_empty():
 			for rig in _dummy_rigs.values():
 				if is_instance_valid(rig):
 					rig.queue_free()
+			if replay_states == null:
+				occupants.forget(_dummy_rigs.keys())
 			_dummy_rigs.clear()
 		if camera_mode == View.DUMMY:
 			camera_mode = View.ORBIT
@@ -2181,25 +2187,17 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 		add_child(_dummy_root)
 	var active_ai: int = sim_node.get_active_vehicle_index()
 	var seen_ids := {}
+	var dt := get_process_delta_time() * (time_scale if replay_states == null else 1.0) if not physics_frozen or replay_states != null else 0.0
 	for st in _dummy_cached_states:
 		var did: int = int(st.get("id", -1))
 		if did < 0:
 			continue
 		seen_ids[did] = true
-		var rig: Node3D = _dummy_rigs.get(did, null)
-		if rig == null or not is_instance_valid(rig):
-			rig = CRASH_DUMMY_RIG_SCRIPT.new()
-			rig.name = "CrashDummy_%d" % did
-			rig.dummy_id = did
-			_dummy_root.add_child(rig)
-			_dummy_rigs[did] = rig
-		rig.actor_idx = int(st.get("actor_idx", 0))
-		rig.seat_slot = int(st.get("seat_slot", 0))
-		rig.apply_state(st)
+		var rig: OccupantRig = occupants.draw(st, _dummy_rigs, _dummy_root, dt, replay_states == null)
 		var hide_head := false
 		if camera_mode == View.DUMMY and did == _dummy_cam_id and not is_walking and not photo_mode_active:
 			hide_head = true
-		elif camera_mode == View.COCKPIT and not is_walking and not photo_mode_active and rig.actor_idx == active_ai and rig.seat_slot == 0 and not bool(st.get("ejected", false)):
+		elif camera_mode == View.COCKPIT and not is_walking and not photo_mode_active and rig.actor_idx == active_ai and not bool(st.get("ejected", false)) and _cockpit_eye_near(st):
 			hide_head = true
 		rig.set_head_visible(not hide_head)
 	for old_id in _dummy_rigs.keys():
@@ -2208,6 +2206,13 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 			if is_instance_valid(old_rig):
 				old_rig.queue_free()
 			_dummy_rigs.erase(old_id)
+			if replay_states == null:
+				occupants.forget([old_id])
+
+## The cockpit camera looks out of this person's head (a hood camera does not).
+func _cockpit_eye_near(st: Dictionary) -> bool:
+	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
+	return nodes.size() >= 12 and Vector3(sim_node.get_first_person_camera(cockpit_index).get("pos", Vector3.INF)).distance_to(nodes[3]) < 0.55
 
 ## lens_only: rigidly moved traffic cars. Lamp lens materials only; the shader-space glow uses
 ## world positions that would trail a car that is not re-skinned, so it is switched off.
@@ -2784,7 +2789,7 @@ func _sync_radial_state() -> void:
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
 	for dst_r in _dummy_cached_states:
-		if int(dst_r.get("actor_idx", -1)) == active_ai_r:
+		if int(dst_r.get("actor_idx", -1)) == active_ai_r and not (int(dst_r.get("seat_slot", 0)) == 0 and driver_seated_by_game(dst_r)):
 			act_dum_cnt += 1
 	radial_menu.set_dummies_active_count(act_dum_cnt)
 
@@ -3525,14 +3530,22 @@ func _get_dummy_state_by_id(did: int) -> Dictionary:
 			return st
 	return {}
 
-func _find_first_dummy_for_active() -> int:
+## passengers_only: the driver's own view is the cockpit camera already.
+func _find_first_dummy_for_active(passengers_only := false) -> int:
 	if sim_node == null:
 		return -1
 	var ai: int = sim_node.get_active_vehicle_index()
 	for st in _dummy_cached_states:
-		if int(st.get("actor_idx", -1)) == ai:
+		if int(st.get("actor_idx", -1)) == ai and not (passengers_only and int(st.get("seat_slot", 0)) == 0 and driver_seated_by_game(st)):
 			return int(st.get("id", -1))
 	return -1
+
+func _get_limp_occupants() -> Array:
+	var ai: int = sim_node.get_active_vehicle_index()
+	return _dummy_cached_states.filter(func(st: Dictionary) -> bool: return int(st.get("actor_idx", -1)) == ai and (st.get("ejected", false) or st.get("ragdoll_in_cabin", false)))
+
+func driver_seated_by_game(st: Dictionary) -> bool:
+	return occupants.driver_enabled and not occupants._manual.has(int(st.get("id", -1)))
 
 func _is_vehicle_dummy_stay_in_cabin(actor_idx: int) -> bool:
 	return bool(_vehicle_dummy_stay_in_cabin.get(actor_idx, true))
@@ -4717,6 +4730,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		return true
 	if dummies_panel != null and dummies_panel.visible and dummies_panel.get_global_rect().has_point(pos):
 		return true
+	if skin_picker != null and skin_picker.visible and skin_picker.get_global_rect().has_point(pos):
+		return true
 	if _gas_prompt_panel != null and _gas_prompt_panel.visible and _gas_prompt_panel.get_global_rect().has_point(pos):
 		return true
 	if move_vehicle_mode and mv_action_bar != null and mv_action_bar.get_global_rect().has_point(pos):
@@ -4842,7 +4857,7 @@ func _menu_scope() -> Control:
 				return mp_ui._pw_backdrop
 			return mp_ui
 	if not radial_menu.visible:
-		for panel in [commands_panel, vehicle_panel, couplers_panel, slowmo_dropdown, signals_dropdown]:
+		for panel in [skin_picker, commands_panel, vehicle_panel, couplers_panel, slowmo_dropdown, signals_dropdown]:
 			if is_instance_valid(panel) and panel.is_visible_in_tree():
 				return panel
 	return null
@@ -5605,7 +5620,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
-	var is_hud_popup := m_scope != null and m_scope in [commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, slowmo_dropdown, signals_dropdown]
+	var is_hud_popup := m_scope != null and m_scope in [skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, slowmo_dropdown, signals_dropdown]
 	# Never block touch/keyboard driving while compact HUD popups (Lights, Engine, SlowMo, Commands, Couplers) are open!
 	if photo_mode_active or (m_scope != null and (not is_hud_popup or using_gamepad_hud)) or (get_viewport().gui_get_focus_owner() is LineEdit):
 		sim_node.set_throttle(0.0)
@@ -5726,9 +5741,9 @@ func _cycle_camera() -> void:
 		cockpit_index = 0
 	elif camera_mode == View.COCKPIT and cockpit_index + 1 < sim_node.get_cockpit_camera_count():
 		cockpit_index += 1
-	elif camera_mode == View.COCKPIT and _find_first_dummy_for_active() >= 0:
+	elif camera_mode == View.COCKPIT and _find_first_dummy_for_active(true) >= 0:
 		camera_mode = View.DUMMY
-		_dummy_cam_id = _find_first_dummy_for_active()
+		_dummy_cam_id = _find_first_dummy_for_active(true)
 	elif (camera_mode == View.COCKPIT or camera_mode == View.DUMMY) and not sim_node.get_camera_rail().is_empty():
 		camera_mode = View.RAIL
 		rail_position = 0.5
@@ -5737,7 +5752,7 @@ func _cycle_camera() -> void:
 		orbit_velocity = Vector3.ZERO
 		smoothed_cam_target = sim_node.get_orbit_center()
 	cam_orbit_yaw = 0.0
-	cam_orbit_pitch = 0.04 if (camera_mode == View.COCKPIT or camera_mode == View.DUMMY) else 0.22
+	cam_orbit_pitch = occupants.first_person_pitch() if camera_mode == View.COCKPIT else 0.04 if camera_mode == View.DUMMY else 0.22
 	_cam_manual_hold = 0.0
 	_cam_reverse_active = false
 	_refresh_settings_labels()
@@ -5790,6 +5805,9 @@ func _update_camera(delta: float) -> void:
 			var look_yaw := clampf(cam_orbit_yaw, -2.35, 2.35)
 			var look_pitch := clampf(cam_orbit_pitch, -1.15, 0.95)
 			var eye_pos := h_pos + h_fwd * 0.095 + h_up * 0.025
+			var eyes: OccupantRig = _dummy_rigs.get(_dummy_cam_id)
+			if is_instance_valid(eyes) and eyes.is_human:
+				eye_pos = eyes.eye_position() + h_fwd * 0.03
 			var look_dir := h_fwd.rotated(h_up, look_yaw)
 			var look_right := look_dir.cross(h_up)
 			if look_right.length_squared() < 0.01: look_right = h_right
@@ -5812,6 +5830,8 @@ func _update_camera(delta: float) -> void:
 		var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
 		var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
 		var car_up: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
+		if cockpit_index == 0:
+			eye_pos = occupants.first_person_eye(eye_pos, fwd, car_up, _dummy_rigs)
 		if fwd.length_squared() < 0.01: fwd = Vector3(-1, 0, 0)
 		if car_up.length_squared() < 0.01: car_up = Vector3.UP
 		var car_right := fwd.cross(car_up).normalized()
@@ -6069,6 +6089,8 @@ func _process(delta: float) -> void:
 				if _live_repair_auto_timer > 0.0:
 					_live_repair_auto_timer = maxf(0.0, _live_repair_auto_timer - delta)
 				var still_dmg: bool = sim_node.repair_active_vehicle_step(delta)
+				if not still_dmg and not _get_limp_occupants().is_empty():
+					sim_node.reset_dummies_for(sim_node.get_active_vehicle_index())
 				if not still_dmg and _live_repair_auto_timer > 0.0:
 					_live_repair_auto_timer = 0.0
 					_show_hud_toast("VEHICLE REPAIRED IN PLACE")
@@ -7243,7 +7265,7 @@ func exit_walk_mode(target_actor_idx: int = -1) -> void:
 	if _pre_walk_camera_mode == View.COCKPIT and sim_node.get_cockpit_camera_count() > 0:
 		camera_mode = View.COCKPIT
 		cam_orbit_yaw = 0.0
-		cam_orbit_pitch = 0.04
+		cam_orbit_pitch = occupants.first_person_pitch()
 	elif _pre_walk_camera_mode == View.DUMMY and _find_first_dummy_for_active() >= 0:
 		camera_mode = View.DUMMY
 		cam_orbit_yaw = 0.0

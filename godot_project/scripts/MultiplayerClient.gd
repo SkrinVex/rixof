@@ -115,6 +115,7 @@ var show_toast_fn: Callable = Callable()
 var _walk_send_last_ms: int = 0
 var _last_walk_on_foot: bool = false
 var _last_sent_custom: Dictionary = {}
+var driver_skin := ""      # who is seen at the wheel, "" = nobody; travels in "custom"
 
 var _ws: WebSocketPeer = null
 var _ws_state_prev: int = WebSocketPeer.STATE_CLOSED
@@ -1204,7 +1205,7 @@ func send_vehicle_custom(custom: Dictionary) -> void:
 		return
 	_send_json({
 		"type": "vehicle_custom",
-		"custom": custom,
+		"custom": custom.merged({"driver": driver_skin}, true),
 	})
 
 func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:

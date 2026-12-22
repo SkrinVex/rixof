@@ -4,7 +4,8 @@ extends RefCounted
 ##   ;rixof_slot <id>, <English name>, <Russian name>
 ##   ;rixof_part <slot>, <id>, <English name>, <Russian name>, <item>, ...
 ##   ;rixof_fitted <slot>=<part>, ...      what this version leaves the factory with; else the first part of a slot
-## Items: a mesh of the flexbodies section, wheel:<rim mesh>, tex:<material>=<texture file>, or - for nothing.
+## Items: a mesh of the flexbodies or props section, wheel:<rim mesh>, tex:<material>=<texture file>,
+## seat:<name>=<right> <up> <forward> [backrest angle], or - for nothing.
 ## The choice lives in the vehicle's custom data, so saves and multiplayer carry it: custom["parts"] = {slot: part}
 ## and custom["rim_color"] = [r, g, b, strength].
 
@@ -31,12 +32,16 @@ static func parse(truck: String) -> Array:
 			by_id[f[0]] = {"id": f[0], "en": en, "ru": f[2] if f.size() > 2 and f[2] else en, "stock": "", "parts": []}
 			slots.append(by_id[f[0]])
 		elif head == ";rixof_part" and f.size() >= 5 and by_id.has(f[0]) and not f[1].is_empty():
-			var part := {"id": f[1], "en": f[2] if f[2] else f[1].capitalize(), "ru": f[3] if f[3] else (f[2] if f[2] else f[1].capitalize()), "meshes": [], "wheel": "", "tex": {}}
+			var part := {"id": f[1], "en": f[2] if f[2] else f[1].capitalize(), "ru": f[3] if f[3] else (f[2] if f[2] else f[1].capitalize()), "meshes": [], "wheel": "", "tex": {}, "seats": {}}
 			for item: String in f.slice(4):
 				if item.begins_with("wheel:"):
 					part.wheel = item.substr(6).strip_edges()
 				elif item.begins_with("tex:") and "=" in item:
 					part.tex[item.substr(4).get_slice("=", 0).strip_edges()] = item.get_slice("=", 1).strip_edges()
+				elif item.begins_with("seat:") and "=" in item:
+					var v := item.get_slice("=", 1).split_floats(" ", false)
+					if v.size() >= 3:
+						part.seats[item.substr(5).get_slice("=", 0).strip_edges()] = v
 				elif not item in ["", "-"]:
 					part.meshes.append(item)
 			by_id[f[0]].parts.append(part)
@@ -92,6 +97,11 @@ func apply_to(actor_idx: int, slot: Dictionary) -> void:
 		if optional.has(stem):
 			mi.set_meta("part_hidden", not shown.has(stem))
 			mi.set_meta("configurator_hidden", bool(mi.get_meta("configurator_hidden", false)) or not shown.has(stem))
+	for mi: MeshInstance3D in slot.get("prop_instances", []):      # steering wheels, seats made as props
+		var stem := str(mi.get_meta("mesh_stem", ""))
+		if optional.has(stem):
+			mi.set_meta("part_hidden", not shown.has(stem))
+			mi.set_meta("configurator_hidden", not shown.has(stem))
 
 
 func _fit_wheels(actor_idx: int, slot: Dictionary, mesh_name: String, custom: Dictionary) -> void:
@@ -136,3 +146,17 @@ func _dress(slot: Dictionary, spec: Dictionary, part: Dictionary) -> void:
 		for m: ShaderMaterial in mats:
 			m.set_shader_parameter("albedo_tex", tex)
 			m.set_shader_parameter("paint_by_alpha", 1.0)
+
+
+## How the fitted parts move a seat of the occupants section: {"shift": Vector3 (right, up, forward), "recline": degrees}.
+func seat_change(actor_idx: int, seat: String) -> Dictionary:
+	var out := {}
+	if actor_idx < 0 or actor_idx >= main.vehicle_slots.size():
+		return out
+	for spec: Dictionary in _slots(main.vehicle_slots[actor_idx]):
+		var v: PackedFloat64Array = chosen(spec, main.vehicle_slots[actor_idx].get("custom", {})).seats.get(seat, PackedFloat64Array())
+		if v.size() >= 3:
+			out["shift"] = out.get("shift", Vector3.ZERO) + Vector3(v[0], v[1], v[2])
+			if v.size() >= 4:
+				out["recline"] = v[3]
+	return out

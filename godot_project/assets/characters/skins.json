@@ -1,0 +1,124 @@
+{
+ "version": 1,
+ "default_driver": "voditel",
+ "default_passenger": "crash_dummy",
+ "skins": [
+  {
+   "id": "crash_dummy",
+   "name": {
+    "ru": "Манекен",
+    "en": "Crash dummy"
+   },
+   "file": "res://assets/models/crash_dummy.glb",
+   "builtin": true,
+   "scale": 0.78,
+   "roles": [
+    "driver",
+    "passenger"
+   ],
+   "preview": "previews/crash_dummy.png"
+  },
+  {
+   "id": "voditel",
+   "name": {
+    "ru": "Водила",
+    "en": "Driver"
+   },
+   "file": "voditel.glb",
+   "preview": "previews/voditel.png",
+   "height_m": 1.744,
+   "scale": 0.92,
+   "triangles": 29097,
+   "surfaces": 6,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  },
+  {
+   "id": "ded_kepka",
+   "name": {
+    "ru": "Дед в кепке",
+    "en": "Grandpa in a cap"
+   },
+   "file": "ded_kepka.glb",
+   "preview": "previews/ded_kepka.png",
+   "height_m": 1.724,
+   "scale": 0.92,
+   "triangles": 31100,
+   "surfaces": 5,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  },
+  {
+   "id": "ment",
+   "name": {
+    "ru": "Мент",
+    "en": "Policeman"
+   },
+   "file": "ment.glb",
+   "preview": "previews/ment.png",
+   "height_m": 1.744,
+   "scale": 0.92,
+   "triangles": 30857,
+   "surfaces": 5,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  },
+  {
+   "id": "ment_starshiy",
+   "name": {
+    "ru": "Старший мент",
+    "en": "Senior policeman"
+   },
+   "file": "ment_starshiy.glb",
+   "preview": "previews/ment_starshiy.png",
+   "height_m": 1.724,
+   "scale": 0.92,
+   "triangles": 30784,
+   "surfaces": 5,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  },
+  {
+   "id": "usatiy",
+   "name": {
+    "ru": "Усатый",
+    "en": "Moustache guy"
+   },
+   "file": "usatiy.glb",
+   "preview": "previews/usatiy.png",
+   "height_m": 1.744,
+   "scale": 0.92,
+   "triangles": 29353,
+   "surfaces": 5,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  },
+  {
+   "id": "ded_gazeta",
+   "name": {
+    "ru": "Дед с газетой",
+    "en": "Newspaper grandpa"
+   },
+   "file": "ded_gazeta.glb",
+   "preview": "previews/ded_gazeta.png",
+   "height_m": 1.724,
+   "scale": 0.92,
+   "triangles": 28882,
+   "surfaces": 5,
+   "roles": [
+    "driver",
+    "passenger"
+   ]
+  }
+ ]
+}

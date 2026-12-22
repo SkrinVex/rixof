@@ -1,0 +1,262 @@
+extends CrashDummyRig
+class_name OccupantRig
+## A person or the crash dummy posed by the 12 nodes of get_dummy_states(). Hands go exactly to the grips given by
+## OccupantHands (wheel rim, lever, knees); eyes blink. Characters: docs/OCCUPANTS.md, "Skins".
+
+const KNEES := &"knees"
+
+var skin := {}                     # entry of the catalogue
+var skin_id := ""
+var body_scale := MODEL_SCALE
+var grips := {}                    # "L"/"R" -> Transform3D of the hand in the world, KNEES, or missing = follow the nodes
+var finger_curl := {"L": 0.35, "R": 0.35}   # 0 open palm, 1 fist
+var elbow_out := 0.45
+var feet := {}                     # "L"/"R" -> [ankle in the world, direction of the foot in the world]; missing = in front of the seat
+var twist := 0.0                   # turn of the shoulders after a handlebar, radians, + to the left
+var cast_shadows := true
+
+var head_mesh: MeshInstance3D = null
+var is_human := false
+var limp := false
+var _bone := {}
+var _blink := {}                   # blend shape name -> index
+var _blink_t := 2.0
+var _hand_world := {}              # where each hand ended up, for smooth hand-overs
+
+
+func _build_rig() -> void:
+	is_human = skin_id != "" and skin_id != "crash_dummy"
+	if is_human:
+		_head_node = Node3D.new()
+		_head_node.name = "HeadVisibilityProxy"
+		add_child(_head_node)
+		_model_root = Node3D.new()
+		_model_root.name = "ModelRoot"
+		add_child(_model_root)
+		var scene := load_scene(skin)
+		if scene != null:
+			_model_root.add_child(scene)
+			_skel = scene.find_children("*", "Skeleton3D", true, false)[0]
+			_body_mesh = scene.find_child("Body", true, false) as MeshInstance3D
+			head_mesh = scene.find_child("Head", true, false) as MeshInstance3D
+			_hips_rest_y = _skel.get_bone_global_rest(_skel.find_bone("DEF-hips")).origin.y
+			if head_mesh != null:
+				_blink["Blink"] = head_mesh.find_blend_shape_by_name("Blink")
+	else:
+		super()
+		skin_id = "crash_dummy"
+	if _skel == null:
+		return
+	for i in _skel.get_bone_count():
+		_bone[String(_skel.get_bone_name(i)).trim_prefix("DEF-")] = i
+
+
+## The scene of a character, checked: skeleton with the bones of the crash dummy, meshes Body and Head.
+static func load_scene(entry: Dictionary) -> Node3D:
+	var path := str(entry.get("file", ""))
+	var scene: Node3D = null
+	if ResourceLoader.exists(path):
+		scene = (load(path) as PackedScene).instantiate() as Node3D
+	elif FileAccess.file_exists(path):
+		var doc := GLTFDocument.new()
+		var st := GLTFState.new()
+		if doc.append_from_file(path, st) == OK:
+			scene = doc.generate_scene(st) as Node3D
+	if scene == null:
+		return null
+	var skels := scene.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty() and scene.find_child("Body", true, false) is MeshInstance3D:
+		var sk: Skeleton3D = skels[0]
+		for i in sk.get_bone_count():      # files made elsewhere may use "_" for "."
+			var n := String(sk.get_bone_name(i))
+			if n.ends_with("_L") or n.ends_with("_R"):
+				sk.set_bone_name(i, n.left(-2) + "." + n.right(1))
+		var ok := true
+		for b: String in ["hips", "spine.001", "spine.002", "spine.003", "neck", "head", "upper_arm.L", "forearm.L", "hand.L",
+				"upper_arm.R", "forearm.R", "hand.R", "thigh.L", "shin.L", "foot.L", "thigh.R", "shin.R", "foot.R"]:
+			ok = ok and sk.find_bone("DEF-" + b) >= 0
+		if ok:
+			return scene
+	push_warning("Character %s: no suitable skeleton" % path)
+	scene.free()
+	return null
+
+
+func has_model() -> bool:
+	return _skel != null
+
+
+## First person: the head is not drawn but keeps its shadow.
+func set_head_visible(vis: bool) -> void:
+	if not is_human:
+		super(vis)
+		return
+	_head_visible = vis
+	_head_node.visible = vis
+	if head_mesh == null:
+		return
+	head_mesh.visible = vis or cast_shadows
+	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if not vis else _body_mesh.cast_shadow
+
+
+## Speak, Blink, Smile, Brows, Strain: 0..1
+func set_face(channel: String, value: float) -> void:
+	if head_mesh == null:
+		return
+	if not _blink.has(channel):
+		_blink[channel] = head_mesh.find_blend_shape_by_name(channel)
+	if _blink[channel] >= 0:
+		head_mesh.set_blend_shape_value(_blink[channel], value)
+
+
+## Between the eyes, in the world.
+func eye_position() -> Vector3:
+	if _bone.has("EYE.L") and _bone.has("EYE.R"):
+		return _skel.global_transform * ((_skel.get_bone_global_pose(_bone["EYE.L"]).origin + _skel.get_bone_global_pose(_bone["EYE.R"]).origin) * 0.5)
+	var h := _skel.global_transform * _skel.get_bone_global_pose(_bone["head"])
+	return h * Vector3(0.0, 0.09, 0.09)
+
+
+func hand_position(s: String) -> Transform3D:
+	return _hand_world.get(s, Transform3D.IDENTITY)
+
+
+func blink(dt: float) -> void:
+	_blink_t -= dt
+	if _blink_t < 0.16:
+		set_face("Blink", sin(PI * clampf(_blink_t / 0.16, 0.0, 1.0)))
+		if _blink_t <= 0.0:
+			_blink_t = randf_range(3.0, 6.0)
+
+
+func apply_state(state: Dictionary) -> void:
+	var pts: PackedVector3Array = state.get("nodes", PackedVector3Array())
+	visible = pts.size() >= 12 and _skel != null
+	if not visible:
+		return
+	body_scale = float(state.get("scale", body_scale))
+	limp = bool(state.get("ejected", false)) or bool(state.get("ragdoll_in_cabin", false))
+	var shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if state.get("ejected", false) or (is_human and cast_shadows) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _shadow_state != shadow:
+		_shadow_state = shadow
+		_body_mesh.cast_shadow = shadow
+		if head_mesh != null and _head_visible:
+			head_mesh.cast_shadow = shadow
+
+	var head_up: Vector3 = state.get("head_up", Vector3.UP)
+	var head_fwd: Vector3 = state.get("head_fwd", Vector3.FORWARD)
+	var up := (pts[1] - pts[0]).normalized()
+	var fwd := ((pts[8] + pts[10]) * 0.5 - pts[0]).slide(up)
+	fwd = fwd.normalized() if fwd.length() > 0.1 else head_fwd
+	var rb := _orient_model_basis(fwd, up)
+	_model_root.global_transform = Transform3D(rb.scaled(Vector3.ONE * body_scale), pts[0] - rb.y * (_hips_rest_y * body_scale))
+	var to_world := _skel.global_transform
+	var inv := to_world.affine_inverse()
+	var p := inv * pts
+
+	_skel.reset_bone_poses()
+	_aim_bone_y(_bone["spine.001"], p[1] - p[0], 0.35)
+	_aim_bone_y(_bone["spine.002"], p[1] - p[0], 0.65)
+	_aim_bone_y(_bone["spine.003"], p[2] - p[1], 0.75)
+	if twist != 0.0 and not limp:
+		for b: String in ["spine.002", "spine.003"]:      # both stand along the back, so their own Y is the axis
+			_skel.set_bone_pose_rotation(_bone[b], _skel.get_bone_pose_rotation(_bone[b]) * Quaternion(Vector3.UP, twist * 0.5))
+	_aim_bone_y(_bone["neck"], p[3] - p[2], 0.5)
+	_orient_bone_yz(_bone["head"], inv.basis * head_up, inv.basis * head_fwd)
+	if not is_human and not _head_visible:
+		_skel.set_bone_pose_scale(_b_head, Vector3.ONE * 0.001)
+		_skel.set_bone_pose_scale(_b_neck, Vector3.ONE * 0.001)
+	for s: String in ["L", "R"]:
+		var o := 0 if s == "L" else 2
+		var left := 1.0 if s == "L" else -1.0
+		# A seated leg bends up, a limp one the way the nodes say.
+		var knee_pole := Vector3(0.25 * left, 1.0, 0.6)
+		if limp:
+			knee_pole = p[8 + o] - (p[0] + p[9 + o]) * 0.5
+		var foot: Array = feet.get(s, []) if not limp else []
+		_two_bone("thigh." + s, "shin." + s, "foot." + s, inv * (foot[0] as Vector3) if not foot.is_empty() else p[9 + o] + inv.basis * (up * 0.06 if not limp else Vector3.ZERO), knee_pole)
+		if not limp:
+			_aim_bone_y(_bone["foot." + s], inv.basis * (foot[1] as Vector3) if not foot.is_empty() else Vector3(0.12 * left, -0.35, 1.0))
+		var elbow_pole := Vector3(left * elbow_out, -1.0, -0.25)
+		var g: Variant = null if limp else grips.get(s)
+		if g is StringName:
+			g = knee_grip(s)
+		if g == null:
+			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, p[5 + o], elbow_pole if not limp else p[4 + o] - (p[1] + p[5 + o]) * 0.5)
+			_aim_bone_y(_bone["hand." + s], p[5 + o] - p[4 + o], 0.5)
+		else:
+			var local: Transform3D = inv * (g as Transform3D)
+			_reach("shoulder." + s, "upper_arm." + s, "forearm." + s, "hand." + s, local.origin)
+			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, local.origin, elbow_pole)
+			_set_global(_bone["hand." + s], local.basis.orthonormalized())
+			_hand_world[s] = g
+		_curl(s, 0.15 if limp else float(finger_curl[s]))
+
+
+## Two bones to a target, the joint bends towards the pole. Out of reach: a straight limb.
+func _two_bone(a: String, b: String, tip: String, target: Vector3, pole: Vector3) -> void:
+	var from := _skel.get_bone_global_pose(_bone[a]).origin
+	var l1: float = _skel.get_bone_rest(_bone[b]).origin.length()
+	var l2: float = _skel.get_bone_rest(_bone[tip]).origin.length()
+	var d := target - from
+	var r := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
+	var n := d.normalized()
+	var x := (l1 * l1 - l2 * l2 + r * r) / (2.0 * r)
+	var side := (pole - n * pole.dot(n)).normalized()
+	var joint := from + n * x + side * sqrt(maxf(0.0, l1 * l1 - x * x))
+	_aim_bone_y(_bone[a], joint - from)
+	_aim_bone_y(_bone[b], from + n * r - joint)
+
+
+## A grip just out of reach: the shoulder goes after it, a few centimetres like a real one.
+func _reach(shoulder: String, a: String, b: String, tip: String, target: Vector3) -> void:
+	var i: int = _bone.get(shoulder, -1)
+	if i < 0:
+		return
+	var arm := _skel.get_bone_global_pose(_bone[a]).origin
+	var short := arm.distance_to(target) - (_skel.get_bone_rest(_bone[b]).origin.length() + _skel.get_bone_rest(_bone[tip]).origin.length()) * 0.985
+	if short > 0.0:
+		var from := _skel.get_bone_global_pose(i).origin
+		_aim_bone_y(i, _skel.get_bone_global_pose(i).basis.y.normalized() * from.distance_to(arm) + (target - arm).normalized() * minf(short * 1.25, 0.11), 1.0)
+
+
+func _set_global(i: int, b: Basis) -> void:
+	var parent := _skel.get_bone_global_pose(_skel.get_bone_parent(i)).basis
+	_skel.set_bone_pose_rotation(i, (parent.inverse() * b).orthonormalized().get_rotation_quaternion())
+
+
+func _curl(s: String, amount: float) -> void:
+	for f: String in ["f_index", "f_middle", "f_ring", "f_pinky", "thumb"]:
+		for j in 3:
+			var i: int = _bone.get("%s.0%d.%s" % [f, j + 1, s], -1)
+			if i < 0:
+				continue
+			var a: float = amount * ([0.95, 1.35, 0.9][j] if f != "thumb" else [0.1, 0.35, 0.5][j])
+			_skel.set_bone_pose_rotation(i, _skel.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, a))
+
+
+## A free hand: the palm rests on the thigh near the knee. The legs must be posed first.
+func knee_grip(s: String) -> Transform3D:
+	var w := _skel.global_transform
+	var hip := w * _skel.get_bone_global_pose(_bone["thigh." + s]).origin
+	var knee := w * _skel.get_bone_global_pose(_bone["shin." + s]).origin
+	var f := (knee - hip).normalized()
+	var up := _model_root.global_basis.y.normalized().slide(f).normalized()
+	return hand_frame(knee - f * 0.13 * body_scale + up * 0.08 * body_scale, f, -up, s)
+
+
+## The hand on a rim. wheel: centre, +Z towards the driver, +Y to 12 o'clock. clock: 9 = left, 3 = right.
+static func rim_grip(wheel: Transform3D, radius: float, clock: float, side: String) -> Transform3D:
+	var ang := deg_to_rad(90.0 - clock * 30.0)
+	var out := (wheel.basis.x * cos(ang) + wheel.basis.y * sin(ang)).normalized()
+	var axis := wheel.basis.z.normalized()
+	var reach := (-axis * 0.80 + -out * 0.25).normalized()                # where the fingers point
+	var palm := (-out - reach * (-out).dot(reach)).normalized()           # where the palm faces
+	return hand_frame(wheel.origin + out * radius, reach, palm, side)
+
+
+## A grip on a point (lever, rail, knee): reach = direction of the fingers, palm = where the palm faces.
+static func hand_frame(at: Vector3, reach: Vector3, palm: Vector3, side: String) -> Transform3D:
+	var y := reach.normalized()
+	var x := (palm - y * palm.dot(y)).normalized() * (1.0 if side == "L" else -1.0)
+	return Transform3D(Basis(x, y, x.cross(y)), at - y * 0.088 - palm.normalized() * 0.030)
