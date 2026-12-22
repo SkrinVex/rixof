@@ -1145,7 +1145,8 @@ private:
     void UpdateDrift();
     void ApplyDriftYaw(float acceleration);
     void ApplyDriftDrive();
-    float DriftGrip(bool front) const { return m_drift_on ? (front ? 1.f : .86f) : 1.f; }
+    // Drift tyres pull and brake as usual but slide sideways easily, the rear ones more so.
+    float DriftSideGrip(bool front) const { return m_drift_on ? (front ? .7f : .5f) : 1.f; }
     void ResetDriftState();
     void ComputeSlip(float& betaDeg, float& speed) const;
     void ApplyDriftThrottle();

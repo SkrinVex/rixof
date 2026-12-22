@@ -1201,10 +1201,10 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         }
 
         const bool isHandbraked = ar_parking_brake && !lw.isFront;
-        muSurf *= (lw.isFront ? m_handling.frontGrip : m_handling.rearGrip) * DriftGrip(lw.isFront);
+        muSurf *= lw.isFront ? m_handling.frontGrip : m_handling.rearGrip;
         const float muLong = muSurf * 1.18f * m_tune_grip_mul;
         // Normal planted road tire grip (crisp radial turn-in, planted rear; only slides on handbrake or loose dirt/sand!)
-        const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f));
+        const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f)) * DriftSideGrip(lw.isFront);
 
         // Longitudinal force: engine drive + braking + rolling resistance
         float fLong = 0.0f;

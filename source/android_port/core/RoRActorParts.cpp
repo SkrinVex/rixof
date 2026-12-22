@@ -78,9 +78,13 @@ void Actor::SetHandling(Handling h)
         auto& w = ar_wheels[i];
         const bool front = hub[i] >= (lo + hi) * .5f;
         m_wheel_front[i] = front;
-        const float grip = (front ? h.frontGrip : h.rearGrip) * DriftGrip(front);
+        const float grip = front ? h.frontGrip : h.rearGrip;
         for (int k = 0; k < w.wh_num_nodes; ++k)
-            if (w.wh_nodes[k]) w.wh_nodes[k]->nd_axle_grip = grip;
+            if (w.wh_nodes[k])
+            {
+                w.wh_nodes[k]->nd_axle_grip = grip;
+                w.wh_nodes[k]->nd_side_grip = DriftSideGrip(front);
+            }
         if (w.wh_braking == WheelBraking::NONE) continue;
         w.wh_brake_scale = front ? h.brakeFront : 1.f - h.brakeFront;
         total += w.wh_brake_scale;
