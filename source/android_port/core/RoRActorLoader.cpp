@@ -472,6 +472,7 @@ bool Actor::LoadFromTruckText(
     ar_wheel_visuals.clear();
     ar_loaded_meshes.clear();
     ar_loaded_submeshes.clear();
+    ar_part_zones.clear();
 
     if (!inertiaModelsText.empty())
         m_inertia_cfg.LoadDefaultInertiaModelsFromText(inertiaModelsText);
@@ -792,6 +793,14 @@ bool Actor::LoadFromTruckText(
         {
             tc_wheelslip_constant = Math::Clamp(ParseFloat(rawLine.substr(TC_SLIP.size()), 0.25f), 0.01f, 1.0f);
             tc_slip_floor = 10.0f; // a tight limit in percent alone would strangle the start
+            continue;
+        }
+        // Rixof extension: which body part a mesh belongs to, when its name does not say so.
+        //   ;rixof_zone door_left: some_panel.mesh, some_trim*
+        static const std::string ZONE = ";rixof_zone ";
+        if (rawLine.compare(0, ZONE.size(), ZONE) == 0)
+        {
+            AddPartZone(rawLine.substr(ZONE.size()));
             continue;
         }
         if (firstLine)

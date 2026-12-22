@@ -8,12 +8,15 @@ class_name ConfiguratorUI
 #   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
 #   3: TUNING  (Engine Power, Tire Grip, Suspension Stiffness, Ride Height, Tyre PSI, Drivetrain)
 #   4: INTERIOR (dash display, placed from the driver's seat)
+#   5: STYLING  (exchangeable parts of the .truck: bumpers, hoods, wheels, liveries)
 
 signal config_selected(config_idx: int)
 signal skin_selected(skin_name: String)
 signal open_garage_requested()
 signal paint_changed(rgba: Array, finish_idx: int)
 signal parts_changed(hidden_parts: Array)
+signal fitted_parts_changed(fitted: Dictionary)
+signal rim_color_changed(rgba: Array)
 signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float)
 signal handling_changed(values: Dictionary)
 signal drivetrain_action(action_id: String)
@@ -208,10 +211,12 @@ func _ready() -> void:
 	hdr.add_child(close_btn)
 
 	# Tab bar
-	var tab_hb := HBoxContainer.new()
-	tab_hb.add_theme_constant_override("separation", 5)
+	var tab_hb := GridContainer.new()
+	tab_hb.columns = 3
+	tab_hb.add_theme_constant_override("h_separation", 5)
+	tab_hb.add_theme_constant_override("v_separation", 5)
 	root_vb.add_child(tab_hb)
-	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING", "INTERIOR"]
+	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING", "INTERIOR", "STYLING"]
 	for i in range(tab_names.size()):
 		var tb := Button.new()
 		tb.text = tab_names[i]
@@ -221,6 +226,7 @@ func _ready() -> void:
 		tb.pressed.connect(func(): select_tab(idx))
 		tab_hb.add_child(tb)
 		_tab_buttons.append(tb)
+	tab_hb.move_child(_tab_buttons[5], 1)
 
 	# Scrollable Content Container
 	var scroll := ScrollContainer.new()
@@ -239,6 +245,7 @@ func _ready() -> void:
 	_build_parts_page(content_holder)
 	_build_tuning_page(content_holder)
 	_build_interior_page(content_holder)
+	_build_styling_page(content_holder)
 	visibility_changed.connect(_sync_interior)
 
 	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
@@ -537,6 +544,124 @@ func _build_tuning_page(parent: Control) -> void:
 	)
 	page.add_child(reset_btn)
 
+# Tab 5: Styling
+const CarParts := preload("res://scripts/main/CarParts.gd")
+const RIM_COLORS := [ # Factory keeps the finish of the wheel
+	Color(1, 1, 1, 0), Color("d9dcdf"), Color("f4f4f2"), Color("17181b"), Color("4b4f55"), Color("7a5433"),
+	Color("c39a3f"), Color("b3202a"), Color("1f4fb0"), Color("2aa198"), Color("d64f8a"), Color("6fbf3a"),
+]
+var _styling_box: VBoxContainer
+var _part_slots: Array = []
+var _fitted := {}          # slot id -> part id
+var _rim_color := Color(1, 1, 1, 0)
+var _open_slot := ""       # the unfolded category
+
+func _build_styling_page(parent: Control) -> void:
+	_styling_box = VBoxContainer.new()
+	_styling_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_styling_box.add_theme_constant_override("separation", 5)
+	parent.add_child(_styling_box)
+	_pages.append(_styling_box)
+
+func _show_part_slots(slots: Array, custom: Dictionary) -> void:
+	_part_slots = slots
+	_fitted = (custom.parts as Dictionary).duplicate() if custom.get("parts") is Dictionary else {}
+	var c: Variant = custom.get("rim_color", [])
+	_rim_color = Color(c[0], c[1], c[2], c[3]) if c is Array and c.size() == 4 else Color(1, 1, 1, 0)
+	_tab_buttons[5].visible = not slots.is_empty()
+	if slots.is_empty() and active_tab == 5:
+		active_tab = 0
+	if not slots.any(func(s: Dictionary) -> bool: return s.id == _open_slot):
+		_open_slot = ""
+	_rebuild_styling()
+
+func fitted_part(spec: Dictionary) -> Dictionary:
+	return CarParts.chosen(spec, {"parts": _fitted})
+
+func fit_part(slot_id: String, part_id: String) -> void:
+	_fitted[slot_id] = part_id
+	_rebuild_styling()
+	fitted_parts_changed.emit(_fitted.duplicate())
+
+func _set_rim_color(c: Color) -> void:
+	_rim_color = c
+	_rebuild_styling()
+	rim_color_changed.emit([c.r, c.g, c.b, c.a])
+
+## Brings an unfolded category to the top, so that its parts are not below the edge.
+func _scroll_to_slot(slot_id: String) -> void:
+	await get_tree().process_frame
+	var head := _styling_box.get_node_or_null("Slot_" + slot_id) as Control
+	var scroll := _styling_box.get_parent().get_parent() as ScrollContainer
+	if head != null and _open_slot == slot_id:
+		scroll.scroll_vertical = int(head.position.y)
+
+func _rebuild_styling() -> void:
+	for ch in _styling_box.get_children():
+		_styling_box.remove_child(ch)
+		ch.queue_free()
+	for spec: Dictionary in _part_slots:
+		var fitted := fitted_part(spec)
+		var head := Button.new()
+		head.name = "Slot_" + spec.id
+		head.custom_minimum_size = Vector2(0, 46)
+		head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		head.clip_text = true
+		var unfolded: bool = _open_slot == spec.id
+		head.text = "%s  %s:  %s" % ["▼" if unfolded else "▶", Loc.t(spec.en, spec.ru), Loc.t(fitted.en, fitted.ru)]
+		_style_btn(head, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 8, 13)
+		head.pressed.connect(func():
+			_open_slot = "" if unfolded else str(spec.id)
+			_rebuild_styling()
+			_scroll_to_slot.call_deferred(str(spec.id)))
+		_styling_box.add_child(head)
+		if not unfolded:
+			continue
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 5)
+		grid.add_theme_constant_override("v_separation", 5)
+		_styling_box.add_child(grid)
+		for p: Dictionary in spec.parts:
+			var b := Button.new()
+			b.name = "Part_%s_%s" % [spec.id, p.id]
+			b.text = Loc.t(p.en, p.ru)
+			b.custom_minimum_size = Vector2(0, 52)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			if p.id == fitted.id:
+				_style_btn(b, Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 12)
+			else:
+				_style_btn(b, Color(0.13, 0.16, 0.22, 0.92), Color(0.20, 0.25, 0.33, 1.0), 8, 12)
+			b.pressed.connect(fit_part.bind(str(spec.id), str(p.id)))
+			grid.add_child(b)
+		if fitted.wheel != "":
+			_styling_box.add_child(_note(Loc.t("RIM COLOUR", "ЦВЕТ ДИСКОВ")))
+			var colors := GridContainer.new()
+			colors.columns = 6
+			colors.add_theme_constant_override("h_separation", 5)
+			colors.add_theme_constant_override("v_separation", 5)
+			_styling_box.add_child(colors)
+			for c: Color in RIM_COLORS:
+				var b := Button.new()
+				b.custom_minimum_size = Vector2(0, 42)
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var bg := Color(c, 1.0) if c.a > 0.0 else Color("3a3f47")
+				b.text = "✓" if c.is_equal_approx(_rim_color) else ("↺" if c.a == 0.0 else "")
+				RixofUI.style_button(b, bg, bg.lightened(0.2), 2, 4, 4, true)
+				b.pressed.connect(_set_rim_color.bind(c))
+				colors.add_child(b)
+	var stock := Button.new()
+	stock.name = "BtnStockParts"
+	stock.text = Loc.t("BACK TO STOCK", "ВЕРНУТЬ ЗАВОДСКОЕ")
+	stock.custom_minimum_size = Vector2(0, 40)
+	_style_btn(stock, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	stock.pressed.connect(func():
+		_fitted.clear()
+		_set_rim_color(Color(1, 1, 1, 0))
+		fitted_parts_changed.emit({}))
+	_styling_box.add_child(stock)
+
 # Tab 4: Interior
 const DISPLAY_SLIDERS := [ # setting, label, shown units per stored unit, step
 	["size", "Display size", 100.0, 5.0], ["lift", "Display height", 100.0, 0.5],
@@ -819,61 +944,8 @@ func _refresh_part_row_style(part_name: String) -> void:
 	else:
 		_style_btn(btn, Color(0.14, 0.26, 0.19, 0.95), Color(0.19, 0.36, 0.26, 1.0), 7, 11)
 
-func open_for_vehicle(info: Dictionary) -> void:
-	var vp := get_viewport_rect().size
-	if vp.x > 100.0:
-		offset_right = minf(364.0, maxf(290.0, vp.x * 0.42))
-
-	_subtitle_lbl.text = str(info.get("vehicle_name", "Vehicle"))
-	_supports_paint = bool(info.get("supports_paint", false))
-	_paint_mode = str(info.get("paint_mode", "material" if _supports_paint else "none"))
-	# The PAINT tab always stays visible: it lists skins and explains when paint is unavailable.
-	if _tab_buttons.size() > 1:
-		_tab_buttons[1].visible = true
-	_refresh_paint_mode(str(info.get("paint_reason", "")))
-	_rebuild_skins(info.get("skins", []), str(info.get("active_skin", "")), str(info.get("skin_dir", "")))
-	select_tab(active_tab)
-
-	# 1. Populate Configs
-	for ch in _configs_vbox.get_children():
-		ch.queue_free()
-	var configs: Array = info.get("configs", [])
-	var active_cfg := int(info.get("active_config_idx", 0))
-	for ci in range(configs.size()):
-		var cfg: Dictionary = configs[ci]
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(0, 42)
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var lbl_txt := str(cfg.get("label", "Config %d" % (ci + 1)))
-		btn.text = ("●  " + lbl_txt) if ci == active_cfg else ("    " + lbl_txt)
-		if ci == active_cfg:
-			_style_btn(btn, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
-		else:
-			_style_btn(btn, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 13)
-		var cap_ci := ci
-		btn.pressed.connect(func(): config_selected.emit(cap_ci))
-		_configs_vbox.add_child(btn)
-
-	# 2. Populate Paint
-	var custom: Dictionary = info.get("custom", {})
-	var p_arr: Array = custom.get("paint", [1.0, 1.0, 1.0, 0.0])
-	if p_arr.size() >= 4:
-		_paint_color = Color(float(p_arr[0]), float(p_arr[1]), float(p_arr[2]))
-		_paint_strength = clampf(float(p_arr[3]), 0.0, 1.0)
-	else:
-		_paint_color = Color.WHITE
-		_paint_strength = 0.0
-	_paint_finish = clampi(int(custom.get("finish", 0)), 0, 3)
-	_suppress_paint_emit = true
-	_paint_r_slider.value = round(_paint_color.r * 255.0)
-	_paint_g_slider.value = round(_paint_color.g * 255.0)
-	_paint_b_slider.value = round(_paint_color.b * 255.0)
-	_paint_s_slider.value = round(_paint_strength * 100.0)
-	_suppress_paint_emit = false
-	_refresh_finish_buttons()
-	_sync_paint_labels()
-
-	# 3. Populate Parts
+## The remove / install list.
+func _populate_parts(raw_parts: Array, custom: Dictionary) -> void:
 	for ch in _parts_vbox.get_children():
 		ch.queue_free()
 	_part_rows.clear()
@@ -888,7 +960,6 @@ func open_for_vehicle(info: Dictionary) -> void:
 	if _parts_empty_search_lbl != null:
 		_parts_empty_search_lbl.visible = false
 
-	var raw_parts: Array = info.get("parts", [])
 	if raw_parts.is_empty():
 		if _parts_search != null:
 			_parts_search.visible = false
@@ -929,6 +1000,63 @@ func open_for_vehicle(info: Dictionary) -> void:
 				"haystack": (pn + " " + pretty + " " + pn.replace("_", " ").replace("-", " ")).to_lower(),
 			})
 			_refresh_part_row_style(pn)
+
+func open_for_vehicle(info: Dictionary) -> void:
+	var vp := get_viewport_rect().size
+	if vp.x > 100.0:
+		offset_right = minf(364.0, maxf(290.0, vp.x * 0.42))
+
+	_subtitle_lbl.text = str(info.get("vehicle_name", "Vehicle"))
+	_supports_paint = bool(info.get("supports_paint", false))
+	_paint_mode = str(info.get("paint_mode", "material" if _supports_paint else "none"))
+	# The PAINT tab always stays visible: it lists skins and explains when paint is unavailable.
+	if _tab_buttons.size() > 1:
+		_tab_buttons[1].visible = true
+	_refresh_paint_mode(str(info.get("paint_reason", "")))
+	_rebuild_skins(info.get("skins", []), str(info.get("active_skin", "")), str(info.get("skin_dir", "")))
+
+	# 1. Populate Configs
+	for ch in _configs_vbox.get_children():
+		ch.queue_free()
+	var configs: Array = info.get("configs", [])
+	var active_cfg := int(info.get("active_config_idx", 0))
+	for ci in range(configs.size()):
+		var cfg: Dictionary = configs[ci]
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var lbl_txt := str(cfg.get("label", "Config %d" % (ci + 1)))
+		btn.text = ("●  " + lbl_txt) if ci == active_cfg else ("    " + lbl_txt)
+		if ci == active_cfg:
+			_style_btn(btn, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+		else:
+			_style_btn(btn, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 13)
+		var cap_ci := ci
+		btn.pressed.connect(func(): config_selected.emit(cap_ci))
+		_configs_vbox.add_child(btn)
+
+	# 2. Populate Paint
+	var custom: Dictionary = info.get("custom", {})
+	var p_arr: Array = custom.get("paint", [1.0, 1.0, 1.0, 0.0])
+	if p_arr.size() >= 4:
+		_paint_color = Color(float(p_arr[0]), float(p_arr[1]), float(p_arr[2]))
+		_paint_strength = clampf(float(p_arr[3]), 0.0, 1.0)
+	else:
+		_paint_color = Color.WHITE
+		_paint_strength = 0.0
+	_paint_finish = clampi(int(custom.get("finish", 0)), 0, 3)
+	_suppress_paint_emit = true
+	_paint_r_slider.value = round(_paint_color.r * 255.0)
+	_paint_g_slider.value = round(_paint_color.g * 255.0)
+	_paint_b_slider.value = round(_paint_color.b * 255.0)
+	_paint_s_slider.value = round(_paint_strength * 100.0)
+	_suppress_paint_emit = false
+	_refresh_finish_buttons()
+	_sync_paint_labels()
+
+	_show_part_slots(info.get("part_slots", []), custom)
+	select_tab(active_tab)
+	_populate_parts(info.get("parts", []), custom)
 
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})

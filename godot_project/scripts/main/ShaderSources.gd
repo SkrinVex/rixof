@@ -23,6 +23,8 @@ uniform bool fast_shading = false;
 // instance-uniform buffer to 4096 slots for ALL cars together (traffic!).
 instance uniform vec4 inst_params = vec4(0.0, 1.0, 0.0, 1.0);
 uniform vec4 paint_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
+// 1: the alpha of the texture says what takes the paint (liveries, rims). 0: everything that is not dark does.
+uniform float paint_by_alpha = 0.0;
 uniform float paint_metallic_add = 0.0;
 uniform float paint_roughness_override = -1.0;
 // Auto colour-mask paint for atlas-textured mods (no dedicated paint material). OFF while mask_paint.a == 0.
@@ -90,7 +92,8 @@ void fragment() {
 		float srgb_luma = sqrt(max(base_luma, 0.0001));
 		float body_mask = smoothstep(0.10, 0.24, srgb_luma);
 		float shade_w = clamp(srgb_luma * 1.30 + 0.28, 0.34, 1.30);
-		vec3 tinted = paint_tint.rgb * shade_w;
+		body_mask = mix(body_mask, base_c.a, paint_by_alpha);
+		vec3 tinted = paint_tint.rgb * mix(shade_w, 1.0, paint_by_alpha);
 		col = mix(col, tinted, paint_tint.a * body_mask);
 	}
 	float finish_w = 1.0;

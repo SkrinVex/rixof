@@ -6,6 +6,13 @@ guid k2500000-rixof-kurogane-k250-stock
 ;rixof_cabin_light #ffe0b0
 ;rixof_parking_sensors rear
 
+; Zones of the panels, see docs/CONFIGURATOR_PARTS.md
+;rixof_zone hood: kurogane_k250_hood*
+;rixof_zone rear_bumper: kurogane_k250_rear_bumper*
+;rixof_zone door_left: kurogane_k250_door_left*
+;rixof_zone door_right: kurogane_k250_door_right*
+;rixof_zone body: kurogane_k250_interior*
+
 globals
 60.0, 220.0, tracks/semi
 

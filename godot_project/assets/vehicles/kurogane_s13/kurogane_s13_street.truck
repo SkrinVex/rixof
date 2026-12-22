@@ -6,6 +6,76 @@ author audio -1 qopsinonstudios (CC0/CC-BY)
 fileinfo kurogane_s13_street, 1, 1
 guid 13130000-rixof-kurogane-s13-street
 
+
+;rixof_zone body: kurogane_s13_carbody__primary.mesh, kurogane_s13_carbody__trim1.mesh, kurogane_s13_carbody__reverse_ref.mesh, kurogane_s13_carbody__brakelight_ref.mesh, kurogane_s13_carbody__taillight_ref.mesh, kurogane_s13_carbody__blinker_l_ref.mesh, kurogane_s13_carbody__headlight_reflector.mesh, kurogane_s13_carbody__shadow.mesh, kurogane_s13_carbody__blinker_r_ref.mesh, kurogane_s13_carbody__windows_glass.mesh, kurogane_s13_lamp_glass__windows_glass.mesh, kurogane_s13_skirt_aero__primary.mesh, kurogane_s13_skirt_race__primary.mesh, kurogane_s13_skirt_race__carbon.mesh, kurogane_s13_flare_body__primary.mesh, kurogane_s13_flare_body__secondary.mesh, kurogane_s13_flare_black__trim1.mesh, kurogane_s13_cage__cage.mesh, kurogane_s13_carbody_shadow_0.mesh, kurogane_s13_interior_interior_0.mesh, kurogane_s13_interior_interiorplastic2_0.mesh, kurogane_s13_interior_interiorplastic_0.mesh, kurogane_s13_interior_seatbelt_0.mesh
+;rixof_zone door_left: kurogane_s13_door_left__trim1.mesh, kurogane_s13_door_left__primary.mesh, kurogane_s13_door_left__mirror_left.mesh, kurogane_s13_door_left_glass__windows_glass.mesh, kurogane_s13_door_left__inner_interior.mesh, kurogane_s13_door_left__inner_interiorplastic.mesh, kurogane_s13_door_left__inner_interiorplastic2.mesh
+;rixof_zone front_bumper: kurogane_s13_front_bumper__primary.mesh, kurogane_s13_front_bumper__trim1.mesh, kurogane_s13_front_bumper__shadow.mesh, kurogane_s13_front_bumper__blinker_l_ref.mesh, kurogane_s13_front_bumper__blinker_r_ref.mesh, kurogane_s13_front_bumper__mouth.mesh, kurogane_s13_front_bumper_aero__primary.mesh, kurogane_s13_front_bumper_aero__mesh.mesh, kurogane_s13_front_bumper_aero__shadow.mesh, kurogane_s13_front_bumper_aero__carbon.mesh, kurogane_s13_front_bumper_race__primary.mesh, kurogane_s13_front_bumper_race__intercooler.mesh, kurogane_s13_front_bumper_race__secondary.mesh, kurogane_s13_front_bumper_race__shadow.mesh, kurogane_s13_front_bumper_race__carbon.mesh, kurogane_s13_front_lip__carbon.mesh
+;rixof_zone door_right: kurogane_s13_door_right__trim1.mesh, kurogane_s13_door_right__primary.mesh, kurogane_s13_door_right__mirror_right.mesh, kurogane_s13_door_right_glass__windows_glass.mesh, kurogane_s13_door_right__inner_interior.mesh, kurogane_s13_door_right__inner_interiorplastic.mesh, kurogane_s13_door_right__inner_interiorplastic2.mesh
+;rixof_zone rear_bumper: kurogane_s13_rear_bumper__trim1.mesh, kurogane_s13_rear_bumper__primary.mesh, kurogane_s13_rear_bumper__shadow.mesh, kurogane_s13_rear_bumper__secondary.mesh, kurogane_s13_rear_bumper_aero__primary.mesh, kurogane_s13_rear_bumper_aero__shadow.mesh, kurogane_s13_rear_bumper_aero__carbon.mesh, kurogane_s13_rear_bumper_race__primary.mesh, kurogane_s13_rear_bumper_race__shadow.mesh, kurogane_s13_rear_bumper_race__carbon.mesh, kurogane_s13_exhaust_cannon__titanium.mesh, kurogane_s13_exhaust_cannon__shadow.mesh, kurogane_s13_exhaust_twin__titanium.mesh, kurogane_s13_exhaust_twin__shadow.mesh, kurogane_s13_exhaust_center__titanium.mesh, kurogane_s13_exhaust_center__shadow.mesh, kurogane_s13_carbody_licenseplate_0.mesh
+;rixof_zone trunk: kurogane_s13_trunk__primary.mesh, kurogane_s13_trunk_duck__primary.mesh, kurogane_s13_trunk_carbon__carbon.mesh, kurogane_s13_trunk_carbonduck__carbon.mesh, kurogane_s13_spoiler_lip__primary.mesh, kurogane_s13_spoiler_lipcarbon__carbon.mesh, kurogane_s13_spoiler_mid__primary.mesh, kurogane_s13_spoiler_gt__carbon.mesh, kurogane_s13_spoiler_gt__trim1.mesh, kurogane_s13_spoiler_big__carbon.mesh, kurogane_s13_spoiler_big__secondary.mesh
+;rixof_zone hood: kurogane_s13_hood__primary.mesh, kurogane_s13_hood_scoop__primary.mesh, kurogane_s13_hood_scoop__shadow.mesh, kurogane_s13_hood_louvre__primary.mesh, kurogane_s13_hood_louvre__shadow.mesh, kurogane_s13_hood_race__primary.mesh, kurogane_s13_hood_race__trim1.mesh, kurogane_s13_hood_race__shadow.mesh, kurogane_s13_hood_carbon__carbon.mesh, kurogane_s13_hood_carbonrace__carbon.mesh
+;rixof_slot hood, Hood, Капот
+;rixof_part hood, stock, Stock, Заводской, kurogane_s13_hood__primary.mesh
+;rixof_part hood, scoop, Scoop, С воздухозаборником, kurogane_s13_hood_scoop__primary.mesh, kurogane_s13_hood_scoop__shadow.mesh
+;rixof_part hood, louvre, Louvred, С жабрами, kurogane_s13_hood_louvre__primary.mesh, kurogane_s13_hood_louvre__shadow.mesh
+;rixof_part hood, race, Vented race, Гоночный с вырезом, kurogane_s13_hood_race__primary.mesh, kurogane_s13_hood_race__trim1.mesh, kurogane_s13_hood_race__shadow.mesh
+;rixof_part hood, carbon, Carbon, Карбон, kurogane_s13_hood_carbon__carbon.mesh
+;rixof_part hood, carbonrace, Carbon race, Карбон гоночный, kurogane_s13_hood_carbonrace__carbon.mesh, kurogane_s13_hood_race__shadow.mesh
+;rixof_slot front_bumper, Front bumper, Передний бампер
+;rixof_part front_bumper, stock, Stock, Заводской, kurogane_s13_front_bumper__primary.mesh, kurogane_s13_front_bumper__shadow.mesh, kurogane_s13_front_bumper__mouth.mesh
+;rixof_part front_bumper, lip, Stock + carbon lip, Заводской с губой, kurogane_s13_front_bumper__primary.mesh, kurogane_s13_front_bumper__shadow.mesh, kurogane_s13_front_bumper__mouth.mesh, kurogane_s13_front_lip__carbon.mesh
+;rixof_part front_bumper, aero, Aero, Аэро, kurogane_s13_front_bumper_aero__primary.mesh, kurogane_s13_front_bumper_aero__mesh.mesh, kurogane_s13_front_bumper_aero__shadow.mesh, kurogane_s13_front_bumper_aero__carbon.mesh
+;rixof_part front_bumper, race, Race + intercooler, Гоночный с интеркулером, kurogane_s13_front_bumper_race__primary.mesh, kurogane_s13_front_bumper_race__intercooler.mesh, kurogane_s13_front_bumper_race__secondary.mesh, kurogane_s13_front_bumper_race__shadow.mesh, kurogane_s13_front_bumper_race__carbon.mesh
+;rixof_slot skirts, Side skirts, Пороги
+;rixof_part skirts, stock, Stock, Заводские, -
+;rixof_part skirts, aero, Aero, Аэро, kurogane_s13_skirt_aero__primary.mesh
+;rixof_part skirts, race, Race + carbon blade, Гоночные с карбоном, kurogane_s13_skirt_race__primary.mesh, kurogane_s13_skirt_race__carbon.mesh
+;rixof_slot fenders, Fender flares, Расширители арок
+;rixof_part fenders, none, None, Нет, -
+;rixof_part fenders, body, Bolt-on in body colour, На болтах в цвет кузова, kurogane_s13_flare_body__primary.mesh, kurogane_s13_flare_body__secondary.mesh
+;rixof_part fenders, black, Bolt-on black, На болтах чёрные, kurogane_s13_flare_black__trim1.mesh, kurogane_s13_flare_body__secondary.mesh
+;rixof_slot rear_bumper, Rear bumper, Задний бампер
+;rixof_part rear_bumper, stock, Stock, Заводской, kurogane_s13_rear_bumper__primary.mesh, kurogane_s13_rear_bumper__shadow.mesh
+;rixof_part rear_bumper, aero, Aero, Аэро, kurogane_s13_rear_bumper_aero__primary.mesh, kurogane_s13_rear_bumper_aero__shadow.mesh, kurogane_s13_rear_bumper_aero__carbon.mesh
+;rixof_part rear_bumper, race, Race + big diffuser, Гоночный с диффузором, kurogane_s13_rear_bumper_race__primary.mesh, kurogane_s13_rear_bumper_race__shadow.mesh, kurogane_s13_rear_bumper_race__carbon.mesh
+;rixof_slot trunk, Boot lid, Крышка багажника
+;rixof_part trunk, stock, Stock, Заводская, kurogane_s13_trunk__primary.mesh
+;rixof_part trunk, duck, Ducktail, Утиный хвост, kurogane_s13_trunk_duck__primary.mesh
+;rixof_part trunk, carbon, Carbon, Карбон, kurogane_s13_trunk_carbon__carbon.mesh
+;rixof_part trunk, carbonduck, Carbon ducktail, Карбоновый утиный хвост, kurogane_s13_trunk_carbonduck__carbon.mesh
+;rixof_slot spoiler, Spoiler, Спойлер
+;rixof_part spoiler, none, None, Нет, -
+;rixof_part spoiler, lip, Lip, Низкий, kurogane_s13_spoiler_lip__primary.mesh
+;rixof_part spoiler, lipcarbon, Carbon lip, Низкий карбон, kurogane_s13_spoiler_lipcarbon__carbon.mesh
+;rixof_part spoiler, mid, Street wing, Уличное крыло, kurogane_s13_spoiler_mid__primary.mesh
+;rixof_part spoiler, gt, GT wing, Крыло GT, kurogane_s13_spoiler_gt__carbon.mesh, kurogane_s13_spoiler_gt__trim1.mesh
+;rixof_part spoiler, big, Race wing, Гоночное крыло, kurogane_s13_spoiler_big__carbon.mesh, kurogane_s13_spoiler_big__secondary.mesh
+;rixof_slot exhaust, Exhaust, Выхлоп
+;rixof_part exhaust, stock, Stock quad, Заводской на 4 трубы, kurogane_s13_rear_bumper__secondary.mesh
+;rixof_part exhaust, cannon, Titanium cannon, Титановая банка, kurogane_s13_exhaust_cannon__titanium.mesh, kurogane_s13_exhaust_cannon__shadow.mesh
+;rixof_part exhaust, twin, Twin cannon, Две банки, kurogane_s13_exhaust_twin__titanium.mesh, kurogane_s13_exhaust_twin__shadow.mesh
+;rixof_part exhaust, center, Centre exit, По центру, kurogane_s13_exhaust_center__titanium.mesh, kurogane_s13_exhaust_center__shadow.mesh
+;rixof_slot cage, Roll cage, Каркас безопасности
+;rixof_part cage, none, None, Нет, -
+;rixof_part cage, cage, Welded cage, Сварной каркас, kurogane_s13_cage__cage.mesh
+;rixof_slot wheels, Wheels, Диски
+;rixof_part wheels, stock, Stock, Заводские, wheel:kurogane_s13_wheel.mesh
+;rixof_part wheels, six, Six-spoke bronze, Шестиспицевые бронзовые, wheel:kurogane_s13_wheel_six.mesh
+;rixof_part wheels, dish, Deep dish five, Глубокая полка, wheel:kurogane_s13_wheel_dish.mesh
+;rixof_part wheels, five, Five-spoke white, Пятиспицевые белые, wheel:kurogane_s13_wheel_five.mesh
+;rixof_part wheels, mesh, Split mesh gold, Золотая сетка, wheel:kurogane_s13_wheel_mesh.mesh
+;rixof_part wheels, finemesh, Classic fine mesh, Классическая мелкая сетка, wheel:kurogane_s13_wheel_finemesh.mesh
+;rixof_part wheels, split, Split-spoke grey, Двойные спицы графит, wheel:kurogane_s13_wheel_split.mesh
+;rixof_part wheels, four, Four-spoke retro, Ретро на 4 спицы, wheel:kurogane_s13_wheel_four.mesh
+;rixof_slot livery, Livery, Ливрея
+;rixof_part livery, none, None, Нет, -
+;rixof_part livery, two_tone, Two-tone, Двухцветная, tex:kurogane_s13_primary=kurogane_s13_livery_two_tone.png
+;rixof_part livery, stripes, Twin stripes, Две полосы, tex:kurogane_s13_primary=kurogane_s13_livery_stripes.png
+;rixof_part livery, drift_team, Drift team, Дрифт-команда, tex:kurogane_s13_primary=kurogane_s13_livery_drift_team.png
+;rixof_part livery, circuit, Circuit 31, Кольцевая №31, tex:kurogane_s13_primary=kurogane_s13_livery_circuit.png
+;rixof_part livery, splinter, Splinter camo, Осколочный камуфляж, tex:kurogane_s13_primary=kurogane_s13_livery_splinter.png
+;rixof_part livery, sakura, Sakura, Сакура, tex:kurogane_s13_primary=kurogane_s13_livery_sakura.png
+
 globals
 140.4, 860.0, tracks/semi
 enable_advanced_deformation
@@ -48,6 +118,11 @@ kurogane_s13_shadow mesh_standard kurogane_s13_shadow.png -
 kurogane_s13_licenseplate mesh_standard kurogane_s13_licenseplate.png -
 kurogane_s13_wheelband mesh_standard kurogane_s13_wheelband.png -
 kurogane_s13_rimmaterial mesh_standard kurogane_s13_rimmaterial.png -
+kurogane_s13_carbon mesh_standard kurogane_s13_carbon.png -
+kurogane_s13_mesh mesh_standard kurogane_s13_mesh.png -
+kurogane_s13_intercooler mesh_standard kurogane_s13_intercooler.png -
+kurogane_s13_titanium mesh_standard kurogane_s13_titanium.png -
+kurogane_s13_cage mesh_standard kurogane_s13_cage.png -
 
 
 disabledefaultsounds
@@ -1476,6 +1551,9 @@ forset 117-122
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper__trim1.mesh
 forset 117-122
 
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_door_right__trim1.mesh
+forset 107-111, 135
+
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper__trim1.mesh
 forset 123-128
 
@@ -1512,9 +1590,6 @@ forset 123-128
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper__shadow.mesh
 forset 117-122
 
-5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_door_right__trim1.mesh
-forset 107-111, 135
-
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_carbody__blinker_r_ref.mesh
 forset 0-47
 
@@ -1539,6 +1614,9 @@ forset 102-106, 134
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_door_right__mirror_right.mesh
 forset 107-111, 135
 
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper__mouth.mesh
+forset 117-122
+
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_door_left_glass__windows_glass.mesh
 forset 102-106, 134
 
@@ -1547,6 +1625,153 @@ forset 0-47
 
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_door_right_glass__windows_glass.mesh
 forset 107-111, 135
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_lamp_glass__windows_glass.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_scoop__primary.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_scoop__shadow.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_louvre__primary.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_louvre__shadow.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_race__primary.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_race__trim1.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_race__shadow.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_carbon__carbon.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_hood_carbonrace__carbon.mesh
+forset 94-101, 129-131
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_aero__primary.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_aero__mesh.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_aero__shadow.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_aero__carbon.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_race__primary.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_race__intercooler.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_race__secondary.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_race__shadow.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_bumper_race__carbon.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_front_lip__carbon.mesh
+forset 117-122
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_aero__primary.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_aero__shadow.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_aero__carbon.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_race__primary.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_race__shadow.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_rear_bumper_race__carbon.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_skirt_aero__primary.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_skirt_race__primary.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_skirt_race__carbon.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_flare_body__primary.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_flare_body__secondary.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_flare_black__trim1.mesh
+forset 0-47
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_trunk_duck__primary.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_trunk_carbon__carbon.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_trunk_carbonduck__carbon.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_lip__primary.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_lipcarbon__carbon.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_mid__primary.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_gt__carbon.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_gt__trim1.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_big__carbon.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_spoiler_big__secondary.mesh
+forset 112-116
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_cannon__titanium.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_cannon__shadow.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_twin__titanium.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_twin__shadow.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_center__titanium.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_exhaust_center__shadow.mesh
+forset 123-128
+
+5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_cage__cage.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
 
 5, 9, 4, 0.463550, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_s13_carbody_licenseplate_0.mesh
 forset 123-128

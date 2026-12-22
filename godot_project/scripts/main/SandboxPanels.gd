@@ -382,6 +382,16 @@ func _build_sandbox_overlays() -> void:
 			if main.mp_client != null and main.mp_client.in_room:
 				main.mp_client.send_vehicle_custom(cust)
 	)
+	var set_custom := func(key: String, value: Variant):
+		var ai: int = main.sim_node.get_active_vehicle_index()
+		if ai >= 0 and ai < main.vehicle_slots.size():
+			var cust: Dictionary = main.vehicle_slots[ai].get("custom", {}).duplicate(true)
+			cust[key] = value
+			main.apply_vehicle_custom_for(ai, cust)
+			if main.mp_client != null and main.mp_client.in_room:
+				main.mp_client.send_vehicle_custom(cust)
+	main.configurator_ui.fitted_parts_changed.connect(func(fitted: Dictionary): set_custom.call("parts", fitted))
+	main.configurator_ui.rim_color_changed.connect(func(rgba: Array): set_custom.call("rim_color", rgba))
 	main.configurator_ui.tuning_changed.connect(func(pwr: float, grip: float, susp: float, ride_h: float, psi: float):
 		main.sim_node.set_vehicle_tuning(pwr, grip, susp, ride_h)
 		main.sim_node.set_tyre_pressure(psi)

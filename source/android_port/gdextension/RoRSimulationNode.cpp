@@ -190,6 +190,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_flexbody_infos_for", "actor_idx"), &RoRSimulationNode::get_flexbody_infos_for);
     ClassDB::bind_method(D_METHOD("get_wheel_rim_infos"), &RoRSimulationNode::get_wheel_rim_infos);
     ClassDB::bind_method(D_METHOD("get_wheel_rim_infos_for", "actor_idx"), &RoRSimulationNode::get_wheel_rim_infos_for);
+    ClassDB::bind_method(D_METHOD("get_loaded_mesh_for", "actor_idx", "mesh_name"), &RoRSimulationNode::get_loaded_mesh_for);
     ClassDB::bind_method(D_METHOD("get_prop_infos"), &RoRSimulationNode::get_prop_infos);
     ClassDB::bind_method(D_METHOD("get_prop_infos_for", "actor_idx"), &RoRSimulationNode::get_prop_infos_for);
     ClassDB::bind_method(D_METHOD("update_flexbody_visuals", "flex_instances", "tire_instances", "rim_instances", "prop_instances"), &RoRSimulationNode::update_flexbody_visuals);
@@ -2646,6 +2647,24 @@ Array RoRSimulationNode::get_wheel_rim_infos_for(int actor_idx) const
         out.append(d);
     }
     return out;
+}
+
+// A mesh of the vehicle in its own axes (exchangeable rims): {mesh, materials}, empty when it was not loaded.
+Dictionary RoRSimulationNode::get_loaded_mesh_for(int actor_idx, const String& mesh_name) const
+{
+    sync_step();
+    Dictionary d;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return d;
+    const auto it = a->ar_loaded_submeshes.find(mesh_name.utf8().get_data());
+    if (it == a->ar_loaded_submeshes.end() || it->second.empty()) return d;
+    PackedStringArray mats;
+    for (const auto& s : it->second)
+        if (s.IsValid()) mats.append(String::utf8(s.materialName.c_str()));
+    if (mats.is_empty()) return d;
+    d["mesh"] = build_multi_surface_mesh(it->second);
+    d["materials"] = mats;
+    return d;
 }
 
 Array RoRSimulationNode::get_prop_infos() const

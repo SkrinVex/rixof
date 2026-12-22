@@ -172,6 +172,7 @@ func _build_about() -> void:
 	_section(_about_vb, Loc.t("VEHICLES & SOUND", "МАШИНЫ И ЗВУК"))
 	_credit(_about_vb, "Martin Trafas", Loc.t("Original body models of the Kurogane S86 and E36 (CC BY 4.0, modified)", "Исходные модели кузовов Kurogane S86 и E36 (CC BY 4.0, с изменениями)"))
 	_credit(_about_vb, "IVA (W1ZZERZ)", Loc.t("Original body model of the Kurogane S13 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S13 (CC BY 4.0, с изменениями)"))
+	_credit(_about_vb, "SixSong, konst_cain, Socksthecat, the_86_guy, Oppenheimer, corych, Gaby4545, alexanderlyreo, Serjogasan, Lexyc16, bordres, flathat3d, jonver87", Loc.t("Wheels, wings, exhaust and roll cage of the Kurogane S13 (Sketchfab, CC BY 4.0, modified)", "Диски, спойлеры, выхлоп и каркас Kurogane S13 (Sketchfab, CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(SEVER_CREDITS):
 		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(VAN_README):
@@ -271,6 +272,7 @@ func _build_licenses() -> void:
 		[
 			Loc.t("Body and wheel model: \"Nissan Silvia S13\" by IVA (W1ZZERZ on Sketchfab), modified by SkrinVex (badge removed, opening panels and lamps separated, paintable body)",
 				"Модель кузова и дисков: «Nissan Silvia S13», автор IVA (W1ZZERZ на Sketchfab), изменена SkrinVex (убрана эмблема, отделены открывающиеся панели и фонари, окрашиваемый кузов)"),
+			Loc.t("Tuning parts: wheels, wings, exhaust and roll cage by the authors listed in LICENSE.txt of the vehicle and in CREDITS.md, modified by SkrinVex", "Детали тюнинга: диски, спойлеры, выхлоп и каркас, авторы указаны в LICENSE.txt машины и в CREDITS.md, изменены SkrinVex"),
 			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
 			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
 			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
@@ -534,6 +536,7 @@ func _credit(parent: Control, who: String, what: String) -> void:
 	vb.add_theme_constant_override("separation", 1)
 	var n := Label.new()
 	n.text = who
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.add_theme_font_size_override("font_size", 17)
 	n.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	vb.add_child(n)

@@ -997,8 +997,16 @@ bool FlexBodyInstance::DecayLocalizedScrapes(float delta)
 }
 
 // ----------------------------------------------------------------------------
-// FlexWheelVisual (exact port of FlexMeshWheel.cpp)
+// FlexWheelVisual: FlexMeshWheel.cpp of upstream with a rounder tyre. Upstream draws one flat facet per wheel ray
+// and ends the tyre flush with the rim edge, which leaves a see-through slit beside any rim with a rounded lip.
 // ----------------------------------------------------------------------------
+namespace
+{
+// Rings across the tyre: tucked bead, bead, sidewall, shoulder, tread edge, and the same back to the other side.
+constexpr int TYRE_RINGS = 10;
+constexpr float TYRE_V[TYRE_RINGS] = {0.f, 0.02f, 0.115f, 0.23f, 0.27f, 0.73f, 0.77f, 0.885f, 0.98f, 1.f};
+}
+
 bool FlexWheelVisual::Init(const Actor& actor, int wheelIndex)
 {
     if (wheelIndex < 0 || wheelIndex >= actor.ar_num_wheels) return false;
@@ -1008,55 +1016,31 @@ bool FlexWheelVisual::Init(const Actor& actor, int wheelIndex)
 
     m_wheel_index = wheelIndex;
     m_num_rays = wh.wh_num_nodes / 2;
+    m_smooth = m_num_rays < 16 ? 3 : m_num_rays < 32 ? 2 : 1;
     m_base_node_idx = wh.wh_base_node_idx;
     m_rim_radius = (wh.wh_rim_radius > 0.01f) ? wh.wh_rim_radius : (wh.wh_radius * 0.55f);
     m_rim_reverse = wh.wh_rim_reverse;
     m_rim_mesh_name = wh.wh_rim_mesh;
     m_band_material_name = wh.wh_band_material;
 
-    const int vcount = 6 * (m_num_rays + 1);
+    const int segs = m_num_rays * m_smooth;
+    const size_t vcount = TYRE_RINGS * (segs + 1);
+    m_tire_rays.resize(TYRE_RINGS * m_num_rays);
     m_tire_positions.resize(vcount);
     m_tire_normals.resize(vcount);
     m_tire_uvs.resize(vcount);
+    for (int i = 0; i <= segs; ++i)
+        for (int k = 0; k < TYRE_RINGS; ++k)
+            m_tire_uvs[i * TYRE_RINGS + k] = Vector2(static_cast<float>(i) / static_cast<float>(segs), TYRE_V[k]);
 
-    for (int i = 0; i <= m_num_rays; ++i)
-    {
-        float u = static_cast<float>(i) / static_cast<float>(m_num_rays);
-        m_tire_uvs[i * 6 + 0] = Vector2(u, 0.00f);
-        m_tire_uvs[i * 6 + 1] = Vector2(u, 0.23f);
-        m_tire_uvs[i * 6 + 2] = Vector2(u, 0.27f);
-        m_tire_uvs[i * 6 + 3] = Vector2(u, 0.73f);
-        m_tire_uvs[i * 6 + 4] = Vector2(u, 0.77f);
-        m_tire_uvs[i * 6 + 5] = Vector2(u, 1.00f);
-    }
-
-    m_tire_indices.resize(3 * 10 * m_num_rays);
-    for (int i = 0; i < m_num_rays; ++i)
-    {
-        uint32_t b = static_cast<uint32_t>(i * 6);
-        uint32_t n = static_cast<uint32_t>((i + 1) * 6);
-        uint32_t* idx = &m_tire_indices[3 * 10 * i];
-
-        idx[0]  = b + 0; idx[1]  = b + 1; idx[2]  = n + 0;
-        idx[3]  = b + 1; idx[4]  = n + 1; idx[5]  = n + 0;
-
-        idx[6]  = b + 1; idx[7]  = b + 2; idx[8]  = n + 1;
-        idx[9]  = b + 2; idx[10] = n + 2; idx[11] = n + 1;
-
-        idx[12] = b + 2; idx[13] = b + 3; idx[14] = n + 2;
-        idx[15] = b + 3; idx[16] = n + 3; idx[17] = n + 2;
-
-        idx[18] = b + 3; idx[19] = b + 4; idx[20] = n + 3;
-        idx[21] = b + 4; idx[22] = n + 4; idx[23] = n + 3;
-
-        idx[24] = b + 4; idx[25] = b + 5; idx[26] = n + 4;
-        idx[27] = b + 5; idx[28] = n + 5; idx[29] = n + 4;
-    }
-
-    m_norm_y = 1.0f;
-    UpdateTire(actor);
-    float ny = (m_tire_positions[0] - m_tire_positions[1]).crossProduct(m_tire_positions[1] - m_tire_positions[7]).length();
-    if (ny > 1e-6f) m_norm_y = ny;
+    m_tire_indices.clear();
+    m_tire_indices.reserve(6 * (TYRE_RINGS - 1) * segs);
+    for (int i = 0; i < segs; ++i)
+        for (int k = 0; k + 1 < TYRE_RINGS; ++k)
+        {
+            const uint32_t b = static_cast<uint32_t>(i * TYRE_RINGS + k), n = b + TYRE_RINGS;
+            for (uint32_t v : {b, b + 1, n, b + 1, n + 1, n}) m_tire_indices.push_back(v);
+        }
     UpdateTire(actor);
     return true;
 }
@@ -1068,68 +1052,80 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
     const node_t* nodes = actor.ar_nodes;
     if (!nodes || !wh.wh_axis_node_0 || !wh.wh_axis_node_1) return;
 
-    const Vector3& a0 = wh.wh_axis_node_0->AbsPosition;
-    const Vector3& a1 = wh.wh_axis_node_1->AbsPosition;
-    Vector3 axis = (a0 - a1).normalisedCopy();
-
+    const Vector3 hub[2] = {wh.wh_axis_node_0->AbsPosition, wh.wh_axis_node_1->AbsPosition};
+    const Vector3 axis = (hub[0] - hub[1]).normalisedCopy();
+    const float width = (hub[0] - hub[1]).length();
     const float maxTireSpan = std::max(wh.wh_radius * 1.16f, m_rim_radius + 0.06f);
-    for (int i = 0; i < m_num_rays; ++i)
-    {
-        const node_t* nOut = (i * 2 < wh.wh_num_nodes && wh.wh_nodes[i * 2]) ? wh.wh_nodes[i * 2] : &nodes[m_base_node_idx + i * 2];
-        const node_t* nIn = (i * 2 + 1 < wh.wh_num_nodes && wh.wh_nodes[i * 2 + 1]) ? wh.wh_nodes[i * 2 + 1] : &nodes[m_base_node_idx + i * 2 + 1];
-        Vector3 pOut = nOut->AbsPosition;
-        Vector3 pIn = nIn->AbsPosition;
-        Vector3 dOut = pOut - a0;
-        const float outAx = dOut.dotProduct(axis);
-        Vector3 outRad = dOut - axis * outAx;
-        const float outRLen = outRad.length();
-        if (outRLen > maxTireSpan && outRLen > 1e-5f)
-            outRad *= (maxTireSpan / outRLen);
-        pOut = a0 + axis * Math::Clamp(outAx, -0.14f, 0.14f) + outRad;
-
-        Vector3 dIn = pIn - a1;
-        const float inAx = dIn.dotProduct(axis);
-        Vector3 inRad = dIn - axis * inAx;
-        const float inRLen = inRad.length();
-        if (inRLen > maxTireSpan && inRLen > 1e-5f)
-            inRad *= (maxTireSpan / inRLen);
-        pIn = a1 + axis * Math::Clamp(inAx, -0.14f, 0.14f) + inRad;
-
-        Plane pl0(axis, a0);
-        Vector3 ray0 = pl0.projectVector(pOut - a0).normalisedCopy();
-        m_tire_positions[i * 6 + 0] = a0 + m_rim_radius * ray0;
-        m_tire_positions[i * 6 + 1] = pOut - 0.05f * (pOut - a0);
-        m_tire_positions[i * 6 + 2] = pOut - 0.10f * (pOut - pIn);
-        m_tire_positions[i * 6 + 3] = pIn - 0.10f * (pIn - pOut);
-        m_tire_positions[i * 6 + 4] = pIn - 0.05f * (pIn - a1);
-
-        Plane pl1(-axis, a1);
-        Vector3 ray1 = pl1.projectVector(pIn - a1).normalisedCopy();
-        m_tire_positions[i * 6 + 5] = a1 + m_rim_radius * ray1;
-    }
+    const float tuck = std::min(0.015f, width * 0.1f);
 
     for (int i = 0; i < m_num_rays; ++i)
     {
-        int next = (i + 1) % m_num_rays;
-        const node_t* nIn = (i * 2 + 1 < wh.wh_num_nodes && wh.wh_nodes[i * 2 + 1]) ? wh.wh_nodes[i * 2 + 1] : &nodes[m_base_node_idx + i * 2 + 1];
-        const Vector3& pIn = nIn->AbsPosition;
-        Plane pl1(-axis, a1);
-        Vector3 ray = pl1.projectVector(pIn - a1).normalisedCopy();
-
-        m_tire_normals[i * 6 + 0] = axis;
-        m_tire_normals[i * 6 + 1] = ((m_tire_positions[i * 6 + 0] - m_tire_positions[i * 6 + 1])
-            .crossProduct(m_tire_positions[i * 6 + 0] - m_tire_positions[next * 6 + 1]) / m_norm_y).normalisedCopy();
-        m_tire_normals[i * 6 + 2] = ray;
-        m_tire_normals[i * 6 + 3] = ray;
-        m_tire_normals[i * 6 + 4] = ((m_tire_positions[i * 6 + 4] - m_tire_positions[i * 6 + 5])
-            .crossProduct(m_tire_positions[i * 6 + 4] - m_tire_positions[next * 6 + 4]) / m_norm_y).normalisedCopy();
-        m_tire_normals[i * 6 + 5] = -axis;
+        Vector3 edge[2];
+        for (int side = 0; side < 2; ++side)
+        {
+            const int n = i * 2 + side;
+            const node_t* node = (n < wh.wh_num_nodes && wh.wh_nodes[n]) ? wh.wh_nodes[n] : &nodes[m_base_node_idx + n];
+            const Vector3 d = node->AbsPosition - hub[side];
+            const float along = d.dotProduct(axis);
+            Vector3 rad = d - axis * along;
+            const float len = rad.length();
+            if (len > maxTireSpan && len > 1e-5f) rad *= maxTireSpan / len;
+            edge[side] = hub[side] + axis * Math::Clamp(along, -0.14f, 0.14f) + rad;
+        }
+        for (int side = 0; side < 2; ++side)
+        {
+            const Vector3 out = side ? -axis : axis;
+            const Vector3 arm = edge[side] - hub[side];
+            const Vector3 ray = (arm - axis * arm.dotProduct(axis)).normalisedCopy();
+            const Vector3 bead = hub[side] + m_rim_radius * ray;
+            const Vector3 shoulder = edge[side] - 0.05f * arm;
+            Vector3* r = &m_tire_rays[i * TYRE_RINGS];
+            const auto at = [&](int k) -> Vector3& { return r[side ? TYRE_RINGS - 1 - k : k]; };
+            at(0) = hub[side] + (m_rim_radius * 0.965f) * ray - out * tuck;
+            at(1) = bead - out * (tuck * 0.3f);
+            at(2) = 0.5f * (bead + shoulder) + out * std::min(0.05f * width, 0.12f * (shoulder - bead).length());
+            at(3) = shoulder;
+            at(4) = edge[side] - 0.10f * (edge[side] - edge[1 - side]);
+        }
     }
 
-    for (int k = 0; k < 6; ++k)
+    const int segs = m_num_rays * m_smooth;
+    for (int i = 0; i < m_num_rays; ++i)
     {
-        m_tire_positions[m_num_rays * 6 + k] = m_tire_positions[k];
-        m_tire_normals[m_num_rays * 6 + k] = m_tire_normals[k];
+        const Vector3* p[4];
+        for (int j = 0; j < 4; ++j)
+            p[j] = &m_tire_rays[((i + j - 1 + m_num_rays) % m_num_rays) * TYRE_RINGS];
+        for (int s = 0; s < m_smooth; ++s)
+        {
+            Vector3* q = &m_tire_positions[(i * m_smooth + s) * TYRE_RINGS];
+            const float t = static_cast<float>(s) / static_cast<float>(m_smooth), t2 = t * t, t3 = t2 * t;
+            const float w0 = 0.5f * (2.f * t2 - t - t3), w1 = 0.5f * (3.f * t3 - 5.f * t2 + 2.f);
+            const float w2 = 0.5f * (4.f * t2 - 3.f * t3 + t), w3 = 0.5f * (t3 - t2);
+            for (int k = 0; k < TYRE_RINGS; ++k)
+                q[k] = s ? p[0][k] * w0 + p[1][k] * w1 + p[2][k] * w2 + p[3][k] * w3 : p[1][k];
+        }
+    }
+    for (int i = 0; i < segs; ++i)
+    {
+        const Vector3* q = &m_tire_positions[i * TYRE_RINGS];
+        const Vector3* prev = &m_tire_positions[((i + segs - 1) % segs) * TYRE_RINGS];
+        const Vector3* next = &m_tire_positions[((i + 1) % segs) * TYRE_RINGS];
+        Vector3* n = &m_tire_normals[i * TYRE_RINGS];
+        for (int k = 0; k < TYRE_RINGS; ++k)
+        {
+            const Vector3 across = q[std::min(k + 1, TYRE_RINGS - 1)] - q[std::max(k - 1, 0)];
+            n[k] = across.crossProduct(next[k] - prev[k]);
+        }
+        // Which way is outside depends on the order of the wheel's nodes.
+        const Vector3 mid = 0.5f * (hub[0] + hub[1]);
+        const bool flip = n[4].dotProduct(q[4] - mid) < 0.f;
+        for (int k = 0; k < TYRE_RINGS; ++k)
+            n[k] = (flip ? -n[k] : n[k]).normalisedCopy();
+    }
+    for (int k = 0; k < TYRE_RINGS; ++k)
+    {
+        m_tire_positions[segs * TYRE_RINGS + k] = m_tire_positions[k];
+        m_tire_normals[segs * TYRE_RINGS + k] = m_tire_normals[k];
     }
 }
 

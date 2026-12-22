@@ -968,6 +968,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var mi := MeshInstance3D.new()
 			var stem_name := str(fb_info.get("mesh", "part")).get_basename()
 			mi.name = "Flex_" + stem_name
+			mi.set_meta("mesh_stem", stem_name)
 			# The extension updates bounds from live flex and tire vertices with 8 cm padding.
 			# Another two metres kept wheels behind the cockpit camera in the draw list.
 			mi.ignore_occlusion_culling = true
@@ -1149,6 +1150,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				break
 	_apply_vehicle_material_quality(slot)
 	slot["base_paint_color"] = base_paint_col
+	main.car_parts.apply_to(actor_idx, slot)
 	if main.tire_effects != null:
 		main.tire_effects.set_actor_paint_color(actor_idx, base_paint_col)
 	return slot
@@ -1204,6 +1206,7 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 			continue
 		var is_cfg_hid: bool = hidden_map.has(mi.name)
 		mi.set_meta("configurator_hidden", is_cfg_hid)
+	main.car_parts.apply_to(actor_idx, slot)
 	main.cabin_items.apply(actor_idx)
 	main._update_vehicle_lod_visibility()
 

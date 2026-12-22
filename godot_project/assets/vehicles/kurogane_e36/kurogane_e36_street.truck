@@ -10,6 +10,15 @@ guid 36360000-rixof-kurogane-e36-street
 ;rixof_cabin_light #ffdfae
 ;rixof_parking_sensors front rear
 
+; Zones of the panels, see docs/CONFIGURATOR_PARTS.md
+;rixof_zone hood: kurogane_e36_hood*
+;rixof_zone trunk: kurogane_e36_trunk*
+;rixof_zone front_bumper: kurogane_e36_front_bumper*
+;rixof_zone rear_bumper: kurogane_e36_rear_bumper*
+;rixof_zone door_left: kurogane_e36_door_left*
+;rixof_zone door_right: kurogane_e36_door_right*
+;rixof_zone body: kurogane_e36_carbody*, kurogane_e36_interior*
+
 globals
 160.8, 860.0, tracks/semi
 enable_advanced_deformation

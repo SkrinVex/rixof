@@ -321,6 +321,13 @@ func detail_rows(s: Dictionary) -> Array:
 	var hidden: Array = cu.get("hidden_parts", [])
 	if not hidden.is_empty():
 		rows.append([Loc.t("REMOVED PARTS", "СНЯТО ДЕТАЛЕЙ"), str(hidden.size())])
+	var fitted: Dictionary = cu.parts if cu.get("parts") is Dictionary else {}
+	fitted = fitted.duplicate()
+	for slot_id in fitted.keys():
+		if str(fitted[slot_id]) in ["stock", "none"]:
+			fitted.erase(slot_id)
+	if not fitted.is_empty():
+		rows.append([Loc.t("FITTED PARTS", "УСТАНОВЛЕНО ДЕТАЛЕЙ"), str(fitted.size())])
 	var t: Dictionary = s.get("tuning", {})
 	rows.append([Loc.t("TYRES", "ШИНЫ"), "%s  |  %d PSI" % [tyre_name(int(cu.get("tyre_kind", 0))), int(round(float(t.get("psi", 34.0))))]])
 	rows.append([Loc.t("ENGINE POWER", "МОЩНОСТЬ"), "%d%%" % int(round(float(t.get("power", 1.0)) * 100.0))])

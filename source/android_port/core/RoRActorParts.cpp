@@ -33,6 +33,41 @@ using namespace RoR;
 // ============================================================================
 // Live Configurator Tuning + Universal Hinged Interactive Panels (FULL & LITE)
 // ============================================================================
+void Actor::AddPartZone(const std::string& spec)
+{
+    static const std::pair<const char*, int> KINDS[] = {
+        {"body", LitePartState::PART_BODY}, {"hood", LitePartState::PART_HOOD}, {"trunk", LitePartState::PART_TRUNK},
+        {"front_bumper", LitePartState::PART_FRONT_BUMPER}, {"rear_bumper", LitePartState::PART_REAR_BUMPER},
+        {"door_left", LitePartState::PART_DOOR_LEFT}, {"door_right", LitePartState::PART_DOOR_RIGHT}};
+    const size_t colon = spec.find(':');
+    if (colon == std::string::npos) return;
+    const auto clean = [](std::string s) {
+        const char* const blank = " \t\r";
+        const size_t a = s.find_first_not_of(blank);
+        return a == std::string::npos ? std::string() : LiteToLower(s.substr(a, s.find_last_not_of(blank) - a + 1));
+    };
+    const std::string name = clean(spec.substr(0, colon));
+    for (const auto& kind : KINDS)
+    {
+        if (name != kind.first) continue;
+        std::istringstream meshes(spec.substr(colon + 1));
+        for (std::string mesh; std::getline(meshes, mesh, ',');)
+            if (!(mesh = clean(mesh)).empty()) ar_part_zones.emplace_back(mesh, kind.second);
+    }
+}
+
+int Actor::GetPartZone(const std::string& meshName) const
+{
+    if (ar_part_zones.empty()) return -1;
+    const std::string low = LiteToLower(meshName);
+    for (const auto& zone : ar_part_zones)
+    {
+        const std::string& z = zone.first;
+        if (z.back() == '*' ? low.compare(0, z.size() - 1, z, 0, z.size() - 1) == 0 : low == z) return zone.second;
+    }
+    return -1;
+}
+
 void Actor::SetHandling(Handling h)
 {
     auto limit = [](float x, float lo, float hi, float stock = 1.f) {

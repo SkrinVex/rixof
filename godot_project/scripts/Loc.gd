@@ -274,6 +274,7 @@ const EN_TO_RU := {
 	"TRIMS": "КОМПЛЕКТ.",
 	"CONFIGS": "ВЕРСИИ",
 	"PAINT": "ПОКРАСКА",
+	"STYLING": "СТАЙЛИНГ",
 	"PARTS": "ДЕТАЛИ",
 	"TUNING": "ТЮНИНГ",
 	"INTERIOR": "САЛОН",

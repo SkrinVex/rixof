@@ -6,6 +6,15 @@ author audio -1 qopsinonstudios (CC0/CC-BY)
 fileinfo kurogane_s86_rally, 1, 1
 guid 86860000-rixof-kurogane-s86-rally
 
+; Zones of the panels, see docs/CONFIGURATOR_PARTS.md
+;rixof_zone hood: kurogane_s86_hood*
+;rixof_zone trunk: kurogane_s86_trunk*
+;rixof_zone front_bumper: kurogane_s86_front_bumper*
+;rixof_zone rear_bumper: kurogane_s86_rear_bumper*
+;rixof_zone door_left: kurogane_s86_door_left*
+;rixof_zone door_right: kurogane_s86_door_right*
+;rixof_zone body: kurogane_s86_carbody*, kurogane_s86_interior*
+
 globals
 120.0, 740.0, tracks/semi
 

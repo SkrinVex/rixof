@@ -1003,6 +1003,21 @@ int main()
         std::cout << "  World actor capacity: " << cap.GetActorCount() << " vehicles spawned, extra actor refused\n";
     }
 
+    {
+        // ;rixof_zone lines name the panels. Case does not matter, unknown zones are skipped, others stay unnamed.
+        RoRWorld w;
+        assert(w.Initialize(gmCfg, tqCfg, inCfg));
+        std::string text = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
+        const size_t at = text.find("\nglobals");
+        assert(at != std::string::npos);
+        text.insert(at, "\n;rixof_zone trunk: Odd_Lid.mesh, flap_*\n;rixof_zone roof: top.mesh\n;rixof_zone broken\n");
+        assert(w.LoadVehicleFromText(text, "zones.truck"));
+        const auto* a = w.GetActorAt(0);
+        assert(a->GetPartZone("kurogane_s86_hood__carbody_primary_0.mesh") == 1);
+        assert(a->GetPartZone("odd_lid.mesh") == 4 && a->GetPartZone("FLAP_2.mesh") == 4);
+        assert(a->GetPartZone("top.mesh") == -1 && a->GetPartZone("odd_lid.mesh2") == -1);
+    }
+
     // Authentic 2000 Hz stability regression across all Kurogane S86 variants (GT, Drift, Rally AWD):
     // progressive shocks2 & damped meshwheels2 rim defaults stay numerically rock-solid at PHYSICS_DT = 0.5 ms
     // at rest, under full-lock stationary steering, and under powered cornering/drift.

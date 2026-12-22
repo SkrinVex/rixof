@@ -221,10 +221,11 @@ private:
     int m_base_node_idx = -1;
     float m_rim_radius = 0.2f;
     bool m_rim_reverse = false;
-    float m_norm_y = 1.0f;
+    int m_smooth = 1; // drawn segments per wheel ray
     std::string m_rim_mesh_name;
     std::string m_band_material_name;
 
+    std::vector<Ogre::Vector3> m_tire_rays;      // tyre profile at every wheel ray
     std::vector<Ogre::Vector3> m_tire_positions;
     std::vector<Ogre::Vector3> m_tire_normals;
     std::vector<Ogre::Vector2> m_tire_uvs;

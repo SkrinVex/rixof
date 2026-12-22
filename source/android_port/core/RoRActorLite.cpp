@@ -539,7 +539,10 @@ void Actor::BuildLitePartTable()
         const bool isChassisSized = (totalNonTyre > 20 && static_cast<int>(fb.GetUsedNodes().size()) > (totalNonTyre * 45) / 100);
         const bool isInteriorFloor = (low.find("carpet") != std::string::npos || low.find("intercarpet") != std::string::npos || low.find("floor") != std::string::npos);
 
-        if (!isChassisSized && !isInteriorFloor)
+        const int zone = GetPartZone(fb.GetMeshName());
+        if (zone >= 0)
+            ps.kind = static_cast<LitePartState::Kind>(zone);
+        else if (!isChassisSized && !isInteriorFloor)
         {
             if (low.find("hood") != std::string::npos || low.find("bonnet") != std::string::npos)
             {
@@ -603,7 +606,7 @@ void Actor::BuildLitePartTable()
         }
         for (size_t i = 0; i < ar_flexbodies.size(); ++i)
         {
-            if (m_lite.parts[i].kind != LitePartState::PART_BODY) continue;
+            if (m_lite.parts[i].kind != LitePartState::PART_BODY || GetPartZone(ar_flexbodies[i].GetMeshName()) >= 0) continue;
             const auto& u = ar_flexbodies[i].GetUsedNodes();
             if (u.empty()) continue;
             if (totalNonTyre > 20 && static_cast<int>(u.size()) > (totalNonTyre * 40) / 100) continue;
@@ -720,7 +723,8 @@ void Actor::BuildLitePartTable()
                         fl.find("trunk") != std::string::npos || fl.find("hatch") != std::string::npos ||
                         fl.find("tail") != std::string::npos || fl.find("mirror") != std::string::npos ||
                         fl.find("cab") != std::string::npos || fl.find("ramp") != std::string::npos;
-                    if (!fbLooksPanel) continue;
+                    const int zone = GetPartZone(fb.GetMeshName());
+                    if (zone >= 0 ? zone == LitePartState::PART_BODY : !fbLooksPanel) continue;
                     for (const auto& loc : fb.GetLocators())
                     {
                         if (static_cast<int>(loc.ref) == nid || static_cast<int>(loc.nx) == nid || static_cast<int>(loc.ny) == nid)

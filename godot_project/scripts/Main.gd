@@ -19,6 +19,7 @@ const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
+var car_parts := preload("res://scripts/main/CarParts.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
@@ -7112,7 +7113,8 @@ func open_configurator() -> void:
 			var low_n: String = mi.name.to_lower()
 			if low_n.find("dash") != -1 or low_n.find("needle") != -1 or low_n.find("gauge") != -1 or low_n.find("steer") != -1:
 				continue
-			parts.append(mi.name)
+			if not bool(mi.get_meta("part_hidden", false)):
+				parts.append(mi.name)
 
 	var tune: Dictionary = sim_node.get_vehicle_tuning()
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
@@ -7127,6 +7129,7 @@ func open_configurator() -> void:
 		"configs": cfgs,
 		"active_config_idx": selected_config_idx,
 		"parts": parts,
+		"part_slots": car_parts.slots_of(ai),
 		"custom": custom,
 		"tuning": tune,
 		"drivetrain": sim_node.get_drivetrain_state(),

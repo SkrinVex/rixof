@@ -4,6 +4,13 @@ author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
 fileinfo kurogane_k250_drift, 1, 1
 guid k2500000-rixof-kurogane-k250-drift
 
+; Zones of the panels, see docs/CONFIGURATOR_PARTS.md
+;rixof_zone hood: kurogane_k250_hood*
+;rixof_zone rear_bumper: kurogane_k250_rear_bumper*
+;rixof_zone door_left: kurogane_k250_door_left*
+;rixof_zone door_right: kurogane_k250_door_right*
+;rixof_zone body: kurogane_k250_interior*
+
 globals
 60.0, 220.0, tracks/semi
 

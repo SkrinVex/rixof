@@ -207,6 +207,7 @@ public:
     Array get_flexbody_infos_for(int actor_idx) const;
     Array get_wheel_rim_infos() const;
     Array get_wheel_rim_infos_for(int actor_idx) const;
+    Dictionary get_loaded_mesh_for(int actor_idx, const String& mesh_name) const;
     Array get_prop_infos() const;
     Array get_prop_infos_for(int actor_idx) const;
     void update_flexbody_visuals(const Array& flex_instances, const Array& tire_instances, const Array& rim_instances, const Array& prop_instances);

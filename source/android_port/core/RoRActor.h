@@ -106,6 +106,10 @@ public:
         int cmdLongKey = 0;
     };
     std::vector<InteractivePartInfo> GetInteractiveParts() const;
+    /// "door_left: a.mesh, b*": the named meshes belong to this part whatever they are called.
+    void AddPartZone(const std::string& spec);
+    /// Part (LitePartState::Kind) set by the truck file for this mesh, or -1 to guess it from the name.
+    int GetPartZone(const std::string& meshName) const;
     bool HasMovingParts() const;
     bool ToggleInteractivePart(const std::string& partId);
     void SetPanelOpenMask(uint8_t mask);
@@ -932,6 +936,7 @@ public:
     bool                            ar_trailer_reverse_light = false;
     std::vector<FlexBodyInstance>   ar_flexbodies;
     std::vector<FlexWheelVisual>    ar_wheel_visuals;
+    std::vector<std::pair<std::string, int>> ar_part_zones; // mesh name in lower case (or prefix*) -> part
     std::unordered_map<std::string, RawMeshData> ar_loaded_meshes;
     std::unordered_map<std::string, std::vector<RawMeshData>> ar_loaded_submeshes;
 

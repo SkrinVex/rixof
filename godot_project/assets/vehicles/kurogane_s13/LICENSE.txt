@@ -8,6 +8,21 @@ Attribution:
   https://sketchfab.com/3d-models/nissan-silvia-s13-7776c73c55f246849e291e3fd47f0305
   modified by Rixof Team (badge removed, split into opening panels, lamps separated, rescaled,
   paintable body, new materials).
+- Tuning parts, all CC-BY-4.0, modified by Rixof Team (refitted, simplified, logos and textures removed):
+  - street wing: "Nissan 180sx" by SixSong, https://sketchfab.com/3d-models/421f81d9ecd340708a87374b502765cd
+  - roll cage: "Nissan 380SX (XYZ School)" by konst_cain, https://sketchfab.com/3d-models/89f39e247c3f4fd5a7a97ef485ce0b3f
+  - race wing: "Big Country Labs Style Spoiler Wing" by Socksthecat, https://sketchfab.com/3d-models/a0e040a6c7aa40babe210e9e7637a846
+  - GT wing: "Universal Spoiler 2" by the_86_guy, https://sketchfab.com/3d-models/d5ba2afc8faa496d95b64cb985b94a69
+  - low spoiler: "Body kit Mitsubishi Lancer VI Spoiler" by Oppenheimer, https://sketchfab.com/3d-models/d0946ffef98a4f50bb7db2142308dea5
+  - exhaust: "Drift/Sport Exhaust" by corych, https://sketchfab.com/3d-models/a225264a80324db4958695aecf72e344
+  - six-spoke wheel: "TE37v MarkII" by Gaby4545, https://sketchfab.com/3d-models/044c3aaceecc46689daf3b52a6cd0fb1
+  - deep dish wheel: "Work Meister S1 3P Wheel" by alexanderlyreo, https://sketchfab.com/3d-models/7205c04f3cb24a7dbdaf6a304fb31f21
+  - fine mesh wheel: "Enkei92" by Serjogasan, https://sketchfab.com/3d-models/59d3ec8be5c248c892e502c7e62fd9ed
+  - split mesh wheel: "BBS LM" by Lexyc16, https://sketchfab.com/3d-models/93fbcf56ebab4be99f00b8b1246b6010
+  - five-spoke wheel: "WORK Meister style 5 Spoke rims" by bordres, https://sketchfab.com/3d-models/668ff4ead5384f14b6dd85051e29c912
+  - split-spoke wheel: "Enkei Nt03+m Wheels" by flathat3d, https://sketchfab.com/3d-models/6d31c56557b945a5abd4015884461dc4
+  - four-spoke wheel: "Enkei Riverge" by jonver87, https://sketchfab.com/3d-models/e6a0a56973f54bcbad02188ae6fe70f9
+- Hoods, bumpers, skirts, flares, headlamps and liveries: Rixof Team.
 - Interior and steering wheel: from the Kurogane S86, based on a coupe by Martin Trafas (CC-BY-4.0).
 - Engine audio: qopsinonstudios (CC0 / CC-BY).
 - Node-and-beam frame, suspension, lighting and configurations: Rixof Team.
