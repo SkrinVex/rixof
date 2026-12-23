@@ -437,14 +437,21 @@ void Actor::FitLiteDoorHinge(LiteCmdDoor& cd, const std::vector<uint8_t>& nodeMa
 {
     const auto& cp = ar_command_pairs[cd.cmdPairIdx];
     const auto& rest = m_lite.nodeLocalRest;
+    // Support beams do not count: the crash skin of a door leans on the body with them, it is not hinged there.
+    std::vector<int> links(ar_num_nodes, 0);
+    for (int i = 0; i < ar_num_beams; ++i)
+    {
+        const auto& b = ar_beams[i];
+        if (!b.p1 || !b.p2 || b.bounded == SUPPORTBEAM) continue;
+        const int p = b.p1->pos, q = b.p2->pos;
+        if (p < 0 || q < 0 || p >= ar_num_nodes || q >= ar_num_nodes) continue;
+        if (!nodeMark[q]) ++links[p];
+        if (!nodeMark[p]) ++links[q];
+    }
     int pivot = -1;
     for (int ni : cd.nodeIndices)
     {
-        if (ni == seedNode || ni >= static_cast<int>(ar_node_to_node_connections.size())) continue;
-        int links = 0;
-        for (int nb : ar_node_to_node_connections[ni])
-            if (nb >= 0 && nb < ar_num_nodes && !nodeMark[nb]) ++links;
-        if (links < 2) continue;
+        if (ni == seedNode || links[ni] < 2) continue;
         if (pivot < 0) { pivot = ni; continue; }
         const Vector3 axis = rest[ni] - rest[pivot];
         if (std::abs(axis.y) < .15f || axis.x * axis.x + axis.z * axis.z > .0001f) continue;
@@ -788,6 +795,27 @@ void Actor::BuildLitePartTable()
                 }
             }
             if (cd.nodeIndices.empty()) continue;
+
+            // A node inside the door that no vertex of the mesh uses belongs to it too: left behind at its place in the
+            // shut door, it would pull the open door to on the way back to full physics. All its beams end in the door.
+            {
+                std::vector<int> inside(ar_num_nodes, 0);
+                for (int bi = 0; bi < ar_num_beams; ++bi)
+                {
+                    const auto& b = ar_beams[bi];
+                    if (!b.p1 || !b.p2 || b.bounded == SUPPORTBEAM) continue;
+                    const int p = b.p1->pos, q = b.p2->pos;
+                    if (p < 0 || q < 0 || p >= ar_num_nodes || q >= ar_num_nodes) continue;
+                    if (inside[p] >= 0) inside[p] = nodeMark[q] ? inside[p] + 1 : -1;
+                    if (inside[q] >= 0) inside[q] = nodeMark[p] ? inside[q] + 1 : -1;
+                }
+                for (int ni = 0; ni < ar_num_nodes; ++ni)
+                    if (inside[ni] >= 3 && !nodeMark[ni] && ni != anchorNode && !m_lite.nodeIsWheel[ni])
+                    {
+                        nodeMark[ni] = 1;
+                        cd.nodeIndices.push_back(ni);
+                    }
+            }
 
             cd.centerLocal = 0.5f * (dmin + dmax);
             if (!isHoodOrTrunk)

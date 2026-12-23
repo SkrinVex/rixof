@@ -211,17 +211,23 @@ func one(run: String, home: Vector3) -> void:
 		"scrape":         # slides along a wall at a shallow angle: what the paint looks like after that
 			var along := way.rotated(Vector3.UP, deg_to_rad(12.0))
 			box(at + along * 12.0 + right * 1.6, along, Vector3(0.4, 0.9, 16.0))
+		"roll":           # a ramp under the right wheels: the car lands on its side or its roof
+			# (the turns go X, Y, Z: a ramp across the heading has to lie along the box's X)
+			sim.add_terrain_collision_box(at + way * 4.0 + right * 0.9 + Vector3.UP * 0.6, Vector3(0, rad_to_deg(atan2(-way.z, way.x)), 17.0), Vector3(-4.0, -1, -0.7),
+				Vector3(4.0, 0.4, 0.7), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
 		"rest": pass      # only stands there: shows what gravity alone does
 		"low": box(at + way * 0.5, way, Vector3(2.5, 0.3, 0.5))
 	sim.set_throttle(0.0)
 	film_n = 0
 	if kind == "side": await ram(d, right, speed)
-	for i in 50:
+	for i in (250 if kind == "roll" else 50):
 		if kind == "scrape": sim.set_throttle(0.4)
 		sim.step_exact_substeps(40)
 		if args.has("film") and i % int(args.film) == 0: await film(run, d, right, -1.0 if back else 1.0)
-		if kind == "side" and i % 3 == 0: lean(right, 0)
-	if kind == "side": print("CRASH  lean/height/speed ", " ".join(leans))
+		if kind == "side" and i % 3 == 0 or kind == "roll" and i % 12 == 0: lean(right, 0)
+	if kind in ["side", "roll"]: print("CRASH  lean/height/speed ", " ".join(leans))
+	if kind == "roll":         # back on its wheels, to look at the roof
+		sim.move_active_vehicle(-d * 6.0 + right * 6.0 + Vector3.UP * 0.5, 0.0, true)
 	sim.set_throttle(0.0)
 	sim.set_brake(1.0)
 	for i in 30:
@@ -232,7 +238,9 @@ func one(run: String, home: Vector3) -> void:
 	d = sim.get_vehicle_direction()
 	print("CRASH %s %s v=%.0f crush=%.2fm broken=%d deformed=%d %s" % [args.tag, run, v0, len0 - size_of(now, d),
 		sim.get_broken_beam_count(), sim.get_deformed_beam_count(), compare(rest, now)])
-	if args.has("all"): worst(rest, now)
+	if args.has("all"):
+		worst(rest, now)
+		print("PART open: ", sim.get_interactive_parts_for(0).filter(func(part): return part.is_open).map(func(part): return part.label))
 	# where every part of the body ended up: a panel far from the car was torn off
 	for m in now:
 		if m[1].is_empty(): print("CRASH  empty part ", m[0]); continue
@@ -242,6 +250,12 @@ func one(run: String, home: Vector3) -> void:
 		if args.has("parts"): print("PART ", m[0], " ", c)
 		if c.length() > 3.0 or not c.is_finite(): print("CRASH  torn off: %s, %.1f m away" % [m[0], c.length()])
 	sim.set_brake(0.0)
+	if args.has("crew"):       # crew=0: the pictures without the people
+		for rig in root.find_children("*", "Skeleton3D", true, false): (rig as Node3D).visible = false
+	if args.has("hide"):       # hide=word: without the parts of this material or name
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			var mat: Material = mi.get_active_material(0) if mi.mesh != null and mi.mesh.get_surface_count() > 0 else null
+			if (str(mi.name) + (str(mat.resource_name) if mat else "")).to_lower().contains(str(args.hide).to_lower()): mi.visible = false
 	if str(args.shots) != "":
 		var c: Vector3 = sim.get_vehicle_position() + Vector3.UP * 0.2
 		right = d.cross(Vector3.UP).normalized()

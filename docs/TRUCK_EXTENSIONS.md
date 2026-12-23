@@ -137,7 +137,8 @@ its eight nearest nodes, so the panel bends as one sheet.
 The value sets how strongly shortened metal wrinkles: 0 - not at all, 1 - the default, 2 - twice as much.
 
 Hard things do not stretch. Every separate piece of a mesh up to 40 cm long (a lamp, a handle, a mirror, a number plate)
-moves with the metal around it and keeps its shape. Pieces up to 90 cm give a little. Glass keeps its shape at any size:
+moves with the metal around it and keeps its shape. Pieces up to 90 cm give a little. Flat
+panels longer than 40 cm (a door lining, the plate of a badge) bend with the metal. Glass keeps its shape at any size:
 it is every mesh whose material is `flexmesh_transparent` or `mesh_transparent` in `managedmaterials`. Nothing has to be
 set up for this, but a lamp must not share vertices with the wing around it.
 
@@ -196,8 +197,17 @@ In a sheet, `skin` says how hard it bends and `push` how hard it gives way, both
 nodes it leans on, `free` is for doors and tailgates, `mirror` repeats the sheet on the other side. Every sheet gets
 contacts and collision triangles, so a pole or another car hits it. For a door that opens give `swing` (two hinge nodes and
 the angle): the sheet then leans only on nodes the door does not come nearer to, otherwise it would bend itself.
-`"limits": false` keeps the general `limits` away from a sheet. The full list of keys is at the top of the tool;
-`tools/vehicles/crash/kurogane_k250.json` is a complete example.
+`"limits": false` keeps the general `limits` away from a sheet.
+
+The old collision triangles right behind a new sheet are removed, otherwise they would push it out of shape. If the nodes
+of the car have no weight of their own and the mass is only in `globals`, give the tool their weights with `--weights` and
+set `dry`, the share of the mass that stays in `globals`; `kg` is the weight of one new node. `forsets` hangs meshes that
+touch each other on the same nodes, so that no gap opens between a roof and a windscreen. A point may also be written as
+the coordinates of a node that is already there: one description then fits several versions of a car whose numbers differ.
+
+The full list of keys is at the top of the tool;
+`tools/vehicles/crash/kurogane_k250.json` (a pickup)
+and `furgon4x4.json` (a van with five doors) are complete examples.
 
 ## Instrument panel
 

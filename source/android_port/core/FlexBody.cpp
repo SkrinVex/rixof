@@ -699,6 +699,10 @@ void FlexBodyInstance::FindHardPieces(const Actor& actor)
         for (uint32_t i : piece.verts) out += m_smooth_rest_normal[i] / static_cast<float>(piece.verts.size());
         if (!glass && out.length() > 0.75f) piece.outward = out.normalisedCopy();
         piece.hardness = glass ? 1.0f : Math::Clamp((0.90f - longest) / 0.50f, 0.0f, 1.0f);
+        // A large flat panel (the lining of a door, a badge plate on its gasket) bends with the metal it lies on,
+        // or one would poke through the other.
+        const float thin = std::min(size.x, std::min(size.y, size.z)), across = size.x + size.y + size.z - longest - thin;
+        if (!glass && longest > 0.40f && thin < 0.12f * longest && across > 0.25f * longest) piece.hardness = 0.0f;
         if (piece.verts.size() >= 3 && piece.hardness > 0.0f) m_hard_pieces.push_back(std::move(piece));
     }
 }

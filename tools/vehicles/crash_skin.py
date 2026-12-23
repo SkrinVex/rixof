@@ -191,6 +191,16 @@ def main():
         defaults(W * 1.5, k=700000, d=300, plastic=.2); beams([(j, g[i]) for i, to in lid["under"] for j in nodes(to)], "is, 60")
         skins.append((lid["skins"], g, apex))
 
+    # --- old collision triangles right behind the new sheets would push them away ---
+    def covers(t):
+        A, B, C = (pos[k] for k in t); u, v = ([y - x for x, y in zip(A, X)] for X in (B, C)); dot = lambda a_, b_: sum(x * y for x, y in zip(a_, b_))
+        uu, uv, vv = dot(u, u), dot(u, v), dot(v, v); det = uu * vv - uv * uv
+        if det < 1e-9: return False
+        for i in names:
+            w = [y - x for x, y in zip(A, P[i])]; wu, wv = dot(w, u), dot(w, v); s_, t_ = (vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det
+            if min(s_, t_, 1 - s_ - t_) > -.05 and math.dist(P[i], [a_ + s_ * x + t_ * y for a_, x, y in zip(A, u, v)]) < .06: return True
+        return False
+
     # --- the mass stays: heavy nodes near the new ones give it up ---
     donors = {i: weight[i] for i in nodes(spec["donors"])}; light = dict(donors)
     for i, kg in kilos.items():
@@ -218,7 +228,7 @@ def main():
         for i in donors: light[i] *= 1 - over / room
 
     # --- rewrite ---
-    res, sec, current, applied, put = [], None, None, None, False
+    res, sec, current, applied, put, gone_tris = [], None, None, None, False, 0
     for n, ln in enumerate(lines):
         s = ln.split(";")[0].strip(); first = re.match(r"(\d+)\s*,", s)
         if re.fullmatch(r"[a-z_0-9]+", s):
@@ -228,6 +238,8 @@ def main():
                 put = True; res += [BEGIN, "beams"] + out + [END, ""]
             if sec == "contacters": res += [BEGIN, "contacters"] + [str(i) for i in contact] + ["", "submesh", "cab"] + ["%d, %d, %d, u" % t for t in tris] + [END, ""]
             sec = s; res.append(ln); applied = None; continue
+        cab = re.fullmatch(r"(\d+),\s*(\d+),\s*(\d+),\s*[cu]", s) if sec == "cab" else None
+        if cab and covers([int(x) for x in cab.groups()]): gone_tris += 1; continue
         if s.startswith("set_beam_defaults ") : current = [x.strip() for x in s.split(None, 1)[1].split(",")]; applied = float(current[2])
         if sec == "nodes" and first:
             i = int(first[1])
@@ -260,7 +272,7 @@ def main():
         res.append(ln)
     t = re.sub(r"\n;rixof_smooth_body[^\n]*", "", "\n".join(res)); head, rest = t.split("\n", 1)
     open(a.out or a.truck, "w", encoding="utf-8").write(head + "\n;rixof_smooth_body\n" + rest)
-    print("%s: %d nodes, %d triangles, %d kg" % (a.out or a.truck, len(names), len(tris), known["total"] if known else sum(weight.values())))
+    print("%s: %d nodes, %d triangles for %d old ones, %d kg" % (a.out or a.truck, len(names), len(tris), gone_tris, known["total"] if known else sum(weight.values())))
 
 
 main()

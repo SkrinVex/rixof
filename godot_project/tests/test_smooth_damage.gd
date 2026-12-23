@@ -5,6 +5,7 @@ var main
 var sim
 var fails := 0
 const CABIN := [4, 5, 8, 9, 24, 25, 28, 29]      # floor and belt line of the common skeleton
+const CABIN_FURGON := [12, 13, 14, 15, 16, 17, 20, 21, 22, 23]                # behind the front doors
 const CABIN_K250 := [8, 9, 20, 21, 36, 37, 38, 39, 49, 50, 51, 52]
 
 func _initialize() -> void: _run.call_deferred()
@@ -32,7 +33,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("k250_body_paint")): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 ## Vertices of the lamps and the glass: they may move, but not change their shape.
@@ -40,7 +41,7 @@ func hard() -> Dictionary:
 	var out := {}
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
 		if not is_instance_valid(mi) or mi.mesh == null: continue
-		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens"]:
+		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets"]:
 			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
 	return out
 
@@ -98,6 +99,11 @@ func car(title: String) -> void:
 	if title.begins_with("kurogane_k250"):
 		cabin = CABIN_K250
 		parts = [["hood", 108, 28, 1, 2], ["left door", 115, 20, 3, 4], ["right door", 121, 21, 5, 6], ["tailgate", 127, 42, 7, 8]]
+	var nose := [0, 4]                                      # their distance is the length of the nose
+	if title.begins_with("field_"):
+		cabin = CABIN_FURGON
+		nose = [97, 12]
+		parts = [["left door", 105, 12, 1, 2], ["right door", 110, 13, 3, 4], ["cargo door", 115, 25, 5, 6], ["left rear door", 120, 37, 7, 8], ["right rear door", 125, 36, 9, 10]]
 	for c: Array in parts:
 		var before := rest[c[1]].distance_to(rest[c[2]])
 		var open := 0.0
@@ -124,6 +130,15 @@ func car(title: String) -> void:
 		sim.step_exact_substeps(8000)
 		var wide := absf(nodes()[c[1]].distance_to(nodes()[c[2]]) - was)
 		check(wide > 0.3 and sim.get_deformed_beam_count() - bent <= 1, "%s: the %s stays open by %.2f m, %d beams bent" % [title, c[0], wide, sim.get_deformed_beam_count() - bent])
+		# through the lite physics and back (the hoods, tailgates and doors of the other cars never stood that)
+		if not title.begins_with("field_"): continue
+		bent = sim.get_deformed_beam_count()
+		sim.set_physics_detail(1)
+		for i in 60: sim.step_simulation(1.0 / 60)
+		sim.set_physics_detail(0)
+		for i in 60: sim.step_simulation(1.0 / 60)
+		var still := absf(nodes()[c[1]].distance_to(nodes()[c[2]]) - was)
+		check(absf(still - wide) < 0.1 and sim.get_deformed_beam_count() - bent <= 1 and sim.get_broken_beam_count() == 0, "%s: the %s is open after the lite physics too, %.2f m, %d beams bent, %d broken" % [title, c[0], still, sim.get_deformed_beam_count() - bent, sim.get_broken_beam_count()])
 
 	# drive, then into a wall
 	main._load_initial_vehicle()
@@ -148,7 +163,7 @@ func car(title: String) -> void:
 	main._update_all_vehicle_visuals()
 	await process_frame
 	var hit := nodes()
-	var crush := rest[0].distance_to(rest[4]) - hit[0].distance_to(hit[4])
+	var crush := rest[nose[0]].distance_to(rest[nose[1]]) - hit[nose[0]].distance_to(hit[nose[1]])
 	check(crush > 0.1 and crush < 0.7, "%s: the nose gave way by %.2f m" % [title, crush])
 	check(change(rest, hit, cabin) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, cabin)])
 	var now := body()
