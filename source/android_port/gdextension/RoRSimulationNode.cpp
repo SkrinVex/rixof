@@ -270,6 +270,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("toggle_interactive_part", "actor_idx", "part_id"), &RoRSimulationNode::toggle_interactive_part);
     ClassDB::bind_method(D_METHOD("set_panel_open_mask_for", "actor_idx", "mask"), &RoRSimulationNode::set_panel_open_mask_for);
     ClassDB::bind_method(D_METHOD("get_panel_open_mask_for", "actor_idx"), &RoRSimulationNode::get_panel_open_mask_for);
+    ClassDB::bind_method(D_METHOD("clear_view_distance", "from", "dir", "max_dist", "radius"), &RoRSimulationNode::clear_view_distance);
     ClassDB::bind_method(D_METHOD("step_walker", "pos", "vel", "move_dir", "jump_req", "dt"), &RoRSimulationNode::step_walker);
     ClassDB::bind_method(D_METHOD("get_coupler_infos"), &RoRSimulationNode::get_coupler_infos);
     ClassDB::bind_method(D_METHOD("get_tie_status_for", "actor_idx"), &RoRSimulationNode::get_tie_status_for);
@@ -3988,6 +3989,30 @@ int RoRSimulationNode::get_panel_open_mask_for(int actor_idx) const
     sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a ? static_cast<int>(a->GetPanelOpenMask()) : 0;
+}
+
+// How far a ball gets from a point before it meets the terrain or a building; for a camera behind a person.
+double RoRSimulationNode::clear_view_distance(const Vector3& from, const Vector3& dir, double max_dist, double radius) const
+{
+    sync_step();
+    const auto* cols = m_world.GetCollisions();
+    const float r = std::clamp(static_cast<float>(radius), 0.05f, 1.0f);
+    const float end = std::clamp(static_cast<float>(max_dist), 0.0f, 50.0f);
+    if (!cols)
+        return end;
+    const Ogre::Vector3 a(from.x, from.y, from.z), d(dir.x, dir.y, dir.z);
+    float free = 0.0f;
+    for (float t = 0.0f; ; t = std::min(end, t + r))
+    {
+        Ogre::Vector3 n;
+        float pen = 0.0f;
+        RoR::ground_model_t* gm = nullptr;
+        if (cols->queryPointCollision(a + d * t, r, n, pen, gm))
+            return std::max(0.0f, free - std::min(pen, r) * 0.5f);
+        free = t;
+        if (t >= end)
+            return end;
+    }
 }
 
 Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt)

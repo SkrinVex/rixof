@@ -386,6 +386,22 @@ func _apply_one(t: String) -> void:
 			_sv(root, "mesh_lod_threshold", 0.0)
 		"no_shadows":
 			_sv(main.sun_light, "shadow_enabled", false)
+		"sh_hard", "sh_vlow", "sh_low", "sh_medium":
+			_undo.append(func(): main._gfx_settings.apply_sun_shadows())
+			RenderingServer.directional_soft_shadow_filter_set_quality({"sh_hard": RenderingServer.SHADOW_QUALITY_HARD, "sh_vlow": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+				"sh_low": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "sh_medium": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM}[t])
+		"sh_noblend":
+			_sv(main.sun_light, "directional_shadow_blend_splits", false)
+		"sh_2split":
+			_sv(main.sun_light, "directional_shadow_mode", DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
+		"sh_2048":
+			_undo.append(func(): main._gfx_settings.apply_sun_shadows())
+			RenderingServer.directional_shadow_atlas_set_size(2048, false)
+		"no_probe":
+			_sv(main, "reflections_quality", 0)
+		"no_mirrors":
+			_sv(main, "mirrors_quality", 0)
+			main._set_mirrors_paused()
 		"no_sun":
 			_sv(main.sun_light, "visible", false)
 		"amb_sky":

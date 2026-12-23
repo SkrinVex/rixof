@@ -21,6 +21,7 @@ const ITEM_LABELS_RU := {
 	"wheel": "РУЛЬ",
 	"gauges": "ПРИБОРЫ",
 	"map": "КАРТА",
+	"damage": "ПОВРЕЖДЕНИЯ",
 }
 
 const ITEM_LABELS_EN := {
@@ -35,6 +36,7 @@ const ITEM_LABELS_EN := {
 	"wheel": "WHEEL",
 	"gauges": "GAUGES",
 	"map": "MAP",
+	"damage": "DAMAGE",
 }
 
 var _main: Node = null
@@ -50,7 +52,10 @@ var _lbl_size_val: Label = null
 var _lbl_margin_val: Label = null
 var _btn_steer_preview: Button = null
 var _btn_gear_preview: Button = null
+var _btn_shown: Button = null
 var _done_btn: Button = null
+
+const CAN_HIDE := ["map", "damage"]
 
 func setup(main_node: Node) -> void:
 	_main = main_node
@@ -127,6 +132,14 @@ func _build_ui() -> void:
 	var btn_sz_p := _make_btn("+", Vector2(42, 38), false)
 	btn_sz_p.pressed.connect(func(): _nudge_selected_scale(0.10))
 	r1.add_child(btn_sz_p)
+
+	# The map and the damage diagram can be taken off the screen; here they stay visible as empty frames.
+	_btn_shown = _make_btn("", Vector2(96, 38), false)
+	_btn_shown.name = "Shown"
+	_btn_shown.pressed.connect(func():
+		_set_shown(_selected_id, not _is_shown(_selected_id))
+		_sync_all_handles())
+	r1.add_child(_btn_shown)
 
 	var btn_reset := _make_btn("СБРОС" if _is_ru() else "RESET", Vector2(78, 38), false)
 	btn_reset.name = "Reset"
@@ -217,8 +230,8 @@ func _active_item_ids() -> Array[String]:
 			if _main.gearbox_mode == 2: ids.append("clutch")
 		else:
 			ids.append("reverse")
-		if int(_main.get("survey_map_pref")) != 0:
-			ids.append("map")
+		ids.append("map")
+		ids.append("damage")
 	return ids
 
 func _rebuild_handles() -> void:
@@ -261,6 +274,19 @@ func _rebuild_handles() -> void:
 
 	_sync_all_handles()
 
+func _is_shown(id: String) -> bool:
+	match id:
+		"map": return int(_main.survey_map_pref) != 0
+		"damage": return _main.show_damage_diagram
+	return true
+
+func _set_shown(id: String, on: bool) -> void:
+	match id:
+		"map": _main._set_survey_map_mode(1 if on else 0, false)
+		"damage":
+			_main.show_damage_diagram = on
+			_main._update_touch_controls_visibility()
+
 func _style_handle(h: Panel, selected: bool) -> void:
 	var col := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.34) if selected else RixofUI.graphite(0.45)
 	h.add_theme_stylebox_override("panel", RixofUI.box(col, 2, 0, 0, 0, 0))
@@ -282,8 +308,15 @@ func _sync_all_handles() -> void:
 		var sc: float = _main._get_hud_item_scale(id)
 		var tag := h.get_node_or_null("Tag") as Label
 		if tag != null:
-			tag.text = "%s\n%d%%" % [_label_for(id), int(round(sc * 100.0))]
+			tag.text = "%s\n%s" % [_label_for(id), "%d%%" % int(round(sc * 100.0)) if _is_shown(id) else ("скрыто" if _is_ru() else "hidden")]
+			tag.modulate.a = 1.0 if _is_shown(id) else 0.6
 
+	if _btn_shown != null:
+		_btn_shown.visible = _selected_id in CAN_HIDE
+		if _is_shown(_selected_id):
+			_btn_shown.text = "СКРЫТЬ" if _is_ru() else "HIDE"
+		else:
+			_btn_shown.text = "ПОКАЗАТЬ" if _is_ru() else "SHOW"
 	if _lbl_selected != null:
 		_lbl_selected.text = _label_for(_selected_id)
 	if _lbl_size_val != null:

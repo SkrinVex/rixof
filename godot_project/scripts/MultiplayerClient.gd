@@ -25,7 +25,7 @@ const BIN_MSG_VEHICLE_STATE := 0x01
 const NICK_MIN_LEN := 3
 const NICK_MAX_LEN := 10
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
-const PLAYER_AVATAR_SCRIPT := preload("res://scripts/PlayerAvatar.gd")
+const ON_FOOT := preload("res://scripts/main/OnFoot.gd")
 
 const PEER_COLORS: Array[Color] = [
 	Color(1.00, 0.48, 0.22),
@@ -105,6 +105,7 @@ var vehicle_audio: Node = null
 var _remote_tether_ids: Dictionary = {} # "peerMin_peerMax" -> int tether_id
 var _impact_send_cooldown_ms: Dictionary = {} # int peer_id -> int last_sent_ms
 var get_catalog_fn: Callable = Callable()
+var skin_fn: Callable = Callable()      # id -> entry of the catalogue of characters
 var get_local_vehicle_info_fn: Callable = Callable()
 var spawn_remote_vehicle_fn: Callable = Callable()
 var replace_remote_vehicle_fn: Callable = Callable()
@@ -115,6 +116,9 @@ var show_toast_fn: Callable = Callable()
 var _walk_send_last_ms: int = 0
 var _last_walk_on_foot: bool = false
 var _last_sent_custom: Dictionary = {}
+var rejoined := false      # the room was entered again after a lost connection: map and car are still there
+var _tick_ms := 0
+var walk_skin := ""        # who is seen on foot
 var driver_skin := ""      # who is seen at the wheel, "" = nobody; travels in "custom"
 
 var _ws: WebSocketPeer = null
@@ -152,6 +156,7 @@ func setup(deps: Dictionary) -> void:
 	get_catalog_fn = deps.get("get_catalog_fn", Callable())
 	get_local_vehicle_info_fn = deps.get("get_local_vehicle_info_fn", Callable())
 	spawn_remote_vehicle_fn = deps.get("spawn_remote_vehicle_fn", Callable())
+	skin_fn = deps.get("skin_fn", Callable())
 	replace_remote_vehicle_fn = deps.get("replace_remote_vehicle_fn", Callable())
 	remove_remote_vehicle_fn = deps.get("remove_remote_vehicle_fn", Callable())
 	apply_remote_vehicle_custom_fn = deps.get("apply_remote_vehicle_custom_fn", Callable())
@@ -312,6 +317,7 @@ func _connect_and_send(action_payload: Dictionary) -> void:
 		return
 	_ws_state_prev = WebSocketPeer.STATE_CONNECTING
 	_connect_start_ms = Time.get_ticks_msec()
+	_tick_ms = 0
 	_last_server_rx_ms = _connect_start_ms
 	_hello_sent = false
 	_welcomed = false
@@ -520,6 +526,11 @@ func tick(delta: float) -> void:
 	_ws.poll()
 	var st := _ws.get_ready_state()
 	var now_ms := Time.get_ticks_msec()
+	# A map was loading and nobody listened: that time is not the silence of the server.
+	if _tick_ms > 0 and now_ms - _tick_ms > 1500:
+		_last_server_rx_ms += now_ms - _tick_ms
+		_connect_start_ms += now_ms - _tick_ms
+	_tick_ms = now_ms
 
 	if st == WebSocketPeer.STATE_CONNECTING:
 		if now_ms - _connect_start_ms > 8000:
@@ -709,6 +720,7 @@ func _handle_text_packet(raw: String) -> void:
 						is_host = bool(p.get("is_host", false))
 					elif pid > 0:
 						_register_remote_peer(p)
+			rejoined = was_reconnecting
 			room_entered.emit(current_room, my_peer_id, peers_arr)
 			peers_changed.emit(remote_peers, current_room)
 			if was_reconnecting:
@@ -1196,6 +1208,7 @@ func send_walk_state(on_foot: bool, pos: Vector3, yaw: float, vel: Vector3, grou
 			"yaw": yaw,
 			"vel": [vel.x, vel.y, vel.z],
 			"grounded": grounded,
+			"skin": walk_skin,
 		},
 	})
 
@@ -1215,14 +1228,21 @@ func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
 	p["walk"] = wdict
 	var on_foot := bool(wdict.get("on_foot", false))
 	var av: Node3D = p.get("avatar", null)
-	if on_foot and not is_instance_valid(av) and vehicles_root != null:
-		av = PLAYER_AVATAR_SCRIPT.new()
-		av.name = "MPAvatar_%d" % peer_id
-		vehicles_root.add_child(av)
-		var cidx := int(p.get("color_idx", 0)) % PEER_COLORS.size()
-		if av.has_method("set_accent_color"):
-			av.set_accent_color(PEER_COLORS[cidx])
-		p["avatar"] = av
+	if on_foot and vehicles_root != null and skin_fn.is_valid():
+		# Older versions do not tell the skin: then the one at the wheel, or the dummy.
+		var custom: Dictionary = p["custom"] if p.get("custom") is Dictionary else {}
+		var skin: Dictionary = skin_fn.call(str(wdict.get("skin", custom.get("driver", ""))))
+		if is_instance_valid(av) and av.get_meta("wanted", "") != skin.id:
+			av.queue_free()
+			av = null
+		if not is_instance_valid(av):
+			av = ON_FOOT.make(skin, vehicles_root, camera, sim_node)
+			if not av.has_model():
+				av.free()
+				av = ON_FOOT.make(skin_fn.call("crash_dummy"), vehicles_root, camera, sim_node)
+			av.name = "MPAvatar_%d" % peer_id
+			av.set_meta("wanted", skin.id)
+			p["avatar"] = av
 	if is_instance_valid(av):
 		av.visible = on_foot
 		if on_foot:
@@ -1232,8 +1252,7 @@ func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
 			var vel := Vector3(float(vel_arr[0]), float(vel_arr[1]), float(vel_arr[2])) if vel_arr.size() >= 3 else Vector3.ZERO
 			var yaw := float(wdict.get("yaw", 0.0))
 			var grounded := bool(wdict.get("grounded", true))
-			if av.has_method("push_network_pose"):
-				av.push_network_pose(pos, yaw, vel, grounded)
+			av.push_network_pose(pos, yaw, vel, grounded)
 	_ensure_nametag(peer_id)
 	_refresh_nametag_text(peer_id)
 

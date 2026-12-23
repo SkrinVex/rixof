@@ -166,6 +166,8 @@ func _wants_driver(ai: int, active: int) -> bool:
 	if main.sim_node.is_actor_networked(ai):
 		if str(slot.get("custom", {}).get("driver", "")) == "" or main.traffic != null and main.traffic.is_traffic_actor(ai):
 			return false
+		if main.mp_client != null and main.mp_client.is_peer_on_foot(main.mp_client.find_peer_id_for_actor(ai)):
+			return false
 	elif (ai != active or main.is_walking) and not main.vehicle_ai.driving(ai):
 		return false
 	return bool(info(ai).get("wants_driver", false))
@@ -194,6 +196,8 @@ func sync(states: Array) -> bool:
 ## Other players only need the name of the skin; the wheel angle already travels with the vehicle.
 func _announce(active: int) -> void:
 	var mp = main.mp_client
+	if mp != null:
+		mp.walk_skin = main.on_foot.skin_id()
 	if mp == null or not mp.in_room or active < 0 or active >= main.vehicle_slots.size():
 		_sent = ""
 		return

@@ -1479,8 +1479,8 @@ add_animation 20.0, 0.0, 0.0, mode: z-rotation, source: shifterman2
 
 videocamera
 ; Live 3D Left & Right Side Mirrors
-5, 9, 4, -1, -1, 0.1851, 1.4978, 0.6825, 0, -96, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_e36_mirror_left
-5, 9, 4, -1, -1, 0.1851, -0.4978, 0.6825, 0, -84, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_e36_mirror_right
+25, 24, 15, -1, -1, 0.2877, 0.0726, -1.7204, -3.00, -9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_e36_mirror_left
+25, 24, 15, -1, -1, 0.2877, 0.0726, -0.0004, -3.00, 9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_e36_mirror_right
 
 flexbodies
 ; ref, x, y, offsetx, offsety, offsetz, rotx, roty, rotz, mesh

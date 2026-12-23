@@ -1468,7 +1468,9 @@ func _test_survey_map(main: Node, sim: Node) -> void:
 	ed.setup(main)
 	check("map" in ed._active_item_ids(), "HUD layout editor lists the mini-map")
 	main.survey_map_pref = 0
-	check(not ("map" in ed._active_item_ids()), "HUD layout editor hides the mini-map handle when it is turned off")
+	check("map" in ed._active_item_ids() and not ed._is_shown("map"), "HUD layout editor keeps a hidden mini-map as an empty frame")
+	ed._set_shown("map", true)
+	check(ed._is_shown("map") and int(main.survey_map_pref) != 0, "HUD layout editor can bring the mini-map back")
 	main.survey_map_pref = 1
 	ed.free()
 	if had_layout:

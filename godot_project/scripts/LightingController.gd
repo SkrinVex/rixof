@@ -3,6 +3,8 @@ extends RefCounted
 ## Stateless helpers used by Main.gd; all inputs are passed explicitly.
 
 const HOUR_DAY := 13.0
+## The sun has a layer of its own, so a camera can leave it (and the pass of its shadows) out. See Main._sync_mirror_sun.
+const SUN_LAYER := 1 << 18
 const HOUR_SUNSET := 19.0
 const HOUR_NIGHT := 23.0
 const SUNRISE := 6.0

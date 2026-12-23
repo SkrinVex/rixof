@@ -63,6 +63,7 @@ script = ExtResource("1_main")
 environment = SubResource("Environment_1")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+layers = 262144
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 256, 40, 256)
 light_color = Color(1, 0.96, 0.89, 1)
 light_energy = 1.35
@@ -973,8 +974,8 @@ layout_mode = 1
 anchors_preset = 0
 offset_left = 0.0
 offset_top = 68.0
-offset_right = 104.0
-offset_bottom = 260.0
+offset_right = 92.0
+offset_bottom = 252.0
 mouse_filter = 2
 
 [node name="DamageDiagram" type="Control" parent="UILayer/HUDRoot/DamagePanel"]

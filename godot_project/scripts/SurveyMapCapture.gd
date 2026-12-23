@@ -9,7 +9,7 @@ class_name SurveyMapCapture
 
 const CACHE_DIR := "user://map_cache"
 const CACHE_VERSION := 1
-const CULL_MASK := 1 | 4
+const CULL_MASK := 1 | 4 | (1 << 18)      # the last one is LightingController.SUN_LAYER
 
 
 static func capture_size(low_gpu: bool = false) -> int:

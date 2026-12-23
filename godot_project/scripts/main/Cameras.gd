@@ -119,6 +119,9 @@ func set_driver_eyes(on: bool) -> void:
 
 ## A tap goes round the views; of the cabin and the driver's eyes it takes the one chosen last, the other is in the list.
 func next() -> void:
+	if main.is_walking:
+		main.on_foot.toggle_view()
+		return
 	if main.camera_mode == Main.View.FREE:
 		main._exit_freecam()
 		return
@@ -134,6 +137,8 @@ func next() -> void:
 
 
 func short_title() -> String:
+	if main.is_walking:
+		return Loc.t("BEHIND", "СЗАДИ") if main.on_foot.third else Loc.t("EYES", "ГЛАЗА")
 	match main.camera_mode:
 		Main.View.ORBIT: return "ORBIT"
 		Main.View.COCKPIT:
@@ -187,6 +192,9 @@ func pad_button(device: int, button: JoyButton) -> void:
 
 
 func open_list() -> void:
+	if main.is_walking:
+		pick(main.cam_btn, Loc.t("CAMERA", "КАМЕРА"), main.on_foot.views(), main.hud_root)
+		return
 	var rows := live_views().map(func(v: Dictionary) -> Dictionary: return {"text": v.title, "on": is_current(v), "do": select.bind(v)})
 	rows.append({"text": Loc.t("Free camera", "Свободная камера"), "on": main.camera_mode == Main.View.FREE, "do": func() -> void:
 		if main.camera_mode != Main.View.FREE:

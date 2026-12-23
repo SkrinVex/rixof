@@ -44,6 +44,7 @@ func _build_multiplayer_ui() -> void:
 		"get_catalog_fn": func() -> Array: return main.VEHICLE_CATALOG,
 		"get_local_vehicle_info_fn": main._mp_get_local_vehicle_info,
 		"spawn_remote_vehicle_fn": main._mp_spawn_remote_vehicle,
+		"skin_fn": main.occupants.skin,
 		"replace_remote_vehicle_fn": main._mp_replace_remote_vehicle,
 		"remove_remote_vehicle_fn": main._mp_remove_remote_vehicle,
 		"apply_remote_vehicle_custom_fn": main.apply_vehicle_custom_for,
@@ -173,6 +174,11 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 		if str(main.TERRAIN_CATALOG[i].get("id", "")) == target_map_id:
 			map_idx = i
 			break
+	if main.mp_client.rejoined and main.loaded_terrain_idx == map_idx and main.sim_node.get_vehicle_count() > 0:
+		# Only the connection was lost: go on from the same place.
+		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), 0.0)
+		main.mp_client.spawn_existing_room_peers()
+		return
 	main.selected_terrain_idx = map_idx
 	main.pending_terrain_idx = map_idx
 	main._load_selected_terrain()

@@ -22,6 +22,7 @@ var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
 var cameras := preload("res://scripts/main/Cameras.gd").new(self)
 var car_parts := preload("res://scripts/main/CarParts.gd").new(self)
 var occupants := preload("res://scripts/main/Occupants.gd").new(self)
+var on_foot := preload("res://scripts/main/OnFoot.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
@@ -93,7 +94,11 @@ const MECH_LAYOUT_SCRIPT := preload("res://scripts/MechanismLayout.gd")
 
 # Build 19: BeamNG-style Vehicle Configurator & Walk Mode state
 var configurator_ui: PanelContainer = null
-var is_walking: bool = false
+var is_walking: bool = false:
+	set(on):
+		is_walking = on
+		if not on:
+			on_foot.leave()
 var walk_pos: Vector3 = Vector3.ZERO
 var survey_map: SurveyMap = null
 var _survey_map_mode_before_big: int = 0
@@ -411,6 +416,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"gears": Vector2(134, 138),
 	"gauges": Vector2(284, 126),
 	"map": Vector2(176, 176),
+	"damage": Vector2(92, 184),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -609,7 +615,8 @@ var _probe_refresh_timer: float = 0.0
 var _probe_force_refresh: bool = true
 var _mirror_shader: Shader = null
 var _active_videocams: Array = [] # [{vp, cam, mat_name, is_mirror, mat_shader, orig_mats: [{mi, surf, mat}]}]
-var _mirror_refresh_accum: float = 0.0
+var _mirror_sun: DirectionalLight3D = null
+const MIRROR_SUN_LAYER := 1 << 17
 var live_repair_enabled: bool = false # Gameplay toggle: OFF by default!
 var _live_repair_holding: bool = false
 var _live_repair_auto_timer: float = 0.0
@@ -630,10 +637,12 @@ var show_cockpit_hud_gauges: bool = true
 var show_fps_counter: bool = false
 var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
+var show_damage_diagram := true
 var btn_show_fps: Button = null
 var survey_map_slot: Control = null  # layout placeholder the corner map draws into
 var btn_show_vehicle_name: Button = null
 var btn_show_damage_counter: Button = null
+var btn_show_damage_diagram: Button = null
 var photo_watermark_enabled: bool = true
 var tracks_lifetime_idx: int = 1 # 0=30s, 1=60s, 2=3m, 3=INF
 var saved_slowmo_scale: float = 0.50 # Quick slow-mo toggle target (defaults to half-speed 0.5x!)
@@ -1183,7 +1192,8 @@ func _apply_safe_area_margins() -> void:
 	var bottom_m := 18.0
 	var safe_right_inset := 0.0
 	var safe_left_inset := 0.0
-	if win_sz.x > 0 and win_sz.y > 0 and safe.size.x > 0 and safe.size.y > 0:
+	# On a PC the "safe area" is the desktop without the taskbar, in desktop coordinates: nothing to do with the window.
+	if OS.get_name() in ["Android", "iOS"] and win_sz.x > 0 and win_sz.y > 0 and safe.size.x > 0 and safe.size.y > 0:
 		var scale_x := vp_sz.x / float(win_sz.x)
 		var scale_y := vp_sz.y / float(win_sz.y)
 		safe_left_inset = maxf(0.0, float(safe.position.x) * scale_x)
@@ -1341,6 +1351,8 @@ func _process_time_flow(delta: float) -> void:
 
 func _load_selected_terrain() -> void:
 	# Synchronous unless loading_async is set (map selector "Load & Play": loading screen).
+	if is_walking:
+		exit_walk_mode()
 	if traffic != null:
 		traffic.on_map_unloading()
 	await _terrain_builder._load_selected_terrain()
@@ -2876,7 +2888,9 @@ func _is_desktop_platform() -> bool:
 func _apply_frame_limit() -> void:
 	if frame_limit <= 0:
 		Engine.max_fps = 0
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+		# Plain VSync halves the rate (60 -> 30 -> 20) as soon as a frame is a little late; adaptive shows it at once.
+		# Where a driver has no adaptive mode Godot uses the plain one.
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ADAPTIVE if _is_desktop_platform() else DisplayServer.VSYNC_ENABLED)
 	else:
 		Engine.max_fps = frame_limit
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -3039,6 +3053,7 @@ func _get_hud_item_control(id: String) -> Control:
 		"map":
 			_ensure_survey_map()
 			return survey_map_slot
+		"damage": return damage_panel
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
@@ -3068,6 +3083,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"gears":       return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gauges":      return area.position + (area.size - base_sz * factor).max(Vector2.ZERO) * gauge_anchor
 		"map":         return Vector2(br.x - sw, area.position.y + 64.0 * s)  # top-right, under the top bar
+		"damage":      return Vector2(bl.x, area.position.y + 64.0 * s)
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:
@@ -3193,6 +3209,9 @@ func _refresh_pc_controls_labels() -> void:
 	_settings_ui._refresh_pc_controls_labels()
 
 func adjust_camera_zoom(scale_factor: float) -> void:
+	if is_walking:
+		on_foot.zoom(scale_factor)
+		return
 	if camera_mode == View.COCKPIT:
 		return
 	cam_orbit_dist = clampf(cam_orbit_dist * scale_factor, CAM_DIST_MIN, CAM_DIST_MAX)
@@ -3258,9 +3277,9 @@ func _update_touch_controls_visibility() -> void:
 	if damage_diagram != null:
 		var dmg_parent := damage_diagram.get_parent()
 		if dmg_parent is Control:
-			(dmg_parent as Control).visible = not in_sandbox_mode
+			(dmg_parent as Control).visible = show_damage_diagram and not in_sandbox_mode
 		else:
-			damage_diagram.visible = not in_sandbox_mode
+			damage_diagram.visible = show_damage_diagram and not in_sandbox_mode
 	if status_pill != null:
 		_update_status_pill_display()
 	if action_pill != null:
@@ -3436,9 +3455,7 @@ func _apply_hud_scale_now() -> void:
 		if icon_btn != null:
 			(icon_btn as Button).custom_minimum_size = Vector2(roundf(48.0 * top_s), top_btn_h)
 	if damage_panel != null:
-		damage_panel.offset_top = drop_top
-		damage_panel.pivot_offset = Vector2.ZERO
-		damage_panel.scale = drop_v
+		_place_hud_item("damage", hud_root.get_global_rect())
 	for right_panel in [commands_panel, couplers_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if right_panel != null and right_panel is Control:
 			var rp: Control = right_panel as Control
@@ -5901,9 +5918,7 @@ func _update_camera(delta: float) -> void:
 		if walk_grounded and hspd > 0.35:
 			_walk_bob_phase += delta * (10.5 if walk_sprint else 7.6)
 		var bob := sin(_walk_bob_phase) * (0.036 if walk_sprint else 0.022) if (walk_grounded and hspd > 0.35) else 0.0
-		camera.fov = 68.0
-		camera.global_position = walk_pos + Vector3(0.0, 1.66 + bob, 0.0)
-		camera.global_basis = Basis.from_euler(Vector3(walk_pitch, walk_yaw, 0.0), EULER_ORDER_YXZ)
+		on_foot.place_camera(delta, bob)
 		_last_fpv_window_open = 1.0
 		_last_cam_dist = camera.global_position.distance_to(sim_node.get_vehicle_position())
 		return
@@ -6032,6 +6047,7 @@ func _update_camera(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if replay.active:
+		on_foot.hide()
 		replay.tick(delta)
 		return
 	if world_saves.restoring:
@@ -6946,7 +6962,7 @@ func _ensure_reflection_probe() -> void:
 	_car_reflection_probe.enable_shadows = false
 	_car_reflection_probe.mesh_lod_threshold = 4.0
 	_car_reflection_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	_car_reflection_probe.cull_mask = 1 | 8  # world + other cars (not the car itself, not decor/grass)
+	_car_reflection_probe.cull_mask = 1 | 8 | LIGHTING.SUN_LAYER  # world + other cars (not the car itself, not decor/grass)
 	_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	_car_reflection_probe.visible = false
 	add_child(_car_reflection_probe)
@@ -6985,40 +7001,36 @@ func _update_dynamic_reflections(delta: float) -> void:
 	var day_scale: float = LIGHTING.blend(_tod_weights, 0.62, 1.0, 1.0)
 	var center := sim_node.get_orbit_center() + Vector3(0.0, 0.85, 0.0)
 
-	if reflections_quality >= 3 and OS.get_name() != "Android":
-		# Desktop HIGH: true real-time 60 FPS dynamic reflections
-		_car_reflection_probe.global_position = center
-		_car_reflection_probe.intensity = 1.05 * day_scale
-		_car_reflection_probe.max_distance = 220.0
-		_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	# CRITICAL MOBILE OPTIMIZATION: NEVER write global_position on cached frames!
+	# Moving ReflectionProbe.global_position every frame marks it dirty in Godot 4 Vulkan and forces
+	# a full 6-face cubemap + GGX radiance bake on 100% of frames (~10ms/frame) even in UPDATE_ONCE!
+	# Only move & re-bake when the vehicle ACTUALLY traveled >= move_thresh (or on forced scene/setting change).
+	var want_int := (0.78 if reflections_quality == 1 else (0.92 if reflections_quality == 2 else 1.05)) * day_scale
+	var want_dist := 55.0 if reflections_quality == 1 else (85.0 if reflections_quality == 2 else 120.0)
+	var desktop_high := reflections_quality >= 3 and OS.get_name() != "Android"
+	if absf(_car_reflection_probe.intensity - want_int) > 0.01:
+		_car_reflection_probe.intensity = want_int
+	if absf(_car_reflection_probe.max_distance - want_dist) > 0.5:
+		_car_reflection_probe.max_distance = want_dist
+	_probe_refresh_timer += delta
+	var min_interval := 6.0 if reflections_quality == 1 else (2.0 if reflections_quality == 2 else (0.30 if desktop_high else 0.70))
+	var move_thresh := 60.0 if reflections_quality == 1 else (24.0 if reflections_quality == 2 else (7.0 if desktop_high else 14.0))
+	# From the seat only the bonnet shows reflections.
+	if desktop_high and _in_cabin_view():
+		min_interval = 1.0
+		move_thresh = 20.0
+	var moved_far := center.distance_to(_probe_last_pos) >= move_thresh
+	if _probe_force_refresh or (moved_far and _probe_refresh_timer >= min_interval):
+		var was_forced := _probe_force_refresh
+		_probe_refresh_timer = 0.0
 		_probe_last_pos = center
 		_probe_force_refresh = false
-	else:
-		# CRITICAL MOBILE OPTIMIZATION: NEVER write global_position on cached frames!
-		# Moving ReflectionProbe.global_position every frame marks it dirty in Godot 4 Vulkan and forces
-		# a full 6-face cubemap + GGX radiance bake on 100% of frames (~10ms/frame) even in UPDATE_ONCE!
-		# Only move & re-bake when the vehicle ACTUALLY traveled >= move_thresh (or on forced scene/setting change).
-		var want_int := (0.78 if reflections_quality == 1 else (0.92 if reflections_quality == 2 else 1.05)) * day_scale
-		var want_dist := 55.0 if reflections_quality == 1 else (85.0 if reflections_quality == 2 else 120.0)
-		if absf(_car_reflection_probe.intensity - want_int) > 0.01:
-			_car_reflection_probe.intensity = want_int
-		if absf(_car_reflection_probe.max_distance - want_dist) > 0.5:
-			_car_reflection_probe.max_distance = want_dist
-		_probe_refresh_timer += delta
-		var min_interval := 6.0 if reflections_quality == 1 else (2.0 if reflections_quality == 2 else 0.70)
-		var move_thresh := 60.0 if reflections_quality == 1 else (24.0 if reflections_quality == 2 else 14.0)
-		var moved_far := center.distance_to(_probe_last_pos) >= move_thresh
-		if _probe_force_refresh or (moved_far and _probe_refresh_timer >= min_interval):
-			var was_forced := _probe_force_refresh
-			_probe_refresh_timer = 0.0
-			_probe_last_pos = center
-			_probe_force_refresh = false
-			_car_reflection_probe.global_position = center
-			if was_forced:
-				_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
-				_car_reflection_probe.set_deferred("update_mode", ReflectionProbe.UPDATE_ONCE)
-			else:
-				_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		_car_reflection_probe.global_position = center
+		if was_forced:
+			_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+			_car_reflection_probe.set_deferred("update_mode", ReflectionProbe.UPDATE_ONCE)
+		else:
+			_car_reflection_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 
 func _clear_active_mirrors() -> void:
 	for rec in _active_videocams:
@@ -7073,7 +7085,9 @@ func _rebuild_active_mirrors() -> void:
 		vp.name = "MirrorVP_%d" % vi
 		vp.size = Vector2i(vp_w, vp_h)
 		vp.msaa_3d = Viewport.MSAA_DISABLED
-		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mirrors_quality >= 3 else SubViewport.UPDATE_ONCE
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED      # see _update_mirrors
+		vp.positional_shadow_atlas_size = 0
+		vp.mesh_lod_threshold = 3.0
 		vp.world_3d = get_viewport().world_3d
 		add_child(vp)
 
@@ -7082,7 +7096,7 @@ func _rebuild_active_mirrors() -> void:
 		cam.fov = clampf(float(vc.get("fov", 60.0)), 25.0, 110.0)
 		cam.near = maxf(0.10, float(vc.get("min_clip", 0.10)))
 		cam.far = minf(far_clip, maxf(40.0, float(vc.get("max_clip", 120.0))))
-		cam.cull_mask = 1 | 2 | 4 | 8 | 16 # world, own body, decor/trees, other cars, grass
+		cam.cull_mask = 1 | 2 | 4 | 8 | (16 if mirrors_quality >= 3 else 0) | MIRROR_SUN_LAYER # world, own body, decor/trees, other cars, grass
 		vp.add_child(cam)
 
 		var mmat := ShaderMaterial.new()
@@ -7116,47 +7130,78 @@ func _rebuild_active_mirrors() -> void:
 			"orig_mats": orig_mats,
 		})
 
-func _update_mirrors(delta: float) -> void:
+## The sun as the mirrors see it: the same light without shadows. Every camera draws the shadow maps of its own view
+## again, four cascades of the whole map, and three mirrors made the cabin the most expensive view of the game.
+func _sync_mirror_sun() -> void:
+	if _mirror_sun == null:
+		_mirror_sun = DirectionalLight3D.new()
+		_mirror_sun.name = "MirrorSun"
+		_mirror_sun.layers = MIRROR_SUN_LAYER
+		_mirror_sun.shadow_enabled = false
+		_mirror_sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		sun_light.add_child(_mirror_sun)
+	_mirror_sun.light_color = sun_light.light_color
+	_mirror_sun.light_energy = sun_light.light_energy
+	_mirror_sun.light_specular = sun_light.light_specular
+	_mirror_sun.light_cull_mask = sun_light.light_cull_mask
+
+func _set_mirrors_paused() -> void:
+	for rec in _active_videocams:
+		var vp_off: SubViewport = rec.get("vp", null)
+		if is_instance_valid(vp_off) and vp_off.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			vp_off.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if _mirror_sun != null:
+		_mirror_sun.visible = false
+
+## One mirror a frame at most, the one that waited longest, and only mirrors that are on the screen: the cost of
+## a frame stays the same however many mirrors the car has.
+func _update_mirrors(_delta: float) -> void:
 	if mirrors_quality <= 0 or sim_node == null or sim_node.get_vehicle_count() <= 0 or _active_videocams.is_empty():
 		return
 	# Mirrors are only visible inside COCKPIT view: completely pause all mirror SubViewports in ORBIT/WALK/FREE!
 	if not _in_cabin_view():
-		for rec in _active_videocams:
-			var vp_off: SubViewport = rec.get("vp", null)
-			if is_instance_valid(vp_off) and vp_off.render_target_update_mode != SubViewport.UPDATE_DISABLED:
-				vp_off.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_set_mirrors_paused()
 		return
+	_sync_mirror_sun()
+	_mirror_sun.visible = sun_light.visible
 
-	var always_live := (mirrors_quality >= 3 and OS.get_name() != "Android")
-	var tick_due := always_live
-	if not tick_due:
-		_mirror_refresh_accum += delta
-		var interval := 0.066 if mirrors_quality == 1 else (0.042 if OS.get_name() == "Android" else 0.033)
-		if _mirror_refresh_accum >= interval:
-			_mirror_refresh_accum = 0.0
-			tick_due = true
-
-	var active_idx := sim_node.get_active_vehicle_index()
-	var vcams: Array = sim_node.get_videocameras_for(active_idx)
+	var interval := 66 if mirrors_quality == 1 else (42 if OS.get_name() == "Android" else (30 if mirrors_quality == 2 else 15))
+	var now := Time.get_ticks_msec()
+	var vcams: Array = sim_node.get_videocameras_for(sim_node.get_active_vehicle_index())
+	var next := {}
 	for rec in _active_videocams:
 		var idx: int = int(rec["idx"])
-		if idx < 0 or idx >= vcams.size():
+		if idx < 0 or idx >= vcams.size() or not is_instance_valid(rec["cam"]) or not is_instance_valid(rec["vp"]):
 			continue
-		var vc: Dictionary = vcams[idx]
-		var cam: Camera3D = rec["cam"]
-		var vp: SubViewport = rec["vp"]
-		if not is_instance_valid(cam) or not is_instance_valid(vp):
+		if now - int(rec.get("drawn", -100000)) < interval or (not next.is_empty() and int(rec.get("drawn", -100000)) >= int(next.get("drawn", -100000))):
 			continue
-		var p: Vector3 = vc.get("pos", Vector3.ZERO)
-		var f: Vector3 = (vc.get("forward", Vector3.BACK) as Vector3).normalized()
-		var u: Vector3 = (vc.get("up", Vector3.UP) as Vector3).normalized()
-		if f.length_squared() > 0.01:
-			cam.global_position = p
-			cam.look_at(p + f * 10.0, u if u.length_squared() > 0.01 else Vector3.UP)
-		if always_live:
-			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		elif tick_due:
-			vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		if not _mirror_on_screen(rec, vcams[idx].get("pos", Vector3.ZERO)):
+			continue
+		next = rec
+	if next.is_empty():
+		return
+	next["drawn"] = now
+	var vc: Dictionary = vcams[int(next["idx"])]
+	var cam: Camera3D = next["cam"]
+	var p: Vector3 = vc.get("pos", Vector3.ZERO)
+	var f: Vector3 = (vc.get("forward", Vector3.BACK) as Vector3).normalized()
+	var u: Vector3 = (vc.get("up", Vector3.UP) as Vector3).normalized()
+	if f.length_squared() > 0.01:
+		cam.global_position = p
+		cam.look_at(p + f * 10.0, u if u.length_squared() > 0.01 else Vector3.UP)
+	(next["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## Whether the camera sees the mirror: its own lens point or the box of its glass.
+func _mirror_on_screen(rec: Dictionary, lens: Vector3) -> bool:
+	var spheres := [[lens, 0.35]]
+	for ob in rec["orig_mats"]:
+		var mi: MeshInstance3D = ob["mi"]
+		if is_instance_valid(mi) and mi.is_visible_in_tree():
+			var box := mi.global_transform * mi.get_aabb()
+			spheres.append([box.get_center(), box.size.length() * 0.5])
+	var frustum := camera.get_frustum()
+	return spheres.any(func(s: Array) -> bool:
+		return not frustum.any(func(plane: Plane) -> bool: return plane.distance_to(s[0]) > s[1]))
 
 func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 	_vehicle_visuals.apply_vehicle_custom_for(actor_idx, custom)
@@ -7286,6 +7331,7 @@ func enter_walk_mode() -> void:
 	walk_yaw = atan2(-to_car.x, -to_car.z)
 	walk_pitch = -0.22
 	is_walking = true
+	on_foot.enter()
 
 	sim_node.set_throttle(0.0)
 	sim_node.set_brake(0.0)
@@ -7296,7 +7342,7 @@ func enter_walk_mode() -> void:
 			it["label"] = "ENTER CAR"
 	if mp_client != null and mp_client.in_room:
 		mp_client.send_walk_state(true, walk_pos, walk_yaw, walk_vel, walk_grounded, true)
-	_show_hud_toast("WALK MODE  •  Tap doors/hood to open  •  F to enter car")
+	_show_hud_toast(Loc.t("ON FOOT  •  Tap doors/hood to open  •  C view  •  F to enter car", "ПЕШКОМ  •  Нажмите на дверь/капот  •  C — вид  •  F — сесть"))
 
 func exit_walk_mode(target_actor_idx: int = -1) -> void:
 	if not is_walking:
@@ -7333,6 +7379,7 @@ func exit_walk_mode(target_actor_idx: int = -1) -> void:
 			it["label"] = "WALK / EXIT"
 	if mp_client != null and mp_client.in_room:
 		mp_client.send_walk_state(false, walk_pos, walk_yaw, Vector3.ZERO, true, true)
+	_refresh_settings_labels()
 	_show_hud_toast("ENTERED VEHICLE")
 
 func _step_walk_mode(delta: float) -> void:
@@ -7366,7 +7413,7 @@ func _step_walk_mode(delta: float) -> void:
 
 	var fwd := Vector3(-sin(walk_yaw), 0.0, -cos(walk_yaw))
 	var right := Vector3(cos(walk_yaw), 0.0, -sin(walk_yaw))
-	var speed := 6.8 if sprint_now else 3.9
+	var speed: float = on_foot.SPEED_RUN if sprint_now else on_foot.SPEED_WALK
 	var wish_vel := (fwd * (-move_2d.y) + right * move_2d.x) * speed
 	var jump_req := _walk_jump_queued
 	_walk_jump_queued = false
@@ -7375,6 +7422,7 @@ func _step_walk_mode(delta: float) -> void:
 	walk_pos = wres.get("pos", walk_pos)
 	walk_vel = wres.get("vel", walk_vel)
 	walk_grounded = bool(wres.get("grounded", true))
+	on_foot.tick(dt)
 
 	if mp_client != null and mp_client.in_room:
 		mp_client.send_walk_state(true, walk_pos, walk_yaw, walk_vel, walk_grounded, false)
@@ -7393,9 +7441,9 @@ func _step_walk_mode(delta: float) -> void:
 			_walk_nearest_car_idx = i
 	if walk_btn_enter != null:
 		if _walk_nearest_car_dist <= 5.0:
-			walk_btn_enter.text = "ENTER CAR (F)"
+			walk_btn_enter.text = Loc.t("ENTER CAR (F)", "СЕСТЬ (F)") if _is_desktop_platform() else Loc.t("ENTER CAR", "СЕСТЬ")
 		else:
-			walk_btn_enter.text = "RETURN TO CAR (F)"
+			walk_btn_enter.text = Loc.t("RETURN TO CAR (F)", "К МАШИНЕ (F)") if _is_desktop_platform() else Loc.t("RETURN TO CAR", "К МАШИНЕ")
 
 func _style_walk_trigger(btn: Button, is_open: bool) -> void:
 	var n_sb := RixofUI.box(RixofUI.accent(0.86) if is_open else RixofUI.graphite(0.76), 2, 0, 0, 0, 0)
@@ -7427,7 +7475,7 @@ func _update_walk_interactive_handles() -> void:
 				hb.visible = false
 		return
 	var vp_rect := walk_handles_layer.get_viewport_rect()
-	var eye_pos := camera.global_position
+	var eye_pos := camera.global_position if not is_walking else walk_pos + Vector3.UP * 1.64
 	var cam_fwd := -camera.global_transform.basis.z
 	var used := 0
 	var n_veh: int = sim_node.get_vehicle_count()

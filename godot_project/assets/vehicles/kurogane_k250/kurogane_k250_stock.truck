@@ -1145,8 +1145,8 @@ add_animation 124.0, -124.0, 0.0, mode: x-rotation, source: temp
 
 videocamera
 ; Live 3D Left & Right Side Mirrors
-7, 9, 6, -1, -1, 0.16, 1.56, -0.88, 0, -96, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_left
-7, 9, 6, -1, -1, 0.16, -0.56, -0.88, 0, -84, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_right
+34, 33, 19, -1, -1, 0.4262, 0.0344, -1.8400, -9.17, -9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_left
+34, 33, 19, -1, -1, 0.4262, 0.0344, 0.1000, -9.17, 9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_k250_mirror_right
 
 flexbodies
 7, 9, 6, 0.758621, 0.500000, -0.360000, 0.00, 0.00, 0.00, kurogane_k250_blinker_l_front.mesh

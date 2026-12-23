@@ -1182,7 +1182,7 @@ func _seat_person(ai: int, slot_i: int) -> void:
 func _on_skin_chosen(slot_i: int, id: String) -> void:
 	var ai: int = main.sim_node.get_active_vehicle_index()
 	main.occupants.set_skin(ai, slot_i, id)
-	if _person_at(ai, slot_i) < 0:
+	if _person_at(ai, slot_i) < 0 and not (slot_i == 0 and main.is_walking):      # on foot he is dressed where he stands
 		_seat_person(ai, slot_i)
 	else:
 		main._update_all_dummy_visuals()

@@ -126,6 +126,7 @@ func _load_persistent_settings() -> void:
 		main.snow_depth_level = clampi(int(cfg.get_value("graphics", "snow_depth_level", 2)), 0, 3)
 		main.show_vehicle_name = bool(cfg.get_value("hud", "show_vehicle_name", false))
 		main.show_damage_counter = bool(cfg.get_value("hud", "show_damage_counter", true))
+		main.show_damage_diagram = bool(cfg.get_value("hud", "show_damage_diagram", true))
 		main.developer_mode = bool(cfg.get_value("mods", "developer_mode", false))
 		var saved_url := str(cfg.get_value("mods", "api_base_url", "https://repo-rixof.nyxora.top")).strip_edges().trim_suffix("/")
 		if saved_url.is_empty() or saved_url == "https://mods.skrinvex.com":
@@ -173,6 +174,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("graphics", "snow_depth_level", main.snow_depth_level)
 	cfg.set_value("hud", "show_vehicle_name", main.show_vehicle_name)
 	cfg.set_value("hud", "show_damage_counter", main.show_damage_counter)
+	cfg.set_value("hud", "show_damage_diagram", main.show_damage_diagram)
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)

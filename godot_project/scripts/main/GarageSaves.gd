@@ -200,6 +200,8 @@ func _capture_thumb(id: String) -> void:
 	if ui != null:
 		ui.visible = false
 	await RenderingServer.frame_post_draw
+	if not is_instance_valid(main):      # the game was closed during this frame
+		return
 	var img: Image = main.get_viewport().get_texture().get_image()
 	if ui != null:
 		ui.visible = was
