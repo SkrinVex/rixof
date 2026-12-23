@@ -76,10 +76,16 @@ def main():
     ap.add_argument("--front", type=float, default=30., help="how hard a full frontal crash slows the car, g")
     ap.add_argument("--rear", type=float, default=26.)
     ap.add_argument("--growth", type=float, default=3., help="how much stronger the bay in front of the axle is than the nose")
+    ap.add_argument("--row", type=float, default=.45, help="where the row between the nose (0) and the front axle (1) is: nearer to the nose on a car with a long one, or it folds up instead of giving way")
+    ap.add_argument("--bumper", type=float, default=0., help="kN that tear a bumper off; its mounts then hold on to the nose and the tail too. 0 - leave the mounts alone")
+    ap.add_argument("--frame", help="regex: meshes that stay on the frame when the nose is pushed in (the floor, the wheel arches)")
     ap.add_argument("--side", type=float, default=.4, help="how hard a door resists being pushed in")
     ap.add_argument("--door-height", type=float, default=.85, help="where a door gives way: 0 - the sill, 1 - the belt line")
+    ap.add_argument("--hood-yield", type=float, default=.55, help="how hard the hood is to bend, in weights of the car")
     ap.add_argument("--hood-hinge", choices=("front", "rear"), default="rear")
+    ap.add_argument("--lid-mount", type=float, default=95, help="force in kN that tears the boot lid off its hinges")
     ap.add_argument("--lid-hinge", choices=("deck", "roof"), default="deck", help="roof: a hatchback")
+    ap.add_argument("--balance", action="store_true", help="keep the centre of mass where it was, front to back")
     ap.add_argument("--wrinkle", type=float, default=1.)
     ap.add_argument("-o", "--out")
     a = ap.parse_args()
@@ -121,16 +127,19 @@ def main():
     Lr = lambda i, t, j: lerp(pos[i], pos[j], t)
     for s, k in ((1, "L"), (-1, "R")):
         off = 0 if s > 0 else 1
-        add("cf1_rail" + k, Lr(F + off, .45, A + off)); add("cf1_belt" + k, Lr(20 + off, .45, 22 + off))
+        add("cf1_rail" + k, Lr(F + off, a.row, A + off)); add("cf1_belt" + k, Lr(20 + off, a.row, 22 + off))
         for r, t in ((1, .35), (2, .68)):
             add(f"cr{r}_rail{k}", Lr(R + off, t, T + off)); add(f"cr{r}_belt{k}", Lr(30 + off, t, 32 + off))
     for s, k in ((1, "L"), (-1, "R")):                  # the lower corners of the wings, or they end up on the wheels
         add("cf1_skirt" + k, (min(new["cf1_belt" + k][0][0], pos[A][0] - .36), .42, .84 * s))
         add("cr1_skirt" + k, (max(new["cr1_belt" + k][0][0], pos[R][0] + .36), .42, .84 * s))
     x0, x1 = pos[F][0] - .01, pos[T][0] + .01
-    add("cf1_mid", (Lr(34, .45, 35)[0], .5, 0.)); add("cr1_mid", (Lr(37, .35, 38)[0], .34, 0.)); add("cr2_mid", (Lr(37, .68, 38)[0], .34, 0.))
+    add("cf1_mid", (Lr(34, a.row, 35)[0], .5, 0.)); add("cr1_mid", (Lr(37, .35, 38)[0], .34, 0.)); add("cr2_mid", (Lr(37, .68, 38)[0], .34, 0.))
     for k, z in (("L", .2), ("C", 0.), ("R", -.2)):
         add("face_f" + k, (x0, .47, z)); add("face_r" + k, (x1, .47, z))
+    if a.bumper:                        # without a node in the middle a pole cannot dent a bumper
+        for k, pre in (("f", "fb"), ("r", "rb")):
+            q = [pos[N(pre + "_CL")], pos[N(pre + "_CR")]]; add("bump_" + k, tuple((u + v) / 2 for u, v in zip(*q)), "cl 3.5")
     # the door skins: one node in the middle of every side panel (sill, next sill, next belt, belt)
     sides, doors = {}, {}
     for s_, k in ((0, "L"), (1, "R")) if not hinged else ():
@@ -151,6 +160,8 @@ def main():
         for n, y in (("sb", pos[16 + s_][1]), ("st", belt_y)): add(f"pillar{k}_{n}", (xr + .02, y, z(26 + s_)))
         doors[k] = (d, pos_mid, s_)
     hg = grid(load_mesh(a.hood))
+    i = 1 if a.hood_hinge == "front" else 7            # hinges off one line would bend the hood whenever it opens
+    hg[i] = (hg[i][0], (hg[i - 1][1] + hg[i + 1][1]) / 2, hg[i][2])
     lid_mesh = ([], [])
     for f in a.trunk:
         V, T = load_mesh(f); base = len(lid_mesh[0])
@@ -200,6 +211,26 @@ def main():
     left = sum(weight[i] - give[i] - lighter[i] for i in donors)
     room = {i: lighter[i] - max(weight[i] * .4, 4.) for i in donors}
     for i in donors: lighter[i] += left * room[i] / sum(room.values())
+
+    if a.balance:                       # the weight goes back and forth along the frame until the centre of mass is where it was
+        kg_of = {}
+        for ln in lines:
+            m = re.match(r"(\d+)\s*,[^;]*?,\s*c?l\s+([\d.]+)", ln)
+            if m and int(m[1]) in pos: kg_of.setdefault(int(m[1]), float(m[2]))
+        want = sum(kg * pos[i][0] for i, kg in kg_of.items()) - sum(kg * P[i][0] for i, kg in kg_of.items() if i not in lighter and i not in overlay) \
+            - sum(extra[k] * new[k][0][0] for k in order)
+        total = sum(lighter.values())
+        def tilt(b):
+            w = {i: lighter[i] * math.exp(b * P[i][0]) for i in donors}
+            for _ in range(30):
+                f = total / sum(w.values()); w = {i: max(w[i] * f, 4.) for i in donors}
+            return w
+        lo, hi = -3., 3.
+        for _ in range(60):
+            b = (lo + hi) / 2
+            if sum(kg * P[i][0] for i, kg in tilt(b).items()) > want: hi = b
+            else: lo = b
+        lighter = tilt(b)
 
     # --- beams ---
     out = []
@@ -258,6 +289,19 @@ def main():
     beams([(I("cf1_railL"), 51), (I("cf1_railR"), 56), (I("cf1_railL"), 50), (I("cf1_railR"), 55),
            (I("cr1_railL"), 62), (I("cr1_railR"), 67), (I("cr1_railL"), 60), (I("cr1_railR"), 65)])
 
+    if a.bumper:
+        out.append("; the bumpers go along with the metal behind them")
+        for g, pre, mid in ((1, "fb", "f"), (2, "rb", "r")):
+            out.append("detacher_group 0"); defaults(W * .5, k=700000, d=300, plastic=.8)
+            beams([(I("bump_" + mid), N(f"{pre}_{c}")) for c in ("CL", "CR", "topL", "topR", "L", "R")])
+            out.append("detacher_group %d" % g); defaults(W * .9, a.bumper * 1000, k=700000, d=300, plastic=.8)
+            beams([(I("bump_" + mid), I(f"face_{mid}{k}")) for k in "LCR"])
+            for k, c in (("L", "CL"), ("R", "CR")):
+                beams([(N(f"{pre}_{c}"), I(f"face_{mid}{k}")), (N(f"{pre}_{c}"), I(f"face_{mid}C")), (N(f"{pre}_{k}"), I(("cf1_skirt", "cr1_skirt")[g - 1] + k)),
+                       (N(f"{pre}_{k}"), I(("cf1_rail", "cr1_rail")[g - 1] + k)), (N(f"{pre}_top{k}"), I(f"face_{mid}{k}"))])
+                if g == 1: beams([(N(f"fb_top{k}"), I("nose_" + k)), (N(f"fb_top{k}"), I("cf1_belt" + k)), (N(f"fb_{c}"), I("nose_" + k))])
+                else: beams([(N(f"rb_top{k}"), I("cr2_belt" + k)), (N(f"rb_top{k}"), I("cr2_rail" + k))])
+        out.append("detacher_group 0")
     out.append("; --- doors ---")
     for k, (d, _, s_) in doors.items():
         bf, br, mf, mr = (I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr"))
@@ -296,11 +340,13 @@ def main():
         defaults(yld * .45, k=800000, d=260, plastic=.7)
         beams([(p, i) for p in ap_ for i in g] + [tuple(ap_)])
     out.append("; --- hood ---")
-    panel(hood, apex, W * .55)
+    panel(hood, apex, W * a.hood_yield)
     fr, bk = hood[:3], hood[6:]
     hold_f = [(fr[0], 20), (fr[0], 0), (fr[0], I("nose_L")), (fr[0], I("cf1_beltL")), (fr[2], 21), (fr[2], 1), (fr[2], I("nose_R")), (fr[2], I("cf1_beltR")),
               (fr[1], 34), (fr[1], I("nose_L")), (fr[1], I("nose_R"))]
     hold_r = [(bk[0], 24), (bk[0], 36), (bk[0], 4), (bk[2], 25), (bk[2], 36), (bk[2], 5), (bk[1], 36), (bk[1], 24), (bk[1], 25)]
+    if abs(P[bk[0]][0] - P[24][0]) < .08:              # hinges right above the row they hang on: nothing held them lengthwise
+        hold_r += [(bk[0], 2), (bk[2], 3), (bk[1], 2), (bk[1], 3)]
     rest_r = [(24, bk[0]), (25, bk[2]), (36, bk[1])]
     out.append("; hinges, then where the free edge rests")
     if not overlay: out.append("detacher_group 3")
@@ -316,7 +362,7 @@ def main():
            (I("cf1_mid"), hood[1]), (4, hood[6]), (5, hood[8]), (4, hood[7]), (5, hood[7])], "is, 60")
     out.append("; --- boot lid ---")
     panel(lidg, [lid4["st"], I("lid_brace")], W * .45)
-    defaults(W * 1.6, 95000, d=480, plastic=.4)
+    defaults(W * 1.6, a.lid_mount * 1000, d=480, plastic=.4)
     if not overlay: out.append("detacher_group 6")
     if a.lid_hinge == "roof":
         beams([(lidg[0], 45), (lidg[0], 47), (lidg[0], 30), (lidg[0], 42), (lidg[2], 46), (lidg[2], 47), (lidg[2], 31), (lidg[2], 43),
@@ -335,6 +381,9 @@ def main():
     # --- rewrite the file ---
     crush = {0, 1, 20, 21, 34, 12, 13, 32, 33, 38}      # everything that used to run from these straight to the axles goes
     keep_ends = set(range(117, 137))                     # bumpers and lamps keep their own mounts, only weaker
+    # The top of the engine bay is a collision surface. A flat hood lies on it or a little below, and it caught the hood on its way up.
+    bay = ([P[i] for i in range(48)], [(20, 22, 35), (20, 35, 34), (34, 35, 23), (34, 23, 21), (22, 24, 36), (22, 36, 35), (35, 36, 25), (35, 25, 23)])
+    caught = {i for i in hood if P[i][1] - top(bay, P[i][0], P[i][2]) < .03} if not overlay else set()
     owner = {}                                           # commands of the boxy panels move to the grid
     if overlay:
         near = lambda p, c: min(c, key=lambda i: math.dist(p, P[i]))
@@ -342,11 +391,17 @@ def main():
     res, sec, group = [], None, 0
     soft = {}
     fb_added = False
-    allnew = [ids[k] for k in order if not k.startswith(("lid_", "dr"))]
+    allnew = [ids[k] for k in order if not k.startswith(("lid_", "dr", "bump_"))]
     skins = [(set(hood) | set(apex), hood), (set(lid4.values()), lidg)]      # which old set of nodes a mesh hangs on -> the new one
     for pre, new_ in (("Hood", hood), ("Trunk", lidg)): skins.append(({i for k, i in names.items() if re.fullmatch(pre + r"_\d", k)}, new_))
     for k, (d, _, _) in doors.items():
         skins.append((set(d.values()), [i for n, i in d.items() if n != "st"] + [I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr")]))
+    if a.bumper:
+        for k, lo in (("f", 117), ("r", 123)): skins.append((set(range(lo, lo + 6)), list(range(lo, lo + 6)) + [I("bump_" + k)]))
+    framed = set()                                       # flexbodies that stay on the frame, by the line of their forset
+    if a.frame:
+        for n, ln in enumerate(lines):
+            if ln.startswith("forset") and re.search(a.frame, lines[n - 1]): framed.add(n)
     def outward(t, zs):                                  # turns a triangle of the left or right side to face away from the car
         (ax, ay, _), (bx, by, _), (cx, cy, _) = (P[i] for i in t)
         return t if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * zs > 0 else (t[0], t[2], t[1])
@@ -360,8 +415,11 @@ def main():
                       (18 + s_, 30 + s_, 28 + s_), (18 + s_, 32 + s_, 30 + s_)]:
                 yield "%d, %d, %d, u" % outward(t, zs)
     def reref(s): return re.sub(r"^(\d+)", lambda m: str(renum.get(int(m[1]), int(m[1]))), s)
-    for ln in lines:
+    for at, ln in enumerate(lines):
         s = ln.split(";")[0].strip()
+        if sec == "contacters" and s.isdigit():
+            if int(s) not in caught: res.append(ln)
+            continue
         if re.fullmatch(r"[a-z_0-9]+", s):
             if s in ("shocks2",) and "cage" not in soft:
                 res += [BEGIN] + out + [soft["defaults"], END]; soft["cage"] = True
@@ -388,6 +446,11 @@ def main():
             if {i, j} & old_panel and (overlay or sec == "beams"): continue
             if sec == "beams" and any(d["mid"] in (i, j) or {i, j} <= set(d.values()) for d, _, _ in doors.values()): continue
             if sec == "beams" and {i, j} & crush and not {i, j} & keep_ends and not {i, j} & {140, 141, 144} and max(i, j) < 144: continue
+            if sec == "shocks" and not overlay and {i, j} & set(apex):      # the strut of the hood must not end before the hood is open
+                p = [x.strip() for x in s.split(",")]; top_ = i if i in apex else j
+                p[5] = "%.3f" % max(float(p[5]), 1.4 * math.dist(P[top_], P[hood[1 if a.hood_hinge == "front" else 7]]) / math.dist(P[i], P[j]))
+                p[4] = "0.950"                          # and its lower end passes close by the mount on the way up
+                ln = ", ".join(p)
             res.append(reref(ln)); continue
         if sec == "commands2" and first:
             p = [x.strip() for x in s.split(",")]
@@ -400,10 +463,6 @@ def main():
             elif not overlay and {i, j} & old_panel:
                 p[5] = "%.4f" % (float(p[5]) * math.dist(pos[i], pos[j]) / math.dist(P[i], P[j]))
                 ln = ", ".join(p)
-            res.append(ln); continue
-        if sec == "contacters" and s.isdigit():
-            if int(s) in overlay: continue
-            if "contact" not in soft: soft["contact"] = True; res += [BEGIN] + [str(ids[k]) for k in order if not k.startswith("lid_")] + [END]
             res.append(ln); continue
         if sec == "cab" and first:
             n = numbers(s)
@@ -433,7 +492,8 @@ def main():
                 for part in s[6:].split(","):
                     lo, _, hi = part.strip().partition("-"); have_ |= set(range(int(lo), int(hi or lo) + 1))
                 new_ = next((n for o, n in skins if o == have_), None)
-                if new_: ln = "forset " + ", ".join(map(str, new_))
+                if at in framed: ln = "forset " + ", ".join(map(str, sorted(have_ - crush)))
+                elif new_: ln = "forset " + ", ".join(map(str, new_))
                 elif re.fullmatch(r"forset\s+0-47", s): ln = "forset 0-47, " + ", ".join(map(str, sorted(allnew)))
         res.append(reref(ln) if first and sec in ("props", "flares2", "hooks", "ropables", "ties", "beams") and int(first[1]) in renum else ln)
     # lamps, bumpers and pipes were as rigid as the frame: a crash went through them past the soft nose
@@ -448,6 +508,8 @@ def main():
         if m and zone == "hinge_mount" and doors: hinge = m[1]
         elif m and zone in ("headlight_rigid_pods", "hinge_mount"):
             p = [x.strip() for x in m[1].split(",")]; p[2] = "%d" % min(float(p[2]), W * .7); ln = "set_beam_defaults " + ", ".join(p)
+        if a.bumper and m and zone == "detachable_mount":
+            p = [x.strip() for x in m[1].split(",")]; p[3] = "%d" % (a.bumper * 1000); ln = "set_beam_defaults " + ", ".join(p)
         if m and re.match(r"1400000, 460, 95000", m[1]): ln = ln.replace("95000", "%d" % (W * .5))
         fixed.append(ln)
         if zone == "hinge_mount" and doors and ln.strip() == "detacher_group 7":        # only the lamps, not the hinges of the doors

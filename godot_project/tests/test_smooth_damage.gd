@@ -33,7 +33,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body")): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("_carbody__primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 ## Vertices of the lamps and the glass: they may move, but not change their shape.
@@ -41,7 +41,7 @@ func hard() -> Dictionary:
 	var out := {}
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
 		if not is_instance_valid(mi) or mi.mesh == null: continue
-		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets"]:
+		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets", "lamp_glass", "headlight_reflector"]:
 			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
 	return out
 

@@ -169,6 +169,12 @@ start from the original file: the tool refuses its own output.
 | `--hood-hinge front` | the hood opens forwards |
 | `--trunk` | takes several meshes: give a hatchback the lid and its glass |
 | `--lid-hinge roof` | the lid hangs from the roof, as on a hatchback; the default is `deck` |
+| `--row` | where the row between the nose (0) and the front axle (1) stands; bring it closer to the nose (`.28`) on a car with a long one |
+| `--bumper` | force in kN that tears a bumper off; its mounts then also hold on to the nose and the tail, and its middle can be dented. Without it the mounts stay as they were |
+| `--frame` | a regular expression: these meshes (floor, wheel arches) stay on the frame and are not pushed out from under the car |
+| `--hood-yield` | how hard the hood is to bend, in weights of the car; the default is `.55` |
+| `--lid-mount` | force in kN that tears the boot lid off its hinges; the default is `95` |
+| `--balance` | keep the centre of mass where it was, front to back: the car then slides and brakes as before |
 
 Doors that open (nodes named `door_L_*`, `door_R_*`) get their soft skin inside their own frame and still open. The sides
 also get collision triangles. The mass of the new nodes is taken from the floor, so the car keeps its weight. Sever 107

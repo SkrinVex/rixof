@@ -32,7 +32,7 @@ func box(at: Vector3, dir: Vector3, half: Vector3) -> void:
 func meshes() -> Array:
 	var out := []
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+		if is_instance_valid(mi) and mi.visible and mi.mesh != null and mi.mesh.get_surface_count() > 0:
 			var a: Array = mi.mesh.surface_get_arrays(0)
 			out.append([mi.name, a[Mesh.ARRAY_VERTEX], a[Mesh.ARRAY_INDEX], mi.global_transform])
 	return out
@@ -252,6 +252,16 @@ func one(run: String, home: Vector3) -> void:
 	sim.set_brake(0.0)
 	if args.has("crew"):       # crew=0: the pictures without the people
 		for rig in root.find_children("*", "Skeleton3D", true, false): (rig as Node3D).visible = false
+	if args.has("tint"):       # tint=word,word,...: these parts in red, green, blue, yellow, magenta, cyan
+		var words := str(args.tint).to_lower().split(",")
+		for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
+			for k in words.size():
+				if is_instance_valid(mi) and str(mi.name).to_lower().contains(words[k]):
+					var paint := StandardMaterial3D.new()
+					paint.albedo_color = [Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA, Color.CYAN][k % 6]
+					paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+					mi.material_override = paint
 	if args.has("hide"):       # hide=word: without the parts of this material or name
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			var mat: Material = mi.get_active_material(0) if mi.mesh != null and mi.mesh.get_surface_count() > 0 else null
