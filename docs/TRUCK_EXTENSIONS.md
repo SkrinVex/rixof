@@ -157,6 +157,12 @@ start from the original file: the tool refuses its own output.
 | `--growth` | how much stronger the area by the front axle is than the nose |
 | `--side`, `--door-height` | how hard the doors resist and at what height they give way |
 | `--hood-hinge front` | the hood opens forwards |
+| `--trunk` | takes several meshes: give a hatchback the lid and its glass |
+| `--lid-hinge roof` | the lid hangs from the roof, as on a hatchback; the default is `deck` |
+
+Doors that open (nodes named `door_L_*`, `door_R_*`) get their soft skin inside their own frame and still open. The sides
+also get collision triangles. The mass of the new nodes is taken from the floor, so the car keeps its weight. Sever 107
+and Kurogane S86 are built this way.
 
 `godot_project/tests/crash_bench.gd` then drives the car into a wall, a pole, a low barrier and so on, takes pictures
 and prints how far it crumpled. The command is at the top of the file.

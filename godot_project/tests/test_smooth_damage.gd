@@ -31,7 +31,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and str(mi.name).contains("svcarbody"): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 func _run() -> void:
@@ -48,11 +48,11 @@ func _run() -> void:
 	for i in main.VEHICLE_CATALOG.size():
 		for j in main.VEHICLE_CATALOG[i].configs.size():
 			var path := str(main.VEHICLE_CATALOG[i].configs[j].path)
-			if not path.get_file().begins_with("sever107"): continue
 			if not FileAccess.get_file_as_string(path).contains(";rixof_smooth_body"): continue
 			cars += 1
 			main.selected_vehicle_idx = i
 			main.selected_config_idx = j
+			await main._load_selected_terrain()                 # the walls of the car before are gone
 			await car(path.get_file())
 	if cars == 0: print("  SKIP: no car with a crash structure in the catalogue")
 	print("SMOOTH DAMAGE: %d cars, %d failures" % [cars, fails])
@@ -66,7 +66,10 @@ func car(title: String) -> void:
 	var rest := nodes()
 	var skin := body()
 	check(sim.get_broken_beam_count() == 0, "%s stands, %.0f kg, deformed %d" % [title, sim.get_total_mass_kg(), sim.get_deformed_beam_count()])
-	for c: Array in [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]:
+	var parts := [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]
+	if title.begins_with("kurogane"):
+		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["hatch", 114, 32, 7, 8]]
+	for c: Array in parts:
 		var before := rest[c[1]].distance_to(rest[c[2]])
 		var open := 0.0
 		var key := 0
@@ -82,6 +85,16 @@ func car(title: String) -> void:
 		var left := absf(shut[c[1]].distance_to(shut[c[2]]) - before)
 		check(open > 0.1 and left < 0.03, "%s: the %s opens by %.2f m and shuts to %.3f m" % [title, c[0], open, left])
 	check(sim.get_broken_beam_count() == 0, "%s: nothing broke while opening" % title)
+	# the same by hand, one press: a door stays open by itself and bends nothing (one hidden brace of a lid may settle)
+	for c: Array in parts:
+		main._load_initial_vehicle()
+		sim.step_exact_substeps(4000)
+		var bent: int = sim.get_deformed_beam_count()
+		var was: float = nodes()[c[1]].distance_to(nodes()[c[2]])
+		sim.toggle_command_pair(c[3], c[4])
+		sim.step_exact_substeps(8000)
+		var wide := absf(nodes()[c[1]].distance_to(nodes()[c[2]]) - was)
+		check(wide > 0.3 and sim.get_deformed_beam_count() - bent <= 1, "%s: the %s stays open by %.2f m, %d beams bent" % [title, c[0], wide, sim.get_deformed_beam_count() - bent])
 
 	# drive, then into a wall
 	main._load_initial_vehicle()

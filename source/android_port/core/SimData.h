@@ -258,6 +258,7 @@ struct commandbeam_state_t
     bool   has_rest_err:1;
     float  swing_vel;       // Free-swinging momentum (m/s along actuator) for open doors/panels
     float  snag_accum;      // Accumulated obstacle-snag/pry impulse -> rips open door cleanly off hinges!
+    float  rest_time;       // Seconds since the actuators of this panel stopped (its own rebound is not a push)
     float  rest_err_smooth; // Settled static preload baseline so stiff RoR hinges never false-close when parked
 };
 

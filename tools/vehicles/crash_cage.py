@@ -8,7 +8,8 @@ What it does, all of it derived from the car itself (node names, meshes, mass):
     the middle of both faces, so a pole cannot pass between the nodes;
   * makes the nose soft, the bay behind it stiffer and leaves the cabin alone. The strength comes from the mass and
     from how hard the car should slow down (--front, --rear, in g);
-  * gives the doors a soft skin between the sill and the belt line;
+  * gives the doors a soft skin between the sill and the belt line. Doors that open get it inside their own frame, and
+    the sides get collision triangles, so that another car hits the metal instead of driving into the cabin;
   * lays the hood and the boot lid as a 3 x 3 grid on their real surface, hinged and latched, soft enough to buckle;
   * binds the meshes to these nodes and switches on the smooth body.
 Start from the original file: it refuses its own output."""
@@ -54,7 +55,10 @@ def grid(mesh):
     V = mesh[0]
     x0, x1 = min(v[0] for v in V) + .02, max(v[0] for v in V) - .02
     zz = max(abs(v[2]) for v in V) * .88
-    return [(x, top(mesh, x, z), z) for x in (x0, (x0 + x1) / 2, x1) for z in (zz, 0, -zz)]
+    g = [(x, top(mesh, x, z), z) for x in (x0, (x0 + x1) / 2, x1) for z in (zz, 0, -zz)]
+    for i in (1, 7):                    # a lip folded down in the middle would hook the node under the front of the car
+        g[i] = (g[i][0], max(g[i][1], min(g[i - 1][1], g[i + 1][1])), g[i][2])
+    return g
 
 
 def numbers(s):
@@ -67,8 +71,7 @@ def numbers(s):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("truck"); ap.add_argument("--hood", required=True); ap.add_argument("--trunk", required=True)
-    ap.add_argument("--hood-name", default=None); ap.add_argument("--trunk-name", default=None)
+    ap.add_argument("truck"); ap.add_argument("--hood", required=True); ap.add_argument("--trunk", required=True, nargs="+", help="all meshes of the lid; a hatch has its glass here too")
     ap.add_argument("--mass", type=float, default=1200., help="mass of the car, kg")
     ap.add_argument("--front", type=float, default=30., help="how hard a full frontal crash slows the car, g")
     ap.add_argument("--rear", type=float, default=26.)
@@ -76,6 +79,7 @@ def main():
     ap.add_argument("--side", type=float, default=.4, help="how hard a door resists being pushed in")
     ap.add_argument("--door-height", type=float, default=.85, help="where a door gives way: 0 - the sill, 1 - the belt line")
     ap.add_argument("--hood-hinge", choices=("front", "rear"), default="rear")
+    ap.add_argument("--lid-hinge", choices=("deck", "roof"), default="deck", help="roof: a hatchback")
     ap.add_argument("--wrinkle", type=float, default=1.)
     ap.add_argument("-o", "--out")
     a = ap.parse_args()
@@ -104,6 +108,9 @@ def main():
     top_node = max(pos)
     following = [i for i in sorted(pos) if overlay and i > max(overlay)]                 # e.g. a tow hitch behind them
 
+    flat = [set(map(int, re.findall(r"\d+", ln.split(";")[0])[:3])) for ln in text.split("\ncab\n", 1)[1].split("\ncontacters")[0].split("\n")]
+    hinged = "door_L_mid" in names and not any(t and t <= {14, 16, 24, 26} for t in flat)    # doors with nodes of their own
+
     new, order = {}, []
     def add(name, p, opt="l 3.5"):
         order.append(name); new[name] = [p, opt]
@@ -117,19 +124,40 @@ def main():
         add("cf1_rail" + k, Lr(F + off, .45, A + off)); add("cf1_belt" + k, Lr(20 + off, .45, 22 + off))
         for r, t in ((1, .35), (2, .68)):
             add(f"cr{r}_rail{k}", Lr(R + off, t, T + off)); add(f"cr{r}_belt{k}", Lr(30 + off, t, 32 + off))
+    for s, k in ((1, "L"), (-1, "R")):                  # the lower corners of the wings, or they end up on the wheels
+        add("cf1_skirt" + k, (min(new["cf1_belt" + k][0][0], pos[A][0] - .36), .42, .84 * s))
+        add("cr1_skirt" + k, (max(new["cr1_belt" + k][0][0], pos[R][0] + .36), .42, .84 * s))
     x0, x1 = pos[F][0] - .01, pos[T][0] + .01
     add("cf1_mid", (Lr(34, .45, 35)[0], .5, 0.)); add("cr1_mid", (Lr(37, .35, 38)[0], .34, 0.)); add("cr2_mid", (Lr(37, .68, 38)[0], .34, 0.))
     for k, z in (("L", .2), ("C", 0.), ("R", -.2)):
         add("face_f" + k, (x0, .47, z)); add("face_r" + k, (x1, .47, z))
     # the door skins: one node in the middle of every side panel (sill, next sill, next belt, belt)
-    sides = {}
-    for s_, k in ((0, "L"), (1, "R")):
+    sides, doors = {}, {}
+    for s_, k in ((0, "L"), (1, "R")) if not hinged else ():
         for n, (p, q) in enumerate(((14, 16), (16, 18))):
             quad = [p + s_, q + s_, q + 10 + s_, p + 10 + s_]
             low, high = (tuple((pos[i][c] + pos[j][c]) / 2 for c in range(3)) for i, j in (quad[:2], quad[2:]))
             add(f"door{n + 1}_{k}", lerp(low, high, a.door_height))
             sides[f"door{n + 1}_{k}"] = quad
-    hg = grid(load_mesh(a.hood)); tg = grid(load_mesh(a.trunk))
+    for s_, k in ((0, "L"), (1, "R")) if hinged else ():
+        d = {n: N(f"door_{k}_{n}") for n in ("hb", "ht", "lb", "lt", "st", "mid")}
+        z = lambda i: pos[i][2]
+        belt_y = (pos[24 + s_][1] + pos[26 + s_][1]) / 2
+        yy = pos[d["hb"]][1] + (belt_y - pos[d["hb"]][1]) * a.door_height
+        xf, xr = pos[d["hb"]][0], pos[d["lb"]][0]
+        for n, x in (("bf", xf), ("br", xr)): add(f"dr{k}_{n}", (x, belt_y, z(24 + s_)))
+        for n, t in (("mf", .25), ("mr", .75)): add(f"dr{k}_{n}", (xf + (xr - xf) * t, yy, z(d["mid"])))
+        pos_mid = ((xf + xr) / 2, yy, z(d["mid"]))
+        for n, y in (("sb", pos[16 + s_][1]), ("st", belt_y)): add(f"pillar{k}_{n}", (xr + .02, y, z(26 + s_)))
+        doors[k] = (d, pos_mid, s_)
+    hg = grid(load_mesh(a.hood))
+    lid_mesh = ([], [])
+    for f in a.trunk:
+        V, T = load_mesh(f); base = len(lid_mesh[0])
+        lid_mesh[0].extend(V); lid_mesh[1].extend(tuple(i + base for i in t) for t in T)
+    tg = grid(lid_mesh)
+    if a.lid_hinge == "roof":           # a curved roof: hinges off one line would strain the lid whenever it turns
+        tg[1] = (tg[1][0], (tg[0][1] + tg[2][1]) / 2, tg[1][2])
     nose = {}
     for k, z in (("L", .62), ("C", 0.), ("R", -.62)):
         add("nose_" + k, (hg[0][0], hg[1][1] - .06, z))
@@ -147,6 +175,7 @@ def main():
     P = dict(pos)
     for k in order: P[ids[k]] = new[k][0]
     I = ids.__getitem__
+    for d, p, _ in doors.values(): P[d["mid"]] = p
     for i, g in zip(hood, hg): P[i] = g
     hx = [hg[0][0], hg[3][0], hg[6][0]]
     # One brace above and one below the middle: a flat panel with braces on one side only snaps through.
@@ -154,6 +183,23 @@ def main():
     for k, g in (("hL", 0), ("hR", 2), ("rL", 6), ("rR", 8)): P[lid4[k]] = tg[g]
     P[lid4["st"]] = (tg[4][0], tg[4][1] + .16, 0.)
     lidg = [lid["fL"], I("lid_fC"), lid["fR"], I("lid_mL"), I("lid_mC"), I("lid_mR"), lid["rL"], I("lid_rC"), lid["rR"]]
+
+    # --- the car must not get heavier: the frame gives up what the new nodes weigh, each end its own share ---
+    weight, donors = {}, []
+    for ln in lines:
+        m = re.match(r"(\d+)\s*,[^;]*?,\s*c?l\s+([\d.]+)\s*;\s*(rail_|sill_|sub_|usub_)", ln)
+        if m and int(m[1]) not in weight and float(m[2]) > 5: weight[int(m[1])] = float(m[2]); donors.append(int(m[1]))
+    give = dict.fromkeys(donors, 0.)
+    extra = {k: float(new[k][1].split()[1]) for k in order}
+    for i in overlay: extra[i] = -3.58
+    for k, kg in extra.items():
+        x, z = (new[k][0] if k in new else pos[k])[0::2]
+        share = {i: weight[i] * math.exp(-abs(pos[i][0] - x) / .5) * (1 if pos[i][2] * z >= -.01 else .05) for i in donors}
+        for i in donors: give[i] += kg * share[i] / sum(share.values())
+    lighter = {i: max(weight[i] - give[i], weight[i] * .4, 4.) for i in donors}
+    left = sum(weight[i] - give[i] - lighter[i] for i in donors)
+    room = {i: lighter[i] - max(weight[i] * .4, 4.) for i in donors}
+    for i in donors: lighter[i] += left * room[i] / sum(room.values())
 
     # --- beams ---
     out = []
@@ -189,26 +235,59 @@ def main():
             beams((i, j) for i in rs for j in rs if i < j and dist(i, j) < 1.6)
 
     W = a.mass * 9.81
+    # 92 and 93 are the anti-roll bars: they move with the wheels, nothing here may hold on to them.
     front = [dict(rails=[0, 1], belts=[20, 21], mid=[34, I("nose_L"), I("nose_C"), I("nose_R")] + [I("face_f" + k) for k in "LCR"]),
              dict(rails=[I("cf1_railL"), I("cf1_railR")], belts=[I("cf1_beltL"), I("cf1_beltR")], mid=[I("cf1_mid")]),
-             dict(rails=[2, 3], belts=[22, 23], mid=[35, 92])]
+             dict(rails=[2, 3], belts=[22, 23], mid=[35, 50, 55])]
     rear = [dict(rails=[12, 13], belts=[32, 33], mid=[38] + [I("face_r" + k) for k in "LCR"]),
             dict(rails=[I("cr2_railL"), I("cr2_railR")], belts=[I("cr2_beltL"), I("cr2_beltR")], mid=[I("cr2_mid")]),
             dict(rails=[I("cr1_railL"), I("cr1_railR")], belts=[I("cr1_beltL"), I("cr1_beltR")], mid=[I("cr1_mid")]),
-            dict(rails=[10, 11], belts=[30, 31], mid=[37, 93])]
+            dict(rails=[10, 11], belts=[30, 31], mid=[37, 60, 65])]
     out += ["beams", "set_beam_defaults_scale 1, 1, 1, 1", "detacher_group 0", "; --- nose ---"]
     bays(front, W * a.front, a.growth, W * .9)
     out.append("; --- tail ---")
     bays(rear, W * a.rear, 1.35, W * .8)
 
+    out.append("; the lower corners of the wings")
+    defaults(W * .6, k=700000, d=300, plastic=.7)
+    for k, o in (("L", 0), ("R", 1)):
+        beams([(I("cf1_skirt" + k), i) for i in (I("cf1_belt" + k), I("cf1_rail" + k), 20 + o, 0 + o, 22 + o, (48, 53)[o])])
+        beams([(I("cr1_skirt" + k), i) for i in (I("cr1_belt" + k), I("cr1_rail" + k), I("cr2_belt" + k), I("cr2_rail" + k), 30 + o, (59, 64)[o])])
+    out.append("; the nose and the tail are pushed in, they do not sag onto the road")
+    defaults(W * 4, plastic=.1)
+    beams([(I("cf1_railL"), 51), (I("cf1_railR"), 56), (I("cf1_railL"), 50), (I("cf1_railR"), 55),
+           (I("cr1_railL"), 62), (I("cr1_railR"), 67), (I("cr1_railL"), 60), (I("cr1_railR"), 65)])
+
     out.append("; --- doors ---")
+    for k, (d, _, s_) in doors.items():
+        bf, br, mf, mr = (I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr"))
+        defaults(W * 1.6, k=1200000, d=420, plastic=.8)
+        beams([(bf, d["hb"]), (br, d["lb"]), (bf, br), (bf, d["lb"]), (br, d["hb"]), (d["hb"], d["lb"]), (d["ht"], d["lt"])])
+        # the window frame gives way at the belt line: a stiff door would turn as a whole and its top would stand out
+        defaults(W * 1.2, k=1000000, d=350, plastic=.8)
+        beams([(bf, d["ht"]), (br, d["lt"]), (bf, d["lt"]), (br, d["ht"]), (bf, d["st"]), (br, d["st"]), (d["hb"], d["ht"]), (d["lb"], d["lt"]),
+               (d["hb"], d["lt"]), (d["lb"], d["ht"])] + [(d["st"], d[n]) for n in ("hb", "ht", "lb", "lt")])
+        defaults(W * a.side * .6, k=500000, d=120, plastic=.8)
+        beams([(m, i) for m in (mf, d["mid"], mr) for i in (d["hb"], d["lb"], bf, br)] + [(mf, d["mid"]), (d["mid"], mr)])
+        # what the door leans on when something pushes it in; it opens freely
+        defaults(W * a.side, k=500000, d=120, plastic=.8)
+        beams([(m, i) for m, n in ((mf, 4), (d["mid"], 6), (mr, 8)) for i in (n, n + 1)], "is, 60")
+        defaults(W * 1.2, k=900000, d=200, plastic=.6)
+        beams([(br, 8 + s_), (br, 6 + s_), (d["hb"], 4 + s_), (d["lb"], 8 + s_), (d["lb"], 6 + s_), (d["lt"], 42 + s_), (d["lt"], 45 + s_)], "is, 60")
+        # the front corner carries its share when the car drops onto its wheels: a little spare strength
+        defaults(W * 2, k=900000, d=200, plastic=.6)
+        beams([(bf, 36)], "is, 60")
+        defaults(W * 2, k=1200000, d=420, plastic=.5)
+        sb, st = I(f"pillar{k}_sb"), I(f"pillar{k}_st")
+        beams([(d["lb"], st), (br, sb)], "is, 60")          # the latch: a shut door cannot ride up or down
+        beams([(sb, i + s_) for i in (16, 18, 8, 6, 26, 28)] + [(st, i + s_) for i in (26, 28, 16, 18, 8, 42)] + [(sb, st)])
     for k, q in sides.items():
         defaults(W * .25, k=500000, d=120, plastic=.8)
         beams((ids[k], i) for i in q)
         defaults(W * a.side, k=500000, d=120, plastic=.8)
         beams((ids[k], i - 10) for i in q[:2])              # to the floor rails
     defaults(W * .4, k=500000, d=250, plastic=.8)
-    beams([(I("door1_L"), I("door2_L")), (I("door1_R"), I("door2_R"))])
+    if sides: beams([(I("door1_L"), I("door2_L")), (I("door1_R"), I("door2_R"))])
 
     def panel(g, ap_, yld):
         defaults(yld, k=900000, d=300, plastic=.7)
@@ -224,8 +303,10 @@ def main():
     hold_r = [(bk[0], 24), (bk[0], 36), (bk[0], 4), (bk[2], 25), (bk[2], 36), (bk[2], 5), (bk[1], 36), (bk[1], 24), (bk[1], 25)]
     rest_r = [(24, bk[0]), (25, bk[2]), (36, bk[1])]
     out.append("; hinges, then where the free edge rests")
+    if not overlay: out.append("detacher_group 3")
     defaults(W * 1.6, 95000, d=480, plastic=.4)
     beams(hold_f if a.hood_hinge == "front" else hold_r)
+    if not overlay: out.append("detacher_group 0")
     defaults(16000, 130000, k=1050000, d=360, plastic=.05)
     if a.hood_hinge == "front": beams(rest_r, "is, 60")
     else: beams([(20, fr[0]), (21, fr[2]), (34, fr[1])], "is, 60")
@@ -236,8 +317,14 @@ def main():
     out.append("; --- boot lid ---")
     panel(lidg, [lid4["st"], I("lid_brace")], W * .45)
     defaults(W * 1.6, 95000, d=480, plastic=.4)
-    beams([(lidg[0], 30), (lidg[0], 10), (lidg[0], I("cr1_beltL")), (lidg[0], 37), (lidg[2], 31), (lidg[2], 11), (lidg[2], I("cr1_beltR")), (lidg[2], 37),
-           (lidg[1], 37), (lidg[1], 30), (lidg[1], 31)])
+    if not overlay: out.append("detacher_group 6")
+    if a.lid_hinge == "roof":
+        beams([(lidg[0], 45), (lidg[0], 47), (lidg[0], 30), (lidg[0], 42), (lidg[2], 46), (lidg[2], 47), (lidg[2], 31), (lidg[2], 43),
+               (lidg[1], 47), (lidg[1], 45), (lidg[1], 46), (lidg[1], 44)])
+    else:
+        beams([(lidg[0], 30), (lidg[0], 10), (lidg[0], I("cr1_beltL")), (lidg[0], 37), (lidg[2], 31), (lidg[2], 11), (lidg[2], I("cr1_beltR")), (lidg[2], 37),
+               (lidg[1], 37), (lidg[1], 30), (lidg[1], 31)])
+    if not overlay: out.append("detacher_group 0")
     defaults(16000, 130000, k=1050000, d=360, plastic=.05)
     beams([(32, lidg[6]), (33, lidg[8]), (38, lidg[7])], "is, 60")
 
@@ -255,11 +342,24 @@ def main():
     res, sec, group = [], None, 0
     soft = {}
     fb_added = False
-    allnew = [ids[k] for k in order if not k.startswith("lid_")]
+    allnew = [ids[k] for k in order if not k.startswith(("lid_", "dr"))]
+    skins = [(set(hood) | set(apex), hood), (set(lid4.values()), lidg)]      # which old set of nodes a mesh hangs on -> the new one
+    for pre, new_ in (("Hood", hood), ("Trunk", lidg)): skins.append(({i for k, i in names.items() if re.fullmatch(pre + r"_\d", k)}, new_))
+    for k, (d, _, _) in doors.items():
+        skins.append((set(d.values()), [i for n, i in d.items() if n != "st"] + [I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr")]))
+    def outward(t, zs):                                  # turns a triangle of the left or right side to face away from the car
+        (ax, ay, _), (bx, by, _), (cx, cy, _) = (P[i] for i in t)
+        return t if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * zs > 0 else (t[0], t[2], t[1])
+    def side_cab():
+        for k, (d, _, s_) in doors.items():
+            zs = 1 if s_ == 0 else -1
+            bf, br, mf, mr = (I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr"))
+            sb, st, m, hb, lb = I(f"pillar{k}_sb"), I(f"pillar{k}_st"), d["mid"], d["hb"], d["lb"]
+            for t in [(hb, lb, m), (hb, m, mf), (hb, mf, bf), (bf, mf, m), (bf, m, br), (br, m, mr), (br, mr, lb), (lb, mr, m),
+                      (sb, 18 + s_, 28 + s_), (sb, 28 + s_, st), (20 + s_, 14 + s_, 22 + s_), (22 + s_, 14 + s_, 24 + s_),
+                      (18 + s_, 30 + s_, 28 + s_), (18 + s_, 32 + s_, 30 + s_)]:
+                yield "%d, %d, %d, u" % outward(t, zs)
     def reref(s): return re.sub(r"^(\d+)", lambda m: str(renum.get(int(m[1]), int(m[1]))), s)
-    hood_name = a.hood_name or re.sub(r".*/|\.\w+$", "", a.hood) + ".mesh"
-    trunk_name = a.trunk_name or re.sub(r".*/|\.\w+$", "", a.trunk) + ".mesh"
-    pend = None
     for ln in lines:
         s = ln.split(";")[0].strip()
         if re.fullmatch(r"[a-z_0-9]+", s):
@@ -271,6 +371,7 @@ def main():
                 for k in order: res.append("%d, %.4f, %.4f, %.4f, %s ; %s" % (ids[k], *new[k][0], new[k][1], k))
                 res += [reref(x) for x in soft.get("tail", [])]
                 res.append(END)
+            if s == "contacters" and sec == "cab" and doors: res += [BEGIN] + list(side_cab()) + [END]
             sec = s; res.append(ln); continue
         first = re.match(r"(\d+)\s*,", s)
         if s.startswith("set_beam_defaults "): soft["defaults"] = s
@@ -280,10 +381,12 @@ def main():
             if i in renum: soft.setdefault("tail", []).append(ln); continue
             if i in P and P[i] != pos[i]:
                 ln = re.sub(r"^\s*\d+\s*,\s*[-\d.]+\s*,\s*[-\d.]+\s*,\s*[-\d.]+", "%d, %.4f, %.4f, %.4f" % (i, *P[i]), ln)
+            if i in lighter: ln = re.sub(r"(,\s*c?l\s+)[\d.]+", lambda m: m[1] + "%.2f" % lighter[i], ln, count=1)
             res.append(ln); continue
         if sec in ("beams", "shocks", "shocks2", "hydros") and first:
             i, j = numbers(s)[:2]
-            if {i, j} & old_panel: continue
+            if {i, j} & old_panel and (overlay or sec == "beams"): continue
+            if sec == "beams" and any(d["mid"] in (i, j) or {i, j} <= set(d.values()) for d, _, _ in doors.values()): continue
             if sec == "beams" and {i, j} & crush and not {i, j} & keep_ends and not {i, j} & {140, 141, 144} and max(i, j) < 144: continue
             res.append(reref(ln)); continue
         if sec == "commands2" and first:
@@ -294,11 +397,24 @@ def main():
                 j2 = owner[j]; k = math.dist(pos[i], pos[j]) / math.dist(P[i], P[j2])
                 p[1] = str(j2); p[5] = "%.6f" % (float(p[5]) * k)
                 ln = ", ".join(p)
+            elif not overlay and {i, j} & old_panel:
+                p[5] = "%.4f" % (float(p[5]) * math.dist(pos[i], pos[j]) / math.dist(P[i], P[j]))
+                ln = ", ".join(p)
             res.append(ln); continue
-        if sec in ("cab", "contacters") and first:
+        if sec == "contacters" and s.isdigit():
+            if int(s) in overlay: continue
+            if "contact" not in soft: soft["contact"] = True; res += [BEGIN] + [str(ids[k]) for k in order if not k.startswith("lid_")] + [END]
+            res.append(ln); continue
+        if sec == "cab" and first:
             n = numbers(s)
             if set(n) & overlay: continue
-            t3 = [int(x) for x in re.findall(r"\d+", s)[:3]] if sec == "cab" else []
+            t3 = [int(x) for x in re.findall(r"\d+", s)[:3]]
+            # A bumper or a lamp comes off, and a triangle tied to it would then stretch under the car and hold it up.
+            loose = {117: 14, 120: 15, 123: 18, 126: 19}
+            if set(t3) & set(range(117, 137)):
+                t3 = [loose.get(i, i) for i in t3]
+                if len(set(t3)) < 3 or set(t3) & (set(range(117, 137)) | {0, 1, 12, 13}): continue
+                ln = "%d, %d, %d, u" % tuple(t3)
             hit = next((k for k, q in sides.items() if t3 and set(t3) <= set(q)), None)
             if hit:                                         # the flat side becomes a pyramid over the door node
                 q, c = sides[hit], ids[hit]
@@ -310,15 +426,15 @@ def main():
                         res.append("%d, %d, %d, u" % (*e, c))
                 continue
             res.append(ln)
-            if sec == "contacters" and "contact" not in soft:
-                soft["contact"] = True; res += [BEGIN] + [str(ids[k]) for k in order if not k.startswith("lid_")] + [END]
             continue
         if sec == "flexbodies":
             if s.startswith("forset"):
-                if pend == hood_name: ln = "forset " + ", ".join(map(str, hood))
-                elif pend == trunk_name: ln = "forset " + ", ".join(map(str, lidg))
+                have_ = set()
+                for part in s[6:].split(","):
+                    lo, _, hi = part.strip().partition("-"); have_ |= set(range(int(lo), int(hi or lo) + 1))
+                new_ = next((n for o, n in skins if o == have_), None)
+                if new_: ln = "forset " + ", ".join(map(str, new_))
                 elif re.fullmatch(r"forset\s+0-47", s): ln = "forset 0-47, " + ", ".join(map(str, sorted(allnew)))
-            elif first: pend = s.split(",")[-1].strip()
         res.append(reref(ln) if first and sec in ("props", "flares2", "hooks", "ropables", "ties", "beams") and int(first[1]) in renum else ln)
     # lamps, bumpers and pipes were as rigid as the frame: a crash went through them past the soft nose
     t = "\n".join(res)
@@ -329,10 +445,13 @@ def main():
         if z: zone = z[1]
         if ln.startswith(BEGIN): zone = None
         m = re.match(r"set_beam_defaults (.+)", ln)
-        if m and zone in ("headlight_rigid_pods", "hinge_mount"):
+        if m and zone == "hinge_mount" and doors: hinge = m[1]
+        elif m and zone in ("headlight_rigid_pods", "hinge_mount"):
             p = [x.strip() for x in m[1].split(",")]; p[2] = "%d" % min(float(p[2]), W * .7); ln = "set_beam_defaults " + ", ".join(p)
         if m and re.match(r"1400000, 460, 95000", m[1]): ln = ln.replace("95000", "%d" % (W * .5))
         fixed.append(ln)
+        if zone == "hinge_mount" and doors and ln.strip() == "detacher_group 7":        # only the lamps, not the hinges of the doors
+            p = [x.strip() for x in hinge.split(",")]; p[2] = "%d" % (W * .7); fixed.append("set_beam_defaults " + ", ".join(p))
     t = head + "\nnodes\n" + "\n".join(fixed)
     t = re.sub(r"\n;rixof_smooth_body[^\n]*", "", t)
     first_line, rest = t.split("\n", 1)

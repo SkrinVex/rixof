@@ -2128,7 +2128,13 @@ void Actor::CalcCommands(bool /*doUpdate*/)
                 auto& st = *cmd_beam.cmb_state;
                 const float openOffset = pb.L - pb.refL;
                 const bool isActivelyDriven = (st.auto_moving_mode != 0) || st.auto_move_lock || (ck.commandValue >= 0.05f);
-                if (isActivelyDriven || std::fabs(openOffset) <= 0.03f * pb.refL)
+                // A panel often has two actuators that stop at different moments, and it sways a little when they do.
+                // That is not a push from outside: without the pause a door swung shut right after it had opened.
+                bool pairDriven = isActivelyDriven;
+                for (const auto& other : ck.beams)
+                    pairDriven = pairDriven || (other.cmb_state && other.cmb_state->auto_moving_mode != 0);
+                st.rest_time = pairDriven ? 0.0f : std::min(st.rest_time + m_step_dt, 1.0f);
+                if (st.rest_time < 0.4f || std::fabs(openOffset) <= 0.03f * pb.refL)
                 {
                     st.swing_vel = 0.0f;
                     st.snag_accum = 0.0f;

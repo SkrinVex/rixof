@@ -1485,7 +1485,8 @@ int main()
         car->SetBrake(0.0f);
 
         // 4. Quick Tow Rope between two vehicles (Kurogane S86 Rally AWD towing Kurogane S86 GT)
-        assert(world.LoadVehicleFromText(rallyText, "kurogane_s86_rally.truck", Vector3(20.0f, 0.0f, 20.0f)));
+        // on level ground: at z = 20 the towed car stood on an obstacle of the proving ground
+        assert(world.LoadVehicleFromText(rallyText, "kurogane_s86_rally.truck", Vector3(20.0f, 0.0f, -30.0f)));
         world.StepExactSubsteps(300);
         const Vector3 leadPos0 = world.GetActorAt(0)->GetPosition();
         const int towedIdx = world.SpawnAdditionalVehicleAt(gtText, "kurogane_s86_gt.truck", leadPos0 - world.GetActorAt(0)->GetDirection() * 6.5f, 0.0f);
@@ -1500,7 +1501,7 @@ int main()
         world.GetActorAt(0)->SetThrottle(1.0f);
         world.StepExactSubsteps(4000);
         const float towedDist = (world.GetActorAt(1)->GetPosition() - towedPos0).length();
-        assert(towedDist > 2.0f);
+        assert(towedDist > 5.0f);
         assert(world.ToggleQuickTowRope(0) < 0 && world.GetTethers().empty());
 
         // 5. Live In-Place Repair heals deformed & broken beams without teleporting to spawn
