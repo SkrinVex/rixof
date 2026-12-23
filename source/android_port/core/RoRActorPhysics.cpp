@@ -1861,6 +1861,8 @@ void Actor::UpdateSteering()
 void Actor::CalcHydros()
 {
     UpdateSteering();
+    if (m_bike.on) UpdateBike();
+    const float steering = m_bike.on ? m_bike.steer : ar_hydro_dir_state;
 
     for (auto& hydrobeam : ar_hydros)
     {
@@ -1868,13 +1870,15 @@ void Actor::CalcHydros()
         int div = 0;
         if (hydrobeam.hb_flags & HYDRO_FLAG_SPEED)
         {
-            if (ar_wheel_speed < 12.0f)
-                cstate += ar_hydro_dir_state * (12.0f - ar_wheel_speed) / 12.0f;
+            if (m_bike.on)
+                cstate += steering;
+            else if (ar_wheel_speed < 12.0f)
+                cstate += steering * (12.0f - ar_wheel_speed) / 12.0f;
             div++;
         }
         if (hydrobeam.hb_flags & HYDRO_FLAG_DIR)
         {
-            cstate += ar_hydro_dir_state;
+            cstate += steering;
             div++;
         }
         if (hydrobeam.hb_flags & HYDRO_FLAG_AILERON) { cstate += ar_hydro_aileron_state; div++; }

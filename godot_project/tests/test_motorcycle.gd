@@ -1,0 +1,167 @@
+extends SceneTree
+## Two-wheelers (`;rixof_bike`): stand, go straight, lean into the turn, brake, reverse, fall and get up. No scene needed.
+## `-- path.truck` tests another motorcycle; `-- lite` only the LITE physics.
+const TRUCK := "res://assets/official/vehicles/vega350/vega350.truck"
+const START := Vector3(2048, 0, 2048)
+var sim: RoRSimulationNode
+var lite := false
+var truck := TRUCK
+var failures := 0
+
+
+func check(ok: bool, label: String) -> void:
+	print("PASS " if ok else "FAIL ", "LITE " if lite else "FULL ", label)
+	if not ok:
+		failures += 1
+
+
+func config(file: String) -> String:
+	return FileAccess.get_file_as_string("res://assets/config/%s.cfg" % file)
+
+
+func fresh() -> void:
+	if sim != null:
+		sim.free()
+	sim = RoRSimulationNode.new()
+	sim.init_world(config("ground_models"), config("torque_models"), config("inertia_models"))
+	sim.load_custom_terrain(4096, 1, 4096, START, -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
+	sim.load_vehicle_from_text(FileAccess.get_file_as_string(truck), TRUCK)
+	sim.set_physics_detail(1 if lite else 0)
+	sim.set_parking_brake(true)
+	sim.set_engine_running(true)
+	sim.set_ignition_contact(true)
+	step(1.0)
+	sim.set_parking_brake(false)
+	sim.set_gearbox_mode(0)
+
+
+func step(seconds: float) -> void:
+	if lite:
+		for i in int(round(seconds * 60)):
+			sim.step_simulation(1.0 / 60)
+	else:
+		sim.step_exact_substeps(int(round(seconds * 2000)))
+
+
+## Degrees to the right.
+func lean() -> float:
+	var right := sim.get_vehicle_direction().cross(Vector3.UP).normalized()
+	return rad_to_deg(atan2(sim.get_vehicle_up().dot(right), sim.get_vehicle_up().y))
+
+
+func ride(seconds: float, kmh: float, steer: float) -> Dictionary:
+	var out := {"worst": 0.0, "turned": 0.0, "last": 0.0}
+	var before: Vector3 = sim.get_vehicle_direction()
+	for i in int(seconds / 0.02):
+		sim.set_steering(steer)
+		sim.set_throttle(clampf((kmh - sim.get_speed_kmh()) * 0.15 + 0.15, 0, 1))
+		step(0.02)
+		var now: Vector3 = sim.get_vehicle_direction()
+		out.turned += rad_to_deg(Vector2(before.x, before.z).angle_to(Vector2(now.x, now.z)))
+		before = now
+		out.worst = maxf(out.worst, absf(lean()))
+	out.last = lean()
+	return out
+
+
+func reach(kmh: float) -> void:
+	fresh()
+	for i in 60:
+		if sim.get_speed_kmh() >= kmh:
+			return
+		ride(0.5, kmh + 3, 0.0)
+
+
+func _initialize() -> void:
+	var only_lite := false
+	for a in OS.get_cmdline_user_args():
+		if a == "lite":
+			only_lite = true
+		else:
+			truck = a
+	if not FileAccess.file_exists(truck):
+		print("SKIP: no motorcycle in this checkout")
+		quit(0)
+		return
+	for l in ([true] if only_lite else [false, true]):
+		lite = l
+		run()
+	print("failures: ", failures)
+	quit(1 if failures else 0)
+
+
+func run() -> void:
+	fresh()
+	step(5.0)
+	check(absf(lean()) < 3.0 and absf(sim.get_speed_kmh()) < 1.0, "stands (%.1f deg)" % lean())
+	var r := ride(8.0, 200, 0.0)
+	check(r.worst < 6.0 and absf(r.turned) < 5.0, "goes straight under full throttle (%.1f deg, turned %.1f)" % [r.worst, r.turned])
+	check(sim.get_speed_kmh() > 35.0, "picks up speed (%.0f km/h in 8 s)" % sim.get_speed_kmh())
+
+	for v: float in [30.0, 50.0, 70.0, 90.0]:
+		for steer: float in [1.0, -1.0, 0.5]:
+			reach(v)
+			r = ride(3.0, v, steer)
+			var deepest: float = r.last * signf(steer)
+			var label := "%d km/h, steering %.1f: leans %.0f deg into the turn, turned %.0f" % [v, steer, deepest, r.turned]
+			check(deepest > (8.0 if steer == 0.5 else 15.0) and r.worst < 60.0 and r.turned * steer > 3.0, label)
+			r = ride(2.5, v, 0.0)
+			check(absf(r.last) < 25.0 and r.worst < 60.0, "   comes back up (%.0f deg)" % r.last)
+	reach(50.0)
+	r = ride(2.0, 50, 1.0)
+	check(r.worst > (25.0 if lite else 35.0), "deep lean at 50 km/h (%.0f deg)" % r.worst)
+
+	reach(60.0)
+	sim.set_throttle(0.0)
+	sim.set_brake(1.0)
+	var worst := 0.0
+	var t := 0.0
+	while sim.get_speed_kmh() > 1.0 and t < 12.0:
+		step(0.05)
+		t += 0.05
+		worst = maxf(worst, absf(lean()))
+	step(2.0)
+	check(worst < 12.0 and t < 6.0 and absf(lean()) < 5.0, "full braking from 60: stops upright in %.1f s (%.0f deg)" % [t, worst])
+
+	reach(45.0)
+	ride(1.0, 45, 0.6)
+	sim.set_throttle(0.0)
+	sim.set_brake(0.5)
+	worst = 0.0
+	for i in 80:
+		step(0.05)
+		worst = maxf(worst, absf(lean()))
+	check(worst < 60.0 and absf(lean()) < 6.0, "braking in a turn (worst %.0f, stands at %.0f deg)" % [worst, lean()])
+
+	fresh()
+	sim.set_reverse(true)
+	r = ride(3.0, 6, 0.0)
+	check(r.worst < 10.0, "reverse (%.0f deg)" % r.worst)
+
+	# A kerb 12 cm high, straight across.
+	fresh()
+	var ahead: Vector3 = sim.get_vehicle_direction()
+	var at: Vector3 = sim.get_vehicle_position() + ahead * 45.0
+	sim.add_terrain_collision_box(Vector3(at.x, 0, at.z), Vector3.ZERO, Vector3(-2, 0, -10), Vector3(2, 0.12, 10), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+	r = ride(8.0, 35, 0.0)
+	check(r.worst < 45.0 and absf(r.last) < 8.0 and sim.get_speed_kmh() > 25.0, "over a kerb at 35 km/h (worst %.0f, then %.0f deg)" % [r.worst, r.last])
+
+	# Into the end of a wall: the bike falls, then the rider picks it up and rides away.
+	fresh()
+	at = sim.get_vehicle_position() + ahead * 60.0
+	var side := ahead.cross(Vector3.UP)
+	at += side * 0.5
+	sim.add_terrain_collision_box(Vector3(at.x, 0, at.z), Vector3.ZERO, Vector3(-0.35, 0, -0.35), Vector3(0.35, 0.8, 0.35), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+	r = ride(7.0, 60, 0.0)
+	check(sim.get_vehicle_position().distance_to(at) < 25.0 or r.worst > 30.0, "hits the wall (%.0f deg)" % r.worst)
+	sim.set_throttle(0.0)
+	sim.set_steering(0.0)
+	step(4.0)
+	var lying := lean()
+	sim.set_brake(0.0)
+	r = ride(6.0, 15, 0.5)
+	print("     after the crash: worst %.0f, lay at %.0f, then %.0f deg, %.0f km/h, broken %d" % [r.worst, lying, r.last, sim.get_speed_kmh(), sim.get_broken_beam_count()])
+	check(absf(r.last) < 35.0, "upright again after a crash")
+	sim.reset_vehicle()
+	step(1.0)
+	check(absf(lean()) < 4.0, "stands after a reset")

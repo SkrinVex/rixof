@@ -95,6 +95,20 @@ public:
     float GetTuneSuspMul() const { return m_tune_susp_mul; }
     float GetTuneRideHeight() const { return m_tune_ride_height; }
 
+    /// Two-wheelers, see RoRActorBike.cpp.
+    struct BikeState
+    {
+        bool on = false, fallen = false, lifting = false;
+        int front = 0, rear = 1;                    // wheel indices
+        float maxLean = 0.785f, wheelbase = 1.3f, axleSign = 1.0f;
+        float topple = 40.0f;                       // how fast it tips over: height of the mass / radius of gyration^2
+        float steerMax = 0.5f;                      // angle of the front wheel at full lock, rad
+        float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f;
+        float hold = 0.785f;                        // the lean the ground has carried lately
+        bool lite = false;                          // LITE body: the push of the ground does not roll it, only the rider does
+    };
+    const BikeState& GetBike() const { return m_bike; }
+
     // Universal Interactive Hinged Panels (Hood, Trunk, Doors) in BOTH FULL, LITE & Multiplayer!
     struct InteractivePartInfo
     {
@@ -1300,6 +1314,10 @@ private:
 
     LiteState m_lite;
     Handling m_handling;
+    BikeState m_bike;
+    void SetupBike(float maxLeanDeg);
+    void UpdateBike();
+    void BikeRider(float lean, float leanRate, float speed, float yawRate, float slide, bool grounded, float& leanAccel);
     float m_tune_power_mul = 1.0f;
     float m_tune_grip_mul = 1.0f;
     float m_tune_susp_mul = 1.0f;

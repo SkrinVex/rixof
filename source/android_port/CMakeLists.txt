@@ -54,6 +54,7 @@ add_library(ror_core STATIC
     core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
+    core/RoRActorBike.cpp
     core/RoRActorLite.cpp
     core/RoRActorLoader.cpp
     core/RoRActorNetwork.cpp

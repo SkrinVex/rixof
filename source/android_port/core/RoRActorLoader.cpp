@@ -781,6 +781,7 @@ bool Actor::LoadFromTruckText(
     ar_compat.excludedSectionLines = pre.excludedLines;
     ar_compat.commentBlocks = pre.commentBlocks;
     std::string currentBlockKw;
+    float bikeLean = 0.0f;
 
     std::istringstream iss(pre.text);
     std::string rawLine;
@@ -802,6 +803,13 @@ bool Actor::LoadFromTruckText(
         if (rawLine.compare(0, SMOOTH.size(), SMOOTH) == 0)
         {
             ar_smooth_body = Math::Clamp(ParseFloat(rawLine.substr(SMOOTH.size()), 1.0f), 0.0f, 2.0f);
+            continue;
+        }
+        // Rixof extension: a two-wheeler that leans into turns, see RoRActorBike.cpp.
+        static const std::string BIKE = ";rixof_bike";
+        if (rawLine.compare(0, BIKE.size(), BIKE) == 0)
+        {
+            bikeLean = ParseFloat(rawLine.substr(BIKE.size()), 45.0f);
             continue;
         }
         // Rixof extension: which body part a mesh belongs to, when its name does not say so.
@@ -4116,6 +4124,7 @@ bool Actor::LoadFromTruckText(
     }
     ValidateOccupantNodes(ar_occupants, ar_num_nodes);
     FinalizeTruckMetadata(numCollisionBoxes);
+    if (bikeLean > 0.0f) SetupBike(bikeLean);
     return true;
 }
 

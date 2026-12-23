@@ -14,6 +14,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
+| [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
 | [`;rixof_gauge_panel`](#instrument-panel) | an instrument panel with working lamps, a gear display and a trip counter |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
 | [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
@@ -102,6 +103,26 @@ the number, the earlier it steps in. Without the line the limit is `0.25`, as in
 - For a powerful road car that spins its wheels in every gear, try `0.02`–`0.05`. A drift car does not need the line.
 - With this line, 10 m/s is added to the speeds that are compared, so a low limit does not strangle the car when it moves
   off.
+
+## Motorcycle
+
+```
+;rixof_bike [max lean]
+```
+
+The vehicle stands on two wheels and leans into turns; no hidden side wheels are needed. The number is the deepest lean
+in degrees, from `15` to `60`, `45` without a number.
+
+- The steering input asks for a lean. The front wheel first turns a little the other way, the bike falls into the turn,
+  and the turn holds it up. At walking pace the rider puts the feet down and steers like a bicycle.
+- When the rear tyre begins to slide, the rider leans less. After a hard crash the bike lies on its side; the player
+  opens the throttle or steers, and the rider picks it up.
+- The first two wheels of the file are used, one behind the other. Steering is done with `hydros`, as in any other truck.
+- The tyres decide how deep it really goes: a lean of 45° needs a friction of more than `1` (the second number of
+  `set_node_defaults` before the wheels). Put the axle nodes close together, 14 cm apart or so: a narrow
+  tyre tips over its edge more easily.
+- Put most of the mass at the height of the rider's hips. A bike with all its mass at the bottom leans slowly.
+- Remove side wheels and the beams that carried them.
 
 ## Body zones
 

@@ -1065,7 +1065,21 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
 
     // Realistic speed-sensitive steering angle (36 deg low speed -> 20 deg highway, zero artificial drift assist)
     const float maxSteerRad = Math::Clamp(0.62f / (1.0f + absFwdSpeed * 0.018f), 0.34f, 0.62f);
-    const float targetSteerRad = ar_hydro_dir_state * maxSteerRad * m_handling.steeringLock;
+    float targetSteerRad = ar_hydro_dir_state * maxSteerRad * m_handling.steeringLock;
+    float bikeAccel = 0.0f;
+    if (m_bike.on)
+    {
+        const Vector3 level = fwd.crossProduct(Vector3::UNIT_Y).normalisedCopy();
+        bool grounded = false;
+        for (const auto& w : m_lite.wheels) grounded = grounded || w.grounded;
+        m_bike.lean = std::atan2(-right.y, up.y);
+        m_bike.leanRate = m_lite.angVel.dotProduct(fwd);
+        m_bike.yawRate = -m_lite.angVel.y;
+        const float slide = absFwdSpeed > 3.0f ? std::atan(m_lite.vel.dotProduct(level) / absFwdSpeed) : 0.0f;
+        m_bike.lite = true;
+        BikeRider(m_bike.lean, m_bike.leanRate, fwdSpeed, m_bike.yawRate, slide, grounded, bikeAccel);
+        targetSteerRad = m_bike.steer * m_bike.steerMax;
+    }
 
     Vector3 fTotal(0.0f, m_lite.mass * gravity, 0.0f);
     Vector3 tauTotal = Vector3::ZERO;
@@ -1391,6 +1405,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     m_lite.vel += fTotal * (m_lite.invMass * dt);
     const Vector3 dAngVel = LiteApplyInvInertiaWorld(R, m_lite.invInertiaLocal, tauTotal);
     m_lite.angVel += dAngVel * dt;
+    if (m_bike.on) m_lite.angVel += fwd * (bikeAccel * dt);
 
     // Gentle roll/pitch damping; let tires damp yaw physically (no sluggish artificial yaw drag!)
     const float wFwd = m_lite.angVel.dotProduct(fwd);
