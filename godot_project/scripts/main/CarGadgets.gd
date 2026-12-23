@@ -2,6 +2,7 @@ extends RefCounted
 ## Cabin light and parking sensors, for vehicles whose .truck file asks for them. RoR reads both lines as comments:
 ##   ;rixof_cabin_light [#rrggbb]
 ##   ;rixof_parking_sensors [front] [rear]      (both ends when none is named)
+##   ;rixof_gauge_panel <material>: lamp, lamp ...      see GaugePanel.gd
 
 enum Light { AUTO, ON, OFF }
 
@@ -94,6 +95,7 @@ func tick(delta: float) -> void:
 		if has_light(i):
 			_tick_light(i, i == active, delta)
 	_tick_sensors(active, delta)
+	GaugePanel.tick(main, delta)
 
 
 # --- cabin light ---------------------------------------------------------------------------------------------------

@@ -497,7 +497,7 @@ func _run_all() -> void:
 		var kbrk: int = int(ctk.get("broken_beams", -1))
 		check(kmass > 1500.0 and kmass < 2600.0, "K-250 config %d realistic pickup mass (%.1f kg)" % [ci, kmass])
 		check(kdef == 0 and kbrk == 0, "K-250 config %d settles cleanly at 2000Hz (def=%d brk=%d)" % [ci, kdef, kbrk])
-		check((sim.get_prop_infos_for(0) as Array).size() == 8, "K-250 config %d has 8 animated interior props (wheel, brake, gas, shifter, 4 dash needles)" % ci)
+		check((sim.get_prop_infos_for(0) as Array).size() == 9, "K-250 config %d has 9 interior props (instrument panel, 4 needles, wheel, brake, gas, shifter)" % ci)
 		check((sim.get_interactive_parts_for(0) as Array).size() == 4, "K-250 config %d exposes 4 interactive panels (Hood, L/R Doors, Tailgate)" % ci)
 		check((sim.get_videocameras_for(0) as Array).size() == 2, "K-250 config %d has 2 live 3D side mirrors" % ci)
 		# Verify non-inverted steering (RIGHT = -1.0 turns right: dir.z > 0.15, FL/FR steer < -5 deg) and zero slalom rollover!
@@ -522,7 +522,7 @@ func _run_all() -> void:
 				sim.step_simulation(0.016)
 				main._update_all_vehicle_visuals()
 			var p_insts: Array = (main.vehicle_slots[0] as Dictionary).get("prop_instances", [])
-			var sh_p: Node3D = p_insts[3] if p_insts.size() >= 4 else null
+			var sh_p: Node3D = p_insts[-1] if p_insts.size() >= 4 else null      # the shifter is the last prop
 			var pos_d := sh_p.global_position if sh_p != null else Vector3.ZERO
 			sim.set_parking_brake(true)
 			for _pi in range(30):
@@ -685,6 +685,10 @@ end
 		if int(btd.get("deformed_beams", 0)) > def0 + 2 or int(btd.get("broken_beams", 0)) > 0:
 			box_hit = true
 			break
+	# A car with a soft nose bounces off, turns and leans on the box again: let that settle first.
+	for _wi in range(300):
+		sim.step_simulation(0.016)
+		min_x_box = minf(min_x_box, sim.get_vehicle_position().x)
 	# Keep full throttle for another second. A solid box must hold the vehicle in place;
 	# a slow vehicle that merely ran out of time would keep moving towards it.
 	var hold_x0: float = sim.get_vehicle_position().x

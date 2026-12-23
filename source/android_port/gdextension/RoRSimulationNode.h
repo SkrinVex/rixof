@@ -285,6 +285,7 @@ public:
     bool toggle_interactive_part(int actor_idx, const String& part_id);
     void set_panel_open_mask_for(int actor_idx, int mask);
     int get_panel_open_mask_for(int actor_idx) const;
+    int get_dash_lamps_for(int actor_idx) const;
     double clear_view_distance(const Vector3& from, const Vector3& dir, double max_dist, double radius) const;
     Dictionary step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt);
 

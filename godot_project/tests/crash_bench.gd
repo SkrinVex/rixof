@@ -69,6 +69,40 @@ func compare(rest: Array, now: Array) -> String:
 	for r in ratios: if r > 0.35: bad += 1
 	return "torn=%d stretch50=%.3f stretch90=%.3f stretch99=%.3f bad_edges=%.1f%%" % [torn, ratios[n / 2], ratios[n * 9 / 10], ratios[n * 99 / 100], 100.0 * bad / n]
 
+## all=1: the worst stretched drawn triangles of every part, by how much longer an edge got (metres).
+func worst(rest: Array, now: Array) -> void:
+	for k in mini(rest.size(), now.size()):
+		var a: PackedVector3Array = rest[k][1]
+		var b: PackedVector3Array = now[k][1]
+		var idx: PackedInt32Array = now[k][2]
+		var most := 0.0
+		var where := 0
+		var long := 0
+		for t in range(0, idx.size(), 3):
+			for e in 3:
+				var i := idx[t + e]
+				var j := idx[t + (e + 1) % 3]
+				var g := b[i].distance_to(b[j]) - a[i].distance_to(a[j])
+				if g > 0.12: long += 1
+				if g > most:
+					most = g
+					where = i
+		if most > 0.08 or idx.size() != rest[k][2].size():
+			print("PART ", rest[k][0], " longest +%.2f m at rest %s, edges over 12 cm: %d, hidden %d of %d" % [most, a[where], long, (rest[k][2].size() - idx.size()) / 3, rest[k][2].size() / 3])
+
+## film=N: a picture every N * 20 ms while it crashes.
+var film_n := 0
+func film(run: String, d: Vector3, right: Vector3, s: float) -> void:
+	main._update_all_vehicle_visuals()
+	var c: Vector3 = sim.get_vehicle_position() + Vector3.UP * 0.2
+	main.camera.global_position = c + d * s * 4.6 + right * 3.4 + Vector3.UP * 1.5
+	main.camera.look_at(c + d * s * 0.4, Vector3.UP)
+	main.camera.fov = 48.0
+	main.camera.current = true
+	for k in 2: await process_frame
+	root.get_texture().get_image().save_png("%s/%s_%s_f%02d.png" % [args.shots, args.tag, run, film_n])
+	film_n += 1
+
 func _run() -> void:
 	main = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
@@ -180,10 +214,12 @@ func one(run: String, home: Vector3) -> void:
 		"rest": pass      # only stands there: shows what gravity alone does
 		"low": box(at + way * 0.5, way, Vector3(2.5, 0.3, 0.5))
 	sim.set_throttle(0.0)
+	film_n = 0
 	if kind == "side": await ram(d, right, speed)
 	for i in 50:
 		if kind == "scrape": sim.set_throttle(0.4)
 		sim.step_exact_substeps(40)
+		if args.has("film") and i % int(args.film) == 0: await film(run, d, right, -1.0 if back else 1.0)
 		if kind == "side" and i % 3 == 0: lean(right, 0)
 	if kind == "side": print("CRASH  lean/height/speed ", " ".join(leans))
 	sim.set_throttle(0.0)
@@ -196,6 +232,7 @@ func one(run: String, home: Vector3) -> void:
 	d = sim.get_vehicle_direction()
 	print("CRASH %s %s v=%.0f crush=%.2fm broken=%d deformed=%d %s" % [args.tag, run, v0, len0 - size_of(now, d),
 		sim.get_broken_beam_count(), sim.get_deformed_beam_count(), compare(rest, now)])
+	if args.has("all"): worst(rest, now)
 	# where every part of the body ended up: a panel far from the car was torn off
 	for m in now:
 		if m[1].is_empty(): print("CRASH  empty part ", m[0]); continue

@@ -14,6 +14,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
+| [`;rixof_gauge_panel`](#instrument-panel) | an instrument panel with working lamps, a gear display and a trip counter |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
 | [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
 
@@ -140,6 +141,9 @@ moves with the metal around it and keeps its shape. Pieces up to 90 cm give a li
 it is every mesh whose material is `flexmesh_transparent` or `mesh_transparent` in `managedmaterials`. Nothing has to be
 set up for this, but a lamp must not share vertices with the wing around it.
 
+Big flat triangles are cut into smaller ones when the car loads (edges longer than 20 cm), so that a coarse inner panel
+bends together with the paint instead of poking through it.
+
 It applies to all `flexbodies` of the vehicle except the tyres. The line does not change the physics: how much the car
 crumples depends on its nodes and beams.
 
@@ -171,6 +175,52 @@ and Kurogane S86 are built this way.
 
 `godot_project/tests/crash_bench.gd` then drives the car into a wall, a pole, a low barrier and so on, takes pictures
 and prints how far it crumpled. The command is at the top of the file.
+
+### A crash structure for a car with its own skeleton
+
+`tools/vehicles/crash_skin.py` is for all other cars. The frame and the suspension stay as they are; a short JSON file
+says where the sheet metal is:
+
+```
+python3 tools/vehicles/crash_skin.py car.truck car.json --meshes car/meshes -o out.truck
+```
+
+| Key | Meaning |
+|---|---|
+| `mass`, `donors` | the mass of the car in kg, and the heavy nodes that give up mass for the new ones |
+| `limits` | existing beams that must bend earlier: by a range of x (`box`) or by nodes |
+| `sheets` | the nose, the wings, the doors, the tail: rows of points, each one a node number, new coordinates or `null` |
+| `lid` | a hood of nine nodes: the tool lays it on its mesh, hinges it and supports it |
+
+In a sheet, `skin` says how hard it bends and `push` how hard it gives way, both in weights of the car. `back` lists the
+nodes it leans on, `free` is for doors and tailgates, `mirror` repeats the sheet on the other side. Every sheet gets
+contacts and collision triangles, so a pole or another car hits it. For a door that opens give `swing` (two hinge nodes and
+the angle): the sheet then leans only on nodes the door does not come nearer to, otherwise it would bend itself.
+`"limits": false` keeps the general `limits` away from a sheet. The full list of keys is at the top of the tool;
+`tools/vehicles/crash/kurogane_k250.json` is a complete example.
+
+## Instrument panel
+
+```
+;rixof_gauge_panel <material>: <lamp>, <lamp> ...
+```
+
+The mesh with this managed material becomes an instrument panel. The lamps are named in the order of their cells in the
+texture: `left`, `right`, `low`, `high`, `fog`, `parking`, `abs`, `tc`, `engine`, `oil`, `battery`, `temp`, `fuel`,
+`door`, `4wd`, `4lo`; 16 at most. A lamp is lit only while there is a reason for it. `abs` and `tc` are lit when the
+system is switched off and flash while it works. When the ignition is switched on, the warning lamps light up for a
+moment as a check. With the headlights on, the dials glow.
+
+You do not have to draw the panel. The tool makes the texture, the mesh and the lines in the `.truck` file, needles
+included:
+
+```
+python3 tools/vehicles/gauge_panel.py car.truck panel.json --mesh meshes/panel.rormesh --texture textures/panel.png
+```
+
+The JSON file holds the outline of the panel, the dials, the places of the lamps, of the gear display and of the trip
+counter. See the top of the tool and `tools/vehicles/panels/kurogane_k250.json`. Add the new mesh to `meshes` in
+`vehicle.json`, in every configuration. In Rigs of Rods the panel is an ordinary texture with working needles.
 
 ## Exchangeable parts
 

@@ -143,10 +143,80 @@ bool RoR::ComputeNodeFrameTransform(
     return true;
 }
 
-bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const RawMeshData& mesh)
+namespace {
+
+/// Cuts edges longer than `longest`. A panel made of a few big triangles stays flat between its corners and pokes
+/// through the paint that bends over it. Neighbours see the same edge, so they cut it alike and no gaps appear.
+void RefineMesh(RawMeshData& mesh, float longest)
 {
-    if (!mesh.IsValid() || !actor.ar_nodes || actor.ar_num_nodes <= 0)
+    const size_t vertexLimit = mesh.positions.size() + 8000;
+    for (int pass = 0; pass < 6; ++pass)
+    {
+        std::unordered_map<uint64_t, uint32_t> middles;
+        const auto cut = [&](uint32_t a, uint32_t b) -> uint32_t {
+            if (mesh.positions[a].squaredDistance(mesh.positions[b]) <= longest * longest) return UINT32_MAX;
+            const auto [it, fresh] = middles.try_emplace((uint64_t(std::min(a, b)) << 32) | std::max(a, b), static_cast<uint32_t>(mesh.positions.size()));
+            if (fresh)
+            {
+                const Vector3 at = (mesh.positions[a] + mesh.positions[b]) * 0.5f;
+                const Vector3 normal = (mesh.normals[a] + mesh.normals[b]).normalisedCopy();
+                mesh.positions.push_back(at);
+                mesh.normals.push_back(normal);
+                for (auto* uv : {&mesh.uvs, &mesh.uvs2})
+                    if (uv->size() > std::max(a, b))
+                    {
+                        const Ogre::Vector2 p = (*uv)[a], q = (*uv)[b];
+                        uv->push_back(Ogre::Vector2((p.x + q.x) * 0.5f, (p.y + q.y) * 0.5f));
+                    }
+            }
+            return it->second;
+        };
+        std::vector<uint32_t> out;
+        out.reserve(mesh.indices.size());
+        const auto add = [&out](uint32_t a, uint32_t b, uint32_t c) { out.insert(out.end(), {a, b, c}); };
+        for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+        {
+            uint32_t v[3] = {mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]};
+            uint32_t m[3] = {cut(v[0], v[1]), cut(v[1], v[2]), cut(v[2], v[0])};
+            const int cuts = (m[0] != UINT32_MAX) + (m[1] != UINT32_MAX) + (m[2] != UINT32_MAX);
+            if (cuts == 0) { add(v[0], v[1], v[2]); continue; }
+            if (cuts == 3)
+            {
+                add(v[0], m[0], m[2]); add(m[0], v[1], m[1]); add(m[2], m[1], v[2]); add(m[0], m[1], m[2]);
+                continue;
+            }
+            // Turn the triangle: one cut goes to the first edge; with two cuts the whole edge is the last one.
+            while (cuts == 1 ? m[0] == UINT32_MAX : m[2] != UINT32_MAX)
+            {
+                std::rotate(v, v + 1, v + 3);
+                std::rotate(m, m + 1, m + 3);
+            }
+            if (cuts == 1) { add(v[0], m[0], v[2]); add(m[0], v[1], v[2]); }
+            else { add(m[0], v[1], m[1]); add(v[0], m[0], m[1]); add(v[0], m[1], v[2]); }
+        }
+        const bool changed = !middles.empty();
+        mesh.indices = std::move(out);
+        if (!changed || mesh.positions.size() > vertexLimit) break;
+    }
+}
+
+} // namespace
+
+bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const RawMeshData& source)
+{
+    if (!source.IsValid() || !actor.ar_nodes || actor.ar_num_nodes <= 0)
         return false;
+
+    RawMeshData refined;
+    bool glass = false;     // panes keep their shape, see FindHardPieces()
+    for (const ManagedMaterialDef& mat : actor.ar_managed_materials)
+        glass = glass || (mat.name == source.materialName && mat.effect.find("transparent") != std::string::npos);
+    if (actor.ar_smooth_body >= 0.0f && !glass && source.normals.size() == source.positions.size())
+    {
+        refined = source;
+        RefineMesh(refined, 0.2f);
+    }
+    const RawMeshData& mesh = refined.IsValid() ? refined : source;
 
     m_mesh_name = def.meshName;
     m_camera_mode = def.cameraMode;

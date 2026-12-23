@@ -347,6 +347,7 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 
 	# 2. ManagedMaterials parsed from .truck (overrides extra_materials if same name)
 	var scr_tex := _get_procedural_scratch_texture()
+	var panel := GaugePanel.parse(FileAccess.get_file_as_string(str(entry.get("path", ""))))
 	for mm in main.sim_node.get_managed_materials_for(actor_idx):
 		var m_name: String = str(mm.get("name", ""))
 		var effect: String = str(mm.get("effect", "")).strip_edges().to_lower()
@@ -354,6 +355,9 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 		var tex2 := main._resolve_tex_png(tex_dir, _skin_tex_name(str(mm.get("tex2", ""))))
 		var tex3 := main._resolve_tex_png(tex_dir, _skin_tex_name(str(mm.get("tex3", ""))))
 
+		if not panel.is_empty() and panel.material == m_name and tex1 != null:
+			mats[m_name] = GaugePanel.material(tex1, panel.lamps)
+			continue
 		if effect == "flexmesh_transparent":
 			if _is_ror_transparent_material_name(m_name) or _is_texture_fully_transparent(tex1):
 				var inv_m := StandardMaterial3D.new()

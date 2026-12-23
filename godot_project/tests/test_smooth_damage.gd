@@ -5,6 +5,7 @@ var main
 var sim
 var fails := 0
 const CABIN := [4, 5, 8, 9, 24, 25, 28, 29]      # floor and belt line of the common skeleton
+const CABIN_K250 := [8, 9, 20, 21, 36, 37, 38, 39, 49, 50, 51, 52]
 
 func _initialize() -> void: _run.call_deferred()
 
@@ -31,7 +32,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary")): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("k250_body_paint")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 ## Vertices of the lamps and the glass: they may move, but not change their shape.
@@ -39,7 +40,7 @@ func hard() -> Dictionary:
 	var out := {}
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
 		if not is_instance_valid(mi) or mi.mesh == null: continue
-		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows"]:
+		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens"]:
 			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
 	return out
 
@@ -55,6 +56,7 @@ func stretched(a: Dictionary, b: Dictionary) -> float:
 	return worst
 
 func _run() -> void:
+	var only := " ".join(OS.get_cmdline_user_args())          # -- k250 : only the files with this in their names
 	main = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
 	while not main._startup_ready: await process_frame
@@ -68,13 +70,15 @@ func _run() -> void:
 	for i in main.VEHICLE_CATALOG.size():
 		for j in main.VEHICLE_CATALOG[i].configs.size():
 			var path := str(main.VEHICLE_CATALOG[i].configs[j].path)
-			if not FileAccess.get_file_as_string(path).contains(";rixof_smooth_body"): continue
+			if not FileAccess.get_file_as_string(path).contains(";rixof_smooth_body") or (only != "" and not path.contains(only)): continue
+			# licensed meshes are not in the public repository
+			if path.contains("k250") and not FileAccess.file_exists("res://assets/vehicles/kurogane_k250/meshes/kurogane_k250_body_paint.rormesh"): continue
 			cars += 1
 			main.selected_vehicle_idx = i
 			main.selected_config_idx = j
 			await main._load_selected_terrain()                 # the walls of the car before are gone
 			await car(path.get_file())
-	if cars == 0: print("  SKIP: no car with a crash structure in the catalogue")
+	check(cars > 0, "found %d cars with a crash structure" % cars)
 	print("SMOOTH DAMAGE: %d cars, %d failures" % [cars, fails])
 	quit(1 if fails else 0)
 
@@ -90,6 +94,10 @@ func car(title: String) -> void:
 	var parts := [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]
 	if title.begins_with("kurogane"):
 		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["hatch", 114, 32, 7, 8]]
+	var cabin := CABIN
+	if title.begins_with("kurogane_k250"):
+		cabin = CABIN_K250
+		parts = [["hood", 108, 28, 1, 2], ["left door", 115, 20, 3, 4], ["right door", 121, 21, 5, 6], ["tailgate", 127, 42, 7, 8]]
 	for c: Array in parts:
 		var before := rest[c[1]].distance_to(rest[c[2]])
 		var open := 0.0
@@ -130,7 +138,7 @@ func car(title: String) -> void:
 	while absf(sim.get_speed_kmh()) < 50.0 and t < 900:
 		sim.step_exact_substeps(40)
 		t += 1
-	check(t < 900 and change(rest, nodes(), CABIN) < 0.02 and sim.get_broken_beam_count() == 0, "%s drives: 50 km/h in %.1f s" % [title, t * 0.02])
+	check(t < 900 and change(rest, nodes(), cabin) < 0.02 and sim.get_broken_beam_count() == 0, "%s drives: 50 km/h in %.1f s" % [title, t * 0.02])
 	var d: Vector3 = sim.get_vehicle_direction()
 	var at: Vector3 = sim.get_vehicle_position() + d * 4.0
 	at.y = sim.get_terrain_height_at(at.x, at.z)
@@ -142,7 +150,7 @@ func car(title: String) -> void:
 	var hit := nodes()
 	var crush := rest[0].distance_to(rest[4]) - hit[0].distance_to(hit[4])
 	check(crush > 0.1 and crush < 0.7, "%s: the nose gave way by %.2f m" % [title, crush])
-	check(change(rest, hit, CABIN) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, CABIN)])
+	check(change(rest, hit, cabin) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, cabin)])
 	var now := body()
 	check(now[Mesh.ARRAY_INDEX].size() == skin[Mesh.ARRAY_INDEX].size(), "%s: no triangle of the body is torn" % title)
 	var bent := stretched(panes, hard())

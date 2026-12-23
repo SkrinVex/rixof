@@ -282,6 +282,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("unlock_all_couplers"), &RoRSimulationNode::unlock_all_couplers);
     ClassDB::bind_method(D_METHOD("has_engine"), &RoRSimulationNode::has_engine);
     ClassDB::bind_method(D_METHOD("get_flare_material_types", "actor_idx"), &RoRSimulationNode::get_flare_material_types);
+    ClassDB::bind_method(D_METHOD("get_dash_lamps_for", "actor_idx"), &RoRSimulationNode::get_dash_lamps_for);
     ClassDB::bind_method(D_METHOD("get_light_state_for", "actor_idx"), &RoRSimulationNode::get_light_state_for);
 
     ClassDB::bind_method(D_METHOD("get_vehicle_name"), &RoRSimulationNode::get_vehicle_name);
@@ -3982,6 +3983,41 @@ void RoRSimulationNode::set_panel_open_mask_for(int actor_idx, int mask)
     sync_step();
     if (auto* a = m_world.GetActorAt(actor_idx))
         a->SetPanelOpenMask(static_cast<uint8_t>(mask & 0xFF));
+}
+
+// Warning lamps of an instrument panel, one bit each, in the order of GaugePanel.LAMPS. All dark without ignition.
+int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
+{
+    sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    if (!a || !a->HasIgnitionContact()) return 0;
+    const bool running = a->ar_engine && a->ar_engine->isRunning();
+    const bool ice = a->ar_engine != nullptr;
+    const int beam = a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0);
+    const RoR::TransferCase* tr = a->m_transfer_case.get();
+    const bool lamps[] = {
+        a->ar_blinker_phase && (a->ar_blinker_mode == 1 || a->ar_blinker_mode == 3),
+        a->ar_blinker_phase && (a->ar_blinker_mode == 2 || a->ar_blinker_mode == 3),
+        beam == 1,
+        beam >= 2,
+        a->ar_fog_lights_on,
+        a->ar_parking_brake,
+        !a->alb_mode,
+        a->m_antilockbrake,             // at work: the panel lets the lamp flash
+        !a->tc_mode,
+        a->m_tractioncontrol,
+        ice && a->ar_engine_damage > 0.15f,
+        ice && (a->ar_oil_pressure_low || !running),
+        ice && !running,
+        ice && a->ar_engine_temp_c >= 114.0f,
+        ice && a->ar_fuel_level < 0.1f,
+        (a->GetPanelOpenMask() & 12) != 0,
+        tr && tr->tr_4wd_mode,
+        tr && tr->tr_gear_ratios.size() > 1 && tr->tr_gear_ratios[0] > 1.01f,
+    };
+    int mask = 0;
+    for (int i = 0; i < static_cast<int>(sizeof(lamps) / sizeof(lamps[0])); ++i) mask |= lamps[i] ? 1 << i : 0;
+    return mask;
 }
 
 int RoRSimulationNode::get_panel_open_mask_for(int actor_idx) const

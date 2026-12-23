@@ -237,5 +237,42 @@ func _run() -> void:
 		var locked: PackedFloat32Array = sim.get_parking_distances_for(0)
 		print("  trailer loose ", loose, " coupled ", locked)
 		check(not is_inf(nearest(loose, 4)) and is_inf(nearest(locked, 4)), "Only a loose trailer is an obstacle")
+	gauge_panel()
 	print("CAR GADGETS: %d failures" % failures)
 	quit(1 if failures else 0)
+
+
+## The lamps of an instrument panel are dark until there is a reason to light them.
+func gauge_panel() -> void:
+	pad("kurogane_k250_stock.truck")
+	var m := GaugePanel.of(game.vehicle_slots[0])
+	if m == null:
+		print("K-250 meshes unavailable. Skipping the instrument panel.")
+		return
+	var lamps: Array = m.get_meta("gauge_panel")
+	var lit := func(name: String) -> bool:
+		GaugePanel.tick(game, 0.0)
+		return (int(m.get_shader_parameter("lit")) >> lamps.find(name)) & 1 == 1
+	sim.set_engine_running(true)
+	sim.set_ignition_contact(true)
+	sim.set_parking_brake(false)
+	sim.set_headlight_mode(0)
+	sim.set_blinker_mode(0)
+	sim.step_exact_substeps(200)
+	GaugePanel.tick(game, 10.0)
+	GaugePanel.tick(game, 0.0)
+	var idle := lamps.filter(func(l: String) -> bool: return lit.call(l))
+	check(idle == ["4wd"], "Panel: with the engine running only 4WD is lit: %s" % [idle])
+	sim.set_parking_brake(true)
+	sim.set_headlight_mode(2)
+	check(lit.call("parking") and lit.call("high") and not lit.call("low"), "Panel: parking brake and high beam")
+	sim.toggle_transfer_range()
+	sim.toggle_anti_lock_brake()
+	check(lit.call("4lo") and lit.call("abs"), "Panel: low range, ABS switched off")
+	sim.stop_engine_keep_power()
+	check(lit.call("oil") and lit.call("battery"), "Panel: engine off, ignition on")
+	sim.set_ignition_contact(false)
+	GaugePanel.tick(game, 0.0)
+	check(int(m.get_shader_parameter("lit")) == 0 and float(m.get_shader_parameter("glow")) == 0.0, "Panel: dark without ignition")
+	sim.set_ignition_contact(true)
+	check(lit.call("engine") and lit.call("temp"), "Panel: lamp check when the ignition comes on")
