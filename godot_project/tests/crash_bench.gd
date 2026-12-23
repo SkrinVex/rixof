@@ -174,14 +174,19 @@ func one(run: String, home: Vector3) -> void:
 		"offset": box(at + way * 0.5 + right * 1.35, way, Vector3(1.3, 0.9, 0.5))
 		"pole": box(at + way * 0.15 + right * 0.15, way, Vector3(0.14, 1.6, 0.14))
 		"side": pass      # see ram(): another car of the same kind comes from the right
+		"scrape":         # slides along a wall at a shallow angle: what the paint looks like after that
+			var along := way.rotated(Vector3.UP, deg_to_rad(12.0))
+			box(at + along * 12.0 + right * 1.6, along, Vector3(0.4, 0.9, 16.0))
 		"rest": pass      # only stands there: shows what gravity alone does
 		"low": box(at + way * 0.5, way, Vector3(2.5, 0.3, 0.5))
 	sim.set_throttle(0.0)
 	if kind == "side": await ram(d, right, speed)
 	for i in 50:
+		if kind == "scrape": sim.set_throttle(0.4)
 		sim.step_exact_substeps(40)
 		if kind == "side" and i % 3 == 0: lean(right, 0)
 	if kind == "side": print("CRASH  lean/height/speed ", " ".join(leans))
+	sim.set_throttle(0.0)
 	sim.set_brake(1.0)
 	for i in 30:
 		sim.step_exact_substeps(40)
@@ -204,12 +209,40 @@ func one(run: String, home: Vector3) -> void:
 		var c: Vector3 = sim.get_vehicle_position() + Vector3.UP * 0.2
 		right = d.cross(Vector3.UP).normalized()
 		var s := -1.0 if back else 1.0
+		var views := [d * s * 3.6 + right * 2.6 + Vector3.UP * 1.3, right * 5.0 + Vector3.UP * 0.8, d * s * 2.6 - right * 2.4 + Vector3.UP * 2.6]
+		var look := d * s * 0.7
+		if args.has("close"):
+			look = right * 0.6 if kind in ["side", "scrape"] else d * s * 1.5
+			views = [look + (right * 2.3 + d * 1.5 + Vector3.UP * 0.8), look + right * 2.4 + Vector3.UP * 0.3, look + right * 1.5 - d * 1.3 + Vector3.UP * 1.3] if kind in ["side", "scrape"] else [look + d * s * 2.0 + right * 1.4 + Vector3.UP * 0.7, look + right * 2.6 + Vector3.UP * 0.4, look + d * s * 1.2 - right * 1.3 + Vector3.UP * 1.6]
 		var n := 0
-		for off in [d * s * 3.6 + right * 2.6 + Vector3.UP * 1.3, right * 5.0 + Vector3.UP * 0.8, d * s * 2.6 - right * 2.4 + Vector3.UP * 2.6]:
+		for off: Vector3 in views:
 			main.camera.global_position = c + off
-			main.camera.look_at(c + (d * s * 0.7 if n != 1 else Vector3.ZERO), Vector3.UP)
+			main.camera.look_at(c + (look if n != 1 or args.has("close") else Vector3.ZERO), Vector3.UP)
 			main.camera.fov = 48.0
 			main.camera.current = true
 			for k in 3: await process_frame
 			root.get_texture().get_image().save_png("%s/%s_%s_%d.png" % [args.shots, args.tag, run, n])
 			n += 1
+	if args.has("drive") and not back: drive_on(d)
+
+## Does the damage reach the wheels: turned round and back along the free run-up, steering straight.
+## Only the first run of a call has a lane that is surely free.
+func drive_on(d: Vector3) -> void:
+	sim.move_active_vehicle(-d * 4.0, PI)
+	sim.step_exact_substeps(1500)
+	sim.set_gearbox_mode(0)
+	sim.set_parking_brake(false)
+	sim.set_brake(0.0)
+	sim.set_steering(0.0, 0)
+	var p: Vector3 = sim.get_vehicle_position()
+	var from: Vector3 = sim.get_vehicle_direction()
+	var t := 0
+	while t < 250 and (sim.get_vehicle_position() - p).length() < 40.0:
+		sim.set_throttle(0.6)
+		sim.step_exact_substeps(40)
+		t += 1
+	var way: Vector3 = sim.get_vehicle_position() - p
+	print("CRASH  driving on: %.0f m in %.1f s, %.0f km/h, pulled aside by %.2f m, turned by %.1f deg" % [way.length(), t * 0.02, sim.get_speed_kmh(),
+		way.dot(from.cross(Vector3.UP)), rad_to_deg(from.signed_angle_to(sim.get_vehicle_direction(), Vector3.UP))])
+	print("CRASH  engine running %s, %.0f rpm, gear %d" % [sim.is_engine_running(), sim.get_engine_rpm(), sim.get_current_gear()])
+	sim.set_throttle(0.0)
