@@ -390,13 +390,18 @@ func _build_sandbox_overlays() -> void:
 				main.mp_client.send_vehicle_custom(cust)
 	main.configurator_ui.fitted_parts_changed.connect(func(fitted: Dictionary): set_custom.call("parts", fitted))
 	main.configurator_ui.rim_color_changed.connect(func(rgba: Array): set_custom.call("rim_color", rgba))
-	main.configurator_ui.tuning_changed.connect(func(pwr: float, grip: float, susp: float, ride_h: float, psi: float):
-		main.sim_node.set_vehicle_tuning(pwr, grip, susp, ride_h)
+	main.configurator_ui.tuning_changed.connect(func(pwr: float, grip: float, psi: float):
+		main.sim_node.set_vehicle_tuning(pwr, grip, NAN, NAN) # the suspension has a tab of its own
 		main.sim_node.set_tyre_pressure(psi)
 	)
 	main.configurator_ui.handling_changed.connect(func(values: Dictionary):
 		main.sim_node.set_vehicle_handling(values)
 	)
+	var springs: SuspensionPage = main.configurator_ui.suspension
+	springs.read_info = func() -> Dictionary: return main.sim_node.get_vehicle_suspension()
+	springs.read_travel = func() -> PackedFloat32Array: return main.sim_node.get_wheel_travel()
+	springs.changed.connect(func(values: Dictionary): main.sim_node.set_vehicle_suspension(values))
+	springs.bounce_requested.connect(func(): main.sim_node.bounce_vehicle(1.2))
 	main.configurator_ui.tyre_kind_selected.connect(func(kind: int):
 		main.sim_node.set_tyre_kind(kind)
 		var ai: int = main.sim_node.get_active_vehicle_index()

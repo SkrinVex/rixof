@@ -41,6 +41,26 @@ My Car GT
 ;rixof_zone hood: mycar_hood.mesh
 ```
 
+## Suspension and collisions
+
+Three things work on every vehicle, also on mods, and need no lines in the file.
+
+**Suspension setup.** The player can change spring rate, bump and rebound damping, ride height and anti-roll bars for each
+axle. Rixof finds the springs by itself: it works out how the vehicle stands under its own weight and looks at which
+beams between wheel and body give way. `shocks`, `shocks2`, `shocks3` and leaves or coils made of soft beams all count.
+A vehicle whose wheels are fixed to the frame, like a tractor or an excavator, has nothing to adjust, and the tab says so.
+For good results:
+
+- let the springs carry the weight, not the beams that guide the wheel;
+- give the stops (`support` beams) enough strength: a car lowered all the way lies on them.
+
+**Progression of `shocks2`.** One difference from Rigs of Rods: a compressed spring never pushes back harder than it was
+pushed in. With a short rebound travel it did, and the car bobbed on the spot for ever.
+
+**Posts and other cars.** A thin post is caught by the panels (`submesh` with `cab`) and by the beams of the vehicle, not
+only by its nodes, so it cannot slip between two nodes at speed. For a map: any upright collision box up to 70 cm wide
+counts as a post. In a crash between two cars, a node up to 12 cm behind a panel of the other car is pushed back out.
+
 ## Cabin light
 
 ```

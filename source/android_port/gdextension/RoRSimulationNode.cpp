@@ -266,6 +266,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_vehicle_tuning", "power_mul", "grip_mul", "susp_stiff_mul", "ride_height_m"), &RoRSimulationNode::set_vehicle_tuning);
     ClassDB::bind_method(D_METHOD("set_vehicle_handling", "values"), &RoRSimulationNode::set_vehicle_handling);
     ClassDB::bind_method(D_METHOD("get_vehicle_tuning"), &RoRSimulationNode::get_vehicle_tuning);
+    ClassDB::bind_method(D_METHOD("set_vehicle_suspension", "values"), &RoRSimulationNode::set_vehicle_suspension);
+    ClassDB::bind_method(D_METHOD("get_vehicle_suspension"), &RoRSimulationNode::get_vehicle_suspension);
+    ClassDB::bind_method(D_METHOD("get_wheel_travel"), &RoRSimulationNode::get_wheel_travel);
+    ClassDB::bind_method(D_METHOD("bounce_vehicle", "speed"), &RoRSimulationNode::bounce_vehicle);
     ClassDB::bind_method(D_METHOD("get_interactive_parts_for", "actor_idx"), &RoRSimulationNode::get_interactive_parts_for);
     ClassDB::bind_method(D_METHOD("toggle_interactive_part", "actor_idx", "part_id"), &RoRSimulationNode::toggle_interactive_part);
     ClassDB::bind_method(D_METHOD("set_panel_open_mask_for", "actor_idx", "mask"), &RoRSimulationNode::set_panel_open_mask_for);
@@ -3925,6 +3929,23 @@ void RoRSimulationNode::set_vehicle_handling(const Dictionary& values)
     }
 }
 
+namespace {
+Dictionary suspension_values(const RoR::Actor::SuspensionTuning& t)
+{
+    Dictionary d;
+    for (int a = 0; a < 2; ++a)
+    {
+        const String axle = a == 0 ? "front_" : "rear_";
+        d[axle + String("spring")] = t.spring[a];
+        d[axle + String("bump")] = t.bump[a];
+        d[axle + String("rebound")] = t.rebound[a];
+        d[axle + String("height")] = t.height[a];
+        d[axle + String("antiroll")] = t.antiroll[a];
+    }
+    return d;
+}
+}
+
 Dictionary RoRSimulationNode::get_vehicle_tuning() const
 {
     sync_step();
@@ -3943,7 +3964,80 @@ Dictionary RoRSimulationNode::get_vehicle_tuning() const
     d["grip_mul"] = a ? static_cast<double>(a->GetTuneGripMul()) : 1.0;
     d["susp_stiff_mul"] = a ? static_cast<double>(a->GetTuneSuspMul()) : 1.0;
     d["ride_height_m"] = a ? static_cast<double>(a->GetTuneRideHeight()) : 0.0;
+    d["suspension"] = suspension_values(a ? a->GetSuspension() : RoR::Actor::SuspensionTuning{});
     return d;
+}
+
+// Any of front_/rear_ spring, bump, rebound, antiroll (multiples of stock) and height (metres); the rest stays.
+void RoRSimulationNode::set_vehicle_suspension(const Dictionary& values)
+{
+    sync_step();
+    auto* a = m_world.GetActor();
+    if (!a) return;
+    auto t = a->GetSuspension();
+    for (int i = 0; i < 2; ++i)
+    {
+        const String axle = i == 0 ? "front_" : "rear_";
+        t.spring[i] = values.get(axle + String("spring"), t.spring[i]);
+        t.bump[i] = values.get(axle + String("bump"), t.bump[i]);
+        t.rebound[i] = values.get(axle + String("rebound"), t.rebound[i]);
+        t.height[i] = values.get(axle + String("height"), t.height[i]);
+        t.antiroll[i] = values.get(axle + String("antiroll"), t.antiroll[i]);
+    }
+    a->SetSuspension(t);
+}
+
+// {values, front, rear}: each axle has the numbers a setup is judged by. corners == 0: nothing there to adjust.
+Dictionary RoRSimulationNode::get_vehicle_suspension()
+{
+    sync_step();
+    Dictionary d;
+    auto* a = m_world.GetActor();
+    d["values"] = suspension_values(a ? a->GetSuspension() : RoR::Actor::SuspensionTuning{});
+    if (!a) return d;
+    a->AnalyzeSuspension();
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto x = a->GetSuspensionAxle(i);
+        Dictionary axle;
+        axle["corners"] = x.corners;
+        axle["pairs"] = x.pairs;
+        axle["frequency_hz"] = x.frequency;
+        axle["sag_m"] = x.sag;
+        axle["bump_ratio"] = x.bump;
+        axle["rebound_ratio"] = x.rebound;
+        d[i == 0 ? "front" : "rear"] = axle;
+    }
+    d["shock_share"] = a->GetSuspensionShockShare();
+    d["springs"] = static_cast<int>(a->GetSuspensionSpringCount());
+    d["iterations"] = a->GetSuspensionIterations();
+    return d;
+}
+
+// Four numbers per sprung wheel: axle (0 front, 1 rear), side (- left, + right), travel from rest in metres (+ up), load in N
+PackedFloat32Array RoRSimulationNode::get_wheel_travel() const
+{
+    sync_step();
+    PackedFloat32Array out;
+    const auto* a = m_world.GetActor();
+    if (!a) return out;
+    for (const auto& c : a->GetSuspensionCorners())
+    {
+        if (c.springs == 0) continue;
+        out.append(static_cast<float>(c.axle));
+        out.append(c.side);
+        out.append(a->GetWheelCompression(c));
+        out.append(c.load);
+    }
+    return out;
+}
+
+// Pushes the body down once, to see how the suspension settles
+void RoRSimulationNode::bounce_vehicle(double speed)
+{
+    sync_step();
+    if (auto* a = m_world.GetActor())
+        a->PushDown(static_cast<float>(speed));
 }
 
 Array RoRSimulationNode::get_interactive_parts_for(int actor_idx) const

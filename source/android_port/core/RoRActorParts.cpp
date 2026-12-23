@@ -130,8 +130,6 @@ void Actor::SetTuning(float powerMul, float gripMul, float suspStiffMul, float r
 {
     m_tune_power_mul = Math::Clamp(powerMul, 0.50f, 2.50f);
     m_tune_grip_mul = Math::Clamp(gripMul, 0.60f, 1.60f);
-    m_tune_susp_mul = Math::Clamp(suspStiffMul, 0.60f, 1.80f);
-    m_tune_ride_height = Math::Clamp(rideHeightMeters, -0.08f, 0.12f);
     m_step_limits_dirty = true;
 
     if (!m_tune_bases_captured && ar_nodes && ar_beams)
@@ -143,44 +141,24 @@ void Actor::SetTuning(float powerMul, float gripMul, float suspStiffMul, float r
             if (ar_nodes[i].nd_tyre_node)
                 m_tune_base_tyre_fric.push_back({i, ar_nodes[i].friction_coef});
         }
-        m_tune_base_shocks.clear();
-        for (int i = 0; i < ar_num_beams; ++i)
-        {
-            const auto& b = ar_beams[i];
-            if (b.bounded == SHOCK1 || b.bounded == SHOCK2 || b.bounded == SHOCK3)
-                m_tune_base_shocks.push_back({i, b.k, b.d, b.refL});
-        }
     }
 
-    // Apply live grip & suspension tuning to FULL 2000 Hz soft-body nodes & shock beams!
+    // Apply live grip tuning to FULL 2000 Hz soft-body nodes
     if (ar_nodes)
     {
         for (const auto& kv : m_tune_base_tyre_fric)
             if (kv.first >= 0 && kv.first < ar_num_nodes)
                 ar_nodes[kv.first].friction_coef = kv.second * m_tune_grip_mul;
     }
-    if (ar_beams)
+    if (std::isfinite(suspStiffMul) && std::isfinite(rideHeightMeters))
     {
-        const float dampScale = std::sqrt(m_tune_susp_mul);
-        for (const auto& sb : m_tune_base_shocks)
+        SuspensionTuning t = m_susp.tuning;
+        for (int a = 0; a < 2; ++a)
         {
-            if (sb.beamIdx < 0 || sb.beamIdx >= ar_num_beams) continue;
-            auto& b = ar_beams[sb.beamIdx];
-            if (b.bm_broken || b.bm_disabled) continue;
-            b.k = sb.k * m_tune_susp_mul;
-            b.d = sb.d * dampScale;
-            // Adjust suspension shock rest length cleanly for ride height (clamped safely within shock bounds!)
-            if (sb.refL > 0.05f && b.p1 && b.p2)
-            {
-                const float dy = std::fabs(b.p1->RelPosition.y - b.p2->RelPosition.y);
-                const float len = (b.p1->RelPosition - b.p2->RelPosition).length();
-                if (len > 1e-4f && (dy / len) > 0.35f)
-                {
-                    const float targetL = Math::Clamp(sb.refL + m_tune_ride_height, sb.refL * 0.72f, sb.refL * 1.35f);
-                    b.L = targetL;
-                }
-            }
+            t.spring[a] = suspStiffMul;
+            t.height[a] = rideHeightMeters;
         }
+        SetSuspension(t);
     }
 }
 

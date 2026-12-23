@@ -83,9 +83,15 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
         s.fields(h.frontGrip, h.rearGrip, h.steeringLock, h.steeringReturn, h.brakeFront, h.finalDrive);
         if (s.input && s.ok) a.SetHandling(h);
     }
+    Actor::SuspensionTuning setup = a.GetSuspension();
+    if (version >= 4)
+        for (int i = 0; i < 2; ++i)
+            s.fields(setup.spring[i], setup.bump[i], setup.rebound[i], setup.height[i], setup.antiroll[i]);
     if (!s.ok) return false;
     if (s.input) {
         a.SetTuning(power, grip, susp, height);
+        if (version >= 4) a.SetSuspension(setup);
+        a.SettleSuspension();
         a.SetTyreKind(tyres);
         a.SetTyrePressure(psi);
         a.m_spawn_position = spawn;
@@ -235,7 +241,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 3;
+    constexpr int version = 4;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -263,7 +269,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 3) return false;
+    if (version < 1 || version > 4) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

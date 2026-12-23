@@ -279,6 +279,7 @@ const EN_TO_RU := {
 	"PARTS": "ДЕТАЛИ",
 	"TUNING": "ТЮНИНГ",
 	"INTERIOR": "САЛОН",
+	"SUSPENSION": "ПОДВЕСКА",
 	"DIGITAL SPEEDOMETER": "ЦИФРОВОЙ СПИДОМЕТР",
 	"Angle of view": "Угол обзора",
 	"Camera tilt": "Наклон камеры",

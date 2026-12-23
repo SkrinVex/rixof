@@ -101,7 +101,15 @@ static Vector3 ResolveCollisionForces(
         const float sepRate = isIntraActor ? 20.0f : 38.0f;
         const float maxNormalDv = std::min(18.0f, closing * 1.18f + safePen * sepRate + (isIntraActor ? 0.4f : 1.2f));
         const float maxTotalDv = std::min(22.0f, maxNormalDv + velocity.length() * 0.85f + 1.5f);
-        const float maxForce = (mass * maxTotalDv) / dt;
+        // On top of that the contact may hold the load the node's own beams press it into the panel with: exactly the
+        // force that gives node and panel equal acceleration. Without it a crushed nose creeps through the panel.
+        float hold = 0.0f;
+        if (!isIntraActor)
+        {
+            auto accel = [&normal](const node_t& n) { return n.Forces.dotProduct(normal) / std::max(0.25f, n.mass); };
+            hold = mass * std::max(0.0f, accel(na) * alpha + accel(nb) * beta + accel(no) * gamma - accel(hitnode));
+        }
+        const float maxForce = (mass * maxTotalDv) / dt + hold;
         const float fSq = forcevec.squaredLength();
         if (fSq > maxForce * maxForce)
             forcevec *= (maxForce / std::sqrt(fSq));
@@ -230,6 +238,10 @@ void RoR::ResolveIntraActorCollisions(
     }
 }
 
+// A node that punched through another vehicle's panel within one or two steps is pushed back out while it is
+// at most this deep behind it (m); beyond that the two bodies are considered tangled.
+static const float INTER_PUNCH_THROUGH_DEPTH = 0.12f;
+
 void RoR::ResolveInterActorCollisions(
     float dt,
     node_t* hitNodes,
@@ -322,9 +334,17 @@ void RoR::ResolveInterActorCollisions(
     if (candNodes.empty())
         return;
 
-    // Expand tight node bounds by collrange for exact triangle culling
-    nMinX -= collrange; nMinY -= collrange; nMinZ -= collrange;
-    nMaxX += collrange; nMaxY += collrange; nMaxZ += collrange;
+    const float reach = contactersOnly ? collrange : std::max(collrange, INTER_PUNCH_THROUGH_DEPTH);
+
+    // Expand tight node bounds by the contact reach for exact triangle culling
+    nMinX -= reach; nMinY -= reach; nMinZ -= reach;
+    nMaxX += reach; nMaxY += reach; nMaxZ += reach;
+
+    // Which side a node came from is only known from its beam neighbours (see BackfaceCollisionTest)
+    auto hasNeighbours = [&](int ni) {
+        return hitNodeConnections && ni >= 0 && ni < static_cast<int>(hitNodeConnections->size()) &&
+               (*hitNodeConnections)[static_cast<size_t>(ni)].size() > 3;
+    };
 
     const CandNode* __restrict candPtr = candNodes.data();
     const int numCands = static_cast<int>(candNodes.size());
@@ -369,9 +389,9 @@ void RoR::ResolveInterActorCollisions(
         const float tminY = std::min(po.y, std::min(pa.y, pb.y));
         if (tminY > nMaxY) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }
 
-        const float eMinX = tminX - collrange, eMaxX = tmaxX + collrange;
-        const float eMinY = tminY - collrange, eMaxY = tmaxY + collrange;
-        const float eMinZ = tminZ - collrange, eMaxZ = tmaxZ + collrange;
+        const float eMinX = tminX - reach, eMaxX = tmaxX + reach;
+        const float eMinY = tminY - reach, eMaxY = tmaxY + reach;
+        const float eMinZ = tminZ - reach, eMaxZ = tmaxZ + reach;
 
         bool builtTransform = false;
         bool triHit = false;
@@ -401,9 +421,8 @@ void RoR::ResolveInterActorCollisions(
 
             node_t& hitnode = hitNodes[cn.ni];
             const auto local_point = (*xfPtr)(hitnode.AbsPosition);
-            if (InsideTriangleTest(local_point, collrange))
+            if (InsideTriangleTest(local_point, reach))
             {
-                triHit = true;
                 const auto coord = local_point.barycentric;
                 float distance = local_point.distance;
                 Vector3 normal = triPtr->normal();
@@ -415,6 +434,10 @@ void RoR::ResolveInterActorCollisions(
                     normal = -normal;
                     distance = -distance;
                 }
+                // Outside the contact skin only a node that is already BEHIND the panel (its own body still in front) counts
+                if (distance > collrange || (distance < -collrange && !hasNeighbours(cn.ni)))
+                    continue;
+                triHit = true;
                 const float penetration_depth = collrange - distance;
                 Vector3 forceToHit = Vector3::ZERO;
                 const Vector3 relVel = ResolveCollisionForces(

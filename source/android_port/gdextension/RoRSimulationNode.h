@@ -281,6 +281,10 @@ public:
     void set_vehicle_tuning(double power_mul, double grip_mul, double susp_stiff_mul, double ride_height_m);
     void set_vehicle_handling(const Dictionary& values);
     Dictionary get_vehicle_tuning() const;
+    void set_vehicle_suspension(const Dictionary& values);
+    Dictionary get_vehicle_suspension();
+    PackedFloat32Array get_wheel_travel() const;
+    void bounce_vehicle(double speed);
     Array get_interactive_parts_for(int actor_idx) const;
     bool toggle_interactive_part(int actor_idx, const String& part_id);
     void set_panel_open_mask_for(int actor_idx, int mask);

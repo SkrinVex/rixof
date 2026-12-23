@@ -881,7 +881,12 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 124 && legacy.front() == 3);
+        assert(legacy.size() > 164 && legacy.front() == 4);
+        // Version 3 had no ten floats of the suspension after the handling.
+        legacy[0] = 3;
+        legacy.erase(legacy.begin() + 124, legacy.begin() + 164);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        assert(std::abs(w.GetActor()->GetHandling().finalDrive - 1.2f) < 1e-5f && w.GetActor()->GetSuspension().isStock());
         // 1.5.3 had no six handling floats after the header, pose and base tuning.
         legacy[0] = 1;
         legacy.erase(legacy.begin() + 100, legacy.begin() + 124);

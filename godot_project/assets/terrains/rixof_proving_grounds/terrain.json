@@ -223,6 +223,21 @@
       "mode_standard": true,
       "visual_mesh": "crash_pole_ncap.rormesh",
       "material": "",
+      "collision_boxes": [
+        {
+          "lo": [
+            -0.2,
+            0.0,
+            -0.2
+          ],
+          "hi": [
+            0.2,
+            3.8,
+            0.2
+          ],
+          "ground_model": "concrete"
+        }
+      ],
       "collision_meshes": [
         {
           "file": "crash_pole_ncap.rormesh",

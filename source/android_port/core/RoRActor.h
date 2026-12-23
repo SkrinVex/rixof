@@ -89,7 +89,61 @@ public:
     };
     void SetHandling(Handling values);
     Handling GetHandling() const { return m_handling; }
+    /// `suspStiffMul` and `rideHeightMeters` set both axles at once; NaN leaves the suspension as it is.
     void SetTuning(float powerMul, float gripMul, float suspStiffMul, float rideHeightMeters);
+
+    /// Suspension setup, [0] front, [1] rear; see RoRActorSuspension.cpp. Rates are multiples of stock.
+    struct SuspensionTuning
+    {
+        float spring[2] = {1.f, 1.f};
+        float bump[2] = {1.f, 1.f};      //!< damping when the wheel goes up; keeps its character when the spring changes
+        float rebound[2] = {1.f, 1.f};
+        float height[2] = {0.f, 0.f};    //!< metres
+        float antiroll[2] = {0.f, 0.f};  //!< added anti-roll bar, 1 = as stiff as the stock springs
+        bool isStock() const
+        {
+            for (int a = 0; a < 2; ++a)
+                if (spring[a] != 1.f || bump[a] != 1.f || rebound[a] != 1.f || height[a] != 0.f || antiroll[a] != 0.f) return false;
+            return true;
+        }
+    };
+    struct SuspensionSpring
+    {
+        int beam = -1, corner = -1;
+        float stretch = 0.f;             //!< change of length under the vehicle's weight, negative = pressed together
+        float energy = 0.f, share = 0.f; //!< share of the corner's springing
+        bool shock = false;
+        float k = 0.f, d = 0.f, L = 0.f; //!< stock values
+        float shortbound = 0.f, longbound = 0.f;
+        bool progressive = false;
+        shock_t base;
+    };
+    struct SuspensionCorner
+    {
+        Ogre::Vector3 at = Ogre::Vector3::ZERO;
+        int hubs[2] = {-1, -1};
+        std::vector<int> wheels, more;
+        float along = 0.f, side = 0.f, load = 0.f; //!< load in N
+        float sag = 0.f;                 //!< how far the weight presses the springs in, metres at the wheel
+        int axle = 0, pair = -1, springs = 0;
+        float roll = 0.f;
+    };
+    struct SuspensionAxle
+    {
+        int corners = 0, pairs = 0;
+        float frequency = 0.f, sag = 0.f, bump = 0.f, rebound = 0.f; //!< as tuned: Hz, metres, damping ratios
+    };
+    void SetSuspension(SuspensionTuning t);
+    void PushDown(float speed);
+    const SuspensionTuning& GetSuspension() const { return m_susp.tuning; }
+    void SettleSuspension(); //!< the height is there at once, for a vehicle put in place as it stood
+    void AnalyzeSuspension();
+    SuspensionAxle GetSuspensionAxle(int axle) const;
+    const std::vector<SuspensionCorner>& GetSuspensionCorners() const { return m_susp.corners; }
+    float GetWheelCompression(const SuspensionCorner& corner) const; //!< metres from rest, + = wheel up
+    float GetSuspensionShockShare() const { return m_susp.shockShare; }
+    int GetSuspensionIterations() const { return m_susp.iterations; }
+    size_t GetSuspensionSpringCount() const { return m_susp.springs.size(); }
     float GetTunePowerMul() const { return m_tune_power_mul; }
     float GetTuneGripMul() const { return m_tune_grip_mul; }
     float GetTuneSuspMul() const { return m_tune_susp_mul; }
@@ -1324,8 +1378,19 @@ private:
     float m_tune_ride_height = 0.0f;
     bool m_tune_bases_captured = false;
     std::vector<std::pair<int, float>> m_tune_base_tyre_fric;
-    struct TuneShockBase { int beamIdx; float k; float d; float refL; };
-    std::vector<TuneShockBase> m_tune_base_shocks;
+    struct
+    {
+        SuspensionTuning tuning;
+        std::vector<SuspensionSpring> springs;
+        std::vector<SuspensionCorner> corners;
+        bool analyzed = false, touched = false, extras = false, oneAxle = false;
+        float shockShare = 0.f;
+        float height[2] = {0.f, 0.f}; //!< on the way to tuning.height
+        int iterations = 0;
+    } m_susp;
+    void ApplySuspension();
+    void ApplySuspensionLengths();
+    void CalcSuspensionExtras();
     const LiteCmdDoor* FindLiteDoor(const CommandPairInfo& cp) const;
     uint8_t m_panel_open_mask = 0; // bit0=Hood, bit1=Trunk, bit2=LeftDoor, bit3=RightDoor
     uint64_t m_hidden_flex_mask = 0;
@@ -1420,6 +1485,15 @@ private:
     void CalcShocks2(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcShocks3(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcCabCollisions();
+    /// Body panels and beams against thin upright posts: the nodes alone would let a post slip in between them.
+    void CalcPostCollisions(Collisions* collisions, bool doUpdate);
+    struct NearPost
+    {
+        static_post_t post;
+        std::vector<int> panels; //!< indices into ar_collcabs
+        std::vector<int> beams;
+    };
+    std::vector<NearPost> m_near_posts;
 
     void BuildWheelNodesAndBeams(
         int wheel_id,

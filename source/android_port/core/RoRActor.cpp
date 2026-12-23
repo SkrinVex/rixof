@@ -139,6 +139,8 @@ void Actor::SoftReset()
     RepairTyres();
     ar_spark_events.clear();
     m_rigid_dirty = true;
+    m_susp.height[0] = m_susp.height[1] = 0.0f;
+    ApplySuspension(); // the lengths above are stock again
     m_lite.dirty = true;
     m_panel_open_mask = 0;
     ResetLiteDamage();

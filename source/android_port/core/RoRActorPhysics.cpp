@@ -629,7 +629,9 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         if (m_beam_step_scale.empty()) CalcBeams<false, false>(doUpdate);
         else CalcBeams<true, false>(doUpdate);
     }
+    this->CalcSuspensionExtras();
     this->CalcCabCollisions();
+    this->CalcPostCollisions(collisions, doUpdate);
 
     if (doUpdate)
     {
@@ -2726,6 +2728,14 @@ void Actor::CalcShocks2(int i, Real difftoBeamL, Real& k, Real& d, Real v)
 {
     if (!ar_beams[i].shock) return;
     shock_t* sh = ar_beams[i].shock;
+    // Each way has its own travel for the progression, whichever side of its rest length the shock is on. Compressed on
+    // a short rebound travel, the spring would push back harder than it was pushed in, and a standing car bobs for ever.
+    const auto rise = [&](float bound) {
+        if (bound == 0.0f) return 1.0f;
+        const float x = difftoBeamL / (bound * ar_beams[i].L);
+        return std::min(x * x, 1.0f);
+    };
+    const float riseIn = sh->sprogin * rise(ar_beams[i].shortbound), riseOut = sh->sprogout * rise(ar_beams[i].longbound);
     if (v > 0.0f)
     {
         k = sh->springout;
@@ -2736,7 +2746,7 @@ void Actor::CalcShocks2(int i, Real difftoBeamL, Real& k, Real& d, Real v)
             logafactor = difftoBeamL / (ar_beams[i].longbound * ar_beams[i].L);
             logafactor = std::min(logafactor * logafactor, 1.0f);
         }
-        k += sh->sprogout * k * logafactor;
+        k += k * (difftoBeamL < 0.0f ? std::min(riseOut, riseIn) : riseOut);
         d += sh->dprogout * d * logafactor;
     }
     else
@@ -2749,7 +2759,7 @@ void Actor::CalcShocks2(int i, Real difftoBeamL, Real& k, Real& d, Real v)
             logafactor = difftoBeamL / (ar_beams[i].shortbound * ar_beams[i].L);
             logafactor = std::min(logafactor * logafactor, 1.0f);
         }
-        k += sh->sprogin * k * logafactor;
+        k += k * (difftoBeamL > 0.0f ? std::min(riseIn, riseOut) : riseIn);
         d += sh->dprogin * d * logafactor;
     }
 
@@ -2840,6 +2850,164 @@ void Actor::CalcCabCollisions()
             ar_nodes,
             ar_collision_range,
             ar_submesh_ground_model);
+    }
+}
+
+void Actor::CalcPostCollisions(Collisions* collisions, bool doUpdate)
+{
+    if (!collisions || ar_num_collcabs <= 0)
+        return;
+    if (doUpdate)
+    {
+        // Once per frame: the posts nearby and the parts of the car that can reach them before the next frame
+        m_near_posts.clear();
+        const float speed = ar_num_nodes > 0 ? ar_nodes[0].Velocity.length() : 0.0f;
+        const float margin = Math::Clamp(speed * 0.06f, 0.3f, 6.0f);
+        const Vector3 pad(margin, margin, margin);
+        std::vector<static_post_t> posts;
+        collisions->collectPosts(AxisAlignedBox(ar_bounding_box.getMinimum() - pad, ar_bounding_box.getMaximum() + pad), posts);
+        for (const static_post_t& post : posts)
+        {
+            NearPost near;
+            near.post = post;
+            // Across the post only; its length does not matter for picking candidates
+            const float reach = post.radius + 0.02f + margin + post.halfLength * std::sqrt(std::max(0.0f, 1.0f - post.axis.y * post.axis.y));
+            auto close = [&](node_t* const* n, int count) {
+                float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+                for (int k = 0; k < count; ++k)
+                {
+                    const Vector3& p = n[k]->AbsPosition;
+                    x0 = std::min(x0, p.x); x1 = std::max(x1, p.x);
+                    z0 = std::min(z0, p.z); z1 = std::max(z1, p.z);
+                }
+                return x0 < post.center.x + reach && x1 > post.center.x - reach &&
+                       z0 < post.center.z + reach && z1 > post.center.z - reach;
+            };
+            for (int c = 0; c < ar_num_collcabs; ++c)
+            {
+                const int* tri = &ar_cabs[ar_collcabs[c] * 3];
+                node_t* const n[3] = { &ar_nodes[tri[0]], &ar_nodes[tri[1]], &ar_nodes[tri[2]] };
+                if (close(n, 3)) near.panels.push_back(c);
+            }
+            for (int i = 0; i < ar_num_beams; ++i)
+            {
+                const beam_t& beam = ar_beams[i];
+                node_t* const n[2] = { beam.p1, beam.p2 };
+                if (beam.bm_type != BEAM_NORMAL || beam.bounded != NOSHOCK || beam.bm_broken || beam.bm_disabled ||
+                    n[0]->nd_tyre_node || n[1]->nd_tyre_node || n[0]->nd_rim_node || n[1]->nd_rim_node ||
+                    n[0]->nd_no_ground_contact || n[1]->nd_no_ground_contact)
+                    continue;
+                if (close(n, 2)) near.beams.push_back(i);
+            }
+            if (!near.panels.empty() || !near.beams.empty())
+                m_near_posts.push_back(std::move(near));
+        }
+    }
+
+    const float dt = m_step_dt;
+    for (const NearPost& near : m_near_posts)
+    {
+        const static_post_t& post = near.post;
+        const Vector3 reach(post.radius + 0.02f, post.halfLength, post.radius + 0.02f);
+        const Vector3 lean(std::fabs(post.axis.x) * post.halfLength, 0.0f, std::fabs(post.axis.z) * post.halfLength);
+        const AxisAlignedBox area(post.center - reach - lean, post.center + reach + lean);
+        if (!area.intersects(ar_bounding_box))
+            continue;
+        const Vector3& lo = area.getMinimum();
+        const Vector3& hi = area.getMaximum();
+        const float skin = post.radius + 0.02f;
+
+        // Two nodes are a beam of the body, three a panel
+        auto touch = [&](node_t* const* n, int count) {
+            Vector3 mn = n[0]->AbsPosition, mx = mn;
+            for (int k = 1; k < count; ++k)
+            {
+                mn.makeFloor(n[k]->AbsPosition);
+                mx.makeCeil(n[k]->AbsPosition);
+            }
+            if (mx.x < lo.x || mn.x > hi.x || mx.z < lo.z || mn.z > hi.z || mx.y < lo.y || mn.y > hi.y)
+                return;
+
+            // Seen along the post it is a circle and the panel three edges. Every edge that reaches into the circle
+            // adds its nearest point, so an upright panel is pushed at the middle of its height.
+            Vector3 flat[3];
+            float along[3];
+            for (int k = 0; k < count; ++k)
+            {
+                const Vector3 rel = n[k]->AbsPosition - post.center;
+                along[k] = rel.dotProduct(post.axis);
+                flat[k] = rel - post.axis * along[k];
+            }
+            float w[3] = { 0.0f, 0.0f, 0.0f };
+            float sum = 0.0f;
+            const int edges = (count == 3) ? 3 : 1;
+            for (int k = 0; k < edges; ++k)
+            {
+                const int m = (k + 1) % count;
+                const Vector3 edge = flat[m] - flat[k];
+                const float lenSq = edge.squaredLength();
+                const float t = lenSq > 1e-8f ? Math::Clamp(-flat[k].dotProduct(edge) / lenSq, 0.0f, 1.0f) : 0.5f;
+                if (std::fabs(along[k] + (along[m] - along[k]) * t) > post.halfLength)
+                    continue;
+                const float depth = skin - (flat[k] + edge * t).length();
+                if (depth <= 0.0f)
+                    continue;
+                w[k] += depth * (1.0f - t);
+                w[m] += depth * t;
+                sum += depth;
+            }
+            if (sum <= 0.0f)
+                return;
+            Vector3 normal = Vector3::ZERO;
+            for (int k = 0; k < count; ++k)
+            {
+                w[k] /= sum;
+                normal += flat[k] * w[k];
+            }
+            if (normal.normalise() < 0.01f)
+                return; // the post stands right in the panel: no side to push to
+
+            // One sequential impulse on the velocity this step would end with: it stops the panel, never throws it back
+            Vector3 v = Vector3::ZERO;
+            float invMass = 0.0f;
+            for (int k = 0; k < count; ++k)
+            {
+                const float im = 1.0f / std::max(0.25f, n[k]->mass);
+                v += (n[k]->Velocity + n[k]->Forces * (dt * im)) * w[k];
+                invMass += w[k] * w[k] * im;
+            }
+            const float vn = v.dotProduct(normal);
+            if (vn >= 0.0f || invMass <= 0.0f || !std::isfinite(vn))
+                return;
+            const float jn = -vn / invMass;
+            Vector3 force = normal * (jn / dt);
+            Vector3 slide = v - normal * vn;
+            const float vt = slide.normalise();
+            if (vt > 1e-3f)
+                force -= slide * (std::min(vt / invMass, 0.4f * jn) / dt);
+            for (int k = 0; k < count; ++k)
+            {
+                n[k]->Forces += force * w[k];
+                n[k]->nd_has_mesh_contact = true;
+                n[k]->nd_last_collision_gm = post.gm;
+                if (vn < -3.0f) n[k]->nd_damaged = true;
+            }
+        };
+
+        for (int c : near.panels)
+        {
+            const int* tri = &ar_cabs[ar_collcabs[c] * 3];
+            node_t* const n[3] = { &ar_nodes[tri[0]], &ar_nodes[tri[1]], &ar_nodes[tri[2]] };
+            touch(n, 3);
+        }
+        for (int i : near.beams)
+        {
+            const beam_t& beam = ar_beams[i];
+            if (beam.bm_broken || beam.bm_disabled)
+                continue;
+            node_t* const n[2] = { beam.p1, beam.p2 };
+            touch(n, 2);
+        }
     }
 }
 

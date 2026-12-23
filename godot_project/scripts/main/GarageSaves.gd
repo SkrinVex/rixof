@@ -118,6 +118,7 @@ func capture_active() -> Dictionary:
 			"grip": float(tune.get("grip_mul", 1.0)),
 			"susp": float(tune.get("susp_stiff_mul", 1.0)),
 			"ride_h": float(tune.get("ride_height_m", 0.0)),
+			"suspension": SuspensionPage.clean(tune.get("suspension", {})),
 			"psi": float(sim.get_tyre_pressure()),
 		},
 	}
@@ -263,7 +264,8 @@ func apply_to_active(s: Dictionary) -> void:
 		if main.mp_client != null and main.mp_client.in_room:
 			main.mp_client.send_vehicle_custom(custom)
 	var t: Dictionary = s.get("tuning", {})
-	sim.set_vehicle_tuning(float(t.get("power", 1.0)), float(t.get("grip", 1.0)), float(t.get("susp", 1.0)), float(t.get("ride_h", 0.0)))
+	sim.set_vehicle_tuning(float(t.get("power", 1.0)), float(t.get("grip", 1.0)), NAN, NAN)
+	sim.set_vehicle_suspension(_suspension_of(t))
 	sim.set_vehicle_handling(ConfiguratorUI.clean_handling(t.get("handling", {})))
 	if t.has("psi"):
 		sim.set_tyre_pressure(float(t["psi"]))
@@ -334,8 +336,9 @@ func detail_rows(s: Dictionary) -> Array:
 	rows.append([Loc.t("TYRES", "ШИНЫ"), "%s  |  %d PSI" % [tyre_name(int(cu.get("tyre_kind", 0))), int(round(float(t.get("psi", 34.0))))]])
 	rows.append([Loc.t("ENGINE POWER", "МОЩНОСТЬ"), "%d%%" % int(round(float(t.get("power", 1.0)) * 100.0))])
 	rows.append([Loc.t("TYRE GRIP", "СЦЕПЛЕНИЕ"), "%d%%" % int(round(float(t.get("grip", 1.0)) * 100.0))])
-	rows.append([Loc.t("SUSPENSION", "ПОДВЕСКА"), "%d%%" % int(round(float(t.get("susp", 1.0)) * 100.0))])
-	rows.append([Loc.t("RIDE HEIGHT", "КЛИРЕНС"), "%+d mm" % int(round(float(t.get("ride_h", 0.0)) * 1000.0)) if not Loc.is_ru() else "%+d мм" % int(round(float(t.get("ride_h", 0.0)) * 1000.0))])
+	var springs := _suspension_of(t)
+	rows.append([Loc.t("SUSPENSION", "ПОДВЕСКА"), SuspensionPage.summary(springs)])
+	rows.append([Loc.t("RIDE HEIGHT", "КЛИРЕНС"), SuspensionPage.height_text(springs)])
 	var handling := ConfiguratorUI.clean_handling(t.get("handling", {}))
 	for key in handling:
 		var spec: Array = ConfiguratorUI.HANDLING[key]
@@ -409,14 +412,20 @@ func parse_share_text(text: String) -> Dictionary:
 	}
 
 
+## Builds saved before the suspension tab have only "susp" and "ride_h" (still written, for older versions of the game)
+static func _suspension_of(t: Dictionary) -> Dictionary:
+	return SuspensionPage.clean(t.get("suspension", {}), float(t.get("susp", 1.0)), float(t.get("ride_h", 0.0)))
+
+
 static func _clean_tuning(t: Dictionary) -> Dictionary:
 	# Values from a file someone sent: keep them inside what the tuning sliders allow.
 	return {
 		"handling": ConfiguratorUI.clean_handling(t.get("handling", {})),
 		"power": clampf(float(t.get("power", 1.0)), 0.5, 2.5),
 		"grip": clampf(float(t.get("grip", 1.0)), 0.6, 1.6),
-		"susp": clampf(float(t.get("susp", 1.0)), 0.6, 1.8),
-		"ride_h": clampf(float(t.get("ride_h", 0.0)), -0.08, 0.12),
+		"susp": clampf(float(t.get("susp", 1.0)), 0.5, 2.0),
+		"ride_h": clampf(float(t.get("ride_h", 0.0)), -0.12, 0.15),
+		"suspension": _suspension_of(t),
 		"psi": clampf(float(t.get("psi", 50.0)), 20.0, 75.0),
 	}
 

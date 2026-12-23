@@ -6,9 +6,10 @@ class_name ConfiguratorUI
 #   0: CONFIGS (trim / variant hot-swap)
 #   1: PAINT   (presets + custom RGB + strength + Gloss/Metallic/Matte/Chrome)
 #   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
-#   3: TUNING  (Engine Power, Tire Grip, Suspension Stiffness, Ride Height, Tyre PSI, Drivetrain)
+#   3: TUNING  (Engine Power, Tire Grip, Tyre PSI, Handling, Drivetrain)
 #   4: INTERIOR (dash display, placed from the driver's seat)
 #   5: STYLING  (exchangeable parts of the .truck: bumpers, hoods, wheels, liveries)
+#   6: SUSPENSION (SuspensionPage.gd)
 
 signal config_selected(config_idx: int)
 signal skin_selected(skin_name: String)
@@ -17,7 +18,7 @@ signal paint_changed(rgba: Array, finish_idx: int)
 signal parts_changed(hidden_parts: Array)
 signal fitted_parts_changed(fitted: Dictionary)
 signal rim_color_changed(rgba: Array)
-signal tuning_changed(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float)
+signal tuning_changed(power_mul: float, grip_mul: float, tyre_psi: float)
 signal handling_changed(values: Dictionary)
 signal drivetrain_action(action_id: String)
 signal tyre_kind_selected(kind: int)
@@ -132,13 +133,10 @@ func _change_handling(pct: float, key: String) -> void:
 
 var _tune_power_sl: HSlider
 var _tune_grip_sl: HSlider
-var _tune_susp_sl: HSlider
-var _tune_height_sl: HSlider
 var _tune_psi_sl: HSlider
 var _tune_power_val: Label
 var _tune_grip_val: Label
-var _tune_susp_val: Label
-var _tune_height_val: Label
+var suspension := SuspensionPage.new()
 var _tune_psi_val: Label
 var _drivetrain_box: VBoxContainer
 var _tyres_box: VBoxContainer
@@ -230,6 +228,13 @@ func _ready() -> void:
 		tab_hb.add_child(tb)
 		_tab_buttons.append(tb)
 	tab_hb.move_child(_tab_buttons[5], 1)
+	var susp_tab := Button.new()
+	susp_tab.text = "SUSPENSION"
+	susp_tab.custom_minimum_size = Vector2(0, 38)
+	susp_tab.pressed.connect(func(): select_tab(6))
+	susp_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_hb.add_child(susp_tab)
+	_tab_buttons.append(susp_tab)
 
 	# Scrollable Content Container
 	var scroll := ScrollContainer.new()
@@ -249,6 +254,8 @@ func _ready() -> void:
 	_build_tuning_page(content_holder)
 	_build_interior_page(content_holder)
 	_build_styling_page(content_holder)
+	content_holder.add_child(suspension)
+	_pages.append(suspension)
 	visibility_changed.connect(_sync_interior)
 
 	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
@@ -495,10 +502,6 @@ func _build_tuning_page(parent: Control) -> void:
 	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]
 	var r2 := _make_slider_row(page, "Tire Grip", 60.0, 160.0, 5.0, 100.0)
 	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
-	var r3 := _make_slider_row(page, "Suspension Stiffness", 60.0, 180.0, 5.0, 100.0)
-	_tune_susp_sl = r3["slider"]; _tune_susp_val = r3["val"]
-	var r4 := _make_slider_row(page, "Ride Height", -8.0, 12.0, 1.0, 0.0)
-	_tune_height_sl = r4["slider"]; _tune_height_val = r4["val"]
 	var r5 := _make_slider_row(page, "Tyre Pressure", 20.0, 75.0, 5.0, 50.0)
 	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]
 
@@ -508,7 +511,7 @@ func _build_tuning_page(parent: Control) -> void:
 		_sync_tuning_labels()
 		_emit_tuning()
 
-	for sl in [_tune_power_sl, _tune_grip_sl, _tune_susp_sl, _tune_height_sl, _tune_psi_sl]:
+	for sl in [_tune_power_sl, _tune_grip_sl, _tune_psi_sl]:
 		sl.value_changed.connect(on_tune)
 
 	var header := Label.new()
@@ -541,7 +544,7 @@ func _build_tuning_page(parent: Control) -> void:
 	reset_btn.custom_minimum_size = Vector2(0, 40)
 	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
 	reset_btn.pressed.connect(func():
-		set_tuning_values(1.0, 1.0, 1.0, 0.0, 50.0)
+		set_tuning_values(1.0, 1.0, 50.0)
 		_show_handling({})
 		handling_changed.emit(clean_handling({}))
 	)
@@ -572,6 +575,13 @@ func _show_part_slots(slots: Array, custom: Dictionary) -> void:
 	var c: Variant = custom.get("rim_color", [])
 	_rim_color = Color(c[0], c[1], c[2], c[3]) if c is Array and c.size() == 4 else Color(1, 1, 1, 0)
 	_tab_buttons[5].visible = not slots.is_empty()
+	# Six tabs fill the grid; a seventh gets a row of its own
+	var grid := _tab_buttons[0].get_parent()
+	var home: Node = grid if slots.is_empty() else grid.get_parent()
+	if _tab_buttons[6].get_parent() != home:
+		_tab_buttons[6].reparent(home, false)
+		if home != grid:
+			home.move_child(_tab_buttons[6], grid.get_index() + 1)
 	if slots.is_empty() and active_tab == 5:
 		active_tab = 0
 	if not slots.any(func(s: Dictionary) -> bool: return s.id == _open_slot):
@@ -925,26 +935,19 @@ func set_paint_preset(col: Color, strength: float, finish_idx: int) -> void:
 func _sync_tuning_labels() -> void:
 	_tune_power_val.text = "%d%%" % int(round(_tune_power_sl.value))
 	_tune_grip_val.text = "%d%%" % int(round(_tune_grip_sl.value))
-	_tune_susp_val.text = "%d%%" % int(round(_tune_susp_sl.value))
-	var rh := int(round(_tune_height_sl.value))
-	_tune_height_val.text = ("%+d cm" % rh) if rh != 0 else "0 cm"
 	_tune_psi_val.text = "%d PSI" % int(round(_tune_psi_sl.value))
 
 func _emit_tuning() -> void:
 	tuning_changed.emit(
 		_tune_power_sl.value / 100.0,
 		_tune_grip_sl.value / 100.0,
-		_tune_susp_sl.value / 100.0,
-		_tune_height_sl.value * 0.01,
 		_tune_psi_sl.value
 	)
 
-func set_tuning_values(power_mul: float, grip_mul: float, susp_mul: float, ride_h_m: float, tyre_psi: float) -> void:
+func set_tuning_values(power_mul: float, grip_mul: float, tyre_psi: float) -> void:
 	_suppress_tuning_emit = true
 	_tune_power_sl.value = clampf(round(power_mul * 100.0), 50.0, 250.0)
 	_tune_grip_sl.value = clampf(round(grip_mul * 100.0), 60.0, 160.0)
-	_tune_susp_sl.value = clampf(round(susp_mul * 100.0), 60.0, 180.0)
-	_tune_height_sl.value = clampf(round(ride_h_m * 100.0), -8.0, 12.0)
 	_tune_psi_sl.value = clampf(round(tyre_psi), 20.0, 75.0)
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()
@@ -1138,11 +1141,10 @@ func open_for_vehicle(info: Dictionary) -> void:
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})
 	_show_handling(tune.get("handling", {}))
+	suspension.show_vehicle(tune.get("suspension", {}))
 	_suppress_tuning_emit = true
 	_tune_power_sl.value = clampf(round(float(tune.get("power_mul", 1.0)) * 100.0), 50.0, 250.0)
 	_tune_grip_sl.value = clampf(round(float(tune.get("grip_mul", 1.0)) * 100.0), 60.0, 160.0)
-	_tune_susp_sl.value = clampf(round(float(tune.get("susp_stiff_mul", 1.0)) * 100.0), 60.0, 180.0)
-	_tune_height_sl.value = clampf(round(float(tune.get("ride_height_m", 0.0)) * 100.0), -8.0, 12.0)
 	_tune_psi_sl.value = clampf(round(float(tune.get("tyre_psi", 50.0))), 20.0, 75.0)
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()

@@ -132,6 +132,9 @@ public:
         return groundCollision(node, dt);
     }
     bool nodeCollision(node_t* node, float dt);
+
+    /// Appends every enabled post that touches the area (each one once).
+    void collectPosts(const Ogre::AxisAlignedBox& area, std::vector<static_post_t>& out) const;
     bool hasStaticCollisionInBox(const Ogre::AxisAlignedBox& box) const;
     bool getStaticCollisionInfoInBox(const Ogre::AxisAlignedBox& box, float& outMaxY) const;
     float getSurfaceHeightAt(float x, float z, float maxY = 1000.0f) const;

@@ -1106,7 +1106,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         lw.steerAngle = lw.isSteered ? targetSteerRad : 0.0f;
         const Vector3 rayStartCenter = m_lite.pos + R * (lw.restHubLocal + Vector3(0.0f, lw.suspRestLen, 0.0f));
         const Vector3 rayDir = -up;
-        const float distMax = lw.suspRestLen + lw.compEq + lw.radius + m_tune_ride_height;
+        const float distMax = lw.suspRestLen + lw.compEq / m_susp.tuning.spring[lw.isFront ? 0 : 1] + lw.radius + m_susp.tuning.height[lw.isFront ? 0 : 1];
         const float cs0 = std::cos(lw.steerAngle), sn0 = std::sin(lw.steerAngle);
         const Vector3 whFwd = fwd * cs0 + right * sn0;
 
@@ -1195,11 +1195,13 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             continue;
         }
 
-        const float effK = lw.suspK * m_tune_susp_mul;
-        const float dampScale = std::sqrt(m_tune_susp_mul);
+        const SuspensionTuning& setup = m_susp.tuning;
+        const int axle = lw.isFront ? 0 : 1;
+        const float effK = lw.suspK * setup.spring[axle];
+        const float dampScale = std::sqrt(setup.spring[axle]);
         const float compVel = (lw.compression - lw.prevCompression) / dt;
         // Authentic RoR asymmetric shock damping: plush bump compression (0.44), controlled rebound (0.78)!
-        const float effC = ((compVel >= 0.0f) ? lw.suspC : lw.suspCRebound) * dampScale;
+        const float effC = ((compVel >= 0.0f) ? lw.suspC * setup.bump[axle] : lw.suspCRebound * setup.rebound[axle]) * dampScale;
         float fSusp = effK * lw.compression + effC * compVel;
         // Progressive bump-stop near full compression (prevents bottoming out on hard landings & high curbs)
         if (lw.compression > lw.suspTravel * 0.82f)
@@ -1208,7 +1210,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         if (lw.pairedWheelIdx >= 0 && lw.pairedWheelIdx < static_cast<int>(m_lite.wheels.size()))
         {
             const float diffComp = lw.compression - m_lite.wheels[lw.pairedWheelIdx].compression;
-            fSusp += diffComp * (effK * 0.36f);
+            fSusp += diffComp * (effK * 0.36f + lw.suspK * setup.antiroll[axle]);
         }
         fSusp = Math::Clamp(fSusp, 0.0f, m_lite.mass * 24.0f / nWheelsF);
 
@@ -1431,6 +1433,26 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
     if (collisions)
     {
         const Matrix3 Rnew = LiteQuatToMat(m_lite.rot);
+        // At speed one step is longer than a post is thick: look for walls and posts along the way as well
+        const Vector3 travel = m_lite.vel * dt;
+        const int slices = std::min(8, static_cast<int>(travel.length() / 0.12f) + 1);
+        for (int s = 1, found = 0; s < slices && !found; ++s)
+        {
+            const Vector3 at = m_lite.pos - travel * (1.0f - static_cast<float>(s) / static_cast<float>(slices));
+            for (const Vector3& lp : m_lite.hullPointsLocal)
+            {
+                Vector3 n;
+                float pen = 0.0f;
+                ground_model_t* gm = nullptr;
+                if (collisions->queryPointCollision(at + Rnew * lp, 0.16f, n, pen, gm) &&
+                    std::fabs(n.y) < 0.45f && travel.dotProduct(n) < 0.0f)
+                {
+                    m_lite.pos = at;
+                    found = 1;
+                    break;
+                }
+            }
+        }
         Vector3 totalPosCorr = Vector3::ZERO;
         Vector3 maxHorizCorr = Vector3::ZERO;
         float maxHorizCorrSq = 0.0f;
@@ -1662,7 +1684,7 @@ void Actor::SyncNodesFromLite()
     {
         if (lw.wheelIdx < 0 || lw.wheelIdx >= ar_num_wheels) continue;
         const auto& wh = ar_wheels[lw.wheelIdx];
-        const float hubShiftUp = Math::Clamp(lw.compression - lw.compEq - m_tune_ride_height, -0.16f, 0.18f);
+        const float hubShiftUp = Math::Clamp(lw.compression - lw.compEq / m_susp.tuning.spring[lw.isFront ? 0 : 1] - m_susp.tuning.height[lw.isFront ? 0 : 1], -0.20f, 0.18f);
         const Vector3 hubLocal = lw.restHubLocal + Vector3(0.0f, hubShiftUp, 0.0f);
         const Vector3 hubWorld = m_lite.pos + R * hubLocal;
 
@@ -1932,6 +1954,14 @@ void Actor::ResolveLiteInterActorCollision(Actor& other, float /*dt*/, InterActo
     const Vector3 oVel = other.m_lite.active ? other.m_lite.vel :
         (other.ar_num_nodes > 0 ? other.ar_nodes[0].Velocity : Vector3::ZERO);
 
+    // A struck LITE body takes the opposite impulse; without it a parked car stood like a concrete block.
+    // (Soft and remote cars get theirs elsewhere: ResolveInterActorCollisions / outImpact.)
+    const bool shareImpulse = other.m_lite.active && other.ar_state == ActorState::LOCAL_SIMULATED;
+    const Matrix3 otherR = LiteQuatToMat(shareImpulse ? other.m_lite.rot : m_lite.rot);
+    // Each car crumples as if it hit a wall at its own share of the closing speed.
+    const float invMassSum = m_lite.invMass + (shareImpulse ? other.m_lite.invMass : 0.0f);
+    const float ownShare = (invMassSum > 0.0f) ? m_lite.invMass / invMassSum : 1.0f;
+
     const Matrix3 R = LiteQuatToMat(m_lite.rot);
     Vector3 totalPush = Vector3::ZERO;
     int hits = 0;
@@ -1961,17 +1991,32 @@ void Actor::ResolveLiteInterActorCollision(Actor& other, float /*dt*/, InterActo
         hits++;
         totalPush += normal * std::min(minExit, 0.12f);
 
-        const Vector3 vRel = (m_lite.vel + m_lite.angVel.crossProduct(rWorld)) - oVel;
+        const Vector3 otherVel = shareImpulse ? other.m_lite.vel + other.m_lite.angVel.crossProduct(rel) : oVel;
+        const Vector3 vRel = (m_lite.vel + m_lite.angVel.crossProduct(rWorld)) - otherVel;
         const float vN = vRel.dotProduct(normal);
         if (vN < 0.0f)
         {
             const Vector3 rxn = rWorld.crossProduct(normal);
             const Vector3 invIrxn = LiteApplyInvInertiaWorld(R, m_lite.invInertiaLocal, rxn);
-            const float denom = m_lite.invMass + normal.dotProduct(invIrxn.crossProduct(rWorld));
+            float denom = m_lite.invMass + normal.dotProduct(invIrxn.crossProduct(rWorld));
+            Vector3 otherInvIrxn = Vector3::ZERO;
+            if (shareImpulse)
+            {
+                otherInvIrxn = LiteApplyInvInertiaWorld(otherR, other.m_lite.invInertiaLocal, rel.crossProduct(normal));
+                denom += other.m_lite.invMass + normal.dotProduct(otherInvIrxn.crossProduct(rel));
+            }
             const float jn = -vN / std::max(1e-6f, denom); // e = 0.0: zero-bounce vehicle impact!
             m_lite.vel += normal * (jn * m_lite.invMass);
             m_lite.angVel += invIrxn * jn;
-            RecordLiteImpact(lp, wp, normal, -vN);
+            RecordLiteImpact(lp, wp, normal, -vN * ownShare);
+            if (shareImpulse)
+            {
+                other.m_lite.vel -= normal * (jn * other.m_lite.invMass);
+                other.m_lite.angVel -= otherInvIrxn * jn;
+                const Vector3 surf = rel + normal * minExit;
+                other.RecordLiteImpact(Vector3(surf.dotProduct(oFwd), surf.dotProduct(oUp), surf.dotProduct(oRight)),
+                    oCenter + surf, -normal, -vN * (1.0f - ownShare));
+            }
             if (outImpact && jn > 1e-4f)
             {
                 const Vector3 impToOther = -normal * jn;
@@ -1986,7 +2031,12 @@ void Actor::ResolveLiteInterActorCollision(Actor& other, float /*dt*/, InterActo
         }
     }
     if (hits > 0)
-        m_lite.pos += totalPush * (0.5f / static_cast<float>(hits));
+    {
+        const Vector3 push = totalPush * (0.5f / static_cast<float>(hits));
+        m_lite.pos += push * ownShare;
+        if (shareImpulse)
+            other.m_lite.pos -= push * (1.0f - ownShare);
+    }
 }
 
 void Actor::ApplyLiteExternalForceAtNode(int nodeIdx, const Vector3& force, float dt)

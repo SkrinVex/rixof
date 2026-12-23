@@ -1084,6 +1084,51 @@ bool Collisions::hasStaticCollisionInBox(const AxisAlignedBox& box) const
     return getStaticCollisionInfoInBox(box, unusedMaxY);
 }
 
+void Collisions::collectPosts(const AxisAlignedBox& area, std::vector<static_post_t>& out) const
+{
+    if (m_collision_boxes.empty() || area.isNull() || !area.intersects(m_collision_aab))
+        return;
+    const Vector3& lo = area.getMinimum();
+    const Vector3& hi = area.getMaximum();
+    auto cell = [](float v) { return Math::Clamp(static_cast<int>(std::floor(v / static_cast<float>(CELL_SIZE))), 0, MAXIMUM_CELL); };
+    const int x0 = cell(lo.x), x1 = cell(hi.x), z0 = cell(lo.z), z1 = cell(hi.z);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 400)
+        return; // wreckage spread over half the map
+    std::vector<int> seen;
+    for (int cx = x0; cx <= x1; ++cx)
+    {
+        for (int cz = z0; cz <= z1; ++cz)
+        {
+            const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+            for (const auto& elem : hashtable[hash_find(cx, cz)])
+            {
+                if (elem.cell_id != cell_id || !elem.IsCollisionBox())
+                    continue;
+                const collision_box_t& b = m_collision_boxes[elem.element_index];
+                if (!b.enabled || b.virt || b.hi.y < lo.y || b.lo.y > hi.y)
+                    continue;
+                const Vector3 half = (b.rehi - b.relo) * 0.5f;
+                if (half.x > 0.35f || half.z > 0.35f || half.y < 0.4f)
+                    continue;
+                Vector3 axis = Vector3::UNIT_Y;
+                if (b.selfrotated) axis = b.selfrot * axis;
+                if (b.refined) axis = b.rot * axis;
+                if (std::fabs(axis.y) < 0.7f || std::find(seen.begin(), seen.end(), elem.element_index) != seen.end())
+                    continue;
+                seen.push_back(elem.element_index);
+                static_post_t p;
+                const Vector3 mid = (b.relo + b.rehi) * 0.5f; // also the centre of the box's own rotation
+                p.center = b.center + (b.refined ? b.rot * mid : mid);
+                p.axis = axis;
+                p.halfLength = half.y;
+                p.radius = 0.5f * (half.x + half.z);
+                p.gm = b.gm ? b.gm : defaultgm;
+                out.push_back(p);
+            }
+        }
+    }
+}
+
 bool Collisions::nodeCollision(node_t* node, float dt)
 {
     if (m_collision_tris.empty() && m_collision_boxes.empty())

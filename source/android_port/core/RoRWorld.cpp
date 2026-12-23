@@ -2787,16 +2787,17 @@ bool RoRWorld::CanSkipParked(int index, float seconds)
         if (w.wh_is_detached || !w.wh_axis_node_0 || !w.wh_axis_node_1 ||
             std::abs(w.wh_speed) > .15f || (i < int(a.ar_wheel_punctured.size()) && a.ar_wheel_punctured[i]))
             return wake();
-        bool contact = false;
-        for (int k = 0; k < w.wh_num_nodes; ++k)
-            if (w.wh_nodes[k] && w.wh_nodes[k]->nd_has_ground_contact) { contact = true; break; }
-        if (!contact) return wake();
         const auto hub = .5f * (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition);
         Vector3 normal;
         float dist = 0;
         ground_model_t* gm = nullptr;
         if (!m_collisions->raycastDown(hub, -Vector3::UNIT_Y, w.wh_radius + .12f, dist, normal, gm) ||
             normal.y < .9998f || dist < .60f * w.wh_radius) return wake();
+        // The one tread node a tyre stands on can leave the ground for a step: 1 cm above it still counts as standing
+        bool contact = false;
+        for (int k = 0; k < w.wh_num_nodes && !contact; ++k)
+            contact = w.wh_nodes[k] && (w.wh_nodes[k]->nd_has_ground_contact || w.wh_nodes[k]->AbsPosition.y < hub.y - dist + .01f);
+        if (!contact) return wake();
         if (!i) supportY = hub.y - dist;
         if (std::abs(hub.y - dist - supportY) > .025f ||
             (park.sleeping && std::abs(hub.y - dist - park.supportY) > .025f)) return wake();

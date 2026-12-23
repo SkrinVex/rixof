@@ -383,6 +383,16 @@ struct collision_box_t
 };
 typedef std::vector<collision_box_t*> CollisionBoxPtrVec;
 
+/// Upright post, trunk or pillar: a collision box so thin that a car's nodes can straddle it.
+struct static_post_t
+{
+    Ogre::Vector3 center = Ogre::Vector3::ZERO;
+    Ogre::Vector3 axis = Ogre::Vector3::UNIT_Y; //!< Unit vector along the post
+    float halfLength = 0.0f;
+    float radius = 0.0f;
+    ground_model_t* gm = nullptr;
+};
+
 struct ground_model_t
 {
     float va = 3.0f;
