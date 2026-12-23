@@ -170,6 +170,8 @@ private:
     void InitSmooth(const Actor& actor, const std::vector<NodeNum_t>& nodeIndices, const std::vector<Ogre::Vector3>& worldVerts);
     void SolveSmoothNodes(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
     void ComputeSmooth(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
+    void FindHardPieces(const Actor& actor);
+    void SolveHardPieces();
 
     struct SmoothNode
     {
@@ -190,6 +192,17 @@ private:
     std::vector<uint32_t> m_smooth_weld;                // vertices at one place share the first one's index
     std::vector<Ogre::Vector3> m_smooth_rest_geo, m_smooth_geo;         // normals of the shape itself, per weld
     std::vector<Ogre::Vector3> m_smooth_noise;
+    /// A separate piece of the mesh made of something hard: a lamp, a handle, a pane. It moves with the metal around it
+    /// and keeps its shape.
+    struct HardPiece
+    {
+        std::vector<uint32_t> verts;
+        Ogre::Vector3 center = Ogre::Vector3::ZERO;
+        Ogre::Quaternion turn = Ogre::Quaternion::IDENTITY;
+        Ogre::Vector3 outward = Ogre::Vector3::ZERO;    // of a flat piece on the skin; 0 = not flat
+        float hardness = 1.0f;                          // 1 = keeps its shape, 0 = bends like sheet metal
+    };
+    std::vector<HardPiece> m_hard_pieces;
 
     std::string m_mesh_name;
     std::string m_material_name;

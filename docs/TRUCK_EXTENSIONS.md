@@ -135,6 +135,11 @@ its eight nearest nodes, so the panel bends as one sheet.
 
 The value sets how strongly shortened metal wrinkles: 0 - not at all, 1 - the default, 2 - twice as much.
 
+Hard things do not stretch. Every separate piece of a mesh up to 40 cm long (a lamp, a handle, a mirror, a number plate)
+moves with the metal around it and keeps its shape. Pieces up to 90 cm give a little. Glass keeps its shape at any size:
+it is every mesh whose material is `flexmesh_transparent` or `mesh_transparent` in `managedmaterials`. Nothing has to be
+set up for this, but a lamp must not share vertices with the wing around it.
+
 It applies to all `flexbodies` of the vehicle except the tyres. The line does not change the physics: how much the car
 crumples depends on its nodes and beams.
 

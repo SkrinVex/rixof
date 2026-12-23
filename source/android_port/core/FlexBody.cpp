@@ -18,6 +18,7 @@
 #include <cstring>
 #include <limits>
 #include <tuple>
+#include <unordered_map>
 
 using namespace Ogre;
 using namespace RoR;
@@ -448,6 +449,23 @@ Matrix3 Transposed(const Matrix3& m)
     return out;
 }
 
+/// The rotation closest to a 3 x 3 sum of (now * rest) products (Mueller et al. 2016): stable for flat panels, never mirrored.
+void FitTurn(const Vector3 (&col)[3], Quaternion& turn)
+{
+    Quaternion q = turn;
+    for (int it = 0; it < 12; ++it)
+    {
+        const Vector3 r0 = q * Vector3::UNIT_X, r1 = q * Vector3::UNIT_Y, r2 = q * Vector3::UNIT_Z;
+        const Vector3 om = (r0.crossProduct(col[0]) + r1.crossProduct(col[1]) + r2.crossProduct(col[2]))
+            / (std::fabs(r0.dotProduct(col[0]) + r1.dotProduct(col[1]) + r2.dotProduct(col[2])) + 1e-7f);
+        const float w = om.length();
+        if (w < 1e-4f) break;
+        q = Quaternion(Radian(std::min(w, 1.5f)), om / w) * q;
+        q.normalise();
+    }
+    turn = q;
+}
+
 /// Smooth noise in -1..1 of about one bump per unit.
 float WrinkleNoise(const Vector3& p)
 {
@@ -575,6 +593,74 @@ void FlexBodyInstance::InitSmooth(const Actor& actor, const std::vector<NodeNum_
         for (uint32_t i : {a, b, c}) m_smooth_rest_geo[m_smooth_weld[i]] += n;
     }
     for (Vector3& n : m_smooth_rest_geo) n = n.normalisedCopy();
+    FindHardPieces(actor);
+}
+
+void FlexBodyInstance::FindHardPieces(const Actor& actor)
+{
+    m_hard_pieces.clear();
+    bool glass = false;
+    for (const ManagedMaterialDef& mat : actor.ar_managed_materials)
+        glass = glass || (mat.name == m_material_name && mat.effect.find("transparent") != std::string::npos);
+
+    // Triangles that share a place belong to one piece.
+    std::vector<uint32_t> root = m_smooth_weld;
+    const auto find = [&root](uint32_t i) {
+        while (root[i] != i) i = root[i] = root[root[i]];
+        return i;
+    };
+    for (size_t t = 0; t + 2 < m_indices.size(); t += 3)
+        for (int c = 1; c < 3; ++c) root[find(m_indices[t + c])] = find(m_indices[t]);
+    std::unordered_map<uint32_t, HardPiece> pieces;
+    for (uint32_t i = 0; i < root.size(); ++i) pieces[find(i)].verts.push_back(i);
+    for (auto& [id, piece] : pieces)
+    {
+        Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+        for (uint32_t i : piece.verts)
+        {
+            lo.makeFloor(m_smooth_rest[i]);
+            hi.makeCeil(m_smooth_rest[i]);
+            piece.center += m_smooth_rest[i] / static_cast<float>(piece.verts.size());
+        }
+        // Lamps, handles, mirrors and badges are small. A grille or a trim may give a little; a wing is sheet metal.
+        const Vector3 size = hi - lo;
+        const float longest = std::max(size.x, std::max(size.y, size.z));
+        Vector3 out = Vector3::ZERO;
+        for (uint32_t i : piece.verts) out += m_smooth_rest_normal[i] / static_cast<float>(piece.verts.size());
+        if (!glass && out.length() > 0.75f) piece.outward = out.normalisedCopy();
+        piece.hardness = glass ? 1.0f : Math::Clamp((0.90f - longest) / 0.50f, 0.0f, 1.0f);
+        if (piece.verts.size() >= 3 && piece.hardness > 0.0f) m_hard_pieces.push_back(std::move(piece));
+    }
+}
+
+void FlexBodyInstance::SolveHardPieces()
+{
+    for (HardPiece& piece : m_hard_pieces)
+    {
+        Vector3 mid = Vector3::ZERO;
+        for (uint32_t i : piece.verts) mid += m_dst_positions[i] / static_cast<float>(piece.verts.size());
+        Vector3 col[3] = {Vector3::ZERO, Vector3::ZERO, Vector3::ZERO};
+        for (uint32_t i : piece.verts)
+        {
+            const Vector3 rest = m_smooth_rest[i] - piece.center, now = m_dst_positions[i] - mid;
+            col[0] += now * rest.x;
+            col[1] += now * rest.y;
+            col[2] += now * rest.z;
+        }
+        FitTurn(col, piece.turn);
+        // A flat thing screwed onto the metal (a number plate, a lens) must lie on top of the dent, not sink into it.
+        if (piece.outward.squaredLength() > 0.5f)
+        {
+            const Vector3 out = piece.turn * piece.outward;
+            float sunk = 0.0f;
+            for (uint32_t i : piece.verts)
+                sunk = std::max(sunk, (m_dst_positions[i] - mid - piece.turn * (m_smooth_rest[i] - piece.center)).dotProduct(out));
+            mid += out * std::min(sunk, 0.05f);
+        }
+        const float h = piece.hardness;
+        for (uint32_t i : piece.verts)
+            m_dst_positions[i] = m_dst_positions[i] * (1.0f - h) + (mid + piece.turn * (m_smooth_rest[i] - piece.center)) * h;
+    }
 }
 
 void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origin, const Matrix3& basis)
@@ -588,7 +674,7 @@ void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origi
         sn.damaged = nodes[sn.node].nd_damaged ? 1.0f : 0.0f;
     }
 
-    // Rotation of the neighbourhood (Mueller et al. 2016): stable for flat panels and never mirrored.
+    // Rotation of the neighbourhood.
     const auto fit = [&](SmoothNode& sn) {
         Vector3 col[3] = {Vector3::ZERO, Vector3::ZERO, Vector3::ZERO};
         for (int j = 0; j < sn.count; ++j)
@@ -599,18 +685,7 @@ void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origi
             col[1] += now * l.rest.y;
             col[2] += now * l.rest.z;
         }
-        Quaternion q = sn.turn;
-        for (int it = 0; it < 12; ++it)
-        {
-            const Vector3 r0 = q * Vector3::UNIT_X, r1 = q * Vector3::UNIT_Y, r2 = q * Vector3::UNIT_Z;
-            const Vector3 om = (r0.crossProduct(col[0]) + r1.crossProduct(col[1]) + r2.crossProduct(col[2]))
-                / (std::fabs(r0.dotProduct(col[0]) + r1.dotProduct(col[1]) + r2.dotProduct(col[2])) + 1e-7f);
-            const float w = om.length();
-            if (w < 1e-4f) break;
-            q = Quaternion(Radian(std::min(w, 1.5f)), om / w) * q;
-            q.normalise();
-        }
-        sn.turn = q;
+        FitTurn(col, sn.turn);
     };
     for (SmoothNode& sn : m_smooth_nodes) fit(sn);
 
@@ -703,6 +778,8 @@ void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, 
         m_scrape_alphas[i] = m_vertex_scrape[i];
         m_scrape_dirs[i] = m_vertex_scrape_dir[i];
     }
+
+    SolveHardPieces();
 
     // The light must show the dents: take the authored normal and turn it as much as the surface itself has turned.
     m_smooth_geo.assign(vcount, Vector3::ZERO);

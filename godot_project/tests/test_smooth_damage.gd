@@ -34,6 +34,26 @@ func body() -> Array:
 		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary")): return mi.mesh.surface_get_arrays(0)
 	return []
 
+## Vertices of the lamps and the glass: they may move, but not change their shape.
+func hard() -> Dictionary:
+	var out := {}
+	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
+		if not is_instance_valid(mi) or mi.mesh == null: continue
+		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows"]:
+			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
+	return out
+
+func stretched(a: Dictionary, b: Dictionary) -> float:
+	var worst := 0.0
+	for k: String in a:
+		if not b.has(k): continue
+		var p: PackedVector3Array = a[k][Mesh.ARRAY_VERTEX]
+		var q: PackedVector3Array = b[k][Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = a[k][Mesh.ARRAY_INDEX]
+		for i in range(0, idx.size() - 1, 3):
+			worst = maxf(worst, absf(p[idx[i]].distance_to(p[idx[i + 1]]) - q[idx[i]].distance_to(q[idx[i + 1]])))
+	return worst
+
 func _run() -> void:
 	main = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
@@ -65,6 +85,7 @@ func car(title: String) -> void:
 	await process_frame
 	var rest := nodes()
 	var skin := body()
+	var panes := hard()
 	check(sim.get_broken_beam_count() == 0, "%s stands, %.0f kg, deformed %d" % [title, sim.get_total_mass_kg(), sim.get_deformed_beam_count()])
 	var parts := [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]
 	if title.begins_with("kurogane"):
@@ -124,6 +145,8 @@ func car(title: String) -> void:
 	check(change(rest, hit, CABIN) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, CABIN)])
 	var now := body()
 	check(now[Mesh.ARRAY_INDEX].size() == skin[Mesh.ARRAY_INDEX].size(), "%s: no triangle of the body is torn" % title)
+	var bent := stretched(panes, hard())
+	check(panes.size() > 0 and bent < 0.002, "%s: %d lamps and panes keep their shape within %.4f m" % [title, panes.size(), bent])
 	sim.reset_vehicle()
 	sim.step_exact_substeps(3000)
 	main._update_all_vehicle_visuals()
