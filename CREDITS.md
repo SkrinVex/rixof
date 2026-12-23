@@ -27,6 +27,10 @@
   - Base 3D coupe and wheel mesh: ["BMW E36 M3"](https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac) by **Martin Trafas** (TinoD2) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, split into opening panels, separated lamps, own fog lamps, grille and engine bay, paintable body)
   - Interior and sounds: from the Kurogane S86 (Martin Trafas, qopsinonstudios)
   - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
+- **Kurogane F82** (`godot_project/assets/vehicles/kurogane_f82/`):
+  - Base 3D coupe, interior and wheel mesh: ["BMW M4 F82"](https://sketchfab.com/3d-models/bmw-m4-f82-5d392c37794441d19c65fb1a5acbb19e) by **3D Cars Studio** ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified (debadged, simplified, split into opening panels, separated lamps, own screens and gauges, engine bay, boot and spoilers, paintable body)
+  - Optional wheels: from the Kurogane S13 (IVA). Sounds: from the Kurogane S86 (qopsinonstudios), retuned
+  - Chassis, suspension, lighting, and configs: SkrinVex / Rixof
 - **Sever 107** (official builds only, converted from the mod archive):
   - Base 3D sedan mesh: ["Old Car - VAZ 2107"](https://sketchfab.com/3d-models/old-car-vaz-2107-91270dab9d1a47c7ba7ffaaf8c8b0beb) by **Arkady Gribachev** (prephonat) ([CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)) — modified by SkrinVex (wheels separated, glass, lighting, camera and deformation rig; police livery and light bar)
   - Engine audio: [Beeld en Geluid](https://commons.wikimedia.org/wiki/File:Lada_1500_S,_starten,_stationair_en_stoppen_-_SoundCloud_-_Beeld_en_Geluid.ogg) ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), [Adrian _](https://commons.wikimedia.org/wiki/File:Lada_2101_-_engine_and_exhaust_sound_(YouTube_yh69aBgYD30).opus) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), adapted by SkrinVex

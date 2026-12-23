@@ -14,7 +14,7 @@ func cfg(n: String) -> String:
 
 
 func _initialize() -> void:
-	for car in ["s86/kurogane_s86_gt", "s13/kurogane_s13_street", "e36/kurogane_e36_street", "k250/kurogane_k250_stock"]:
+	for car in ["s86/kurogane_s86_gt", "s13/kurogane_s13_street", "e36/kurogane_e36_street", "f82/kurogane_f82_street", "k250/kurogane_k250_stock"]:
 		var path := "res://assets/vehicles/kurogane_%s.truck" % car
 		if not FileAccess.file_exists(path):
 			continue

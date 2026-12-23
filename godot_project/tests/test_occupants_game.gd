@@ -98,7 +98,7 @@ func _run() -> void:
 
 	# Every vehicle of ours: a driver who holds the wheel (or the handlebar) through the whole lock.
 	for file: String in ["kurogane_s86_gt.truck", "kurogane_s86_drift.truck", "kurogane_s86_rally.truck", "kurogane_s13_street.truck", "kurogane_s13_drift.truck",
-			"kurogane_e36_street.truck", "kurogane_e36_drift.truck", "kurogane_k250_stock.truck", "kurogane_k250_drift.truck", "kurogane_k250_offroad.truck",
+			"kurogane_e36_street.truck", "kurogane_e36_drift.truck", "kurogane_f82_street.truck", "kurogane_f82_drift.truck", "kurogane_k250_stock.truck", "kurogane_k250_drift.truck", "kurogane_k250_offroad.truck",
 			"field_1.truck", "field_2.truck", "field_3.truck", "sever107.truck", "sever107police.truck", "sever107tow.truck", "vega350.truck"]:
 		load_car(file)
 		var info: Dictionary = occ.info(0)
@@ -114,7 +114,7 @@ func _run() -> void:
 			check(hands().source == {"L": "hold", "R": "hold"} and seen.off < 0.02, file + ": holds the handlebar, off by %.3f %s" % [seen.off, seen.get("where")])
 		else:
 			check(hands().source == {"L": "wheel", "R": "wheel"}, file + ": both hands on the wheel")
-			check(seen.angle > 200.0 and seen.moves > 0 and not seen.both and seen.off < 0.03, "%s: %d degrees, never lets go with both hands, off by %.3f" % [file, seen.angle, seen.off])
+			check(seen.angle > 200.0 and seen.moves > 0 and not seen.both and seen.off < 0.03, "%s: %d degrees, never lets go with both hands, off by %.3f %s" % [file, seen.angle, seen.off, seen.get("where")])
 			check(absf(hands().angle) < 5.0 and absf(hands().wheel.clock.L - 9.25) < 0.1 and absf(hands().wheel.clock.R - 2.75) < 0.1, "%s: hands come home on a straight road, wheel %.1f, %s" % [file, hands().angle, hands().wheel.clock])
 		var eye: Vector3 = occ.first_person_eye(sim.get_first_person_camera(0).pos, -game.sim_node.get_cabin_mount_for(0, Vector3.ZERO).transform.basis.z, Vector3.UP, game._dummy_rigs, 0)
 		check(rig(0).eye_position().distance_to(eye) < 0.32, file + ": the driver camera is at the eyes, %.2f m" % rig(0).eye_position().distance_to(eye))
@@ -237,6 +237,14 @@ func _run() -> void:
 	wheel.set_meta("part_hidden", false)
 	game._update_all_dummy_visuals()
 	check(hands().source.L == "wheel", "The wheel is back, so are the hands")
+
+	# A hand that changes its hold in a moving car starts where it was in the car, not where it was in the world
+	var car: Transform3D = person(0).frame
+	var before: Vector3 = car.affine_inverse() * rig(0).hand_position("L").origin
+	hands().source.L = "lever"
+	var ahead := Transform3D(car.basis, car.origin + car.basis * Vector3(-0.5, 0, 0))
+	hands().update(0.0, ahead, game.occupants._shown_wheel(0, game.occupants.info(0)), 0.0, PackedFloat32Array(), person(0), rig(0))
+	check((ahead.affine_inverse() * (rig(0).grips.L as Transform3D).origin).distance_to(before) < 0.01, "A hand does not jump when it leaves the wheel at speed")
 
 	# Files without the section, without a wheel, with `driver off`; levers
 	var text := FileAccess.get_file_as_string("res://assets/vehicles/kurogane_s86/kurogane_s86_gt.truck")

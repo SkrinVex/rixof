@@ -1,0 +1,2450 @@
+Kurogane F82 Drift
+;rixof_smooth_body
+;rixof_gauge_panel kurogane_f82_cluster: left, right, high, low, parking, abs, tc, engine, oil, battery, temp, fuel, door
+
+author chassis -1 Rixof Team
+author 3d_model -1 3D Cars Studio (CC-BY-4.0)
+author audio -1 qopsinonstudios (CC0/CC-BY)
+fileinfo kurogane_f82_drift, 1, 1
+guid 82820000-rixof-kurogane-f82-drift
+
+; Rixof extras (comments for RoR)
+;rixof_cabin_light #fff0d8
+;rixof_exhaust 2.468 0.293 0.381, 2.468 0.293 0.293, 2.468 0.293 -0.293, 2.468 0.293 -0.381
+;rixof_parking_sensors front rear
+;rixof_ignition_glow kurogane_f82_angel_ref 1.7 front, kurogane_f82_screen 0.75, kurogane_f82_climate 0.55
+;rixof_slot hood, Hood, Капот
+;rixof_part hood, stock, Stock, Заводской, kurogane_f82_hood__primary.mesh
+;rixof_part hood, carbon, Carbon, Карбон, kurogane_f82_hood__carbon.mesh
+;rixof_slot roof, Roof, Крыша
+;rixof_part roof, carbon, Carbon, Карбон, kurogane_f82_roof__carbon.mesh
+;rixof_part roof, body, Body colour, В цвет кузова, kurogane_f82_roof__primary.mesh
+;rixof_slot trunk, Boot lid, Крышка багажника
+;rixof_part trunk, stock, Stock, Заводская, kurogane_f82_trunk__primary.mesh
+;rixof_part trunk, carbon, Carbon, Карбон, kurogane_f82_trunk__carbon.mesh
+;rixof_slot spoiler, Spoiler, Спойлер
+;rixof_part spoiler, none, None, Нет, -
+;rixof_part spoiler, lip, Carbon lip, Карбоновый лип, kurogane_f82_spoiler_lip__carbon.mesh
+;rixof_part spoiler, gt, GT wing, Крыло GT, kurogane_f82_spoiler_gt__carbon.mesh, kurogane_f82_spoiler_gt__trim.mesh
+;rixof_slot grille, Grille, Решётка радиатора
+;rixof_part grille, black, Black, Чёрная, tex:kurogane_f82_kidney=kurogane_f82_kidney.png
+;rixof_part grille, chrome, Chrome, Хром, tex:kurogane_f82_kidney=kurogane_f82_kidney_chrome.png
+;rixof_slot wheels, Wheels, Диски
+;rixof_part wheels, stock, Two-tone, Двухцветные, wheel:kurogane_f82_wheel.mesh
+;rixof_part wheels, black, Black, Чёрные, wheel:kurogane_f82_wheel_black.mesh
+;rixof_part wheels, gold, Gold, Золотые, wheel:kurogane_f82_wheel_gold.mesh
+;rixof_part wheels, six, Six-spoke bronze, Шестиспицевые бронзовые, wheel:kurogane_f82_wheel_six.mesh
+;rixof_part wheels, five, Five-spoke white, Пятиспицевые белые, wheel:kurogane_f82_wheel_five.mesh
+;rixof_part wheels, mesh, Split mesh gold, Золотая сетка, wheel:kurogane_f82_wheel_mesh.mesh
+;rixof_part wheels, split, Split-spoke grey, Двойные спицы графит, wheel:kurogane_f82_wheel_split.mesh
+;rixof_slot leather, Leather, Кожа салона
+;rixof_part leather, leather, Sunset orange, Оранжевая, tex:kurogane_f82_leather=kurogane_f82_leather.png
+;rixof_part leather, leather_black, Black, Чёрная, tex:kurogane_f82_leather=kurogane_f82_leather_black.png
+;rixof_part leather, leather_red, Red, Красная, tex:kurogane_f82_leather=kurogane_f82_leather_red.png
+;rixof_part leather, leather_white, Ivory, Светлая, tex:kurogane_f82_leather=kurogane_f82_leather_white.png
+;rixof_slot livery, Livery, Ливрея
+;rixof_part livery, none, None, Нет, tex:kurogane_f82_primary=kurogane_f82_primary.png
+;rixof_part livery, stripes, Twin stripes, Две полосы, tex:kurogane_f82_primary=kurogane_f82_livery_stripes.png
+;rixof_part livery, offset, Offset stripe, Полоса сбоку, tex:kurogane_f82_primary=kurogane_f82_livery_offset.png
+;rixof_part livery, two_tone, Two-tone, Двухцветная, tex:kurogane_f82_primary=kurogane_f82_livery_two_tone.png
+;rixof_part livery, racing, Racing, Гоночная, tex:kurogane_f82_primary=kurogane_f82_livery_racing.png
+;rixof_fitted spoiler=gt, wheels=five, leather=leather_red, livery=racing
+
+; Zones of the panels, see docs/CONFIGURATOR_PARTS.md
+;rixof_zone hood: kurogane_s86_hood*
+;rixof_zone trunk: kurogane_s86_trunk*
+;rixof_zone front_bumper: kurogane_s86_front_bumper*
+;rixof_zone rear_bumper: kurogane_s86_rear_bumper*
+;rixof_zone door_left: kurogane_s86_door_left*
+;rixof_zone door_right: kurogane_s86_door_right*
+;rixof_zone body: kurogane_s86_carbody*, kurogane_s86_interior*
+
+globals
+176.4, 860.0, tracks/semi
+
+enable_advanced_deformation
+set_default_minimass 3.5
+engine
+1700.0, 7800.0, 720.0, 3.850, 3.60, 5.00, 3.420, 2.220, 1.600, 1.250, 1.000, 0.820, -1.0
+
+engoption
+0.040, c, 580.0, 0.13, 0.26, 0.11, 950.0, 280.0
+
+torquecurve
+; twin turbo: the whole torque from 1850 to 5500 1/min
+0, 0.300
+1000, 0.520
+1500, 0.820
+1850, 1.000
+5500, 1.000
+6500, 0.870
+7300, 0.755
+7600, 0.700
+8200, 0.300
+
+brakes
+3500.0, 6000.0
+AntiLockBrakes 3.0, 15, 1500, mode: OFF & NODASH
+TractionControl 1.5, 0.25, 1.0, 1800, mode: ON
+
+managedmaterials
+kurogane_f82_cluster mesh_standard kurogane_f82_cluster.png -
+kurogane_f82_angel_ref mesh_standard kurogane_f82_angel_ref.png -
+kurogane_f82_blinker_l_ref mesh_standard kurogane_f82_blinker_l_ref.png -
+kurogane_f82_blinker_l_ref2 mesh_standard kurogane_f82_blinker_ref2.png -
+kurogane_f82_blinker_r_ref mesh_standard kurogane_f82_blinker_l_ref.png -
+kurogane_f82_blinker_r_ref2 mesh_standard kurogane_f82_blinker_ref2.png -
+kurogane_f82_brakelight_ref mesh_standard kurogane_f82_brakelight_ref.png -
+kurogane_f82_caliper mesh_standard kurogane_f82_caliper.png kurogane_f82_spec_gloss.png
+kurogane_f82_carbon mesh_standard kurogane_f82_carbon.png kurogane_f82_spec_gloss.png
+kurogane_f82_climate mesh_standard kurogane_f82_climate.png kurogane_f82_spec_leather.png
+kurogane_f82_emblem mesh_standard kurogane_f82_emblem.png kurogane_f82_spec_gloss.png
+kurogane_f82_engine mesh_standard kurogane_f82_engine.png -
+kurogane_f82_exhaust mesh_standard kurogane_f82_exhaust.png -
+kurogane_f82_glass_amber flexmesh_transparent kurogane_f82_glass_amber.png kurogane_f82_windows_glass_dmg.png -
+kurogane_f82_glass_red flexmesh_transparent kurogane_f82_glass_red.png kurogane_f82_windows_glass_dmg.png -
+kurogane_f82_headlight_reflector mesh_standard kurogane_f82_headlight_reflector.png -
+kurogane_f82_highbeam_ref mesh_standard kurogane_f82_highbeam_ref.png -
+kurogane_f82_interior_black mesh_standard kurogane_f82_interior_black.png -
+kurogane_f82_interior_carpet mesh_standard kurogane_f82_interior_carpet.png -
+kurogane_f82_interior_liner mesh_standard kurogane_f82_interior_liner.png -
+kurogane_f82_kidney mesh_standard kurogane_f82_kidney.png kurogane_f82_spec_gloss.png
+kurogane_f82_lamp_glass flexmesh_transparent kurogane_f82_lamp_glass.png kurogane_f82_windows_glass_dmg.png -
+kurogane_f82_lamp_red mesh_standard kurogane_f82_lamp_red.png -
+kurogane_f82_leather mesh_standard kurogane_f82_leather.png kurogane_f82_spec_leather.png
+kurogane_f82_licenseplate mesh_standard kurogane_f82_licenseplate.png -
+kurogane_f82_mirror_inner mesh_standard kurogane_f82_mirror.png -
+kurogane_f82_mirror_left mesh_standard kurogane_f82_mirror.png -
+kurogane_f82_mirror_right mesh_standard kurogane_f82_mirror.png -
+kurogane_f82_primary mesh_standard kurogane_f82_primary.png -
+kurogane_f82_reflector_red mesh_standard kurogane_f82_reflector_red.png -
+kurogane_f82_reverse_ref mesh_standard kurogane_f82_reverse_ref.png -
+kurogane_f82_rimmaterial mesh_standard kurogane_f82_rimmaterial.png -
+kurogane_f82_screen mesh_standard kurogane_f82_screen.png kurogane_f82_spec_gloss.png
+kurogane_f82_shadow mesh_standard kurogane_f82_shadow.png kurogane_f82_spec_dull.png
+kurogane_f82_taillight_ref mesh_standard kurogane_f82_taillight_ref.png -
+kurogane_f82_trim mesh_standard kurogane_f82_trim.png kurogane_f82_spec_gloss.png
+kurogane_f82_windows_glass flexmesh_transparent kurogane_f82_windows_glass.png kurogane_f82_windows_glass_dmg.png -
+kurogane_f82_needle mesh_standard kurogane_f82_needle.png -
+kurogane_f82_wheelband mesh_standard kurogane_f82_wheelband.png -
+
+soundsources
+3, kurogane_f82_Engine
+3, kurogane_f82_Starter
+11, kurogane_f82_Skid
+11, kurogane_f82_Wind
+11, kurogane_f82_Rollin
+11, kurogane_f82_Break
+11, kurogane_f82_Shift
+11, kurogane_f82_Horn
+3, kurogane_f82_Hydraulics
+11, tracks/default_turn_signal
+
+nodes
+set_node_defaults -1, 0.65, 0.72, 0.85
+0, -2.1904, 0.3025, 0.4026, l 14.69 ; rail_L0 [crumple_front]
+1, -2.1904, 0.3025, -0.4026, l 14.69 ; rail_R0 [crumple_front]
+2, -1.4000, 0.2425, 0.4575, l 60.68 ; rail_L1 [chassis_core]
+3, -1.4000, 0.2425, -0.4575, l 60.68 ; rail_R1 [chassis_core]
+4, -0.7536, 0.2425, 0.4575, l 32.91 ; rail_L2 [chassis_core]
+5, -0.7536, 0.2425, -0.4575, l 32.91 ; rail_R2 [chassis_core]
+6, 0.1882, 0.2425, 0.4575, l 13.25 ; rail_L3 [chassis_core]
+7, 0.1882, 0.2425, -0.4575, l 13.25 ; rail_R3 [chassis_core]
+8, 0.9358, 0.2425, 0.4575, l 6.62 ; rail_L4 [chassis_core]
+9, 0.9358, 0.2425, -0.4575, l 6.62 ; rail_R4 [chassis_core]
+10, 1.4000, 0.2425, 0.4575, l 4.28 ; rail_L5 [chassis_core]
+11, 1.4000, 0.2425, -0.4575, l 4.28 ; rail_R5 [chassis_core]
+12, 2.4388, 0.3025, 0.4026, l 4.63 ; rail_L6 [crumple_rear]
+13, 2.4388, 0.3025, -0.4026, l 4.63 ; rail_R6 [crumple_rear]
+14, -0.7536, 0.2825, 0.9233, l 11.46 ; sill_L2 [cabin_cell]
+15, -0.7536, 0.2825, -0.9233, l 11.46 ; sill_R2 [cabin_cell]
+16, 0.1882, 0.2825, 0.9233, l 8.28 ; sill_L3 [cabin_cell]
+17, 0.1882, 0.2825, -0.9233, l 8.28 ; sill_R3 [cabin_cell]
+18, 0.9358, 0.2825, 0.9233, l 6.07 ; sill_L4 [cabin_cell]
+19, 0.9358, 0.2825, -0.9233, l 6.07 ; sill_R4 [cabin_cell]
+20, -2.1904, 0.6437, 0.8038, l 5.89 ; belt_L0 [crumple_front]
+21, -2.1904, 0.6437, -0.8038, l 5.89 ; belt_R0 [crumple_front]
+22, -1.4000, 0.8043, 0.9134, l 5.79 ; belt_L1 [crumple_front]
+23, -1.4000, 0.8043, -0.9134, l 5.79 ; belt_R1 [crumple_front]
+24, -0.7536, 0.9009, 0.9134, l 5.55 ; belt_L2 [cabin_cell]
+25, -0.7536, 0.9009, -0.9134, l 5.55 ; belt_R2 [cabin_cell]
+26, 0.1882, 0.9247, 0.9134, l 5.19 ; belt_L3 [cabin_cell]
+27, 0.1882, 0.9247, -0.9134, l 5.19 ; belt_R3 [cabin_cell]
+28, 0.9358, 0.9366, 0.9134, l 4.91 ; belt_L4 [cabin_cell]
+29, 0.9358, 0.9366, -0.9134, l 4.91 ; belt_R4 [cabin_cell]
+30, 1.4000, 0.8772, 0.9134, l 4.74 ; belt_L5 [crumple_rear]
+31, 1.4000, 0.8772, -0.9134, l 4.74 ; belt_R5 [crumple_rear]
+32, 2.4388, 0.8310, 0.8038, l 4.63 ; belt_L6 [crumple_rear]
+33, 2.4388, 0.8310, -0.8038, l 4.63 ; belt_R6 [crumple_rear]
+34, -2.1904, 0.6770, 0.0000, l 5.89 ; center_0 [crumple_front]
+35, -1.4000, 0.8606, 0.0000, l 5.79 ; center_1 [crumple_front]
+36, -0.7536, 0.9480, 0.0000, l 5.55 ; center_2 [cabin_cell]
+37, 1.4000, 0.9128, 0.0000, l 4.74 ; center_5 [crumple_rear]
+38, 2.3600, 0.8000, 0.0000, l 4.63 ; center_6 [crumple_rear]
+39, -0.3579, 1.2936, 0.6950, l 5.40 ; roof_LA [roof_cage]
+40, -0.3579, 1.2936, -0.6950, l 5.40 ; roof_RA [roof_cage]
+41, -0.3579, 1.3250, 0.0000, l 5.40 ; roof_CA [roof_cage]
+42, 0.2686, 1.3250, 0.6950, l 5.16 ; roof_LB [roof_cage]
+43, 0.2686, 1.3250, -0.6950, l 5.16 ; roof_RB [roof_cage]
+44, 0.2686, 1.3549, 0.0000, l 5.16 ; roof_CB [roof_cage]
+45, 1.0518, 1.2831, 0.6950, l 4.87 ; roof_LC [roof_cage]
+46, 1.0518, 1.2831, -0.6950, l 4.87 ; roof_RC [roof_cage]
+47, 1.0518, 1.3145, 0.0000, l 4.87 ; roof_CC [roof_cage]
+48, -1.6738, 0.2989, 0.4575, cl 14.97 ; sub_F_Lf [chassis_core]
+49, -1.0900, 0.2989, 0.4575, cl 14.71 ; sub_F_La [chassis_core]
+50, -1.4000, 0.7066, 0.4575, cl 15.28 ; usub_F_Lm [chassis_core]
+51, -1.6738, 0.7066, 0.4575, cl 14.97 ; usub_F_Lf [chassis_core]
+52, -1.0900, 0.7066, 0.4575, cl 14.71 ; usub_F_La [chassis_core]
+53, -1.6738, 0.2989, -0.4575, cl 14.97 ; sub_F_Rf [chassis_core]
+54, -1.0900, 0.2989, -0.4575, cl 14.71 ; sub_F_Ra [chassis_core]
+55, -1.4000, 0.7066, -0.4575, cl 15.28 ; usub_F_Rm [chassis_core]
+56, -1.6738, 0.7066, -0.4575, cl 14.97 ; usub_F_Rf [chassis_core]
+57, -1.0900, 0.7066, -0.4575, cl 14.71 ; usub_F_Ra [chassis_core]
+58, 0.9848, 0.2989, 0.4575, cl 5.33 ; sub_R_Lf [chassis_core]
+59, 1.7201, 0.2989, 0.4575, cl 4.00 ; sub_R_La [chassis_core]
+60, 1.4000, 0.7066, 0.4575, cl 4.00 ; usub_R_Lm [chassis_core]
+61, 0.9848, 0.7066, 0.4575, cl 5.33 ; usub_R_Lf [chassis_core]
+62, 1.7201, 0.7066, 0.4575, cl 4.00 ; usub_R_La [chassis_core]
+63, 0.9848, 0.2989, -0.4575, cl 5.33 ; sub_R_Rf [chassis_core]
+64, 1.7201, 0.2989, -0.4575, cl 4.00 ; sub_R_Ra [chassis_core]
+65, 1.4000, 0.7066, -0.4575, cl 4.00 ; usub_R_Rm [chassis_core]
+66, 0.9848, 0.7066, -0.4575, cl 5.33 ; usub_R_Rf [chassis_core]
+67, 1.7201, 0.7066, -0.4575, cl 4.00 ; usub_R_Ra [chassis_core]
+68, -1.4000, 0.3109, 0.6523, l 8.73 ; wh_FL_in [suspension_upright]
+69, -1.4000, 0.3109, 0.7641, cl 8.73 ; wh_FL_mid [suspension_upright]
+70, -1.4000, 0.3109, 0.8759, l 8.73 ; wh_FL_out [suspension_upright]
+71, -1.5800, 0.3109, 0.7641, cl 8.83 ; wh_FL_kf [suspension_upright]
+72, -1.2200, 0.3109, 0.7641, cl 8.63 ; wh_FL_ka [suspension_upright]
+73, -1.3729, 0.6829, 0.7521, cl 8.72 ; wh_FL_hi [suspension_upright]
+74, -1.4000, 0.3109, -0.6523, l 8.73 ; wh_FR_in [suspension_upright]
+75, -1.4000, 0.3109, -0.7641, cl 8.73 ; wh_FR_mid [suspension_upright]
+76, -1.4000, 0.3109, -0.8759, l 8.73 ; wh_FR_out [suspension_upright]
+77, -1.5800, 0.3109, -0.7641, cl 8.83 ; wh_FR_kf [suspension_upright]
+78, -1.2200, 0.3109, -0.7641, cl 8.63 ; wh_FR_ka [suspension_upright]
+79, -1.3729, 0.6829, -0.7521, cl 8.72 ; wh_FR_hi [suspension_upright]
+80, 1.4000, 0.3109, 0.6523, l 7.14 ; wh_RL_in [suspension_upright]
+81, 1.4000, 0.3109, 0.7641, cl 7.14 ; wh_RL_mid [suspension_upright]
+82, 1.4000, 0.3109, 0.8759, l 7.14 ; wh_RL_out [suspension_upright]
+83, 1.2200, 0.3109, 0.7641, cl 7.25 ; wh_RL_kf [suspension_upright]
+84, 1.5800, 0.3109, 0.7641, cl 7.04 ; wh_RL_ka [suspension_upright]
+85, 1.4000, 0.6829, 0.7641, cl 7.14 ; wh_RL_hi [suspension_upright]
+86, 1.4000, 0.3109, -0.6523, l 7.14 ; wh_RR_in [suspension_upright]
+87, 1.4000, 0.3109, -0.7641, cl 7.14 ; wh_RR_mid [suspension_upright]
+88, 1.4000, 0.3109, -0.8759, l 7.14 ; wh_RR_out [suspension_upright]
+89, 1.2200, 0.3109, -0.7641, cl 7.25 ; wh_RR_kf [suspension_upright]
+90, 1.5800, 0.3109, -0.7641, cl 7.04 ; wh_RR_ka [suspension_upright]
+91, 1.4000, 0.6829, -0.7641, cl 7.14 ; wh_RR_hi [suspension_upright]
+92, -1.4000, 0.6306, 0.0000, cl 9.85 ; arb_F [chassis_core]
+93, 1.4000, 0.6306, 0.0000, cl 8.06 ; arb_R [chassis_core]
+94, -0.7604, 0.9647, 0.6984, cl 5.60 ; hood_hL [hood_panel]
+95, -0.7604, 0.9647, -0.6984, cl 5.60 ; hood_hR [hood_panel]
+96, -1.3871, 0.8656, 0.6984, l 5.83 ; hood_mL [hood_panel]
+97, -1.3871, 0.9412, 0.0000, l 5.83 ; hood_mC [hood_panel]
+98, -1.3871, 0.8656, -0.6984, l 5.83 ; hood_mR [hood_panel]
+99, -2.0139, 0.6870, 0.6984, l 5.89 ; hood_fL [hood_panel]
+100, -2.0139, 0.6874, -0.6984, l 5.89 ; hood_fR [hood_panel]
+101, -1.3871, 0.7812, 0.0000, cl 5.72 ; hood_st_r [hood_panel]
+102, -0.7751, 0.3225, 0.9602, cl 5.55 ; door_L_hb [door_left]
+103, -0.7751, 1.2727, 0.8360, cl 5.55 ; door_L_ht [door_left]
+104, 0.5969, 0.3225, 0.9602, l 5.04 ; door_L_lb [door_left]
+105, 0.5969, 1.2727, 0.8360, l 5.04 ; door_L_lt [door_left]
+106, -0.0891, 0.8032, 1.1672, cl 5.30 ; door_L_st [door_left]
+107, -0.7751, 0.3225, -0.9605, cl 5.55 ; door_R_hb [door_right]
+108, -0.7751, 1.2727, -0.8363, cl 5.55 ; door_R_ht [door_right]
+109, 0.5969, 0.3225, -0.9605, l 5.04 ; door_R_lb [door_right]
+110, 0.5969, 1.2727, -0.8363, l 5.04 ; door_R_lt [door_right]
+111, -0.0891, 0.8032, -1.1675, cl 5.30 ; door_R_st [door_right]
+112, 1.8712, 1.0496, 0.5471, cl 4.63 ; trunk_hL [trunk_panel]
+113, 1.8712, 1.0494, -0.5471, cl 4.63 ; trunk_hR [trunk_panel]
+114, 2.3569, 0.7379, 0.5471, l 4.63 ; trunk_rL [trunk_panel]
+115, 2.3569, 0.7411, -0.5471, l 4.63 ; trunk_rR [trunk_panel]
+116, 2.1140, 1.2005, 0.0000, cl 4.63 ; trunk_st [trunk_panel]
+117, -1.5705, 0.3025, 0.7656, l 5.85 ; fb_L [detachable_part]
+118, -2.1992, 0.3639, 0.3216, l 5.89 ; fb_CL [detachable_part]
+119, -2.1992, 0.3639, -0.3216, l 5.89 ; fb_CR [detachable_part]
+120, -1.5705, 0.3025, -0.7656, l 5.85 ; fb_R [detachable_part]
+121, -1.8849, 0.6380, 0.3981, cl 5.89 ; fb_topL [detachable_part]
+122, -1.8849, 0.6380, -0.3981, cl 5.89 ; fb_topR [detachable_part]
+123, 1.6564, 0.2914, 0.7655, l 4.64 ; rb_L [detachable_part]
+124, 2.4490, 0.3516, 0.3215, l 4.63 ; rb_CL [detachable_part]
+125, 2.4490, 0.3516, -0.3215, l 4.63 ; rb_CR [detachable_part]
+126, 1.6564, 0.2914, -0.7655, l 4.64 ; rb_R [detachable_part]
+127, 2.0528, 0.5293, 0.3981, cl 4.63 ; rb_topL [detachable_part]
+128, 2.0528, 0.5293, -0.3981, cl 4.63 ; rb_topR [detachable_part]
+
+129, -2.0139, 0.7228, 0.0000, l 5.76 ; hood_fC [hood_panel]
+130, -1.3871, 1.1012, 0.0000, cl 5.76 ; hood_st_f [hood_panel]
+131, -0.7604, 0.9647, 0.0000, cl 5.48 ; hood_hC [hood_panel]
+132, 1.9500, 0.2900, 0.3350, cl 4.53 ; exh_in [exhaust]
+133, 2.4500, 0.2900, 0.3350, cl 4.53 ; exh_tip [exhaust]
+134, -0.0891, 0.8243, 0.8953, l 5.18 ; door_L_mid [door_left]
+135, -0.0891, 0.8243, -0.8953, l 5.18 ; door_R_mid [door_right]
+136, 2.2000, 0.2700, -0.3350, cl 9.06 ; fuel_tank_bal [exhaust]
+
+;crash_cage begin
+nodes
+137, -1.9533, 0.2845, 0.4191, l 3.5 ; cf1_railL
+138, -1.9533, 0.6919, 0.8367, l 3.5 ; cf1_beltL
+139, 1.7636, 0.2635, 0.4383, l 3.5 ; cr1_railL
+140, 1.7636, 0.8610, 0.8750, l 3.5 ; cr1_beltL
+141, 2.1064, 0.2833, 0.4202, l 3.5 ; cr2_railL
+142, 2.1064, 0.8458, 0.8389, l 3.5 ; cr2_beltL
+143, -1.9533, 0.2845, -0.4191, l 3.5 ; cf1_railR
+144, -1.9533, 0.6919, -0.8367, l 3.5 ; cf1_beltR
+145, 1.7636, 0.2635, -0.4383, l 3.5 ; cr1_railR
+146, 1.7636, 0.8610, -0.8750, l 3.5 ; cr1_beltR
+147, 2.1064, 0.2833, -0.4202, l 3.5 ; cr2_railR
+148, 2.1064, 0.8458, -0.8389, l 3.5 ; cr2_beltR
+149, -1.9533, 0.4200, 0.8400, l 3.5 ; cf1_skirtL
+150, 1.7636, 0.4200, 0.8400, l 3.5 ; cr1_skirtL
+151, -1.9533, 0.4200, -0.8400, l 3.5 ; cf1_skirtR
+152, 1.7636, 0.4200, -0.8400, l 3.5 ; cr1_skirtR
+153, -1.9533, 0.5000, 0.0000, l 3.5 ; cf1_mid
+154, 1.7360, 0.3400, 0.0000, l 3.5 ; cr1_mid
+155, 2.0528, 0.3400, 0.0000, l 3.5 ; cr2_mid
+156, -2.2004, 0.4700, 0.2000, l 3.5 ; face_fL
+157, 2.4488, 0.4700, 0.2000, l 3.5 ; face_rL
+158, -2.2004, 0.4700, 0.0000, l 3.5 ; face_fC
+159, 2.4488, 0.4700, 0.0000, l 3.5 ; face_rC
+160, -2.2004, 0.4700, -0.2000, l 3.5 ; face_fR
+161, 2.4488, 0.4700, -0.2000, l 3.5 ; face_rR
+162, -2.1992, 0.3639, 0.0000, cl 3.5 ; bump_f
+163, 2.4490, 0.3516, 0.0000, cl 3.5 ; bump_r
+164, -0.7751, 0.9128, 0.9134, l 3.5 ; drL_bf
+165, 0.5969, 0.9128, 0.9134, l 3.5 ; drL_br
+166, -0.4321, 0.8243, 0.8953, l 3.5 ; drL_mf
+167, 0.2539, 0.8243, 0.8953, l 3.5 ; drL_mr
+168, 0.6169, 0.2825, 0.9134, l 3.5 ; pillarL_sb
+169, 0.6169, 0.9128, 0.9134, l 3.5 ; pillarL_st
+170, -0.7751, 0.9128, -0.9134, l 3.5 ; drR_bf
+171, 0.5969, 0.9128, -0.9134, l 3.5 ; drR_br
+172, -0.4321, 0.8243, -0.8953, l 3.5 ; drR_mf
+173, 0.2539, 0.8243, -0.8953, l 3.5 ; drR_mr
+174, 0.6169, 0.2825, -0.9134, l 3.5 ; pillarR_sb
+175, 0.6169, 0.9128, -0.9134, l 3.5 ; pillarR_st
+176, -2.0139, 0.6628, 0.6200, l 3.5 ; nose_L
+177, -2.0139, 0.6628, 0.0000, l 3.5 ; nose_C
+178, -2.0139, 0.6628, -0.6200, l 3.5 ; nose_R
+179, 1.8712, 1.0563, 0.0000, cl 3.5 ; lid_fC
+180, 2.1140, 1.0021, 0.5471, cl 3.5 ; lid_mL
+181, 2.1140, 1.0405, 0.0000, cl 3.5 ; lid_mC
+182, 2.1140, 1.0021, -0.5471, cl 3.5 ; lid_mR
+183, 2.3569, 1.0243, 0.0000, cl 3.5 ; lid_rC
+184, 2.1140, 0.8805, 0.0000, cl 3.5 ; lid_brace
+;crash_cage end
+beams
+; --- Zone: crumple_front (44 beams) ---
+set_beam_defaults 1450000, 560, 8200, 25000000, 0.02, tracks/beamblack, 0.92
+2, 3, i
+set_beam_defaults_scale 0.220, 1.000, 0.500, 1.000
+set_beam_defaults_scale 0.250, 0.782, 0.480, 1.000
+set_beam_defaults_scale 0.220, 1.000, 0.500, 1.000
+set_beam_defaults_scale 0.250, 0.782, 0.480, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+2, 22, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+3, 23, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+23, 22, i
+2, 23, i
+3, 22, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+35, 22, i
+35, 23, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+35, 2, i
+35, 3, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+35, 36, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+35, 24, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+36, 22, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+35, 25, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+36, 23, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: chassis_core (30 beams) ---
+set_beam_defaults 2400000, 740, 64000, 25000000, 0.02, tracks/beamblack, 0.78
+2, 4, i
+4, 5, i
+5, 3, i
+2, 5, i
+4, 3, i
+4, 6, i
+6, 7, i
+7, 5, i
+4, 7, i
+6, 5, i
+6, 8, i
+8, 9, i
+9, 7, i
+6, 9, i
+8, 7, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+8, 10, i
+10, 11, i
+11, 9, i
+8, 11, i
+10, 9, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+2, 6, i
+3, 7, i
+4, 8, i
+5, 9, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+6, 10, i
+7, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+14, 2, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+18, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+15, 3, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+19, 11, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: crumple_rear (36 beams) ---
+set_beam_defaults 1450000, 540, 9200, 25000000, 0.02, tracks/beamblack, 0.9
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.220, 1.000, 0.500, 1.000
+set_beam_defaults_scale 0.250, 1.000, 0.480, 1.000
+set_beam_defaults_scale 0.220, 1.000, 0.500, 1.000
+set_beam_defaults_scale 0.250, 1.000, 0.480, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+31, 30, i
+10, 31, i
+11, 30, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+37, 30, i
+37, 31, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+37, 10, i
+37, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: cabin_cell (75 beams) ---
+set_beam_defaults 2150000, 680, 48000, 25000000, 0.02, tracks/beamblack, 0.8
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+4, 24, i
+24, 22, i
+2, 24, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+4, 22, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+5, 25, i
+25, 23, i
+3, 25, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+5, 23, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+6, 26, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+26, 24, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+4, 26, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+6, 24, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+7, 27, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+27, 25, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+5, 27, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+7, 25, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+8, 28, i
+28, 26, i
+6, 28, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+8, 26, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+9, 29, i
+29, 27, i
+7, 29, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+9, 27, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+10, 30, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+30, 28, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+8, 30, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+10, 28, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+11, 31, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+31, 29, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+9, 31, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+11, 29, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+25, 24, i
+4, 25, i
+5, 24, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+27, 26, i
+6, 27, i
+7, 26, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+29, 28, i
+8, 29, i
+9, 28, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+14, 4, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+14, 24, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+14, 5, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+15, 5, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+15, 25, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+15, 4, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+16, 6, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+16, 26, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+16, 7, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+17, 7, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+17, 27, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+17, 6, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+18, 8, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+18, 28, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+18, 9, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+19, 9, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+19, 29, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+19, 8, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+14, 16, i
+14, 6, i
+16, 4, i
+15, 17, i
+15, 7, i
+17, 5, i
+16, 18, i
+16, 8, i
+18, 6, i
+17, 19, i
+17, 9, i
+19, 7, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+36, 24, i
+36, 25, i
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+36, 4, i
+36, 5, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: body_skin (12 beams) ---
+set_beam_defaults 1150000, 420, 10500, 25000000, 0.02, tracks/beamblack, 0.92
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+14, 26, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+16, 24, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+15, 27, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+17, 25, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+16, 28, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+18, 26, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+17, 29, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+19, 27, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+14, 22, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+18, 30, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+15, 23, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+19, 31, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: roof_cage (66 beams) ---
+set_beam_defaults 1750000, 580, 34000, 25000000, 0.02, tracks/beamblack, 0.84
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+39, 41, i
+40, 41, i
+39, 40, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+39, 24, i
+40, 25, i
+set_beam_defaults_scale 0.699, 1.000, 0.850, 1.000
+39, 4, i
+40, 5, i
+set_beam_defaults_scale 0.366, 0.782, 0.800, 1.000
+41, 24, i
+41, 25, i
+set_beam_defaults_scale 0.494, 0.920, 0.800, 1.000
+39, 22, i
+40, 23, i
+set_beam_defaults_scale 0.519, 1.000, 0.800, 1.000
+39, 26, i
+40, 27, i
+set_beam_defaults_scale 0.699, 1.000, 0.800, 1.000
+39, 14, i
+40, 15, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+42, 44, i
+43, 44, i
+42, 43, i
+set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
+42, 26, i
+43, 27, i
+set_beam_defaults_scale 0.640, 1.000, 0.850, 1.000
+42, 6, i
+43, 7, i
+set_beam_defaults_scale 0.519, 1.000, 0.800, 1.000
+44, 26, i
+44, 27, i
+set_beam_defaults_scale 0.366, 0.782, 0.800, 1.000
+42, 24, i
+43, 25, i
+set_beam_defaults_scale 0.460, 1.000, 0.800, 1.000
+42, 28, i
+43, 29, i
+set_beam_defaults_scale 0.640, 1.000, 0.800, 1.000
+42, 16, i
+43, 17, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+39, 42, i
+set_beam_defaults_scale 0.832, 1.000, 1.000, 1.000
+44, 41, i
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+39, 44, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+42, 41, i
+43, 40, i
+41, 43, i
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+44, 40, i
+set_beam_defaults_scale 0.640, 1.000, 0.850, 1.000
+39, 43, i
+40, 42, i
+set_beam_defaults_scale 0.763, 1.000, 1.000, 1.000
+45, 47, i
+46, 47, i
+45, 46, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+45, 28, i
+46, 29, i
+set_beam_defaults_scale 0.763, 1.000, 0.850, 1.000
+45, 8, i
+46, 9, i
+set_beam_defaults_scale 0.460, 1.000, 0.800, 1.000
+47, 28, i
+47, 29, i
+set_beam_defaults_scale 0.519, 1.000, 0.800, 1.000
+45, 26, i
+46, 27, i
+set_beam_defaults_scale 0.522, 1.000, 0.800, 1.000
+45, 30, i
+46, 31, i
+set_beam_defaults_scale 0.763, 1.000, 0.800, 1.000
+45, 18, i
+46, 19, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+42, 45, i
+set_beam_defaults_scale 0.832, 1.000, 1.000, 1.000
+47, 44, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+42, 47, i
+set_beam_defaults_scale 0.763, 1.000, 1.000, 1.000
+45, 44, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+46, 43, i
+set_beam_defaults_scale 0.763, 1.000, 1.000, 1.000
+44, 46, i
+set_beam_defaults_scale 0.640, 1.000, 1.000, 1.000
+47, 43, i
+set_beam_defaults_scale 0.640, 1.000, 0.850, 1.000
+42, 46, i
+43, 45, i
+set_beam_defaults_scale 0.699, 1.000, 0.750, 1.000
+41, 36, i
+39, 36, i
+40, 36, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: subframe_mount (138 beams) ---
+set_beam_defaults 2300000, 620, 240000, 25000000, 0.02, tracks/beamblack, 0.15
+48, 2, i
+48, 4, i
+48, 3, i
+48, 50, i
+49, 2, i
+49, 4, i
+49, 3, i
+49, 50, i
+48, 49, i
+50, 2, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+50, 22, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+50, 24, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+50, 3, i
+51, 2, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+51, 22, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+51, 24, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+51, 3, i
+52, 2, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+52, 22, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+52, 24, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+52, 3, i
+49, 52, i
+52, 51, i
+51, 48, i
+48, 52, i
+49, 51, i
+50, 51, i
+50, 52, i
+53, 3, i
+53, 5, i
+53, 2, i
+53, 55, i
+54, 3, i
+54, 5, i
+54, 2, i
+54, 55, i
+53, 54, i
+55, 3, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+55, 23, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+55, 25, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+55, 2, i
+56, 3, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+56, 23, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+56, 25, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+56, 2, i
+57, 3, i
+set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
+57, 23, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+57, 25, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+57, 2, i
+54, 57, i
+57, 56, i
+56, 53, i
+53, 57, i
+54, 56, i
+55, 56, i
+55, 57, i
+48, 53, i
+49, 54, i
+51, 56, i
+50, 55, i
+52, 57, i
+48, 54, i
+53, 49, i
+51, 57, i
+56, 52, i
+51, 53, i
+56, 48, i
+52, 54, i
+57, 49, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+58, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+58, 8, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+58, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+58, 60, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+59, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+59, 8, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+59, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+59, 60, i
+58, 59, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+60, 10, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+60, 30, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+60, 28, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+60, 11, i
+61, 10, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+61, 30, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+61, 28, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+61, 11, i
+62, 10, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+62, 30, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+62, 28, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+62, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+59, 62, i
+62, 61, i
+61, 58, i
+58, 62, i
+59, 61, i
+60, 61, i
+60, 62, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+63, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+63, 9, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+63, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+63, 65, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+64, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+64, 9, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+64, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+64, 65, i
+63, 64, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+65, 11, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+65, 31, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+65, 29, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+65, 10, i
+66, 11, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+66, 31, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+66, 29, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+66, 10, i
+67, 11, i
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+67, 31, i
+set_beam_defaults_scale 0.460, 1.000, 1.000, 1.000
+67, 29, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+67, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+64, 67, i
+67, 66, i
+66, 63, i
+63, 67, i
+64, 66, i
+65, 66, i
+65, 67, i
+58, 63, i
+59, 64, i
+61, 66, i
+60, 65, i
+62, 67, i
+58, 64, i
+63, 59, i
+61, 67, i
+66, 62, i
+61, 63, i
+66, 58, i
+62, 64, i
+67, 59, i
+; --- Zone: suspension_upright (60 beams) ---
+set_beam_defaults 2900000, 740, 320000, 420000, 0.02, tracks/beamblack, 0.18
+68, 69, i
+68, 70, i
+68, 71, i
+68, 72, i
+68, 73, i
+69, 70, i
+69, 71, i
+69, 72, i
+69, 73, i
+70, 71, i
+70, 72, i
+70, 73, i
+71, 72, i
+71, 73, i
+72, 73, i
+74, 75, i
+74, 76, i
+74, 77, i
+74, 78, i
+74, 79, i
+75, 76, i
+75, 77, i
+75, 78, i
+75, 79, i
+76, 77, i
+76, 78, i
+76, 79, i
+77, 78, i
+77, 79, i
+78, 79, i
+80, 81, i
+80, 82, i
+80, 83, i
+80, 84, i
+80, 85, i
+81, 82, i
+81, 83, i
+81, 84, i
+81, 85, i
+82, 83, i
+82, 84, i
+82, 85, i
+83, 84, i
+83, 85, i
+84, 85, i
+86, 87, i
+86, 88, i
+86, 89, i
+86, 90, i
+86, 91, i
+87, 88, i
+87, 89, i
+87, 90, i
+87, 91, i
+88, 89, i
+88, 90, i
+88, 91, i
+89, 90, i
+89, 91, i
+90, 91, i
+; --- Zone: suspension_arm (36 beams) ---
+set_beam_defaults 2800000, 760, 260000, 360000, 0.02, tracks/beamblack, 0.22
+detacher_group 11
+69, 48, i
+69, 2, i
+69, 49, i
+73, 51, i
+73, 50, i
+73, 52, i
+detacher_group 12
+75, 53, i
+75, 3, i
+75, 54, i
+79, 56, i
+79, 55, i
+79, 57, i
+detacher_group 13
+81, 58, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+81, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+81, 59, i
+85, 61, i
+85, 60, i
+85, 62, i
+80, 58, i
+80, 59, i
+83, 58, i
+84, 59, i
+83, 59, i
+84, 58, i
+detacher_group 14
+87, 63, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+87, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+87, 64, i
+91, 66, i
+91, 65, i
+91, 67, i
+86, 63, i
+86, 64, i
+89, 63, i
+90, 64, i
+89, 64, i
+90, 63, i
+detacher_group 0
+; --- Zone: arb_link (4 beams) ---
+set_beam_defaults 2100000, 520, 260000, 340000, 0.02, tracks/beamblack, 0.05
+detacher_group -11
+92, 69, i
+detacher_group -12
+92, 75, i
+detacher_group -13
+93, 81, i
+detacher_group -14
+93, 87, i
+detacher_group 0
+; --- Zone: arb_spring (8 beams) ---
+set_beam_defaults 420000, 620, 480000, 25000000, 0.02, tracks/beamblack, 0.0
+set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
+92, 50, i
+92, 55, i
+set_beam_defaults_scale 0.650, 1.000, 1.000, 1.000
+92, 4, i
+92, 5, i
+93, 60, i
+93, 65, i
+set_beam_defaults_scale 0.358, 1.000, 1.000, 1.000
+93, 8, i
+93, 9, i
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: door_panel (54 beams) ---
+set_beam_defaults 1450000, 480, 22000, 25000000, 0.02, tracks/beamblack, 0.88
+set_beam_defaults_scale 1.000, 1.000, 0.750, 1.000
+set_beam_defaults_scale 1.000, 1.000, 0.650, 1.000
+set_beam_defaults_scale 1.000, 1.000, 0.700, 1.000
+set_beam_defaults_scale 0.750, 1.000, 0.600, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+; --- Zone: hinge_mount (42 beams) ---
+set_beam_defaults 1750000, 540, 58000, 120000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.100
+detacher_group 3
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.100
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.100
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.100
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.100
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.100
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+detacher_group 4
+102, 14, i
+103, 14, i
+102, 4, i
+103, 4, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+102, 24, i
+103, 24, i
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+103, 39, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+detacher_group 5
+107, 15, i
+108, 15, i
+107, 5, i
+108, 5, i
+set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
+107, 25, i
+108, 25, i
+set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
+108, 40, i
+set_beam_defaults_scale 0.763, 1.000, 1.000, 1.000
+detacher_group 6
+set_beam_defaults_scale 0.944, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.763, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.944, 1.000, 1.000, 1.000
+set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
+detacher_group 7
+set_beam_defaults 1750000, 540, 10794, 120000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults_scale 0.741, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
+set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.741, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
+set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
+detacher_group 8
+set_beam_defaults_scale 0.741, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
+set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.741, 1.000, 1.000, 0.450
+set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
+detacher_group 0
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: detachable_part (40 beams) ---
+set_beam_defaults 1050000, 360, 9200, 25000000, 0.02, tracks/beamblack, 0.92
+117, 118, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+118, 119, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+119, 120, i
+set_beam_defaults_scale 1.000, 1.000, 0.900, 1.000
+119, 122, i
+122, 121, i
+121, 118, i
+118, 122, i
+119, 121, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+117, 121, i
+120, 122, i
+set_beam_defaults_scale 0.750, 1.000, 0.850, 1.000
+117, 119, i
+120, 118, i
+set_beam_defaults_scale 0.700, 1.000, 0.850, 1.000
+117, 122, i
+120, 121, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+123, 124, i
+set_beam_defaults_scale 1.000, 1.000, 0.750, 1.000
+124, 125, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+125, 126, i
+set_beam_defaults_scale 1.000, 1.000, 0.750, 1.000
+125, 128, i
+128, 127, i
+127, 124, i
+124, 128, i
+125, 127, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+123, 127, i
+126, 128, i
+set_beam_defaults_scale 0.650, 1.000, 0.650, 1.000
+123, 125, i
+126, 124, i
+set_beam_defaults_scale 0.600, 1.000, 0.650, 1.000
+123, 128, i
+126, 127, i
+set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+; --- Zone: detachable_mount (28 beams) ---
+set_beam_defaults 950000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
+detacher_group 1
+117, 0, i
+117, 20, i
+117, 2, i
+120, 1, i
+120, 21, i
+120, 3, i
+118, 0, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+118, 34, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+119, 1, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+119, 34, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+121, 20, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+121, 34, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+122, 21, i
+set_beam_defaults_scale 0.741, 1.000, 1.000, 1.000
+122, 34, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+detacher_group 2
+123, 12, i
+123, 32, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+123, 10, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+126, 13, i
+126, 33, i
+set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
+126, 11, i
+set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
+124, 12, i
+124, 38, i
+125, 13, i
+125, 38, i
+127, 32, i
+127, 38, i
+128, 33, i
+128, 38, i
+detacher_group 0
+
+set_beam_defaults 950000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
+
+; --- Zone: hood_articulated_vbuckle ---
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+set_beam_defaults 1250000, 420, 13500, 25000000, 0.02, tracks/beamblack, 0.92
+; Rear hood panel lattice (94, 139, 95 <-> 96, 97, 98)
+; Rear hood pyramid apex (101)
+; Front hood panel lattice (96, 97, 98 <-> 99, 137, 100) — softer front lip for crisp folding
+set_beam_defaults 1150000, 400, 8800, 25000000, 0.02, tracks/beamblack, 0.94
+; Front hood pyramid apex (138)
+; Controlled V-buckling crease hinge between rear (101) & front (138) hood halves!
+set_beam_defaults 620000, 260, 4600, 25000000, 0.02, tracks/beamblack, 0.96
+; Extra center hinge mount (139 -> cowl 36)
+set_beam_defaults 1650000, 480, 58000, 120000, 0.02, tracks/beamblack, 0.65
+detacher_group 3
+detacher_group 0
+
+; --- Zone: headlight_rigid_pods (ZERO stretching spikes on crash!) ---
+set_beam_defaults 1850000, 560, 10794, 25000000, 0.02, tracks/beamblack, 0.05
+
+; --- Zone: side_door_impact_nodes (142 left, 143 right) ---
+set_beam_defaults 1200000, 420, 12500, 25000000, 0.02, tracks/beamblack, 0.90
+
+; --- Zone: exhaust_tailpipe (140, 141 rear-left + 144 symmetrical rear-right ballast) ---
+set_beam_defaults 1400000, 460, 7710, 25000000, 0.02, tracks/beamblack, 0.25
+132, 133, i
+132, 10, i
+132, 12, i
+132, 30, i
+132, 11, i
+133, 12, i
+133, 32, i
+133, 13, i
+133, 10, i
+136, 11, i
+136, 13, i
+136, 31, i
+136, 33, i
+136, 10, i
+
+; the bump stops: steel ones threw the car up again after a landing
+set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
+;crash_cage begin
+beams
+set_beam_defaults_scale 1, 1, 1, 1
+detacher_group 0
+; --- nose ---
+; bay 1: 848 kN
+set_beam_defaults 1450000, 520, 203561, 25000000, 0.02, tracks/beamblack, 0.60
+0, 137, i
+1, 143, i
+set_beam_defaults 1450000, 520, 93298, 25000000, 0.02, tracks/beamblack, 0.60
+20, 138, i
+21, 144, i
+set_beam_defaults 1450000, 520, 14540, 25000000, 0.02, tracks/beamblack, 0.60
+34, 153, i
+176, 153, i
+177, 153, i
+178, 153, i
+156, 153, i
+158, 153, i
+160, 153, i
+set_beam_defaults 1450000, 520, 7951, 25000000, 0.02, tracks/beamblack, 0.75
+0, 143, i
+0, 138, i
+0, 153, i
+1, 137, i
+1, 144, i
+1, 153, i
+20, 137, i
+20, 153, i
+21, 143, i
+21, 153, i
+34, 137, i
+34, 143, i
+34, 138, i
+34, 144, i
+176, 137, i
+176, 138, i
+177, 137, i
+177, 143, i
+177, 138, i
+177, 144, i
+178, 143, i
+178, 144, i
+156, 137, i
+156, 143, i
+156, 138, i
+158, 137, i
+158, 143, i
+158, 138, i
+158, 144, i
+160, 137, i
+160, 143, i
+160, 144, i
+; bay 2: 2545 kN
+set_beam_defaults 1450000, 520, 610684, 25000000, 0.02, tracks/beamblack, 0.60
+137, 2, i
+143, 3, i
+set_beam_defaults 1450000, 520, 279896, 25000000, 0.02, tracks/beamblack, 0.60
+138, 22, i
+144, 23, i
+set_beam_defaults 1450000, 520, 101780, 25000000, 0.02, tracks/beamblack, 0.60
+153, 35, i
+153, 50, i
+153, 55, i
+set_beam_defaults 1450000, 520, 47709, 25000000, 0.02, tracks/beamblack, 0.75
+137, 3, i
+137, 22, i
+137, 35, i
+137, 50, i
+143, 2, i
+143, 23, i
+143, 35, i
+143, 55, i
+138, 2, i
+138, 35, i
+138, 50, i
+144, 3, i
+144, 35, i
+144, 55, i
+153, 2, i
+153, 3, i
+; the rows themselves
+set_beam_defaults 1450000, 520, 9715, 25000000, 0.02, tracks/beamblack, 0.75
+0, 1, i
+0, 20, i
+0, 21, i
+0, 34, i
+0, 176, i
+0, 177, i
+0, 178, i
+0, 156, i
+0, 158, i
+0, 160, i
+1, 20, i
+1, 21, i
+1, 34, i
+1, 176, i
+1, 177, i
+1, 178, i
+1, 156, i
+1, 158, i
+1, 160, i
+20, 34, i
+20, 176, i
+20, 177, i
+20, 178, i
+20, 156, i
+20, 158, i
+20, 160, i
+21, 34, i
+21, 176, i
+21, 177, i
+21, 178, i
+21, 156, i
+21, 158, i
+21, 160, i
+34, 176, i
+34, 177, i
+34, 178, i
+34, 156, i
+34, 158, i
+34, 160, i
+176, 177, i
+176, 178, i
+177, 178, i
+156, 176, i
+156, 177, i
+156, 178, i
+156, 158, i
+156, 160, i
+158, 176, i
+158, 177, i
+158, 178, i
+158, 160, i
+160, 176, i
+160, 177, i
+160, 178, i
+set_beam_defaults 1450000, 520, 13879, 25000000, 0.02, tracks/beamblack, 0.75
+137, 143, i
+137, 138, i
+137, 144, i
+137, 153, i
+143, 144, i
+143, 153, i
+138, 143, i
+138, 153, i
+144, 153, i
+; --- tail ---
+; bay 1: 848 kN
+set_beam_defaults 1450000, 520, 203561, 25000000, 0.02, tracks/beamblack, 0.60
+12, 141, i
+13, 147, i
+set_beam_defaults 1450000, 520, 93298, 25000000, 0.02, tracks/beamblack, 0.60
+32, 142, i
+33, 148, i
+set_beam_defaults 1450000, 520, 25445, 25000000, 0.02, tracks/beamblack, 0.60
+38, 155, i
+157, 155, i
+159, 155, i
+161, 155, i
+set_beam_defaults 1450000, 520, 10602, 25000000, 0.02, tracks/beamblack, 0.75
+12, 147, i
+12, 142, i
+12, 155, i
+13, 141, i
+13, 148, i
+13, 155, i
+32, 141, i
+32, 155, i
+33, 147, i
+33, 155, i
+38, 141, i
+38, 147, i
+38, 142, i
+38, 148, i
+157, 141, i
+157, 147, i
+157, 142, i
+159, 141, i
+159, 147, i
+159, 142, i
+159, 148, i
+161, 141, i
+161, 147, i
+161, 148, i
+; bay 2: 1145 kN
+set_beam_defaults 1450000, 520, 274807, 25000000, 0.02, tracks/beamblack, 0.60
+141, 139, i
+147, 145, i
+set_beam_defaults 1450000, 520, 125953, 25000000, 0.02, tracks/beamblack, 0.60
+142, 140, i
+148, 146, i
+set_beam_defaults 1450000, 520, 137403, 25000000, 0.02, tracks/beamblack, 0.60
+155, 154, i
+set_beam_defaults 1450000, 520, 28625, 25000000, 0.02, tracks/beamblack, 0.75
+141, 145, i
+141, 140, i
+141, 154, i
+147, 139, i
+147, 146, i
+147, 154, i
+142, 139, i
+142, 154, i
+148, 145, i
+148, 154, i
+155, 139, i
+155, 145, i
+; bay 3: 1546 kN
+set_beam_defaults 1450000, 520, 370990, 25000000, 0.02, tracks/beamblack, 0.60
+139, 10, i
+145, 11, i
+set_beam_defaults 1450000, 520, 170037, 25000000, 0.02, tracks/beamblack, 0.60
+140, 30, i
+146, 31, i
+set_beam_defaults 1450000, 520, 61831, 25000000, 0.02, tracks/beamblack, 0.60
+154, 37, i
+154, 60, i
+154, 65, i
+set_beam_defaults 1450000, 520, 28983, 25000000, 0.02, tracks/beamblack, 0.75
+139, 11, i
+139, 30, i
+139, 37, i
+139, 60, i
+145, 10, i
+145, 31, i
+145, 37, i
+145, 65, i
+140, 10, i
+140, 37, i
+140, 60, i
+146, 11, i
+146, 37, i
+146, 65, i
+154, 10, i
+154, 11, i
+; the rows themselves
+set_beam_defaults 1450000, 520, 8635, 25000000, 0.02, tracks/beamblack, 0.75
+12, 13, i
+12, 32, i
+12, 33, i
+12, 38, i
+12, 157, i
+12, 159, i
+12, 161, i
+13, 32, i
+13, 33, i
+13, 38, i
+13, 157, i
+13, 159, i
+13, 161, i
+32, 38, i
+32, 157, i
+32, 159, i
+32, 161, i
+33, 38, i
+33, 157, i
+33, 159, i
+33, 161, i
+38, 157, i
+38, 159, i
+38, 161, i
+157, 159, i
+157, 161, i
+159, 161, i
+set_beam_defaults 1450000, 520, 12337, 25000000, 0.02, tracks/beamblack, 0.75
+141, 147, i
+141, 142, i
+141, 148, i
+141, 155, i
+147, 148, i
+147, 155, i
+142, 147, i
+142, 155, i
+148, 155, i
+set_beam_defaults 1450000, 520, 12337, 25000000, 0.02, tracks/beamblack, 0.75
+139, 145, i
+139, 140, i
+139, 146, i
+139, 154, i
+145, 146, i
+145, 154, i
+140, 145, i
+140, 154, i
+146, 154, i
+; the lower corners of the wings
+set_beam_defaults 700000, 300, 9252, 25000000, 0.02, tracks/beamblack, 0.70
+149, 138, i
+149, 137, i
+149, 20, i
+149, 0, i
+149, 22, i
+149, 48, i
+150, 140, i
+150, 139, i
+150, 142, i
+150, 141, i
+150, 30, i
+150, 59, i
+151, 144, i
+151, 143, i
+151, 21, i
+151, 1, i
+151, 23, i
+151, 53, i
+152, 146, i
+152, 145, i
+152, 148, i
+152, 147, i
+152, 31, i
+152, 64, i
+; the nose and the tail are pushed in, they do not sag onto the road
+set_beam_defaults 1450000, 520, 61685, 25000000, 0.02, tracks/beamblack, 0.10
+137, 51, i
+143, 56, i
+139, 62, i
+145, 67, i
+; the bumpers go along with the metal behind them
+detacher_group 0
+set_beam_defaults 700000, 300, 7710, 25000000, 0.02, tracks/beamblack, 0.80
+162, 118, i
+162, 119, i
+162, 121, i
+162, 122, i
+162, 117, i
+162, 120, i
+detacher_group 1
+set_beam_defaults 700000, 300, 13879, 800000, 0.02, tracks/beamblack, 0.80
+162, 156, i
+162, 158, i
+162, 160, i
+118, 156, i
+118, 158, i
+117, 149, i
+117, 137, i
+121, 156, i
+121, 176, i
+121, 138, i
+118, 176, i
+119, 160, i
+119, 158, i
+120, 151, i
+120, 143, i
+122, 160, i
+122, 178, i
+122, 144, i
+119, 178, i
+detacher_group 0
+set_beam_defaults 700000, 300, 7710, 25000000, 0.02, tracks/beamblack, 0.80
+163, 124, i
+163, 125, i
+163, 127, i
+163, 128, i
+163, 123, i
+163, 126, i
+detacher_group 2
+set_beam_defaults 700000, 300, 13879, 800000, 0.02, tracks/beamblack, 0.80
+163, 157, i
+163, 159, i
+163, 161, i
+124, 157, i
+124, 159, i
+123, 150, i
+123, 139, i
+127, 157, i
+127, 142, i
+127, 141, i
+125, 161, i
+125, 159, i
+126, 152, i
+126, 145, i
+128, 161, i
+128, 148, i
+128, 147, i
+detacher_group 0
+; --- doors ---
+set_beam_defaults 1200000, 420, 24674, 25000000, 0.02, tracks/beamblack, 0.80
+164, 102, i
+165, 104, i
+164, 165, i
+164, 104, i
+165, 102, i
+102, 104, i
+103, 105, i
+set_beam_defaults 1000000, 350, 18505, 25000000, 0.02, tracks/beamblack, 0.80
+164, 103, i
+165, 105, i
+164, 105, i
+165, 103, i
+164, 106, i
+165, 106, i
+102, 103, i
+104, 105, i
+102, 105, i
+104, 103, i
+106, 102, i
+106, 103, i
+106, 104, i
+106, 105, i
+set_beam_defaults 500000, 120, 8327, 25000000, 0.02, tracks/beamblack, 0.80
+166, 102, i
+166, 104, i
+166, 164, i
+166, 165, i
+134, 102, i
+134, 104, i
+134, 164, i
+134, 165, i
+167, 102, i
+167, 104, i
+167, 164, i
+167, 165, i
+166, 134, i
+134, 167, i
+set_beam_defaults 500000, 120, 13879, 25000000, 0.02, tracks/beamblack, 0.80
+166, 4, is, 60
+166, 5, is, 60
+134, 6, is, 60
+134, 7, is, 60
+167, 8, is, 60
+167, 9, is, 60
+set_beam_defaults 900000, 200, 18505, 25000000, 0.02, tracks/beamblack, 0.60
+165, 8, is, 60
+165, 6, is, 60
+102, 4, is, 60
+104, 8, is, 60
+104, 6, is, 60
+105, 42, is, 60
+105, 45, is, 60
+set_beam_defaults 900000, 200, 30842, 25000000, 0.02, tracks/beamblack, 0.60
+164, 36, is, 60
+set_beam_defaults 1200000, 420, 30842, 25000000, 0.02, tracks/beamblack, 0.50
+104, 169, is, 60
+165, 168, is, 60
+168, 16, i
+168, 18, i
+168, 8, i
+168, 6, i
+168, 26, i
+168, 28, i
+169, 26, i
+169, 28, i
+169, 16, i
+169, 18, i
+169, 8, i
+169, 42, i
+168, 169, i
+set_beam_defaults 1200000, 420, 24674, 25000000, 0.02, tracks/beamblack, 0.80
+170, 107, i
+171, 109, i
+170, 171, i
+170, 109, i
+171, 107, i
+107, 109, i
+108, 110, i
+set_beam_defaults 1000000, 350, 18505, 25000000, 0.02, tracks/beamblack, 0.80
+170, 108, i
+171, 110, i
+170, 110, i
+171, 108, i
+170, 111, i
+171, 111, i
+107, 108, i
+109, 110, i
+107, 110, i
+109, 108, i
+111, 107, i
+111, 108, i
+111, 109, i
+111, 110, i
+set_beam_defaults 500000, 120, 8327, 25000000, 0.02, tracks/beamblack, 0.80
+172, 107, i
+172, 109, i
+172, 170, i
+172, 171, i
+135, 107, i
+135, 109, i
+135, 170, i
+135, 171, i
+173, 107, i
+173, 109, i
+173, 170, i
+173, 171, i
+172, 135, i
+135, 173, i
+set_beam_defaults 500000, 120, 13879, 25000000, 0.02, tracks/beamblack, 0.80
+172, 4, is, 60
+172, 5, is, 60
+135, 6, is, 60
+135, 7, is, 60
+173, 8, is, 60
+173, 9, is, 60
+set_beam_defaults 900000, 200, 18505, 25000000, 0.02, tracks/beamblack, 0.60
+171, 9, is, 60
+171, 7, is, 60
+107, 5, is, 60
+109, 9, is, 60
+109, 7, is, 60
+110, 43, is, 60
+110, 46, is, 60
+set_beam_defaults 900000, 200, 30842, 25000000, 0.02, tracks/beamblack, 0.60
+170, 36, is, 60
+set_beam_defaults 1200000, 420, 30842, 25000000, 0.02, tracks/beamblack, 0.50
+109, 175, is, 60
+171, 174, is, 60
+174, 17, i
+174, 19, i
+174, 9, i
+174, 7, i
+174, 27, i
+174, 29, i
+175, 27, i
+175, 29, i
+175, 17, i
+175, 19, i
+175, 9, i
+175, 43, i
+174, 175, i
+set_beam_defaults 500000, 250, 6168, 25000000, 0.02, tracks/beamblack, 0.80
+; --- hood ---
+set_beam_defaults 900000, 300, 8481, 25000000, 0.02, tracks/beamblack, 0.70
+99, 129, i
+99, 96, i
+99, 97, i
+129, 100, i
+129, 96, i
+129, 97, i
+129, 98, i
+100, 97, i
+100, 98, i
+96, 97, i
+96, 94, i
+96, 131, i
+97, 98, i
+97, 94, i
+97, 131, i
+97, 95, i
+98, 131, i
+98, 95, i
+94, 131, i
+131, 95, i
+99, 100, i
+96, 98, i
+94, 95, i
+set_beam_defaults 800000, 260, 3816, 25000000, 0.02, tracks/beamblack, 0.70
+130, 99, i
+130, 129, i
+130, 100, i
+130, 96, i
+130, 97, i
+130, 98, i
+130, 94, i
+130, 131, i
+130, 95, i
+101, 99, i
+101, 129, i
+101, 100, i
+101, 96, i
+101, 97, i
+101, 98, i
+101, 94, i
+101, 131, i
+101, 95, i
+130, 101, i
+; hinges, then where the free edge rests
+detacher_group 3
+set_beam_defaults 1450000, 480, 24674, 95000, 0.02, tracks/beamblack, 0.40
+94, 24, i
+94, 36, i
+94, 4, i
+95, 25, i
+95, 36, i
+95, 5, i
+131, 36, i
+131, 24, i
+131, 25, i
+94, 2, i
+95, 3, i
+131, 2, i
+131, 3, i
+detacher_group 0
+set_beam_defaults 1050000, 360, 16000, 130000, 0.02, tracks/beamblack, 0.05
+20, 99, is, 60
+21, 100, is, 60
+34, 129, is, 60
+; what is under the hood: it can fold up, but not drop into the engine bay
+set_beam_defaults 700000, 300, 23131, 130000, 0.02, tracks/beamblack, 0.20
+2, 96, is, 60
+3, 98, is, 60
+2, 97, is, 60
+3, 97, is, 60
+137, 99, is, 60
+143, 100, is, 60
+153, 129, is, 60
+4, 131, is, 60
+5, 131, is, 60
+; --- boot lid ---
+set_beam_defaults 900000, 300, 6939, 25000000, 0.02, tracks/beamblack, 0.70
+112, 179, i
+112, 180, i
+112, 181, i
+179, 113, i
+179, 180, i
+179, 181, i
+179, 182, i
+113, 181, i
+113, 182, i
+180, 181, i
+180, 114, i
+180, 183, i
+181, 182, i
+181, 114, i
+181, 183, i
+181, 115, i
+182, 183, i
+182, 115, i
+114, 183, i
+183, 115, i
+112, 113, i
+180, 182, i
+114, 115, i
+set_beam_defaults 800000, 260, 3122, 25000000, 0.02, tracks/beamblack, 0.70
+116, 112, i
+116, 179, i
+116, 113, i
+116, 180, i
+116, 181, i
+116, 182, i
+116, 114, i
+116, 183, i
+116, 115, i
+184, 112, i
+184, 179, i
+184, 113, i
+184, 180, i
+184, 181, i
+184, 182, i
+184, 114, i
+184, 183, i
+184, 115, i
+116, 184, i
+set_beam_defaults 1450000, 480, 24674, 95000, 0.02, tracks/beamblack, 0.40
+detacher_group 6
+112, 30, i
+112, 10, i
+112, 140, i
+112, 37, i
+113, 31, i
+113, 11, i
+113, 146, i
+113, 37, i
+179, 37, i
+179, 30, i
+179, 31, i
+detacher_group 0
+set_beam_defaults 1050000, 360, 16000, 130000, 0.02, tracks/beamblack, 0.05
+38, 183, is, 60
+; what is under the lid
+set_beam_defaults 700000, 300, 23131, 130000, 0.02, tracks/beamblack, 0.20
+139, 180, is, 60
+145, 182, is, 60
+154, 181, is, 60
+141, 114, is, 60
+147, 115, is, 60
+set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
+;crash_cage end
+shocks2
+; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
+detacher_group -11
+69, 50, 64827.0, 4314.1, 1.00, 0.80, 64827.0, 7478.2, 0.40, 0.25, 0.360, 0.160, 1.032, i
+detacher_group -12
+75, 55, 64827.0, 4314.1, 1.00, 0.80, 64827.0, 7478.2, 0.40, 0.25, 0.360, 0.160, 1.032, i
+detacher_group -13
+81, 60, 46084.5, 3678.7, 1.00, 0.80, 46084.5, 6605.5, 0.40, 0.25, 0.360, 0.160, 1.028, i
+detacher_group -14
+87, 65, 46084.5, 3678.7, 1.00, 0.80, 46084.5, 6605.5, 0.40, 0.25, 0.360, 0.160, 1.028, i
+detacher_group 0
+
+shocks
+; Steering & panel motion dampers
+detacher_group -11
+48, 71, 1.0, 300.0, 0.450, 0.450, 1.000, i
+49, 72, 1.0, 300.0, 0.450, 0.450, 1.000, i
+detacher_group -12
+53, 77, 1.0, 300.0, 0.450, 0.450, 1.000, i
+54, 78, 1.0, 300.0, 0.450, 0.450, 1.000, i
+detacher_group -13
+80, 8, 1.0, 420.0, 0.450, 0.450, 1.000, i
+detacher_group -14
+86, 9, 1.0, 420.0, 0.450, 0.450, 1.000, i
+detacher_group -3
+101, 35, 14.0, 320.0, 0.950, 11.362, 1.000, i
+130, 34, 12.0, 260.0, 0.950, 3.200, 1.000, i
+detacher_group -4
+105, 16, 20.0, 620.0, 0.500, 3.500, 1.000, i
+detacher_group -5
+110, 17, 20.0, 620.0, 0.500, 3.500, 1.000, i
+detacher_group -6
+116, 37, 20.0, 460.0, 0.600, 3.200, 1.000, i
+114, 13, 20.0, 480.0, 0.600, 3.200, 1.000, i
+115, 12, 20.0, 480.0, 0.600, 3.200, 1.000, i
+detacher_group 0
+
+set_beam_defaults 3200000, 720, 180000, 280000, 0.02, tracks/beamblack, 0.15
+hydros
+detacher_group -11
+48, 71, 0.3650, i
+49, 72, -0.3650, i
+detacher_group -12
+53, 77, -0.3650, i
+54, 78, 0.3650, i
+detacher_group 0
+
+set_beam_defaults 1850000, 480, 38000, 56000, 0.02, tracks/beamblack, 0.25
+commands2
+; n1, n2, rateShort, rateLong, shortLim, longLim, keyShort, keyLong, options Description
+detacher_group -3
+0, 99, 0.720, 0.720, 1.000, 2.9426, 1, 2, ifp Hood, 0, 0, /, /, 0, false
+1, 100, 0.720, 0.720, 1.000, 2.9407, 1, 2, ifp Hood, 0, 0, /, /, 0, false
+detacher_group -4
+6, 104, 0.800, 0.800, 1.000, 2.4425, 3, 4, ifp Left_Door, 0, 0, /, /, 0, false
+27, 105, 0.800, 0.800, 1.000, 1.5661, 3, 4, ifp Left_Door, 0, 0, /, /, 0, false
+detacher_group -5
+7, 109, 0.800, 0.800, 1.000, 2.4421, 5, 6, ifp Right_Door, 0, 0, /, /, 0, false
+26, 110, 0.800, 0.800, 1.000, 1.5660, 5, 6, ifp Right_Door, 0, 0, /, /, 0, false
+detacher_group -6
+12, 114, 0.720, 0.720, 1.000, 2.5268, 7, 8, ifp Trunk_Hatch, 0, 0, /, /, 0, false
+13, 115, 0.720, 0.720, 1.000, 2.5128, 7, 8, ifp Trunk_Hatch, 0, 0, /, /, 0, false
+detacher_group -7
+detacher_group -8
+detacher_group 0
+
+set_beam_defaults 3200000, 240, 2800000, 25000000, 0.02, tracks/beamblack, 0.0
+meshwheels2
+; radius, rim_radius, width, numrays, n1, n2, snode, braked, propulsed, arm, mass, tyre_spring, tyre_damp, side, rim_mesh band_mat
+set_node_defaults -1, 0.95, 0.9, 0.9
+0.3290, 0.2685, 0.2620, 14, 68, 70, 9999, 4, 0, 0, 27.0, 60000.0, 700.0, l, kurogane_f82_wheel.mesh kurogane_f82_wheelband
+0.3290, 0.2685, 0.2620, 14, 76, 74, 9999, 4, 0, 1, 27.0, 60000.0, 700.0, r, kurogane_f82_wheel.mesh kurogane_f82_wheelband
+set_node_defaults -1, 1.80, 0.9, 0.9
+0.3290, 0.2685, 0.2800, 14, 80, 82, 9999, 1, 1, 12, 27.0, 240000.0, 1500.0, l, kurogane_f82_wheel.mesh kurogane_f82_wheelband
+0.3290, 0.2685, 0.2800, 14, 88, 86, 9999, 1, 1, 13, 27.0, 240000.0, 1500.0, r, kurogane_f82_wheel.mesh kurogane_f82_wheelband
+set_node_defaults -1, -1, -1, -1
+
+axles
+w1(88 86), w2(80 82), d(l)
+
+fusedrag
+34, 38, autocalc, 0.340
+
+;rixof_exhaust 2.045 0.246 0.468
+exhausts
+; emitterNode (141 = exact rear-left tailpipe exit), directionNode (140 = muffler inlet -> sprays backward along +X!)
+133, 132, 1.0, kurogane_f82_exhaust
+
+cameras
+5, 9, 4
+25, 29, 24
+
+cinecam
+0.285, 1.095, 0.371, 4, 5, 6, 7, 24, 25, 26, 27, 9000.0, 800.0 ; Driver
+-1.050, 1.050, 0.000, 2, 3, 4, 5, 22, 23, 24, 25, 9000.0, 800.0 ; Hood
+-2.230, 0.560, 0.000, 2, 3, 4, 5, 22, 23, 24, 25, 9000.0, 800.0 ; Bumper
+
+submesh
+cab
+0, 1, 3, u
+0, 3, 2, u
+2, 3, 5, u
+2, 5, 4, u
+4, 5, 7, u
+4, 7, 6, u
+6, 7, 9, u
+6, 9, 8, u
+8, 9, 11, u
+8, 11, 10, u
+10, 11, 13, u
+10, 13, 12, u
+0, 20, 21, u
+0, 21, 1, u
+13, 33, 32, u
+13, 32, 12, u
+20, 22, 35, u
+20, 35, 34, u
+34, 35, 23, u
+34, 23, 21, u
+22, 24, 36, u
+22, 36, 35, u
+35, 36, 25, u
+35, 25, 23, u
+39, 42, 44, u
+39, 44, 41, u
+41, 44, 43, u
+41, 43, 40, u
+42, 45, 47, u
+42, 47, 44, u
+44, 47, 46, u
+44, 46, 43, u
+
+
+;crash_cage begin
+102, 104, 134, u
+102, 134, 166, u
+102, 166, 164, u
+164, 166, 134, u
+164, 134, 165, u
+165, 134, 167, u
+165, 167, 104, u
+104, 167, 134, u
+168, 18, 28, u
+168, 28, 169, u
+20, 14, 22, u
+22, 14, 24, u
+18, 30, 28, u
+18, 32, 30, u
+107, 135, 109, u
+107, 172, 135, u
+107, 170, 172, u
+170, 135, 172, u
+170, 171, 135, u
+171, 173, 135, u
+171, 109, 173, u
+109, 135, 173, u
+174, 29, 19, u
+174, 175, 29, u
+21, 23, 15, u
+23, 25, 15, u
+19, 29, 31, u
+19, 31, 33, u
+;crash_cage end
+contacters
+0
+1
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+96
+97
+98
+104
+105
+109
+110
+114
+115
+117
+118
+119
+120
+123
+124
+125
+126
+
+134
+135
+
+props
+;gauge_panel begin
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_cluster.mesh
+5, 9, 4, 0.147167, 0.987268, 0.663175, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
+add_animation 137.5, -270.0, 0.0, mode: x-rotation, source: speedo
+5, 9, 4, 0.147167, 0.814590, 0.663175, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
+add_animation 234.0, -270.0, 0.0, mode: x-rotation, source: tacho
+5, 9, 4, 0.154089, 1.073607, 0.635548, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
+add_animation 124.0, -124.0, 0.0, mode: x-rotation, source: fuel
+5, 9, 4, 0.154089, 0.728251, 0.635548, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
+add_animation 124.0, -124.0, 0.0, mode: x-rotation, source: temp
+;gauge_panel end
+5, 9, 4, 0.341237, 0.905850, 0.630411, 0.00, 0.00, 20.20, kurogane_f82_steeringwheel.mesh
+add_animation -450.0, 0.0, 0.0, mode: x-rotation, source: steeringwheel
+5, 9, 4, 0.308395, 0.515325, 0.346322, 0.00, 0.00, 0.00, kurogane_f82_gearlever.mesh
+add_animation 14.0, 0.0, 0.0, mode: z-rotation, source: shifterlin
+5, 9, 4, 0.041081, 0.963979, 0.404499, 0.00, 0.00, 0.00, kurogane_f82_pedal_brake.mesh
+add_animation 9.5, -10.0, 0.0, mode: z-rotation, source: brakes
+5, 9, 4, 0.126942, 0.776908, 0.085389, 0.00, 0.00, 0.00, kurogane_f82_pedal_gas.mesh
+add_animation 11.0, -11.5, 0.0, mode: z-rotation, source: accel
+
+videocamera
+25, 24, 15, -1, -1, 0.4186, 0.0841, -1.7984, -3.00, -9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_f82_mirror_left
+25, 24, 15, -1, -1, 0.4186, 0.0841, -0.0284, -3.00, 9, 0, 52, 160, 112, 0.12, 110, -1, -2, kurogane_f82_mirror_right
+25, 24, 15, -1, -1, 0.5060, 0.2558, -0.9132, -2.00, 2, 0, 26, 256, 64, 0.60, 150, -1, -2, kurogane_f82_mirror_inner
+
+flexbodies
+; ref, x, y, offsetx, offsety, offsetz, rotx, roty, rotz, mesh
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__licenseplate.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_bay__interior_carpet.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_bay__shadow.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__angel_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__blinker_l_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__blinker_l_ref2.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__blinker_r_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__blinker_r_ref2.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__brakelight_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__carbon.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__chrome.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__engine.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__headlight_reflector.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__highbeam_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__interior_liner.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__lamp_red.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__primary.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__taillight_ref.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__trim.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__blinker_l_ref.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__chrome.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__interior_black.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__leather.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__mirror_left.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__primary.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__trim.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__blinker_r_ref.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__chrome.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__interior_black.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__leather.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__mirror_right.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__primary.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__trim.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_floor__exhaust.mesh
+forset 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_floor__shadow.mesh
+forset 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__carbon.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__emblem.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__kidney.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__primary.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__shadow.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_front_bumper__trim.mesh
+forset 117, 118, 119, 120, 121, 122, 162
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_hood__primary.mesh
+forset 99, 129, 100, 96, 97, 98, 94, 131, 95
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__carbon.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__chrome.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__climate.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__interior_black.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__interior_carpet.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__interior_liner.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__leather.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__mirror_inner.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__screen.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_interior__trim.mesh
+forset 4-9, 14-19, 24-29, 36, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__carbon.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__chrome.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__primary.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__reflector_red.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__shadow.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_rear_bumper__trim.mesh
+forset 123, 124, 125, 126, 127, 128, 163
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_roof__carbon.mesh
+forset 24-31, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__brakelight_ref.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__chrome.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__emblem.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__lamp_red.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__primary.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__reverse_ref.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__taillight_ref.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__glass_amber.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__glass_red.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__lamp_glass.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_carbody__windows_glass.mesh
+forset 0-47, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 168, 169, 174, 175, 176, 177, 178
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_left__windows_glass.mesh
+forset 102, 103, 104, 105, 134, 164, 165, 166, 167
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_door_right__windows_glass.mesh
+forset 107, 108, 109, 110, 135, 170, 171, 172, 173
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__glass_red.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__lamp_glass.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_hood__carbon.mesh
+forset 99, 129, 100, 96, 97, 98, 94, 131, 95
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_trunk__carbon.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_roof__primary.mesh
+forset 24-31, 39-47
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_spoiler_lip__carbon.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_spoiler_gt__carbon.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_spoiler_gt__trim.mesh
+forset 112, 179, 113, 180, 181, 182, 114, 183, 115
+
+69, 72, 70, 0.0, 0.0, 0.0, 0.00, 0.00, 0.00, kurogane_f82_caliper_fl.mesh
+forset 68-73
+
+75, 78, 74, 0.0, 0.0, 0.0, 0.00, 0.00, 0.00, kurogane_f82_caliper_fr.mesh
+forset 74-79
+
+81, 84, 82, 0.0, 0.0, 0.0, 0.00, 0.00, 0.00, kurogane_f82_caliper_rl.mesh
+forset 80-85
+
+87, 90, 86, 0.0, 0.0, 0.0, 0.00, 0.00, 0.00, kurogane_f82_caliper_rr.mesh
+forset 86-91
+
+flares2
+22, 20, 23, 0.6583, 0.0804, 1.7825, f, -1, 0, 0.46 default
+22, 20, 23, 0.6583, 0.8406, 1.7825, f, -1, 0, 0.46 default
+22, 20, 23, 0.7677, 0.1427, 1.7201, h, -1, 0, 0.42 default
+22, 20, 23, 0.7677, 0.7652, 1.7201, h, -1, 0, 0.42 default
+22, 20, 23, 0.6205, 0.0605, 0.7224, l, -1, 300, 0.28 tracks/blinkflare
+22, 20, 23, 0.6205, 0.8651, 0.7224, r, -1, 300, 0.28 tracks/blinkflare
+22, 20, 23, 0.7300, 0.1121, 1.6461, s, -1, 0, 0.20 default
+22, 20, 23, 0.7300, 0.8003, 1.6461, s, -1, 0, 0.20 default
+30, 32, 31, 0.8248, 0.0694, -0.5934, t, -1, 0, 0.28 tracks/redflare
+30, 32, 31, 0.8248, 0.8316, -0.5934, t, -1, 0, 0.28 tracks/redflare
+30, 32, 31, 0.8913, 0.1607, -1.2095, b, -1, 0, 0.36 tracks/brakeflare
+30, 32, 31, 0.8913, 0.7324, -1.2095, b, -1, 0, 0.36 tracks/brakeflare
+30, 32, 31, 0.9167, 0.1962, -0.0244, R, -1, 0, 0.24 tracks/whiteflare
+30, 32, 31, 0.9167, 0.6938, -0.0244, R, -1, 0, 0.24 tracks/whiteflare
+30, 32, 31, 0.8033, 0.0813, 0.7419, l, -1, 300, 0.28 tracks/blinkflare
+30, 32, 31, 0.8033, 0.8223, 0.7419, r, -1, 300, 0.28 tracks/blinkflare
+30, 32, 31, -0.0956, 0.5057, 7.5575, b, -1, 0, 0.22 tracks/brakeflare
+
+materialflarebindings
+0, kurogane_f82_headlight_reflector
+2, kurogane_f82_highbeam_ref
+4, kurogane_f82_blinker_l_ref
+5, kurogane_f82_blinker_r_ref
+8, kurogane_f82_taillight_ref
+10, kurogane_f82_brakelight_ref
+12, kurogane_f82_reverse_ref
+14, kurogane_f82_blinker_l_ref2
+15, kurogane_f82_blinker_r_ref2
+
+position_nodes
+include 0-47
+
+end
+
+occupants
+version 1
+seat driver driver 0.180, 0.515, 0.371, 17, 0, 0.92
+wheel auto
+legs -0.410, 0.290, 0.466, -0.410, 0.290, 0.276
+pedals -0.575, 0.413, 0.253, -0.590, 0.436, 0.425
+seat front passenger 0.190, 0.515, -0.371, 21, 0, 0.92
+hands knees
+legs -0.410, 0.280, -0.286, -0.410, 0.280, -0.456
+seat rear_left passenger 1.020, 0.520, 0.330, 22, 0, 0.82
+hands knees
+legs 0.640, 0.270, 0.410, 0.640, 0.270, 0.250
+seat rear_right passenger 1.020, 0.520, -0.330, 22, 0, 0.82
+hands knees
+legs 0.640, 0.270, -0.250, 0.640, 0.270, -0.410
+end

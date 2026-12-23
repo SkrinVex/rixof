@@ -35,12 +35,13 @@ func _run() -> void:
 			var up: Vector3 = sim.get_vehicle_up()
 			var right := d.cross(up).normalized()
 			var vcs: Array = sim.get_videocameras_for(0)
-			var ok: bool = main._active_videocams.size() == 2
+			var ok: bool = main._active_videocams.size() == (3 if path.contains("_f82") else 2)
 			var note := ""
 			for r in main._active_videocams:
 				var vc: Dictionary = vcs[r.idx]
+				var inner := str(r.mat_name).ends_with("inner")
 				var side := -1.0 if str(r.mat_name).ends_with("left") else 1.0
-				if vc.forward.dot(-d) < 0.95 or vc.up.dot(up) < 0.95 or vc.forward.dot(right) * side < 0.05:
+				if vc.forward.dot(-d) < 0.95 or vc.up.dot(up) < 0.95 or (vc.forward.dot(right) * side < 0.05 and not inner):
 					note += " looks %s up %s;" % [vc.forward, vc.up]
 				if r.orig_mats.is_empty():
 					note += " no glass;"

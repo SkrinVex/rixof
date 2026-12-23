@@ -2303,6 +2303,8 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_on
 				want_on = beacon_on
 			elif role == "tail":
 				want_on = head_on or fog_on
+			elif role == "ignition":
+				want_on = has_pwr
 			# Real crash light failure: smashed lamp housings extinguish/flicker their lens mesh too!
 			var lamp_h := 1.0
 			if want_on and not is_gauge_or_dash:
@@ -2312,6 +2314,8 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_on
 					lamp_h = front_health
 				elif role in ["tail", "brake", "reverse"]:
 					lamp_h = rear_health
+				elif role == "ignition" and al.end != "":
+					lamp_h = front_health if al.end == "front" else rear_health
 				if lamp_h <= 0.05:
 					want_on = false
 			var want_energy := 0.0
@@ -2326,6 +2330,8 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_on
 					want_energy = 2.35 if high_on else 1.75
 				elif role == "reverse":
 					want_energy = 2.4
+				elif role == "ignition":
+					want_energy = al.energy
 				else:
 					want_energy = 1.85
 				want_energy *= lamp_h

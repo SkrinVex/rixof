@@ -4,7 +4,7 @@ extends SceneTree
 ##     RIXOF_TEST_PROFILE=1 godot4 --path godot_project -s res://tests/test_suspension_tuning.gd [-- more.truck ...]
 
 const CARS := ["vehicles/kurogane_s86/kurogane_s86_gt.truck", "vehicles/kurogane_k250/kurogane_k250_stock.truck",
-	"vehicles/kurogane_e36/kurogane_e36_street.truck", "official/vehicles/furgon4x4/field_1.truck", "official/vehicles/sever107/sever107.truck"]
+	"vehicles/kurogane_e36/kurogane_e36_street.truck", "vehicles/kurogane_f82/kurogane_f82_street.truck", "official/vehicles/furgon4x4/field_1.truck", "official/vehicles/sever107/sever107.truck"]
 const GarageSaves := preload("res://scripts/main/GarageSaves.gd")
 var failures := 0
 

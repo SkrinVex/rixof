@@ -320,17 +320,23 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         }
         if (bestOrtho == NODENUM_INVALID)
         {
-            // Fallback to closest third non-collinear node
-            bestDist = std::numeric_limits<float>::max();
-            for (NodeNum_t nid : nodeIndices)
+            // A long flat part (a door) may have no node at a good angle. The closest one that is not in line with the
+            // other two: three nodes in a row give no plane, and the normals of the vertex come out at random.
+            for (const float limit : {0.90f, 0.98f, 2.0f})
             {
-                if (nid == loc.ref || nid == loc.nx) continue;
-                float d2 = worldVert.squaredDistance(nodes[nid].AbsPosition);
-                if (d2 < bestDist)
+                bestDist = std::numeric_limits<float>::max();
+                for (NodeNum_t nid : nodeIndices)
                 {
-                    bestDist = d2;
-                    bestOrtho = nid;
+                    if (nid == loc.ref || nid == loc.nx) continue;
+                    const float d2 = worldVert.squaredDistance(nodes[nid].AbsPosition);
+                    const Vector3 vt = (nodes[nid].AbsPosition - nodes[loc.ref].AbsPosition).normalisedCopy();
+                    if (d2 < bestDist && std::fabs(vx.dotProduct(vt)) <= limit)
+                    {
+                        bestDist = d2;
+                        bestOrtho = nid;
+                    }
                 }
+                if (bestOrtho != NODENUM_INVALID) break;
             }
             if (bestOrtho == NODENUM_INVALID) bestOrtho = loc.nx;
         }

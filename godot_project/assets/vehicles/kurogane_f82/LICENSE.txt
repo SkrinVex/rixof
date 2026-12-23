@@ -1,0 +1,13 @@
+Kurogane F82 — Rixof Vehicle Pack
+=================================
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Attribution:
+- Body, cabin and wheels: "BMW M4 F82" by 3D Cars Studio (3DC_STUDIO on Sketchfab), CC-BY-4.0
+  https://sketchfab.com/3d-models/bmw-m4-f82-5d392c37794441d19c65fb1a5acbb19e
+  modified by Rixof Team (logos, badges and lettering removed, simplified, split into opening panels, lamps
+  separated, mirror glass, instrument panel, engine bay and boot added, new materials and textures).
+- Optional rims and the GT wing: from the Kurogane S13, see its LICENSE.txt.
+- Engine audio: qopsinonstudios (CC0 / CC-BY), changed by Rixof Team.
+- Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

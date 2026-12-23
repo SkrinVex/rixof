@@ -74,7 +74,7 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun.directional_shadow_max_distance = 52.0
 		sun.shadow_bias = 0.16
-		sun.shadow_normal_bias = 2.0
+		sun.shadow_normal_bias = 3.5  # below ~3 sloped panels (bonnets, roofs) show shadow stripes
 		env.ambient_light_color = Color(0.54, 0.60, 0.72)
 		env.ambient_light_sky_contribution = 0.54
 		env.ambient_light_energy = 0.48
@@ -127,7 +127,7 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		sun.directional_shadow_blend_splits = true
 		sun.directional_shadow_max_distance = 85.0
 		sun.shadow_bias = 0.12
-		sun.shadow_normal_bias = 1.8
+		sun.shadow_normal_bias = 3.5
 		env.ambient_light_color = amb_col
 		env.ambient_light_sky_contribution = 0.48
 		env.ambient_light_energy = 0.44
@@ -165,7 +165,7 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 		sun.directional_shadow_blend_splits = true
 		sun.directional_shadow_max_distance = 75.0
 		sun.shadow_bias = 0.12
-		sun.shadow_normal_bias = 1.8
+		sun.shadow_normal_bias = 3.5
 		env.ambient_light_color = Color(0.56, 0.62, 0.72)
 		env.ambient_light_sky_contribution = 0.56
 		env.ambient_light_energy = 0.40

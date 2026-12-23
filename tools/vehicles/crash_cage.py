@@ -372,7 +372,8 @@ def main():
                (lidg[1], 37), (lidg[1], 30), (lidg[1], 31)])
     if not overlay: out.append("detacher_group 0")
     defaults(16000, 130000, k=1050000, d=360, plastic=.05)
-    beams([(32, lidg[6]), (33, lidg[8]), (38, lidg[7])], "is, 60")
+    # a corner below its support would press against it all the way up
+    beams([(i, j) for i, j in ((32, lidg[6]), (33, lidg[8]), (38, lidg[7])) if P[j][1] > P[i][1]], "is, 60")
 
     out.append("; what is under the lid")
     defaults(W * 1.5, 130000, k=700000, d=300, plastic=.2)

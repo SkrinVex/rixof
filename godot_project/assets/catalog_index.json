@@ -19,6 +19,11 @@
       "id": "kurogane_e36",
       "dir": "res://assets/vehicles/kurogane_e36",
       "manifest": "res://assets/vehicles/kurogane_e36/vehicle.json"
+    },
+    {
+      "id": "kurogane_f82",
+      "dir": "res://assets/vehicles/kurogane_f82",
+      "manifest": "res://assets/vehicles/kurogane_f82/vehicle.json"
     }
   ],
   "terrains": [

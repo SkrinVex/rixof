@@ -1,0 +1,1236 @@
+{
+ "id": "kurogane_f82",
+ "name": "Kurogane F82",
+ "category": "vehicle",
+ "author": "Rixof Team (3D Base: 3D Cars Studio, CC-BY-4.0)",
+ "license": "CC-BY-4.0",
+ "description": "Two-door coupe with a twin-turbo straight six and rear-wheel drive. Angel eyes, full lighting, a detailed cabin with live gauges, three live mirrors, opening doors, hood and boot, exchangeable parts and soft-body crumple zones.",
+ "description_ru": "Двухдверное купе с битурбо-шестёркой и задним приводом. Ангельские глазки, полный свет, подробный салон с живыми приборами, три живых зеркала, открываются двери, капот и багажник, сменные детали и зоны деформации.",
+ "truck_file": "kurogane_f82_street.truck",
+ "preview": "preview.png",
+ "has_flexbodies": true,
+ "meshes": [
+  "kurogane_f82_bay__interior_carpet.mesh",
+  "kurogane_f82_bay__shadow.mesh",
+  "kurogane_f82_caliper_fl.mesh",
+  "kurogane_f82_caliper_fr.mesh",
+  "kurogane_f82_caliper_rl.mesh",
+  "kurogane_f82_caliper_rr.mesh",
+  "kurogane_f82_carbody__angel_ref.mesh",
+  "kurogane_f82_carbody__blinker_l_ref.mesh",
+  "kurogane_f82_carbody__blinker_l_ref2.mesh",
+  "kurogane_f82_carbody__blinker_r_ref.mesh",
+  "kurogane_f82_carbody__blinker_r_ref2.mesh",
+  "kurogane_f82_carbody__brakelight_ref.mesh",
+  "kurogane_f82_carbody__carbon.mesh",
+  "kurogane_f82_carbody__chrome.mesh",
+  "kurogane_f82_carbody__engine.mesh",
+  "kurogane_f82_carbody__glass_amber.mesh",
+  "kurogane_f82_carbody__glass_red.mesh",
+  "kurogane_f82_carbody__headlight_reflector.mesh",
+  "kurogane_f82_carbody__highbeam_ref.mesh",
+  "kurogane_f82_carbody__interior_liner.mesh",
+  "kurogane_f82_carbody__lamp_glass.mesh",
+  "kurogane_f82_carbody__lamp_red.mesh",
+  "kurogane_f82_carbody__primary.mesh",
+  "kurogane_f82_carbody__taillight_ref.mesh",
+  "kurogane_f82_carbody__trim.mesh",
+  "kurogane_f82_carbody__windows_glass.mesh",
+  "kurogane_f82_cluster.mesh",
+  "kurogane_f82_door_left__blinker_l_ref.mesh",
+  "kurogane_f82_door_left__chrome.mesh",
+  "kurogane_f82_door_left__interior_black.mesh",
+  "kurogane_f82_door_left__leather.mesh",
+  "kurogane_f82_door_left__mirror_left.mesh",
+  "kurogane_f82_door_left__primary.mesh",
+  "kurogane_f82_door_left__trim.mesh",
+  "kurogane_f82_door_left__windows_glass.mesh",
+  "kurogane_f82_door_right__blinker_r_ref.mesh",
+  "kurogane_f82_door_right__chrome.mesh",
+  "kurogane_f82_door_right__interior_black.mesh",
+  "kurogane_f82_door_right__leather.mesh",
+  "kurogane_f82_door_right__mirror_right.mesh",
+  "kurogane_f82_door_right__primary.mesh",
+  "kurogane_f82_door_right__trim.mesh",
+  "kurogane_f82_door_right__windows_glass.mesh",
+  "kurogane_f82_floor__exhaust.mesh",
+  "kurogane_f82_floor__shadow.mesh",
+  "kurogane_f82_front_bumper__carbon.mesh",
+  "kurogane_f82_front_bumper__emblem.mesh",
+  "kurogane_f82_front_bumper__kidney.mesh",
+  "kurogane_f82_front_bumper__primary.mesh",
+  "kurogane_f82_front_bumper__shadow.mesh",
+  "kurogane_f82_front_bumper__trim.mesh",
+  "kurogane_f82_gearlever.mesh",
+  "kurogane_f82_hood__carbon.mesh",
+  "kurogane_f82_hood__primary.mesh",
+  "kurogane_f82_interior__carbon.mesh",
+  "kurogane_f82_interior__chrome.mesh",
+  "kurogane_f82_interior__climate.mesh",
+  "kurogane_f82_interior__interior_black.mesh",
+  "kurogane_f82_interior__interior_carpet.mesh",
+  "kurogane_f82_interior__interior_liner.mesh",
+  "kurogane_f82_interior__leather.mesh",
+  "kurogane_f82_interior__mirror_inner.mesh",
+  "kurogane_f82_interior__screen.mesh",
+  "kurogane_f82_interior__trim.mesh",
+  "kurogane_f82_needle_large.mesh",
+  "kurogane_f82_needle_small.mesh",
+  "kurogane_f82_pedal_brake.mesh",
+  "kurogane_f82_pedal_gas.mesh",
+  "kurogane_f82_rear_bumper__carbon.mesh",
+  "kurogane_f82_rear_bumper__chrome.mesh",
+  "kurogane_f82_rear_bumper__primary.mesh",
+  "kurogane_f82_rear_bumper__reflector_red.mesh",
+  "kurogane_f82_rear_bumper__shadow.mesh",
+  "kurogane_f82_rear_bumper__trim.mesh",
+  "kurogane_f82_roof__carbon.mesh",
+  "kurogane_f82_roof__primary.mesh",
+  "kurogane_f82_spoiler_gt__carbon.mesh",
+  "kurogane_f82_spoiler_gt__trim.mesh",
+  "kurogane_f82_spoiler_lip__carbon.mesh",
+  "kurogane_f82_steeringwheel.mesh",
+  "kurogane_f82_trunk__brakelight_ref.mesh",
+  "kurogane_f82_trunk__carbon.mesh",
+  "kurogane_f82_trunk__chrome.mesh",
+  "kurogane_f82_trunk__emblem.mesh",
+  "kurogane_f82_trunk__glass_red.mesh",
+  "kurogane_f82_trunk__lamp_glass.mesh",
+  "kurogane_f82_trunk__lamp_red.mesh",
+  "kurogane_f82_trunk__licenseplate.mesh",
+  "kurogane_f82_trunk__primary.mesh",
+  "kurogane_f82_trunk__reverse_ref.mesh",
+  "kurogane_f82_trunk__taillight_ref.mesh",
+  "kurogane_f82_wheel.mesh",
+  "kurogane_f82_wheel_black.mesh",
+  "kurogane_f82_wheel_five.mesh",
+  "kurogane_f82_wheel_gold.mesh",
+  "kurogane_f82_wheel_mesh.mesh",
+  "kurogane_f82_wheel_six.mesh",
+  "kurogane_f82_wheel_split.mesh"
+ ],
+ "engine_type": "Gasoline 3.0L Twin-Turbo Inline-6",
+ "engine_type_ru": "Бензин 3.0 л, рядная шестёрка, битурбо",
+ "drivetrain": "RWD",
+ "torque_nm": 550,
+ "idle_rpm": 850,
+ "max_rpm": 7600,
+ "gears": 7,
+ "est_top_speed_kmh": 290,
+ "approx_mass_kg": 1570,
+ "node_count": 137,
+ "beam_count": 689,
+ "command_count": 5,
+ "cam_dist": 5.6,
+ "cam_height": 1.55,
+ "default_overlay": 2,
+ "extra_materials": {
+  "kurogane_f82_chrome": {
+   "env_chrome": true,
+   "diffuse": [
+    0.8,
+    0.82,
+    0.85,
+    1
+   ],
+   "double_sided": true
+  }
+ },
+ "sounds": {
+  "engine": {
+   "pitch_source": "engine_rpm",
+   "pitch_factors": [
+    0.0,
+    0.95
+   ],
+   "gain_source": "injector_ratio",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 1567.0,
+     "file": "kurogane_f82_six_low.ogg"
+    },
+    {
+     "ref_pitch": 2767.0,
+     "file": "kurogane_f82_six_high.ogg"
+    }
+   ],
+   "start_sound": null
+  },
+  "starter": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_f82_starter.ogg"
+   }
+  },
+  "skid": {
+   "pitch_source": "screetch",
+   "pitch_factors": [
+    1.0,
+    0.15
+   ],
+   "gain_source": "screetch",
+   "gain_factors": [
+    0.0,
+    0.18
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 1.0,
+    "file": "kurogane_f82_skid.wav"
+   }
+  },
+  "wind": {
+   "pitch_source": "air_speed_knots",
+   "pitch_factors": [
+    0.02,
+    0.6
+   ],
+   "gain_source": "air_speed_knots",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_f82_wind.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "rollin": {
+   "pitch_source": "wheel_speed_kmph",
+   "pitch_factors": [
+    30.0,
+    0.2
+   ],
+   "gain_source": "wheel_speed_kmph",
+   "gain_factors": [
+    0.0,
+    0.003
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 60.0,
+     "file": "kurogane_f82_rollin.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "break": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "break",
+   "gain_factors": [
+    0.15,
+    0.015
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_f82_break.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "shift": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.22,
+    0.3
+   ],
+   "sounds": [],
+   "start_sound": {
+    "ref_pitch": 0.0,
+    "file": "kurogane_f82_shift.wav"
+   }
+  },
+  "horn": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.25,
+    0.35
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_f82_horn.wav"
+    }
+   ],
+   "start_sound": null
+  },
+  "hydraulics": {
+   "pitch_source": "",
+   "pitch_factors": [
+    0.0,
+    1.0
+   ],
+   "gain_source": "",
+   "gain_factors": [
+    0.35,
+    0.45
+   ],
+   "sounds": [
+    {
+     "ref_pitch": 0.0,
+     "file": "kurogane_f82_headlights.ogg"
+    }
+   ],
+   "start_sound": null
+  }
+ },
+ "configs": [
+  {
+   "id": "kurogane_f82_street",
+   "name": "Kurogane F82 Street",
+   "category": "vehicle",
+   "description": "431 hp twin-turbo inline-six • 550 Nm • 7-speed dual clutch • ABS & TC • Angel eyes",
+   "description_ru": "Битурбо, рядная шестёрка, 431 л.с. • 550 Н·м • 7-ступенчатый робот • ABS и TC • Ангельские глазки",
+   "truck_file": "kurogane_f82_street.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_f82_bay__interior_carpet.mesh",
+    "kurogane_f82_bay__shadow.mesh",
+    "kurogane_f82_caliper_fl.mesh",
+    "kurogane_f82_caliper_fr.mesh",
+    "kurogane_f82_caliper_rl.mesh",
+    "kurogane_f82_caliper_rr.mesh",
+    "kurogane_f82_carbody__angel_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref2.mesh",
+    "kurogane_f82_carbody__blinker_r_ref.mesh",
+    "kurogane_f82_carbody__blinker_r_ref2.mesh",
+    "kurogane_f82_carbody__brakelight_ref.mesh",
+    "kurogane_f82_carbody__carbon.mesh",
+    "kurogane_f82_carbody__chrome.mesh",
+    "kurogane_f82_carbody__engine.mesh",
+    "kurogane_f82_carbody__glass_amber.mesh",
+    "kurogane_f82_carbody__glass_red.mesh",
+    "kurogane_f82_carbody__headlight_reflector.mesh",
+    "kurogane_f82_carbody__highbeam_ref.mesh",
+    "kurogane_f82_carbody__interior_liner.mesh",
+    "kurogane_f82_carbody__lamp_glass.mesh",
+    "kurogane_f82_carbody__lamp_red.mesh",
+    "kurogane_f82_carbody__primary.mesh",
+    "kurogane_f82_carbody__taillight_ref.mesh",
+    "kurogane_f82_carbody__trim.mesh",
+    "kurogane_f82_carbody__windows_glass.mesh",
+    "kurogane_f82_cluster.mesh",
+    "kurogane_f82_door_left__blinker_l_ref.mesh",
+    "kurogane_f82_door_left__chrome.mesh",
+    "kurogane_f82_door_left__interior_black.mesh",
+    "kurogane_f82_door_left__leather.mesh",
+    "kurogane_f82_door_left__mirror_left.mesh",
+    "kurogane_f82_door_left__primary.mesh",
+    "kurogane_f82_door_left__trim.mesh",
+    "kurogane_f82_door_left__windows_glass.mesh",
+    "kurogane_f82_door_right__blinker_r_ref.mesh",
+    "kurogane_f82_door_right__chrome.mesh",
+    "kurogane_f82_door_right__interior_black.mesh",
+    "kurogane_f82_door_right__leather.mesh",
+    "kurogane_f82_door_right__mirror_right.mesh",
+    "kurogane_f82_door_right__primary.mesh",
+    "kurogane_f82_door_right__trim.mesh",
+    "kurogane_f82_door_right__windows_glass.mesh",
+    "kurogane_f82_floor__exhaust.mesh",
+    "kurogane_f82_floor__shadow.mesh",
+    "kurogane_f82_front_bumper__carbon.mesh",
+    "kurogane_f82_front_bumper__emblem.mesh",
+    "kurogane_f82_front_bumper__kidney.mesh",
+    "kurogane_f82_front_bumper__primary.mesh",
+    "kurogane_f82_front_bumper__shadow.mesh",
+    "kurogane_f82_front_bumper__trim.mesh",
+    "kurogane_f82_gearlever.mesh",
+    "kurogane_f82_hood__carbon.mesh",
+    "kurogane_f82_hood__primary.mesh",
+    "kurogane_f82_interior__carbon.mesh",
+    "kurogane_f82_interior__chrome.mesh",
+    "kurogane_f82_interior__climate.mesh",
+    "kurogane_f82_interior__interior_black.mesh",
+    "kurogane_f82_interior__interior_carpet.mesh",
+    "kurogane_f82_interior__interior_liner.mesh",
+    "kurogane_f82_interior__leather.mesh",
+    "kurogane_f82_interior__mirror_inner.mesh",
+    "kurogane_f82_interior__screen.mesh",
+    "kurogane_f82_interior__trim.mesh",
+    "kurogane_f82_needle_large.mesh",
+    "kurogane_f82_needle_small.mesh",
+    "kurogane_f82_pedal_brake.mesh",
+    "kurogane_f82_pedal_gas.mesh",
+    "kurogane_f82_rear_bumper__carbon.mesh",
+    "kurogane_f82_rear_bumper__chrome.mesh",
+    "kurogane_f82_rear_bumper__primary.mesh",
+    "kurogane_f82_rear_bumper__reflector_red.mesh",
+    "kurogane_f82_rear_bumper__shadow.mesh",
+    "kurogane_f82_rear_bumper__trim.mesh",
+    "kurogane_f82_roof__carbon.mesh",
+    "kurogane_f82_roof__primary.mesh",
+    "kurogane_f82_spoiler_gt__carbon.mesh",
+    "kurogane_f82_spoiler_gt__trim.mesh",
+    "kurogane_f82_spoiler_lip__carbon.mesh",
+    "kurogane_f82_steeringwheel.mesh",
+    "kurogane_f82_trunk__brakelight_ref.mesh",
+    "kurogane_f82_trunk__carbon.mesh",
+    "kurogane_f82_trunk__chrome.mesh",
+    "kurogane_f82_trunk__emblem.mesh",
+    "kurogane_f82_trunk__glass_red.mesh",
+    "kurogane_f82_trunk__lamp_glass.mesh",
+    "kurogane_f82_trunk__lamp_red.mesh",
+    "kurogane_f82_trunk__licenseplate.mesh",
+    "kurogane_f82_trunk__primary.mesh",
+    "kurogane_f82_trunk__reverse_ref.mesh",
+    "kurogane_f82_trunk__taillight_ref.mesh",
+    "kurogane_f82_wheel.mesh",
+    "kurogane_f82_wheel_black.mesh",
+    "kurogane_f82_wheel_five.mesh",
+    "kurogane_f82_wheel_gold.mesh",
+    "kurogane_f82_wheel_mesh.mesh",
+    "kurogane_f82_wheel_six.mesh",
+    "kurogane_f82_wheel_split.mesh"
+   ],
+   "engine_type": "Gasoline 3.0L Twin-Turbo Inline-6",
+   "engine_type_ru": "Бензин 3.0 л, рядная шестёрка, битурбо",
+   "drivetrain": "RWD",
+   "torque_nm": 550,
+   "idle_rpm": 850,
+   "max_rpm": 7600,
+   "gears": 7,
+   "est_top_speed_kmh": 290,
+   "approx_mass_kg": 1570,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.6,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_f82_chrome": {
+     "env_chrome": true,
+     "diffuse": [
+      0.8,
+      0.82,
+      0.85,
+      1
+     ],
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 1567.0,
+       "file": "kurogane_f82_six_low.ogg"
+      },
+      {
+       "ref_pitch": 2767.0,
+       "file": "kurogane_f82_six_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_f82_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   }
+  },
+  {
+   "id": "kurogane_f82_clubsport",
+   "name": "Kurogane F82 Clubsport",
+   "category": "vehicle",
+   "description": "470 hp • 600 Nm • Stiff suspension • Carbon hood, roof and boot lid",
+   "description_ru": "470 л.с. • 600 Н·м • Жёсткая подвеска • Карбоновые капот, крыша и багажник",
+   "truck_file": "kurogane_f82_clubsport.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_f82_bay__interior_carpet.mesh",
+    "kurogane_f82_bay__shadow.mesh",
+    "kurogane_f82_caliper_fl.mesh",
+    "kurogane_f82_caliper_fr.mesh",
+    "kurogane_f82_caliper_rl.mesh",
+    "kurogane_f82_caliper_rr.mesh",
+    "kurogane_f82_carbody__angel_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref2.mesh",
+    "kurogane_f82_carbody__blinker_r_ref.mesh",
+    "kurogane_f82_carbody__blinker_r_ref2.mesh",
+    "kurogane_f82_carbody__brakelight_ref.mesh",
+    "kurogane_f82_carbody__carbon.mesh",
+    "kurogane_f82_carbody__chrome.mesh",
+    "kurogane_f82_carbody__engine.mesh",
+    "kurogane_f82_carbody__glass_amber.mesh",
+    "kurogane_f82_carbody__glass_red.mesh",
+    "kurogane_f82_carbody__headlight_reflector.mesh",
+    "kurogane_f82_carbody__highbeam_ref.mesh",
+    "kurogane_f82_carbody__interior_liner.mesh",
+    "kurogane_f82_carbody__lamp_glass.mesh",
+    "kurogane_f82_carbody__lamp_red.mesh",
+    "kurogane_f82_carbody__primary.mesh",
+    "kurogane_f82_carbody__taillight_ref.mesh",
+    "kurogane_f82_carbody__trim.mesh",
+    "kurogane_f82_carbody__windows_glass.mesh",
+    "kurogane_f82_cluster.mesh",
+    "kurogane_f82_door_left__blinker_l_ref.mesh",
+    "kurogane_f82_door_left__chrome.mesh",
+    "kurogane_f82_door_left__interior_black.mesh",
+    "kurogane_f82_door_left__leather.mesh",
+    "kurogane_f82_door_left__mirror_left.mesh",
+    "kurogane_f82_door_left__primary.mesh",
+    "kurogane_f82_door_left__trim.mesh",
+    "kurogane_f82_door_left__windows_glass.mesh",
+    "kurogane_f82_door_right__blinker_r_ref.mesh",
+    "kurogane_f82_door_right__chrome.mesh",
+    "kurogane_f82_door_right__interior_black.mesh",
+    "kurogane_f82_door_right__leather.mesh",
+    "kurogane_f82_door_right__mirror_right.mesh",
+    "kurogane_f82_door_right__primary.mesh",
+    "kurogane_f82_door_right__trim.mesh",
+    "kurogane_f82_door_right__windows_glass.mesh",
+    "kurogane_f82_floor__exhaust.mesh",
+    "kurogane_f82_floor__shadow.mesh",
+    "kurogane_f82_front_bumper__carbon.mesh",
+    "kurogane_f82_front_bumper__emblem.mesh",
+    "kurogane_f82_front_bumper__kidney.mesh",
+    "kurogane_f82_front_bumper__primary.mesh",
+    "kurogane_f82_front_bumper__shadow.mesh",
+    "kurogane_f82_front_bumper__trim.mesh",
+    "kurogane_f82_gearlever.mesh",
+    "kurogane_f82_hood__carbon.mesh",
+    "kurogane_f82_hood__primary.mesh",
+    "kurogane_f82_interior__carbon.mesh",
+    "kurogane_f82_interior__chrome.mesh",
+    "kurogane_f82_interior__climate.mesh",
+    "kurogane_f82_interior__interior_black.mesh",
+    "kurogane_f82_interior__interior_carpet.mesh",
+    "kurogane_f82_interior__interior_liner.mesh",
+    "kurogane_f82_interior__leather.mesh",
+    "kurogane_f82_interior__mirror_inner.mesh",
+    "kurogane_f82_interior__screen.mesh",
+    "kurogane_f82_interior__trim.mesh",
+    "kurogane_f82_needle_large.mesh",
+    "kurogane_f82_needle_small.mesh",
+    "kurogane_f82_pedal_brake.mesh",
+    "kurogane_f82_pedal_gas.mesh",
+    "kurogane_f82_rear_bumper__carbon.mesh",
+    "kurogane_f82_rear_bumper__chrome.mesh",
+    "kurogane_f82_rear_bumper__primary.mesh",
+    "kurogane_f82_rear_bumper__reflector_red.mesh",
+    "kurogane_f82_rear_bumper__shadow.mesh",
+    "kurogane_f82_rear_bumper__trim.mesh",
+    "kurogane_f82_roof__carbon.mesh",
+    "kurogane_f82_roof__primary.mesh",
+    "kurogane_f82_spoiler_gt__carbon.mesh",
+    "kurogane_f82_spoiler_gt__trim.mesh",
+    "kurogane_f82_spoiler_lip__carbon.mesh",
+    "kurogane_f82_steeringwheel.mesh",
+    "kurogane_f82_trunk__brakelight_ref.mesh",
+    "kurogane_f82_trunk__carbon.mesh",
+    "kurogane_f82_trunk__chrome.mesh",
+    "kurogane_f82_trunk__emblem.mesh",
+    "kurogane_f82_trunk__glass_red.mesh",
+    "kurogane_f82_trunk__lamp_glass.mesh",
+    "kurogane_f82_trunk__lamp_red.mesh",
+    "kurogane_f82_trunk__licenseplate.mesh",
+    "kurogane_f82_trunk__primary.mesh",
+    "kurogane_f82_trunk__reverse_ref.mesh",
+    "kurogane_f82_trunk__taillight_ref.mesh",
+    "kurogane_f82_wheel.mesh",
+    "kurogane_f82_wheel_black.mesh",
+    "kurogane_f82_wheel_five.mesh",
+    "kurogane_f82_wheel_gold.mesh",
+    "kurogane_f82_wheel_mesh.mesh",
+    "kurogane_f82_wheel_six.mesh",
+    "kurogane_f82_wheel_split.mesh"
+   ],
+   "engine_type": "Gasoline 3.0L Twin-Turbo Inline-6",
+   "engine_type_ru": "Бензин 3.0 л, рядная шестёрка, битурбо",
+   "drivetrain": "RWD",
+   "torque_nm": 600,
+   "idle_rpm": 850,
+   "max_rpm": 7600,
+   "gears": 7,
+   "est_top_speed_kmh": 295,
+   "approx_mass_kg": 1570,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.6,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_f82_chrome": {
+     "env_chrome": true,
+     "diffuse": [
+      0.8,
+      0.82,
+      0.85,
+      1
+     ],
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 1567.0,
+       "file": "kurogane_f82_six_low.ogg"
+      },
+      {
+       "ref_pitch": 2767.0,
+       "file": "kurogane_f82_six_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_f82_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   }
+  },
+  {
+   "id": "kurogane_f82_drift",
+   "name": "Kurogane F82 Drift",
+   "category": "vehicle",
+   "description": "560 hp • 720 Nm • Locked differential • Large steering angle • GT wing",
+   "description_ru": "560 л.с. • 720 Н·м • Заблокированный дифференциал • Большой выворот • Крыло GT",
+   "truck_file": "kurogane_f82_drift.truck",
+   "preview": "preview.png",
+   "has_flexbodies": true,
+   "meshes": [
+    "kurogane_f82_bay__interior_carpet.mesh",
+    "kurogane_f82_bay__shadow.mesh",
+    "kurogane_f82_caliper_fl.mesh",
+    "kurogane_f82_caliper_fr.mesh",
+    "kurogane_f82_caliper_rl.mesh",
+    "kurogane_f82_caliper_rr.mesh",
+    "kurogane_f82_carbody__angel_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref.mesh",
+    "kurogane_f82_carbody__blinker_l_ref2.mesh",
+    "kurogane_f82_carbody__blinker_r_ref.mesh",
+    "kurogane_f82_carbody__blinker_r_ref2.mesh",
+    "kurogane_f82_carbody__brakelight_ref.mesh",
+    "kurogane_f82_carbody__carbon.mesh",
+    "kurogane_f82_carbody__chrome.mesh",
+    "kurogane_f82_carbody__engine.mesh",
+    "kurogane_f82_carbody__glass_amber.mesh",
+    "kurogane_f82_carbody__glass_red.mesh",
+    "kurogane_f82_carbody__headlight_reflector.mesh",
+    "kurogane_f82_carbody__highbeam_ref.mesh",
+    "kurogane_f82_carbody__interior_liner.mesh",
+    "kurogane_f82_carbody__lamp_glass.mesh",
+    "kurogane_f82_carbody__lamp_red.mesh",
+    "kurogane_f82_carbody__primary.mesh",
+    "kurogane_f82_carbody__taillight_ref.mesh",
+    "kurogane_f82_carbody__trim.mesh",
+    "kurogane_f82_carbody__windows_glass.mesh",
+    "kurogane_f82_cluster.mesh",
+    "kurogane_f82_door_left__blinker_l_ref.mesh",
+    "kurogane_f82_door_left__chrome.mesh",
+    "kurogane_f82_door_left__interior_black.mesh",
+    "kurogane_f82_door_left__leather.mesh",
+    "kurogane_f82_door_left__mirror_left.mesh",
+    "kurogane_f82_door_left__primary.mesh",
+    "kurogane_f82_door_left__trim.mesh",
+    "kurogane_f82_door_left__windows_glass.mesh",
+    "kurogane_f82_door_right__blinker_r_ref.mesh",
+    "kurogane_f82_door_right__chrome.mesh",
+    "kurogane_f82_door_right__interior_black.mesh",
+    "kurogane_f82_door_right__leather.mesh",
+    "kurogane_f82_door_right__mirror_right.mesh",
+    "kurogane_f82_door_right__primary.mesh",
+    "kurogane_f82_door_right__trim.mesh",
+    "kurogane_f82_door_right__windows_glass.mesh",
+    "kurogane_f82_floor__exhaust.mesh",
+    "kurogane_f82_floor__shadow.mesh",
+    "kurogane_f82_front_bumper__carbon.mesh",
+    "kurogane_f82_front_bumper__emblem.mesh",
+    "kurogane_f82_front_bumper__kidney.mesh",
+    "kurogane_f82_front_bumper__primary.mesh",
+    "kurogane_f82_front_bumper__shadow.mesh",
+    "kurogane_f82_front_bumper__trim.mesh",
+    "kurogane_f82_gearlever.mesh",
+    "kurogane_f82_hood__carbon.mesh",
+    "kurogane_f82_hood__primary.mesh",
+    "kurogane_f82_interior__carbon.mesh",
+    "kurogane_f82_interior__chrome.mesh",
+    "kurogane_f82_interior__climate.mesh",
+    "kurogane_f82_interior__interior_black.mesh",
+    "kurogane_f82_interior__interior_carpet.mesh",
+    "kurogane_f82_interior__interior_liner.mesh",
+    "kurogane_f82_interior__leather.mesh",
+    "kurogane_f82_interior__mirror_inner.mesh",
+    "kurogane_f82_interior__screen.mesh",
+    "kurogane_f82_interior__trim.mesh",
+    "kurogane_f82_needle_large.mesh",
+    "kurogane_f82_needle_small.mesh",
+    "kurogane_f82_pedal_brake.mesh",
+    "kurogane_f82_pedal_gas.mesh",
+    "kurogane_f82_rear_bumper__carbon.mesh",
+    "kurogane_f82_rear_bumper__chrome.mesh",
+    "kurogane_f82_rear_bumper__primary.mesh",
+    "kurogane_f82_rear_bumper__reflector_red.mesh",
+    "kurogane_f82_rear_bumper__shadow.mesh",
+    "kurogane_f82_rear_bumper__trim.mesh",
+    "kurogane_f82_roof__carbon.mesh",
+    "kurogane_f82_roof__primary.mesh",
+    "kurogane_f82_spoiler_gt__carbon.mesh",
+    "kurogane_f82_spoiler_gt__trim.mesh",
+    "kurogane_f82_spoiler_lip__carbon.mesh",
+    "kurogane_f82_steeringwheel.mesh",
+    "kurogane_f82_trunk__brakelight_ref.mesh",
+    "kurogane_f82_trunk__carbon.mesh",
+    "kurogane_f82_trunk__chrome.mesh",
+    "kurogane_f82_trunk__emblem.mesh",
+    "kurogane_f82_trunk__glass_red.mesh",
+    "kurogane_f82_trunk__lamp_glass.mesh",
+    "kurogane_f82_trunk__lamp_red.mesh",
+    "kurogane_f82_trunk__licenseplate.mesh",
+    "kurogane_f82_trunk__primary.mesh",
+    "kurogane_f82_trunk__reverse_ref.mesh",
+    "kurogane_f82_trunk__taillight_ref.mesh",
+    "kurogane_f82_wheel.mesh",
+    "kurogane_f82_wheel_black.mesh",
+    "kurogane_f82_wheel_five.mesh",
+    "kurogane_f82_wheel_gold.mesh",
+    "kurogane_f82_wheel_mesh.mesh",
+    "kurogane_f82_wheel_six.mesh",
+    "kurogane_f82_wheel_split.mesh"
+   ],
+   "engine_type": "Gasoline 3.0L Twin-Turbo Inline-6",
+   "engine_type_ru": "Бензин 3.0 л, рядная шестёрка, битурбо",
+   "drivetrain": "RWD",
+   "torque_nm": 720,
+   "idle_rpm": 850,
+   "max_rpm": 7800,
+   "gears": 6,
+   "est_top_speed_kmh": 270,
+   "approx_mass_kg": 1570,
+   "node_count": 137,
+   "beam_count": 689,
+   "command_count": 5,
+   "cam_dist": 5.6,
+   "cam_height": 1.55,
+   "default_overlay": 2,
+   "extra_materials": {
+    "kurogane_f82_chrome": {
+     "env_chrome": true,
+     "diffuse": [
+      0.8,
+      0.82,
+      0.85,
+      1
+     ],
+     "double_sided": true
+    }
+   },
+   "sounds": {
+    "engine": {
+     "pitch_source": "engine_rpm",
+     "pitch_factors": [
+      0.0,
+      0.95
+     ],
+     "gain_source": "injector_ratio",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 1567.0,
+       "file": "kurogane_f82_six_low.ogg"
+      },
+      {
+       "ref_pitch": 2767.0,
+       "file": "kurogane_f82_six_high.ogg"
+      }
+     ],
+     "start_sound": null
+    },
+    "starter": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_starter.ogg"
+     }
+    },
+    "skid": {
+     "pitch_source": "screetch",
+     "pitch_factors": [
+      1.0,
+      0.15
+     ],
+     "gain_source": "screetch",
+     "gain_factors": [
+      0.0,
+      0.18
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 1.0,
+      "file": "kurogane_f82_skid.wav"
+     }
+    },
+    "wind": {
+     "pitch_source": "air_speed_knots",
+     "pitch_factors": [
+      0.02,
+      0.6
+     ],
+     "gain_source": "air_speed_knots",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_wind.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "rollin": {
+     "pitch_source": "wheel_speed_kmph",
+     "pitch_factors": [
+      30.0,
+      0.2
+     ],
+     "gain_source": "wheel_speed_kmph",
+     "gain_factors": [
+      0.0,
+      0.003
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 60.0,
+       "file": "kurogane_f82_rollin.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "break": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "break",
+     "gain_factors": [
+      0.15,
+      0.015
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_break.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "shift": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.22,
+      0.3
+     ],
+     "sounds": [],
+     "start_sound": {
+      "ref_pitch": 0.0,
+      "file": "kurogane_f82_shift.wav"
+     }
+    },
+    "horn": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.25,
+      0.35
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_horn.wav"
+      }
+     ],
+     "start_sound": null
+    },
+    "hydraulics": {
+     "pitch_source": "",
+     "pitch_factors": [
+      0.0,
+      1.0
+     ],
+     "gain_source": "",
+     "gain_factors": [
+      0.35,
+      0.45
+     ],
+     "sounds": [
+      {
+       "ref_pitch": 0.0,
+       "file": "kurogane_f82_headlights.ogg"
+      }
+     ],
+     "start_sound": null
+    }
+   }
+  }
+ ]
+}

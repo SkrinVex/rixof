@@ -126,6 +126,26 @@ func _classify_anim_light_role(mat_name: String) -> String:
 		return "marker"
 	return "headlight"
 
+## `;rixof_ignition_glow <material> [brightness] [front|rear], ...`: materials that shine while the ignition is on,
+## daytime running lights and screens. front, rear: the lamp goes out when that end of the car is smashed.
+static func parse_ignition_glow(truck: String) -> Dictionary:
+	var out := {}
+	for raw: String in truck.split("\n"):
+		if not raw.begins_with(";rixof_ignition_glow "):
+			continue
+		for item: String in raw.substr(21).split(",", false):
+			var w := item.strip_edges().split(" ", false)
+			if w.is_empty():
+				continue
+			var g := {"energy": 1.8, "end": ""}
+			for k in range(1, w.size()):
+				if w[k] in ["front", "rear"]:
+					g.end = w[k]
+				elif w[k].is_valid_float():
+					g.energy = clampf(w[k].to_float(), 0.0, 8.0)
+			out[w[0]] = g
+	return out
+
 func _resolve_light_role_from_binding(btype: String, low_n: String, has_main_f: bool = true) -> String:
 	const ROLES := {"f":"headlight", "t":"tail", "s":"marker", "b":"brake", "R":"reverse", "l":"left", "r":"right"}
 	# Explicit material name semantics take precedence (e.g. foglight bound to u:1 or f:0 ALWAYS maps to "fog"!)
@@ -347,7 +367,9 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 
 	# 2. ManagedMaterials parsed from .truck (overrides extra_materials if same name)
 	var scr_tex := _get_procedural_scratch_texture()
-	var panel := GaugePanel.parse(FileAccess.get_file_as_string(str(entry.get("path", ""))))
+	var truck_text := FileAccess.get_file_as_string(str(entry.get("path", "")))
+	var panel := GaugePanel.parse(truck_text)
+	var glows := parse_ignition_glow(truck_text)
 	for mm in main.sim_node.get_managed_materials_for(actor_idx):
 		var m_name: String = str(mm.get("name", ""))
 		var effect: String = str(mm.get("effect", "")).strip_edges().to_lower()
@@ -453,7 +475,16 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 		# Authentic RoR materialflarebindings support on managedmaterials too (e.g. pickup headlights/taillights
 		# authored via managedmaterials instead of legacy .material files -> true geometry PBR EMISSION!)
 		var mm_low := m_name.to_lower()
-		if bindings_ci.has(mm_low) and mats.has(m_name):
+		if glows.has(m_name) and mats.has(m_name):
+			var glow_mat: Material = mats[m_name]
+			if glow_mat is ShaderMaterial:
+				(glow_mat as ShaderMaterial).set_shader_parameter("has_emission", true)
+				(glow_mat as ShaderMaterial).set_shader_parameter("emission_tex", tex1)
+				(glow_mat as ShaderMaterial).set_shader_parameter("emission_tint", Color.WHITE)
+				(glow_mat as ShaderMaterial).set_shader_parameter("emission_strength", 0.0)
+				out_anim_lights.append({"mat": glow_mat, "mat_low": mm_low, "role": "ignition", "bound": true, "tex_off": tex1, "tex_on": tex1, "emit_col": Color.WHITE,
+					"last_on": false, "energy": glows[m_name].energy, "end": glows[m_name].end})
+		elif bindings_ci.has(mm_low) and mats.has(m_name):
 			var mm_mat: Material = mats[m_name]
 			if not mm_mat.get_meta("ror_invisible", false):
 				var has_mf_mm: bool = bool(main.sim_node.get_light_state_for(actor_idx).get("has_main_f", true)) if main.sim_node != null else true

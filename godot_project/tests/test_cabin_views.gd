@@ -84,7 +84,7 @@ func _run() -> void:
 
 
 func gears() -> void:
-	for file: String in ["kurogane_s86_gt.truck", "kurogane_s13_drift.truck", "kurogane_e36_street.truck", "kurogane_k250_stock.truck", "field_1.truck", "sever107.truck"]:
+	for file: String in ["kurogane_s86_gt.truck", "kurogane_s13_drift.truck", "kurogane_e36_street.truck", "kurogane_f82_street.truck", "kurogane_k250_stock.truck", "field_1.truck", "sever107.truck"]:
 		load_car(file)
 		for i in 60:
 			settle(33)

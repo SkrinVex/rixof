@@ -172,6 +172,7 @@ func _build_about() -> void:
 	_section(_about_vb, Loc.t("VEHICLES & SOUND", "МАШИНЫ И ЗВУК"))
 	_credit(_about_vb, "Martin Trafas", Loc.t("Original body models of the Kurogane S86 and E36 (CC BY 4.0, modified)", "Исходные модели кузовов Kurogane S86 и E36 (CC BY 4.0, с изменениями)"))
 	_credit(_about_vb, "IVA (W1ZZERZ)", Loc.t("Original body model of the Kurogane S13 (CC BY 4.0, modified)", "Исходная модель кузова Kurogane S13 (CC BY 4.0, с изменениями)"))
+	_credit(_about_vb, "3D Cars Studio", Loc.t("Original model of the Kurogane F82 (CC BY 4.0, modified)", "Исходная модель Kurogane F82 (CC BY 4.0, с изменениями)"))
 	_credit(_about_vb, "SixSong, konst_cain, Socksthecat, the_86_guy, Oppenheimer, corych, Gaby4545, alexanderlyreo, Serjogasan, Lexyc16, bordres, flathat3d, jonver87", Loc.t("Wheels, wings, exhaust and roll cage of the Kurogane S13 (Sketchfab, CC BY 4.0, modified)", "Диски, спойлеры, выхлоп и каркас Kurogane S13 (Sketchfab, CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(SEVER_CREDITS):
 		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
@@ -288,6 +289,19 @@ func _build_licenses() -> void:
 				"Модель кузова и дисков: «BMW E36 M3», автор Martin Trafas (TinoD2 на Sketchfab), изменена SkrinVex (убраны эмблемы, отделены открывающиеся панели и фонари, свои противотуманки, решётка и моторный отсек, окрашиваемый кузов)"),
 			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
 			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
+			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
+		],
+		Loc.t("Vehicle", "Автомобиль"),
+		"Creative Commons Attribution 4.0 International",
+		str(godot_lic.get("CC-BY-4.0", "")),
+		"https://creativecommons.org/licenses/by/4.0/")
+	_license_card(
+		"Kurogane F82",
+		[
+			Loc.t("Body, interior and wheel model: \"BMW M4 F82\" by 3D Cars Studio on Sketchfab, modified by SkrinVex (badges removed, simplified, opening panels and lamps separated, own screens, gauges, engine bay, boot and spoilers, paintable body)",
+				"Модель кузова, салона и дисков: «BMW M4 F82», автор 3D Cars Studio на Sketchfab, изменена SkrinVex (убраны эмблемы, сетка облегчена, отделены открывающиеся панели и фонари, свои экраны, приборы, моторный отсек, багажник и спойлеры, окрашиваемый кузов)"),
+			Loc.t("Optional wheels: from the Kurogane S13, based on a model by IVA", "Сменные диски: от Kurogane S13, на основе модели IVA"),
+			Loc.t("Engine sound: qopsinonstudios, modified", "Звук двигателя: qopsinonstudios, с изменениями"),
 			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
 		],
 		Loc.t("Vehicle", "Автомобиль"),

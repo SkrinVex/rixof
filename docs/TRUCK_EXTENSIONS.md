@@ -10,6 +10,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | Extension | What it does |
 |---|---|
 | [`;rixof_cabin_light`](#cabin-light) | a lamp on the cabin ceiling |
+| [`;rixof_ignition_glow`](#ignition-glow) | materials that shine while the ignition is on: daytime running lights, screens |
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
@@ -83,6 +84,27 @@ The player switches the lamp in the radial menu, LIGHTS → CABIN:
 
 AUTO reacts to doors that Rixof recognises (see [body zones](#body-zones)) and to `commands` whose description contains
 the word "door".
+
+## Ignition glow
+
+```
+;rixof_ignition_glow <material> [brightness] [front|rear], <material> [brightness] [front|rear] ...
+```
+
+The listed materials shine as long as the ignition is on, whatever the light switch says. Use it for daytime running
+lights, rings around the headlamps and screens in the cabin.
+
+| Value | Meaning |
+|---|---|
+| `material` | the name of a material of the vehicle |
+| `brightness` | 0 to 8, 1.8 if left out |
+| `front`, `rear` | the material belongs to the lamps of that end and goes out when that end is smashed |
+
+```
+;rixof_ignition_glow mycar_drl 2.4 front, mycar_screen 0.9
+```
+
+The material shines with its own texture. It gives no light to the road; for that use `flares`.
 
 ## Parking sensors
 

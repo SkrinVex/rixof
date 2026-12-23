@@ -238,7 +238,7 @@ func _run_all() -> void:
 	var off_idx: Dictionary = main._read_json_dict("res://assets/official/official_index.json")
 	var off_v := (off_idx.get("vehicles", []) as Array).size()
 	var off_t := (off_idx.get("terrains", []) as Array).size()
-	var exp_v := (4 if k250_present else 3) + off_v
+	var exp_v := (5 if k250_present else 4) + off_v
 	check(main.VEHICLE_CATALOG.size() == exp_v, "Default vehicle catalog count == %d (found %d)" % [exp_v, main.VEHICLE_CATALOG.size()])
 	# Caldera Island is in official builds only, like the K-250.
 	var exp_t := (2 if FileAccess.file_exists("res://assets/terrains/caldera_island/terrain.json") else 1) + off_t

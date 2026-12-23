@@ -30,6 +30,7 @@ var _parked := 0.0
 var gear_pose := Vector4(-1, 0.5, 0, 0)      # see Actor::ar_gear_lever
 var _from := {"L": Transform3D.IDENTITY, "R": Transform3D.IDENTITY}
 var _take := {"L": 1.0, "R": 1.0}
+var _frame_was: Variant = null      # the vehicle when the hands were placed last
 var _last_angle := INF
 var _hold_frame := {}
 var _brake_side := 0.0       # 0 the right foot is on the gas, 1 on the brake
@@ -126,7 +127,8 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			curl = wheel.curl(s)
 		if want != source[s]:
 			_take[s] = 1.0 if source[s] == "" and want == "" or rig.hand_position(s) == Transform3D.IDENTITY else 0.0
-			_from[s] = frame.affine_inverse() * rig.hand_position(s)
+			# The hand was placed in the vehicle of the last frame, which has driven on since: at 100 km/h by half a metre.
+			_from[s] = (frame if _frame_was == null else _frame_was as Transform3D).affine_inverse() * rig.hand_position(s)
 			source[s] = want
 		if _take[s] < 1.0:
 			_take[s] = minf(1.0, _take[s] + dt / TAKE_TIME)
@@ -137,6 +139,7 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			curl *= 0.4 + 0.6 * absf(2.0 * t - 1.0)
 		rig.grips[s] = target
 		rig.finger_curl[s] = curl
+	_frame_was = frame
 
 
 ## Feet of the driver: the right one works gas and brake, the left one the clutch. The heel stands, the toe presses.

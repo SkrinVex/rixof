@@ -385,7 +385,7 @@ func apply_sun_shadows() -> void:
 			main.sun_light.directional_shadow_max_distance = clampf(sh_dist_base * (0.45 if is_mob_sh else 0.55), 22.0, 65.0)
 			main.sun_light.directional_shadow_fade_start = 0.78
 			main.sun_light.shadow_bias = 0.12
-			main.sun_light.shadow_normal_bias = 1.75
+			main.sun_light.shadow_normal_bias = 3.5
 			main.sun_light.shadow_blur = 0.9 if is_mob_sh else 0.8
 		elif is_mob_sh:
 			# HIGH on mobile: 2048 2-split cascades (longer shadow range than MEDIUM), hard filter like MEDIUM.
@@ -401,7 +401,7 @@ func apply_sun_shadows() -> void:
 			main.sun_light.directional_shadow_max_distance = sh_dist_base * 0.80
 			main.sun_light.directional_shadow_fade_start = 0.80
 			main.sun_light.shadow_bias = 0.12
-			main.sun_light.shadow_normal_bias = 1.75
+			main.sun_light.shadow_normal_bias = 3.5
 			main.sun_light.shadow_blur = 0.7
 		else:
 			# HIGH on desktop: 4096 atlas, 4 cascades, 16-tap filter.
@@ -416,7 +416,7 @@ func apply_sun_shadows() -> void:
 			main.sun_light.directional_shadow_max_distance = sh_dist_base
 			main.sun_light.directional_shadow_fade_start = 0.85
 			main.sun_light.shadow_bias = 0.10
-			main.sun_light.shadow_normal_bias = 1.6
+			main.sun_light.shadow_normal_bias = 3.5
 			main.sun_light.shadow_blur = 1.0
 
 func _apply_graphics_settings() -> void:
