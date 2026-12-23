@@ -166,7 +166,7 @@ func _wants_driver(ai: int, active: int) -> bool:
 	if main.sim_node.is_actor_networked(ai):
 		if str(slot.get("custom", {}).get("driver", "")) == "" or main.traffic != null and main.traffic.is_traffic_actor(ai):
 			return false
-	elif ai != active or main.is_walking:
+	elif (ai != active or main.is_walking) and not main.vehicle_ai.driving(ai):
 		return false
 	return bool(info(ai).get("wants_driver", false))
 
@@ -185,7 +185,7 @@ func sync(states: Array) -> bool:
 			sim.remove_dummy(int(drivers[ai].id))
 			changed = true
 	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):
-		if (ai == active or sim.is_actor_networked(ai)) and not drivers.has(ai) and _wants_driver(ai, active):
+		if not drivers.has(ai) and _wants_driver(ai, active):
 			changed = sim.spawn_dummy(ai, 0, main._is_vehicle_dummy_stay_in_cabin(ai)) >= 0 or changed
 	_announce(active)
 	return changed

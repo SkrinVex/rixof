@@ -137,6 +137,11 @@ public:
     /// rigidly instead): far kinematic traffic cars.
     void set_actor_visual_frozen(int actor_idx, bool frozen);
     void traffic_controls(int actor_idx, double throttle, double brake, double steer);
+    bool ai_take(int actor_idx, bool engine);
+    void ai_park(int actor_idx);
+    void ai_drive(int actor_idx, double throttle, double brake, double steer, int gear);
+    Dictionary get_ai_sense_for(int actor_idx) const;
+    PackedFloat32Array ai_probe(int actor_idx, const PackedFloat32Array& headings, double distance, int ignore_idx) const;
     bool traffic_restore(int actor_idx, const Vector3& pos, double yaw_rad);
     PackedInt32Array pop_traffic_wake_events();
     bool replace_active_vehicle(const String& truck_text, const String& filename);

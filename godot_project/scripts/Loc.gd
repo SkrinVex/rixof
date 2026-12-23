@@ -258,6 +258,7 @@ const EN_TO_RU := {
 	"RADIO": "РАДИО",
 	"COMMANDS": "КОМАНДЫ",
 	"COUPLERS": "СЦЕПКИ",
+	"AI": "ИИ",
 	"TOW / TIES": "ТРОС / РЕМНИ",
 	"GRAB NODE": "ЗАХВАТ УЗЛА",
 	"REPAIR": "РЕМОНТ",

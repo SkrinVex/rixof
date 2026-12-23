@@ -310,6 +310,23 @@ public:
     };
     std::vector<TrafficRoad> TrafficScanRoads(float cx, float cz, float radius, float cell, bool includeTracks) const;
     void TrafficControls(int actorIdx, float throttle, float brake, float steer);
+
+    // The player's own cars driven by the game (RoRVehicleAI.cpp, scripts/main/VehicleAI.gd).
+    struct AiSense
+    {
+        bool valid = false, has_engine = false, engine_on = false;
+        Ogre::Vector3 front = Ogre::Vector3::ZERO, rear = Ogre::Vector3::ZERO;   // axle centres
+        Ogre::Vector3 dir = Ogre::Vector3::UNIT_Z, up = Ogre::Vector3::UNIT_Y, vel = Ogre::Vector3::ZERO;
+        float nose = 0.0f, tail = 0.0f;       // body ahead of / behind the rear axle (m)
+        float half_track = 0.0f, cog_height = 0.6f;
+        float steer = 0.0f, throttle = 0.0f, rpm = 0.0f;
+        int gear = 0, wheels = 0;
+    };
+    bool AiTake(int actorIdx, bool engine);
+    void AiPark(int actorIdx);
+    void AiDrive(int actorIdx, float throttle, float brake, float steer, int gear);
+    AiSense GetAiSense(int actorIdx) const;
+    std::vector<float> AiProbe(int actorIdx, const std::vector<float>& headings, float distance, int ignoreIdx) const;
     bool TrafficRestore(int actorIdx, const Ogre::Vector3& worldPos, float yawRad);
     std::vector<int> PopTrafficWakeEvents();
     bool ApplyRemoteImpact(int actorIdx, const Ogre::Vector3& worldPos, const Ogre::Vector3& impulse, float impactSpeed, float attackerMass);

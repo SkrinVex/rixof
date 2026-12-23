@@ -28,6 +28,7 @@ var vehicle_items: Array = [
 	{"id": "cat_drive",  "label": "DRIVE",       "accent": Color(0.96, 0.64, 0.14), "enabled": true},
 	{"id": "cat_lights", "label": "LIGHTS",      "accent": Color(0.96, 0.78, 0.28), "enabled": true},
 	{"id": "cat_body",   "label": "BODY & TOW",  "accent": Color(0.18, 0.78, 0.86), "enabled": true},
+	{"id": "vehicle_ai", "label": "AI",          "accent": Color(0.62, 0.52, 0.98), "enabled": true},
 	{"id": "cat_fun",    "label": "REPAIR/FUN",  "accent": Color(0.92, 0.44, 0.18), "enabled": true},
 	{"id": "cat_world",  "label": "WORLD",       "accent": Color(0.48, 0.62, 0.90), "enabled": true},
 ]
@@ -346,7 +347,7 @@ func get_all_menus() -> Array:
 func has_icon_for(id: String) -> bool:
 	return id in [
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
-		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world",
+		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world", "vehicle_ai",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors",
 		"commands", "couplers", "tow_ties", "node_grab",
@@ -567,6 +568,14 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			for k in range(8):
 				var a := float(k) * (TAU / 8.0)
 				draw_line(p + Vector2(cos(a), sin(a)) * 7.2, p + Vector2(cos(a), sin(a)) * 10.0, col, sw - 0.3, true)
+		"vehicle_ai":
+			# Robot head
+			draw_rect(Rect2(p.x - 8.0, p.y - 5.0, 16.0, 12.0), col, false, sw)
+			draw_line(p + Vector2(0, -5.0), p + Vector2(0, -9.0), col, sw, true)
+			draw_circle(p + Vector2(0, -9.5), 1.8, col)
+			draw_circle(p + Vector2(-3.4, 0.0), 1.7, col)
+			draw_circle(p + Vector2(3.4, 0.0), 1.7, col)
+			draw_line(p + Vector2(-3.5, 4.0), p + Vector2(3.5, 4.0), col, sw - 0.4, true)
 		"survey_map":
 			# Folded map with a location pin
 			var fold := PackedVector2Array([p + Vector2(-10, -6), p + Vector2(-4, -9), p + Vector2(3, -6), p + Vector2(10, -9), p + Vector2(10, 7), p + Vector2(3, 10), p + Vector2(-4, 7), p + Vector2(-10, 10), p + Vector2(-10, -6)])

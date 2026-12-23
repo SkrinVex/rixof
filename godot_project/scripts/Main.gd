@@ -651,6 +651,10 @@ var traffic: Node = null
 var siren: RefCounted = null
 var btn_siren: Button = null
 var traffic_panel: PanelContainer = null
+const VEHICLE_AI_SCRIPT := preload("res://scripts/main/VehicleAI.gd")
+const AI_PANEL_SCRIPT := preload("res://scripts/main/AiPanel.gd")
+var vehicle_ai: Node = null
+var ai_panel: PanelContainer = null
 var quick_traffic_btn: Button = null
 const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
 var missions: Node = null
@@ -973,6 +977,9 @@ func _ready() -> void:
 	traffic = TRAFFIC_SCRIPT.new()
 	add_child(traffic)
 	traffic.setup(self)
+	vehicle_ai = VEHICLE_AI_SCRIPT.new()
+	add_child(vehicle_ai)
+	vehicle_ai.setup(self)
 	_load_persistent_settings()
 	radio.restore_library()
 	garage_saves = GARAGE_SAVES_SCRIPT.new(self)
@@ -3528,6 +3535,21 @@ func toggle_traffic_panel() -> void:
 			tyres_panel.visible = false
 		traffic_panel.open()
 
+func toggle_ai_panel() -> void:
+	if ai_panel == null and hud_root != null:
+		ai_panel = AI_PANEL_SCRIPT.new()
+		ai_panel.setup(self, vehicle_ai)
+		hud_root.add_child(ai_panel)
+	if ai_panel == null:
+		return
+	if ai_panel.visible:
+		ai_panel.visible = false
+		return
+	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+		if other != null:
+			other.visible = false
+	ai_panel.open()
+
 func _refresh_quick_traffic_btn() -> void:
 	if quick_traffic_btn != null:
 		var on: bool = (traffic_panel != null and traffic_panel.visible) or (traffic != null and traffic.recording)
@@ -4002,6 +4024,8 @@ func _on_radial_action(action_id: String) -> void:
 		"pause_physics":
 			_toggle_physics_freeze()
 			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
+		"vehicle_ai":
+			toggle_ai_panel()
 		"survey_map":
 			_toggle_minimap()
 		"time_of_day":
@@ -4739,6 +4763,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		return true
 	if skin_picker != null and skin_picker.visible and skin_picker.get_global_rect().has_point(pos):
 		return true
+	if ai_panel != null and ai_panel.visible and ai_panel.get_global_rect().has_point(pos):
+		return true
 	if _gas_prompt_panel != null and _gas_prompt_panel.visible and _gas_prompt_panel.get_global_rect().has_point(pos):
 		return true
 	if move_vehicle_mode and mv_action_bar != null and mv_action_bar.get_global_rect().has_point(pos):
@@ -4864,7 +4890,7 @@ func _menu_scope() -> Control:
 				return mp_ui._pw_backdrop
 			return mp_ui
 	if not radial_menu.visible:
-		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, slowmo_dropdown, signals_dropdown]:
+		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, ai_panel, slowmo_dropdown, signals_dropdown]:
 			if is_instance_valid(panel) and panel.is_visible_in_tree():
 				return panel
 	return null
@@ -5634,7 +5660,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
-	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, slowmo_dropdown, signals_dropdown]
+	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, ai_panel, slowmo_dropdown, signals_dropdown]
 	# Never block touch/keyboard driving while compact HUD popups (Lights, Engine, SlowMo, Commands, Couplers) are open!
 	if photo_mode_active or (m_scope != null and (not is_hud_popup or using_gamepad_hud)) or (get_viewport().gui_get_focus_owner() is LineEdit):
 		sim_node.set_throttle(0.0)
@@ -6022,6 +6048,7 @@ func _process(delta: float) -> void:
 	var missions_end := Time.get_ticks_usec() if profiling else 0
 	if traffic != null:
 		traffic.tick(delta)
+	vehicle_ai.tick(delta)
 	if profiling:
 		var traffic_end := Time.get_ticks_usec()
 		_prof_snow_ms = lerpf(_prof_snow_ms, (snow_end - frame_t0) * 0.001, 0.2)
@@ -7521,6 +7548,8 @@ func _enter_photo_mode() -> void:
 	commands_panel.visible = false
 	if tyres_panel != null:
 		tyres_panel.visible = false
+	if ai_panel != null:
+		ai_panel.visible = false
 	if couplers_panel != null:
 		couplers_panel.visible = false
 	if _gas_prompt_panel != null:

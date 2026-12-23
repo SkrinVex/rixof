@@ -126,6 +126,11 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("is_traffic_kinematic", "actor_idx"), &RoRSimulationNode::is_traffic_kinematic);
     ClassDB::bind_method(D_METHOD("traffic_drive_batch", "data", "dt"), &RoRSimulationNode::traffic_drive_batch);
     ClassDB::bind_method(D_METHOD("traffic_controls", "actor_idx", "throttle", "brake", "steer"), &RoRSimulationNode::traffic_controls);
+    ClassDB::bind_method(D_METHOD("ai_take", "actor_idx", "engine"), &RoRSimulationNode::ai_take);
+    ClassDB::bind_method(D_METHOD("ai_park", "actor_idx"), &RoRSimulationNode::ai_park);
+    ClassDB::bind_method(D_METHOD("ai_drive", "actor_idx", "throttle", "brake", "steer", "gear"), &RoRSimulationNode::ai_drive);
+    ClassDB::bind_method(D_METHOD("get_ai_sense_for", "actor_idx"), &RoRSimulationNode::get_ai_sense_for);
+    ClassDB::bind_method(D_METHOD("ai_probe", "actor_idx", "headings", "distance", "ignore_idx"), &RoRSimulationNode::ai_probe, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("traffic_scan_roads", "center", "radius", "cell", "include_tracks"), &RoRSimulationNode::traffic_scan_roads);
     ClassDB::bind_method(D_METHOD("set_actor_visual_frozen", "actor_idx", "frozen"), &RoRSimulationNode::set_actor_visual_frozen);
     ClassDB::bind_method(D_METHOD("traffic_restore", "actor_idx", "pos", "yaw_rad"), &RoRSimulationNode::traffic_restore);
@@ -1403,6 +1408,61 @@ void RoRSimulationNode::traffic_controls(int actor_idx, double throttle, double 
 {
     sync_step();
     m_world.TrafficControls(actor_idx, static_cast<float>(throttle), static_cast<float>(brake), static_cast<float>(steer));
+}
+
+bool RoRSimulationNode::ai_take(int actor_idx, bool engine)
+{
+    sync_step();
+    return m_world.AiTake(actor_idx, engine);
+}
+
+void RoRSimulationNode::ai_park(int actor_idx)
+{
+    sync_step();
+    m_world.AiPark(actor_idx);
+}
+
+void RoRSimulationNode::ai_drive(int actor_idx, double throttle, double brake, double steer, int gear)
+{
+    sync_step();
+    m_world.AiDrive(actor_idx, static_cast<float>(throttle), static_cast<float>(brake), static_cast<float>(steer), gear);
+}
+
+Dictionary RoRSimulationNode::get_ai_sense_for(int actor_idx) const
+{
+    sync_step();
+    Dictionary d;
+    const auto s = m_world.GetAiSense(actor_idx);
+    if (!s.valid) return d;
+    const auto v3 = [](const Ogre::Vector3& v) { return Vector3(v.x, v.y, v.z); };
+    d["front"] = v3(s.front);
+    d["rear"] = v3(s.rear);
+    d["dir"] = v3(s.dir);
+    d["up"] = v3(s.up);
+    d["vel"] = v3(s.vel);
+    d["nose"] = s.nose;
+    d["tail"] = s.tail;
+    d["half_track"] = s.half_track;
+    d["cog_height"] = s.cog_height;
+    d["steer"] = s.steer;
+    d["throttle"] = s.throttle;
+    d["rpm"] = s.rpm;
+    d["gear"] = s.gear;
+    d["wheels"] = s.wheels;
+    d["has_engine"] = s.has_engine;
+    d["engine_on"] = s.engine_on;
+    return d;
+}
+
+PackedFloat32Array RoRSimulationNode::ai_probe(int actor_idx, const PackedFloat32Array& headings, double distance, int ignore_idx) const
+{
+    sync_step();
+    std::vector<float> in(headings.ptr(), headings.ptr() + headings.size());
+    const auto res = m_world.AiProbe(actor_idx, in, static_cast<float>(distance), ignore_idx);
+    PackedFloat32Array out;
+    out.resize(static_cast<int64_t>(res.size()));
+    std::copy(res.begin(), res.end(), out.ptrw());
+    return out;
 }
 
 bool RoRSimulationNode::traffic_restore(int actor_idx, const Vector3& pos, double yaw_rad)
