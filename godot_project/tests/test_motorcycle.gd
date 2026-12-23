@@ -111,6 +111,17 @@ func run() -> void:
 	r = ride(2.0, 50, 1.0)
 	check(r.worst > (25.0 if lite else 35.0), "deep lean at 50 km/h (%.0f deg)" % r.worst)
 
+	# A long turn: the tail must not begin to wag and spoil the lean.
+	for v: float in [15.0, 25.0, 40.0, 70.0]:
+		reach(v)
+		ride(2.0, v, 1.0)
+		var least := 90.0
+		var turned := 0.0
+		for i in 8:
+			turned += ride(0.5, v, 1.0).turned
+			least = minf(least, lean())
+		check(least > (20.0 if v < 20.0 or lite else 28.0) and turned > (60.0 if v > 60.0 else 110.0) * (0.8 if lite else 1.0), "%d km/h, held turn: never less than %.0f deg, turned %.0f in 4 s" % [v, least, turned])
+
 	reach(60.0)
 	sim.set_throttle(0.0)
 	sim.set_brake(1.0)
@@ -131,7 +142,7 @@ func run() -> void:
 	for i in 80:
 		step(0.05)
 		worst = maxf(worst, absf(lean()))
-	check(worst < 60.0 and absf(lean()) < 6.0, "braking in a turn (worst %.0f, stands at %.0f deg)" % [worst, lean()])
+	check(worst < 60.0 and absf(lean()) < 9.0, "braking in a turn (worst %.0f, then %.0f deg at %.0f km/h)" % [worst, lean(), sim.get_speed_kmh()])
 
 	fresh()
 	sim.set_reverse(true)

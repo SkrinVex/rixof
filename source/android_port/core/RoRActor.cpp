@@ -39,7 +39,7 @@ void Actor::SoftReset()
     WakeParked();
     ar_origin = m_spawn_position;
     m_bike.fallen = m_bike.lifting = false;
-    m_bike.lean = m_bike.leanRate = m_bike.target = m_bike.yawRate = m_bike.steer = m_bike.wait = m_bike.air = m_bike.trim = m_bike.deeper = m_bike.input = 0.0f;
+    m_bike.lean = m_bike.leanRate = m_bike.target = m_bike.yawRate = m_bike.steer = m_bike.wait = m_bike.air = m_bike.trim = m_bike.deeper = m_bike.input = m_bike.slowYaw = 0.0f;
     m_bike.hold = m_bike.maxLean;
     for (int i = 0; i < ar_num_nodes; i++)
     {

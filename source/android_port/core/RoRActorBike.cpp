@@ -24,7 +24,7 @@ using namespace RoR;
 namespace
 {
 constexpr float DEG = 0.01745329f;
-constexpr float RIDER = 12.0f;          // the most a moving rider can do, rad/s^2
+constexpr float RIDER = 25.0f;          // the most a moving rider can do, rad/s^2
 constexpr float FEET = 34.0f;           // on two feet at walking pace
 constexpr float FALLEN = 68.0f * DEG;   // past this lean nobody holds a bike
 }
@@ -71,7 +71,7 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     const float g = 9.81f;
     const float v = std::fabs(speed);
     // Handlebars need no slowing down at speed like a steering wheel: it is the lean that takes its time.
-    const float inputStep = 3.0f * dt;
+    const float inputStep = 5.0f * dt;
     b.input += Math::Clamp(ar_hydro_dir_command - b.input, -inputStep, inputStep);
     const float input = b.input;
 
@@ -100,14 +100,14 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
         // Slow: the lean belongs to the turn the front wheel makes. Fast: the front wheel belongs to the lean.
         const float turn = std::atan(v * v * std::tan(b.steerMax) / (b.wheelbase * g));
         // The rider feels the rear tyre begin to slide and leans no deeper than this ground can carry.
-        over = v > 5.0f ? std::fabs(slide) / (3.0f * DEG) : 0.0f;
-        if (over > 1.0f) b.hold = std::max(12.0f * DEG, b.hold - std::min(over, 4.0f) * 45.0f * DEG * dt);
-        else b.hold = std::min(b.maxLean, b.hold + 7.0f * DEG * dt);
-        b.hold = std::min(b.hold, b.maxLean * (b.lite ? 0.62f : 1.0f) * (1.0f - 0.2f * Math::Clamp((v - 20.0f) / 7.0f, 0.0f, 1.0f)));
+        over = v > 5.0f ? std::fabs(slide) / std::max(3.0f * DEG, 1.0f / v) : 0.0f;
+        if (over > 1.0f) b.hold = std::max(20.0f * DEG, b.hold - std::min(over, 4.0f) * 45.0f * DEG * dt);
+        else b.hold = std::min(b.maxLean, b.hold + 15.0f * DEG * dt);
+        b.hold = std::min(b.hold, b.maxLean * (b.lite ? 0.62f : 1.0f) * (1.0f - 0.15f * Math::Clamp((v - 14.0f) / 5.0f, 0.0f, 1.0f)));
         want = input * std::min(b.hold, turn);
     }
     // The faster the wheels spin, the slower the bike goes over.
-    const float rate = (b.lifting ? 70.0f : 110.0f - 75.0f * Math::Clamp((v - 10.0f) / 14.0f, 0.0f, 1.0f)) * DEG * dt;
+    const float rate = (b.lifting ? 70.0f : 170.0f - 100.0f * Math::Clamp((v - 10.0f) / 14.0f, 0.0f, 1.0f)) * DEG * dt;
     b.target += Math::Clamp(want - b.target, -rate, rate);
 
     // To lean, the front wheel first turns the other way, so that the ground pushes the wheels out from under the
@@ -137,11 +137,13 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     // The rider's weight; the feet when the bike stands.
     const float feet = 1.0f - Math::Clamp((v - 1.0f) / 3.0f, 0.0f, 1.0f);
     // At speed the couple is small next to the push of the ground.
-    float limit = RIDER * (1.0f - 0.45f * Math::Clamp((v - 4.0f) / 8.0f, 0.0f, 1.0f));
+    float limit = RIDER * (1.0f - 0.6f * Math::Clamp((v - 13.0f) / 8.0f, 0.0f, 1.0f));
     limit += (FEET - limit) * feet;
     if (b.lifting) limit = 75.0f;
     else if (b.lite) limit = 60.0f;
-    const float fall = grounded ? b.topple * (g * sinLean - speed * yawRate * cosLean) : 0.0f;
+    // The tail may twitch, the rider does not answer to every twitch.
+    b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * 6.0f);
+    const float fall = grounded ? b.topple * (g * sinLean - speed * b.slowYaw * cosLean) : 0.0f;
     leanAccel = Math::Clamp(75.0f * (b.target - lean) - 15.0f * leanRate - fall, -limit, limit);
 }
 
@@ -198,10 +200,10 @@ void Actor::UpdateBike()
     const float speed = mom.dotProduct(flat);
     const float yaw = (vel(wf) - vel(wr)).dotProduct(right) / b.wheelbase;
     b.yawRate += (yaw - b.yawRate) * std::min(1.0f, m_step_dt * 30.0f);
-    const float slide = std::fabs(speed) > 3.0f ? std::atan(vel(wr).dotProduct(right) / std::fabs(speed)) : 0.0f;
+    const float slide = std::fabs(speed) > 3.0f ? std::atan((vel(wr).dotProduct(right) - b.leanRate * wr.wh_radius * up.y) / std::fabs(speed)) : 0.0f;
 
     // How far the front wheel really turns, learnt from the bike itself.
-    if (std::fabs(b.steer) > 0.3f && std::fabs(b.lean) < 0.3f)
+    if (std::fabs(b.steer) > 0.08f && std::fabs(b.lean) < 0.7f)
     {
         const Vector3 axle = (wf.wh_axis_node_1->RelPosition - wf.wh_axis_node_0->RelPosition).normalisedCopy();
         const float angle = std::fabs(std::asin(Math::Clamp(axle.dotProduct(f), -1.0f, 1.0f))) / std::fabs(b.steer);

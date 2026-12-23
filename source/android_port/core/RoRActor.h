@@ -103,7 +103,7 @@ public:
         float maxLean = 0.785f, wheelbase = 1.3f, axleSign = 1.0f;
         float topple = 40.0f;                       // how fast it tips over: height of the mass / radius of gyration^2
         float steerMax = 0.5f;                      // angle of the front wheel at full lock, rad
-        float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f;
+        float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f, slowYaw = 0.0f;
         float hold = 0.785f;                        // the lean the ground has carried lately
         bool lite = false;                          // LITE body: the push of the ground does not roll it, only the rider does
     };
