@@ -1230,7 +1230,8 @@ set_beam_defaults 1400000, 460, 6131, 25000000, 0.02, tracks/beamblack, 0.25
 136, 33, i
 136, 10, i
 
-set_beam_defaults 2400000, 620, 145000, 220000, 0.02, tracks/beamblack, 0.15
+; the bump stops: steel ones threw the car up again after a landing
+set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
 ;crash_cage begin
 beams
 set_beam_defaults_scale 1, 1, 1, 1
@@ -1902,18 +1903,18 @@ set_beam_defaults 700000, 300, 18393, 130000, 0.02, tracks/beamblack, 0.20
 154, 181, is, 60
 141, 114, is, 60
 147, 115, is, 60
-set_beam_defaults 2400000, 620, 145000, 220000, 0.02, tracks/beamblack, 0.15
+set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
 ;crash_cage end
 shocks2
 ; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
 detacher_group -11
-69, 50, 43875.0, 2398.5, 0.45, 0.25, 43875.0, 2866.5, 0.40, 0.25, 0.280, 0.150, 1.050, i
+69, 50, 43875.0, 3118.1, 1.00, 0.80, 43875.0, 5446.3, 0.40, 0.25, 0.360, 0.150, 1.050, i
 detacher_group -12
-75, 55, 43875.0, 2398.5, 0.45, 0.25, 43875.0, 2866.5, 0.40, 0.25, 0.280, 0.150, 1.050, i
+75, 55, 43875.0, 3118.1, 1.00, 0.80, 43875.0, 5446.3, 0.40, 0.25, 0.360, 0.150, 1.050, i
 detacher_group -13
-81, 60, 31005.0, 2047.5, 0.45, 0.25, 31005.0, 2515.5, 0.40, 0.25, 0.280, 0.150, 1.045, i
+81, 60, 31005.0, 2661.8, 1.00, 0.80, 31005.0, 4779.4, 0.40, 0.25, 0.360, 0.150, 1.045, i
 detacher_group -14
-87, 65, 31005.0, 2047.5, 0.45, 0.25, 31005.0, 2515.5, 0.40, 0.25, 0.280, 0.150, 1.045, i
+87, 65, 31005.0, 2661.8, 1.00, 0.80, 31005.0, 4779.4, 0.40, 0.25, 0.360, 0.150, 1.045, i
 detacher_group 0
 
 shocks
