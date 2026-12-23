@@ -55,15 +55,21 @@ func request(key: String, slot: Dictionary, car_inv: Transform3D) -> void:
 		var mi: MeshInstance3D = parts[pi]
 		sig.append(mi.mesh.get_surface_count())
 		var xf: Transform3D = car_inv * (root_inv * mi.global_transform)
-		for si in mi.mesh.get_surface_count():
-			if mi.mesh.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES:
+		var mesh := mi.mesh as ArrayMesh
+		if mesh == null and mi.mesh is PrimitiveMesh:   # simple boxes: only an ArrayMesh tells its format
+			mesh = ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, (mi.mesh as PrimitiveMesh).get_mesh_arrays())
+		if mesh == null:
+			continue
+		for si in mesh.get_surface_count():
+			if mesh.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES:
 				continue
 			if _material(mi, si) == null:
 				continue
-			var arr: Array = mi.mesh.surface_get_arrays(si)
+			var arr: Array = mesh.surface_get_arrays(si)
 			if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null or (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 				continue
-			src.append([pi, si, mi.mesh.surface_get_format(si), arr, xf])
+			src.append([pi, si, mesh.surface_get_format(si), arr, xf])
 	if src.is_empty():
 		_cache[key] = {"state": -1}
 		return

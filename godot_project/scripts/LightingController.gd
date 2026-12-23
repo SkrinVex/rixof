@@ -151,6 +151,10 @@ static func apply_terrain_daylight(env: Environment, sky_mat: ProceduralSkyMater
 			sky_mat.sky_horizon_color = sky_hor
 			sky_mat.ground_bottom_color = Color(0.22, 0.24, 0.26)
 			sky_mat.ground_horizon_color = sky_hor.lerp(Color(0.42, 0.45, 0.48), 0.45)
+			if bool(t_entry.get("open_sea", false)):
+				# Island maps: past the view distance the sea ends in haze of the horizon's colour, with no grey band.
+				sky_mat.ground_horizon_color = sky_hor
+				sky_mat.ground_bottom_color = sky_hor
 	else:
 		# Crisp Balanced Daylight for N-Labs & Proving Ground (rich paint depth, zero overexposed milky glare!)
 		sun.rotation_degrees = Vector3(-38.0, 28.0, 0.0)

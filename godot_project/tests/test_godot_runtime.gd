@@ -240,7 +240,9 @@ func _run_all() -> void:
 	var off_t := (off_idx.get("terrains", []) as Array).size()
 	var exp_v := (4 if k250_present else 3) + off_v
 	check(main.VEHICLE_CATALOG.size() == exp_v, "Default vehicle catalog count == %d (found %d)" % [exp_v, main.VEHICLE_CATALOG.size()])
-	check(main.TERRAIN_CATALOG.size() == 1 + off_t, "Default terrain catalog count == %d (found %d)" % [1 + off_t, main.TERRAIN_CATALOG.size()])
+	# Caldera Island is in official builds only, like the K-250.
+	var exp_t := (2 if FileAccess.file_exists("res://assets/terrains/caldera_island/terrain.json") else 1) + off_t
+	check(main.TERRAIN_CATALOG.size() == exp_t, "Default terrain catalog count == %d (found %d)" % [exp_t, main.TERRAIN_CATALOG.size()])
 	for fam in main.VEHICLE_CATALOG:
 		if off_v > 0 and str(fam.get("dir", "")).begins_with("res://assets/official/"):
 			check(not bool(fam.get("is_user_mod", true)) and not (fam.get("configs", []) as Array).is_empty(), "Official pack entry %s is built-in with configs" % str(fam.get("id", "")))
@@ -525,9 +527,11 @@ func _run_all() -> void:
 			var sh_p: Node3D = p_insts[-1] if p_insts.size() >= 4 else null      # the shifter is the last prop
 			var pos_d := sh_p.global_position if sh_p != null else Vector3.ZERO
 			sim.set_parking_brake(true)
-			for _pi in range(30):
+			for _pi in range(240):      # the driver's hand moves by the length of the last real frame, which varies
 				sim.step_simulation(0.016)
 				main._update_all_vehicle_visuals()
+				if _pi >= 30 and sh_p != null and pos_d.distance_to(sh_p.global_position) > 0.035:
+					break
 			var pos_p := sh_p.global_position if sh_p != null else Vector3.ZERO
 			sim.set_parking_brake(false)
 			check(sh_p != null and pos_d.distance_to(pos_p) > 0.035, "K-250 cabin shifter slides smoothly into P slot when Parking Brake engaged (delta=%.3fm)" % pos_d.distance_to(pos_p))

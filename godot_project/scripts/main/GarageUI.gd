@@ -173,6 +173,7 @@ func _discover_catalogs() -> void:
 			"start_pos": m.get("start_pos", [256.0, 5.0, 256.0]),
 			"gravity": float(m.get("gravity", -9.807)),
 			"has_water": bool(m.get("has_water", false)),
+			"open_sea": bool(m.get("open_sea", false)),
 			"water_line": float(m.get("water_line", 0.0)),
 			"water_bottom_line": float(m.get("water_bottom_line", -9999.0)),
 			"ambient_color": m.get("ambient_color", []),

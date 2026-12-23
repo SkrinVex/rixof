@@ -26,6 +26,11 @@
       "id": "rixof_proving_grounds",
       "dir": "res://assets/terrains/rixof_proving_grounds",
       "manifest": "res://assets/terrains/rixof_proving_grounds/terrain.json"
+    },
+    {
+      "id": "caldera_island",
+      "dir": "res://assets/terrains/caldera_island",
+      "manifest": "res://assets/terrains/caldera_island/terrain.json"
     }
   ]
 }

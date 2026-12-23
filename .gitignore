@@ -93,5 +93,8 @@ Thumbs.db
 godot_project/assets/vehicles/kurogane_k250/meshes/
 godot_project/assets/vehicles/kurogane_k250/textures/
 
+# Caldera Island map (private SkrinVex/rixof-assets, synced at release time)
+godot_project/assets/terrains/caldera_island/
+
 # Official content pack converted at build time (.local_tools/build_official_content.gd)
 godot_project/assets/official/
