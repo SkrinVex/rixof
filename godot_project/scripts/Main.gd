@@ -3600,15 +3600,8 @@ func _enter_dummy_camera() -> void:
 		_update_all_dummy_visuals()
 	if did < 0:
 		return
-	_dummy_cam_id = did
 	_selected_dummy_id = did
-	camera_mode = View.DUMMY
-	cam_orbit_yaw = 0.0
-	cam_orbit_pitch = 0.0
-	_update_all_dummy_visuals()
-	_refresh_settings_labels()
-	if dummies_panel != null and dummies_panel.visible:
-		_refresh_dummies_panel()
+	cameras.select(cameras.eyes_of(did))
 
 func _cycle_dummy_camera_target() -> void:
 	if sim_node == null:
@@ -3620,16 +3613,8 @@ func _cycle_dummy_camera_target() -> void:
 			ids.append(int(st.get("id", -1)))
 	if ids.is_empty():
 		return
-	var pos_i := ids.find(_dummy_cam_id)
-	_dummy_cam_id = ids[(pos_i + 1) % ids.size()]
-	_selected_dummy_id = _dummy_cam_id
-	camera_mode = View.DUMMY
-	cam_orbit_yaw = 0.0
-	cam_orbit_pitch = 0.0
-	_update_all_dummy_visuals()
-	_refresh_settings_labels()
-	if dummies_panel != null and dummies_panel.visible:
-		_refresh_dummies_panel()
+	_selected_dummy_id = ids[(ids.find(_selected_dummy_id) + 1) % ids.size()]
+	cameras.select(cameras.eyes_of(_selected_dummy_id))
 
 func _apply_selected_dummy_offset_from_sliders() -> void:
 	if _dummy_ui_syncing or sim_node == null or _selected_dummy_id < 0:

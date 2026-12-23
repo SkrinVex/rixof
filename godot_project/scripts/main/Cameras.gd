@@ -25,18 +25,17 @@ func views(ai: int, states: Array) -> Array:
 		if int(st.get("actor_idx", -1)) != ai:
 			continue
 		var slot := int(st.get("seat_slot", 0))
-		driver = driver or slot == 0
-		people.append({"mode": Main.View.DUMMY, "id": int(st.id), "slot": slot, "title": _seat(ai, slot)})
+		if slot == 0:
+			driver = true # looks through his eyes below; a second view from the same head would only confuse
+		else:
+			people.append({"mode": Main.View.DUMMY, "id": int(st.id), "slot": slot, "title": _seat(ai, slot)})
 	people.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.slot < b.slot)
 	var cinecams: int = main.sim_node.get_cockpit_camera_count() if ai == main.sim_node.get_active_vehicle_index() else 1
 	for i in maxi(cinecams, 1):
 		out.append({"mode": Main.View.COCKPIT, "index": i, "eyes": false, "title": Loc.t("Cabin", "Салон") if i == 0 else Loc.t("Camera %d", "Камера %d") % (i + 1)})
 		if i == 0 and driver:
 			out.append({"mode": Main.View.COCKPIT, "index": 0, "eyes": true, "title": Loc.t("Eyes of the driver", "Глазами водителя")})
-	for p: Dictionary in people:
-		if p.slot == 0:
-			p.title = Loc.t("Head of the driver (shakes)", "Голова водителя (с тряской)")
-		out.append(p)
+	out.append_array(people)
 	if main.cabin_items.camera_node(ai) != null:
 		out.append({"mode": Main.View.ITEM, "title": Loc.t("Dashcam", "Видеорегистратор")})
 	return out
@@ -68,6 +67,13 @@ func is_current(v: Dictionary) -> bool:
 func _has_eyes() -> bool:
 	var ai: int = main.view_actor()
 	return main._dummy_cached_states.any(func(st: Dictionary) -> bool: return int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) == 0)
+
+
+## The view of one person, by dummy id.
+func eyes_of(id: int) -> Dictionary:
+	if int(main._get_dummy_state_by_id(id).get("seat_slot", 0)) == 0:
+		return {"mode": Main.View.COCKPIT, "index": 0, "eyes": true}
+	return {"mode": Main.View.DUMMY, "id": id}
 
 
 func select(v: Dictionary) -> void:
@@ -111,7 +117,7 @@ func set_driver_eyes(on: bool) -> void:
 	main._refresh_settings_labels()
 
 
-## A tap goes round the views; the driver's own head and the other one of cabin / driver's eyes are only in the list.
+## A tap goes round the views; of the cabin and the driver's eyes it takes the one chosen last, the other is in the list.
 func next() -> void:
 	if main.camera_mode == Main.View.FREE:
 		main._exit_freecam()
@@ -119,7 +125,7 @@ func next() -> void:
 	var ring := live_views().filter(func(v: Dictionary) -> bool:
 		if v.mode == Main.View.COCKPIT and v.index == 0:
 			return v.eyes == (main.occupants.driver_eyes and _has_eyes())
-		return v.mode != Main.View.DUMMY or v.slot != 0 or not main.driver_seated_by_game(v) or v.id == main._dummy_cam_id and main.camera_mode == Main.View.DUMMY)
+		return true)
 	var at := -1
 	for i in ring.size():
 		if is_current(ring[i]):

@@ -1129,7 +1129,8 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 
 	if present:
 		var id_here := _person_at(ai, slot_i)
-		var watching: bool = main.camera_mode == Main.View.DUMMY and main._dummy_cam_id == id_here
+		var eyes: Dictionary = main.cameras.eyes_of(id_here)
+		var watching: bool = main.cameras.is_current(eyes)
 		var cb := Button.new()
 		cb.name = "BtnEyes"
 		cb.custom_minimum_size = Vector2(44, 44)
@@ -1140,7 +1141,7 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		else:
 			RixofUI.style_button(cb, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 4, 2)
 		cb.pressed.connect(func() -> void:
-			main.cameras.select({"mode": Main.View.ORBIT} if watching else {"mode": Main.View.DUMMY, "id": id_here}))
+			main.cameras.select({"mode": Main.View.ORBIT} if watching else eyes))
 		row.add_child(cb)
 
 	var id: String = main.occupants.skin(main.occupants.skin_of(ai, slot_i)).id

@@ -1009,6 +1009,7 @@ transfercase 0, 1, 1, 1, 1.0, 2.62
 fusedrag
 30, 45, autocalc, 0.42
 
+;rixof_exhaust 2.165 0.415 -0.755
 exhausts
 ; Rear-right tailpipe exit (136) spraying back-right away from muffler (135)
 136, 135, 1.0, kurogane_k250_exhaust

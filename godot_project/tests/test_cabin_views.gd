@@ -111,6 +111,9 @@ func exhausts() -> void:
 	for case: Array in [["stock", 2], ["cannon", 1], ["twin", 2], ["center", 1]]:
 		game._vehicle_visuals.apply_vehicle_custom_for(0, {"parts": {"exhaust": case[0]}})
 		check(game.car_parts.exhausts(slot).size() == case[1], "Exhaust %s: %d places of smoke" % case)
+	for car: Array in [["field_1.truck", Vector3(2.335, 0.413, -0.615)], ["kurogane_k250_stock.truck", Vector3(2.165, 0.415, -0.755)], ["kurogane_s86_gt.truck", Vector3(2.045, 0.246, 0.468)]]:
+		load_car(car[0])
+		check(game.car_parts.exhausts(game.vehicle_slots[0]) == PackedVector3Array([car[1]]), "%s: smoke at the end of the pipe" % car[0])
 	check(CarPartsScript.points(["1 2 3", " 4 5 6"]) == PackedVector3Array([Vector3(1, 2, 3), Vector3(4, 5, 6)]), "Points are read")
 
 
@@ -126,14 +129,15 @@ func cameras() -> void:
 	game._update_all_dummy_visuals()
 	var cams = game.cameras
 	var eyes := func(v: Dictionary) -> bool: return v.get("eyes", false)
-	check(cams.live_views().filter(func(v: Dictionary) -> bool: return v.mode == Main.View.DUMMY).size() == sim.get_dummy_states().size(), "Everybody on board is in the list")
+	check(cams.live_views().filter(func(v: Dictionary) -> bool: return v.mode == Main.View.DUMMY).size() == sim.get_dummy_states().size() - 1 and cams.live_views().filter(eyes).size() == 1, "Everybody on board is in the list once")
 	check(not cams.live_views().any(func(v: Dictionary) -> bool: return v.mode == Main.View.ITEM), "No dashcam until it is installed")
+	check(cams.eyes_of(int(person().id)).mode == Main.View.COCKPIT, "The driver's button in the list of people gives the same view")
 	var start: int = game.camera_mode
 	var seen := {}
 	for i in 12:
 		game._cycle_camera()
 		seen[[game.camera_mode, game.cockpit_index, game._dummy_cam_id if game.camera_mode == Main.View.DUMMY else 0]] = true
-	check(seen.size() >= sim.get_dummy_states().size() + 1, "Taps go round %d views" % seen.size())
+	check(seen.size() == cams.live_views().size() - 1, "Taps go round %d views" % seen.size())
 
 	# Eyes of the driver: in the list and saved
 	cams.select(cams.live_views().filter(eyes)[0])
@@ -214,7 +218,7 @@ func cameras() -> void:
 	game.replay.open()
 	game.replay.seek(game.replay.duration * 0.5)
 	var list: Array = cams.views(game.replay._focus, game.replay._people)
-	check(list.filter(func(v: Dictionary) -> bool: return v.mode == Main.View.DUMMY).size() == sim.get_dummy_states().size() and list.any(eyes), "Replay offers the same people")
+	check(list.filter(func(v: Dictionary) -> bool: return v.mode == Main.View.DUMMY).size() == sim.get_dummy_states().size() - 1 and list.any(eyes), "Replay offers the same people")
 	var middle: Vector3 = game.replay._center
 	for v: Dictionary in list:
 		if v.mode != Main.View.ORBIT:
