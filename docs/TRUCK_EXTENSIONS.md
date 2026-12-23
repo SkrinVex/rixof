@@ -13,6 +13,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
+| [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
 | [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
 
@@ -121,6 +122,44 @@ Zones: `body`, `hood`, `trunk`, `front_bumper`, `rear_bumper`, `door_left`, `doo
 ;rixof_zone door_left: mycar_door_l.mesh, mycar_door_l_glass.mesh, mycar_mirror_l*
 ;rixof_zone hood: mycar_hood.mesh, mycar_hood_scoop.mesh
 ```
+
+## Smooth damage
+
+```
+;rixof_smooth_body [0..2]
+```
+
+Changes how the body meshes follow the nodes in a crash. Normally a vertex belongs to three nodes, and neighbouring
+vertices can belong to different ones: that is where sharp creases and holes come from. With this line a vertex follows
+its eight nearest nodes, so the panel bends as one sheet.
+
+The value sets how strongly shortened metal wrinkles: 0 - not at all, 1 - the default, 2 - twice as much.
+
+It applies to all `flexbodies` of the vehicle except the tyres. The line does not change the physics: how much the car
+crumples depends on its nodes and beams.
+
+### A crash structure for a new car
+
+`tools/vehicles/crash_cage.py` builds the nodes and beams for a car with the common Rixof skeleton, that is, with the
+same node numbers and node names in comments as Sever 107:
+
+```
+python3 tools/vehicles/crash_cage.py car.truck --hood hood.rormesh --trunk trunk.rormesh --mass 1200 -o out.truck
+```
+
+It adds crush zones to the nose and the tail, soft door skins, and a hood and a boot lid laid on their real meshes, and
+writes `;rixof_smooth_body`. The strength comes from the mass. The meshes must be uncompressed `.rormesh` files. Always
+start from the original file: the tool refuses its own output.
+
+| Option | Meaning |
+|---|---|
+| `--front`, `--rear` | how hard a crash slows the car, in g; a lower value means a softer nose or tail |
+| `--growth` | how much stronger the area by the front axle is than the nose |
+| `--side`, `--door-height` | how hard the doors resist and at what height they give way |
+| `--hood-hinge front` | the hood opens forwards |
+
+`godot_project/tests/crash_bench.gd` then drives the car into a wall, a pole, a low barrier and so on, takes pictures
+and prints how far it crumpled. The command is at the top of the file.
 
 ## Exchangeable parts
 

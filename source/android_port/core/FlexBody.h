@@ -85,6 +85,14 @@ struct FlexLocator
     float restOffsetLen = 0.0f;
 };
 
+/// Smooth body (`;rixof_smooth_body`): a vertex follows its nearest nodes together, not one triangle of nodes.
+struct SmoothBind
+{
+    static constexpr int MAX_NODES = 8;
+    uint16_t slot[MAX_NODES] = {};      // index into FlexBodyInstance::m_smooth_nodes
+    float weight[MAX_NODES] = {};       // add up to 1; 0 = unused
+};
+
 struct ScrapeStamp
 {
     NodeNum_t nodeIdx = NODENUM_INVALID;
@@ -159,6 +167,29 @@ private:
     bool ComputeAnchorFrame(const Actor& actor, Ogre::Vector3& outOrigin, Ogre::Matrix3& outBasis) const;
     void ComputeLocal(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
     void UpdateTornTriangles();
+    void InitSmooth(const Actor& actor, const std::vector<NodeNum_t>& nodeIndices, const std::vector<Ogre::Vector3>& worldVerts);
+    void SolveSmoothNodes(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
+    void ComputeSmooth(const Actor& actor, const Ogre::Vector3& origin, const Ogre::Matrix3& basis);
+
+    struct SmoothNode
+    {
+        NodeNum_t node = 0;
+        Ogre::Vector3 rest = Ogre::Vector3::ZERO;       // in the anchor frame, like everything below
+        int first = 0, count = 0;                       // range in m_smooth_links
+        float spacing = 0.0f;                           // mean distance to the neighbours
+        Ogre::Quaternion turn = Ogre::Quaternion::IDENTITY;
+        Ogre::Vector3 pos = Ogre::Vector3::ZERO;
+        float strain = 0.0f, squeeze = 0.0f, damaged = 0.0f;
+    };
+    struct SmoothLink { int slot = 0; float weight = 0.0f; Ogre::Vector3 rest = Ogre::Vector3::ZERO; };
+    float m_wrinkle = -1.0f;                            // < 0: not a smooth body
+    std::vector<SmoothNode> m_smooth_nodes;
+    std::vector<SmoothLink> m_smooth_links;
+    std::vector<SmoothBind> m_smooth_binds;
+    std::vector<Ogre::Vector3> m_smooth_rest, m_smooth_rest_normal;     // vertices of the undamaged body
+    std::vector<uint32_t> m_smooth_weld;                // vertices at one place share the first one's index
+    std::vector<Ogre::Vector3> m_smooth_rest_geo, m_smooth_geo;         // normals of the shape itself, per weld
+    std::vector<Ogre::Vector3> m_smooth_noise;
 
     std::string m_mesh_name;
     std::string m_material_name;

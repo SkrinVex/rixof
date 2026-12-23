@@ -1,0 +1,119 @@
+extends SceneTree
+## Cars with a crash structure (;rixof_smooth_body): they stand and drive undamaged, the hood and the boot open,
+## a frontal crash folds the nose and leaves the cabin alone, no triangle of the body tears, repair brings it all back.
+var main
+var sim
+var fails := 0
+const CABIN := [4, 5, 8, 9, 24, 25, 28, 29]      # floor and belt line of the common skeleton
+
+func _initialize() -> void: _run.call_deferred()
+
+func check(ok: bool, what: String) -> void:
+	print("  PASS: " if ok else "  FAIL: ", what)
+	if not ok: fails += 1
+
+func nodes() -> PackedVector3Array: return PackedVector3Array(sim.get_grabbable_nodes_for(0))
+
+## The largest change of a distance between the given nodes, m.
+func change(a: PackedVector3Array, b: PackedVector3Array, ids: Array) -> float:
+	var worst := 0.0
+	for i: int in ids:
+		for j: int in ids:
+			worst = maxf(worst, absf(a[i].distance_to(a[j]) - b[i].distance_to(b[j])))
+	return worst
+
+func hold(key: int, substeps: int) -> void:
+	for i in substeps / 40:
+		sim.set_command_key(key, 1.0)
+		sim.step_exact_substeps(40)
+	sim.set_command_key(key, 0.0)
+	sim.step_exact_substeps(1000)
+
+func body() -> Array:
+	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
+		if is_instance_valid(mi) and mi.mesh != null and str(mi.name).contains("svcarbody"): return mi.mesh.surface_get_arrays(0)
+	return []
+
+func _run() -> void:
+	main = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(main)
+	while not main._startup_ready: await process_frame
+	main.boot_splash.skip_immediately()
+	main.hardware_notice.skip_immediately()
+	main._set_app_state(main.AppState.PLAYING)
+	main.set_process(false)
+	main.set_physics_process(false)
+	sim = main.sim_node
+	var cars := 0
+	for i in main.VEHICLE_CATALOG.size():
+		for j in main.VEHICLE_CATALOG[i].configs.size():
+			var path := str(main.VEHICLE_CATALOG[i].configs[j].path)
+			if not path.get_file().begins_with("sever107"): continue
+			if not FileAccess.get_file_as_string(path).contains(";rixof_smooth_body"): continue
+			cars += 1
+			main.selected_vehicle_idx = i
+			main.selected_config_idx = j
+			await car(path.get_file())
+	if cars == 0: print("  SKIP: no car with a crash structure in the catalogue")
+	print("SMOOTH DAMAGE: %d cars, %d failures" % [cars, fails])
+	quit(1 if fails else 0)
+
+func car(title: String) -> void:
+	main._load_initial_vehicle()
+	sim.step_exact_substeps(3000)
+	main._update_all_vehicle_visuals()
+	await process_frame
+	var rest := nodes()
+	var skin := body()
+	check(sim.get_broken_beam_count() == 0, "%s stands, %.0f kg, deformed %d" % [title, sim.get_total_mass_kg(), sim.get_deformed_beam_count()])
+	for c: Array in [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]:
+		var before := rest[c[1]].distance_to(rest[c[2]])
+		var open := 0.0
+		var key := 0
+		for k: int in [c[3], c[4]]:                        # which key opens depends on the car
+			hold(k, 8000)
+			var n := nodes()
+			if absf(n[c[1]].distance_to(n[c[2]]) - before) > open:
+				open = absf(n[c[1]].distance_to(n[c[2]]) - before)
+				key = k
+			if key == k and open > 0.1: break
+		hold(c[4] if key == c[3] else c[3], 9000)
+		var shut := nodes()
+		var left := absf(shut[c[1]].distance_to(shut[c[2]]) - before)
+		check(open > 0.1 and left < 0.03, "%s: the %s opens by %.2f m and shuts to %.3f m" % [title, c[0], open, left])
+	check(sim.get_broken_beam_count() == 0, "%s: nothing broke while opening" % title)
+
+	# drive, then into a wall
+	main._load_initial_vehicle()
+	sim.step_exact_substeps(2000)
+	rest = nodes()
+	sim.set_ignition_contact(true)
+	sim.set_engine_running(true)
+	sim.set_parking_brake(false)
+	sim.set_gearbox_mode(0)
+	sim.set_throttle(1.0)
+	var t := 0
+	while absf(sim.get_speed_kmh()) < 50.0 and t < 900:
+		sim.step_exact_substeps(40)
+		t += 1
+	check(t < 900 and change(rest, nodes(), CABIN) < 0.02 and sim.get_broken_beam_count() == 0, "%s drives: 50 km/h in %.1f s" % [title, t * 0.02])
+	var d: Vector3 = sim.get_vehicle_direction()
+	var at: Vector3 = sim.get_vehicle_position() + d * 4.0
+	at.y = sim.get_terrain_height_at(at.x, at.z)
+	sim.add_terrain_collision_box(at, Vector3(0, rad_to_deg(atan2(d.x, d.z)), 0), Vector3(-3, -1, 0), Vector3(3, 2, 1), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+	sim.set_throttle(0.0)
+	sim.step_exact_substeps(3000)
+	main._update_all_vehicle_visuals()
+	await process_frame
+	var hit := nodes()
+	var crush := rest[0].distance_to(rest[4]) - hit[0].distance_to(hit[4])
+	check(crush > 0.1 and crush < 0.7, "%s: the nose gave way by %.2f m" % [title, crush])
+	check(change(rest, hit, CABIN) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, CABIN)])
+	var now := body()
+	check(now[Mesh.ARRAY_INDEX].size() == skin[Mesh.ARRAY_INDEX].size(), "%s: no triangle of the body is torn" % title)
+	sim.reset_vehicle()
+	sim.step_exact_substeps(3000)
+	main._update_all_vehicle_visuals()
+	await process_frame
+	var all := range(48)
+	check(sim.get_broken_beam_count() == 0 and change(rest, nodes(), all) < 0.03, "%s: repaired, the body is back within %.3f m" % [title, change(rest, nodes(), all)])

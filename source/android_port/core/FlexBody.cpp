@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <tuple>
 
 using namespace Ogre;
 using namespace RoR;
@@ -194,6 +195,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_scrape_dirty = false;
 
     static constexpr float ORTHO_COS_LIMIT = 0.70710678f; // sqrt(2)/2 (45 degrees)
+    std::vector<Vector3> worldVerts;
 
     for (size_t i = 0; i < vcount; ++i)
     {
@@ -278,6 +280,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
 
         loc.coords = invMat * (worldVert - nodes[loc.ref].AbsPosition);
         loc.restOffsetLen = (worldVert - nodes[loc.ref].AbsPosition).length();
+        if (actor.ar_smooth_body >= 0.0f) worldVerts.push_back(worldVert);
         m_src_normals[i] = invMat * (orientation * mesh.normals[i]);
     }
 
@@ -293,6 +296,7 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
         m_used_nodes.push_back(loc.nx);
         m_used_nodes.push_back(loc.ny);
     }
+    if (actor.ar_smooth_body >= 0.0f) m_used_nodes.insert(m_used_nodes.end(), nodeIndices.begin(), nodeIndices.end());
     std::sort(m_used_nodes.begin(), m_used_nodes.end());
     m_used_nodes.erase(std::unique(m_used_nodes.begin(), m_used_nodes.end()), m_used_nodes.end());
 
@@ -377,6 +381,12 @@ bool FlexBodyInstance::Init(const Actor& actor, const FlexBodyDef& def, const Ra
     m_active_indices = m_indices;
     m_index_revision = 1;
 
+    if (actor.ar_smooth_body >= 0.0f)
+    {
+        m_wrinkle = actor.ar_smooth_body;
+        InitSmooth(actor, nodeIndices, worldVerts);
+    }
+
     m_cached_local_nodes.assign(m_used_nodes.size(), Vector3::ZERO);
     m_cached_damaged.assign(m_used_nodes.size(), 0);
     m_cached_scrape.assign(m_used_nodes.size(), 0);
@@ -419,10 +429,312 @@ bool FlexBodyInstance::ComputeAnchorFrame(const Actor& actor, Vector3& outOrigin
     return true;
 }
 
+// ----------------------------------------------------------------------------
+// Smooth body. Every node carries a frame of its own: its position and a rotation fitted to the nodes around it.
+// A vertex takes the weighted mean of what its nearest nodes say, with weights that fade to nothing at the edge of
+// their reach, so neighbouring vertices can never part company the way they do with one node triangle each.
+// ----------------------------------------------------------------------------
+namespace
+{
+constexpr int SMOOTH_LINKS = 8;
+
+Matrix3 Transposed(const Matrix3& m)
+{
+    const Vector3 x = m.GetColumn(0), y = m.GetColumn(1), z = m.GetColumn(2);
+    Matrix3 out;
+    out.SetColumn(0, Vector3(x.x, y.x, z.x));
+    out.SetColumn(1, Vector3(x.y, y.y, z.y));
+    out.SetColumn(2, Vector3(x.z, y.z, z.z));
+    return out;
+}
+
+/// Smooth noise in -1..1 of about one bump per unit.
+float WrinkleNoise(const Vector3& p)
+{
+    const auto lattice = [](int x, int y, int z) {
+        uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u + static_cast<uint32_t>(z) * 2147483647u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 32767.5f - 1.0f;
+    };
+    const float fx = std::floor(p.x), fy = std::floor(p.y), fz = std::floor(p.z);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy), iz = static_cast<int>(fz);
+    const auto ease = [](float t) { return t * t * (3.0f - 2.0f * t); };
+    const float tx = ease(p.x - fx), ty = ease(p.y - fy), tz = ease(p.z - fz);
+    float out = 0.0f;
+    for (int c = 0; c < 8; ++c)
+        out += lattice(ix + (c & 1), iy + ((c >> 1) & 1), iz + (c >> 2))
+             * ((c & 1) ? tx : 1.0f - tx) * (((c >> 1) & 1) ? ty : 1.0f - ty) * ((c >> 2) ? tz : 1.0f - tz);
+    return out;
+}
+} // namespace
+
+void FlexBodyInstance::InitSmooth(const Actor& actor, const std::vector<NodeNum_t>& nodeIndices, const std::vector<Vector3>& worldVerts)
+{
+    const node_t* nodes = actor.ar_nodes;
+    Vector3 origin;
+    Matrix3 basis;
+    if (std::any_of(nodeIndices.begin(), nodeIndices.end(), [&](NodeNum_t n) { return nodes[n].nd_tyre_node; }) ||
+        !ComputeAnchorFrame(actor, origin, basis))
+    {
+        m_wrinkle = -1.0f;
+        return;
+    }
+    const Matrix3 toLocal = Transposed(basis);
+    std::vector<NodeNum_t> ids = nodeIndices;
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    const int count = static_cast<int>(ids.size());
+    m_smooth_nodes.assign(count, SmoothNode{});
+    for (int k = 0; k < count; ++k)
+    {
+        m_smooth_nodes[k].node = ids[k];
+        m_smooth_nodes[k].rest = toLocal * (nodes[ids[k]].AbsPosition - origin);
+    }
+
+    std::vector<std::pair<float, int>> near;
+    const auto nearest = [&](const Vector3& p, int skip) {
+        near.clear();
+        for (int j = 0; j < count; ++j)
+            if (j != skip) near.emplace_back(p.distance(m_smooth_nodes[j].rest), j);
+        std::sort(near.begin(), near.end());
+    };
+    m_smooth_links.clear();
+    for (int k = 0; k < count; ++k)
+    {
+        SmoothNode& sn = m_smooth_nodes[k];
+        nearest(sn.rest, k);
+        sn.first = static_cast<int>(m_smooth_links.size());
+        sn.count = std::min<int>(SMOOTH_LINKS, static_cast<int>(near.size()));
+        float sum = 0.0f;
+        for (int j = 0; j < sn.count; ++j)
+        {
+            const float w = 1.0f / (0.01f + near[j].first * near[j].first);
+            m_smooth_links.push_back({near[j].second, w, m_smooth_nodes[near[j].second].rest - sn.rest});
+            sn.spacing += near[j].first / static_cast<float>(sn.count);
+            sum += w;
+        }
+        for (int j = 0; j < sn.count; ++j) m_smooth_links[sn.first + j].weight /= sum;
+    }
+
+    const size_t vcount = worldVerts.size();
+    m_smooth_binds.assign(vcount, SmoothBind{});
+    m_smooth_rest.resize(vcount);
+    m_smooth_rest_normal.resize(vcount);
+    m_smooth_noise.resize(vcount);
+    m_smooth_weld.resize(vcount);
+    std::vector<uint32_t> order(vcount);
+    for (size_t i = 0; i < vcount; ++i)
+    {
+        const Vector3 v = toLocal * (worldVerts[i] - origin);
+        m_smooth_rest[i] = v;
+        order[i] = static_cast<uint32_t>(i);
+        // m_src_normals is in the frame of the locator; this one is in the frame of the part.
+        const FlexLocator& loc = m_locators[i];
+        const Vector3 dx = nodes[loc.nx].AbsPosition - nodes[loc.ref].AbsPosition, dy = nodes[loc.ny].AbsPosition - nodes[loc.ref].AbsPosition;
+        const Vector3& sn = m_src_normals[i];
+        m_smooth_rest_normal[i] = toLocal * (dx * sn.x + dy * sn.y + dx.crossProduct(dy).normalisedCopy() * sn.z).normalisedCopy();
+        // By place, not along the normal: the two skins of a hood must not wrinkle into each other.
+        const auto wave = [&v](float shift) {
+            const Vector3 at = v + Vector3(shift, shift * 0.7f, shift * 1.3f);
+            return 0.65f * WrinkleNoise(at * 5.0f) + 0.35f * WrinkleNoise(at * 11.0f);
+        };
+        m_smooth_noise[i] = Vector3(wave(3.7f), wave(11.3f), wave(23.9f));
+
+        nearest(v, -1);
+        const int use = std::min<int>(SmoothBind::MAX_NODES, count);
+        // The first node left out sets the reach: its weight is 0 there, so nothing jumps where the choice changes.
+        const float reach = (count > use) ? std::max(near[use].first, near[0].first + 0.05f) : near[use - 1].first * 1.5f + 0.1f;
+        float sum = 0.0f;
+        for (int j = 0; j < use; ++j)
+        {
+            const float d = near[j].first + 0.03f;
+            const float w = std::max(0.0f, reach - near[j].first) / (reach * d);
+            m_smooth_binds[i].slot[j] = static_cast<uint16_t>(near[j].second);
+            m_smooth_binds[i].weight[j] = w * w;
+            sum += w * w;
+        }
+        for (int j = 0; j < use; ++j) m_smooth_binds[i].weight[j] /= sum;
+    }
+
+    // Vertices at one place (hard edges, seams of the texture) must move and wrinkle as one.
+    const auto cell = [&](uint32_t i) {
+        const Vector3& p = m_smooth_rest[i];
+        return std::make_tuple(std::lround(p.x * 5000.0f), std::lround(p.y * 5000.0f), std::lround(p.z * 5000.0f));
+    };
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+        const auto ca = cell(a), cb = cell(b);
+        return ca != cb ? ca < cb : a < b;
+    });
+    for (size_t k = 0; k < vcount; ++k)
+        m_smooth_weld[order[k]] = (k > 0 && cell(order[k]) == cell(order[k - 1])) ? m_smooth_weld[order[k - 1]] : order[k];
+    m_smooth_rest_geo.assign(vcount, Vector3::ZERO);
+    for (size_t t = 0; t + 2 < m_indices.size(); t += 3)
+    {
+        const uint32_t a = m_indices[t], b = m_indices[t + 1], c = m_indices[t + 2];
+        const Vector3 n = (m_smooth_rest[b] - m_smooth_rest[a]).crossProduct(m_smooth_rest[c] - m_smooth_rest[a]);
+        for (uint32_t i : {a, b, c}) m_smooth_rest_geo[m_smooth_weld[i]] += n;
+    }
+    for (Vector3& n : m_smooth_rest_geo) n = n.normalisedCopy();
+}
+
+void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origin, const Matrix3& basis)
+{
+    const node_t* nodes = actor.ar_nodes;
+    const Matrix3 toLocal = Transposed(basis);
+    for (SmoothNode& sn : m_smooth_nodes)
+    {
+        const Vector3 p = toLocal * (nodes[sn.node].AbsPosition - origin);
+        if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) sn.pos = p;
+        sn.damaged = nodes[sn.node].nd_damaged ? 1.0f : 0.0f;
+    }
+
+    // Rotation of the neighbourhood (Mueller et al. 2016): stable for flat panels and never mirrored.
+    const auto fit = [&](SmoothNode& sn) {
+        Vector3 col[3] = {Vector3::ZERO, Vector3::ZERO, Vector3::ZERO};
+        for (int j = 0; j < sn.count; ++j)
+        {
+            const SmoothLink& l = m_smooth_links[sn.first + j];
+            const Vector3 now = (m_smooth_nodes[l.slot].pos - sn.pos) * l.weight;
+            col[0] += now * l.rest.x;
+            col[1] += now * l.rest.y;
+            col[2] += now * l.rest.z;
+        }
+        Quaternion q = sn.turn;
+        for (int it = 0; it < 12; ++it)
+        {
+            const Vector3 r0 = q * Vector3::UNIT_X, r1 = q * Vector3::UNIT_Y, r2 = q * Vector3::UNIT_Z;
+            const Vector3 om = (r0.crossProduct(col[0]) + r1.crossProduct(col[1]) + r2.crossProduct(col[2]))
+                / (std::fabs(r0.dotProduct(col[0]) + r1.dotProduct(col[1]) + r2.dotProduct(col[2])) + 1e-7f);
+            const float w = om.length();
+            if (w < 1e-4f) break;
+            q = Quaternion(Radian(std::min(w, 1.5f)), om / w) * q;
+            q.normalise();
+        }
+        sn.turn = q;
+    };
+    for (SmoothNode& sn : m_smooth_nodes) fit(sn);
+
+    // A node torn off its neighbours must not pull a spike out of the panel: it may stray only so far from where they expect it.
+    bool moved = false;
+    std::vector<Vector3> held(m_smooth_nodes.size());
+    for (size_t k = 0; k < m_smooth_nodes.size(); ++k)
+    {
+        const SmoothNode& sn = m_smooth_nodes[k];
+        Vector3 want = Vector3::ZERO;
+        for (int j = 0; j < sn.count; ++j)
+        {
+            const SmoothLink& l = m_smooth_links[sn.first + j];
+            want += (m_smooth_nodes[l.slot].pos - m_smooth_nodes[l.slot].turn * l.rest) * l.weight;
+        }
+        held[k] = sn.pos;
+        const Vector3 off = sn.pos - want;
+        const float dist = off.length(), limit = std::max(0.08f, sn.spacing * 0.45f);
+        if (dist > limit)
+        {
+            held[k] = want + off * (limit / dist);
+            moved = true;
+        }
+    }
+    if (moved)
+    {
+        for (size_t k = 0; k < m_smooth_nodes.size(); ++k) m_smooth_nodes[k].pos = held[k];
+        for (SmoothNode& sn : m_smooth_nodes) fit(sn);
+    }
+
+    for (SmoothNode& sn : m_smooth_nodes)
+    {
+        sn.strain = 0.0f;
+        sn.squeeze = 0.0f;
+        for (int j = 0; j < sn.count; ++j)
+        {
+            const SmoothLink& l = m_smooth_links[sn.first + j];
+            const float rest = l.rest.length();
+            const float change = (sn.pos.distance(m_smooth_nodes[l.slot].pos) - rest) / std::max(0.28f, rest);
+            sn.strain = std::max(sn.strain, std::fabs(change));
+            sn.squeeze = std::max(sn.squeeze, -change);
+        }
+    }
+}
+
+void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, const Matrix3& basis)
+{
+    SolveSmoothNodes(actor, origin, basis);
+    const size_t nodeCount = m_smooth_nodes.size(), vcount = m_smooth_binds.size();
+    struct Frame { float m[12]; float strain, squeeze, damaged; };
+    std::vector<Frame> frames(nodeCount);
+    for (size_t k = 0; k < nodeCount; ++k)
+    {
+        const SmoothNode& sn = m_smooth_nodes[k];
+        const Vector3 cx = sn.turn * Vector3::UNIT_X, cy = sn.turn * Vector3::UNIT_Y, cz = sn.turn * Vector3::UNIT_Z;
+        const Vector3 t = sn.pos - (cx * sn.rest.x + cy * sn.rest.y + cz * sn.rest.z);
+        frames[k] = {{cx.x, cx.y, cx.z, cy.x, cy.y, cy.z, cz.x, cz.y, cz.z, t.x, t.y, t.z}, sn.strain, sn.squeeze, sn.damaged};
+    }
+
+    // Sheet metal that gets shorter has to go somewhere: it buckles, a couple of centimetres at most.
+    const float buckle = 0.055f * m_wrinkle;
+    for (size_t i = 0; i < vcount; ++i)
+    {
+        const SmoothBind& b = m_smooth_binds[i];
+        float m[12] = {};
+        float strain = 0.0f, squeeze = 0.0f, damaged = 0.0f;
+        for (int j = 0; j < SmoothBind::MAX_NODES; ++j)
+        {
+            const float w = b.weight[j];
+            if (w <= 0.0f) continue;
+            const Frame& f = frames[b.slot[j]];
+            for (int e = 0; e < 12; ++e) m[e] += f.m[e] * w;
+            strain += f.strain * w;
+            squeeze += f.squeeze * w;
+            damaged += f.damaged * w;
+        }
+        const auto turn = [&m](const Vector3& v) {
+            return Vector3(m[0] * v.x + m[3] * v.y + m[6] * v.z, m[1] * v.x + m[4] * v.y + m[7] * v.z, m[2] * v.x + m[5] * v.y + m[8] * v.z);
+        };
+        const Vector3& geo = m_smooth_rest_geo[m_smooth_weld[i]];
+        Vector3 p = turn(m_smooth_rest[i]) + Vector3(m[9], m[10], m[11]);
+        const float bump = buckle * Math::Clamp((squeeze - 0.04f) / 0.30f, 0.0f, 1.0f);
+        if (bump > 0.0f) p += turn(m_smooth_noise[i]) * bump;
+        m_dst_positions[i] = p;
+        m_dst_normals[i] = turn(m_smooth_rest_normal[i]) - turn(geo);       // finished below
+        m_vert_torn[i] = 0;
+
+        const float hit = Math::Clamp((damaged - 0.25f) / 0.5f, 0.0f, 1.0f);
+        m_damage_alphas[i] = std::max(Math::Clamp((strain - 0.035f) / 0.115f, 0.0f, 1.0f), 0.9f * hit * hit * (3.0f - 2.0f * hit));
+        m_scrape_alphas[i] = m_vertex_scrape[i];
+        m_scrape_dirs[i] = m_vertex_scrape_dir[i];
+    }
+
+    // The light must show the dents: take the authored normal and turn it as much as the surface itself has turned.
+    m_smooth_geo.assign(vcount, Vector3::ZERO);
+    for (size_t t = 0; t + 2 < m_indices.size(); t += 3)
+    {
+        const uint32_t a = m_indices[t], b = m_indices[t + 1], c = m_indices[t + 2];
+        const Vector3 n = (m_dst_positions[b] - m_dst_positions[a]).crossProduct(m_dst_positions[c] - m_dst_positions[a]);
+        for (uint32_t i : {a, b, c}) m_smooth_geo[m_smooth_weld[i]] += n;
+    }
+    Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+    for (size_t i = 0; i < vcount; ++i)
+    {
+        if (m_smooth_weld[i] == i) m_smooth_geo[i] = m_smooth_geo[i].normalisedCopy();
+        lo.makeFloor(m_dst_positions[i]);
+        hi.makeCeil(m_dst_positions[i]);
+    }
+    for (size_t i = 0; i < vcount; ++i)
+        m_dst_normals[i] = (m_dst_normals[i] + m_smooth_geo[m_smooth_weld[i]]).normalisedCopy();
+    m_local_aabb_min = lo;
+    m_local_aabb_max = hi;
+    UpdateTornTriangles();
+}
+
 void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, const Matrix3& basis)
 {
     const node_t* nodes = actor.ar_nodes;
     if (!nodes) return;
+    if (m_wrinkle >= 0.0f && m_wheel_index < 0)
+    {
+        ComputeSmooth(actor, origin, basis);
+        return;
+    }
 
     const Vector3 bx = basis.GetColumn(0);
     const Vector3 by = basis.GetColumn(1);
@@ -798,6 +1110,7 @@ void FlexBodyInstance::Reset(const Actor& actor)
         ++m_index_revision;
     }
     m_mesh_baked = false;
+    for (SmoothNode& sn : m_smooth_nodes) sn.turn = Quaternion::IDENTITY;
     ComputeAdaptive(actor, 0.0f);
 }
 

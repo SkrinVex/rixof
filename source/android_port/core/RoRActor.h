@@ -855,6 +855,7 @@ public:
     // FlexBodies, Props, ManagedMaterials & MeshWheel visuals
     std::vector<ManagedMaterialDef> ar_managed_materials;
     std::vector<FlexBodyDef>        ar_flexbody_defs;
+    float                           ar_smooth_body = -1.0f;    // `;rixof_smooth_body`: strength of the buckling, < 0 = off
     std::vector<PropDef>            ar_prop_defs;
     std::vector<std::vector<PropAnimDef>> ar_prop_anims;
     std::vector<FlareDef>           ar_flares;
