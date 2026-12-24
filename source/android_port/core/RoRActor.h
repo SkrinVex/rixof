@@ -929,6 +929,7 @@ public:
     float                      tc_ratio = 2.5f;
     float                      tc_wheelslip_constant = 0.25f;
     float                      ar_mud_tyres = 1.f;            // `;rixof_mud_tyres`: grip of the tread in mud, 1 = a road tyre
+    float                      ar_side_slide[3] = { 0.f, 0.f, 0.f }; // a wheel dragged sideways loses grip: from (m/s), to (m/s), the share lost
     float                      tc_slip_floor = 0.f;           // m/s added to both speeds when the truck file sets its own slip limit
     bool                       tc_notoggle = false;
     bool                       m_tractioncontrol = false;

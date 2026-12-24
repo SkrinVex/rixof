@@ -18,6 +18,7 @@ The extensions are available in Rixof 1.5.4 and later, those of the windscreen i
 | [`;rixof_cut`](#cutting-pieces-out-of-a-mesh) | leaves pieces of a mesh out, like wipers that are part of the body |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_mud_tyres`](#mud-tyres) | how well the tread bites in mud |
+| [`;rixof_side_slide`](#sliding-broadside) | tyres that let go when the car flies sideways, so that it does not roll over |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
@@ -283,6 +284,24 @@ line. For an off-road car with a coarse tread try `1.5`–`2`.
 - It works in the mud of a map only. Asphalt, gravel, grass, sand and snow stay as they are.
 - Tyres are half of it. What gets a car through deep mud is ground clearance, drive on all wheels and locked differentials:
   give the axles a locked mode in the `axles` section, for example `d(sol)`.
+
+## Sliding broadside
+
+```
+;rixof_side_slide <from> <to> <loss>
+;rixof_side_slide 12 18 0.35
+```
+
+In Rigs of Rods a sliding tyre grips harder the faster it slides. A low car with sticky tyres that is thrown broadside at
+80–100 km/h trips over its own wheels and rolls on flat asphalt. With this line the tyres let go instead.
+
+- `from` and `to` are the speed of a wheel across the car, in metres per second. Up to `from` nothing changes; from `to` on
+  the tyre has lost the whole share.
+- `loss` is the share of the grip that is lost, from `0` to `0.8`.
+- Only the speed across the car counts: wheelspin, braking and turned front wheels do not trigger it, so an ordinary drift
+  feels the same as before.
+- It works on hard ground, and only in the version of the car whose file has the line. Remove the line to get the old
+  behaviour back.
 
 ## Motorcycle
 

@@ -1,5 +1,6 @@
 Kurogane S13 Drift
 ;rixof_smooth_body
+;rixof_side_slide 12 18 0.35
 ; Windscreen: wipers (pivot, arm, blade, parked angle, sweep) and washer nozzles, see docs/TRUCK_EXTENSIONS.md
 ;rixof_windscreen kurogane_s13_carbody__windows_glass.mesh
 ;rixof_wiper -0.843 0.837 -0.525, 0.455, 0.51, 183, -92, frame

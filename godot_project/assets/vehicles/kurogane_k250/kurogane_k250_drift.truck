@@ -9,6 +9,7 @@ Kurogane K-250 Street Drift V6
 ;rixof_stalks both, flat
 ;rixof_cut kurogane_k250_undercarriage.mesh -1.56 1.16 -0.54 -1.48 1.23 0.54
 ;rixof_smooth_body
+;rixof_side_slide 12 18 0.35
 author chassis -1 Rixof Team
 author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
 fileinfo kurogane_k250_drift, 1, 1

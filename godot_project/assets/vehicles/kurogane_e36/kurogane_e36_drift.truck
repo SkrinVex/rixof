@@ -1,5 +1,6 @@
 Kurogane E36 Drift
 ;rixof_smooth_body
+;rixof_side_slide 12 18 0.35
 
 author chassis -1 Rixof Team
 author 3d_model -1 Martin Trafas (CC-BY-4.0)
