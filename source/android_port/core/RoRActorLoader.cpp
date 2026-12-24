@@ -387,6 +387,7 @@ bool Actor::LoadFromTruckText(
     tc_ratio = 1.0f;
     tc_wheelslip_constant = 0.25f;
     tc_slip_floor = 0.0f;
+    std::fill(std::begin(ar_side_slide), std::end(ar_side_slide), 0.0f);
     m_tractioncontrol = false;
     alb_mode = false;
     alb_notoggle = false;
@@ -796,6 +797,19 @@ bool Actor::LoadFromTruckText(
         {
             tc_wheelslip_constant = Math::Clamp(ParseFloat(rawLine.substr(TC_SLIP.size()), 0.25f), 0.01f, 1.0f);
             tc_slip_floor = 10.0f; // a tight limit in percent alone would strangle the start
+            continue;
+        }
+        // Rixof extension: grip a tyre loses when it is dragged sideways fast. In Rigs of Rods it grows with the speed instead,
+        // and a car thrown broadside at 100 km/h trips over its own wheels.
+        static const std::string SIDE = ";rixof_side_slide ";
+        if (rawLine.compare(0, SIDE.size(), SIDE) == 0)
+        {
+            std::istringstream v(rawLine.substr(SIDE.size()));
+            float from = 0.0f, to = 0.0f, loss = 0.0f;
+            if (v >> from >> to >> loss && from > 0.0f && to > from)
+            {
+                ar_side_slide[0] = from; ar_side_slide[1] = to; ar_side_slide[2] = Math::Clamp(loss, 0.0f, 0.8f);
+            }
             continue;
         }
         // Rixof extension: the body bends as one sheet (see FlexBody.cpp, "Smooth body"); the number is how much it buckles.

@@ -14,6 +14,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
 | [`;rixof_plate`](#number-plates) | where the number plates belong |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
+| [`;rixof_side_slide`](#sliding-broadside) | tyres that let go when the car flies sideways, so that it does not roll over |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
@@ -170,6 +171,24 @@ the number, the earlier it steps in. Without the line the limit is `0.25`, as in
 - For a powerful road car that spins its wheels in every gear, try `0.02`–`0.05`. A drift car does not need the line.
 - With this line, 10 m/s is added to the speeds that are compared, so a low limit does not strangle the car when it moves
   off.
+
+## Sliding broadside
+
+```
+;rixof_side_slide <from> <to> <loss>
+;rixof_side_slide 12 18 0.35
+```
+
+In Rigs of Rods a sliding tyre grips harder the faster it slides. A low car with sticky tyres that is thrown broadside at
+80–100 km/h trips over its own wheels and rolls on flat asphalt. With this line the tyres let go instead.
+
+- `from` and `to` are the speed of a wheel across the car, in metres per second. Up to `from` nothing changes; from `to` on
+  the tyre has lost the whole share.
+- `loss` is the share of the grip that is lost, from `0` to `0.8`.
+- Only the speed across the car counts: wheelspin, braking and turned front wheels do not trigger it, so an ordinary drift
+  feels the same as before.
+- It works on hard ground, and only in the version of the car whose file has the line. Remove the line to get the old
+  behaviour back.
 
 ## Motorcycle
 

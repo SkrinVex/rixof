@@ -590,6 +590,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
     // Project hub velocity onto the axle to exclude spin and forward braking.
     // Sample all hubs before integration so node order cannot affect grip.
     constexpr float pascalsPerPsi = 6894.757f;
+    const Vector3 heading = ar_side_slide[2] > 0.f ? GetDirection() : Vector3::ZERO;
     for (int i = 0; i < ar_num_wheels; ++i)
     {
         const auto& w = ar_wheels[i];
@@ -600,10 +601,19 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         const Vector3 axle = (w.wh_axis_node_1->RelPosition - w.wh_axis_node_0->RelPosition).normalisedCopy();
         const Vector3 hub = w.wh_axis_node_0->Velocity.midPoint(w.wh_axis_node_1->Velocity);
         const float lateral = std::fabs(hub.dotProduct(axle));
+        float keep = 1.f;
+        if (ar_side_slide[2] > 0.f)
+        {
+            // Across the car and not across the wheel: a front wheel turned to full lock is still doing its work.
+            const float along = hub.dotProduct(heading);
+            const float t = Math::Clamp((std::sqrt(std::max(hub.squaredLength() - along * along, 0.f)) - ar_side_slide[0]) / (ar_side_slide[1] - ar_side_slide[0]), 0.f, 1.f);
+            keep = 1.f - ar_side_slide[2] * t * t * (3.f - 2.f * t);
+        }
         for (int j = 0; j < w.wh_num_nodes; ++j)
         {
             w.wh_nodes[j]->nd_tread_load = treadLoad;
             w.wh_nodes[j]->nd_lateral_speed = lateral;
+            w.wh_nodes[j]->nd_side_keep = keep;
             w.wh_nodes[j]->nd_ror_tyre = ar_ror_tyres;
         }
     }

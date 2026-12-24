@@ -1308,7 +1308,7 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
                 else
                 {
                     const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
-                    force += Freaction * normal - (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction * slip;
+                    force += Freaction * normal - (g + std::min(gm->t2 * slipv, 5.0f)) * node->nd_side_keep * Greaction * slip;
                 }
             }
             else if (dt > 1e-6f && Greaction > 0.0f)

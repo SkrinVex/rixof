@@ -1,5 +1,6 @@
 Kurogane F82 Drift
 ;rixof_smooth_body
+;rixof_side_slide 12 18 0.35
 ;rixof_gauge_panel kurogane_f82_cluster: left, right, high, low, parking, abs, tc, engine, oil, battery, temp, fuel, door
 
 author chassis -1 Rixof Team

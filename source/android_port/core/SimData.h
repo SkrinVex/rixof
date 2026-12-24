@@ -114,6 +114,7 @@ struct node_t
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
     float           nd_axle_grip = 1.0f;
+    float           nd_side_keep = 1.0f; // what is left of the grip when the wheel slides fast sideways (see Actor::ar_side_slide)
     bool            nd_ror_tyre = false; // friction exactly as in Rigs of Rods (see Actor::ar_ror_tyres)
     uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
     Ogre::Real      nd_avg_collision_slip;
