@@ -106,6 +106,16 @@ func _run() -> void:
 	check(s.get_dirt_revision_for(0) == 0, "a reset cleans it")
 	drive(s, 3.5)
 	check(amounts(s).x > 0.03, "and again")
+	s.set_headlight_mode(1)
+	var worn: Dictionary = s.get_dirt_for(0)
+	var dim: float = s.get_headlight_beams_for(0).clarity[0]
+	var saved: PackedByteArray = s.capture_world(1)
+	var other := fresh()
+	check(other.restore_world(saved, [{"text": FileAccess.get_file_as_string(K250), "path": K250, "section": ""}]), "the world is saved and loaded")
+	var again: Dictionary = other.get_dirt_for(0)
+	check(again.get("cells") == worn.cells and again.get("wheels") == worn.wheels, "with the mud on the car")
+	check(dim < 0.9 and absf(other.get_headlight_beams_for(0).clarity[0] - dim) < 0.01, "and its dim headlights")
+	other.free()
 	for i in 2000:
 		if not s.repair_active_vehicle_step(0.05):
 			break

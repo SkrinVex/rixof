@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RoRWorld.h"
+#include "BodyDirt.h"
 #include <cmath>
 #include <utility>
 #include <cstring>
 
 namespace RoR {
-// Little-endian desktop/Android format. v2 adds per-vehicle handling. Only values, never struct padding,
+// Little-endian desktop/Android format. v2 adds per-vehicle handling, v5 the mud and snow on it. Only values, never struct padding,
 // pointers, solver caches or input events. Read and write share one layout.
 struct WorldSnapshotStream {
     const std::vector<uint8_t>* input = nullptr;
@@ -42,6 +43,17 @@ struct WorldSnapshotStream {
     }
     void field(Ogre::Vector3& v) { field(v.x); field(v.y); field(v.z); }
     template<class... T> void fields(T&... v) { (field(v), ...); }
+    void field(std::vector<uint8_t>& bytes, int limit) {
+        int n = static_cast<int>(bytes.size());
+        field(n);
+        if (n < 0 || n > limit) ok = false;
+        if (!ok) return;
+        if (input) {
+            if (input->size() - cursor < static_cast<size_t>(n)) { ok = false; return; }
+            bytes.assign(input->begin() + cursor, input->begin() + cursor + n);
+            cursor += n;
+        } else output.insert(output.end(), bytes.begin(), bytes.end());
+    }
     void expect(int n) { int value = n; field(value); if (n != value) ok = false; }
 
     void lite(Actor& a) {
@@ -157,6 +169,18 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
         a.m_restored_pose = true;
     }
     s.lite(a);
+    if (version >= 5) {
+        BodyDirt::Picture dirt;
+        if (!s.input && a.ar_dirt && a.ar_dirt->Shown()) dirt = *a.ar_dirt->Shown();
+        s.fields(dirt.nx, dirt.ny, dirt.nz);
+        s.field(dirt.cells, 1 << 20);
+        s.field(dirt.wheels, 1 << 10);
+        if (s.input && s.ok) {
+            a.CleanDirt();
+            if (!dirt.cells.empty()) a.ar_dirt = BodyDirt::From(a, dirt);       // nothing if the box has another size by now
+            if (a.ar_dirt) a.ar_dirt->ShadeLamps(a, a.ar_dirt->Shown().get());
+        }
+    }
     return s.ok;
 }
 
@@ -241,7 +265,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 4;
+    constexpr int version = 5;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -269,7 +293,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 4) return false;
+    if (version < 1 || version > 5) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;
