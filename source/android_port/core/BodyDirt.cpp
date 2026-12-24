@@ -110,7 +110,7 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
     const bool reversing = a.ar_engine && a.ar_engine->getGear() < 0;
 
     // Wheels: what they throw up, and how dirty they are themselves.
-    struct Spray { Vector3 hub, way; float mud, snow; };
+    struct Spray { Vector3 hub, way; float mud, snow; bool wave; };
     std::vector<Spray> sprays;
     float snowTopNear = -1e9f;
     for (int i = 0; i < a.ar_num_wheels && 2 * i + 1 < static_cast<int>(m_wheels.size()); ++i)
@@ -151,11 +151,11 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
         {
             // Up and back from the tread, seen from the moving body.
             Vector3 back = pose.along * (reversing ? 0.75f : -0.75f) + pose.up * 0.65f;
-            sprays.push_back({ hub - pose.up * (0.6f * r), back, muddy * std::min(pace / 7.f, 1.6f), snowy * std::min(pace / 9.f, 1.4f) });
+            sprays.push_back({ hub - pose.up * (0.6f * r), back, muddy * std::min(pace / 7.f, 1.6f), snowy * std::min(pace / 9.f, 1.4f), false });
             // The leading wheels push a wave ahead at speed, and the nose drives into it: that is how headlights get dirty.
             const float heading = pose.velocity.dotProduct(pose.along), plunge = std::min((pace - 4.f) / 10.f, 1.f);
             if (plunge > 0.f && heading * pose.ToLocal(hub).x > 0.f)
-                sprays.push_back({ hub, pose.along * (heading > 0.f ? 0.88f : -0.88f) + pose.up * 0.47f, 1.1f * muddy * plunge, 1.0f * snowy * plunge });
+                sprays.push_back({ hub, pose.along * (heading > 0.f ? 0.93f : -0.93f) + pose.up * 0.37f, 1.1f * muddy * plunge, 1.0f * snowy * plunge, true });
         }
     }
 
@@ -196,7 +196,8 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
                     const float dist = d.length();
                     if (dist > 2.6f) continue;
                     const float along = std::max(0.f, d.dotProduct(s.way) / std::max(dist, 0.05f));
-                    const float hit = std::exp(-1.25f * dist) * (0.16f + 0.84f * along * along);
+                    // The wave is flat: bumper, grille and lamps get it, the bonnet only drops.
+                    const float hit = std::exp(-1.25f * dist) * (s.wave ? along * along * along * along * along * along : 0.16f + 0.84f * along * along);
                     spatMud += s.mud * hit;
                     spatSnow += s.snow * hit;
                 }

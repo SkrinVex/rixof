@@ -881,7 +881,13 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 164 && legacy.front() == 4);
+        assert(legacy.size() > 200 && legacy.front() == 5);
+        // Version 4 had no dirt after the vehicle: five numbers when it is clean. Behind them three empty lists of
+        // connections and an empty one of people.
+        legacy[0] = 4;
+        legacy.erase(legacy.end() - 36, legacy.end() - 16);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        assert(!w.GetActor()->ar_dirt && std::abs(w.GetActor()->GetHandling().finalDrive - 1.2f) < 1e-5f);
         // Version 3 had no ten floats of the suspension after the handling.
         legacy[0] = 3;
         legacy.erase(legacy.begin() + 124, legacy.begin() + 164);

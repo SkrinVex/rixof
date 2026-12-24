@@ -640,8 +640,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 ## Clods off the tread, eight numbers per wheel from get_wheel_mud_for(); a wheel that spins throws far more than one that rolls.
 func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) -> void:
-	var cap := mini(CLOD_MAX_BY_Q[smoke_quality], _clod_batch.instance_count)
-	if cap <= 0:
+	if _clod_cap() <= 0:
 		return
 	for w in mud.size() / 8:
 		var deep := mud[w * 8]
@@ -658,18 +657,27 @@ func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) 
 			var size := randf_range(0.018, 0.045) * (1.0 if randf() < 0.85 else 1.9)
 			_add_clod({"pos": at + Vector3(randf_range(-0.09, 0.09), deep * 0.6, randf_range(-0.09, 0.09)), "vel": way * speed, "age": 0.0,
 				"basis": Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, randf() * TAU)).scaled(Vector3(size, size * randf_range(0.6, 1.5), size)),
-				"shade": randf_range(0.75, 1.15)}, cap)
+				"shade": randf_range(0.75, 1.15)})
 		if owed >= 1.0 and slip > 3.0 and randf() < 0.25 * float(mini(int(owed), 4)):
 			_spawn_smoke_puff(at + Vector3(0.0, deep, 0.0), vel * 0.25, clampf(0.10 + slip * 0.012, 0.1, 0.30), max_smoke, Color(0.27, 0.20, 0.14, 1.0), 1)
 		_clod_acc[key] = minf(owed - floorf(owed), 1.0)
 
 
-func _add_clod(clod: Dictionary, cap: int) -> void:
+func _clod_cap() -> int:
+	return mini(CLOD_MAX_BY_Q[smoke_quality], _clod_batch.instance_count)
+
+
+func _add_clod(clod: Dictionary) -> void:
 	_note(ReplayEffects.Kind.CLOD, clod)
-	if _clods.size() < cap:
-		_clods.append(clod)
-	else:
-		_clods[randi() % cap] = clod
+	_queue(_clods, clod, _clod_cap())
+
+
+## Past the limit the oldest one goes: no chance in it, so the replay is left with the same ones.
+static func _queue(list: Array, item: Dictionary, cap: int) -> void:
+	while list.size() >= cap and not list.is_empty():
+		list.remove_at(0)
+	if cap > 0:
+		list.append(item)
 
 
 func _update_clods(delta: float, sim_node: Node) -> void:
@@ -1002,10 +1010,7 @@ func _spawn_spark(pos: Vector3, car_vel: Vector3, intensity: float) -> void:
 	if _emitting_burst:
 		_burst.sparks.append(sp)
 	_note(ReplayEffects.Kind.SPARK, sp)
-	if _sparks.size() < MAX_SPARKS:
-		_sparks.append(sp)
-	else:
-		_sparks[randi() % MAX_SPARKS] = sp
+	_queue(_sparks, sp, MAX_SPARKS)
 
 func _update_sparks(delta: float) -> void:
 	if _spark_batch == null:
@@ -1097,10 +1102,7 @@ func _spawn_coolant_drop(src_pos: Vector3, emit_dir: Vector3, car_vel: Vector3, 
 		"splashed": false,
 	}
 	_note(ReplayEffects.Kind.DROP, drop)
-	if _coolant_drops.size() < cap:
-		_coolant_drops.append(drop)
-	else:
-		_coolant_drops[randi() % cap] = drop
+	_queue(_coolant_drops, drop, cap)
 
 func _update_coolant_drops(delta: float) -> void:
 	if _coolant_batch == null:
@@ -1179,10 +1181,7 @@ func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mu
 	if _emitting_burst:
 		_burst.flames.append(fl)
 	_note(ReplayEffects.Kind.FLAME, fl)
-	if _flames.size() < MAX_FLAMES:
-		_flames.append(fl)
-	else:
-		_flames[randi() % MAX_FLAMES] = fl
+	_queue(_flames, fl, MAX_FLAMES)
 
 func _build_debris_shard_mesh() -> ArrayMesh:
 	# Thin jagged 5-vertex polygonal flake (sharp automotive paint/glass/plastic splinter — zero boxy cubes!)
@@ -1378,17 +1377,13 @@ func _bring_back(kind: ReplayEffects.Kind, item: Dictionary) -> void:
 		ReplayEffects.Kind.PUFF:
 			_push_puff(item, _particles[0].instance_count)
 		ReplayEffects.Kind.SPARK:
-			if _sparks.size() < MAX_SPARKS:
-				_sparks.append(item)
+			_queue(_sparks, item, MAX_SPARKS)
 		ReplayEffects.Kind.CLOD:
-			if _clods.size() < _clod_batch.instance_count:
-				_clods.append(item)
+			_queue(_clods, item, _clod_cap())
 		ReplayEffects.Kind.DROP:
-			if _coolant_drops.size() < _coolant_batch.instance_count:
-				_coolant_drops.append(item)
+			_queue(_coolant_drops, item, _coolant_batch.instance_count)
 		ReplayEffects.Kind.FLAME:
-			if _flames.size() < MAX_FLAMES:
-				_flames.append(item)
+			_queue(_flames, item, MAX_FLAMES)
 		ReplayEffects.Kind.FIRE:
 			_fire = {"int": item.int, "pos": item.pos, "age": 0.0}
 
