@@ -3456,7 +3456,8 @@ void RoRWorld::RunSubsteps(int numSteps)
         if (!a->ar_dirt) a->ar_dirt = std::make_shared<BodyDirt>(*a);
         a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line }, a->ar_dirt_wait);
         a->ar_dirt_wait = 0.f;
-        if (!dirtyPlace && a->ar_dirt->Clean()) a->ar_dirt.reset();
+        a->ar_dirt->ShadeLamps(*a, a->ar_dirt->Shown().get());
+        if (!dirtyPlace && a->ar_dirt->Clean()) a->CleanDirt();
     }
 
     // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)

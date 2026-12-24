@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "RoRWorld.h"
+#include "BodyDirt.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <vector>
 
 namespace RoR {
@@ -58,6 +60,14 @@ public:
         int gear, deformed;
         bool running, contact, starter, hydraulics, seized, trafficDriving, blinker;
     };
+    // What shines, and the mud and snow it carries.
+    struct Looks {
+        std::shared_ptr<const std::vector<uint8_t>> flares;     // output of every lamp, 0..255
+        std::shared_ptr<const BodyDirt::Picture> dirt;          // none = clean
+        float brake = 0.f, beaconTimer = 0.f;
+        int headlight = 0, blinker = 0;
+        bool headlights = false, fog = false, beacons = false, phase = false, trailerPower = false, trailerReverse = false;
+    };
     struct Sample {
         double time;
         Ogre::Vector3 center;
@@ -68,6 +78,7 @@ public:
         int nodes, beams, wheels;
         size_t offset;
         Sound sound;
+        Looks looks;
     };
     struct Dummy {
         int id, seat;
@@ -99,8 +110,9 @@ public:
             return nullptr;
         }
         std::vector<RoRWorld::RopeCableVisual> cables;
+        size_t shared = 0;      // of the lamps and the dirt that first appear in this frame
         size_t Bytes() const {
-            return sizeof(Frame) + (snow.capacity() + mud.capacity())*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
+            return sizeof(Frame) + shared + (snow.capacity() + mud.capacity())*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
                 + dummies.capacity()*sizeof(Dummy) + plates.capacity()*sizeof(Plate) + links.capacity()*sizeof(Link)
                 + cables.capacity()*sizeof(RoRWorld::RopeCableVisual);
         }
@@ -224,11 +236,14 @@ public:
             std::vector<uint16_t>(words).swap(f.data);
         else f.data.resize(words);
         f.actors.reserve(world.GetActorCount());
+        f.shared = 0;
         size_t offset = 0;
         for (int i = 0; i < world.GetActorCount(); ++i) {
             const auto* a = world.GetActorAt(i);
             if (!Eligible(a)) continue;
+            const size_t had = f.actors.size();
             Pack(f, a, offset);
+            if (f.actors.size() > had) RecordLooks(f, *a, f.actors.back().looks);
             offset += Stride(*a);
         }
         for (const auto& d : world.GetDummies()) {
@@ -329,7 +344,7 @@ private:
         }
         f.actors.push_back({f.time, center, unit, a->GetSpeedKmh(), a->m_user_throttle, a->m_user_brake,
             a->ar_hydro_dir_state, a->GetSlipAngleDeg(), broken, a->ar_parking_brake, lite, a->m_traffic,
-            a->ar_instance_id, nodes, beams, wheels, offset, {}});
+            a->ar_instance_id, nodes, beams, wheels, offset, {}, {}});
         // Record control data only. Reuse the game's vehicle samples at playback.
         auto& sound = f.actors.back().sound;
         sound.trafficDriving = a->m_traffic && a->IsNetworked();
@@ -349,6 +364,67 @@ private:
         }
         for (const auto& pair : a->ar_command_pairs)
             if (a->GetCommandPairMovingDir(pair)) { sound.hydraulics = true; break; }
+    }
+
+    // Lamps and dirt mostly stay as they were: frames share them.
+    void RecordLooks(Frame& f, const Actor& a, Looks& l) const
+    {
+        const Sample* last = nullptr;
+        if (!frames.empty())
+            for (const auto& s : frames.back().actors) if (s.id == a.ar_instance_id) { last = &s; break; }
+        std::vector<uint8_t> out(a.ar_flares.size());
+        for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(std::clamp(a.GetFlareIntensity(i), 0.f, 1.f) * 255.f + .5f);
+        if (last && last->looks.flares && *last->looks.flares == out) l.flares = last->looks.flares;
+        else {
+            f.shared += out.size() + 64;
+            l.flares = std::make_shared<const std::vector<uint8_t>>(std::move(out));
+        }
+        if (a.ar_dirt) l.dirt = a.ar_dirt->Shown();
+        if (l.dirt && !(last && last->looks.dirt == l.dirt)) f.shared += l.dirt->cells.size() + 128;
+        l.brake = a.ar_brake;
+        l.beaconTimer = a.ar_beacon_timer;
+        l.headlight = a.ar_headlight_mode;
+        l.headlights = a.ar_headlights_on;
+        l.fog = a.ar_fog_lights_on;
+        l.beacons = a.ar_beacons_on;
+        l.blinker = a.ar_blinker_mode;
+        l.phase = a.ar_blinker_phase;
+        l.trailerPower = a.ar_trailer_has_power;
+        l.trailerReverse = a.ar_trailer_reverse_light;
+    }
+    // Puts the lamps, the instruments and the engine of that moment into the actor. Calling it again with what it returned
+    // brings the present back.
+    struct Instruments { Looks looks; float rpm = 0.f, acc = 0.f, wheelSpeed = 0.f; int gear = 0; bool running = false, contact = false, handbrake = false; };
+    static Instruments Swap(Actor& a, const Instruments& want, std::vector<float>& flares)
+    {
+        Instruments was;
+        was.wheelSpeed = a.ar_wheel_speed;
+        was.handbrake = a.ar_parking_brake;
+        a.ar_wheel_speed = want.wheelSpeed;
+        a.ar_parking_brake = want.handbrake;
+        if (auto* e = a.ar_engine.get()) {
+            was.rpm = e->getRPM(); was.acc = e->getAcc(); was.gear = e->getGear(); was.running = e->isRunning(); was.contact = e->hasContact();
+            e->pushNetworkState(want.rpm, want.acc, want.gear, want.running, want.contact);
+        }
+        auto swap = [](auto& live, const auto& next, auto& keep) { keep = live; live = next; };
+        swap(a.ar_brake, want.looks.brake, was.looks.brake);
+        swap(a.ar_beacon_timer, want.looks.beaconTimer, was.looks.beaconTimer);
+        swap(a.ar_headlight_mode, want.looks.headlight, was.looks.headlight);
+        swap(a.ar_headlights_on, want.looks.headlights, was.looks.headlights);
+        swap(a.ar_fog_lights_on, want.looks.fog, was.looks.fog);
+        swap(a.ar_beacons_on, want.looks.beacons, was.looks.beacons);
+        swap(a.ar_blinker_mode, want.looks.blinker, was.looks.blinker);
+        swap(a.ar_blinker_phase, want.looks.phase, was.looks.phase);
+        swap(a.ar_trailer_has_power, want.looks.trailerPower, was.looks.trailerPower);
+        swap(a.ar_trailer_reverse_light, want.looks.trailerReverse, was.looks.trailerReverse);
+        // Lamps as numbers: what is live is finer than what is recorded.
+        std::vector<float> live(a.ar_flare_rt.size());
+        for (size_t i = 0; i < live.size(); ++i) {
+            live[i] = a.ar_flare_rt[i].intensity;
+            if (i < flares.size()) a.ar_flare_rt[i].intensity = flares[i];
+        }
+        flares = std::move(live);
+        return was;
     }
 
 public:
@@ -400,6 +476,8 @@ public:
         }
         if (u > 0.f && u < 1.f)
             InterpolateWheels(a, left, right, p, q, u, pose.center);
+        const auto position = a.GetPosition();
+        a.CalculateAveragePosition();
         for (int i = 0; i < beams; ++i) {
             liveFlags[i] = a.ar_beams[i].bm_broken;
             a.ar_beams[i].bm_broken = marked(nodes+i);
@@ -410,7 +488,21 @@ public:
         }
         float steer = a.ar_hydro_dir_state;
         a.ar_hydro_dir_state = pose.steer;
+        std::vector<float> lamps;
+        if (pose.looks.flares) for (uint8_t v : *pose.looks.flares) lamps.push_back(v / 255.f);
+        Instruments then;
+        then.looks = pose.looks;
+        then.rpm = pose.sound.rpm; then.acc = pose.throttle; then.gear = pose.sound.gear;
+        then.running = pose.sound.running; then.contact = pose.sound.contact;
+        then.wheelSpeed = pose.sound.wheelSpeed / 3.6f; then.handbrake = pose.handbrake;
+        const Instruments now = Swap(a, then, lamps);
+        liveClarity.clear();
+        for (const auto& lamp : a.ar_flare_rt) liveClarity.push_back(lamp.clarity);
+        if (a.ar_dirt || pose.looks.dirt) (a.ar_dirt ? *a.ar_dirt : BodyDirt(a)).ShadeLamps(a, pose.looks.dirt.get());
         render(pose);
+        for (size_t i = 0; i < liveClarity.size(); ++i) a.ar_flare_rt[i].clarity = liveClarity[i];
+        Swap(a, now, lamps);
+        a.PoseAt(position);
         a.ar_hydro_dir_state = steer;
         for (int i = 0; i < wheels; ++i) a.ar_wheel_shredded[i] = liveFlags[beams+i];
         for (int i = 0; i < beams; ++i) a.ar_beams[i].bm_broken = liveFlags[i];
@@ -465,6 +557,7 @@ private:
     struct LiveNode { Ogre::Vector3 abs, rel; bool damaged; };
     std::vector<LiveNode> liveNodes;
     std::vector<uint8_t> liveFlags;
+    std::vector<float> liveClarity;
     std::deque<Frame> frames;
     uint64_t generation = 0;
     std::vector<SnowField::Change> carry, carryMud;

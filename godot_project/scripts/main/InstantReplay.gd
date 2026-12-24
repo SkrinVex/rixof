@@ -44,6 +44,9 @@ var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _tap_origin := Vector2.ZERO
 var _tap_pending := false
 var _blasts: Array[Dictionary] = []
+var effects: ReplayEffects                  # smoke, dust, skid marks...; written while driving
+var _effects_view: Node3D = null            # and drawn again here
+var _drawn_from := Transform3D.IDENTITY     # the camera they face
 var _sounds: Array[Dictionary] = []
 var _clip_start := 0.0
 var _generation := -1
@@ -59,6 +62,7 @@ var _distance := 7.0
 var _start_camera := Transform3D.IDENTITY
 var _start_fov := 70.0
 var _start_mode: Main.View
+var _start_hour := 0.0
 var _hidden: Array[Node3D] = []
 var _fingers := {}
 var _notice_time := 0.0
@@ -67,6 +71,7 @@ var _sample_time := 0.05
 
 func _init(owner: Main) -> void:
 	main = owner
+	effects = ReplayEffects.new(owner)
 
 
 func length_text() -> String:
@@ -83,6 +88,7 @@ func _online() -> bool:
 
 
 func setup() -> void:
+	main.tire_effects.log = effects
 	var menu := main.pause_panel.get_node("VBox") as VBoxContainer
 	var row := HBoxContainer.new()
 	row.name = "InstantReplay"
@@ -347,6 +353,7 @@ func open() -> void:
 	_start_camera = main.camera.global_transform
 	_start_fov = main.camera.fov
 	_start_mode = main.camera_mode
+	_start_hour = main.time_hours
 	_start_look = Vector2(main.cam_orbit_yaw, main.cam_orbit_pitch)
 	_start_ids = [main.cockpit_index, main._dummy_cam_id]
 	main.camera_mode = Main.View.ORBIT
@@ -361,8 +368,11 @@ func open() -> void:
 	main.pause_panel.hide()
 	main.get_viewport().gui_release_focus()
 	_hide(main.tire_effects)
-	for light in main._headlight_spots + main._other_headlight_spots:
-		_hide(light)
+	_effects_view = preload("res://scripts/TireEffects.gd").new()
+	main.effects_root.add_child(_effects_view)
+	_effects_view.set_skid_quality(main.tire_effects.skid_quality)
+	_effects_view.set_smoke_quality(main.tire_effects.smoke_quality)
+	_effects_view.set_tracks_lifetime_idx(main.tire_effects.tracks_lifetime_idx)
 	_build()
 	timeline.max_value = duration
 	_distance = clampf(_start_camera.origin.distance_to(main.sim_node.get_vehicle_position()), 5.5, 25.0)
@@ -390,6 +400,10 @@ func close() -> void:
 			node.show()
 	_hidden.clear()
 	_close_blasts()
+	_effects_view.queue_free()
+	_effects_view = null
+	main.sim_node.end_replay_view()
+	_show_hour(_start_hour)
 	main._winter.restore_live_snow()
 	main._mud.restore_live()
 	main.cameras.close()
@@ -506,6 +520,8 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 	if playing:
 		audio.play_frame(frame, previous, cursor, elapsed, SPEEDS[speed_index])
 	_render_blasts(previous)
+	_effects_view.play(effects, _clip_start + cursor, main.sim_node)
+	_render_lights(frame)
 	timeline.set_value_no_signal(seconds)
 	clock.text = "%s / %s" % [_stamp(cursor), _stamp(duration)]
 	if _shown.is_empty():
@@ -516,6 +532,29 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 		frame.speed, roundi(frame.throttle * 100), roundi(frame.brake * 100), 0.0 if absf(frame.slip) < 0.05 else frame.slip, frame.broken]
 	if frame.handbrake:
 		telemetry.text += Loc.t("   [P]", "   [Р]")
+
+
+## The lamps, beams, beacons and instruments of that moment and the dirt on the cars. The simulation answers for the shown
+## moment until end_replay_view(), so all of it is drawn by the same code as in the game.
+func _render_lights(frame: Dictionary) -> void:
+	_show_hour(effects.hour_at(_clip_start + cursor))
+	for i in _shown:
+		main._update_vehicle_lamp_emission_for(i, main.vehicle_slots[i])
+	main._dirt.update()
+	main._update_road_headlights()
+	main._update_other_headlights()
+	main.siren.show_replay(_clip_start + cursor)
+	GaugePanel.show_replay(main, frame)
+	if main.dash_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+		var lamps: Dictionary = main.sim_node.get_light_state_for(_focus)
+		main.dash_gauges.set_indicators(frame.handbrake, lamps.get("blinker_mode", 0) if lamps.get("blinker_phase", false) else 0,
+			lamps.get("headlight_mode", 0), lamps.get("fog_lights", false), lamps.get("beacons", false))
+		main.dash_gauges.set_values(frame.speed, frame.rpm, "R" if frame.gear < 0 else "N" if frame.gear == 0 else str(frame.gear))
+
+
+func _show_hour(hour: float) -> void:
+	if absf(hour - main.time_hours) > 0.004:
+		main.show_time(hour)
 
 
 func _change_speed() -> void:
@@ -775,6 +814,13 @@ func tick(delta: float) -> void:
 			var move := main.camera.global_basis * Vector3(dir.x, 0, dir.z) + Vector3.UP * dir.y
 			main.camera.global_position += move.limit_length() * delta * (18 if Input.is_key_pressed(KEY_SHIFT) else 6)
 			_place_camera()
+	main._update_mirrors(delta)
+	main._update_dynamic_reflections(delta)
+	main._update_terrain_chunk_lod()
+	# Smoke and sparks face the camera, also when it moves around a still picture.
+	if not playing and main.camera.global_transform != _drawn_from:
+		_effects_view.play(effects, _clip_start + cursor, main.sim_node)
+		_drawn_from = main.camera.global_transform
 
 
 func _photo(override_path := "") -> void:

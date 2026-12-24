@@ -309,6 +309,8 @@ public:
     /// Whether the flare's switch is on (before blinking and inertia).
     bool  IsFlareBaseLit(size_t flareIdx, bool hasMainF) const;
     /// 0..1 light output after blinking and flares3 inertia; refreshed every physics frame.
+    float LampClarity(size_t flareIdx) const { return flareIdx < ar_flare_rt.size() ? ar_flare_rt[flareIdx].clarity : 1.f; }
+    void  CleanDirt() { ar_dirt.reset(); for (auto& lamp : ar_flare_rt) lamp.clarity = 1.f; }
     float GetFlareIntensity(size_t flareIdx) const
     {
         return flareIdx < ar_flare_rt.size() ? ar_flare_rt[flareIdx].intensity : 0.f;
@@ -486,6 +488,7 @@ public:
         bool  usesInertia = false;
         SimpleInertia inertia;
         float intensity = 0.f;      // 0..1, what renderers should multiply light output by
+        float clarity = 1.f;        // how much of it gets through the mud and snow on the lens (BodyDirt::ShadeLamps)
     };
 
     struct CouplerDef
@@ -651,6 +654,8 @@ public:
 
     // State & telemetry queries
     Ogre::Vector3 GetPosition() const { return m_avg_node_position; }
+    // The replay poses the nodes for a picture and puts everything back.
+    void PoseAt(const Ogre::Vector3& position) { m_avg_node_position = position; }
     Ogre::Vector3 GetCameraDir() const;
     Ogre::Vector3 GetCameraRoll() const;
     Ogre::Vector3 GetDirection() const;

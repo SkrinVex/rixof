@@ -4010,7 +4010,7 @@ bool Actor::LoadFromTruckText(
         ar_initial_node_no_ground_contact[i] = ar_nodes[i].nd_no_ground_contact ? 1 : 0;
     }
     ShareUnderside();
-    ar_dirt.reset();
+    CleanDirt();
     ar_dirt_axis = spawnRot.Inverse() * GetDirection();
     ar_dirt_axis.y = 0.0f;
     if (ar_dirt_axis.normalise() < 0.1f) ar_dirt_axis = Vector3(1, 0, 0);

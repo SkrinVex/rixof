@@ -119,18 +119,43 @@ static func tick(main: Node, delta: float) -> void:
 			var trip := "%6.1f" % fmod(float(state.trip), 1000.0)
 			for k in 6:
 				chars[1 + k] = GLYPHS.find(trip[k])
-		var lamps: Array = m.get_meta("gauge_panel")
-		var lit := cells(lamps, mask, Time.get_ticks_msec() % 240 < 120)
-		if state.check > 0.0:
-			for k in lamps.size():
-				if str(lamps[k]) in ["abs", "tc", "engine", "oil", "battery", "temp", "fuel"]:
-					lit |= 1 << k
-		var glow := 0.0
-		if power or mask != 0:
-			glow = 0.85 if mask & (4 | 8) else 0.22
-		var shown := [lit, glow, chars]
-		if shown != state.shown:
-			state.shown = shown
-			m.set_shader_parameter("lit", lit)
-			m.set_shader_parameter("glow", glow)
-			m.set_shader_parameter("chars", chars)
+		_draw(m, state, mask, power, chars, state.check > 0.0)
+
+
+static func _draw(m: ShaderMaterial, state: Dictionary, mask: int, power: bool, chars: PackedInt32Array, check: bool) -> void:
+	var lamps: Array = m.get_meta("gauge_panel")
+	var lit := cells(lamps, mask, Time.get_ticks_msec() % 240 < 120)
+	if check:
+		for k in lamps.size():
+			if str(lamps[k]) in ["abs", "tc", "engine", "oil", "battery", "temp", "fuel"]:
+				lit |= 1 << k
+	var glow := 0.0
+	if power or mask != 0:
+		glow = 0.85 if mask & (4 | 8) else 0.22
+	var shown := [lit, glow, chars]
+	if shown != state.shown:
+		state.shown = shown
+		m.set_shader_parameter("lit", lit)
+		m.set_shader_parameter("glow", glow)
+		m.set_shader_parameter("chars", chars)
+
+
+## The panels at a moment of the replay.
+static func show_replay(main: Node, frame: Dictionary) -> void:
+	for i in main.vehicle_slots.size():
+		var slot: Dictionary = main.vehicle_slots[i]
+		var m := of(slot)
+		if m == null:
+			continue
+		var state: Dictionary = slot.get_or_add("gauge_state", {"check": 0.0, "power": false, "trip": 0.0, "shown": []})
+		var mine: bool = i == int(frame.get("focus", -1))
+		var power: bool = mine and bool(frame.get("has_contact", false))
+		var chars := PackedInt32Array([-1, -1, -1, -1, -1, -1, -1, -1])
+		if power:
+			var gear := int(frame.get("gear", 0))
+			var ch := "P" if frame.get("handbrake", false) and float(frame.get("speed", 0.0)) < 1.0 else "R" if gear < 0 else "N" if gear == 0 else str(gear)
+			chars[0] = GLYPHS.find(ch)
+			var trip := "%6.1f" % fmod(float(state.trip), 1000.0)
+			for k in 6:
+				chars[1 + k] = GLYPHS.find(trip[k])
+		_draw(m, state, main.sim_node.get_dash_lamps_for(i), power, chars, false)

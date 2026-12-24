@@ -93,6 +93,7 @@ public:
     int64_t get_dirt_revision_for(int actor_idx) const;
     Dictionary get_dirt_for(int actor_idx) const;
     Transform3D get_dirt_pose_for(int actor_idx) const;
+    void end_replay_view();
     void set_mud(const PackedFloat32Array& zones);
     void set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest);
     int64_t get_mud_revision() const;
@@ -430,6 +431,7 @@ public:
     bool is_rigid_chassis_active() const { const auto* a = m_world.GetActor(); return a && a->IsRigidChassisActive(); }
     Array get_headlight_transforms() const;
     Array get_headlight_transforms_for(int actor_idx) const;
+    Dictionary get_headlight_beams_for(int actor_idx) const;
     Array get_flare_states() const;
     Array get_flare_states_for(int actor_idx) const;
     Array get_lamp_emitters_for(int actor_idx) const;
@@ -507,6 +509,21 @@ private:
         MeshInstance3D* target_mi = nullptr);
 
     const RoR::VehicleReplay::Cursor* m_replay_cursor = nullptr;     // while render_replay() draws
+    // What the vehicles looked like at the moment the replay shows. The getters of lamps and dirt answer from here until
+    // end_replay_view(), so the game draws both the same way.
+    struct ReplayView {
+        bool shown = false;
+        Dictionary light, dirt;
+        Dictionary headlights;
+        Array emitters, flares, videocameras;
+        Transform3D dirt_pose;
+        Vector3 position;
+        int64_t lamp_signature = 0, dirt_id = 0;
+        int dash_lamps = 0;
+    };
+    std::vector<ReplayView> m_replay_views;
+    bool m_replay_shown = false;
+    const ReplayView* replay_view(int actor_idx) const;
 
     struct ActorVisualCache
     {

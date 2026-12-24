@@ -130,6 +130,19 @@ func tick(delta: float) -> void:
 				p.pitch_scale = maxf(rate, 0.2)
 
 
+## Beacons at a moment of the replay.
+func show_replay(time: float) -> void:
+	var live := _t
+	_t = time
+	for ai in main.vehicle_slots.size():
+		var fxs: Array = main.vehicle_slots[ai].get("beacon_fx", [])
+		if not fxs.is_empty():
+			var on := bool(main.sim_node.get_light_state_for(ai).get("beacons", false))
+			for fx in fxs:
+				_animate(fx, on)
+	_t = live
+
+
 func _animate(fx: Dictionary, on: bool) -> void:
 	var parts: Array = fx["parts"]
 	var ph := float(fx["phase"])

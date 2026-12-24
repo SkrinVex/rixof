@@ -47,6 +47,8 @@ public:
     uint32_t Revision() const { return m_shown ? m_shown->id : 0; }      // 0 = clean
     bool Clean() const { return !m_shown; }
     void Restore(const Picture& p);
+    /// How much light the lamps of the vehicle still give behind that dirt. None = clean.
+    void ShadeLamps(Actor& a, const Picture* p) const;
     float MudAt(const Ogre::Vector3& local) const { return Sample(m_mud, local); }
     float SnowAt(const Ogre::Vector3& local) const { return Sample(m_snow, local); }
     /// Mean over all cells, for tests.

@@ -138,7 +138,7 @@ void Actor::SoftReset()
         ar_nodes[i].nd_scrape_dir_y = 0.0f;
     }
     m_pending_scrapes.clear();
-    ar_dirt.reset();
+    CleanDirt();
     RepairTyres();
     ar_spark_events.clear();
     m_rigid_dirty = true;
@@ -3325,7 +3325,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
     if (!stillDamaged)
     {
         RepairTyres();
-        ar_dirt.reset();
+        CleanDirt();
         m_pending_scrapes.clear();
         for (int i = 0; i < ar_num_nodes; ++i)
             ar_nodes[i].nd_scrape = 0.0f;

@@ -152,6 +152,10 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
             // Up and back from the tread, seen from the moving body.
             Vector3 back = pose.along * (reversing ? 0.75f : -0.75f) + pose.up * 0.65f;
             sprays.push_back({ hub - pose.up * (0.6f * r), back, muddy * std::min(pace / 7.f, 1.6f), snowy * std::min(pace / 9.f, 1.4f) });
+            // The leading wheels push a wave ahead at speed, and the nose drives into it: that is how headlights get dirty.
+            const float heading = pose.velocity.dotProduct(pose.along), plunge = std::min((pace - 4.f) / 10.f, 1.f);
+            if (plunge > 0.f && heading * pose.ToLocal(hub).x > 0.f)
+                sprays.push_back({ hub, pose.along * (heading > 0.f ? 0.88f : -0.88f) + pose.up * 0.47f, 1.1f * muddy * plunge, 1.0f * snowy * plunge });
         }
     }
 
@@ -261,6 +265,36 @@ void BodyDirt::Restore(const Picture& p)
     for (size_t i = 0; i < m_mud.size(); ++i) { m_mud[i] = p.cells[2 * i] / 255.f; m_snow[i] = p.cells[2 * i + 1] / 255.f; }
     for (size_t i = 0; i < m_wheels.size(); ++i) m_wheels[i] = p.wheels[i] / 255.f;
     Publish();
+}
+
+void BodyDirt::ShadeLamps(Actor& a, const Picture* p) const
+{
+    Pose pose;
+    const bool dirty = p && p->nx == m_nx && p->ny == m_ny && p->nz == m_nz && p->cells.size() == m_mud.size() * 2 && PoseOf(a, pose);
+    for (size_t f = 0; f < a.ar_flare_rt.size() && f < a.ar_flares.size(); ++f)
+    {
+        float& clarity = a.ar_flare_rt[f].clarity;
+        clarity = 1.f;
+        const auto& lamp = a.ar_flares[f];
+        if (!dirty || lamp.type == 'd' || lamp.refNode >= a.ar_num_nodes || lamp.xNode >= a.ar_num_nodes || lamp.yNode >= a.ar_num_nodes) continue;
+        const Vector3 ref = a.ar_nodes[lamp.refNode].AbsPosition;
+        const Vector3 at = ref + (a.ar_nodes[lamp.xNode].AbsPosition - ref) * lamp.offsetX + (a.ar_nodes[lamp.yNode].AbsPosition - ref) * lamp.offsetY;
+        // Between the cells, as the shader reads them.
+        const Vector3 q = (pose.ToLocal(at) - m_lo) / m_cell - Vector3(0.5f, 0.5f, 0.5f);
+        const int i = static_cast<int>(std::floor(q.x)), j = static_cast<int>(std::floor(q.y)), k = static_cast<int>(std::floor(q.z));
+        float amount[2] = { 0.f, 0.f };
+        for (int c = 0; c < 8; ++c)
+        {
+            const int x = i + (c & 1), y = j + (c >> 1 & 1), z = k + (c >> 2);
+            const float share = (1.f - std::fabs(q.x - x)) * (1.f - std::fabs(q.y - y)) * (1.f - std::fabs(q.z - z)) / 255.f;
+            const size_t cell = (static_cast<size_t>(std::clamp(z, 0, m_nz - 1)) * m_ny + std::clamp(y, 0, m_ny - 1)) * m_nx + std::clamp(x, 0, m_nx - 1);
+            amount[0] += share * p->cells[2 * cell];
+            amount[1] += share * p->cells[2 * cell + 1];
+        }
+        // What the clumps and the film of VehicleDirt.gd leave uncovered on a lens. Snow lets some light through.
+        const auto cover = [](float v) { v = std::clamp(v, 0.f, 1.f); return v * v * (3.f - 2.f * v); };
+        clarity = std::max(0.2f, (1.f - 0.78f * cover(amount[0])) * (1.f - 0.6f * cover(amount[1])));
+    }
 }
 
 float BodyDirt::Sample(const std::vector<float>& field, const Vector3& local) const

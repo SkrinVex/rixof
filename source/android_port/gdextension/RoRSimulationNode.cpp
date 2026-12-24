@@ -117,6 +117,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_dirt_revision_for", "actor_idx"), &RoRSimulationNode::get_dirt_revision_for);
     ClassDB::bind_method(D_METHOD("get_dirt_for", "actor_idx"), &RoRSimulationNode::get_dirt_for);
     ClassDB::bind_method(D_METHOD("get_dirt_pose_for", "actor_idx"), &RoRSimulationNode::get_dirt_pose_for);
+    ClassDB::bind_method(D_METHOD("end_replay_view"), &RoRSimulationNode::end_replay_view);
     ClassDB::bind_method(D_METHOD("get_wheel_mud_for", "actor_idx"), &RoRSimulationNode::get_wheel_mud_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
@@ -324,6 +325,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("is_rigid_chassis_active"), &RoRSimulationNode::is_rigid_chassis_active);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms"), &RoRSimulationNode::get_headlight_transforms);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms_for", "actor_idx"), &RoRSimulationNode::get_headlight_transforms_for);
+    ClassDB::bind_method(D_METHOD("get_headlight_beams_for", "actor_idx"), &RoRSimulationNode::get_headlight_beams_for);
     ClassDB::bind_method(D_METHOD("get_flare_states"), &RoRSimulationNode::get_flare_states);
     ClassDB::bind_method(D_METHOD("get_flare_states_for", "actor_idx"), &RoRSimulationNode::get_flare_states_for);
     ClassDB::bind_method(D_METHOD("get_lamp_emitters_for", "actor_idx"), &RoRSimulationNode::get_lamp_emitters_for);
@@ -752,6 +754,7 @@ static Dictionary dirt_picture(const RoR::BodyDirt::Picture& p)
 int64_t RoRSimulationNode::get_dirt_revision_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->dirt_id;
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->ar_dirt ? int64_t(a->ar_dirt->Revision()) : 0;
 }
@@ -759,6 +762,7 @@ int64_t RoRSimulationNode::get_dirt_revision_for(int actor_idx) const
 Dictionary RoRSimulationNode::get_dirt_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->dirt;
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->ar_dirt && a->ar_dirt->Shown() ? dirt_picture(*a->ar_dirt->Shown()) : Dictionary();
 }
@@ -766,6 +770,7 @@ Dictionary RoRSimulationNode::get_dirt_for(int actor_idx) const
 Transform3D RoRSimulationNode::get_dirt_pose_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->dirt_pose;
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->ar_dirt ? dirt_pose(*a, *a->ar_dirt) : Transform3D();
 }
@@ -1748,6 +1753,7 @@ void RoRSimulationNode::run_frame(double delta)
         c->snowField().recordChanges(m_record_replay);
         c->mudField().recordChanges(m_record_replay);
     }
+    if (m_replay_shown) end_replay_view();
     m_world.StepFrame(static_cast<float>(delta));
     if (m_record_replay && m_world.GetLastSubstepCount() > 0)
         m_replay.Record(m_world, m_world.GetLastSimulatedSeconds());
@@ -1815,6 +1821,19 @@ Dictionary RoRSimulationNode::get_replay_info() const
     return info;
 }
 
+const RoRSimulationNode::ReplayView* RoRSimulationNode::replay_view(int actor_idx) const
+{
+    static const ReplayView nothing;
+    if (!m_replay_shown) return nullptr;
+    return actor_idx >= 0 && actor_idx < static_cast<int>(m_replay_views.size()) ? &m_replay_views[static_cast<size_t>(actor_idx)] : &nothing;
+}
+
+void RoRSimulationNode::end_replay_view()
+{
+    m_replay_shown = false;
+    m_replay_views.clear();
+}
+
 Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, int focus, int cockpit)
 {
     sync_step();
@@ -1822,6 +1841,9 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     if (!m_world.IsPaused() || !std::isfinite(seconds) || m_replay.Count() < 2) return info;
 
     const auto cursor = m_replay.Seek(seconds);
+    m_replay_shown = false;             // the getters answer for the vehicles as they stand while these are filled in
+    m_replay_views.clear();
+    m_replay_views.resize(static_cast<size_t>(m_world.GetActorCount()));
     PackedInt32Array indices;
     Array voices;
     std::unordered_map<int, Dictionary> controls;
@@ -1865,6 +1887,21 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 }
             update_vehicle_meshes_for(i, visible("body_mesh_inst"), visible("wheel_mesh_inst"), visible("beam_mesh_inst"));
             indices.append(i);
+            auto& view = m_replay_views[static_cast<size_t>(i)];
+            view.shown = true;
+            view.light = get_light_state_for(i);
+            view.emitters = get_lamp_emitters_for(i);
+            view.flares = get_flare_states_for(i);
+            view.headlights = get_headlight_beams_for(i);
+            view.lamp_signature = get_lamp_signature_for(i);
+            view.dash_lamps = get_dash_lamps_for(i);
+            view.position = get_vehicle_position_for(i);
+            view.videocameras = get_videocameras_for(i);
+            if (const auto& picture = sample.looks.dirt) {
+                view.dirt_id = picture->id;
+                view.dirt_pose = dirt_pose(*a, a->ar_dirt ? *a->ar_dirt : RoR::BodyDirt(*a));
+                view.dirt = dirt_picture(*picture);
+            }
             const auto& sound = sample.sound;
             broken += sample.broken;
             deformed += sound.deformed;
@@ -1910,6 +1947,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
             }
         });
     }
+    m_replay_shown = true;
     info["visible"] = indices;
     info["voices"] = voices;
     info["world_actor_count"] = indices.size();
@@ -4381,6 +4419,7 @@ void RoRSimulationNode::set_panel_open_mask_for(int actor_idx, int mask)
 int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->dash_lamps;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->HasIgnitionContact()) return 0;
     const bool running = a->ar_engine && a->ar_engine->isRunning();
@@ -4863,6 +4902,7 @@ Vector3 RoRSimulationNode::get_vehicle_position() const
 Vector3 RoRSimulationNode::get_vehicle_position_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) if (view->shown) return view->position;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return Vector3();
     Ogre::Vector3 p = a->GetPosition();
@@ -5116,7 +5156,7 @@ static AuxLightRole ClassifyUserFlareRole(const RoR::Actor* a, size_t flareIdx, 
     return AuxLightRole::FOG;
 }
 
-static float ComputeFlareHealth(const RoR::Actor* a, const RoR::Actor::FlareDef& fl)
+static float LampDamage(const RoR::Actor* a, const RoR::Actor::FlareDef& fl)
 {
     if (!a || a->ar_exploded) return 0.0f;
     if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
@@ -5217,6 +5257,13 @@ static float ComputeFlareHealth(const RoR::Actor* a, const RoR::Actor::FlareDef&
     return 1.0f;
 }
 
+// How bright a lamp itself looks, 0..1: what the crash and the dirt leave of it. Only part of the dirt, the clumps drawn over
+// the lens hide the rest. What the lamp throws on the road gets all of it.
+static float ComputeFlareHealth(const RoR::Actor* a, size_t idx)
+{
+    return LampDamage(a, a->ar_flares[idx]) * std::sqrt(a->LampClarity(idx));
+}
+
 } // anonymous namespace
 
 Array RoRSimulationNode::get_headlight_transforms() const
@@ -5227,16 +5274,26 @@ Array RoRSimulationNode::get_headlight_transforms() const
 
 Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
 {
+    return get_headlight_beams_for(actor_idx)["transforms"];
+}
+
+// transforms: a frame per lamp, looking ahead along -z; clarity: how much light gets through the dirt on each of them.
+Dictionary RoRSimulationNode::get_headlight_beams_for(int actor_idx) const
+{
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->headlights;
+    Dictionary beams;
     Array out;
+    PackedFloat32Array clarity;
+    const auto done = [&] { beams["transforms"] = out; beams["clarity"] = clarity; return beams; };
     const auto* a = m_world.GetActorAt(actor_idx);
-    if (!a || a->ar_num_nodes <= 0) return out;
+    if (!a || a->ar_num_nodes <= 0) return done();
 
     const bool hasPower = a->HasIgnitionContact();
     const bool mainOn = hasPower && (a->ar_headlight_mode >= 1 || a->ar_headlights_on);
     const bool highOn = hasPower && (a->ar_headlight_mode >= 2);
     const bool fogOn  = hasPower && a->ar_fog_lights_on;
-    if (!mainOn && !fogOn) return out;
+    if (!mainOn && !fogOn) return done();
 
     Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
     if (fwd.squaredLength() < 0.01f) fwd = Ogre::Vector3(-1, 0, 0);
@@ -5268,9 +5325,10 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
     const float bodyH = std::max(0.6f, maxNodeUp - minNodeUp);
     const float roofSplitUp = minNodeUp + bodyH * 0.62f;
 
-    std::vector<Ogre::Vector3> primaryFront;
-    std::vector<Ogre::Vector3> highFront;
-    std::vector<Ogre::Vector3> fogFront;
+    struct Lamp { Ogre::Vector3 pos; float clarity; };
+    std::vector<Lamp> primaryFront;
+    std::vector<Lamp> highFront;
+    std::vector<Lamp> fogFront;
     bool hadAnyFrontFlare = false;
     for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
@@ -5297,45 +5355,48 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
             continue;
         hadAnyFrontFlare = true;
         // Destroyed headlight housing kills its 3D SpotLight3D road beam immediately!
-        if (ComputeFlareHealth(a, fl) <= 0.05f)
+        if (LampDamage(a, fl) <= 0.05f)
             continue;
         const float relUp = rel.dotProduct(up);
-        if (isHighType) { if (highOn) highFront.push_back(pos); }
-        else if (isFogType) { if (fogOn) fogFront.push_back(pos); }
+        if (isHighType) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
+        else if (isFogType) { if (fogOn) fogFront.push_back({ pos, a->LampClarity(fi) }); }
         else if (isUserType)
         {
             const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
             if (role == AuxLightRole::BEACON) continue;
-            if (role == AuxLightRole::FOG) { if (fogOn) fogFront.push_back(pos); }
-            else if (role == AuxLightRole::MAIN_HIGH) { if (highOn) highFront.push_back(pos); }
-            else { if (mainOn) primaryFront.push_back(pos); }
+            if (role == AuxLightRole::FOG) { if (fogOn) fogFront.push_back({ pos, a->LampClarity(fi) }); }
+            else if (role == AuxLightRole::MAIN_HIGH) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
+            else { if (mainOn) primaryFront.push_back({ pos, a->LampClarity(fi) }); }
         }
         else
         {
-            if (relUp > roofSplitUp) { if (highOn) highFront.push_back(pos); }
-            else { if (mainOn) primaryFront.push_back(pos); }
+            if (relUp > roofSplitUp) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
+            else { if (mainOn) primaryFront.push_back({ pos, a->LampClarity(fi) }); }
         }
     }
 
-    auto appendPair = [&](const std::vector<Ogre::Vector3>& pts) {
+    auto append = [&](const Lamp& lamp) {
+        out.append(Transform3D(basis, Vector3(lamp.pos.x, lamp.pos.y, lamp.pos.z)));
+        clarity.append(lamp.clarity);
+    };
+    auto appendPair = [&](const std::vector<Lamp>& pts) {
         if (pts.empty()) return;
         if (pts.size() <= 2)
         {
-            for (const auto& p : pts)
-                out.append(Transform3D(basis, Vector3(p.x, p.y, p.z)));
+            for (const auto& p : pts) append(p);
             return;
         }
-        Ogre::Vector3 leftP = pts[0], rightP = pts[0];
-        float minR = (pts[0] - center).dotProduct(right);
+        Lamp leftP = pts[0], rightP = pts[0];
+        float minR = (pts[0].pos - center).dotProduct(right);
         float maxR = minR;
         for (const auto& p : pts)
         {
-            const float r = (p - center).dotProduct(right);
+            const float r = (p.pos - center).dotProduct(right);
             if (r < minR) { minR = r; leftP = p; }
             if (r > maxR) { maxR = r; rightP = p; }
         }
-        out.append(Transform3D(basis, Vector3(leftP.x, leftP.y, leftP.z)));
-        out.append(Transform3D(basis, Vector3(rightP.x, rightP.y, rightP.z)));
+        append(leftP);
+        append(rightP);
     };
 
     if (hadAnyFrontFlare)
@@ -5343,7 +5404,7 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
         appendPair(primaryFront);
         appendPair(fogFront);
         appendPair(highFront);
-        return out;
+        return done();
     }
 
     // 2. Generic fallback for vehicles without forward 'f' flares: derive symmetric front headlight positions from chassis bounds
@@ -5369,9 +5430,9 @@ Array RoRSimulationNode::get_headlight_transforms_for(int actor_idx) const
 
     Ogre::Vector3 posL = center + fwd * lightFwd + up * lightUp - right * lightLat;
     Ogre::Vector3 posR = center + fwd * lightFwd + up * lightUp + right * lightLat;
-    out.append(Transform3D(basis, Vector3(posL.x, posL.y, posL.z)));
-    out.append(Transform3D(basis, Vector3(posR.x, posR.y, posR.z)));
-    return out;
+    append({ posL, 1.f });
+    append({ posR, 1.f });
+    return done();
 }
 
 Array RoRSimulationNode::get_flare_states() const
@@ -5383,6 +5444,7 @@ Array RoRSimulationNode::get_flare_states() const
 Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->flares;
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
@@ -5399,7 +5461,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         const auto& fl = a->ar_flares[fi];
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes)
             continue;
-        const float health = ComputeFlareHealth(a, fl);
+        const float health = ComputeFlareHealth(a, fi);
         if (health <= 0.05f)
             continue;
         Ogre::Vector3 pRef = a->ar_nodes[fl.refNode].AbsPosition;
@@ -5410,7 +5472,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
         Ogre::Vector3 outward = -nrm;
         Ogre::Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy - 0.1f * fl.offsetZ * nrm;
 
-        const float intensity = a->GetFlareIntensity(fi);
+        const float intensity = a->GetFlareIntensity(fi) * a->LampClarity(fi);
         const bool active = intensity > 0.004f;
         Color col(1.0f, 1.0f, 0.9f, 1.0f);
         String ftype = String::chr(fl.type);
@@ -5481,6 +5543,7 @@ Array RoRSimulationNode::get_flare_states_for(int actor_idx) const
 int64_t RoRSimulationNode::get_lamp_signature_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->lamp_signature;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return 0;
     uint64_t h = 1469598103934665603ull; // FNV-1a over (index, quantised intensity) of lit flares
@@ -5489,6 +5552,7 @@ int64_t RoRSimulationNode::get_lamp_signature_for(int actor_idx) const
     {
         const int q = static_cast<int>(a->GetFlareIntensity(fi) * 31.0f + 0.5f);
         if (q <= 0) continue;
+        h = (h ^ static_cast<uint64_t>(a->LampClarity(fi) * 31.0f)) * 1099511628211ull;
         any = true;
         h = (h ^ static_cast<uint64_t>(fi * 64 + q)) * 1099511628211ull;
     }
@@ -5500,6 +5564,7 @@ int64_t RoRSimulationNode::get_lamp_signature_for(int actor_idx) const
 Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->emitters;
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return out;
@@ -5549,7 +5614,7 @@ Array RoRSimulationNode::get_lamp_emitters_for(int actor_idx) const
         const std::string matLow = ToLowerAscii(fl.material);
         if (matLow.find("invis") != std::string::npos || matLow == "tracks/trans") continue;
 
-        const float lampHealth = ComputeFlareHealth(a, fl);
+        const float lampHealth = ComputeFlareHealth(a, fi);
         if (lampHealth <= 0.01f)
             continue;
 
@@ -6399,6 +6464,7 @@ static void DetectVehicleAuxLights(const RoR::Actor* a, bool& outHasFog, bool& o
 Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->light;
     Dictionary d;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return d;
@@ -6431,7 +6497,7 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     {
         const auto& fl = a->ar_flares[fi];
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
-        const float h = ComputeFlareHealth(a, fl);
+        const float h = ComputeFlareHealth(a, fi);
         const Ogre::Vector3 pR = a->ar_nodes[fl.refNode].AbsPosition;
         const Ogre::Vector3 fPos = pR + fl.offsetX * (a->ar_nodes[fl.xNode].AbsPosition - pR) + fl.offsetY * (a->ar_nodes[fl.yNode].AbsPosition - pR);
         const bool isFront = (fPos - ctr).dotProduct(fwd) >= 0.0f;
@@ -6442,7 +6508,7 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     {
         if (fidx >= 0 && fidx < static_cast<int>(a->ar_flares.size()))
         {
-            const float h = ComputeFlareHealth(a, a->ar_flares[static_cast<size_t>(fidx)]);
+            const float h = ComputeFlareHealth(a, static_cast<size_t>(fidx));
             const String k(ToLowerAscii(mname).c_str());
             if (matHealth.has(k))
                 matHealth[k] = std::max(static_cast<float>(matHealth[k]), h);
@@ -8044,6 +8110,7 @@ Dictionary RoRSimulationNode::raycast_flexbodies_for(int actor_idx, const Vector
 Array RoRSimulationNode::get_videocameras_for(int actor_idx) const
 {
     sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->videocameras;
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_videocameras.empty() || a->ar_num_nodes <= 0) return out;

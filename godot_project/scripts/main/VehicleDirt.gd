@@ -73,7 +73,11 @@ void fragment() {
 	vec3 p = v_p * box_size;
 	vec2 d = texture(dirt_tex, v_p).rg;
 	#ifdef GLASS
+	#ifdef LAMP
+	d *= 0.85;
+	#else
 	d *= outside < 0.0 ? 0.45 : 0.62;
+	#endif
 	#else
 	// The inside of the cabin faces its middle.
 	vec3 from_mid = normalize((v_p - vec3(0.5, 0.45, 0.5)) + 0.0001);
@@ -120,6 +124,9 @@ void fragment() {
 	float snow_a = max(frost, snow_on * 0.98);
 	float a = 1.0 - (1.0 - mud_a) * (1.0 - snow_a);
 	ALBEDO = mix(mud, vec3(0.80, 0.84, 0.90) * (0.86 + 0.2 * fine.b), snow_a / max(a, 0.001));
+#ifdef LAMP
+	a *= 0.74;                      // some of the light always finds its way out
+#endif
 	ALPHA = a;
 	float thick = max(mud_on, snow_on);
 	vec2 b = ((fine.xy - 0.5) * 1.1 + (broad.xy - 0.5) * 0.8) * thick;
@@ -133,7 +140,8 @@ void fragment() {
 """
 
 const PRIORITY := -5                      # before smoke, water and glass
-const LENSES := ["light", "lamp", "lens", "glow"]
+const LENSES := ["light", "lamp", "lens", "glow", "glass_red", "glass_amber"]
+const LAMPS := ["lamp", "_ref", "reflector", "lens"]
 const INSIDE := ["interior", "inner_", "seat", "dash", "steer", "pedal", "gauge", "console", "needle", "speedo", "tacho", "doorpanel", "engine"]
 
 var main: Node
@@ -195,10 +203,12 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		d.rich = rich
 		d.body = _material("RICH" if rich else "")
 		d.glass = _material("GLASS\n#define RICH" if rich else "GLASS")
-		d.lens = d.glass.duplicate()                    # lenses are nearly opaque: over them, not under
-		d.lens.render_priority = 1
+		d.lens = _material("GLASS\n#define LAMP" + ("\n#define RICH" if rich else ""))
+		d.lens.render_priority = 1                      # lenses are nearly opaque: over them, not under
+		d.lamp = _material("LAMP\n#define RICH" if rich else "LAMP")
+		d.looks = {}                                    # which of them a mesh gets
 		d.wheels = []
-	for m: ShaderMaterial in [d.body, d.glass, d.lens]:
+	for m: ShaderMaterial in [d.body, d.glass, d.lens, d.lamp]:
 		m.set_shader_parameter("dirt_tex", d.tex)
 	var wheels: PackedByteArray = picture.wheels
 	while d.wheels.size() < wheels.size() / 2:
@@ -216,11 +226,11 @@ func _cover(slot: Dictionary, d: Dictionary) -> void:
 		if w >= 0:
 			_lay(mi, d.wheels[w] if w < d.wheels.size() else null, seen)
 		else:
-			_lay(mi, _for_part(mi, d), seen)
+			_lay(mi, _for_part(mi, slot), seen)
 	var plates: Array = slot.get("plate_nodes", {}).values()
 	for mi: MeshInstance3D in slot.get("prop_instances", []):
 		if is_instance_valid(mi) and (mi.has_meta("mesh_stem") and not mi.has_meta("is_cabin_detail") or mi in plates):
-			_lay(mi, _for_part(mi, d), seen)
+			_lay(mi, _for_part(mi, slot), seen)
 	for list: String in ["tire_instances", "rim_instances"]:
 		var parts: Array = slot.get(list, [])
 		for w in mini(parts.size(), d.wheels.size()):
@@ -230,17 +240,35 @@ func _cover(slot: Dictionary, d: Dictionary) -> void:
 	d.meshes = seen
 
 
-func _for_part(mi: MeshInstance3D, d: Dictionary) -> ShaderMaterial:
+func _for_part(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
+	var d: Dictionary = slot.dirt
+	if not d.looks.has(mi):
+		d.looks[mi] = _choose(mi, slot)
+	return d.looks[mi]
+
+
+func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
+	var d: Dictionary = slot.dirt
 	var stem := str(mi.get_meta("mesh_stem", "")).to_lower()
-	for word: String in INSIDE:
-		if word in stem:
-			return null
+	if _any(INSIDE, stem):
+		return null
 	var mat := mi.material_override
 	if mat != null and bool(mat.get_meta("ror_invisible", false)):
 		return null
-	if not main.cabin_items._see_through(mat):
+	if main.cabin_items._see_through(mat):
+		return d.lens if _any(LENSES, stem) else d.glass
+	if not _any(LAMPS, stem) and not slot.get("anim_light_mats", []).any(func(al: Dictionary) -> bool: return al.mat == mat):
 		return d.body
-	return d.lens if LENSES.any(func(word: String) -> bool: return word in stem) else d.glass
+	# A reflector behind its glass stays clean.
+	for lens: MeshInstance3D in slot.flex_instances:
+		if lens != mi and _any(LENSES, str(lens.get_meta("mesh_stem", "")).to_lower()) and main.cabin_items._see_through(lens.material_override) \
+				and lens.get_aabb().grow(0.05).encloses(lens.transform.affine_inverse() * mi.transform * mi.get_aabb()):
+			return null
+	return d.lamp
+
+
+static func _any(words: Array, stem: String) -> bool:
+	return words.any(func(word: String) -> bool: return word in stem)
 
 
 func _lay(mi: MeshInstance3D, mat: ShaderMaterial, seen: Array) -> void:
@@ -256,7 +284,7 @@ func _place(slot: Dictionary, pose: Transform3D) -> void:
 	if d.is_empty():
 		return
 	var scale := Vector3(1.0 / Vector3(pose.basis.x.x, pose.basis.y.x, pose.basis.z.x).length(), 1.0 / Vector3(pose.basis.x.y, pose.basis.y.y, pose.basis.z.y).length(), 1.0 / Vector3(pose.basis.x.z, pose.basis.y.z, pose.basis.z.z).length())
-	for m: ShaderMaterial in [d.body, d.glass, d.lens]:
+	for m: ShaderMaterial in [d.body, d.glass, d.lens, d.lamp]:
 		m.set_shader_parameter("to_box", pose)
 		m.set_shader_parameter("box_size", scale)
 	var rims: Array = slot.get("rim_instances", [])

@@ -79,6 +79,11 @@ const MAX_FLAMES := 96
 var _fire_acc := 0.0
 var _fire_light: OmniLight3D = null
 var _blast_flash_timer := 0.0
+var log: ReplayEffects = null       # what the replay shows later; only the live effects write it
+var _quiet := false                 # move the particles, do not draw them
+var _played := -1.0                 # play(): up to here
+var _next := [0, 0, 0, 0]           # play(): next event, skid mark, puddle, splinter
+var _fire := {"int": 0.0, "pos": Vector3.ZERO, "age": 1.0}
 var _blast_flash_pos := Vector3.ZERO
 
 func _make_batch(label: String, material: Material, with_custom: bool) -> Dictionary:
@@ -274,6 +279,8 @@ func get_active_debris_count() -> int:
 	return _debris.size()
 
 func clear_all() -> void:
+	if log != null:
+		log.clear()
 	_track_count = 0
 	_track_write = 0
 	_track_time = 0
@@ -337,6 +344,8 @@ func get_active_exhaust_count() -> int:
 func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 	if delta <= 0.0001 or sim_node == null:
 		return
+	if log != null:
+		log.tick()
 
 	var max_skids: int = SKID_MAX_BY_Q[skid_quality]
 	var max_smoke: int = SMOKE_MAX_BY_Q[smoke_quality]
@@ -620,6 +629,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 						if max_smoke > 0 and randf() < 0.55:
 							_spawn_smoke_puff(t_pos + Vector3(0.0, 1.20, 0.0), f_vel * 0.25 + Vector3(0.0, 2.6, 0.0), clampf(0.58 + f_int * 0.32, 0.58, 0.92), max_smoke, Color(0.07, 0.07, 0.08, 1.0), 0)
 
+	if max_fire_int > 0.02:
+		_note(ReplayEffects.Kind.FIRE, {"int": max_fire_int, "pos": fire_light_pos})
 	_update_flames(delta, max_fire_int, fire_light_pos)
 	_update_coolant_drops(delta)
 	_update_clods(delta, sim_node)
@@ -654,6 +665,7 @@ func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) 
 
 
 func _add_clod(clod: Dictionary, cap: int) -> void:
+	_note(ReplayEffects.Kind.CLOD, clod)
 	if _clods.size() < cap:
 		_clods.append(clod)
 	else:
@@ -703,8 +715,7 @@ func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, ca
 			var ang: float = float(cur["ang"])
 			var seed_v: float = float(cur["seed"])
 			var basis := Basis(Vector3.UP, ang).scaled(Vector3(sz, 1.0, sz * float(cur["aspect"])))
-			_puddle_batch.set_instance_transform(idx, Transform3D(basis, prev_pos))
-			_puddle_batch.set_instance_custom_data(idx, Color(kind_f, seed_v, clampf(0.80 + rate * 0.20, 0.80, 1.0), _track_time))
+			_write_puddle(idx, Transform3D(basis, prev_pos), Color(kind_f, seed_v, clampf(0.80 + rate * 0.20, 0.80, 1.0), _track_time))
 			return
 
 	# Spawn a new organic puddle (or moving drip trail patch)
@@ -719,14 +730,20 @@ func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, ca
 	var jitter := Vector3(randf_range(-0.22, 0.22), 0.0, randf_range(-0.28, 0.28) + (0.28 if kind == 1 else -0.22 if kind == 0 else 0.0))
 	var p_pos := g_pos + jitter
 	var basis := Basis(Vector3.UP, ang).scaled(Vector3(sz0, 1.0, sz0 * aspect))
-	_puddle_batch.set_instance_transform(idx, Transform3D(basis, p_pos))
-	_puddle_batch.set_instance_custom_data(idx, Color(kind_f, seed_v, clampf(0.55 + rate * 0.40, 0.55, 0.96), _track_time))
-	_puddle_batch.visible_instance_count = maxi(_puddle_batch.visible_instance_count, idx + 1)
-	if _puddle_inst and not _puddle_inst.visible:
-		_puddle_inst.visible = true
+	_write_puddle(idx, Transform3D(basis, p_pos), Color(kind_f, seed_v, clampf(0.55 + rate * 0.40, 0.55, 0.96), _track_time))
 	_puddle_active_by_key[pkey] = {"idx": idx, "pos": p_pos, "size": sz0, "ang": ang, "aspect": aspect, "seed": seed_v}
 	_puddle_write = (_puddle_write + 1) % cap
 	_puddle_count = mini(cap, _puddle_count + 1)
+
+func _write_puddle(idx: int, xf: Transform3D, custom: Color) -> void:
+	if log != null and log.now >= 0.0:
+		log.puddles.append([log.now, idx, xf, custom])
+	_puddle_batch.set_instance_transform(idx, xf)
+	_puddle_batch.set_instance_custom_data(idx, custom)
+	_puddle_batch.visible_instance_count = maxi(_puddle_batch.visible_instance_count, idx + 1)
+	if _puddle_inst and not _puddle_inst.visible:
+		_puddle_inst.visible = true
+
 
 func _add_skid_segment(pl: Vector3, pr: Vector3, left: Vector3, right: Vector3, alpha: float, life: float, tread: int, phase: float, sand: bool) -> void:
 	var start := (pr + pl) * 0.5
@@ -737,15 +754,24 @@ func _add_skid_segment(pl: Vector3, pr: Vector3, left: Vector3, right: Vector3, 
 		return
 	var basis := Basis(edge, travel, normal.normalized())
 	var end_edge := basis.inverse() * ((right - left) * 0.5)
-	_tracks.set_instance_transform(_track_write, Transform3D(basis, start))
-	_tracks.set_instance_custom_data(_track_write, Color(end_edge.x, end_edge.y, end_edge.z, _track_time))
-	_tracks.set_instance_color(_track_write, Color(phase, float(sand), tread / 5.0, alpha))
+	var xf := Transform3D(basis, start)
+	var end := Color(end_edge.x, end_edge.y, end_edge.z)
+	var look := Color(phase, float(sand), tread / 5.0, alpha)
+	if log != null and log.now >= 0.0:
+		log.skids.append([log.now, xf, end, look])
+	_write_skid(xf, end, look, _track_time)
 	_expires[_track_write] = _track_time + life
+	_track_write = (_track_write + 1) % _tracks.instance_count
+	_track_count = mini(_tracks.instance_count, _track_count + 1)
+
+
+func _write_skid(xf: Transform3D, end: Color, look: Color, born: float) -> void:
+	_tracks.set_instance_transform(_track_write, xf)
+	_tracks.set_instance_custom_data(_track_write, Color(end.r, end.g, end.b, born))
+	_tracks.set_instance_color(_track_write, look)
 	_tracks.visible_instance_count = maxi(_tracks.visible_instance_count, _track_write + 1)
 	if _tracks_inst and not _tracks_inst.visible:
 		_tracks_inst.visible = true
-	_track_write = (_track_write + 1) % _tracks.instance_count
-	_track_count = mini(_tracks.instance_count, _track_count + 1)
 
 func _can_smoke(speed: float, wheel_speed: float, load_n: float, throttle: float) -> bool:
 	return speed > 1.2 or (wheel_speed > 2.5 and load_n >= 650.0 and (throttle > 0.05 or wheel_speed > 6.0))
@@ -789,18 +815,29 @@ func _spawn_smoke_puff(pos: Vector3, car_vel: Vector3, intensity: float, cap: in
 	}
 	if _emitting_burst:
 		_burst.smoke.append(puff)
+	_push_puff(puff, cap)
+
+func _push_puff(puff: Dictionary, cap: int) -> void:
+	_note(ReplayEffects.Kind.PUFF, puff)
 	if _puffs.size() < cap:
 		_puffs.append(puff)
-	else:
-		# Recycle oldest puff cleanly
-		var oldest_i := 0
-		var oldest_a := -1.0
-		for i in range(_puffs.size()):
-			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
-			if pa > oldest_a:
-				oldest_a = pa
-				oldest_i = i
-		_puffs[oldest_i] = puff
+		return
+	# Recycle the oldest one
+	var oldest_i := 0
+	var oldest_a := -1.0
+	for i in range(_puffs.size()):
+		var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
+		if pa > oldest_a:
+			oldest_a = pa
+			oldest_i = i
+	_puffs[oldest_i] = puff
+
+
+## The blast of an explosion is recorded as a whole (burst_state).
+func _note(kind: ReplayEffects.Kind, item: Dictionary) -> void:
+	if log != null and not _emitting_burst:
+		log.add(kind, item)
+
 
 func _spawn_steam_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color) -> void:
 	if cap <= 0:
@@ -819,17 +856,7 @@ func _spawn_steam_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: i
 		"alpha": clampf(intensity, 0.16, 0.42),
 		"col": base_col,
 	}
-	if _puffs.size() < cap:
-		_puffs.append(puff)
-	else:
-		var oldest_i := 0
-		var oldest_a := -1.0
-		for i in range(_puffs.size()):
-			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
-			if pa > oldest_a:
-				oldest_a = pa
-				oldest_i = i
-		_puffs[oldest_i] = puff
+	_push_puff(puff, cap)
 
 func _update_smoke_puffs(delta: float) -> void:
 	if _particles.is_empty():
@@ -858,6 +885,8 @@ func _update_smoke_puffs(delta: float) -> void:
 			p["size"] = float(p["size"]) + float(p["grow"]) * delta
 			p["rot"] = float(p["rot"]) + float(p["rot_v"]) * delta
 		i -= 1
+	if _quiet:
+		return
 
 	var cam := get_viewport().get_camera_3d()
 	var facing := cam.global_basis if cam else Basis.IDENTITY
@@ -933,10 +962,7 @@ func _spawn_custom_puff(em: Dictionary, tpl: Dictionary, e: Dictionary, cap: int
 		"force": tpl["force"],
 		"fade": tpl["fade"],
 	}
-	if _puffs.size() < cap:
-		_puffs.append(puff)
-	else:
-		_puffs[randi() % _puffs.size()] = puff
+	_push_puff(puff, cap)
 
 func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color, is_diesel: bool) -> void:
 	if cap <= 0:
@@ -955,17 +981,7 @@ func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap:
 		"alpha": clampf(intensity, 0.14, 0.78),
 		"col": base_col,
 	}
-	if _puffs.size() < cap:
-		_puffs.append(puff)
-	else:
-		var oldest_i := 0
-		var oldest_a := -1.0
-		for i in range(_puffs.size()):
-			var pa := float(_puffs[i]["age"]) / float(_puffs[i]["max_age"])
-			if pa > oldest_a:
-				oldest_a = pa
-				oldest_i = i
-		_puffs[oldest_i] = puff
+	_push_puff(puff, cap)
 
 func _spawn_spark(pos: Vector3, car_vel: Vector3, intensity: float) -> void:
 	# Authentic upstream RoR tracks/Sparks (resources/particles/dust.particle:64-119):
@@ -985,6 +1001,7 @@ func _spawn_spark(pos: Vector3, car_vel: Vector3, intensity: float) -> void:
 	}
 	if _emitting_burst:
 		_burst.sparks.append(sp)
+	_note(ReplayEffects.Kind.SPARK, sp)
 	if _sparks.size() < MAX_SPARKS:
 		_sparks.append(sp)
 	else:
@@ -1015,6 +1032,8 @@ func _update_sparks(delta: float) -> void:
 			sp["size"] = float(sp["size"]) + float(sp["grow"]) * dt
 			sp["rot"] = float(sp["rot"]) + float(sp["rot_v"]) * dt
 		i -= 1
+	if _quiet:
+		return
 
 	var cam := get_viewport().get_camera_3d()
 	var facing := cam.global_basis if cam else Basis.IDENTITY
@@ -1077,6 +1096,7 @@ func _spawn_coolant_drop(src_pos: Vector3, emit_dir: Vector3, car_vel: Vector3, 
 		"steam_mix": steam_mix,
 		"splashed": false,
 	}
+	_note(ReplayEffects.Kind.DROP, drop)
 	if _coolant_drops.size() < cap:
 		_coolant_drops.append(drop)
 	else:
@@ -1111,6 +1131,8 @@ func _update_coolant_drops(delta: float) -> void:
 				dr["vel"] = vel
 			dr["pos"] = next_pos
 		i -= 1
+	if _quiet:
+		return
 
 	var cam := get_viewport().get_camera_3d()
 	var cam_pos := cam.global_position if cam else Vector3(0.0, 2.0, 5.0)
@@ -1156,6 +1178,7 @@ func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mu
 	}
 	if _emitting_burst:
 		_burst.flames.append(fl)
+	_note(ReplayEffects.Kind.FLAME, fl)
 	if _flames.size() < MAX_FLAMES:
 		_flames.append(fl)
 	else:
@@ -1211,6 +1234,12 @@ func _spawn_debris_shard(pos: Vector3, car_vel: Vector3, ground_y: float, base_c
 		"settled": false,
 		"dirty": true,
 	}
+	if log != null and log.now >= 0.0:
+		log.shards.append([log.now, shard.duplicate(), shard])
+	_put_shard(shard, cap)
+
+
+func _put_shard(shard: Dictionary, cap: int) -> void:
 	var idx := 0
 	if _debris.size() < cap:
 		idx = _debris.size()
@@ -1219,8 +1248,8 @@ func _spawn_debris_shard(pos: Vector3, car_vel: Vector3, ground_y: float, base_c
 		idx = _debris_write % cap
 		_debris[idx] = shard
 		_debris_write = (idx + 1) % cap
-	_debris_batch.set_instance_color(idx, col)
-	var basis := Basis.from_euler(shard["rot"]).scaled(scale_v)
+	_debris_batch.set_instance_color(idx, shard["col"])
+	var basis := Basis.from_euler(shard["rot"]).scaled(shard["scale"])
 	_debris_batch.set_instance_transform(idx, Transform3D(basis, shard["pos"]))
 	_debris_batch.visible_instance_count = _debris.size()
 	if _debris_inst and not _debris_inst.visible:
@@ -1298,6 +1327,90 @@ func burst_state() -> Dictionary:
 	return _burst.duplicate(true)
 
 
+## Draws the effects as they were at that time of the recording. Going on from the last call it only adds what is new.
+func play(rec: ReplayEffects, time: float, sim_node: RoRSimulationNode) -> void:
+	const CATCH_UP := 2.2          # s; hardly any particle lives longer
+	const STEP := 0.05
+	var from := _played
+	if from < 0.0 or time < from or time - from > 0.6:
+		from = time - CATCH_UP
+		_start_over(rec, from, time, sim_node)
+	_track_time = time
+	_track_material.set_shader_parameter("elapsed", time)
+	_puddle_material.set_shader_parameter("elapsed", time)
+	while _next[1] < rec.skids.size() and rec.skids[_next[1]][0] <= time and _tracks.instance_count > 0:
+		var e: Array = rec.skids[_next[1]]
+		_write_skid(e[1], e[2], e[3], e[0])
+		_track_write = (_track_write + 1) % _tracks.instance_count
+		_next[1] += 1
+	while _next[2] < rec.puddles.size() and rec.puddles[_next[2]][0] <= time and _puddle_batch.instance_count > 0:
+		var e: Array = rec.puddles[_next[2]]
+		var custom: Color = e[3]
+		custom.a = e[0]
+		_write_puddle(e[1] % _puddle_batch.instance_count, e[2], custom)
+		_next[2] += 1
+	var t := from
+	while true:
+		var step := minf(time - t, STEP)
+		t += step
+		_quiet = time - t > 0.00001
+		while _next[0] < rec.events.size() and rec.events[_next[0]][0] <= t + 0.00001:
+			_bring_back(rec.events[_next[0]][1], rec.events[_next[0]][2].duplicate())
+			_next[0] += 1
+		while _next[3] < rec.shards.size() and rec.shards[_next[3]][0] <= t + 0.00001:
+			if _debris_batch.instance_count > 0:
+				_put_shard(rec.shards[_next[3]][1].duplicate(), _debris_batch.instance_count)
+			_next[3] += 1
+		_fire.age += step
+		_update_flames(step, _fire.int if _fire.age < 0.12 else 0.0, _fire.pos)
+		_update_coolant_drops(step)
+		_update_clods(step, sim_node)
+		_update_smoke_puffs(step)
+		_update_sparks(step)
+		_update_debris(step, sim_node)
+		if not _quiet:
+			break
+	_played = time
+
+
+func _bring_back(kind: ReplayEffects.Kind, item: Dictionary) -> void:
+	match kind:
+		ReplayEffects.Kind.PUFF:
+			_push_puff(item, _particles[0].instance_count)
+		ReplayEffects.Kind.SPARK:
+			if _sparks.size() < MAX_SPARKS:
+				_sparks.append(item)
+		ReplayEffects.Kind.CLOD:
+			if _clods.size() < _clod_batch.instance_count:
+				_clods.append(item)
+		ReplayEffects.Kind.DROP:
+			if _coolant_drops.size() < _coolant_batch.instance_count:
+				_coolant_drops.append(item)
+		ReplayEffects.Kind.FLAME:
+			if _flames.size() < MAX_FLAMES:
+				_flames.append(item)
+		ReplayEffects.Kind.FIRE:
+			_fire = {"int": item.int, "pos": item.pos, "age": 0.0}
+
+
+## Somewhere else in the recording: particles from a little earlier, what lies on the ground from much earlier.
+func _start_over(rec: ReplayEffects, from: float, time: float, sim_node: RoRSimulationNode) -> void:
+	clear_all()
+	_fire.age = 1.0
+	for i in _puddle_batch.instance_count:
+		_puddle_batch.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3.ZERO))
+	_next = [ReplayEffects.first_after(rec.events, from), maxi(0, ReplayEffects.first_after(rec.skids, time) - _tracks.instance_count), 0,
+		ReplayEffects.first_after(rec.shards, from)]
+	for k in range(maxi(0, _next[3] - _debris_batch.instance_count), _next[3]):
+		var born: Dictionary = rec.shards[k][1]
+		var live: Dictionary = rec.shards[k][2]
+		if bool(live.settled):
+			born = live
+		_put_shard(born.duplicate(), _debris_batch.instance_count)
+	for k in 60 if _debris.any(func(sh: Dictionary) -> bool: return not sh.settled) else 0:
+		_update_debris(0.05, sim_node)
+
+
 func seek_burst(state: Dictionary, age: float, previous: float) -> void:
 	if previous < 0 or age < previous:
 		_flames = state.flames.duplicate(true)
@@ -1336,6 +1449,8 @@ func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> vo
 			fl["pos"] = (fl["pos"] as Vector3) + vel * dt
 			fl["size"] = float(fl["size"]) + float(fl["grow"]) * dt
 		i -= 1
+	if _quiet:
+		return
 
 	var cam := get_viewport().get_camera_3d()
 	var cam_pos := cam.global_position if cam else Vector3(0.0, 2.0, 5.0)

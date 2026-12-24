@@ -1354,6 +1354,13 @@ func _run_world_clock(delta: float) -> void:
 		_world_clock = fposmod(_world_clock + delta * rate, 3600.0)
 		RenderingServer.global_shader_parameter_set(&"world_clock", _world_clock)
 
+## The running clock and the replay: another hour, nothing saved.
+func show_time(hours: float) -> void:
+	var prev_phase := time_of_day
+	set_time_hours(hours, false)
+	if time_of_day != prev_phase:
+		_apply_graphics_settings()
+
 func _process_time_flow(delta: float) -> void:
 	if not time_flow_enabled or app_state != AppState.PLAYING:
 		return
@@ -1363,10 +1370,7 @@ func _process_time_flow(delta: float) -> void:
 	# 1 game hour per 120 s; re-light once per second (sky radiance updates are not free on phones).
 	var step := _time_flow_accum / 120.0
 	_time_flow_accum = 0.0
-	var prev_phase := time_of_day
-	set_time_hours(time_hours + step, false)
-	if time_of_day != prev_phase:
-		_apply_graphics_settings()
+	show_time(time_hours + step)
 	if lbl_time_of_day != null:
 		lbl_time_of_day.text = Loc.tr_text("CLOCK: " + LIGHTING.format_clock(time_hours))
 	if slider_time_of_day != null:
@@ -1630,7 +1634,7 @@ func _update_terrain_chunk_lod(force: bool = false) -> void:
 		_terrain_lod_counter += 1
 		if (_terrain_lod_counter % 6) != 0:
 			return
-	var ref_pos := sim_node.get_vehicle_position() if (sim_node != null and sim_node.get_vehicle_count() > 0) else (camera.global_position if camera != null else Vector3.ZERO)
+	var ref_pos := view_center() if (sim_node != null and sim_node.get_vehicle_count() > 0) else (camera.global_position if camera != null else Vector3.ZERO)
 	# Always keep the chunk under the vehicle + all immediate neighbors at 1:1 native heightmap density so tires NEVER sink or hover!
 	var min_hi_r := _terrain_chunk_radius * 1.45
 	var hi_radius: float
@@ -1740,6 +1744,10 @@ func _sync_lod_to_view() -> void:
 ## The vehicle the view belongs to.
 func view_actor() -> int:
 	return replay._focus if replay.active else sim_node.get_active_vehicle_index()
+
+## The middle of that vehicle.
+func view_center() -> Vector3:
+	return replay._center if replay.active else sim_node.get_orbit_center()
 
 ## The view is inside the cabin: the cockpit cameras, everybody on board, the dashcam.
 func _in_cabin_view() -> bool:
@@ -6674,25 +6682,28 @@ func _ensure_headlight_spots() -> void:
 func _update_other_headlights() -> void:
 	var max_spots := 2 if OS.get_name() in ["Android", "iOS"] else 4
 	var cands: Array = []
-	if sim_node != null and light_dynamic_headlights and time_of_day != 0 and app_state == AppState.PLAYING:
+	if sim_node != null and light_dynamic_headlights and time_of_day != 0 and (app_state == AppState.PLAYING or replay.active):
 		var cam := get_viewport().get_camera_3d()
 		var cam_pos := cam.global_position if cam != null else Vector3.ZERO
-		var active_idx: int = sim_node.get_active_vehicle_index()
+		var active_idx := view_actor()
 		for vi in range(int(sim_node.get_vehicle_count())):
 			if vi == active_idx:
 				continue
-			var xfs: Array = sim_node.get_headlight_transforms_for(vi)
+			var beams: Dictionary = sim_node.get_headlight_beams_for(vi)
+			var xfs: Array = beams.transforms
 			if xfs.is_empty():
 				continue
 			var p := Vector3.ZERO
 			var n := mini(2, xfs.size())
+			var clarity := 0.0
 			for k in range(n):
 				p += (xfs[k] as Transform3D).origin
+				clarity += beams.clarity[k] / n
 			p /= float(n)
 			var d2 := p.distance_squared_to(cam_pos)
 			if d2 > 160.0 * 160.0:
 				continue
-			cands.append([d2, p, (xfs[0] as Transform3D).basis])
+			cands.append([d2, p, (xfs[0] as Transform3D).basis, clarity])
 	cands.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 	while _other_headlight_spots.size() < mini(max_spots, cands.size()):
 		var sp := SpotLight3D.new()
@@ -6716,8 +6727,8 @@ func _update_other_headlights() -> void:
 		var pos: Vector3 = cands[i][1] + fwd * 0.12
 		sp.visible = true
 		# Two lamps merged into one light: roughly double energy, a bit wider.
-		sp.light_energy = energy * 1.6
-		sp.spot_range = 64.0
+		sp.light_energy = energy * 1.6 * cands[i][3]
+		sp.spot_range = 64.0 * lerpf(0.6, 1.0, cands[i][3])
 		sp.global_position = pos
 		sp.look_at(pos + (fwd - up * 0.13).normalized() * 18.0, up)
 
@@ -6726,7 +6737,7 @@ func _update_road_headlights() -> void:
 		for sp in _headlight_spots:
 			if is_instance_valid(sp): sp.visible = false
 		return
-	var active_idx: int = sim_node.get_active_vehicle_index()
+	var active_idx := view_actor()
 	var lst: Dictionary = sim_node.get_light_state_for(active_idx)
 	var hl_mode: int = int(lst.get("headlight_mode", 1 if bool(lst.get("headlights", false)) else 0))
 	var fog_on: bool = bool(lst.get("fog_lights", false))
@@ -6743,18 +6754,11 @@ func _update_road_headlights() -> void:
 	var sp_range := 112.0 if hl_mode >= 2 else (64.0 if hl_mode == 1 else 36.0)
 	var sp_angle := 44.0 if (hl_mode >= 2 or fog_on) else 36.0
 	var sp_col := Color(0.95, 0.97, 1.0) if hl_mode >= 2 else (Color(1.0, 0.91, 0.72) if (fog_on and hl_mode == 0) else Color(1.0, 0.96, 0.86))
-	var fwd := sim_node.get_vehicle_direction().normalized()
-	if fwd.length_squared() < 0.01:
-		fwd = Vector3(-1.0, 0.0, 0.0)
-	var up := sim_node.get_vehicle_up().normalized()
-	if up.length_squared() < 0.01:
-		up = Vector3.UP
-	var right := fwd.cross(up).normalized()
-	if right.length_squared() < 0.01:
-		right = Vector3(0.0, 0.0, -1.0)
-	up = right.cross(fwd).normalized()
-
-	var hl_xforms: Array = sim_node.get_headlight_transforms()
+	var beams: Dictionary = sim_node.get_headlight_beams_for(active_idx)
+	var hl_xforms: Array = beams.transforms
+	var frame: Basis = (hl_xforms[0] as Transform3D).basis if not hl_xforms.is_empty() else Basis.IDENTITY
+	var fwd := -frame.z.normalized()
+	var up := frame.y.normalized()
 	var aim_pitch := 0.05 if hl_mode >= 2 else (0.20 if (fog_on and hl_mode == 0) else 0.13)
 	var aim_dir := (fwd - up * aim_pitch).normalized()
 	var positions: Array[Vector3] = []
@@ -6769,9 +6773,11 @@ func _update_road_headlights() -> void:
 			continue
 		var is_aux := (i >= 2)
 		sp.visible = true
-		sp.light_energy = energy * (0.62 if is_aux else aux_scale)
+		# Mud and snow on the lens: a weaker and shorter beam, never none.
+		var clarity: float = beams.clarity[i]
+		sp.light_energy = energy * (0.62 if is_aux else aux_scale) * clarity
 		sp.light_color = Color(0.95, 0.98, 1.0) if (is_aux and hl_mode >= 2) else sp_col
-		sp.spot_range = sp_range * (1.15 if (is_aux and hl_mode >= 2) else 1.0)
+		sp.spot_range = sp_range * (1.15 if (is_aux and hl_mode >= 2) else 1.0) * lerpf(0.6, 1.0, clarity)
 		sp.spot_angle = sp_angle * (0.85 if is_aux else 1.0)
 		sp.global_position = positions[i]
 		sp.look_at(positions[i] + aim_dir * 18.0, up)
@@ -7046,7 +7052,7 @@ func _update_dynamic_reflections(delta: float) -> void:
 	_ensure_reflection_probe()
 	_car_reflection_probe.visible = true
 	var day_scale: float = LIGHTING.blend(_tod_weights, 0.62, 1.0, 1.0)
-	var center := sim_node.get_orbit_center() + Vector3(0.0, 0.85, 0.0)
+	var center := view_center() + Vector3(0.0, 0.85, 0.0)
 
 	# CRITICAL MOBILE OPTIMIZATION: NEVER write global_position on cached frames!
 	# Moving ReflectionProbe.global_position every frame marks it dirty in Godot 4 Vulkan and forces
@@ -7206,7 +7212,7 @@ func _update_mirrors(_delta: float) -> void:
 	if mirrors_quality <= 0 or sim_node == null or sim_node.get_vehicle_count() <= 0 or _active_videocams.is_empty():
 		return
 	# Mirrors are only visible inside COCKPIT view: completely pause all mirror SubViewports in ORBIT/WALK/FREE!
-	if not _in_cabin_view():
+	if not _in_cabin_view() or view_actor() != sim_node.get_active_vehicle_index():
 		_set_mirrors_paused()
 		return
 	_sync_mirror_sun()
