@@ -14,6 +14,7 @@
 #include "Collisions.h"
 #include "RoRActor.h"
 #include "RoRDummy.h"
+#include "LicensePlate.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -419,6 +420,7 @@ public:
     double GetPhysicsStepTimeMs() const { return m_physics_step_time_ms; }
     double GetSubstepTimeUs() const { return m_substep_time_us; }
     double GetLastSimulatedSeconds() const { return double(m_step_dt) * m_last_substep_count; }
+    double GetClock() const { return m_clock; }      // seconds simulated since the start
     int    GetLastSubstepCount() const { return m_last_substep_count; }
     float  GetGravity() const { return m_gravity; }
 
@@ -434,6 +436,14 @@ public:
     bool SetDummyBody(int dummyId, float scale, float reclineDeg, const Ogre::Vector3& seatShift);
     void ResetDummiesForActor(int actorIdx);
     const std::vector<CrashDummy>& GetDummies() const { return m_dummies; }
+
+    // Number plates that were knocked off
+    void AddLoosePlate(const LoosePlate& plate) { RemoveLoosePlate(plate.owner, plate.end); m_loose_plates.push_back(plate); }
+    void RemoveLoosePlate(ActorInstanceID_t owner, int end);
+    const LoosePlate* FindLoosePlate(ActorInstanceID_t owner, int end) const;
+    const std::vector<LoosePlate>& GetLoosePlates() const { return m_loose_plates; }
+    /// Node numbers for the grabber: a corner of a loose plate instead of a node of its vehicle.
+    static NodeNum_t PlateNode(int end, int corner) { return static_cast<NodeNum_t>(-100 - end * 4 - corner); }
 
     /// Diagnostics: test every triangle of every inter-actor pair on every step (no adaptive skipping).
     void SetFullInterChecks(bool on) { m_full_inter_checks = on; }
@@ -499,6 +509,9 @@ private:
     std::vector<ActiveHookLock> m_hook_locks;
     std::vector<WorldTether> m_tethers;
     std::vector<CrashDummy> m_dummies;
+    std::vector<LoosePlate> m_loose_plates;
+    double m_clock = 0.0;
+    LoosePlate* GrabbedPlate();
     int m_next_dummy_id = 1;
     double m_dummy_accumulator = 0.0;
     std::mutex m_net_impact_mutex;

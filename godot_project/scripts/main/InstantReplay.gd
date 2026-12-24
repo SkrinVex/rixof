@@ -413,6 +413,10 @@ func close() -> void:
 		entry.grab_focus()
 
 
+func rate() -> float:
+	return SPEEDS[speed_index] if playing else 0.0
+
+
 func _set_playing(on: bool) -> void:
 	playing = on
 	if not on:

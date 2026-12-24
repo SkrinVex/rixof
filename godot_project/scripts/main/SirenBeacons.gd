@@ -104,7 +104,8 @@ func _flare_tex() -> Texture2D:
 
 ## Per frame: beacon animation for every vehicle that has beacon props; siren gain.
 func tick(delta: float) -> void:
-	_t += delta
+	var rate: float = main.world_rate()
+	_t += delta * rate
 	var slots: Array = main.vehicle_slots
 	for ai in slots.size():
 		var slot: Dictionary = slots[ai]
@@ -125,6 +126,8 @@ func tick(delta: float) -> void:
 					p.play()
 				elif not want and p.playing:
 					p.stop()
+				p.stream_paused = rate <= 0.0
+				p.pitch_scale = maxf(rate, 0.2)
 
 
 func _animate(fx: Dictionary, on: bool) -> void:

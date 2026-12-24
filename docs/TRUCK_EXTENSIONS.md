@@ -12,6 +12,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_cabin_light`](#cabin-light) | a lamp on the cabin ceiling |
 | [`;rixof_ignition_glow`](#ignition-glow) | materials that shine while the ignition is on: daytime running lights, screens |
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
+| [`;rixof_plate`](#number-plates) | where the number plates belong |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
@@ -130,6 +131,30 @@ vehicle needs a driver camera (`cinecam`). Coupled trailers and loads are not ta
 - The ignition must be on.
 
 The player switches them in the radial menu, DRIVE → PARKING. They are on by default.
+
+## Number plates
+
+The player can put number plates on any vehicle: a country, a number and a region, or a text of their own. Rixof looks for
+the place itself, a flat spot in the middle of the bumper or the boot lid, so no line is needed. Write one when it finds the
+wrong spot:
+
+```
+;rixof_plate front|rear <x> <y> <z>
+;rixof_plate front|rear none
+```
+
+| Line | Result |
+|---|---|
+| `;rixof_plate rear 2.2 0.683 0.008` | the middle of the rear plate, in the coordinates of the `nodes` section |
+| `;rixof_plate front none` | no plate in front |
+
+- The point only says where to look: the plate is laid flat on the outermost metal there. It measures 520 × 112 mm.
+- It hangs on the panel it covers. It goes along with a boot lid or a bumper, bends with them and falls off in a hard crash.
+- Plates that are part of the model are replaced when their mesh is separate and has `licenseplate`, `licenceplate`,
+  `numberplate` or `numplate` in its name (`_` and `-` do not matter). They also show Rixof the place. A plate painted into the
+  body texture stays; put ours over it with the line above.
+- The vehicle needs a `cameras` section: it tells front from rear.
+- The player can move the plates up, down and sideways and tilt them.
 
 ## Traction control limit
 

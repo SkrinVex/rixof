@@ -390,6 +390,12 @@ func _build_sandbox_overlays() -> void:
 				main.mp_client.send_vehicle_custom(cust)
 	main.configurator_ui.fitted_parts_changed.connect(func(fitted: Dictionary): set_custom.call("parts", fitted))
 	main.configurator_ui.rim_color_changed.connect(func(rgba: Array): set_custom.call("rim_color", rgba))
+	main.configurator_ui.plates.changed.connect(func(cfg: Dictionary):
+		set_custom.call("plates", cfg)
+		main.plates.save()
+	)
+	main.configurator_ui.plates.look_requested.connect(main.plates.look_at_end)
+	main.configurator_ui.plates.closed.connect(main.plates.look_away)
 	main.configurator_ui.tuning_changed.connect(func(pwr: float, grip: float, psi: float):
 		main.sim_node.set_vehicle_tuning(pwr, grip, NAN, NAN) # the suspension has a tab of its own
 		main.sim_node.set_tyre_pressure(psi)
@@ -426,6 +432,8 @@ func _build_sandbox_overlays() -> void:
 		var cfg: Dictionary = main.cabin_items.display_config()
 		if not cfg.is_empty():
 			cfg[key] = value
+			if key in ["x", "z"]:
+				cfg = main.cabin_items.inside_glass(cfg)
 			main.cabin_items.set_display(cfg, false)
 	)
 	main.configurator_ui.dashcam_placed.connect(func(place: String):

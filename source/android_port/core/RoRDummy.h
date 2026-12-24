@@ -150,6 +150,20 @@ struct CrashDummy
     Ogre::Vector3 prevHeadFwd{-1.0f, 0.0f, 0.0f};
 };
 
+/// The bodies of vehicles as two boxes each, for small things that fall on them or are run into.
+class VehicleHulls
+{
+public:
+    explicit VehicleHulls(const std::vector<const Actor*>& actors);
+    ~VehicleHulls();
+    bool Inside(const Ogre::Vector3& p, float radius) const;
+    void PushOut(Ogre::Vector3& p, Ogre::Vector3& prev, float radius, float dt) const;
+
+private:
+    struct Data;
+    std::unique_ptr<Data> m_data;
+};
+
 // Auto-detect valid cabin seats (handles single-seat cranes/special equipment, 2-seat trucks & 4-seat sedans!)
 std::vector<VehicleSeatInfo> DetectVehicleSeats(const Actor& actor);
 

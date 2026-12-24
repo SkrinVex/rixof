@@ -434,6 +434,8 @@ uniform vec3 sky_top_col : source_color = vec3(0.18, 0.38, 0.72);
 uniform vec3 sky_horizon_col : source_color = vec3(0.66, 0.78, 0.90);
 uniform vec3 sun_dir = vec3(0.55, 0.67, 0.50);
 
+global uniform float world_clock;
+
 varying vec3 v_world_pos;
 
 float wave_height(vec2 p, float t) {
@@ -446,13 +448,13 @@ float wave_height(vec2 p, float t) {
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += wave_height(wp.xz, TIME);
+	VERTEX.y += wave_height(wp.xz, world_clock);
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	vec2 p = v_world_pos.xz;
-	float t = TIME;
+	float t = world_clock;
 	float cam_d = length(CAMERA_POSITION_WORLD - v_world_pos);
 	float mid_fade = 1.0 - smoothstep(90.0, 520.0, cam_d);
 	float detail_fade = 1.0 - smoothstep(28.0, 180.0, cam_d);
@@ -628,6 +630,7 @@ uniform sampler2D grass_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform float sway_speed = 0.4;
 uniform float sway_length = 0.1;
 uniform float fade_dist = 90.0;
+global uniform float world_clock;
 
 varying vec3 v_tint;
 varying float v_cam_d;
@@ -635,7 +638,7 @@ varying float v_cam_d;
 void vertex() {
 	vec3 inst_world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float tip = clamp(1.0 - UV.y, 0.0, 1.0);
-	float phase = TIME * (1.2 + sway_speed * 2.5) + inst_world.x * 0.27 + inst_world.z * 0.31;
+	float phase = world_clock * (1.2 + sway_speed * 2.5) + inst_world.x * 0.27 + inst_world.z * 0.31;
 	float bend = sin(phase) * sway_length * tip * tip;
 	VERTEX.x += bend;
 	VERTEX.z += bend * 0.6;

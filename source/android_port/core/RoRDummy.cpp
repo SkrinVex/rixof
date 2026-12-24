@@ -1645,4 +1645,39 @@ void StepCrashDummy(
     UpdateRagdollHeadOrientation(dummy);
 }
 
+struct VehicleHulls::Data { std::vector<VehicleHullOBB> list; };
+
+VehicleHulls::VehicleHulls(const std::vector<const Actor*>& actors) : m_data(std::make_unique<Data>())
+{
+    for (const Actor* a : actors)
+    {
+        VehicleHullOBB hull;
+        if (BuildVehicleHullOBB(0, *a, hull)) m_data->list.push_back(hull);
+    }
+}
+
+VehicleHulls::~VehicleHulls() = default;
+
+bool VehicleHulls::Inside(const Ogre::Vector3& p, float r) const
+{
+    const auto in = [r](const Ogre::Vector3& q, const Ogre::Vector3& lo, const Ogre::Vector3& hi) {
+        return q.x > lo.x - r && q.y > lo.y - r && q.z > lo.z - r && q.x < hi.x + r && q.y < hi.y + r && q.z < hi.z + r;
+    };
+    for (const auto& h : m_data->list)
+    {
+        const Ogre::Vector3 q = ToLocal(h.frame, p);
+        if (in(q, h.lowerMin, h.lowerMax) || (h.hasUpper && in(q, h.upperMin, h.upperMax))) return true;
+    }
+    return false;
+}
+
+void VehicleHulls::PushOut(Ogre::Vector3& p, Ogre::Vector3& prev, float r, float dt) const
+{
+    for (const auto& h : m_data->list)
+    {
+        CollideNodeWithLocalBox(p, prev, r, h.frame, h.vel, h.lowerMin, h.lowerMax, dt, false);
+        if (h.hasUpper) CollideNodeWithLocalBox(p, prev, r, h.frame, h.vel, h.upperMin, h.upperMax, dt, false);
+    }
+}
+
 } // namespace RoR

@@ -411,6 +411,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_videocameras_for", "actor_idx"), &RoRSimulationNode::get_videocameras_for);
     ClassDB::bind_method(D_METHOD("get_cabin_mount_for", "actor_idx", "offset"), &RoRSimulationNode::get_cabin_mount_for);
     ClassDB::bind_method(D_METHOD("get_parking_distances_for", "actor_idx", "range"), &RoRSimulationNode::get_parking_distances_for, DEFVAL(1.5));
+    ClassDB::bind_method(D_METHOD("get_plate_state_for", "actor_idx", "rear"), &RoRSimulationNode::get_plate_state_for);
+    ClassDB::bind_method(D_METHOD("place_plate_for", "actor_idx", "rear", "options"), &RoRSimulationNode::place_plate_for);
     ClassDB::bind_method(D_METHOD("raycast_flexbodies_for", "actor_idx", "from", "dir", "max_dist", "skip"), &RoRSimulationNode::raycast_flexbodies_for);
 }
 
@@ -1611,8 +1613,10 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 if (int(m_flex_options.size()) <= i) m_flex_options.resize(i + 1);
                 m_actor_visuals[i].flex_preskinned = true;
                 m_flex_options[i].skip = false;
+                m_replay_cursor = &cursor;
                 update_flexbody_visuals_for(i, slot["flex_instances"], slot["tire_instances"],
                     slot["rim_instances"], slot["prop_instances"]);
+                m_replay_cursor = nullptr;
             }
             auto visible = [&](const char* name) -> MeshInstance3D* {
                 Object* obj = slot.get(name, Variant());
@@ -2650,6 +2654,9 @@ void RoRSimulationNode::load_flexbody_meshes_for(int actor_idx, const Dictionary
     auto& cache = m_actor_visuals[static_cast<size_t>(actor_idx)];
     cache.flex_meshes.clear();
     cache.tire_meshes.clear();
+    cache.plates = {};
+    cache.plate_meshes = {};
+    cache.plate_loose = {};
     if (const auto* a = m_world.GetActorAt(actor_idx))
     {
         cache.flex_meshes.resize(a->ar_flexbodies.size());
@@ -3268,7 +3275,71 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     for (int i = propSlot; i < prop_instances.size(); ++i)
     {
         auto* mi = Object::cast_to<MeshInstance3D>(prop_instances[i]);
-        if (!mi || !mi->is_visible() || !mi->has_meta("cabin_offset")) continue;
+        if (!mi || !mi->is_visible()) continue;
+        if (mi->has_meta("plate_end"))
+        {
+            const size_t end = int(mi->get_meta("plate_end")) ? 1 : 0;
+            auto& plate = cache.plates[end];
+            auto& mesh = cache.plate_meshes[end];
+            const int host = plate.GetHost();
+            if (host < 0 || host >= static_cast<int>(nFlex)) continue;
+            bool changed = plate.Update(*a);
+            const RoR::LoosePlate* fallen = m_replay_cursor ? nullptr : m_world.FindLoosePlate(a->ar_instance_id, static_cast<int>(end));
+            if (!m_replay_cursor && plate.GetPositions().size())
+            {
+                if (!fallen && plate.Strike(*a, m_world.GetClock()))
+                {
+                    auto loose = plate.Drop(*a);
+                    loose.end = static_cast<int>(end);
+                    m_world.AddLoosePlate(loose);
+                    fallen = m_world.FindLoosePlate(a->ar_instance_id, loose.end);
+                }
+                else if (fallen && ((a->GetDeformedBeamCount() == 0 && a->GetBrokenBeamCount() == 0) || plate.GetLoosePositions().empty()))
+                {
+                    m_world.RemoveLoosePlate(a->ar_instance_id, static_cast<int>(end));     // the car was repaired
+                    fallen = nullptr;
+                }
+            }
+            std::array<Ogre::Vector3, 4> corners;
+            bool loose = fallen != nullptr;
+            if (loose) corners = fallen->pos;
+            if (m_replay_cursor && !plate.GetLoosePositions().empty())
+            {
+                const auto* left = m_replay_cursor->left.FindPlate(a->ar_instance_id, static_cast<int>(end));
+                const auto* right = m_replay_cursor->right.FindPlate(a->ar_instance_id, static_cast<int>(end));
+                if (!left && m_replay_cursor->fraction >= 1.0f) left = right;
+                if (left)
+                {
+                    loose = true;
+                    for (int c = 0; c < 4; ++c)
+                        corners[c] = right ? left->corners[c] + (right->corners[c] - left->corners[c]) * m_replay_cursor->fraction : left->corners[c];
+                }
+            }
+            if (loose != cache.plate_loose[end]) mesh = {};
+            if (!mesh.mesh.is_valid()) changed = true;
+            cache.plate_loose[end] = loose;
+            if (loose)
+            {
+                if (changed)
+                    update_dynamic_mesh(mesh, plate.GetLoosePositions(), plate.GetLooseNormals(), plate.GetUVs(), nullptr, plate.GetIndices(),
+                        nullptr, nullptr, nullptr, mi);
+                if (mi->get_mesh() != mesh.mesh) mi->set_mesh(mesh.mesh);
+                Ogre::Vector3 o, x, y, z;
+                RoR::LoosePlate::Frame(corners, o, x, y, z);
+                mi->set_global_transform(Transform3D(Basis(Vector3(x.x, x.y, x.z), Vector3(y.x, y.y, y.z), Vector3(z.x, z.y, z.z)), Vector3(o.x, o.y, o.z)));
+                continue;
+            }
+            if (changed)
+                update_dynamic_mesh(mesh, plate.GetPositions(), plate.GetNormals(), plate.GetUVs(), nullptr, plate.GetIndices(),
+                    nullptr, nullptr, nullptr, mi);
+            if (mi->get_mesh() != mesh.mesh) mi->set_mesh(mesh.mesh);
+            const auto& o = a->ar_flexbodies[host].GetFrameOrigin();
+            const auto& m = a->ar_flexbodies[host].GetFrameBasis();
+            const auto x = m.GetColumn(0), y = m.GetColumn(1), z = m.GetColumn(2);
+            mi->set_global_transform(Transform3D(Basis(Vector3(x.x, x.y, x.z), Vector3(y.x, y.y, y.z), Vector3(z.x, z.y, z.z)), Vector3(o.x, o.y, o.z)));
+            continue;
+        }
+        if (!mi->has_meta("cabin_offset")) continue;
         Transform3D t;
         if (cabin_mount(*a, mi->get_meta("cabin_offset"), t)) mi->set_global_transform(t);
     }
@@ -6911,6 +6982,9 @@ PackedVector3Array RoRSimulationNode::get_grabbable_nodes_for(int actor_idx) con
             continue;
         out.push_back(Vector3(n.AbsPosition.x, n.AbsPosition.y, n.AbsPosition.z));
     }
+    for (const auto& p : m_world.GetLoosePlates())
+        if (p.owner == a->ar_instance_id)
+            for (const auto& c : p.pos) out.push_back(Vector3(c.x, c.y, c.z));
     return out;
 }
 
@@ -6963,6 +7037,11 @@ Dictionary RoRSimulationNode::get_node_grab_info() const
         {
             const Ogre::Vector3& p = a->ar_nodes[g.nodeIdx].AbsPosition;
             d["node_pos"] = Vector3(p.x, p.y, p.z);
+        }
+        else if (const int part = RoR::RoRWorld::PlateNode(0, 0) - g.nodeIdx; a && part >= 0 && part < 8)
+        {
+            if (const auto* plate = m_world.FindLoosePlate(a->ar_instance_id, part / 4))
+                d["node_pos"] = Vector3(plate->pos[part % 4].x, plate->pos[part % 4].y, plate->pos[part % 4].z);
         }
     }
     return d;
@@ -7626,6 +7705,65 @@ PackedFloat32Array RoRSimulationNode::get_parking_distances_for(int actor_idx, d
 }
 
 // Nearest triangle of the current body meshes, for placing things in the cabin.
+Dictionary RoRSimulationNode::place_plate_for(int actor_idx, bool rear, const Dictionary& options)
+{
+    sync_step();
+    Dictionary d;
+    d["valid"] = false;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return d;
+    if (static_cast<int>(m_actor_visuals.size()) <= actor_idx) m_actor_visuals.resize(static_cast<size_t>(actor_idx + 1));
+    RoR::PlateRequest req;
+    req.rear = rear;
+    req.width = static_cast<float>(double(options.get("width", 0.52)));
+    req.height = static_cast<float>(double(options.get("height", 0.112)));
+    req.side = static_cast<float>(double(options.get("side", 0.0)));
+    req.up = static_cast<float>(double(options.get("up", 0.0)));
+    req.tilt = static_cast<float>(double(options.get("tilt", 0.0)));
+    if (options.has("at"))
+    {
+        const Vector3 at = options["at"];
+        req.fixed = at.is_finite();
+        req.at = Ogre::Vector3(at.x, at.y, at.z);
+    }
+    for (const char* key : { "skip", "old" })
+    {
+        const PackedInt32Array list = options.get(key, PackedInt32Array());
+        for (int i = 0; i < list.size(); ++i) (key[0] == 's' ? req.skip : req.old).push_back(list[i]);
+    }
+    auto& plate = m_actor_visuals[static_cast<size_t>(actor_idx)].plates[rear ? 1 : 0];
+    m_world.RemoveLoosePlate(a->ar_instance_id, rear ? 1 : 0);
+    m_actor_visuals[static_cast<size_t>(actor_idx)].plate_meshes[rear ? 1 : 0] = {};
+    if (!plate.Place(*a, req)) return d;
+    const auto& c = plate.GetRestCenter();
+    d["valid"] = true;
+    d["at"] = Vector3(c.x, c.y, c.z);       // coordinates of the nodes section
+    d["host"] = plate.GetHost();
+    d["gap"] = plate.GetGap();
+    return d;
+}
+
+Dictionary RoRSimulationNode::get_plate_state_for(int actor_idx, bool rear) const
+{
+    sync_step();
+    Dictionary d;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || actor_idx >= static_cast<int>(m_actor_visuals.size())) return d;
+    const auto& plate = m_actor_visuals[static_cast<size_t>(actor_idx)].plates[rear ? 1 : 0];
+    if (plate.GetHost() < 0) return d;
+    d["dent"] = plate.GetDent();
+    const auto* loose = m_world.FindLoosePlate(a->ar_instance_id, rear ? 1 : 0);
+    d["loose"] = loose != nullptr;
+    if (loose)
+    {
+        PackedVector3Array corners;
+        for (const auto& c : loose->pos) corners.push_back(Vector3(c.x, c.y, c.z));
+        d["corners"] = corners;
+        d["resting"] = loose->still > 0.7f;
+    }
+    return d;
+}
+
 Dictionary RoRSimulationNode::raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir,
                                                      double max_dist, const PackedInt32Array& skip) const
 {

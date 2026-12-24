@@ -57,6 +57,7 @@ var last_impact_play_count: int = 0
 var _last_blinker_phase: bool = false
 var _impact_cooldown: float = 0.0
 var _is_paused: bool = true
+var _rate := 1.0             # slow motion drags every sound
 
 # Starter sequencing: silence engine completely while starter cranks, then smoothly fade in as ignition catches!
 var _starter_mute_timer: float = 0.0
@@ -240,7 +241,7 @@ func play_tyre_puncture() -> void:
 	_ensure_fx_players()
 	if is_instance_valid(_puncture_player):
 		_puncture_player.volume_db = -1.5
-		_puncture_player.pitch_scale = randf_range(0.92, 1.08)
+		_puncture_player.pitch_scale = randf_range(0.92, 1.08) * _rate
 		_puncture_player.play(0.0)
 
 func play_explosion(intensity: float = 1.0) -> void:
@@ -249,7 +250,7 @@ func play_explosion(intensity: float = 1.0) -> void:
 	_ensure_fx_players()
 	if is_instance_valid(_explosion_player):
 		_explosion_player.volume_db = linear_to_db(clampf(0.88 * intensity, 0.2, 1.0))
-		_explosion_player.pitch_scale = randf_range(0.92, 1.08)
+		_explosion_player.pitch_scale = randf_range(0.92, 1.08) * _rate
 		_explosion_player.play(0.0)
 
 func play_engine_seize() -> void:
@@ -260,7 +261,7 @@ func play_engine_seize() -> void:
 	_ensure_fx_players()
 	if is_instance_valid(_seize_player):
 		_seize_player.volume_db = -1.0
-		_seize_player.pitch_scale = randf_range(0.95, 1.05)
+		_seize_player.pitch_scale = randf_range(0.95, 1.05) * _rate
 		_seize_player.play(0.0)
 
 func update_fire_audio(intensity: float) -> void:
@@ -722,6 +723,7 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 
 	var ts := clampf(time_scale, 0.20, 1.0)
+	_rate = ts
 	var eng_running := bool(t.get("engine_running", true))
 	var has_contact := bool(t.get("has_contact", true))
 	var starter_act := bool(t.get("starter_active", false))

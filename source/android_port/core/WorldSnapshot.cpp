@@ -308,6 +308,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     m_next_dummy_id = 1;
     for (auto& d : m_dummies) m_next_dummy_id = std::max(m_next_dummy_id, d.id + 1);
     m_dummy_accumulator = 0;
+    m_loose_plates.clear();
     ClearNodeGrab();
     m_traffic_wake_events.clear();
     m_pending_net_impacts.clear();

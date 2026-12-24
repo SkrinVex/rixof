@@ -334,7 +334,7 @@ func has_tracks() -> bool:
 
 
 func is_playing() -> bool:
-	return not _paused and (_player.playing or not _loading_path.is_empty())
+	return not _paused and (_player.playing or _player.stream_paused or not _loading_path.is_empty())      # a paused stream does not count as playing
 
 
 func current_title() -> String:
@@ -393,7 +393,7 @@ func play() -> void:
 
 
 func pause() -> void:
-	if _player.playing:
+	if _player.playing or _player.stream_paused and not _paused:
 		_paused_at = _player.get_playback_position()
 	_player.stop()
 	_paused = true
@@ -585,7 +585,11 @@ func _process(delta: float) -> void:
 	# Main feeds the vehicle every frame while one is driven; no feed (menu, map loading)
 	# means there is no car to play in, so the radio goes quiet.
 	_since_feed += delta
-	_player.stream_paused = _since_feed > 0.4
+	# The music belongs to the world: it stops with it and drags in slow motion like a tired tape.
+	var rate: float = main.world_rate()
+	_player.stream_paused = _since_feed > 0.4 or rate <= 0.0
+	if rate > 0.0:
+		_player.pitch_scale = move_toward(_player.pitch_scale, rate, delta * 4.0)
 	# Remember the spot now and then, so a crash or a killed app still resumes close by.
 	if _player.playing and not _player.stream_paused:
 		_save_timer += delta

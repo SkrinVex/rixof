@@ -27,6 +27,7 @@ var _hands := {}                     # dummy id -> OccupantHands
 var _body := {}                      # dummy id -> what set_dummy_body was last told
 var _manual := {}                    # dummy id -> true: a driver the player seated while the setting was off
 var _sent := ""
+var _fall := 0.0                     # see fall_share
 var _eye := {}                       # where the eyes of the driver are from the cabin camera, see first_person_eye
 
 
@@ -232,12 +233,28 @@ func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Diction
 			_eye.own = info(ai).get("found", false) and d.length() < 0.6 and (d.z < 0.01 or d.y > 0.12)
 		if not _eye.own and not driver_eyes or (_eye.home as Vector3).length() > 1.2:
 			return eye
-		# The view goes along with the head, softly and not far; in a crash it stays with the seat.
+		# The view goes along with the head, softly and not far; a fallen driver: see Main._place_cockpit_camera.
 		var home: Vector3 = _eye.home
 		var sway := (d - home).limit_length(0.05) if not rig.limp else Vector3.ZERO
 		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-8.0 * main.get_process_delta_time()))
 		return eye + axes * (_eye.now as Vector3) + forward * (0.05 if _eye.own else 0.03)
 	return eye
+
+
+## The driver whose eyes were chosen, once he hangs limp or was thrown out; empty while he sits.
+func fallen_driver(states: Array, ai: int) -> Dictionary:
+	if not driver_eyes:
+		return {}
+	for st: Dictionary in states:
+		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) == 0 and (st.get("ejected", false) or st.get("ragdoll_in_cabin", false)):
+			return st
+	return {}
+
+
+## How far the view has gone from the seat to the fallen head, 0..1. Back in the seat at once: the car was reset.
+func fall_share(fallen: bool) -> float:
+	_fall = 0.0 if not fallen else 1.0 if main.replay.active else minf(_fall + main.get_process_delta_time() / 0.2, 1.0)
+	return smoothstep(0.0, 1.0, _fall)
 
 
 ## Where first person looks at first. On a motorcycle nothing of it is in view of a level look, so the eyes start lower.

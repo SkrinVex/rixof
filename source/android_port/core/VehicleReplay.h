@@ -75,6 +75,11 @@ public:
         Ogre::Vector3 forward, up;
         std::array<Ogre::Vector3, CrashDummy::NUM_NODES> points;
     };
+    struct Plate {
+        ActorInstanceID_t owner;
+        int end;
+        std::array<Ogre::Vector3, 4> corners;
+    };
     struct Link {
         int id, kind;
         ActorInstanceID_t owner, target;
@@ -87,10 +92,15 @@ public:
         std::vector<uint16_t> data;
         std::vector<Dummy> dummies;
         std::vector<Link> links;
+        std::vector<Plate> plates;
+        const Plate* FindPlate(ActorInstanceID_t owner, int end) const {
+            for (const auto& p : plates) if (p.owner == owner && p.end == end) return &p;
+            return nullptr;
+        }
         std::vector<RoRWorld::RopeCableVisual> cables;
         size_t Bytes() const {
             return sizeof(Frame) + snow.capacity()*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
-                + dummies.capacity()*sizeof(Dummy) + links.capacity()*sizeof(Link)
+                + dummies.capacity()*sizeof(Dummy) + plates.capacity()*sizeof(Plate) + links.capacity()*sizeof(Link)
                 + cables.capacity()*sizeof(RoRWorld::RopeCableVisual);
         }
         const Sample* Find(const Actor& a) const {
@@ -148,6 +158,7 @@ public:
         for (auto& f : frames) {
             remove(f.actors, [&](const Sample& s) { return gone(s.id); });
             remove(f.dummies, [&](const Dummy& d) { return gone(d.host); });
+            remove(f.plates, [&](const Plate& p) { return gone(p.owner); });
             remove(f.links, detached);
             remove(f.cables, detached);
         }
@@ -184,6 +195,8 @@ public:
         f.actors.clear();
         f.dummies.clear();
         f.links.clear();
+        f.plates.clear();
+        for (const auto& p : world.GetLoosePlates()) f.plates.push_back({p.owner, p.end, p.pos});
         size_t words = 0;
         for (int i = 0; i < world.GetActorCount(); ++i) {
             const auto* a = world.GetActorAt(i);

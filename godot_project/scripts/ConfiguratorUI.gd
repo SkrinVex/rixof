@@ -7,6 +7,7 @@ class_name ConfiguratorUI
 #   1: PAINT   (presets + custom RGB + strength + Gloss/Metallic/Matte/Chrome)
 #   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
 #   3: TUNING  (Engine Power, Tire Grip, Tyre PSI, Handling, Drivetrain)
+#   7: NUMBER PLATES
 #   4: INTERIOR (dash display, placed from the driver's seat)
 #   5: STYLING  (exchangeable parts of the .truck: bumpers, hoods, wheels, liveries)
 #   6: SUSPENSION (SuspensionPage.gd)
@@ -53,6 +54,8 @@ var _supports_paint: bool = true
 var _title_lbl: Label
 var _subtitle_lbl: Label
 var _tab_buttons: Array[Button] = []
+var _wide_tabs: HBoxContainer
+var plates := PlatesPage.new()
 var _pages: Array[Control] = []
 
 # Tab 0: Configs
@@ -235,6 +238,16 @@ func _ready() -> void:
 	susp_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tab_hb.add_child(susp_tab)
 	_tab_buttons.append(susp_tab)
+	_wide_tabs = HBoxContainer.new()
+	_wide_tabs.add_theme_constant_override("separation", 5)
+	root_vb.add_child(_wide_tabs)
+	var plates_tab := Button.new()
+	plates_tab.text = "NUMBER PLATES"
+	plates_tab.custom_minimum_size = Vector2(0, 38)
+	plates_tab.pressed.connect(func(): select_tab(7))
+	plates_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wide_tabs.add_child(plates_tab)
+	_tab_buttons.append(plates_tab)
 
 	# Scrollable Content Container
 	var scroll := ScrollContainer.new()
@@ -256,6 +269,8 @@ func _ready() -> void:
 	_build_styling_page(content_holder)
 	content_holder.add_child(suspension)
 	_pages.append(suspension)
+	content_holder.add_child(plates)
+	_pages.append(plates)
 	visibility_changed.connect(_sync_interior)
 
 	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
@@ -575,13 +590,12 @@ func _show_part_slots(slots: Array, custom: Dictionary) -> void:
 	var c: Variant = custom.get("rim_color", [])
 	_rim_color = Color(c[0], c[1], c[2], c[3]) if c is Array and c.size() == 4 else Color(1, 1, 1, 0)
 	_tab_buttons[5].visible = not slots.is_empty()
-	# Six tabs fill the grid; a seventh gets a row of its own
-	var grid := _tab_buttons[0].get_parent()
-	var home: Node = grid if slots.is_empty() else grid.get_parent()
+	# Six tabs fill the grid; a seventh joins the wide one below
+	var home: Node = _tab_buttons[0].get_parent() if slots.is_empty() else _wide_tabs
 	if _tab_buttons[6].get_parent() != home:
 		_tab_buttons[6].reparent(home, false)
-		if home != grid:
-			home.move_child(_tab_buttons[6], grid.get_index() + 1)
+		if home == _wide_tabs:
+			home.move_child(_tab_buttons[6], 0)
 	if slots.is_empty() and active_tab == 5:
 		active_tab = 0
 	if not slots.any(func(s: Dictionary) -> bool: return s.id == _open_slot):
@@ -677,7 +691,7 @@ func _rebuild_styling() -> void:
 
 # Tab 4: Interior
 const DISPLAY_SLIDERS := [ # setting, label, shown units per stored unit, step
-	["size", "Display size", 100.0, 5.0], ["lift", "Display height", 100.0, 0.5],
+	["x", "To the side", 100.0, 1.0], ["z", "Back", 100.0, 1.0], ["size", "Display size", 100.0, 5.0], ["lift", "Display height", 100.0, 0.5],
 	["tilt", "Display tilt", 1.0, 1.0], ["turn", "Display turn", 1.0, 1.0],
 ]
 var _interior_on := false
@@ -721,7 +735,7 @@ func _build_interior_page(parent: Control) -> void:
 	_display_box = VBoxContainer.new()
 	_display_box.add_theme_constant_override("separation", 10)
 	page.add_child(_display_box)
-	_display_box.add_child(_note("Drag the display along the dash. Drag elsewhere to look around."))
+	_display_box.add_child(_note("Drag the display along the dash or set it with the sliders. Drag elsewhere to look around."))
 	_display_box.add_child(_note("DISPLAY COLOUR"))
 	var colors := HBoxContainer.new()
 	colors.add_theme_constant_override("separation", 6)
@@ -836,7 +850,7 @@ func _note(text: String) -> Label:
 	return l
 
 func _label_display(key: String, v: float) -> void:
-	_display_rows[key].val.text = {"size": "%d%%" % roundi(v), "lift": Loc.t("%+.1f cm", "%+.1f см") % v}.get(key, "%+d°" % roundi(v))
+	_display_rows[key].val.text = {"x": Loc.t("%+d cm", "%+d см") % roundi(v), "z": Loc.t("%+d cm", "%+d см") % roundi(v), "size": "%d%%" % roundi(v), "lift": Loc.t("%+.1f cm", "%+.1f см") % v}.get(key, "%+d°" % roundi(v))
 
 func _mark_display_color(idx: int) -> void:
 	for i in _display_colors.size():
@@ -1135,6 +1149,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_sync_paint_labels()
 
 	_show_part_slots(info.get("part_slots", []), custom)
+	plates.show_vehicle(info.get("plates", {}), str(info.get("nickname", "")))
 	select_tab(active_tab)
 	_populate_parts(info.get("parts", []), custom)
 

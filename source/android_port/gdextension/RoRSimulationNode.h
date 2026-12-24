@@ -28,9 +28,11 @@
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "../core/LicensePlate.h"
 #include "../core/RoRWorld.h"
 #include "../core/VehicleReplay.h"
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -371,6 +373,9 @@ public:
     Dictionary get_cabin_mount_for(int actor_idx, const Vector3& offset) const;
     /// Parking sensors: metres to the nearest obstacle for 4 front and 4 rear sensors (each left to right), -1 = clear.
     PackedFloat32Array get_parking_distances_for(int actor_idx, double range) const;
+    /// Fits a number plate; the instance that shows it stands in prop_instances with the meta "plate_end" (0 front, 1 rear).
+    Dictionary place_plate_for(int actor_idx, bool rear, const Dictionary& options);
+    Dictionary get_plate_state_for(int actor_idx, bool rear) const;
     Dictionary raycast_flexbodies_for(int actor_idx, const Vector3& from, const Vector3& dir, double max_dist, const PackedInt32Array& skip) const;
 
     // Crash-Test Dummies (Rotation-Invariant Seated Dynamics + Solid Car Collision Ragdoll & 6-DOF Head-Cam)
@@ -487,6 +492,8 @@ private:
         const std::vector<Ogre::Vector2>* scrape_dirs = nullptr,
         MeshInstance3D* target_mi = nullptr);
 
+    const RoR::VehicleReplay::Cursor* m_replay_cursor = nullptr;     // while render_replay() draws
+
     struct ActorVisualCache
     {
         bool visual_frozen = false;
@@ -494,6 +501,9 @@ private:
         Ref<ArrayMesh> wheel_mesh;
         Ref<ArrayMesh> beam_mesh;
         std::vector<DynamicMeshSlot> flex_meshes;
+        std::array<RoR::LicensePlate, 2> plates;      // front, rear: see place_plate_for()
+        std::array<DynamicMeshSlot, 2> plate_meshes;
+        std::array<bool, 2> plate_loose{};             // which shape the mesh has: on the car or knocked off
         std::vector<DynamicMeshSlot> tire_meshes;
         uint32_t idle_skip_counter = 0;
         int last_broken_count = -1;

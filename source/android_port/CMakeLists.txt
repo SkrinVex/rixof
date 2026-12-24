@@ -51,6 +51,7 @@ add_library(ror_core STATIC
     core/DynamicCollisions.cpp
     core/Engine.cpp
     core/FlexBody.cpp
+    core/LicensePlate.cpp
     core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp

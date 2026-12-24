@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 
+global uniform float world_clock;
+
 varying float v_phase;
 varying float v_intensity;
 
@@ -40,7 +42,7 @@ void fragment() {
 	float x = UV.x * 2.0 - 1.0;
 
 	// Rising turbulent flame licks
-	float t = TIME * 5.2 + v_phase * 23.0;
+	float t = world_clock * 5.2 + v_phase * 23.0;
 	vec2 q = vec2(x * 2.4, y * 2.8 - t);
 	float n = fbm(q);
 	float n2 = fbm(vec2(x * 4.5 + n * 1.4, y * 4.2 - t * 1.35));

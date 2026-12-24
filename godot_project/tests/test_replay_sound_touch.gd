@@ -144,6 +144,8 @@ func _run() -> void:
 	var look := root.get_visible_rect().size * Vector2(0.64, 0.46)
 	touch(1, look, true)
 	touch(1, look, false)
+	await process_frame      # the bars are laid out
+	await process_frame
 	for pressed in [true, false]:
 		var click := InputEventMouseButton.new()
 		click.position = replay.free_button.get_global_rect().get_center()

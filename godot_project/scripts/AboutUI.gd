@@ -364,6 +364,13 @@ func _build_licenses() -> void:
 		str(godot_lic.get("OFL-1.1", "")),
 		"https://openfontlicense.org")
 	_license_card(
+		"Sofia Sans Condensed",
+		["Copyright 2019 The Sofia Sans Project Authors (github.com/lettersoup/Sofia-Sans)"],
+		Loc.t("Lettering of the number plates", "Надписи на номерных знаках"),
+		"SIL Open Font License 1.1",
+		str(godot_lic.get("OFL-1.1", "")),
+		"https://openfontlicense.org")
+	_license_card(
 		"Godot Engine",
 		["Copyright © 2014-present Godot Engine contributors", "Copyright © 2007-2014 Juan Linietsky, Ariel Manzur"],
 		Loc.t("Game engine", "Игровой движок"),

@@ -787,6 +787,12 @@ func _make_snowfall() -> GPUParticles3D:
 
 
 ## Per frame: keep the snow volume above the camera.
+## Flakes hang in the air while the world is paused and sink slowly in slow motion.
+func set_rate(rate: float) -> void:
+	if is_instance_valid(_snowfall) and _snowfall.speed_scale != rate:
+		_snowfall.speed_scale = rate
+
+
 func update(delta: float) -> void:
 	_update_deep(delta)
 	if _snowfall == null or not is_instance_valid(_snowfall) or main.camera == null:

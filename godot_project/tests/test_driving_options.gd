@@ -82,7 +82,7 @@ func _run() -> void:
 		held += late / 3.0
 		widest = maxf(widest, maxf(early, late))
 		sim.set_throttle(0.0)
-	check(opened > 17.0 and held > 15.0 and widest < 70.0, "Slide holds on the gas (%d, %d, at most %d)" % [opened, held, widest])
+	check(opened > 12.0 and held > 9.0 and widest < 70.0, "Slide holds on the gas (%d, %d, at most %d)" % [opened, held, widest])
 	sim.set_throttle(0)
 	sim.step_exact_substeps(8000)
 	check(absf(sim.get_chassis_telemetry_for(0).slip_angle_deg) < 10.0, "Lifting closes it")

@@ -19,6 +19,7 @@ const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
+var plates := preload("res://scripts/main/Plates.gd").new(self)
 var cameras := preload("res://scripts/main/Cameras.gd").new(self)
 var car_parts := preload("res://scripts/main/CarParts.gd").new(self)
 var occupants := preload("res://scripts/main/Occupants.gd").new(self)
@@ -426,6 +427,7 @@ var camera_mode: int = View.ORBIT
 var cockpit_index := 0
 var rail_position := 0.5
 var physics_frozen := false
+var _world_clock := 0.0     # seconds, see _run_world_clock()
 const PHYSICS_MODES := ["Full", "Lite"]
 const PHYSICS_HINTS := [
 	"Full 2000 Hz soft-body physics and crash deformation.",
@@ -1287,6 +1289,7 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 	_is_large_terrain = LIGHTING.apply_terrain_daylight(env, sky_mat, sun_light, t_entry)
 	_tod_weights = LIGHTING.apply_time_of_day(env, sky_mat, sun_light, time_hours)
 	time_of_day = LIGHTING.phase(_tod_weights)
+	plates.set_light(LIGHTING.blend(_tod_weights, plates.DAY_GLOW, 0.36, 0.2))
 	_winter.apply_atmosphere(env, sky_mat, sun_light, LIGHTING.blend(_tod_weights, 1.0, 0.55, 0.1))
 	_apply_env_quality()
 	_sync_water_shader_atmosphere()
@@ -1330,6 +1333,23 @@ func _reapply_current_atmosphere() -> void:
 	if not TERRAIN_CATALOG.is_empty():
 		var idx := clampi(loaded_terrain_idx if loaded_terrain_idx >= 0 else selected_terrain_idx, 0, TERRAIN_CATALOG.size() - 1)
 		_apply_terrain_atmosphere(TERRAIN_CATALOG[idx])
+
+## How fast the world runs: 0 while it is paused, below 1 in slow motion. Goes for all that is not physics but belongs
+## to the world: the sun, falling snow, water and grass, beacons, the music in the car.
+func world_rate() -> float:
+	if replay.active:
+		return replay.rate()
+	if physics_frozen or app_state == AppState.PAUSED or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED]):
+		return 0.0
+	return time_scale
+
+## Shaders read the global world_clock instead of TIME, which never stops.
+func _run_world_clock(delta: float) -> void:
+	var rate := world_rate()
+	_winter.set_rate(rate)
+	if rate > 0.0:
+		_world_clock = fposmod(_world_clock + delta * rate, 3600.0)
+		RenderingServer.global_shader_parameter_set(&"world_clock", _world_clock)
 
 func _process_time_flow(delta: float) -> void:
 	if not time_flow_enabled or app_state != AppState.PLAYING:
@@ -1724,6 +1744,8 @@ func _in_cabin_view() -> bool:
 		return false
 	if camera_mode == View.DUMMY:
 		return not bool(_get_dummy_state_by_id(_dummy_cam_id).get("ejected", false))
+	if camera_mode == View.COCKPIT and cockpit_index == 0 and occupants.fallen_driver(_dummy_cached_states, view_actor()).get("ejected", false):
+		return false
 	return camera_mode in [View.COCKPIT, View.ITEM]
 
 func _update_vehicle_lod_visibility() -> void:
@@ -1790,6 +1812,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	dash_gauges.redline_rpm = redline
 	dash_gauges.max_rpm = max_disp
 	cabin_items.restore(active_idx)
+	plates.restore(active_idx)
 
 	cam_orbit_dist = float(entry.get("cam_dist", 5.5))
 	cockpit_index = 0
@@ -2224,6 +2247,7 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 		_dummy_root.name = "CrashDummiesRoot"
 		add_child(_dummy_root)
 	var active_ai := view_actor()
+	var fallen_id := int(occupants.fallen_driver(_dummy_cached_states, active_ai).get("id", -1)) if camera_mode == View.COCKPIT and cockpit_index == 0 and not is_walking and not photo_mode_active else -1
 	var seen_ids := {}
 	var dt := get_process_delta_time() * (time_scale if replay_states == null else 1.0) if not physics_frozen or replay_states != null else 0.0
 	for st in _dummy_cached_states:
@@ -2234,6 +2258,8 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 		var rig: OccupantRig = occupants.draw(st, _dummy_rigs, _dummy_root, dt, replay_states == null)
 		var hide_head := false
 		if camera_mode == View.DUMMY and did == _dummy_cam_id and not is_walking and not photo_mode_active:
+			hide_head = true
+		elif did == fallen_id:
 			hide_head = true
 		elif camera_mode == View.COCKPIT and not is_walking and not photo_mode_active and rig.actor_idx == active_ai and not bool(st.get("ejected", false)) and _cockpit_eye_near(st):
 			hide_head = true
@@ -5821,7 +5847,7 @@ func _place_dummy_camera(dst: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	var look_yaw := clampf(cam_orbit_yaw, -2.35, 2.35)
 	var look_pitch := clampf(cam_orbit_pitch, -1.15, 0.95)
 	var eye_pos := h_pos + h_fwd * 0.095 + h_up * 0.025
-	var eyes: OccupantRig = _dummy_rigs.get(_dummy_cam_id)
+	var eyes: OccupantRig = _dummy_rigs.get(int(dst.get("id", _dummy_cam_id)))
 	if is_instance_valid(eyes) and eyes.is_human:
 		eye_pos = eyes.eye_position() + h_fwd * 0.03
 	var look_dir := h_fwd.rotated(h_up, look_yaw)
@@ -5903,6 +5929,14 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
 	camera.global_position = eye_pos
 	camera.look_at(eye_pos + look_dir * 10.0, head_up)
+	if cockpit_index == 0:
+		# A driver who went limp or flew out takes the view with him, by way of the seat in the first moment.
+		var fallen := occupants.fallen_driver(_dummy_cached_states, view_actor())
+		var share := occupants.fall_share(not fallen.is_empty())
+		if not fallen.is_empty():
+			var seat := camera.global_transform
+			_place_dummy_camera(fallen, pos, dir)
+			camera.global_transform = seat.interpolate_with(camera.global_transform, share)
 
 ## Through the dashcam; dragging turns it a little. False when the vehicle has none.
 func _place_item_camera() -> bool:
@@ -6052,6 +6086,7 @@ func _update_camera(delta: float) -> void:
 	camera.look_at(look_target, Vector3.UP)
 
 func _process(delta: float) -> void:
+	_run_world_clock(delta)
 	if replay.active:
 		on_foot.hide()
 		replay.tick(delta)
@@ -6078,7 +6113,7 @@ func _process(delta: float) -> void:
 		_prof_traffic_ms = lerpf(_prof_traffic_ms, (traffic_end - missions_end) * 0.001, 0.2)
 	if siren != null:
 		siren.tick(delta)
-	_process_time_flow(delta)
+	_process_time_flow(delta * world_rate())
 	_update_render_timing(delta)
 	var menu_scope := _menu_scope()
 	if menu_scope and using_gamepad_hud:
@@ -6092,11 +6127,12 @@ func _process(delta: float) -> void:
 					if gauge_editor.has_method("_sync_all_handles"):
 						gauge_editor._sync_all_handles()
 	if not _terrain_uv_scroll_mats.is_empty():
+		var flow := delta * world_rate()
 		for sc_item in _terrain_uv_scroll_mats:
 			var sc_mat: StandardMaterial3D = sc_item["mat"]
 			if sc_mat != null:
-				sc_mat.uv1_offset.x = fmod(sc_mat.uv1_offset.x + float(sc_item["u"]) * delta, 100.0)
-				sc_mat.uv1_offset.y = fmod(sc_mat.uv1_offset.y + float(sc_item["v"]) * delta, 100.0)
+				sc_mat.uv1_offset.x = fmod(sc_mat.uv1_offset.x + float(sc_item["u"]) * flow, 100.0)
+				sc_mat.uv1_offset.y = fmod(sc_mat.uv1_offset.y + float(sc_item["v"]) * flow, 100.0)
 	if mp_client != null:
 		mp_client.tick(delta)
 
@@ -7256,6 +7292,8 @@ func open_configurator() -> void:
 		"active_config_idx": selected_config_idx,
 		"parts": parts,
 		"part_slots": car_parts.slots_of(ai),
+		"plates": plates.config(ai),
+		"nickname": mp_client.nickname if mp_client != null else "",
 		"custom": custom,
 		"tuning": tune,
 		"drivetrain": sim_node.get_drivetrain_state(),

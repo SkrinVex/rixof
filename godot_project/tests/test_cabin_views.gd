@@ -78,6 +78,7 @@ func _run() -> void:
 	exhausts()
 	await cameras()
 	doors()
+	fallen()
 	mod_archive()
 	print("FAILED %d" % failures if failures else "ALL PASSED")
 	quit(1 if failures else 0)
@@ -264,6 +265,45 @@ func doors() -> void:
 				settle(33)
 				out = out or person().get("ejected", false)
 		check(out == open, "Rolled over with the doors %s: the driver is %s" % ["open" if open else "shut", "out" if out else "in"])
+
+
+## The eyes of the driver go with him when he hangs limp or flies out; the cabin camera stays, and so does the seat after a reset.
+func fallen() -> void:
+	for thrown: bool in [false, true]:
+		load_car("kurogane_s86_gt.truck")
+		var id := int(person().id)
+		var cams = game.cameras
+		cams.select({"mode": Main.View.COCKPIT, "index": 0, "eyes": true})
+		sim.set_dummy_stay_in_cabin(id, not thrown)
+		var dir := sim.get_vehicle_direction().normalized()
+		var wall: Vector3 = sim.get_vehicle_position() + dir * 60.0
+		sim.add_terrain_collision_box(wall, Vector3(0, rad_to_deg(atan2(dir.x, dir.z)), 0), Vector3(-6, -1, -0.5), Vector3(6, 2, 0.5), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+		sim.set_ignition_contact(true)
+		sim.set_engine_running(true)
+		sim.set_parking_brake(false)
+		sim.set_gearbox_mode(0)
+		for i in 700:
+			sim.set_throttle(1.0)
+			settle(33)
+			if person().ejected or person().ragdoll_in_cabin:
+				break
+		sim.set_throttle(0.0)
+		for i in 90:
+			settle(33)
+			game._update_camera(1.0 / 60.0)
+		for i in 60:       # the headless frames are too short for the way from the seat
+			game.occupants._fall = 1.0
+			game._update_camera(1.0 / 60.0)
+		var st := person()
+		var what := "thrown out" if thrown else "limp"
+		var eye: Vector3 = game._dummy_rigs[id].eye_position()
+		check(st.ejected == thrown and (thrown or st.ragdoll_in_cabin), "The driver is " + what)
+		check(game.camera.global_position.distance_to(eye) < 0.15, "Driver %s: the view is at the eyes (%.2f m)" % [what, game.camera.global_position.distance_to(eye)])
+		check((-game.camera.global_basis.z).dot((st.head_fwd as Vector3).normalized()) > 0.95, "Driver %s: and looks where the head does" % what)
+		check(not game._dummy_rigs[id]._head_visible and game._in_cabin_view() == not thrown, "Driver %s: own head hidden, cabin %s" % [what, not thrown])
+		cams.select({"mode": Main.View.COCKPIT, "index": 0, "eyes": false})
+		game._update_camera(1.0 / 60.0)
+		check(game.camera.global_position.distance_to(sim.get_first_person_camera(0).pos) < 0.1, "Driver %s: the cabin camera stays" % what)
 
 
 ## Rims and liveries are named only in the lines of the parts; the importer has to take them from the zip as well.

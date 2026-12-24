@@ -675,6 +675,7 @@ bool RoRWorld::LoadVehicleFromText(const std::string& truckText, const std::stri
     m_hook_locks.clear();
     m_tethers.clear();
     m_dummies.clear();
+    m_loose_plates.clear();
     m_dummy_accumulator = 0.0;
     ClearNodeGrab();
     m_actors.push_back(std::move(actor));
@@ -1607,20 +1608,67 @@ bool RoRWorld::PickNearestNode(const Vector3& rayOrigin, const Vector3& rayDir, 
             }
         }
     }
+    for (const LoosePlate& plate : m_loose_plates)
+        for (int ai = 0; ai < nActors; ++ai)
+        {
+            if (!m_actors[ai] || m_actors[ai]->ar_instance_id != plate.owner) continue;
+            for (int c = 0; c < 4; ++c)
+            {
+                const float t = (plate.pos[c] - rayOrigin).dotProduct(d);
+                if (t < 0.25f || t > maxRayDist) continue;
+                const float perpDist = (plate.pos[c] - rayOrigin - d * t).length();
+                if (perpDist > Math::Clamp(0.25f + t * 0.03f, 0.25f, 1.0f)) continue;
+                const float score = perpDist * 0.8f + t * 0.015f;      // small: it wins over a node just as near
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    outActorIdx = ai;
+                    outNodeIdx = PlateNode(plate.end, c);
+                    outNodePos = plate.pos[c];
+                }
+            }
+        }
     return (outActorIdx >= 0 && outNodeIdx != NODENUM_INVALID);
 }
 
 bool RoRWorld::SetNodeGrab(int actorIdx, NodeNum_t nodeIdx, const Vector3& targetPos, float strength)
 {
     Actor* a = GetActorAt(actorIdx);
-    if (!a || nodeIdx < 0 || nodeIdx >= a->ar_num_nodes) return false;
-    a->WakeParked();
+    if (a && nodeIdx <= PlateNode(0, 0))
+    {
+        const int part = PlateNode(0, 0) - nodeIdx;
+        if (part >= 8 || !FindLoosePlate(a->ar_instance_id, part / 4)) return false;
+    }
+    else if (!a || nodeIdx < 0 || nodeIdx >= a->ar_num_nodes) return false;
+    else a->WakeParked();
     m_node_grab.active = true;
     m_node_grab.actorIdx = actorIdx;
     m_node_grab.nodeIdx = nodeIdx;
     m_node_grab.targetPos = targetPos;
     m_node_grab.strength = Math::Clamp(strength, 0.1f, 4.0f);
     return true;
+}
+
+LoosePlate* RoRWorld::GrabbedPlate()
+{
+    const int part = PlateNode(0, 0) - m_node_grab.nodeIdx;
+    const Actor* a = m_node_grab.active && part >= 0 && part < 8 ? GetActorAt(m_node_grab.actorIdx) : nullptr;
+    for (LoosePlate& plate : m_loose_plates)
+        if (a && plate.owner == a->ar_instance_id && plate.end == part / 4) return &plate;
+    return nullptr;
+}
+
+void RoRWorld::RemoveLoosePlate(ActorInstanceID_t owner, int end)
+{
+    m_loose_plates.erase(std::remove_if(m_loose_plates.begin(), m_loose_plates.end(),
+        [&](const LoosePlate& p) { return p.owner == owner && p.end == end; }), m_loose_plates.end());
+}
+
+const LoosePlate* RoRWorld::FindLoosePlate(ActorInstanceID_t owner, int end) const
+{
+    for (const LoosePlate& p : m_loose_plates)
+        if (p.owner == owner && p.end == end) return &p;
+    return nullptr;
 }
 
 void RoRWorld::ClearNodeGrab()
@@ -3333,6 +3381,24 @@ void RoRWorld::RunSubsteps(int numSteps)
         else ++it;
     }
 
+    if (!m_loose_plates.empty() && batchTime > 0.0f)
+    {
+        const TerrainHeightQuery* ground = m_use_custom_terrain
+            ? static_cast<const TerrainHeightQuery*>(&m_custom_terrain)
+            : static_cast<const TerrainHeightQuery*>(&m_terrain);
+        m_loose_plates.erase(std::remove_if(m_loose_plates.begin(), m_loose_plates.end(), [&](const LoosePlate& p) {
+            return std::none_of(m_actors.begin(), m_actors.end(), [&](const auto& a) { return a && a->ar_instance_id == p.owner; });
+        }), m_loose_plates.end());
+        const LoosePlate* held = GrabbedPlate();
+        for (LoosePlate& p : m_loose_plates)
+        {
+            p.held = &p == held ? (PlateNode(0, 0) - m_node_grab.nodeIdx) % 4 : -1;
+            p.target = m_node_grab.targetPos;
+            p.strength = m_node_grab.strength;
+            p.Step(m_actors, ground, m_collisions.get(), m_gravity, batchTime);
+        }
+    }
+
     // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)
     if (!m_dummies.empty() && batchTime > 0.0f)
     {
@@ -3351,6 +3417,7 @@ void RoRWorld::RunSubsteps(int numSteps)
     m_physics_step_time_ms = totalUs * 0.001;
     m_substep_time_us = totalUs / static_cast<double>(numSteps);
     m_last_substep_count = numSteps;
+    m_clock += double(m_step_dt) * numSteps;
 }
 
 void RoRWorld::UpdateAllFlexBodiesParallel(const std::vector<FlexRenderOptions>& options)
