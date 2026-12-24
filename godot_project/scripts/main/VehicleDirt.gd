@@ -147,6 +147,7 @@ const INSIDE := ["interior", "inner_", "seat", "dash", "steer", "pedal", "gauge"
 var main: Node
 var _shaders := {}
 var _textures := {}
+var _warm := false
 
 
 func _init(m: Node) -> void:
@@ -155,6 +156,8 @@ func _init(m: Node) -> void:
 
 ## After the vehicles were moved, once per frame.
 func update() -> void:
+	if not _warm and (main.winter_mode or main._mud.active()):
+		_warm_up()
 	var sim = main.sim_node
 	var slots: Array = main.vehicle_slots
 	for i in mini(slots.size(), sim.get_vehicle_count()):
@@ -168,6 +171,37 @@ func update() -> void:
 		if not slot.has("dirt") or slot.dirt.id != rev:
 			show(slot, sim.get_dirt_for(i), pose)
 		_place(slot, pose)
+
+
+## Where a vehicle can get dirty the shaders are compiled at the start and not at the first splash: specks before the
+## camera for a few frames, invisible since there is no dirt on them.
+func _warm_up() -> void:
+	_warm = true
+	var specks := Node3D.new()
+	specks.position.z = -0.5
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.0003, 0.0003)
+	for defines: String in _variants().values():
+		var speck := MeshInstance3D.new()
+		speck.mesh = quad
+		speck.material_override = _material(defines)
+		if defines.begins_with("WHEEL"):
+			speck.material_override.set_shader_parameter("amount", Vector2.ZERO)
+		specks.add_child(speck)
+	main.camera.add_child(specks)
+	for k in 4:
+		await main.get_tree().process_frame
+	if is_instance_valid(specks):
+		specks.queue_free()
+
+
+func _rich() -> bool:
+	return int(main.gfx_preset) >= 2 and not OS.has_feature("mobile")
+
+
+func _variants() -> Dictionary:
+	var more := "\n#define RICH" if _rich() else ""
+	return {"body": "RICH" if _rich() else "", "glass": "GLASS" + more, "lens": "GLASS\n#define LAMP" + more, "lamp": "LAMP" + more, "wheel": "WHEEL" + more}
 
 
 func clean(slot: Dictionary) -> void:
@@ -198,21 +232,22 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		d.tex.create(Image.FORMAT_RG8, size.x, size.y, size.z, false, layers)
 	else:
 		d.tex.update(layers)
-	var rich := int(main.gfx_preset) >= 2 and not OS.has_feature("mobile")
+	var rich := _rich()
+	var variants := _variants()
 	if d.get("rich") != rich or not d.has("body"):
 		d.rich = rich
-		d.body = _material("RICH" if rich else "")
-		d.glass = _material("GLASS\n#define RICH" if rich else "GLASS")
-		d.lens = _material("GLASS\n#define LAMP" + ("\n#define RICH" if rich else ""))
+		d.body = _material(variants.body)
+		d.glass = _material(variants.glass)
+		d.lens = _material(variants.lens)
 		d.lens.render_priority = 1                      # lenses are nearly opaque: over them, not under
-		d.lamp = _material("LAMP\n#define RICH" if rich else "LAMP")
+		d.lamp = _material(variants.lamp)
 		d.looks = {}                                    # which of them a mesh gets
 		d.wheels = []
 	for m: ShaderMaterial in [d.body, d.glass, d.lens, d.lamp]:
 		m.set_shader_parameter("dirt_tex", d.tex)
 	var wheels: PackedByteArray = picture.wheels
 	while d.wheels.size() < wheels.size() / 2:
-		d.wheels.append(_material("WHEEL\n#define RICH" if rich else "WHEEL"))
+		d.wheels.append(_material(variants.wheel))
 	for w in d.wheels.size():
 		d.wheels[w].set_shader_parameter("amount", Vector2(wheels[2 * w], wheels[2 * w + 1]) / 255.0)
 	_cover(slot, d)
