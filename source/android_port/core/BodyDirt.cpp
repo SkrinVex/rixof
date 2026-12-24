@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "BodyDirt.h"
+#include "Collisions.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+
+namespace RoR {
+using Ogre::Vector3;
+
+namespace {
+bool Counts(const node_t& n) { return !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node; }
+}
+
+bool BodyDirt::PoseOf(const Actor& a, Pose& out)
+{
+    const auto& rest = a.ar_initial_node_positions;
+    const int count = a.ar_num_nodes;
+    if (count < 8 || static_cast<int>(rest.size()) < count)
+        return false;
+    // Split the body into front and rear, left and right as it was built, and join the middles of the halves.
+    Vector3 mid(0, 0, 0), dir = a.ar_dirt_axis;
+    int n = 0;
+    for (int i = 0; i < count; ++i)
+        if (Counts(a.ar_nodes[i])) { mid += rest[i]; ++n; }
+    if (n < 8) return false;
+    mid /= static_cast<float>(n);
+    const Vector3 across(-dir.z, 0.f, dir.x);
+    Vector3 half[4];
+    int in[4] = { 0, 0, 0, 0 };
+    out.center = out.velocity = Vector3(0, 0, 0);
+    for (int i = 0; i < count; ++i)
+    {
+        const node_t& node = a.ar_nodes[i];
+        if (!Counts(node)) continue;
+        const Vector3 r = rest[i] - mid;
+        const int f = r.dotProduct(dir) >= 0.f ? 0 : 1, s = r.dotProduct(across) >= 0.f ? 2 : 3;
+        half[f] += node.AbsPosition; ++in[f];
+        half[s] += node.AbsPosition; ++in[s];
+        out.center += node.AbsPosition;
+        out.velocity += node.Velocity;
+    }
+    if (!in[0] || !in[1] || !in[2] || !in[3]) return false;
+    out.center /= static_cast<float>(n);
+    out.velocity /= static_cast<float>(n);
+    out.along = half[0] / static_cast<float>(in[0]) - half[1] / static_cast<float>(in[1]);
+    out.side = half[2] / static_cast<float>(in[2]) - half[3] / static_cast<float>(in[3]);
+    if (out.along.normalise() < 0.05f || out.side.normalise() < 0.02f) return false;
+    out.up = out.side.crossProduct(out.along);
+    if (out.up.normalise() < 0.1f) return false;
+    out.side = out.along.crossProduct(out.up);
+    return std::isfinite(out.center.x + out.along.x + out.up.x);
+}
+
+BodyDirt::BodyDirt(const Actor& a)
+{
+    m_wheels.assign(static_cast<size_t>(std::max(0, a.ar_num_wheels)) * 2, 0.f);
+    // The box around everything as it was built, in the pose it had then.
+    const auto& rest = a.ar_initial_node_positions;
+    Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+    Pose p;
+    if (!PoseOf(a, p)) return;
+    // Rest positions in the frame PoseOf() finds: the frame of the rest pose itself, not of the bent body.
+    Vector3 mid(0, 0, 0), part[4];
+    int n = 0, in[4] = { 0, 0, 0, 0 };
+    const Vector3 dir = a.ar_dirt_axis, across(-dir.z, 0.f, dir.x);
+    for (int i = 0; i < a.ar_num_nodes; ++i) if (Counts(a.ar_nodes[i])) { mid += rest[i]; ++n; }
+    mid /= static_cast<float>(std::max(1, n));
+    for (int i = 0; i < a.ar_num_nodes; ++i)
+    {
+        if (!Counts(a.ar_nodes[i])) continue;
+        const Vector3 r = rest[i] - mid;
+        const int f = r.dotProduct(dir) >= 0.f ? 0 : 1, s = r.dotProduct(across) >= 0.f ? 2 : 3;
+        part[f] += rest[i]; ++in[f];
+        part[s] += rest[i]; ++in[s];
+    }
+    Pose at;
+    at.center = mid;
+    at.along = (part[0] / static_cast<float>(std::max(1, in[0])) - part[1] / static_cast<float>(std::max(1, in[1]))).normalisedCopy();
+    at.side = (part[2] / static_cast<float>(std::max(1, in[2])) - part[3] / static_cast<float>(std::max(1, in[3]))).normalisedCopy();
+    at.up = at.side.crossProduct(at.along).normalisedCopy();
+    at.side = at.along.crossProduct(at.up);
+    for (int i = 0; i < a.ar_num_nodes; ++i)
+    {
+        if (a.ar_nodes[i].nd_cinecam_node) continue;
+        const Vector3 q = at.ToLocal(rest[i]);
+        lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); lo.z = std::min(lo.z, q.z);
+        hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); hi.z = std::max(hi.z, q.z);
+    }
+    const Vector3 pad(0.25f, 0.2f, 0.25f), size = hi - lo + pad * 2.f;
+    m_cell = std::max({ 0.2f, size.x / 40.f, size.y / 18.f, size.z / 18.f });
+    m_nx = std::max(2, static_cast<int>(std::ceil(size.x / m_cell)));
+    m_ny = std::max(2, static_cast<int>(std::ceil(size.y / m_cell)));
+    m_nz = std::max(2, static_cast<int>(std::ceil(size.z / m_cell)));
+    m_lo = (lo + hi) * 0.5f - Vector3(m_nx, m_ny, m_nz) * (0.5f * m_cell);
+    m_mud.assign(static_cast<size_t>(m_nx) * m_ny * m_nz, 0.f);
+    m_snow.assign(m_mud.size(), 0.f);
+}
+
+void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
+{
+    Pose pose;
+    if (m_mud.empty() || !around.ground || !PoseOf(a, pose)) return;
+    dt = std::min(dt, 0.25f);
+    const Collisions& c = *around.ground;
+    const SnowField& snow = c.snowField();
+    const float speed = pose.velocity.length();
+    const Vector3 lead = speed > 0.5f ? pose.velocity * (0.30f / speed) : Vector3(0, 0, 0);
+
+    const bool reversing = a.ar_engine && a.ar_engine->getGear() < 0;
+
+    // Wheels: what they throw up, and how dirty they are themselves.
+    struct Spray { Vector3 hub, way; float mud, snow; };
+    std::vector<Spray> sprays;
+    float snowTopNear = -1e9f;
+    for (int i = 0; i < a.ar_num_wheels && 2 * i + 1 < static_cast<int>(m_wheels.size()); ++i)
+    {
+        const wheel_t& w = a.ar_wheels[i];
+        if (w.wh_is_detached || !w.wh_axis_node_0 || !w.wh_axis_node_1) continue;
+        const Vector3 hub = (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition) * 0.5f;
+        const Vector3 vel = (w.wh_axis_node_0->Velocity + w.wh_axis_node_1->Velocity) * 0.5f;
+        const float r = std::max(w.wh_radius, 0.12f);
+        const float tread = std::fabs(w.wh_speed);
+        float inSnow = 0.f;
+        if (snow.active())
+        {
+            // Its own rut is packed: look beside it, at the drift it goes through.
+            const Vector3 axle = (w.wh_axis_node_1->AbsPosition - w.wh_axis_node_0->AbsPosition).normalisedCopy() * 0.35f;
+            for (const Vector3& at : { hub + lead * 1.5f, hub + axle, hub - axle })
+            {
+                const float top = c.terrainHeight(at.x, at.z) + snow.fresh(at.x, at.z) * snow.left(at.x, at.z);
+                snowTopNear = std::max(snowTopNear, top);
+                inSnow = std::max(inSnow, std::min(top - (hub.y - r), snow.fresh(at.x, at.z)));
+            }
+        }
+        float& mud = m_wheels[2 * i];
+        float& white = m_wheels[2 * i + 1];
+        const float muddy = std::clamp(w.wh_mud / 0.12f, 0.f, 1.f), snowy = std::clamp((inSnow - 0.03f) / 0.12f, 0.f, 1.f);
+        if (muddy > 0.f) mud = std::min(1.f, mud + 1.4f * muddy * (0.2f + std::min(tread, 4.f) * 0.25f) * dt);
+        else if (mud > 0.3f) mud = std::max(0.3f, mud - 0.012f * tread * dt);           // flies off, the rest dries on
+        if (snowy > 0.f) white = std::min(1.f, white + 1.2f * snowy * (0.2f + std::min(tread, 4.f) * 0.25f) * dt);
+        else white = std::max(0.f, white - (0.01f + 0.015f * tread) * dt);
+        if (!around.winter) white = std::max(0.f, white - 0.4f * dt);
+        if (around.water && hub.y - r * 0.6f < around.waterLine)
+        {
+            mud = std::max(0.f, mud - (0.25f + 0.25f * std::min(tread, 6.f)) * dt);
+            white = std::max(0.f, white - 2.f * dt);
+        }
+        const float pace = std::max(tread, std::hypot(vel.x, vel.z));
+        if (pace > 1.f && (muddy > 0.f || snowy > 0.f))
+        {
+            // Up and back from the tread, seen from the moving body.
+            Vector3 back = pose.along * (reversing ? 0.75f : -0.75f) + pose.up * 0.65f;
+            sprays.push_back({ hub - pose.up * (0.6f * r), back, muddy * std::min(pace / 7.f, 1.6f), snowy * std::min(pace / 9.f, 1.4f) });
+        }
+    }
+
+    const bool mudHere = c.isMudSoft();
+    const bool under = around.water && a.ar_in_water;
+    const float shed = speed > 10.f ? 0.004f * (speed - 10.f) * 0.1f : 0.f;
+    bool any = false;
+    for (int k = 0; k < m_nz; ++k)
+        for (int j = 0; j < m_ny; ++j)
+            for (int i = 0; i < m_nx; ++i)
+            {
+                const size_t q = (static_cast<size_t>(k) * m_ny + j) * m_nx + i;
+                float& mud = m_mud[q];
+                float& white = m_snow[q];
+                const Vector3 at = pose.ToWorld(m_lo + Vector3(i + 0.5f, j + 0.5f, k + 0.5f) * m_cell);
+                float addMud = 0.f, addSnow = 0.f, spatMud = 0.f, spatSnow = 0.f;
+                // In it, or about to push into it. What the car shoves along climbs a hand or two above the surface.
+                const auto touch = [speed](float over, float reach, float& add, float& spat, float rate) {
+                    if (over < 0.03f) add += rate;
+                    else if (speed > 0.4f && over < reach) spat = std::max(spat, 0.45f * (1.f - over / reach));
+                };
+                if (mudHere)
+                {
+                    float g, f, top, b, over = 1e9f;
+                    if (c.mudAt(at.x, at.z, g, f, top, b)) over = at.y - top;
+                    if (speed > 0.4f && c.mudAt(at.x + lead.x, at.z + lead.z, g, f, top, b)) over = std::min(over, at.y - top);
+                    touch(over, 0.34f, addMud, spatMud, 2.2f);
+                }
+                if (snow.active() && at.y < snowTopNear + 0.6f)
+                {
+                    const float x = at.x + lead.x, z = at.z + lead.z;
+                    const float deep = snow.fresh(x, z) * snow.left(x, z);
+                    if (deep > 0.06f) touch(at.y - c.terrainHeight(x, z) - deep, 0.38f, addSnow, spatSnow, 0.35f + 0.25f * std::min(speed, 8.f));
+                }
+                for (const Spray& s : sprays)
+                {
+                    const Vector3 d = at - s.hub;
+                    const float dist = d.length();
+                    if (dist > 2.6f) continue;
+                    const float along = std::max(0.f, d.dotProduct(s.way) / std::max(dist, 0.05f));
+                    const float hit = std::exp(-1.25f * dist) * (0.16f + 0.84f * along * along);
+                    spatMud += s.mud * hit;
+                    spatSnow += s.snow * hit;
+                }
+                if (addMud > 0.f) mud += (1.f - mud) * std::min(1.f, addMud * dt);
+                if (addSnow > 0.f) white += (1.f - white) * std::min(1.f, addSnow * dt);
+                // Spray never covers what it hardly reaches, however long it goes on.
+                if (spatMud > 0.02f) mud += std::max(0.f, std::min(1.f, 2.1f * spatMud) - mud) * std::min(1.f, (0.25f + 1.2f * spatMud) * dt);
+                if (spatSnow > 0.02f) white += std::max(0.f, std::min(1.f, 1.8f * spatSnow) - white) * std::min(1.f, (0.2f + 0.9f * spatSnow) * dt);
+                if (white > 0.f)
+                {
+                    white -= shed * dt;
+                    if (!around.winter) white -= 0.30f * dt;
+                }
+                if (under)
+                {
+                    // Below the surface it is rinsed off, above it the splashes of a moving car do it.
+                    const float high = at.y - around.waterLine;
+                    float wash = 0.f;
+                    if (high < 0.05f) wash = 0.35f + 0.30f * std::min(speed, 6.f);
+                    else if (speed > 1.f && high < 2.6f) wash = 0.16f * std::min(speed, 6.f) * (1.f - high / 3.4f);
+                    mud -= wash * dt;
+                    white -= 2.5f * wash * dt;
+                }
+                mud = std::max(0.f, mud);
+                white = std::max(0.f, white);
+                any |= mud > 0.004f || white > 0.004f;
+            }
+    for (float v : m_wheels) any |= v > 0.004f;
+
+    m_since_shown += dt;
+    if (m_since_shown < 0.24f) return;
+    m_since_shown = 0.f;
+    if (!any)
+    {
+        m_shown.reset();
+        return;
+    }
+    Publish();
+}
+
+void BodyDirt::Publish()
+{
+    auto p = std::make_shared<Picture>();
+    p->nx = m_nx; p->ny = m_ny; p->nz = m_nz;
+    p->cells.resize(m_mud.size() * 2);
+    auto byte = [](float v) { return static_cast<uint8_t>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+    for (size_t i = 0; i < m_mud.size(); ++i) { p->cells[2 * i] = byte(m_mud[i]); p->cells[2 * i + 1] = byte(m_snow[i]); }
+    p->wheels.resize(m_wheels.size());
+    for (size_t i = 0; i < m_wheels.size(); ++i) p->wheels[i] = byte(m_wheels[i]);
+    if (m_shown && m_shown->cells == p->cells && m_shown->wheels == p->wheels) return;
+    static std::atomic<uint32_t> ids{0};
+    p->id = ++ids;
+    m_shown = std::move(p);
+}
+
+std::shared_ptr<BodyDirt> BodyDirt::From(const Actor& a, const Picture& p)
+{
+    auto d = std::make_shared<BodyDirt>(a);
+    d->Restore(p);
+    return d->Clean() ? nullptr : d;
+}
+
+void BodyDirt::Restore(const Picture& p)
+{
+    if (p.nx != m_nx || p.ny != m_ny || p.nz != m_nz || p.cells.size() != m_mud.size() * 2 || p.wheels.size() != m_wheels.size()) return;
+    for (size_t i = 0; i < m_mud.size(); ++i) { m_mud[i] = p.cells[2 * i] / 255.f; m_snow[i] = p.cells[2 * i + 1] / 255.f; }
+    for (size_t i = 0; i < m_wheels.size(); ++i) m_wheels[i] = p.wheels[i] / 255.f;
+    Publish();
+}
+
+float BodyDirt::Sample(const std::vector<float>& field, const Vector3& local) const
+{
+    if (field.empty()) return 0.f;
+    const Vector3 q = (local - m_lo) / m_cell;
+    const int i = std::clamp(static_cast<int>(q.x), 0, m_nx - 1), j = std::clamp(static_cast<int>(q.y), 0, m_ny - 1), k = std::clamp(static_cast<int>(q.z), 0, m_nz - 1);
+    return field[(static_cast<size_t>(k) * m_ny + j) * m_nx + i];
+}
+
+float BodyDirt::TotalMud() const { float s = 0.f; for (float v : m_mud) s += v; return m_mud.empty() ? 0.f : s / m_mud.size(); }
+float BodyDirt::TotalSnow() const { float s = 0.f; for (float v : m_snow) s += v; return m_snow.empty() ? 0.f : s / m_snow.size(); }
+
+} // namespace RoR

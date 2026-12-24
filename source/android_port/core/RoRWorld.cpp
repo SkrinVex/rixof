@@ -10,6 +10,7 @@
     published by the Free Software Foundation.
 */
 
+#include "BodyDirt.h"
 #include "RoRWorld.h"
 #include "DynamicCollisions.h"
 
@@ -3443,6 +3444,19 @@ void RoRWorld::RunSubsteps(int numSteps)
             p.strength = m_node_grab.strength;
             p.Step(m_actors, ground, m_collisions.get(), m_gravity, batchTime);
         }
+    }
+
+    // Mud and snow that stick to the vehicles
+    const bool dirtyPlace = m_collisions->isMudSoft() || m_collisions->snowField().active();
+    for (auto& a : m_actors)
+    {
+        if (!a || a->m_traffic || (!dirtyPlace && !a->ar_dirt)) continue;
+        a->ar_dirt_wait += batchTime;
+        if (a->ar_dirt_wait < BodyDirt::INTERVAL) continue;
+        if (!a->ar_dirt) a->ar_dirt = std::make_shared<BodyDirt>(*a);
+        a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line }, a->ar_dirt_wait);
+        a->ar_dirt_wait = 0.f;
+        if (!dirtyPlace && a->ar_dirt->Clean()) a->ar_dirt.reset();
     }
 
     // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)

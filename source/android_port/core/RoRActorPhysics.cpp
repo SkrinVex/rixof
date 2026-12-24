@@ -1393,7 +1393,13 @@ void Actor::CalcSnowResistance(Collisions* collisions)
 void Actor::CalcMudWheels(Collisions* collisions)
 {
     if (!collisions || !collisions->isMudSoft())
+    {
+        // The map or the season changed with a wheel in it.
+        if (m_mud_tick != 0)
+            for (int i = 0; i < ar_num_wheels; i++) ar_wheels[i].wh_mud = ar_wheels[i].wh_mud_slip = 0.f;
+        m_mud_tick = 0;
         return;
+    }
     const float dt = std::max(m_step_dt, 1e-5f);
     ++m_mud_tick;
     for (int i = 0; i < ar_num_wheels; i++)

@@ -1004,6 +1004,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			var stem_name := str(fb_info.get("mesh", "part")).get_basename()
 			mi.name = "Flex_" + stem_name
 			mi.set_meta("mesh_stem", stem_name)
+			mi.set_meta("wheel_idx", int(fb_info.get("wheel_index", -1)))
 			# The extension updates bounds from live flex and tire vertices with 8 cm padding.
 			# Another two metres kept wheels behind the cockpit camera in the draw list.
 			mi.ignore_occlusion_culling = true

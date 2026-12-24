@@ -27,6 +27,7 @@ var on_foot := preload("res://scripts/main/OnFoot.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 var _mud := MUD_FIELD_SCRIPT.new(self)
+var _dirt := preload("res://scripts/main/VehicleDirt.gd").new(self)
 const MUD_FIELD_SCRIPT = preload("res://scripts/main/MudField.gd")
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
@@ -2224,6 +2225,7 @@ func _update_all_vehicle_visuals() -> void:
 		if body_mi.visible or wheel_mi.visible or beam_mi.visible:
 			sim_node.update_vehicle_meshes_for(i, body_mi if body_mi.visible else null, wheel_mi if wheel_mi.visible else null, beam_mi if beam_mi.visible else null)
 		_update_vehicle_lamp_emission_for(i, s)
+	_dirt.update()
 	_update_all_dummy_visuals()
 
 func _update_all_dummy_visuals(replay_states: Variant = null) -> void:

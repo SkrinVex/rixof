@@ -9,6 +9,7 @@
     published by the Free Software Foundation.
 */
 
+#include "../core/BodyDirt.h"
 #include "RoRSimulationNode.h"
 #include "../core/OgreMeshConverter.h"
 #include "../core/MechanismProbe.h"
@@ -113,6 +114,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("capture_mud"), &RoRSimulationNode::capture_mud);
     ClassDB::bind_method(D_METHOD("validate_mud", "data"), &RoRSimulationNode::validate_mud);
     ClassDB::bind_method(D_METHOD("restore_mud", "data"), &RoRSimulationNode::restore_mud);
+    ClassDB::bind_method(D_METHOD("get_dirt_revision_for", "actor_idx"), &RoRSimulationNode::get_dirt_revision_for);
+    ClassDB::bind_method(D_METHOD("get_dirt_for", "actor_idx"), &RoRSimulationNode::get_dirt_for);
+    ClassDB::bind_method(D_METHOD("get_dirt_pose_for", "actor_idx"), &RoRSimulationNode::get_dirt_pose_for);
     ClassDB::bind_method(D_METHOD("get_wheel_mud_for", "actor_idx"), &RoRSimulationNode::get_wheel_mud_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
@@ -714,6 +718,56 @@ bool RoRSimulationNode::restore_mud(const PackedByteArray& data)
     if (!m_world.IsPaused() || !c || !c->mudField().restorePacking(data.ptr(), data.size())) return false;
     m_replay.Clear();
     return true;
+}
+
+// --- mud and snow on a vehicle (core/BodyDirt.h)
+static Transform3D dirt_pose(const RoR::Actor& a, const RoR::BodyDirt& d)
+{
+    RoR::BodyDirt::Pose p;
+    if (!RoR::BodyDirt::PoseOf(a, p)) return Transform3D();
+    const auto size = d.Size();
+    const auto& lo = d.Lo();
+    // World -> 0..1 in the box. A row per axis of the box.
+    const Ogre::Vector3 x = p.along / size.x, y = p.up / size.y, z = p.side / size.z;
+    return Transform3D(Basis(x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z),
+        Vector3(-x.dotProduct(p.center) - lo.x / size.x, -y.dotProduct(p.center) - lo.y / size.y, -z.dotProduct(p.center) - lo.z / size.z));
+}
+
+static Dictionary dirt_picture(const RoR::BodyDirt::Picture& p)
+{
+    Dictionary out;
+    PackedByteArray cells, wheels;
+    cells.resize(p.cells.size());
+    std::memcpy(cells.ptrw(), p.cells.data(), p.cells.size());
+    wheels.resize(p.wheels.size());
+    if (!p.wheels.empty()) std::memcpy(wheels.ptrw(), p.wheels.data(), p.wheels.size());
+    out["id"] = int64_t(p.id);
+    out["size"] = Vector3i(p.nx, p.ny, p.nz);
+    out["cells"] = cells;       // mud, snow per cell
+    out["wheels"] = wheels;     // mud, snow per wheel
+    return out;
+}
+
+// 0 = clean; another number whenever it looks different.
+int64_t RoRSimulationNode::get_dirt_revision_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_dirt ? int64_t(a->ar_dirt->Revision()) : 0;
+}
+
+Dictionary RoRSimulationNode::get_dirt_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_dirt && a->ar_dirt->Shown() ? dirt_picture(*a->ar_dirt->Shown()) : Dictionary();
+}
+
+Transform3D RoRSimulationNode::get_dirt_pose_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_dirt ? dirt_pose(*a, *a->ar_dirt) : Transform3D();
 }
 
 // Eight numbers per wheel: how deep it stands in mud (m), how fast its tread slips there (m/s), the point where the tread

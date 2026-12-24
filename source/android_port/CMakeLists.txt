@@ -45,6 +45,7 @@ target_compile_definitions(ror_angelscript PRIVATE AS_MAX_PORTABILITY)
 # 1. Platform-independent Rigs of Rods Soft-Body Physics Core (`ror_core`)
 # ----------------------------------------------------------------------------
 add_library(ror_core STATIC
+    core/BodyDirt.cpp
     core/CmdKeyInertia.cpp
     core/Collisions.cpp
     core/Differentials.cpp

@@ -201,6 +201,7 @@ public:
     /// Deep snow (winter mode): soft fresh snow over a packed floor, ruts written by contacts.
     /// depth <= 0 removes it. Call after the map's collision meshes are loaded (they clear it).
     void buildSnowField(float depth, float x0, float z0, float sx, float sz, bool hasWater, float waterY);
+    float terrainHeight(float x, float z) const { return m_terrain ? m_terrain->getHeightAt(x, z) : 0.0f; }
     SnowField& snowField() { return m_snow; }
     const SnowField& snowField() const { return m_snow; }
     /// Pack the snow at (x,z) down to `frac` of its fresh depth (footprints).

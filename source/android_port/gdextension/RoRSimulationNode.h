@@ -90,6 +90,9 @@ public:
     bool validate_snow(const PackedByteArray& data) const;
     bool restore_snow(const PackedByteArray& data);
     Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y, double seconds) const;
+    int64_t get_dirt_revision_for(int actor_idx) const;
+    Dictionary get_dirt_for(int actor_idx) const;
+    Transform3D get_dirt_pose_for(int actor_idx) const;
     void set_mud(const PackedFloat32Array& zones);
     void set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest);
     int64_t get_mud_revision() const;

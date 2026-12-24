@@ -30,6 +30,8 @@
 #include <vector>
 
 namespace RoR {
+class BodyDirt;
+
 
 class Collisions;
 struct InterActorImpactAccum;
@@ -724,6 +726,9 @@ public:
     std::vector<float>         ar_initial_node_masses;
     std::vector<Ogre::Vector3> ar_initial_node_positions;
     std::vector<uint8_t>       ar_initial_node_no_ground_contact;
+    Ogre::Vector3              ar_dirt_axis = Ogre::Vector3(1, 0, 0);   // the way it points in ar_initial_node_positions, level
+    std::shared_ptr<BodyDirt>  ar_dirt;                                // mud and snow on it; none until it gets dirty
+    float                      ar_dirt_wait = 0.f;
     bool                       ar_minimass_skip_loaded_nodes = false;
     float                      ar_dry_mass = 1000.0f;
     float                      ar_load_mass = 0.0f;
