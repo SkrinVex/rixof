@@ -130,6 +130,8 @@ func _drop() -> void:
 		_root.queue_free()
 	_root = null
 	_chunks.clear()
+	if main.tire_effects != null:
+		main.tire_effects.mud_near = false
 	_info = PackedFloat32Array()
 	_left = null
 	_rev = -1
@@ -222,6 +224,8 @@ func _chunk_mesh(step: float) -> ArrayMesh:
 func _show_season() -> void:
 	if _root != null:
 		_root.visible = not bool(main.winter_mode)
+	if main.tire_effects != null:
+		main.tire_effects.mud_near = _root != null and _root.visible
 
 
 ## Per frame. seconds >= 0: the ruts as they were at that time of the replay.

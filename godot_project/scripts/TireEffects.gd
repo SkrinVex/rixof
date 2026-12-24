@@ -60,8 +60,14 @@ var _puddle_write := 0
 var _puddle_count := 0
 var _puddle_active_by_key := {}
 var _fluid_acc := 0.0
+var _clod_batch: MultiMesh
+var _clod_inst: MultiMeshInstance3D
+var _clods: Array = []
+var _clod_acc := {}       # "actor:wheel" -> fractional clods owed
+const CLOD_MAX_BY_Q: Array = [0, 70, 150, 240, 240]
 var _coolant_batch: MultiMesh
 var _coolant_inst: MultiMeshInstance3D
+var mud_near := false      # the map has soft mud
 var _coolant_drops: Array = []
 var _coolant_acc_by_actor := {}
 var _flame_batch: MultiMesh
@@ -148,6 +154,23 @@ func _ready() -> void:
 	var pq := PlaneMesh.new()
 	pq.size = Vector2(1.0, 1.0)
 	_puddle_batch.mesh = pq
+
+	# Mud thrown by the wheels
+	var md_mat := StandardMaterial3D.new()
+	md_mat.vertex_color_use_as_albedo = true
+	md_mat.roughness = 0.6
+	md_mat.metallic_specular = 0.3
+	var md_res := _make_batch("MudClods", md_mat, false)
+	_clod_batch = md_res["batch"]
+	_clod_inst = md_res["inst"]
+	var lump := SphereMesh.new()
+	lump.radius = 0.5
+	lump.height = 0.8
+	lump.radial_segments = 5
+	lump.rings = 2
+	_clod_batch.mesh = lump
+	_clod_batch.instance_count = 240
+	_clod_batch.visible_instance_count = 0
 
 	# Radiator coolant leak jet & droplets (pooled GPU MultiMesh, 1 draw call, distance-culled!)
 	var cl_mat := ShaderMaterial.new()
@@ -278,6 +301,10 @@ func clear_all() -> void:
 	_puddle_active_by_key.clear()
 	if _puddle_batch: _puddle_batch.visible_instance_count = 0
 	if _puddle_inst: _puddle_inst.visible = false
+	_clods.clear()
+	_clod_acc.clear()
+	if _clod_batch: _clod_batch.visible_instance_count = 0
+	if _clod_inst: _clod_inst.visible = false
 	_coolant_drops.clear()
 	_coolant_acc_by_actor.clear()
 	if _coolant_batch: _coolant_batch.visible_instance_count = 0
@@ -336,8 +363,13 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 			if sim_node.is_actor_networked(ai):
 				continue
 			var contacts: Array = sim_node.get_wheel_contacts_for(ai)
+			var mud: PackedFloat32Array = sim_node.get_wheel_mud_for(ai) if mud_near else PackedFloat32Array()
+			if not mud.is_empty():
+				_throw_mud(ai, mud, delta, max_smoke)
 			for c in contacts:
 				var wi: int = int(c.get("wheel_idx", 0))
+				if wi * 8 < mud.size() and mud[wi * 8] > 0.03:
+					continue       # its rut is in the mud itself
 				var pos: Vector3 = c.get("pos", Vector3.ZERO)
 				var vel: Vector3 = c.get("vel", Vector3.ZERO)
 				var width: float = float(c.get("width", 0.22))
@@ -590,9 +622,65 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	_update_flames(delta, max_fire_int, fire_light_pos)
 	_update_coolant_drops(delta)
+	_update_clods(delta, sim_node)
 	_update_smoke_puffs(delta)
 	_update_sparks(delta)
 	_update_debris(delta, sim_node)
+
+## Clods off the tread, eight numbers per wheel from get_wheel_mud_for(); a wheel that spins throws far more than one that rolls.
+func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) -> void:
+	var cap := mini(CLOD_MAX_BY_Q[smoke_quality], _clod_batch.instance_count)
+	if cap <= 0:
+		return
+	for w in mud.size() / 8:
+		var deep := mud[w * 8]
+		var slip := mud[w * 8 + 1]
+		var vel := Vector3(mud[w * 8 + 5], mud[w * 8 + 6], mud[w * 8 + 7])
+		if deep < 0.03 or vel.y < 0.8:
+			continue
+		var key := "%d:%d" % [ai, w]
+		var owed: float = float(_clod_acc.get(key, 0.0)) + delta * clampf(slip * 10.0 + vel.y * 3.5, 0.0, 70.0) * clampf(deep / 0.15, 0.2, 1.0)
+		var at := Vector3(mud[w * 8 + 2], mud[w * 8 + 3], mud[w * 8 + 4])
+		for k in mini(int(owed), 6):
+			var speed := minf(vel.length(), 13.0) * randf_range(0.35, 0.85)
+			var way := (vel.normalized() + Vector3(randf_range(-0.28, 0.28), randf_range(-0.10, 0.42), randf_range(-0.28, 0.28))).normalized()
+			var size := randf_range(0.018, 0.045) * (1.0 if randf() < 0.85 else 1.9)
+			_add_clod({"pos": at + Vector3(randf_range(-0.09, 0.09), deep * 0.6, randf_range(-0.09, 0.09)), "vel": way * speed, "age": 0.0,
+				"basis": Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, randf() * TAU)).scaled(Vector3(size, size * randf_range(0.6, 1.5), size)),
+				"shade": randf_range(0.75, 1.15)}, cap)
+		if owed >= 1.0 and slip > 3.0 and randf() < 0.25 * float(mini(int(owed), 4)):
+			_spawn_smoke_puff(at + Vector3(0.0, deep, 0.0), vel * 0.25, clampf(0.10 + slip * 0.012, 0.1, 0.30), max_smoke, Color(0.27, 0.20, 0.14, 1.0), 1)
+		_clod_acc[key] = minf(owed - floorf(owed), 1.0)
+
+
+func _add_clod(clod: Dictionary, cap: int) -> void:
+	if _clods.size() < cap:
+		_clods.append(clod)
+	else:
+		_clods[randi() % cap] = clod
+
+
+func _update_clods(delta: float, sim_node: Node) -> void:
+	if _clods.is_empty():
+		if _clod_inst and _clod_inst.visible:
+			_clod_inst.visible = false
+		return
+	var n := 0
+	for c in _clods:
+		c.age += delta
+		c.vel.y -= 9.8 * delta
+		c.vel *= 1.0 - minf(0.35 * delta, 0.5)
+		c.pos += c.vel * delta
+		if c.age > 2.5 or (c.vel.y < 0.0 and c.pos.y < sim_node.get_mud_height_at(c.pos.x, c.pos.z) - 0.03):
+			continue
+		_clods[n] = c
+		_clod_batch.set_instance_transform(n, Transform3D(c.basis, c.pos))
+		_clod_batch.set_instance_color(n, Color(0.22 * c.shade, 0.15 * c.shade, 0.10 * c.shade))
+		n += 1
+	_clods.resize(n)
+	_clod_batch.visible_instance_count = n
+	_clod_inst.visible = n > 0
+
 
 func _emit_fluid_puddle(pkey: String, kind: int, g_pos: Vector3, rate: float, cap: int) -> void:
 	if cap <= 0 or not _puddle_batch:

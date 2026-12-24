@@ -716,7 +716,8 @@ bool RoRSimulationNode::restore_mud(const PackedByteArray& data)
     return true;
 }
 
-// Per wheel: how deep it stands in mud (m), how fast its tread slips there (m/s).
+// Eight numbers per wheel: how deep it stands in mud (m), how fast its tread slips there (m/s), the point where the tread
+// comes out of it, the speed at which the mud leaves the tread there.
 PackedFloat32Array RoRSimulationNode::get_wheel_mud_for(int actor_idx) const
 {
     sync_step();
@@ -725,8 +726,29 @@ PackedFloat32Array RoRSimulationNode::get_wheel_mud_for(int actor_idx) const
     if (!a) return out;
     for (int i = 0; i < a->ar_num_wheels; ++i)
     {
-        out.push_back(a->ar_wheels[i].wh_mud);
-        out.push_back(a->ar_wheels[i].wh_mud_slip);
+        const auto& w = a->ar_wheels[i];
+        Ogre::Vector3 at(0, 0, 0), thrown(0, 0, 0);
+        if (w.wh_mud > 0.f && w.wh_axis_node_0 && w.wh_axis_node_1)
+        {
+            const Ogre::Vector3 hub = (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition) * 0.5f;
+            const Ogre::Vector3 vel = (w.wh_axis_node_0->Velocity + w.wh_axis_node_1->Velocity) * 0.5f;
+            const Ogre::Vector3 axle = (w.wh_axis_node_1->AbsPosition - w.wh_axis_node_0->AbsPosition).normalisedCopy();
+            float spin = 0.f;
+            for (int j = 0; j < w.wh_num_nodes; ++j)
+            {
+                const Ogre::Vector3 tangent = axle.crossProduct(w.wh_nodes[j]->AbsPosition - hub);
+                const float sq = tangent.squaredLength();
+                if (sq > 1e-4f) spin += tangent.dotProduct(w.wh_nodes[j]->Velocity - vel) / sq;
+            }
+            spin /= std::max(1, w.wh_num_nodes);
+            // 35 degrees up the tread from its lowest point, on the side that moves up
+            const Ogre::Vector3 ahead = Ogre::Vector3(-axle.z, 0.f, axle.x).normalisedCopy() * (spin < 0.f ? -1.f : 1.f);
+            const float r = std::max(w.wh_radius, 0.12f), tread = std::fabs(spin) * r;
+            at = hub - ahead * (0.57f * r) - Ogre::Vector3(0.f, 0.82f * r, 0.f);
+            thrown = vel - ahead * (0.82f * tread) + Ogre::Vector3(0.f, 0.57f * tread, 0.f);
+        }
+        for (float v : { w.wh_mud, w.wh_mud_slip, at.x, at.y, at.z, thrown.x, thrown.y, thrown.z })
+            out.push_back(v);
     }
     return out;
 }

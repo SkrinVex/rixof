@@ -45,6 +45,7 @@ public:
                     const auto* n = w.wh_nodes[j];
                     if (!n || !(n->nd_has_ground_contact || n->nd_has_mesh_contact)) continue;
                     touches = true;
+                    if (w.wh_mud > 0.03f) continue;     // nothing squeals in mud
                     slip = std::max(slip, std::min(n->nd_last_collision_slip.length(), n->nd_avg_collision_slip));
                 }
                 if (touches) ++grounded;
