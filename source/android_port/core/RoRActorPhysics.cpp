@@ -2497,6 +2497,33 @@ void Actor::CalcBeams(bool trigger_hooks)
     const int numBeams = ar_num_beams;
     const bool useActiveList = rigidMode && m_rigid_active;
     const int iterCount = useActiveList ? static_cast<int>(m_rigid_active_beams.size()) : numBeams;
+    // Crushed metal does not spring back. While an impact bends the body, a beam on its way back to its length lets go
+    // of its strain down to CRUSH_KEEP of the yield load, and gets its shape back slowly afterwards. Otherwise the
+    // whole frame, bent or not, stores the hit like a spring and the car flies off a wall with a third of the speed it
+    // came with. A weaker return force is no use here: light nodes shake, and half of the time their beams push with
+    // the full force.
+    constexpr float CRUSH_TIME = 0.2f;      // s, after the last beam bent by the impact
+    constexpr float RECOVER_TIME = 1.5f;    // s, after that
+    constexpr float CRUSH_SPEED = 1.0f;     // m/s, a beam that yields slower than this is not an impact
+    constexpr float CRUSH_KEEP = 0.1f;
+    constexpr float CRUSH_BENT = 0.05f;     // a beam changed by more than this part of its length is bent for good
+    constexpr float CRUSH_TAU = 0.003f;     // s, how fast the strain is let go
+    constexpr float RECOVER_TAU = 0.3f;     // s, how fast the shape comes back
+    float* crushStrain = nullptr;
+    if (!rigidMode && m_crush_time > 0.0f)
+    {
+        m_crush_time -= m_step_dt;
+        if (m_crush_time <= 0.0f)
+            m_crush_strain.clear();
+        else
+        {
+            m_crush_strain.resize(numBeams, 0.0f);
+            crushStrain = m_crush_strain.data();
+        }
+    }
+    const bool crushing = crushStrain && m_crush_time > RECOVER_TIME;
+    const float crushStep = std::min(1.0f, m_step_dt / CRUSH_TAU);
+    const float recoverKeep = 1.0f - std::min(1.0f, m_step_dt / RECOVER_TAU);
 
     for (int idx = 0; idx < iterCount; idx++)
     {
@@ -2516,7 +2543,7 @@ void Actor::CalcBeams(bool trigger_hooks)
         const Real inverted_dislen = fast_invSqrt(dislen);
         dislen *= inverted_dislen;
 
-        const Real difftoBeamL = dislen - b.L;
+        Real difftoBeamL = dislen - b.L;
         Real k = b.k;
         Real d = b.d;
         const float v = (p1->Velocity - p2->Velocity).dotProduct(dis) * inverted_dislen;
@@ -2627,6 +2654,23 @@ void Actor::CalcBeams(bool trigger_hooks)
             if (__builtin_expect(dEff > dCrit, 0))
                 dEff = dCrit;
         }
+        if (__builtin_expect(crushStrain != nullptr, 0) && b.bm_type == BEAM_NORMAL && b.bounded == NOSHOCK &&
+            !p1->nd_tyre_node && !p2->nd_tyre_node)
+        {
+            float& held = crushStrain[i];
+            held *= recoverKeep;
+            difftoBeamL -= held;
+            if (crushing && difftoBeamL * v < 0.0f && k * std::fabs(difftoBeamL) > CRUSH_KEEP * b.minmaxposnegstress)
+            {
+                const float let = difftoBeamL * crushStep;
+                // Metal that is clearly bent already keeps it for good
+                if (std::fabs(b.L - b.refL) > CRUSH_BENT * b.refL)
+                    b.L = std::max(MIN_BEAM_LENGTH, b.L + let);
+                else
+                    held += let;
+                difftoBeamL -= let;
+            }
+        }
         float slen = -k * difftoBeamL - dEff * v;
         if (__builtin_expect(trigger_hooks, 0))
             b.stress = slen;
@@ -2638,6 +2682,13 @@ void Actor::CalcBeams(bool trigger_hooks)
         {
             if (b.bm_type == BEAM_NORMAL && b.bounded != SHOCK1 && k != 0.0f)
             {
+                if (std::fabs(v) > CRUSH_SPEED) m_crush_time = CRUSH_TIME + RECOVER_TIME;
+                // Bent metal keeps what it has let go of
+                if (crushStrain && crushStrain[i] != 0.0f)
+                {
+                    b.L = std::max(MIN_BEAM_LENGTH, b.L + crushStrain[i]);
+                    crushStrain[i] = 0.0f;
+                }
                 if (slen > b.maxposstress && difftoBeamL < 0.0f)
                 {
                     Real yield_length = b.maxposstress / k;

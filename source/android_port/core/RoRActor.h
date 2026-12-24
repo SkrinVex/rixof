@@ -1482,6 +1482,8 @@ private:
     float m_static_max_y = 1e30f;
     int m_last_flex_reskin_count = 0;
     template<bool coarse, bool rigidMode> void CalcBeams(bool trigger_hooks);
+    float m_crush_time = 0.0f;               // s left of taking an impact and of the recovery after it (see CalcBeams)
+    std::vector<float> m_crush_strain;       // m, how much of its strain each beam holds without a force meanwhile
     void CalcShocks2(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcShocks3(int i, Ogre::Real difftoBeamL, Ogre::Real& k, Ogre::Real& d, Ogre::Real v);
     void CalcCabCollisions();

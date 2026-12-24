@@ -1,6 +1,6 @@
 extends SceneTree
 ## Cars with a crash structure (;rixof_smooth_body): they stand and drive undamaged, the hood and the boot open,
-## a frontal crash folds the nose and leaves the cabin alone, no triangle of the body tears, repair brings it all back.
+## a frontal crash folds the nose, leaves the cabin alone and does not throw the car back, no triangle of the body tears, repair brings it all back.
 var main
 var sim
 var fails := 0
@@ -159,7 +159,14 @@ func car(title: String) -> void:
 	at.y = sim.get_terrain_height_at(at.x, at.z)
 	sim.add_terrain_collision_box(at, Vector3(0, rad_to_deg(atan2(d.x, d.z)), 0), Vector3(-3, -1, 0), Vector3(3, 2, 1), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
 	sim.set_throttle(0.0)
-	sim.step_exact_substeps(3000)
+	var off := 0.0                                        # speed away from the wall, km/h
+	var was: Vector3 = sim.get_vehicle_position()
+	for i in 75:
+		sim.step_exact_substeps(40)
+		var pos: Vector3 = sim.get_vehicle_position()
+		off = maxf(off, -(pos - was).dot(d) / 0.02 * 3.6)
+		was = pos
+	check(off < 11.0, "%s: comes off the wall at %.1f km/h" % [title, off])
 	main._update_all_vehicle_visuals()
 	await process_frame
 	var hit := nodes()

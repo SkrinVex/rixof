@@ -36,6 +36,8 @@ void Actor::ResetPosition(const Vector3& spawnPos, const Quaternion& spawnRot)
 void Actor::SoftReset()
 {
     ar_ongoing_reset = true;
+    m_crush_time = 0.0f;
+    m_crush_strain.clear();
     WakeParked();
     ar_origin = m_spawn_position;
     m_bike.fallen = m_bike.lifting = false;
