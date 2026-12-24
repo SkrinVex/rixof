@@ -1,5 +1,6 @@
 Kurogane S86 Drift
 ;rixof_smooth_body
+;rixof_windscreen kurogane_s86_carbody_windows_0.mesh
 
 author chassis -1 Rixof Team
 author 3d_model -1 Martin Trafas (CC-BY-4.0)

@@ -1,5 +1,5 @@
 extends HBoxContainer
-## Map selector row: SEASON [SUMMER | WINTER]   SNOWFALL [OFF / LIGHT / HEAVY].
+## Map selector row: SEASON [SUMMER | WINTER]   WEATHER   SNOW DEPTH.
 ## The season is a choice for the map about to be loaded: it is applied on LOAD & DRIVE
 ## (Main._load_map_and_play), so backing out of the selector changes nothing.
 
@@ -9,7 +9,7 @@ var depth_level := 2
 var _lbl: Label
 var _btn_summer: Button
 var _btn_winter: Button
-var _btn_fall: Button
+var _btn_weather: Button
 var _btn_depth: Button
 var _hint: Label
 
@@ -29,10 +29,10 @@ func setup(m: Node) -> void:
 	_btn_winter.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	main._attach_beta_badge(_btn_winter, "BETA")
 	add_child(RixofUI.make_vsep())
-	_btn_fall = _make_button("BtnSnowfall", func():
-		main.set_snowfall_level((int(main.snowfall_level) + 1) % 3)
-		refresh()
-	)
+	_btn_weather = _make_button("BtnWeather", func(): Main.WEATHER_PANEL_SCRIPT.window(main))
+	main.weather.changed.connect(func():
+		winter = bool(main.winter_mode) if is_visible_in_tree() and main.active_modal != null else winter
+		refresh())
 	_btn_depth = _make_button("BtnSnowDepth", func():
 		depth_level = (depth_level + 1) % 4
 		refresh()
@@ -76,15 +76,14 @@ func refresh() -> void:
 	_btn_winter.text = Loc.t("WINTER", "ЗИМА")
 	_style(_btn_summer, not winter)
 	_style(_btn_winter, winter)
-	_btn_fall.text = main.snowfall_label()
-	_btn_fall.visible = winter
-	_btn_fall.custom_minimum_size.x = 150
+	_btn_weather.text = main.weather_label()
+	_btn_weather.custom_minimum_size.x = 190
 	_btn_depth.text = main.snow_depth_label(depth_level)
 	_btn_depth.visible = winter
 	_btn_depth.custom_minimum_size.x = 170
 	_style(_btn_depth, false)
 	_hint.text = Loc.t("Procedural snow on any map; costs some GPU", "Процедурный снег на любой карте; нагружает видеокарту") if winter else ""
-	_style(_btn_fall, false)
+	_style(_btn_weather, false)
 
 
 func _style(b: Button, active: bool) -> void:

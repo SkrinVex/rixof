@@ -63,6 +63,7 @@ var fun_items: Array = [
 
 var world_items: Array = [
 	{"id": "survey_map",    "label": "SHOW MAP",           "accent": Color(0.36, 0.78, 0.52), "enabled": true},
+	{"id": "weather",       "label": "WEATHER",       "accent": Color(0.42, 0.72, 1.00), "enabled": true},
 	{"id": "time_of_day",   "label": "SKY: DAY",      "accent": Color(0.95, 0.56, 0.26), "enabled": true},
 	{"id": "fc_slowmo",     "label": "SLOW-MO",       "accent": Color(0.46, 0.62, 0.88), "enabled": true},
 	{"id": "pause_physics", "label": "PAUSE PHYSICS", "accent": Color(0.92, 0.36, 0.16), "enabled": true},
@@ -352,7 +353,7 @@ func has_icon_for(id: String) -> bool:
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
-		"time_of_day", "fc_slowmo", "pause_physics", "survey_map",
+		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
 		"fc_teleport_car", "fc_set_spawn", "fc_spawn_here", "fc_lift_car", "fc_switch_car", "fc_return_car",
 	]
 
@@ -547,6 +548,12 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_arc(p + Vector2(-4.5, 5.0), 3.6, 0, TAU, 12, col, sw, true)
 			draw_arc(p + Vector2(3.5, 1.0), 4.4, 0, TAU, 14, col, sw, true)
 			draw_arc(p + Vector2(-1.0, -6.0), 3.0, 0, TAU, 12, col, sw, true)
+		"weather":
+			for k: Vector3 in [Vector3(-4.5, -2.0, 3.6), Vector3(1.0, -4.5, 5.0), Vector3(5.6, -1.4, 3.4)]:
+				draw_circle(p + Vector2(k.x, k.y), k.z, col)
+			draw_rect(Rect2(p + Vector2(-4.5, -2.0), Vector2(10.0, 3.8)), col)
+			for wx: float in [-4.5, 0.5, 5.5]:
+				draw_line(p + Vector2(wx, 4.5), p + Vector2(wx - 2.0, 9.5), col, sw, true)
 		"light_hazard":
 			draw_polyline(PackedVector2Array([p + Vector2(0, -8.5), p + Vector2(9.0, 7.5), p + Vector2(-9.0, 7.5), p + Vector2(0, -8.5)]), col, sw, true)
 			draw_line(p + Vector2(0, -3.0), p + Vector2(0, 2.0), col, sw, true)

@@ -1,5 +1,6 @@
 Kurogane S13 Street
 ;rixof_smooth_body
+;rixof_windscreen kurogane_s13_carbody__windows_glass.mesh
 
 author chassis -1 Rixof Team
 author 3d_model -1 IVA / W1ZZERZ (CC-BY-4.0)

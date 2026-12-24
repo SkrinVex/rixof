@@ -56,6 +56,9 @@ public:
     const WiperDef& Definition(int i) const { return m_wipers[static_cast<size_t>(i)].def; }
     int  NozzleCount() const { return static_cast<int>(m_nozzles.size()); }
     float Coverage() const;                                 // share of the glass the blades reach
+    void Mask(uint8_t* cells) const;                        // W * H: 0 = no glass, 1 = glass, 2 = and a blade passes there
+    /// The pane in the coordinates of the .truck file: lower left corner as the driver sees it, then across, up the slope, outwards
+    void InFile(const Actor& a, Ogre::Vector3 out[4]) const;
     /// Of the pane in the frame of BodyDirt::Pose, as it was built
     Ogre::Vector3 Center() const { return m_center; }
     Ogre::Vector3 Normal() const { return m_n; }

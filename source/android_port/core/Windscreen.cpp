@@ -142,9 +142,11 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     for (uint32_t i = 0; i < p.size(); ++i) { const auto it = panes.find(piece[i]); chosen[i] = it != panes.end() && it->second.area < 0.f; }
     w->m_n = n.normalisedCopy();
     w->m_center = c / area;
-    w->m_v = (Vector3(0, 1, 0) - w->m_n * w->m_n.y).normalisedCopy();
-    w->m_u = Vector3(0, 0, 1) - w->m_n * w->m_n.z;
-    w->m_u = (w->m_u - w->m_v * w->m_u.dotProduct(w->m_v)).normalisedCopy();
+    // Straight across the vehicle; the frame of the pose may be turned a little when its nodes are not the same on both sides.
+    const Vector3 right(-a.ar_dirt_axis.z, 0.f, a.ar_dirt_axis.x);
+    const Vector3 level(right.dotProduct(rest.along), right.dotProduct(rest.up), right.dotProduct(rest.side));
+    w->m_u = (level - w->m_n * level.dotProduct(w->m_n)).normalisedCopy();
+    w->m_v = w->m_u.crossProduct(w->m_n).normalisedCopy();
 
     std::vector<Vector2> flat(p.size());
     std::vector<float> rise(p.size());
@@ -639,6 +641,20 @@ float Windscreen::Coverage() const
     int n = 0;
     for (uint16_t q : m_list) n += m_reached[q];
     return m_list.empty() ? 0.f : static_cast<float>(n) / m_list.size();
+}
+
+void Windscreen::Mask(uint8_t* cells) const
+{
+    for (size_t q = 0; q < static_cast<size_t>(W) * H; ++q) cells[q] = m_on[q] ? 1 + m_reached[q] : 0;
+}
+
+void Windscreen::InFile(const Actor& a, Vector3 out[4]) const
+{
+    BodyDirt::Pose rest;
+    BodyDirt::RestPose(a, rest);
+    const auto turn = [&rest](const Vector3& v) { return rest.along * v.x + rest.up * v.y + rest.side * v.z; };
+    out[0] = rest.center + turn(m_center - m_u * (m_w * 0.5f) - m_v * (m_h * 0.5f)) - FileShift(a);
+    out[1] = turn(m_u); out[2] = turn(m_v); out[3] = turn(m_n);
 }
 
 float Windscreen::Mean(int channel, bool reached) const

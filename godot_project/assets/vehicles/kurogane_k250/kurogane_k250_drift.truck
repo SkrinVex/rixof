@@ -1,5 +1,6 @@
 Kurogane K-250 Street Drift V6
 ;rixof_gauge_panel kurogane_k250_cluster: left, right, high, low, fog, 4wd, 4lo, abs, tc, engine, oil, battery, temp, fuel, door, parking
+;rixof_windscreen kurogane_k250_cab_glass.mesh
 ;rixof_smooth_body
 author chassis -1 Rixof Team
 author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)

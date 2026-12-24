@@ -69,6 +69,12 @@ func _draw() -> void:
 			_line([Vector2(10, 3), Vector2(3, 3), Vector2(3, 21), Vector2(10, 21)])
 			_line([Vector2(15, 6), Vector2(21, 12), Vector2(15, 18)])
 			draw_line(Vector2(8, 12), Vector2(21, 12), ink, 1.8)
+		"weather":
+			for k in [Vector3(8, 9.5, 4.0), Vector3(13.5, 7.5, 5.2), Vector3(18, 10.5, 3.4)]:
+				draw_circle(Vector2(k.x, k.y), k.z, ink, true, -1, true)
+			draw_rect(Rect2(8, 9.5, 10, 4.2), ink)
+			for x in [8, 13, 18]:
+				draw_line(Vector2(x, 16), Vector2(x - 2, 21), ink, 1.8, true)
 		"close":
 			draw_line(Vector2(5, 5), Vector2(19, 19), ink, 2, true)
 			draw_line(Vector2(19, 5), Vector2(5, 19), ink, 2, true)

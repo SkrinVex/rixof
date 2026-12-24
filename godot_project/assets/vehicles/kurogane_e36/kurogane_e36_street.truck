@@ -9,6 +9,7 @@ guid 36360000-rixof-kurogane-e36-street
 
 ; Rixof extras (comments for RoR)
 ;rixof_cabin_light #ffdfae
+;rixof_windscreen kurogane_e36_carbody_glass__windows_glass.mesh
 ;rixof_exhaust 2.222 0.298 0.521
 ;rixof_parking_sensors front rear
 

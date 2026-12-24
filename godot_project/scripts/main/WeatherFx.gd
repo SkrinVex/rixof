@@ -4,7 +4,7 @@ extends RefCounted
 ## slants them by the speed of the camera, and hides those under a roof (RoRSimulationNode.update_cover) or inside the cabin.
 
 const HALF_RAIN := Vector3(13.0, 9.0, 13.0)
-const HALF_SNOW := Vector3(16.0, 10.0, 16.0)
+const HALF_SNOW := Vector3(13.0, 8.0, 13.0)
 const SPLASH_REACH := 12.0
 const RAIN_SPEED := 8.5         # m/s
 const SNOW_SPEED := 1.25
@@ -99,7 +99,7 @@ void vertex() {
 		streak *= clamp(len, 0.16, 1.0) / max(len, 0.001);
 		vec3 side = normalize(cross(streak, rel));
 		float pixel = 2.0 * r / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-		float width = max(0.0022, pixel * 0.85);
+		float width = max(0.0022, pixel * 1.0);
 		w += -streak * UV.y + side * (UV.x - 0.5) * 2.0 * width;
 		vec3 e = abs(rel - HALF + LOW) / HALF;
 		v_a = (1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)))) * smoothstep(0.25, 0.9, r) * min(1.0, 0.016 / width) * (0.45 + 0.55 * UV2.y);
@@ -116,7 +116,8 @@ void fragment() {
 """
 
 const SNOW := """
-const vec3 HALF = vec3(16.0, 10.0, 16.0);
+const vec3 HALF = vec3(13.0, 8.0, 13.0);
+const vec3 LOW = vec3(13.0, 5.0, 13.0);
 varying float v_a;
 varying vec3 v_col;
 
@@ -127,7 +128,7 @@ void vertex() {
 	// They do not fall straight.
 	float phase = UV2.x * 61.0 + moved.y * (0.55 + UV2.y);
 	at.xz += vec2(sin(phase), cos(phase * 0.83 + UV2.y * 9.0)) * 0.28;
-	vec3 rel = mod(at - cam + HALF, 2.0 * HALF) - HALF;
+	vec3 rel = mod(at - cam + LOW, 2.0 * HALF) - LOW;
 	vec3 w = cam + rel;
 	float r = length(rel);
 	v_a = 0.0;
@@ -137,10 +138,10 @@ void vertex() {
 		vec3 right = INV_VIEW_MATRIX[0].xyz;
 		vec3 up = INV_VIEW_MATRIX[1].xyz;
 		float pixel = 2.0 * r / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-		float size = max(mix(0.010, 0.026, fract(UV2.x * 37.0)), pixel * 0.9);
+		float size = max(mix(0.012, 0.032, fract(UV2.x * 37.0)), pixel * 1.1);
 		vec2 c = (UV - 0.5) * 2.0;
 		w += (right * c.x + up * c.y) * size + way * c.y * 0.5;
-		vec3 e = abs(rel) / HALF;
+		vec3 e = abs(rel - HALF + LOW) / HALF;
 		v_a = (1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)))) * smoothstep(0.2, 0.8, r);
 		v_col = tint + beams(w);
 		POSITION = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(w, 1.0));
@@ -277,7 +278,7 @@ func _build() -> void:
 	main.add_child(root)
 	_size = _budget()
 	_rain = _layer("Rain", 5000 * _size, RAIN)
-	_snow = _layer("Snowfall", 2600 * _size, SNOW)
+	_snow = _layer("Snowfall", 4500 * _size, SNOW)
 	_splash = _layer("Splashes", 700 * _size, SPLASH)
 	_cover = null
 	main.sim_node.reset_cover()
@@ -326,7 +327,7 @@ func tick(delta: float, seconds: float) -> void:
 	_show(_rain, rain, minf(1.0, 0.12 + rain * 0.88) * share, Vector3(wind.x, -RAIN_SPEED, wind.z), Vector3(moved.x, moved.y * RAIN_SPEED, moved.z), light * 1.9)
 	_show(_splash, rain, (0.15 + 0.85 * rain) * share, Vector3.ZERO, moved, light * 1.25)
 	_splash.material_override.set_shader_parameter("age", age)
-	_show(_snow, snow, minf(1.0, 0.10 + snow * 0.90) * share, Vector3(wind.x, -SNOW_SPEED, wind.z), Vector3(moved.x, moved.y * SNOW_SPEED, moved.z), light * 1.35)
+	_show(_snow, snow, minf(1.0, 0.10 + snow * 0.90) * share, Vector3(wind.x, -SNOW_SPEED, wind.z), Vector3(moved.x, moved.y * SNOW_SPEED, moved.z), light * 1.75)
 
 
 func _show(mi: MeshInstance3D, strength: float, amount: float, speed: Vector3, way: Vector3, tint: Vector3) -> void:

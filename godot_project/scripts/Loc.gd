@@ -232,6 +232,7 @@ const EN_TO_RU := {
 	"DELETE CAR": "УДАЛИТЬ",
 	"MAPS": "КАРТЫ",
 	"MAP": "КАРТА",
+	"WEATHER": "ПОГОДА",
 	"SHOW MAP": "ПОКАЗАТЬ КАРТУ",
 	"HIDE MAP": "СКРЫТЬ КАРТУ",
 	"MAP SHOWN": "КАРТА ПОКАЗАНА",

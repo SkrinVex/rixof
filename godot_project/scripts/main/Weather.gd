@@ -89,6 +89,15 @@ func preset_id() -> String:
 	return ""
 
 
+## The name of the preset for the buttons that open the window.
+func title() -> String:
+	var id := preset_id()
+	for p in PRESETS:
+		if p.id == id:
+			return Loc.t(p.en, p.ru)
+	return Loc.t("OWN MIX", "СВОЯ")
+
+
 func ask(key: String, value: float) -> void:
 	goal[key] = fposmod(value, TAU) if key == "heading" else clampf(value, 0.0, 1.0)
 	if key in ["rain", "snow"] and value > 0.0:
@@ -372,7 +381,7 @@ func apply_atmosphere(env: Environment, sun: DirectionalLight3D, day: float) -> 
 		_mirror(env)
 		return
 	var gloom: float = 1.0 - 0.22 * r - 0.22 * now.thunder - 0.08 * s
-	var grey: Color = Color(0.63, 0.67, 0.72) * (0.05 + 0.95 * day) * gloom
+	var grey: Color = Color(0.63, 0.67, 0.72) * (0.05 + 0.95 * day) * lerpf(1.0, gloom, day)
 	grey.a = 1.0
 	var top := _base_sky.sky_top_color
 	var low := _base_sky.sky_horizon_color
@@ -382,12 +391,13 @@ func apply_atmosphere(env: Environment, sun: DirectionalLight3D, day: float) -> 
 	var mist := low.lerp(Color(0.74, 0.77, 0.80) * (0.06 + 0.94 * day), 0.55 * f)
 	mist.a = 1.0
 	# The sun behind clouds: hardly a shadow, and most of the light from everywhere.
-	sun.light_energy *= lerpf(1.0, 0.13, pow(c, 1.6)) * lerpf(1.0, 0.45, f)
+	# At night the moon is all there is, so less of it is taken away.
+	sun.light_energy *= lerpf(1.0, lerpf(0.45, 0.13, day), pow(c, 1.6)) * lerpf(1.0, 0.45, f)
 	sun.light_specular = lerpf(1.0, 0.25, veil)
 	sun.light_color = sun.light_color.lerp(Color(0.86, 0.90, 0.96), veil * 0.7)
 	sun.shadow_opacity = lerpf(1.0, 0.30, veil) * (1.0 - 0.5 * f)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.70, 0.75, 0.82) * (0.25 + 0.75 * day), veil * 0.6)
-	env.ambient_light_energy *= lerpf(1.0, 1.32, veil) * gloom
+	env.ambient_light_energy *= lerpf(1.0, lerpf(1.9, 1.32, day), veil) * lerpf(1.0, gloom, day)
 	_ambient = env.ambient_light_energy
 	env.fog_enabled = env.fog_enabled or haze > 0.01
 	var far := env.fog_depth_end

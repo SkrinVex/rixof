@@ -1049,19 +1049,17 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 	if main.btn_winter == null and main.tab_graphics != null:
 		var whdr := Label.new()
 		whdr.name = "WinterHeader"
-		whdr.text = Loc.t("WINTER (PROCEDURAL SNOW)", "ЗИМА (ПРОЦЕДУРНЫЙ СНЕГ)")
+		whdr.text = Loc.t("WEATHER AND SEASON", "ПОГОДА И СЕЗОН")
 		whdr.add_theme_font_size_override("font_size", 13)
 		whdr.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
 		main.tab_graphics.add_child(whdr)
+		main.btn_weather = _winter_button("BtnWeather", func(): Main.WEATHER_PANEL_SCRIPT.window(main))
+		main.weather.changed.connect(_refresh_settings_labels)
 		main.btn_winter = _winter_button("BtnWinter", func():
 			main.set_winter_mode(not main.winter_mode)
 			_refresh_settings_labels()
 		)
 		main._attach_beta_badge(main.btn_winter, "BETA")
-		main.btn_snowfall = _winter_button("BtnSnowfall", func():
-			main.set_snowfall_level((main.snowfall_level + 1) % 3)
-			_refresh_settings_labels()
-		)
 		main.btn_snow_depth = _winter_button("BtnSnowDepth", func():
 			main.set_snow_depth_level((main.snow_depth_level + 1) % 4)
 			_refresh_settings_labels()
@@ -1331,8 +1329,7 @@ func _refresh_settings_labels() -> void:
 		main.btn_mirrors.text = "MIRRORS: " + Main.REFLECT_MIRROR_LABELS[clampi(main.mirrors_quality, 0, 3)]
 	if main.btn_winter != null:
 		main.btn_winter.text = Loc.t("WINTER: ", "ЗИМА: ") + (Loc.t("ON", "ВКЛ") if main.winter_mode else Loc.t("OFF", "ВЫКЛ"))
-		main.btn_snowfall.text = main.snowfall_label()
-		main.btn_snowfall.disabled = not main.winter_mode
+		main.btn_weather.text = main.weather_label()
 		main.btn_snow_depth.text = main.snow_depth_label()
 		main.btn_snow_depth.disabled = not main.winter_mode
 	if main.lbl_fov_ext != null:

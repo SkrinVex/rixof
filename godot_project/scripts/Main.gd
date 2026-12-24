@@ -70,8 +70,8 @@ func set_snow_depth_level(level: int) -> void:
 	_save_persistent_settings()
 
 ## Labels shared by the map selector and the graphics settings.
-func snowfall_label() -> String:
-	return Loc.t("SNOWFALL: ", "СНЕГОПАД: ") + [Loc.t("OFF", "ВЫКЛ"), Loc.t("LIGHT", "ЛЁГКИЙ"), Loc.t("HEAVY", "СИЛЬНЫЙ")][clampi(snowfall_level, 0, 2)]
+func weather_label() -> String:
+	return Loc.t("WEATHER: ", "ПОГОДА: ") + weather.title()
 
 func snow_depth_label(level: int = -1) -> String:
 	var l := snow_depth_level if level < 0 else level
@@ -566,7 +566,7 @@ var mirrors_quality: int = 2 # 0=OFF, 1=LOW, 2=MEDIUM, 3=HIGH
 var btn_reflections: Button = null
 var btn_mirrors: Button = null
 var btn_winter: Button = null
-var btn_snowfall: Button = null
+var btn_weather: Button = null
 var btn_snow_depth: Button = null
 ## Map selector SEASON row (SeasonPicker); applied on LOAD & DRIVE.
 var season_picker: HBoxContainer = null
@@ -672,8 +672,10 @@ var btn_siren: Button = null
 var traffic_panel: PanelContainer = null
 const VEHICLE_AI_SCRIPT := preload("res://scripts/main/VehicleAI.gd")
 const AI_PANEL_SCRIPT := preload("res://scripts/main/AiPanel.gd")
+const WEATHER_PANEL_SCRIPT := preload("res://scripts/main/WeatherPanel.gd")
 var vehicle_ai: Node = null
 var ai_panel: PanelContainer = null
+var weather_panel: PanelContainer = null
 var quick_traffic_btn: Button = null
 const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
 var missions: Node = null
@@ -3602,6 +3604,21 @@ func toggle_traffic_panel() -> void:
 			tyres_panel.visible = false
 		traffic_panel.open()
 
+func toggle_weather_panel() -> void:
+	if weather_panel == null and hud_root != null:
+		weather_panel = WEATHER_PANEL_SCRIPT.new()
+		weather_panel.setup(self)
+		hud_root.add_child(weather_panel)
+	if weather_panel == null:
+		return
+	if weather_panel.visible:
+		weather_panel.visible = false
+		return
+	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+		if other != null:
+			other.visible = false
+	weather_panel.open()
+
 func toggle_ai_panel() -> void:
 	if ai_panel == null and hud_root != null:
 		ai_panel = AI_PANEL_SCRIPT.new()
@@ -3612,7 +3629,7 @@ func toggle_ai_panel() -> void:
 	if ai_panel.visible:
 		ai_panel.visible = false
 		return
-	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, weather_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if other != null:
 			other.visible = false
 	ai_panel.open()
@@ -4094,6 +4111,8 @@ func _on_radial_action(action_id: String) -> void:
 			toggle_ai_panel()
 		"survey_map":
 			_toggle_minimap()
+		"weather":
+			toggle_weather_panel()
 		"time_of_day":
 			set_time_of_day((time_of_day + 1) % 3)
 			_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
@@ -4830,6 +4849,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		return true
 	if ai_panel != null and ai_panel.visible and ai_panel.get_global_rect().has_point(pos):
 		return true
+	if weather_panel != null and weather_panel.visible and weather_panel.get_global_rect().has_point(pos):
+		return true
 	if _gas_prompt_panel != null and _gas_prompt_panel.visible and _gas_prompt_panel.get_global_rect().has_point(pos):
 		return true
 	if move_vehicle_mode and mv_action_bar != null and mv_action_bar.get_global_rect().has_point(pos):
@@ -4955,7 +4976,7 @@ func _menu_scope() -> Control:
 				return mp_ui._pw_backdrop
 			return mp_ui
 	if not radial_menu.visible:
-		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, ai_panel, slowmo_dropdown, signals_dropdown]:
+		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]:
 			if is_instance_valid(panel) and panel.is_visible_in_tree():
 				return panel
 	return null
@@ -5725,7 +5746,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
-	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, ai_panel, slowmo_dropdown, signals_dropdown]
+	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]
 	# Never block touch/keyboard driving while compact HUD popups (Lights, Engine, SlowMo, Commands, Couplers) are open!
 	if photo_mode_active or (m_scope != null and (not is_hud_popup or using_gamepad_hud)) or (get_viewport().gui_get_focus_owner() is LineEdit):
 		sim_node.set_throttle(0.0)
@@ -7658,6 +7679,8 @@ func _enter_photo_mode() -> void:
 		tyres_panel.visible = false
 	if ai_panel != null:
 		ai_panel.visible = false
+	if weather_panel != null:
+		weather_panel.visible = false
 	if couplers_panel != null:
 		couplers_panel.visible = false
 	if _gas_prompt_panel != null:

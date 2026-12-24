@@ -10,6 +10,7 @@ guid 82820000-rixof-kurogane-f82-clubsport
 
 ; Rixof extras (comments for RoR)
 ;rixof_cabin_light #fff0d8
+;rixof_windscreen kurogane_f82_carbody__windows_glass.mesh
 ;rixof_exhaust 2.468 0.293 0.381, 2.468 0.293 0.293, 2.468 0.293 -0.293, 2.468 0.293 -0.381
 ;rixof_parking_sensors front rear
 ;rixof_ignition_glow kurogane_f82_angel_ref 1.7 front, kurogane_f82_screen 0.75, kurogane_f82_climate 0.55

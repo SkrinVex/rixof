@@ -894,6 +894,14 @@ Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
     out["nozzles"] = w.NozzleCount();
     out["points"] = RoR::Windscreen::POINTS;
     out["coverage"] = w.Coverage();
+    PackedByteArray mask;
+    mask.resize(RoR::Windscreen::W * RoR::Windscreen::H);
+    w.Mask(mask.ptrw());
+    out["mask"] = mask;
+    Ogre::Vector3 at[4];
+    w.InFile(*a, at);
+    const char* names[4] = { "corner", "across", "up", "outwards" };
+    for (int i = 0; i < 4; ++i) out[names[i]] = Vector3(at[i].x, at[i].y, at[i].z);
     Array wipers;
     for (int i = 0; i < w.WiperCount(); ++i)
     {
