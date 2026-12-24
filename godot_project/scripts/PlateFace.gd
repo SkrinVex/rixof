@@ -1,9 +1,11 @@
 extends Control
 class_name PlateFace
-## The face of a number plate, 520 x 112 mm, and what may be written on it. The same drawing is the preview in the menu
-## and, rendered once, the texture on the car (main/Plates.gd).
+## The face of a number plate and what may be written on it: the long one, 520 x 112 mm, or the square one with two rows.
+## The same drawing is the preview in the menu and, rendered once, the texture on the car (main/Plates.gd).
 
 const SIZE_MM := Vector2(520, 112)
+const SQUARE_MM := {"ru": Vector2(290, 170), "de": Vector2(340, 200), "pl": Vector2(305, 214), "own": Vector2(290, 170)}
+const SQUARE_ELSE := Vector2(280, 200)
 const CAP := 0.655          # height of a capital letter of the font, of the font size
 const INK := Color("16181b")
 const WHITE := Color("f1f2ee")
@@ -37,10 +39,18 @@ const TWINS := {"А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H"
 
 static var _font: FontVariation
 
+var square := false:
+	set(v):
+		square = v
+		queue_redraw()
 var cfg := {}:
 	set(v):
 		cfg = v
 		queue_redraw()
+
+
+static func measure(style: String, two_rows: bool) -> Vector2:
+	return SQUARE_MM.get(style, SQUARE_ELSE) if two_rows else SIZE_MM
 
 
 # --- what may be written -----------------------------------------------------------------------------------------
@@ -170,9 +180,13 @@ func _draw() -> void:
 	if style == "own":
 		paper = LOOKS[cfg.look][0]
 		ink = LOOKS[cfg.look][1]
-	_box(Rect2(0, 0, 520, 112), paper.darkened(0.25), 11)
-	_box(Rect2(1.5, 1.5, 517, 109), ink, 10)
-	_box(Rect2(5, 5, 510, 102), paper, 7)
+	var mm := measure(style, square)
+	_box(Rect2(Vector2.ZERO, mm), paper.darkened(0.25), 11)
+	_box(Rect2(Vector2(1.5, 1.5), mm - Vector2(3, 3)), ink, 10)
+	_box(Rect2(Vector2(5, 5), mm - Vector2(10, 10)), paper, 7)
+	if square:
+		_draw_rows(style, text, region, badge, paper, ink, mm)
+		return
 	var left := 16.0
 	var right := 504.0
 	match style:
@@ -242,8 +256,101 @@ func _draw() -> void:
 			_groups([[text, cap]], left, right, 93.0 - (10.0 if tails else 0.0) - (0.0 if marks else (74.0 - cap) * 0.12), ink)
 
 
+## Two rows. Russia as drawn in GOST R 50577 (type 1A); the others keep the order their long plates have.
+func _draw_rows(style: String, text: String, region: String, badge: bool, paper: Color, ink: Color, mm: Vector2) -> void:
+	var left := 14.0
+	var right := mm.x - 14.0
+	var cap := 76.0
+	var high := mm.y * 0.5 - (mm.y * 0.5 - cap) * 0.42      # the line the upper row stands on
+	var low := mm.y - (mm.y * 0.5 - cap) * 0.62 - 3.0
+	match style:
+		"ru":
+			cap = 62.0
+			_groups([[text.substr(0, 1), cap], [text.substr(1, 3), cap]], left, right, 76.0, ink, 22.0)
+			var box := Rect2(172, 84, 114, 82)
+			_box(box, ink, 8)
+			_box(Rect2(box.position + Vector2(3.5, 3.5), box.size - Vector2(4.5, 4.5)), paper, 6)
+			_groups([[text.substr(4), cap]], left, box.position.x - 6, 156.0, ink)
+			_groups([[region, 46.0 if badge else 56.0]], box.position.x + 8, box.end.x - 6, 139.0 if badge else 153.0, ink)
+			if badge:
+				_groups([["RUS", 15.0]], box.position.x + 14, box.position.x + 62, 160.0, ink)
+				_flag("ru", Rect2(box.position.x + 68, 144, 28, 17))
+		"kz":       # the flag stands over the window of the region
+			_box(Rect2(5, 102, 78, 93), ink, 7)
+			_box(Rect2(5, 105.5, 74.5, 89.5), paper, 6)
+			if badge:
+				_flag("kz", Rect2(18, 20, 50, 31))
+				_groups([["KZ", 27.0]], 12, 74, 88.0, ink)
+			_groups([[region, 58.0]], 11, 76, 180.0, ink)
+			_groups([[text.substr(0, 3), cap]], 90, right, high, ink)
+			_groups([[text.substr(3), cap]], 90, right, low, ink)
+		"by":
+			var from := left
+			if badge:
+				_flag("by", Rect2(16, 22, 42, 24))
+				_groups([["BY", 24.0]], 12, 62, 82.0, ink)
+				from = 68.0
+			_groups([[text.substr(0, 4), cap]], from, right, high, ink)
+			_groups([[text.substr(4) + ("-" + region if region else ""), cap]], left, right, low, ink)
+		"ua":
+			if badge:
+				_strip("ua", "UA")
+				left = 58.0
+			_groups([[text.substr(0, 4), cap]], left, right, high, ink)
+			_groups([[region, cap], [text.substr(4), cap]], left, right, low, ink, 14.0)
+		"de":
+			if badge:
+				_strip("eu", "D")
+				left = 58.0
+			var cut := 0
+			while cut < text.length() and not (text[cut] >= "0" and text[cut] <= "9"):
+				cut += 1
+			var at := _groups([[region, cap], ["", 34.0], ["", 0.0], ["", 0.0]], left, right, high, ink, 6.0)
+			for y: float in [high - 58.0, high - 18.0]:
+				_disc(Vector2(at[1], y), 14.0, Color("c9ccd0"))
+				_disc(Vector2(at[1], y), 9.5, Color("8f979f") if y < high - 40.0 else Color("d98a2b"))
+			_groups([[text.substr(0, cut), cap], [text.substr(cut), cap]], left, right, low, ink, 16.0)
+		"pl":
+			if badge:
+				_strip("eu", "PL")
+				left = 58.0
+			_groups([[region, cap]], left, right, high, ink)
+			_groups([[text, cap]], left, right, low, ink)
+		_:
+			var code := str(cfg.badge) if style == "own" else "eu"
+			if badge and code == "eu":
+				_strip("eu", "EU" if style == "own" else region)
+				left = 58.0
+			elif badge and code in STYLES:
+				_flag(code, Rect2(16, 18, 42, 26))
+				_groups([[{"ru": "RUS", "kz": "KZ", "by": "BY", "ua": "UA"}[code], 21.0]], 13, 61, 74.0, ink)
+			var rows := _halves(text)
+			cap = minf(cap, mm.y * 0.5 - 26.0)
+			if rows.size() == 1:
+				var one := left if badge and code == "eu" else (68.0 if badge and code in STYLES else left)
+				_groups([[text, 82.0]], one, right, mm.y * 0.5 + 41.0, ink)
+			else:
+				_groups([[rows[0], cap]], 68.0 if badge and code != "eu" and code in STYLES else left, right, mm.y * 0.5 - 7.0, ink)
+				_groups([[rows[1], cap]], left, right, mm.y - 19.0, ink)
+
+
+## Where a free text breaks into two rows: at a gap near its middle, before a capital, or in the middle of a long one.
+static func _halves(text: String) -> PackedStringArray:
+	var n := text.length()
+	var best := -1
+	for i in range(1, n - 1):
+		if text[i] in " -._" and (best < 0 or absi(2 * i + 1 - n) < absi(2 * best + 1 - n)):
+			best = i
+	if best > 0:
+		return [text.left(best), text.substr(best + 1)]
+	for i in range(2, n - 1):       # SkrinVex
+		if text[i] == text[i].to_upper() and text[i - 1] != text[i - 1].to_upper():
+			return [text.left(i), text.substr(i)]
+	return [text] if n <= 5 else [text.left((n + 1) / 2), text.substr((n + 1) / 2)]
+
+
 func _k() -> float:
-	return size.x / SIZE_MM.x
+	return size.x / measure(str(cfg.get("style", "")), square).x
 
 
 func _box(r: Rect2, c: Color, radius: float) -> void:
@@ -303,13 +410,14 @@ func _groups(list: Array, from: float, to: float, base: float, ink: Color, gap :
 
 ## The blue strip at the left edge: stars or a flag above the letters of the country.
 func _strip(kind: String, code: String) -> void:
-	_box(Rect2(5, 5, 44, 102), EU_BLUE, 6)
+	var tall := measure(str(cfg.style), square).y
+	_box(Rect2(5, 5, 44, tall - 10), EU_BLUE, 6)
 	if kind == "eu":
 		for i in 12:
 			_star(Vector2(27, 34) + Vector2.from_angle(TAU * i / 12.0) * 14.5, 3.6, Color("ffd21f"))
 	else:
 		_flag(kind, Rect2(12, 17, 30, 20))
-	_groups([[code, 25.0]], 8, 46, 92.0, Color.WHITE)
+	_groups([[code, 25.0]], 8, 46, tall - 20.0, Color.WHITE)
 
 
 func _star(at: Vector2, r: float, c: Color) -> void:

@@ -92,7 +92,7 @@ func _ready() -> void:
 	_face.mouse_filter = Control.MOUSE_FILTER_STOP
 	_face.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not cfg.is_empty():
-			(_region if _region_box.visible and e.position.x > _face.size.x * 0.74 and cfg.style in ["ru", "kz"] else _text).grab_focus())
+			(_region if _region_box.visible and _on_region(e.position / _face.size) else _text).grab_focus())
 	_keys = GridContainer.new()
 	_keys.name = "PlateKeys"
 	_keys.columns = 7
@@ -154,15 +154,23 @@ func _ready() -> void:
 			_show()
 			look_requested.emit(end == "rear"))
 		row.add_child(pick)
+		var shape := _button("BtnPlateShape_" + end, 42)
+		shape.size_flags_horizontal = Control.SIZE_SHRINK_END
+		shape.custom_minimum_size.x = 104
+		shape.pressed.connect(func():
+			_end = end
+			look_requested.emit(end == "rear")
+			_change({end + "_square": not cfg[end + "_square"], end: true}))
+		row.add_child(shape)
 		var on := _button("BtnPlateOn_" + end, 42)
 		on.size_flags_horizontal = Control.SIZE_SHRINK_END
-		on.custom_minimum_size.x = 92
+		on.custom_minimum_size.x = 64
 		on.pressed.connect(func():
 			_end = end
 			look_requested.emit(end == "rear")
 			_change({end: not cfg[end]}))
 		row.add_child(on)
-		_ends[end] = [pick, on]
+		_ends[end] = [pick, on, shape]
 	for spec: Array in SLIDERS:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 2)
@@ -197,6 +205,13 @@ func _ready() -> void:
 	_ends["off"] = [off]
 	_show()
 	visibility_changed.connect(_opened)
+
+
+## Where the preview shows the region
+func _on_region(at: Vector2) -> bool:
+	if _face.square:
+		return at.y > 0.5 and (at.x > 0.58 if cfg.style == "ru" else (at.x < 0.32 and cfg.style == "kz"))
+	return at.x > 0.74 and cfg.style in ["ru", "kz"]
 
 
 func _button(id: String, height: int) -> Button:
@@ -371,6 +386,10 @@ func _show() -> void:
 	var worn := not cfg.is_empty()
 	_frame.visible = worn
 	_body.visible = worn
+	if worn:                # the preview shows the plate that is being moved
+		_face.square = cfg[_end + "_square"]
+		_frame.ratio = PlateFace.measure(cfg.style, _face.square).aspect()
+		_frame.custom_minimum_size.y = 104 if _face.square else 66
 	_face.cfg = cfg
 	for id: String in _styles:
 		_styles[id].text = Loc.t(PlateFace.STYLES[id].en, PlateFace.STYLES[id].ru)
@@ -411,6 +430,7 @@ func _show() -> void:
 		_ends[end][0].text = Loc.t("REAR PLATE", "ЗАДНИЙ НОМЕР") if end == "rear" else Loc.t("FRONT PLATE", "ПЕРЕДНИЙ НОМЕР")
 		_paint(_ends[end][0], end == _end)
 		_ends[end][1].text = Loc.t("ON", "ЕСТЬ") if cfg[end] else Loc.t("OFF", "НЕТ")
+		_ends[end][2].text = Loc.t("SQUARE", "КВАДРАТ") if cfg[end + "_square"] else Loc.t("LONG", "ДЛИННЫЙ")
 	_ends.off[0].text = Loc.t("REMOVE THE PLATES", "СНЯТЬ НОМЕРА")
 	_quiet = true
 	for row: Array in SLIDERS:

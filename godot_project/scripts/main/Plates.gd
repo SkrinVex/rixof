@@ -6,7 +6,7 @@ extends RefCounted
 ##   ;rixof_plate front|rear none            no plate at this end
 
 const PATH := "user://plates.cfg"
-const PIXELS := Vector2i(1040, 224)
+const PIXELS_MM := 2.0      # of the texture; a square plate is shorter and gets more
 const DAY_GLOW := 0.62
 const KEEP := 24            # textures kept for reuse
 ## Moved by the player: [least, most], centimetres and degrees
@@ -41,6 +41,7 @@ static func clean(raw: Variant) -> Dictionary:
 	out["look"] = clampi(int(_number(raw.get("look"))), 0, PlateFace.LOOKS.size() - 1)
 	for end: String in ["front", "rear"]:
 		out[end] = bool(raw[end]) if raw.get(end) is bool else true
+		out[end + "_square"] = raw.get(end + "_square") is bool and raw[end + "_square"]
 		for key: String in LIMITS:
 			out[end + "_" + key] = clampf(_number(raw.get(end + "_" + key)), LIMITS[key][0], LIMITS[key][1])
 	return out
@@ -131,7 +132,8 @@ func apply(actor: int) -> void:
 		var key := []
 		var found := false
 		if not cfg.is_empty() and cfg[end] and spots(slot).get(end, Vector3.ZERO) != null:
-			var options := {"side": cfg[end + "_side"] * 0.01, "up": cfg[end + "_up"] * 0.01, "tilt": cfg[end + "_tilt"], "skip": skip, "old": old}
+			var mm := PlateFace.measure(cfg.style, cfg[end + "_square"])
+			var options := {"width": mm.x * 0.001, "height": mm.y * 0.001, "side": cfg[end + "_side"] * 0.01, "up": cfg[end + "_up"] * 0.01, "tilt": cfg[end + "_tilt"], "skip": skip, "old": old}
 			if spots(slot).has(end):
 				options["at"] = spots(slot)[end]
 			key = [options]
@@ -149,7 +151,7 @@ func apply(actor: int) -> void:
 			slot.prop_instances.append(node)
 		node.set_meta("placed", key)
 		var mat: StandardMaterial3D = node.material_override
-		mat.albedo_texture = texture(cfg)
+		mat.albedo_texture = texture(cfg, cfg[end + "_square"])
 		mat.emission_texture = mat.albedo_texture
 
 
@@ -184,8 +186,8 @@ func set_light(energy: float) -> void:
 
 
 ## Drawn once and shared. White until the picture is ready, a frame or two.
-func texture(cfg: Dictionary) -> ImageTexture:
-	var key := [cfg.style, cfg.text, cfg.region, cfg.flag, cfg.badge, cfg.look]
+func texture(cfg: Dictionary, square := false) -> ImageTexture:
+	var key := [cfg.style, cfg.text, cfg.region, cfg.flag, cfg.badge, cfg.look, square]
 	if _faces.has(key):
 		return _faces[key]
 	if _faces.size() >= KEEP:
@@ -195,17 +197,18 @@ func texture(cfg: Dictionary) -> ImageTexture:
 	var tex := ImageTexture.create_from_image(blank)
 	_faces[key] = tex
 	if DisplayServer.get_name() != "headless":
-		_bake(cfg, tex)
+		_bake(cfg, tex, square)
 	return tex
 
 
-func _bake(cfg: Dictionary, tex: ImageTexture) -> void:
+func _bake(cfg: Dictionary, tex: ImageTexture, square: bool) -> void:
 	var vp := SubViewport.new()
-	vp.size = PIXELS
+	vp.size = Vector2i(PlateFace.measure(cfg.style, square) * PIXELS_MM * (1.5 if square else 1.0))
 	vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var face := PlateFace.new()
-	face.size = Vector2(PIXELS)
+	face.size = Vector2(vp.size)
+	face.square = square
 	face.cfg = cfg
 	vp.add_child(face)
 	main.add_child(vp)

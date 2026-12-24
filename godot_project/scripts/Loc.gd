@@ -281,6 +281,7 @@ const EN_TO_RU := {
 	"INTERIOR": "САЛОН",
 	"SUSPENSION": "ПОДВЕСКА",
 	"NUMBER PLATES": "НОМЕРА",
+	"SAVE TO GARAGE": "СОХРАНИТЬ В ГАРАЖ",
 	"DIGITAL SPEEDOMETER": "ЦИФРОВОЙ СПИДОМЕТР",
 	"Angle of view": "Угол обзора",
 	"Camera tilt": "Наклон камеры",

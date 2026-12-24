@@ -276,7 +276,7 @@ func _ready() -> void:
 	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
 	var save_btn := Button.new()
 	save_btn.name = "BtnSaveBuild"
-	save_btn.text = Loc.t("SAVE TO GARAGE", "СОХРАНИТЬ В ГАРАЖ")
+	save_btn.text = "SAVE TO GARAGE"
 	save_btn.custom_minimum_size = Vector2(0, 44)
 	_style_btn(save_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 14)
 	save_btn.pressed.connect(func(): save_build_requested.emit())

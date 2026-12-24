@@ -73,6 +73,8 @@ func writing() -> void:
 	check(not c.is_empty() and c.look < PlateFace.LOOKS.size() and c.badge in PlateFace.BADGES and c.rear_up <= 60.0 and is_finite(c.front_tilt) and not c.has("junk"), "Values out of range are brought back")
 	c = PlatesScript.clean({"style": "kz", "text": "777SKR", "region": "10", "look": 1, "rear_up": 3.5, "flag": false})
 	check(PlatesScript.clean(JSON.parse_string(JSON.stringify(c))) == c, "Reaches other players as it is")
+	check(not c.rear_square and PlatesScript.clean(c.merged({"rear_square": true}, true)).rear_square and not PlatesScript.clean(c.merged({"rear_square": 1}, true)).rear_square, "Long unless square was picked")
+	check(Array(PlateFace._halves("SkrinVex")) == ["Skrin", "Vex"] and Array(PlateFace._halves("AB-123-CD")) == ["AB", "123-CD"] and PlateFace._halves("RIXOF").size() == 1, "Own text breaks into two rows where it reads well")
 	var spots := PlatesScript.parse("nodes\n;rixof_plate rear 2.2 0.683 0.008\n;rixof_plate front none\n;rixof_plate top 1 2 3\n")
 	check(spots == {"rear": Vector3(2.2, 0.683, 0.008), "front": null}, "The place given in a truck file")
 	check(PlatesScript._is_old("myCar_license-plate") and not PlatesScript._is_old("skid_plate"), "Plates the author modelled are recognised")
@@ -112,6 +114,34 @@ func on_cars() -> void:
 			check(open, "%s: %s plate is not sunk into the body" % [car, end])
 
 
+## The square ones on the same cars: their own size, flat, not sunk in.
+func square() -> void:
+	for car: String in CARS:
+		if not load_car(car):
+			continue
+		game.apply_vehicle_custom_for(0, {"plates": {"style": "ru", "text": "A123BC", "region": "77", "rear_square": true, "front_square": true}})
+		settle()
+		for end: String in ["front", "rear"]:
+			var node: MeshInstance3D = game.vehicle_slots[0].plate_nodes.get(end)
+			if node == null or node.mesh == null:
+				check(false, "%s: square %s plate stands" % [car, end])
+				continue
+			var v: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var wide := v[9].distance_to(v[17])
+			var high := v[4].distance_to(v[22])
+			var bow := v[13].distance_to((v[9] + v[17]) * 0.5)
+			var way: Vector3 = sim.get_vehicle_direction() * (1.0 if end == "front" else -1.0)
+			var skip := PackedInt32Array()
+			for i in game.vehicle_slots[0].flex_instances.size():
+				if game.vehicle_slots[0].flex_instances[i].get_meta("configurator_hidden", false):
+					skip.append(i)
+			var clear := true
+			for i: int in [0, 4, 8, 9, 13, 17, 18, 22, 26]:
+				var p := node.global_transform * v[i]
+				clear = clear and float(sim.raycast_flexbodies_for(0, p + way * 0.6, -way, 0.6, skip).get("dist", 1.0)) > 0.6 - 0.006
+			check(absf(wide - 0.29) < 0.004 and absf(high - 0.17) < 0.004 and bow < 0.004 and clear, "%s: square %s plate, %.0f x %.0f mm, bow %.1f mm, clear %s" % [car, end, wide * 1000.0, high * 1000.0, bow * 1000.0, clear])
+
+
 func tab() -> void:
 	load_car("kurogane_f82_street")
 	game.apply_vehicle_custom_for(0, {"plates": {}})
@@ -143,6 +173,11 @@ func tab() -> void:
 	settle()
 	check(not game.vehicle_slots[0].plate_nodes.has("front") and game.vehicle_slots[0].plate_nodes.has("rear"), "One plate can be left off")
 	page._change({"front": true})
+	page.find_child("BtnPlateShape_rear", true, false).pressed.emit()
+	settle()
+	check(game.plates.config().rear_square and not game.plates.config().front_square and page._face.square, "The rear plate is square, the front one stays long, the preview follows")
+	page.find_child("BtnPlateShape_rear", true, false).pressed.emit()
+	check(not game.plates.config().rear_square, "And back to the long one")
 	game.close_configurator()
 	check(is_equal_approx(game.cam_orbit_dist, 6.0), "Closing the menu gives the view back")
 	load_car("kurogane_e36_street")
@@ -257,6 +292,7 @@ func _run() -> void:
 	load_car(CARS[0])
 	home = sim.get_vehicle_position()
 	on_cars()
+	square()
 	tab()
 	knocked_off()
 	await world()

@@ -148,7 +148,7 @@ wrong spot:
 | `;rixof_plate rear 2.2 0.683 0.008` | the middle of the rear plate, in the coordinates of the `nodes` section |
 | `;rixof_plate front none` | no plate in front |
 
-- The point only says where to look: the plate is laid flat on the outermost metal there. It measures 520 × 112 mm.
+- The point only says where to look: the plate is laid flat on the outermost metal there. It measures 520 × 112 mm, or about 290 × 170 mm when the player picks a square one.
 - It hangs on the panel it covers. It goes along with a boot lid or a bumper, bends with them and falls off in a hard crash.
 - Plates that are part of the model are replaced when their mesh is separate and has `licenseplate`, `licenceplate`,
   `numberplate` or `numplate` in its name (`_` and `-` do not matter). They also show Rixof the place. A plate painted into the
