@@ -88,6 +88,9 @@ var _chunks: Array[MeshInstance3D] = []
 var _meshes: Array[ArrayMesh] = []
 var _rev := -1
 var _t := 0.0
+var _look_in := 0.0                       # s until the next look at a car that may be stuck
+var _stuck := 0.0                         # s it has been
+var _quiet_for := 0.0
 
 
 func _init(m: Node) -> void:
@@ -235,6 +238,8 @@ func update(delta: float, seconds := -1.0) -> void:
 	_show_season()
 	if not _root.visible or main.camera == null:
 		return
+	if seconds < 0.0:
+		_watch(delta)
 	var eye: Vector3 = main.camera.global_position
 	var near := 0.6 if OS.has_feature("mobile") or int(main.gfx_preset) <= 1 else 1.0
 	for m in _chunks:
@@ -255,6 +260,49 @@ func update(delta: float, seconds := -1.0) -> void:
 	if img != null:
 		_left.update(img)
 		_rev = rev
+
+
+## Tells whoever is stuck on full throttle what this vehicle can still do about it.
+func _watch(delta: float) -> void:
+	_quiet_for -= delta
+	_look_in -= delta
+	if _look_in > 0.0 or _quiet_for > 0.0:
+		return
+	_look_in = 0.5
+	var sim = main.sim_node
+	var idx: int = sim.get_active_vehicle_index()
+	if main.app_state != Main.AppState.PLAYING or main.is_walking or idx < 0 or sim.get_speed_kmh() > 3.0 \
+			or float(sim.get_telemetry_dict().throttle) < 0.5 or not _in_mud(sim.get_wheel_mud_for(idx)):
+		_stuck = 0.0
+		return
+	_stuck += 0.5
+	if _stuck >= 2.5:
+		_stuck = 0.0
+		_quiet_for = 40.0
+		main._show_hud_toast(advice(sim.get_drivetrain_state()), 6.0)
+
+
+static func _in_mud(wheels: PackedFloat32Array) -> bool:
+	for i in range(0, wheels.size(), 8):
+		if wheels[i] > 0.05:
+			return true
+	return false
+
+
+static func advice(drive: Dictionary) -> String:
+	var tips := PackedStringArray()
+	if drive.get("switch_drive", false) and not drive.get("four_wd", true):
+		tips.append(Loc.t("switch 4WD on", "включите полный привод"))
+	var open := func(key: String) -> bool: return Array(drive.get(key, [])).any(func(mode: String) -> bool: return mode != "Locked")
+	if (drive.get("switch_wheels", false) and open.call("wheel_modes")) or (drive.get("switch_axles", false) and open.call("axle_modes")):
+		tips.append(Loc.t("lock the differentials", "заблокируйте дифференциалы"))
+	if drive.get("has_low_range", false) and is_equal_approx(float(drive.get("ratio", 1.0)), 1.0):
+		tips.append(Loc.t("take the low range", "включите пониженную"))
+	if drive.get("tc", false) and drive.get("switch_tc", false):
+		tips.append(Loc.t("switch TC off", "отключите TC"))
+	if tips.is_empty():
+		return Loc.t("Stuck? Rock it: reverse, then forward again", "Застряли? Раскачивайте: назад и снова вперёд")
+	return Loc.t("Stuck? Drivetrain menu: ", "Застряли? Меню «Привод»: ") + ", ".join(tips)
 
 
 func restore_live() -> void:

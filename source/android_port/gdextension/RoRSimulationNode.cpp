@@ -4492,6 +4492,11 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
     const float mLen = m.length();
     if (mLen > 10.0f) m *= (10.0f / mLen);
 
+    // Wading through mud is slow.
+    float ground, fresh, top, bottom;
+    if (const auto* c = m_world.GetCollisions(); c && c->isMudSoft() && c->mudAt(p.x, p.z, ground, fresh, top, bottom) && top > p.y)
+        m *= 1.0f / (1.0f + 4.0f * std::min(top - p.y, 1.0f));
+
     // Smooth horizontal acceleration & friction
     const float targetVx = m.x;
     const float targetVz = m.z;

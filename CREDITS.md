@@ -44,6 +44,7 @@
 - **Crash test dummy model** (`godot_project/assets/models/crash_dummy.glb`) — "Mannequin" from the [Universal Animation Library](https://opengameart.org/content/universal-animation-library) by **Quaternius**, CC0-1.0
 - **Engine seizure sound** (`godot_project/assets/sounds/engine_seize.wav`) — CC0-1.0
 - **Turn signal sound and particle textures** (`godot_project/assets/sounds/default_turn_signal.wav`, `godot_project/assets/effects/`) — Rigs of Rods resources, GPL-3.0
+- **Mud textures** (`godot_project/assets/effects/mud_albedo.jpg`, `mud_detail.jpg`) — ["Brown Mud 03"](https://polyhaven.com/a/brown_mud_03), Poly Haven, CC0-1.0; packed for the game
 - **Noto Sans Mono** (`godot_project/assets/fonts/`) — Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1
 - **Sofia Sans Condensed** (`godot_project/assets/fonts/`), the lettering of the number plates — Copyright 2019 The Sofia Sans Project Authors, SIL Open Font License 1.1
 - **GitHub mark** (`godot_project/assets/ui/github_mark.png`) — from GitHub Octicons (MIT); used only to link to the project repository
