@@ -185,7 +185,7 @@ func _run() -> void:
 	occ.set_skin(0, 1, "deleted_skin")
 	game._update_all_dummy_visuals()
 	check(rig(1) != null and rig(1).skin_id == "crash_dummy", "A removed skin becomes the crash dummy")
-	occ.driver_skin = "deleted_skin"
+	occ.set_skin(0, 0, "deleted_skin")
 	game._update_all_dummy_visuals()
 	check(rig(0).skin_id == "crash_dummy", "Also for the driver")
 	check(hands().source == {"L": "wheel", "R": "wheel"} and off_grip(0, "L") < 0.03, "The crash dummy drives as well")
@@ -246,6 +246,8 @@ func _run() -> void:
 	hands().update(0.0, ahead, game.occupants._shown_wheel(0, game.occupants.info(0)), 0.0, PackedFloat32Array(), person(0), rig(0))
 	check((ahead.affine_inverse() * (rig(0).grips.L as Transform3D).origin).distance_to(before) < 0.01, "A hand does not jump when it leaves the wheel at speed")
 
+	await crews()
+
 	# Files without the section, without a wheel, with `driver off`; levers
 	var text := FileAccess.get_file_as_string("res://assets/vehicles/kurogane_s86/kurogane_s86_gt.truck")
 	text = text.left(text.find("\noccupants") + 1)
@@ -270,6 +272,82 @@ func _run() -> void:
 		check(hands().source.L == ("wheel" if wheel_line != "" else "lever stick"), "After it the hand returns")
 	print("FAILED %d" % failures if failures else "ALL PASSED")
 	quit(1 if failures else 0)
+
+
+func at(ai: int, slot: int) -> String:
+	for st: Dictionary in sim.get_dummy_states():
+		if st.actor_idx == ai and st.seat_slot == slot:
+			return game._dummy_rigs[int(st.id)].skin_id
+	return ""
+
+
+## Two vehicles of the same kind and one of another: every one with people of its own, remembered for the next time.
+func crews() -> void:
+	occ.remembered.clear()
+	load_car("kurogane_e36_street.truck")
+	occ.set_skin(0, 0, "ment")
+	game._refresh_dummies_panel()
+	(game._dummy_seat_box.get_node("Seat_1/BtnSeat") as Button).pressed.emit()
+	occ.set_skin(0, 1, "usatiy")
+	settle()
+	check(at(0, 0) == "ment" and at(0, 1) == "usatiy", "The first car: its driver and a passenger")
+	pick("kurogane_f82_street.truck")
+	check(game._spawn_additional_vehicle(game.selected_vehicle_idx, game.selected_config_idx) and sim.get_active_vehicle_index() == 1, "A second car")
+	settle()
+	occ.set_skin(1, 0, "ded_kepka")
+	settle()
+	check(at(0, 0) == "ment" and at(1, 0) == "ded_kepka", "Its driver is another one, and the first driver stays at his wheel")
+	check(at(0, 1) == "usatiy" and at(1, 1) == "", "The passenger sits in the first car only")
+	game._refresh_dummies_panel()
+	check(game._dummy_car_box.visible and game._dummy_car_box.get_child_count() == 2, "The panel offers both cars")
+	(game._dummy_car_box.get_node("Car0") as Button).pressed.emit()
+	check(game._sandbox_panels.dummy_car() == 0 and sim.get_active_vehicle_index() == 1, "The other car is picked without getting in")
+	(game._dummy_seat_box.get_node("Seat_2/BtnSkin") as Button).pressed.emit()
+	(game.skin_picker._grid.get_node("Skin_ment") as Button).pressed.emit()
+	await process_frame
+	settle()
+	check(at(0, 2) == "ment" and at(1, 2) == "", "A passenger seated from afar")
+	(game._dummy_seat_box.get_node("Seat_0/BtnSeat") as Button).pressed.emit()
+	settle()
+	check(at(0, 0) == "" and at(1, 0) == "ded_kepka", "The driver of the other car can be sent away")
+	(game._dummy_seat_box.get_node("Seat_0/BtnSeat") as Button).pressed.emit()
+	settle()
+	check(at(0, 0) == "ment", "And comes back to it")
+	game._switch_next_vehicle()
+	settle()
+	check(sim.get_active_vehicle_index() == 0 and game._sandbox_panels.dummy_car() == 0 and at(0, 0) == "ment" and at(1, 0) == "ded_kepka", "Changing cars changes nobody")
+	game.enter_walk_mode()
+	settle()
+	check(at(0, 0) == "" and at(1, 0) == "ded_kepka" and game.on_foot.skin_id() == "ment", "On foot: the driver got out of his car, the other one stays")
+	game.exit_walk_mode(1)
+	settle()
+	check(at(0, 0) == "" and at(0, 1) == "usatiy" and at(1, 0) == "ded_kepka", "In the other car: its own driver; the car left on foot has none")
+	game.exit_walk_mode()
+	var kept := ConfigFile.new()
+	occ.save_cfg(kept)
+	occ.remembered = {}
+	occ.load_cfg(kept)
+	load_car("kurogane_e36_street.truck")
+	check(at(0, 0) == "ment" and at(0, 1) == "usatiy" and at(0, 2) == "ment" and at(0, 3) == "", "The next car of that kind starts with the same people")
+	pick("kurogane_e36_street.truck")
+	game._spawn_additional_vehicle(game.selected_vehicle_idx, game.selected_config_idx)
+	settle()
+	occ.set_skin(1, 0, "usatiy")
+	settle()
+	check(at(0, 0) == "ment" and at(1, 0) == "usatiy" and at(1, 1) == "usatiy", "Two of the same kind have two drivers")
+	var saved: Variant = JSON.parse_string(JSON.stringify([occ.crew_to_save(0), occ.crew_to_save(1)]))
+	occ.remembered = {}
+	for i in 2:
+		game.vehicle_slots[i].erase("crew")
+		occ.crew_from_save(i, saved[i])
+	settle()
+	check(at(0, 0) == "ment" and at(1, 0) == "usatiy" and at(0, 1) == "usatiy", "A saved world keeps them")
+	kept.clear()
+	kept.set_value("occupants", "passenger_skins", {"a.truck": {1: "ment"}})
+	occ.load_cfg(kept)
+	check(occ.remembered["a.truck"].skins[1] == "ment", "Skins of passengers from older settings")
+	occ.remembered = {}
+	occ.driver_skin = ""
 
 
 ## The same car with another text of the file, loaded the way the game does it.

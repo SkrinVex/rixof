@@ -14,8 +14,11 @@ const HIDE_DRIVERS := 90.0
 
 var main: Node
 var driver_enabled := true           # setting "Driver in cabin"
-var driver_skin := ""
-var passenger_skins := {}            # vehicle file -> {seat slot: skin id}
+# Every vehicle has a crew of its own, vehicle_slots[ai].crew: {"skins": {seat slot: skin id}, "sits": the driver is at the
+# wheel although the player is elsewhere, "stay": nobody is thrown out in a crash}. The last crew chosen for a vehicle file is
+# what the next vehicle of that kind starts with.
+var driver_skin := ""                # the last driver chosen anywhere: for vehicles never given one
+var remembered := {}                 # vehicle file -> {"skins": {slot: skin id}, "seated": {slot: Vector3 moved by hand}}
 
 var driver_eyes := false             # setting "First person": the eyes of the driver instead of the cabin camera
 var fixed_dt := -1.0                 # tests step the game without frames
@@ -99,22 +102,120 @@ func _vehicle_key(ai: int) -> String:
 
 
 func skin_of(ai: int, slot: int) -> String:
-	if slot == 0:
-		if main.sim_node.is_actor_networked(ai):
-			return str(main.vehicle_slots[ai].get("custom", {}).get("driver", DUMMY)) if ai < main.vehicle_slots.size() else DUMMY
-		return driver_skin if _by_id.has(driver_skin) else str(_defaults.driver) if driver_skin == "" else DUMMY
-	return str(passenger_skins.get(_vehicle_key(ai), {}).get(slot, _defaults.passenger))
+	if slot == 0 and main.sim_node.is_actor_networked(ai):
+		return str(main.vehicle_slots[ai].get("custom", {}).get("driver", DUMMY)) if ai < main.vehicle_slots.size() else DUMMY
+	var skins: Dictionary = crew(ai).get("skins", {})
+	if slot != 0:
+		return str(skins.get(slot, _defaults.passenger))
+	var id := str(skins.get(0, driver_skin))
+	return str(_defaults.driver) if id == "" else id if _by_id.has(id) else DUMMY
 
 
 func set_skin(ai: int, slot: int, id: String) -> void:
 	if slot == 0:
 		driver_skin = id
-	else:
-		var key := _vehicle_key(ai)
-		if not passenger_skins.has(key):
-			passenger_skins[key] = {}
-		passenger_skins[key][slot] = id
+	crew(ai).get_or_add("skins", {})[slot] = id
+	remember(ai)
+
+
+# ---------------------------------------------------------------- the crew of each vehicle
+
+## Traffic and the vehicles of other players have none.
+func crew(ai: int) -> Dictionary:
+	if ai < 0 or ai >= main.vehicle_slots.size() or main.sim_node.is_actor_networked(ai):
+		return {}
+	var slot: Dictionary = main.vehicle_slots[ai]
+	if not slot.has("crew"):
+		var last: Dictionary = remembered.get(_vehicle_key(ai), {})
+		var skins: Dictionary = last.get("skins", {}).duplicate()
+		if not skins.has(0):
+			skins[0] = driver_skin
+		slot["crew"] = {"skins": skins, "sits": false, "stay": true, "to_seat": last.get("seated", {}).duplicate()}
+	return slot.crew
+
+
+## Whoever sat in the last vehicle of this kind gets in, each in his place.
+func _get_in(ai: int) -> bool:
+	var c := crew(ai)
+	var todo: Dictionary = c.get("to_seat", {})
+	c.erase("to_seat")
+	var known := {}
+	for s: Dictionary in main.sim_node.get_vehicle_seats_for(ai):
+		known[int(s.get("slot", 0))] = true
+	var any := false
+	for slot: int in todo:
+		if slot == 0 or slot < CUSTOM_SLOT and not known.has(slot):
+			continue
+		var id: int = main.sim_node.spawn_dummy(ai, slot, c.stay)
+		if id >= 0:
+			any = true
+			if todo[slot] != Vector3.ZERO:
+				main.sim_node.set_dummy_seat_offset(id, todo[slot])
+	return any
+
+
+## After every change in the panel. Notes who sits where and how they look.
+func remember(ai: int) -> void:
+	var c := crew(ai)
+	var key := _vehicle_key(ai)
+	if c.is_empty() or key == "":
+		return
+	var seated := {}
+	for st: Dictionary in main.sim_node.get_dummy_states():
+		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) > 0:
+			seated[int(st.seat_slot)] = st.get("manual_offset", Vector3.ZERO)
+	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated}
 	main._save_persistent_settings()
+
+
+func set_stay(ai: int, stay: bool) -> void:
+	crew(ai)["stay"] = stay
+	main.sim_node.set_vehicle_dummies_stay_in_cabin(ai, stay)
+
+
+func stays(ai: int) -> bool:
+	return bool(crew(ai).get("stay", true))
+
+
+## For a saved world. The people themselves are in the snapshot of the physics.
+func crew_to_save(ai: int) -> Dictionary:
+	var c := crew(ai)
+	return {"skins": c.get("skins", {}).duplicate(), "sits": c.get("sits", false), "stay": c.get("stay", true), "away": main.vehicle_slots[ai].get("driver_away", false)}
+
+
+func crew_from_save(ai: int, saved: Variant) -> void:
+	var c := crew(ai)
+	c.erase("to_seat")
+	if not saved is Dictionary:
+		return
+	c.sits = bool(saved.get("sits", false))
+	c.stay = bool(saved.get("stay", true))
+	main.vehicle_slots[ai]["driver_away"] = bool(saved.get("away", false))
+	if saved.get("skins") is Dictionary:
+		for k: Variant in saved.skins:
+			if str(k).is_valid_int():
+				c.skins[int(str(k))] = str(saved.skins[k])
+
+
+## Settings file. Builds before 1.6 kept the skins of passengers only.
+func load_cfg(cfg: ConfigFile) -> void:
+	driver_skin = str(cfg.get_value("occupants", "driver_skin", ""))
+	remembered = {}
+	var kept: Variant = cfg.get_value("occupants", "crews", {})
+	if kept is Dictionary:
+		for key: Variant in kept:
+			if key is String and kept[key] is Dictionary and kept[key].get("skins") is Dictionary and kept[key].get("seated") is Dictionary:
+				remembered[key] = kept[key].duplicate(true)
+	var worn: Variant = cfg.get_value("occupants", "passenger_skins", {})
+	if worn is Dictionary:
+		for key: Variant in worn:
+			if key is String and worn[key] is Dictionary and not remembered.has(key):
+				remembered[key] = {"skins": worn[key].duplicate(), "seated": {}}
+
+
+func save_cfg(cfg: ConfigFile) -> void:
+	cfg.set_value("occupants", "driver_skin", driver_skin)
+	cfg.set_value("occupants", "crews", remembered)
 
 
 # ---------------------------------------------------------------- who sits where
@@ -159,19 +260,23 @@ func set_driver_enabled(on: bool) -> void:
 
 
 func _wants_driver(ai: int, active: int) -> bool:
-	if not driver_enabled or ai >= main.vehicle_slots.size():
+	if ai >= main.vehicle_slots.size():
 		return false
 	var slot: Dictionary = main.vehicle_slots[ai]
-	if slot.is_empty() or slot.get("driver_away", false):
+	if slot.is_empty():
 		return false
 	if main.sim_node.is_actor_networked(ai):
 		if str(slot.get("custom", {}).get("driver", "")) == "" or main.traffic != null and main.traffic.is_traffic_actor(ai):
 			return false
 		if main.mp_client != null and main.mp_client.is_peer_on_foot(main.mp_client.find_peer_id_for_actor(ai)):
 			return false
-	elif (ai != active or main.is_walking) and not main.vehicle_ai.driving(ai):
+	elif ai == active:
+		crew(ai).sits = not main.is_walking      # and he stays there when the player takes another vehicle
+		if main.is_walking and not main.vehicle_ai.driving(ai):
+			return false
+	elif not crew(ai).sits and not main.vehicle_ai.driving(ai):
 		return false
-	return bool(info(ai).get("wants_driver", false))
+	return driver_enabled and not slot.get("driver_away", false) and bool(info(ai).get("wants_driver", false))
 
 
 ## Seats and removes drivers so that they match the game. Cheap when nothing changed.
@@ -179,6 +284,9 @@ func sync(states: Array) -> bool:
 	var sim: RoRSimulationNode = main.sim_node
 	var active := sim.get_active_vehicle_index()
 	var changed := false
+	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):
+		if crew(ai).has("to_seat"):
+			changed = _get_in(ai) or changed
 	var drivers := {}
 	for st: Dictionary in states:
 		if int(st.get("seat_slot", -1)) == 0:
@@ -189,7 +297,7 @@ func sync(states: Array) -> bool:
 			changed = true
 	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):
 		if not drivers.has(ai) and _wants_driver(ai, active):
-			changed = sim.spawn_dummy(ai, 0, main._is_vehicle_dummy_stay_in_cabin(ai)) >= 0 or changed
+			changed = sim.spawn_dummy(ai, 0, stays(ai)) >= 0 or changed
 	_announce(active)
 	return changed
 

@@ -142,7 +142,8 @@ func save_world(title: String, overwrite := "") -> String:
 		var custom: Dictionary = slot.custom.duplicate(true)
 		custom.panel_mask = main.sim_node.get_panel_open_mask_for(i)
 		vehicles.append({"path": path, "sha": text.sha256_text(), "custom": custom,
-			"package": content.vehicle_package(path), "section": main.sim_node.get_active_section_config(i)})
+			"package": content.vehicle_package(path), "section": main.sim_node.get_active_section_config(i),
+			"crew": main.occupants.crew_to_save(i)})
 	var data: PackedByteArray = main.sim_node.capture_world(count)
 	if data.is_empty():
 		return ""
@@ -425,6 +426,7 @@ func load_world(id: String) -> bool:
 		await main._loading_step(0.9 + 0.08 * i / resolved.size(),
 				Loc.t("Vehicle ", "Техника ") + "%d / %d" % [i + 1, resolved.size()])
 		main.vehicle_slots.append(main._build_visual_slot(i, resolved[i].entry))
+		main.occupants.crew_from_save(i, save.vehicles[i].get("crew"))
 	for i in resolved.size():
 		main.apply_vehicle_custom_for(i, save.vehicles[i].custom)
 	main.selected_vehicle_idx = resolved[active].family

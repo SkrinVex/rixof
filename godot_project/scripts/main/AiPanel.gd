@@ -77,7 +77,7 @@ func _roped(i: int) -> bool:
 	return not brain.rope_between(i, brain._target_of(i, brain.order(i))).is_empty()
 
 
-func _car_name(i: int) -> String:
+static func car_name(main: Main, i: int) -> String:
 	var entry: Dictionary = main.vehicle_slots[i].get("entry", {})
 	var path := str(entry.get("path", "?"))
 	var text := path.get_file().get_basename()
@@ -125,7 +125,7 @@ func refresh() -> void:
 
 	_list.add_child(_caption(Loc.t("CAR", "МАШИНА")))
 	for i in cars:
-		var b := _button(_car_name(i) + (Loc.t("  (you)", "  (вы)") if i == active else ""), Vector2(0, 34))
+		var b := _button(car_name(main, i) + (Loc.t("  (you)", "  (вы)") if i == active else ""), Vector2(0, 34))
 		b.name = "AiCar%d" % i
 		b.clip_text = true
 		var id: int = brain.uid(i)
@@ -221,7 +221,7 @@ func _settings(me: int, o: Dictionary, mode: int, cars: PackedInt32Array) -> voi
 		pick.set_item_metadata(0, 0)
 		for i in cars:
 			if i != me:
-				pick.add_item(_car_name(i))
+				pick.add_item(car_name(main, i))
 				pick.set_item_metadata(pick.item_count - 1, brain.uid(i))
 				if brain.uid(i) == int(o.target):
 					pick.select(pick.item_count - 1)

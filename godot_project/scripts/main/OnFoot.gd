@@ -18,10 +18,10 @@ func _init(m: Node) -> void:
 	main = m
 
 
-## The skin of the player, also when nobody is drawn at the wheel.
+## The driver of the vehicle the player left, also when nobody is drawn at its wheel.
 func skin_id() -> String:
 	var occ = main.occupants
-	return occ.skin(occ.driver_skin if occ.driver_skin != "" else occ._defaults.driver).id
+	return occ.skin(occ.skin_of(main.sim_node.get_active_vehicle_index(), 0)).id
 
 
 func enter() -> void:

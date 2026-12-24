@@ -7,6 +7,7 @@ extends RefCounted
 var main: Main
 var _command_revision := 0
 var _handle_presses := {}
+var _crew_car := 0          # uid of the vehicle picked in the DUMMIES panel, 0 = the one the player drives
 const SKIN_PICKER := preload("res://scripts/main/SkinPicker.gd")
 
 
@@ -823,6 +824,53 @@ func _refresh_tyres_panel() -> void:
 			pb.text = "ПРОКОЛОТЬ" if main.language_code == "ru" else "PUNCTURE"
 			main._style_button(pb, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 2)
 
+## Whose crew the DUMMIES panel shows: the vehicle picked in it, otherwise the one the player drives.
+func dummy_car() -> int:
+	var active: int = main.sim_node.get_active_vehicle_index()
+	if _crew_car != 0:
+		for i: int in main.vehicle_ai.own_cars():
+			if main.vehicle_ai.uid(i) == _crew_car:
+				return i
+	return active
+
+
+## One button per vehicle of the player, as in the panel of the AI.
+func _add_car_row(ai: int) -> void:
+	var cars: PackedInt32Array = main.vehicle_ai.own_cars()
+	for ch in main._dummy_car_box.get_children():
+		main._dummy_car_box.remove_child(ch)
+		ch.queue_free()
+	main._dummy_car_box.visible = cars.size() > 1
+	if cars.size() < 2:
+		return
+	var active: int = main.sim_node.get_active_vehicle_index()
+	for i in cars:
+		var b := Button.new()
+		b.name = "Car%d" % i
+		b.custom_minimum_size = Vector2(0, 34)
+		b.clip_text = true
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", 12)
+		b.text = preload("res://scripts/main/AiPanel.gd").car_name(main, i) + (Loc.t("  (you)", "  (вы)") if i == active else "")
+		if i == ai:
+			RixofUI.style_accent_button(b, 7, 8, 4)
+		else:
+			main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 8, 4)
+		var id: int = main.vehicle_ai.uid(i)
+		b.pressed.connect(func() -> void:
+			_crew_car = id
+			main.skin_picker.hide()
+			_refresh_dummies_panel())
+		main._dummy_car_box.add_child(b)
+
+
+## The player took another vehicle: the panel goes along.
+func follow_active_car() -> void:
+	_crew_car = 0
+	if main.skin_picker != null:
+		main.skin_picker.hide()
+
+
 func _ensure_dummies_panel() -> void:
 	if main.dummies_panel != null or main.hud_root == null:
 		return
@@ -872,6 +920,10 @@ func _ensure_dummies_panel() -> void:
 	main._dummy_info_lbl.add_theme_font_size_override("font_size", 11)
 	main._dummy_info_lbl.add_theme_color_override("font_color", Color(0.68, 0.75, 0.84))
 	vb.add_child(main._dummy_info_lbl)
+	main._dummy_car_box = VBoxContainer.new()
+	main._dummy_car_box.name = "DummyCars"
+	main._dummy_car_box.add_theme_constant_override("separation", 4)
+	vb.add_child(main._dummy_car_box)
 
 	# Crash behavior mode toggle (Stay in cabin vs Eject with solid car collision)
 	main._dummy_mode_btn = Button.new()
@@ -947,6 +999,7 @@ func _ensure_dummies_panel() -> void:
 		sl.value = 0.0
 		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sl.value_changed.connect(func(_v: float): main._apply_selected_dummy_offset_from_sliders())
+		sl.drag_ended.connect(func(_changed: bool): main.occupants.remember(dummy_car()))
 		r.add_child(sl)
 		inner.add_child(r)
 		return sl
@@ -965,7 +1018,7 @@ func _ensure_dummies_panel() -> void:
 	main._style_button(btn_reseat, Color(0.16, 0.22, 0.30, 0.95), Color(0.24, 0.32, 0.44, 1.0), 7, 6, 4)
 	btn_reseat.pressed.connect(func():
 		if main.sim_node == null: return
-		var ai: int = main.sim_node.get_active_vehicle_index()
+		var ai := dummy_car()
 		if main._selected_dummy_id >= 0:
 			main.sim_node.set_dummy_seat_offset(main._selected_dummy_id, Vector3.ZERO)
 		main.sim_node.reset_dummies_for(ai)
@@ -982,9 +1035,10 @@ func _ensure_dummies_panel() -> void:
 	main._style_button(btn_clear, Color(0.32, 0.14, 0.14, 0.95), Color(0.46, 0.18, 0.18, 1.0), 7, 6, 4)
 	btn_clear.pressed.connect(func():
 		if main.sim_node == null: return
-		var ai: int = main.sim_node.get_active_vehicle_index()
+		var ai := dummy_car()
 		main.sim_node.clear_dummies_for(ai)
 		main.occupants.dismiss_driver(ai, true)
+		main.occupants.remember(ai)
 		main._selected_dummy_id = -1
 		main._dummy_cam_id = -1
 		main._update_all_dummy_visuals()
@@ -998,9 +1052,12 @@ func _refresh_dummies_panel() -> void:
 	if main.dummies_panel == null or main.sim_node == null:
 		return
 	var is_ru := (main.language_code == "ru")
-	var ai: int = main.sim_node.get_active_vehicle_index()
+	var ai := dummy_car()
+	var mine: bool = ai == main.sim_node.get_active_vehicle_index()
 	var seats: Array = main.sim_node.get_vehicle_seats_for(ai)
 	main._dummy_cached_states = main.sim_node.get_dummy_states()
+	_add_car_row(ai)
+	(main._dummy_cam_btn.get_parent() as Control).visible = mine      # only the people of the player's own vehicle lend their eyes
 
 	var ttl := main.dummies_panel.find_child("LblTitle", true, false) as Label
 	if ttl != null:
@@ -1063,7 +1120,7 @@ func _refresh_dummies_panel() -> void:
 	main._style_button(btn_cust, Color(0.12, 0.18, 0.24, 0.92), Color(0.18, 0.26, 0.34, 1.0), 7, 8, 4)
 	btn_cust.pressed.connect(func():
 		if main.sim_node == null: return
-		var cur_ai: int = main.sim_node.get_active_vehicle_index()
+		var cur_ai := dummy_car()
 		var free_slot: int = main.occupants.CUSTOM_SLOT
 		for st in main.sim_node.get_dummy_states():
 			if int(st.actor_idx) == cur_ai: free_slot = maxi(free_slot, int(st.seat_slot) + 1)
@@ -1126,7 +1183,7 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 	if present:
 		b.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 	b.pressed.connect(func() -> void:
-		var cur: int = main.sim_node.get_active_vehicle_index()
+		var cur := dummy_car()
 		var id := _person_at(cur, slot_i)
 		if id < 0:
 			_seat_person(cur, slot_i)
@@ -1134,13 +1191,14 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		main.sim_node.remove_dummy(id)
 		if slot_i == 0:
 			main.occupants.dismiss_driver(cur, true)
+		main.occupants.remember(cur)
 		if main._selected_dummy_id == id:
 			main._selected_dummy_id = -1
 		main._update_all_dummy_visuals()
 		_refresh_dummies_panel())
 	row.add_child(b)
 
-	if present:
+	if present and ai == main.sim_node.get_active_vehicle_index():
 		var id_here := _person_at(ai, slot_i)
 		var eyes: Dictionary = main.cameras.eyes_of(id_here)
 		var watching: bool = main.cameras.is_current(eyes)
@@ -1170,8 +1228,8 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 	sb.text = main.occupants.skin_name(id)
 	main._style_button(sb, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 4, 2)
 	sb.pressed.connect(func() -> void:
-		main._selected_dummy_id = _person_at(main.sim_node.get_active_vehicle_index(), slot_i)
-		main.skin_picker.open(slot_i, seat_name, main.occupants.skin_of(main.sim_node.get_active_vehicle_index(), slot_i)))
+		main._selected_dummy_id = _person_at(dummy_car(), slot_i)
+		main.skin_picker.open(slot_i, seat_name, main.occupants.skin_of(dummy_car(), slot_i)))
 	row.add_child(sb)
 
 func _person_at(ai: int, slot_i: int) -> int:
@@ -1183,26 +1241,28 @@ func _person_at(ai: int, slot_i: int) -> int:
 func _seat_person(ai: int, slot_i: int) -> void:
 	if slot_i == 0:
 		main.occupants.dismiss_driver(ai, false)
+		main.occupants.crew(ai)["sits"] = true
 	var new_id: int = main.sim_node.spawn_dummy(ai, slot_i, main._is_vehicle_dummy_stay_in_cabin(ai))
 	if new_id >= 0:
 		main._selected_dummy_id = new_id
 		if slot_i == 0:
 			main.occupants.note_manual_driver(new_id)
+		main.occupants.remember(ai)
 	main._update_all_dummy_visuals()
 	_refresh_dummies_panel()
 
 ## An empty seat gets its person at once: the choice has to be visible in the car.
 func _on_skin_chosen(slot_i: int, id: String) -> void:
-	var ai: int = main.sim_node.get_active_vehicle_index()
+	var ai := dummy_car()
 	main.occupants.set_skin(ai, slot_i, id)
-	if _person_at(ai, slot_i) < 0 and not (slot_i == 0 and main.is_walking):      # on foot he is dressed where he stands
+	if _person_at(ai, slot_i) < 0 and not (slot_i == 0 and main.is_walking and ai == main.sim_node.get_active_vehicle_index()):      # on foot he is dressed where he stands
 		_seat_person(ai, slot_i)
 	else:
 		main._update_all_dummy_visuals()
 		_refresh_dummies_panel()
 
 func _dress_everybody(pick: Callable) -> void:
-	var ai: int = main.sim_node.get_active_vehicle_index()
+	var ai := dummy_car()
 	var slots := {}
 	for s in main.sim_node.get_vehicle_seats_for(ai):
 		slots[int(s.get("slot", 0))] = true

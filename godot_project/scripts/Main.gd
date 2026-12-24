@@ -750,9 +750,9 @@ var _dummy_rigs: Dictionary = {} # dummy_id: int -> CrashDummyRig
 var _dummy_cached_states: Array = []
 var _dummy_cam_id: int = -1
 var _selected_dummy_id: int = -1
-var _vehicle_dummy_stay_in_cabin: Dictionary = {} # actor_idx: int -> bool (default true = stays inside cabin!)
 var _dummy_info_lbl: Label = null
 var _dummy_seat_box: VBoxContainer = null
+var _dummy_car_box: VBoxContainer = null
 var _dummy_mode_btn: Button = null
 var _dummy_cam_btn: Button = null
 var _dummy_next_btn: Button = null
@@ -1814,6 +1814,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 		return
 	var entry: Dictionary = vehicle_slots[active_idx]["entry"]
 	_sync_vehicle_reflection_layers()
+	_sandbox_panels.follow_active_car()
 	_probe_force_refresh = true
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
@@ -3655,15 +3656,14 @@ func driver_seated_by_game(st: Dictionary) -> bool:
 	return occupants.driver_enabled and not occupants._manual.has(int(st.get("id", -1)))
 
 func _is_vehicle_dummy_stay_in_cabin(actor_idx: int) -> bool:
-	return bool(_vehicle_dummy_stay_in_cabin.get(actor_idx, true))
+	return occupants.stays(actor_idx)
 
 func _toggle_vehicle_dummy_stay_in_cabin() -> void:
 	if sim_node == null:
 		return
-	var ai: int = sim_node.get_active_vehicle_index()
+	var ai: int = _sandbox_panels.dummy_car()
 	var next_stay := not _is_vehicle_dummy_stay_in_cabin(ai)
-	_vehicle_dummy_stay_in_cabin[ai] = next_stay
-	sim_node.set_vehicle_dummies_stay_in_cabin(ai, next_stay)
+	occupants.set_stay(ai, next_stay)
 	_update_all_dummy_visuals()
 	if dummies_panel != null and dummies_panel.visible:
 		_refresh_dummies_panel()

@@ -1297,6 +1297,9 @@ func _rebuild_slot_with_skin(actor_idx: int, skin_name: String, custom: Dictiona
 		old_root.queue_free()
 	var new_slot := _build_visual_slot(actor_idx, entry)
 	main.vehicle_slots[actor_idx] = new_slot
+	for k: String in ["crew", "driver_away"]:
+		if slot.has(k):
+			new_slot[k] = slot[k]
 	var cust := custom.duplicate(true)
 	cust["skin"] = str(new_slot.get("active_skin", ""))
 	new_slot["custom"] = cust
