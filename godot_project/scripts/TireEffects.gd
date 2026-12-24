@@ -460,6 +460,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 							clampf(fx_col.b * 0.76, 0.20, 0.62),
 							1.0
 						)
+						if "snow" in c.get("gm_name", ""):
+							dust_col = Color(0.93, 0.95, 0.99)
 						_spawn_smoke_puff(pos + Vector3(0.0, 0.18, 0.0), vel, dust_int, max_smoke, dust_col, 1)
 					elif (not is_loose) and (avg_slip > 5.0 or slip > 4.6) and _can_smoke(spd, wh_spd, n_force, veh_thr):
 						# Perched / unloaded wheels grazing a rock hands-free NEVER smoke; genuine burnouts & hard lockup/drift smoke cleanly!
