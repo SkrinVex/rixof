@@ -88,7 +88,7 @@ public:
     struct Frame {
         double time = 0;
         std::vector<Sample> actors;
-        std::vector<SnowField::Change> snow;
+        std::vector<SnowField::Change> snow, mud;
         std::vector<uint16_t> data;
         std::vector<Dummy> dummies;
         std::vector<Link> links;
@@ -99,7 +99,7 @@ public:
         }
         std::vector<RoRWorld::RopeCableVisual> cables;
         size_t Bytes() const {
-            return sizeof(Frame) + snow.capacity()*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
+            return sizeof(Frame) + (snow.capacity() + mud.capacity())*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
                 + dummies.capacity()*sizeof(Dummy) + plates.capacity()*sizeof(Plate) + links.capacity()*sizeof(Link)
                 + cables.capacity()*sizeof(RoRWorld::RopeCableVisual);
         }
@@ -135,6 +135,19 @@ public:
                 cell[1] = left;
             }
         }
+    }
+    // The same for the mud, which is drawn from how much of it is left.
+    void RewindMud(const SnowField& field, double seconds, float x, float z, int nx, int nz, uint8_t* left) const
+    {
+        if (Count() < 2) return;
+        const double time = frames.back().time - Duration() + std::clamp(seconds, 0., Duration());
+        const int x0 = int(std::floor((x - field.originX()) / SnowField::FINE + .5f));
+        const int z0 = int(std::floor((z - field.originZ()) / SnowField::FINE + .5f));
+        for (auto f = frames.rbegin(); f != frames.rend() && f->time > time + 1e-7; ++f)
+            for (auto it = f->mud.rbegin(); it != f->mud.rend(); ++it) {
+                const int i = it->x - x0, j = it->z - z0;
+                if (i >= 0 && j >= 0 && i < nx && j < nz) left[size_t(j)*nx + i] = it->before;
+            }
     }
     int Count() const { return int(frames.size()); }
     size_t Bytes() const { return used; }
@@ -175,6 +188,7 @@ public:
         if (sealed && !end) {
             used -= frames.back().Bytes();
             carry = std::move(frames.back().snow);
+            carryMud = std::move(frames.back().mud);
             frames.pop_back();
             sealed = false;
         }
@@ -190,8 +204,10 @@ public:
         }
         f.time = clock;
         f.snow.clear();
+        f.mud.clear();
         if (!carry.empty()) f.snow.swap(carry);
-        if (auto* c = world.GetCollisions()) c->snowField().drainChanges(f.snow);
+        if (!carryMud.empty()) f.mud.swap(carryMud);
+        if (auto* c = world.GetCollisions()) { c->snowField().drainChanges(f.snow); c->mudField().drainChanges(f.mud); }
         f.actors.clear();
         f.dummies.clear();
         f.links.clear();
@@ -450,7 +466,7 @@ private:
     std::vector<uint8_t> liveFlags;
     std::deque<Frame> frames;
     uint64_t generation = 0;
-    std::vector<SnowField::Change> carry;
+    std::vector<SnowField::Change> carry, carryMud;
     size_t used = 0;
     double seconds = MinSeconds;
     bool sealed = false;

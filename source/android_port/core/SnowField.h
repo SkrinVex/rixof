@@ -1,5 +1,5 @@
 #pragma once
-// Deep snow for the procedural winter mode.
+// Deep snow for the procedural winter mode; the same field holds the mud of a map (Collisions::m_mud).
 //
 // Two layers, both in world XZ (RoR coordinates):
 //  * fresh depth: a coarse grid (>= 1 m) over the whole map, generated once per map from the
@@ -66,7 +66,7 @@ public:
         return uint32_t(v[0]) | uint32_t(v[1]) << 8 | uint32_t(v[2]) << 16 | uint32_t(v[3]) << 24;
     }
 
-    static bool validPacking(const uint8_t* bytes, size_t size) {
+    static bool validPacking(const uint8_t* bytes, size_t size, float floor = FLOOR) {
         if (size < 8 || size > MAX_PACKING || (size - 8) % RECORD_BYTES) return false;
         const uint64_t count = uint64_t(read32(bytes)) * read32(bytes + 4);
         if (!count || count > INT32_MAX) return false;
@@ -76,13 +76,13 @@ public:
             if (i >= count || int64_t(i) <= previous) return false;
             previous = i;
             for (int j = 0; j < TILE_BYTES; ++j)
-                if (bytes[off + 4 + j] < uint8_t(FLOOR * 255)) return false;
+                if (bytes[off + 4 + j] < uint8_t(floor * 255)) return false;
         }
         return true;
     }
 
     bool restorePacking(const uint8_t* bytes, size_t size) {
-        if (!active() || !validPacking(bytes, size) || int(read32(bytes)) != m_tw || int(read32(bytes+4)) != m_th)
+        if (!active() || !validPacking(bytes, size, m_floor) || int(read32(bytes)) != m_tw || int(read32(bytes+4)) != m_th)
             return false;
         for (int i = 0; i < m_tw*m_th; ++i) delete[] m_tiles[i].exchange(nullptr);
         for (size_t off = 8; off < size; off += RECORD_BYTES) {
@@ -100,6 +100,7 @@ public:
     bool  active() const { return m_active; }
     float depth() const { return m_depth; }       // nominal depth (m)
     float maxDepth() const { return m_max; }      // deepest drift (m)
+    float floor() const { return m_floor; }       // hard below this fraction of the fresh depth
     uint32_t revision() const { return m_revision.load(std::memory_order_relaxed); }
 
     void reset()
@@ -118,15 +119,17 @@ public:
     }
 
     /// Allocate an empty field over [x0, x0+sx] x [z0, z0+sz]. depth <= 0 disables deep snow.
-    void configure(float x0, float z0, float sx, float sz, float depth)
+    /// The mud gives its own floor, its own deepest place and the cell of its depth grid.
+    void configure(float x0, float z0, float sx, float sz, float depth, float floor = FLOOR, float deepest = 0.0f, float cell = 0.0f)
     {
         reset();
         if (depth <= 0.0f || sx <= 0.0f || sz <= 0.0f)
             return;
         m_x0 = x0; m_z0 = z0; m_sx = sx; m_sz = sz;
         m_depth = depth;
-        m_max = depth * 1.6f;
-        m_cell = std::max(1.0f, std::max(sx, sz) / 2048.0f);
+        m_floor = floor;
+        m_max = deepest > 0.0f ? deepest : depth * 1.6f;
+        m_cell = cell > 0.0f ? cell : std::max(1.0f, std::max(sx, sz) / 2048.0f);
         m_bw = static_cast<int>(std::ceil(sx / m_cell)) + 1;
         m_bh = static_cast<int>(std::ceil(sz / m_cell)) + 1;
         m_base.assign(static_cast<size_t>(m_bw) * m_bh, 0);
@@ -183,6 +186,28 @@ public:
         return t[(cz % TILE) * TILE + (cx % TILE)] * (1.0f / 255.0f);
     }
 
+    /// left() of nx x nz cells from (x, z) on, 255 = untouched.
+    void copyLeft(float x, float z, int nx, int nz, uint8_t* out) const
+    {
+        std::memset(out, 255, static_cast<size_t>(nx) * nz);
+        const int x0 = static_cast<int>(std::floor((x - m_x0) / FINE + 0.5f)), z0 = static_cast<int>(std::floor((z - m_z0) / FINE + 0.5f));
+        for (int j = 0; j < nz; ++j)
+        {
+            const int cz = z0 + j;
+            if (cz < 0 || cz >= m_th * TILE) continue;
+            for (int i = 0; i < nx;)
+            {
+                const int cx = x0 + i;
+                if (cx < 0) { ++i; continue; }
+                if (cx >= m_tw * TILE) break;
+                const int run = std::min(nx - i, TILE - cx % TILE);
+                if (const uint8_t* t = m_tiles[(cz / TILE) * m_tw + cx / TILE].load(std::memory_order_acquire))
+                    std::memcpy(out + static_cast<size_t>(j) * nx + i, t + (cz % TILE) * TILE + cx % TILE, run);
+                i += run;
+            }
+        }
+    }
+
     /// Pack the snow at a point down to `frac` of its fresh depth (never raises it).
     void press(float x, float z, float frac)
     {
@@ -201,7 +226,7 @@ public:
                 delete[] fresh;   // another thread won; t now holds its tile
         }
         uint8_t& c = t[(cz % TILE) * TILE + (cx % TILE)];
-        const uint8_t v = static_cast<uint8_t>(std::clamp(frac, FLOOR, 1.0f) * 255.0f);
+        const uint8_t v = static_cast<uint8_t>(std::clamp(frac, m_floor, 1.0f) * 255.0f);
         // Preserve the order of writes to the same cell by different actors.
         std::unique_lock<std::mutex> lock(m_change_mutex, std::defer_lock);
         if (m_record) lock.lock();
@@ -230,7 +255,7 @@ private:
     std::vector<Change> m_changes;
     bool  m_active = false;
     float m_x0 = 0.0f, m_z0 = 0.0f, m_sx = 0.0f, m_sz = 0.0f;
-    float m_depth = 0.0f, m_max = 0.0f, m_cell = 1.0f;
+    float m_depth = 0.0f, m_max = 0.0f, m_cell = 1.0f, m_floor = FLOOR;
     int   m_bw = 0, m_bh = 0;
     std::vector<uint8_t> m_base;
     int   m_tw = 0, m_th = 0;

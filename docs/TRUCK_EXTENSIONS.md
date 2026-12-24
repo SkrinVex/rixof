@@ -14,6 +14,7 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
 | [`;rixof_plate`](#number-plates) | where the number plates belong |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
+| [`;rixof_mud_tyres`](#mud-tyres) | how well the tread bites in mud |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
@@ -170,6 +171,19 @@ the number, the earlier it steps in. Without the line the limit is `0.25`, as in
 - For a powerful road car that spins its wheels in every gear, try `0.02`–`0.05`. A drift car does not need the line.
 - With this line, 10 m/s is added to the speeds that are compared, so a low limit does not strangle the car when it moves
   off.
+
+## Mud tyres
+
+```
+;rixof_mud_tyres 1.8
+```
+
+How hard the tread can push against mud: a factor from `0.3` to `3`, where `1` is a road tyre and the value without the
+line. For an off-road car with a coarse tread try `1.5`–`2`.
+
+- It works in the mud of a map only. Asphalt, gravel, grass, sand and snow stay as they are.
+- Tyres are half of it. What gets a car through deep mud is ground clearance, drive on all wheels and locked differentials:
+  give the axles a locked mode in the `axles` section, for example `d(sol)`.
 
 ## Motorcycle
 

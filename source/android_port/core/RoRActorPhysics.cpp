@@ -614,6 +614,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
     this->CalcDifferentials();
     this->CalcWheels(doUpdate, num_steps);
     this->CalcSnowResistance(collisions);
+    this->CalcMudWheels(collisions);
     this->CalcShocks(doUpdate, num_steps);
     this->CalcHydros();
     this->CalcCommands(doUpdate);
@@ -1383,6 +1384,151 @@ void Actor::CalcSnowResistance(Collisions* collisions)
         const float fx = dx * force * 0.5f, fz = dz * force * 0.5f;
         a0->Forces.x -= fx; a0->Forces.z -= fz;
         a1->Forces.x -= fx; a1->Forces.z -= fz;
+    }
+}
+
+// Mud: a wheel sinks until its footprint carries the load, has to press a rut in front of it, and pushes itself along by
+// what the tread can shear off. Spinning, it throws the mud out from under itself and digs down to the hard bottom, where
+// the ordinary tyre contact takes over. A track that was driven before is lower, so following it costs less.
+void Actor::CalcMudWheels(Collisions* collisions)
+{
+    if (!collisions || !collisions->isMudSoft())
+        return;
+    const float dt = std::max(m_step_dt, 1e-5f);
+    ++m_mud_tick;
+    for (int i = 0; i < ar_num_wheels; i++)
+    {
+        wheel_t& w = ar_wheels[i];
+        w.wh_mud = w.wh_mud_slip = 0.f;
+        if (w.wh_is_detached || w.wh_num_nodes <= 0 || !w.wh_axis_node_0 || !w.wh_axis_node_1)
+            continue;
+        node_t* a0 = w.wh_axis_node_0;
+        node_t* a1 = w.wh_axis_node_1;
+        const Vector3 hub = (a0->AbsPosition + a1->AbsPosition) * 0.5f;
+        const Vector3 vel = (a0->Velocity + a1->Velocity) * 0.5f;
+        const float r = std::max(w.wh_radius, 0.12f);
+        float ground, fresh, top, floorY;
+        const float bottom = hub.y - r;
+        if (!collisions->mudAt(hub.x, hub.z, ground, fresh, top, floorY) || bottom >= fresh)
+        {
+            w.wh_mud_dug = 0.f;
+            w.wh_mud_bed = -1e9f;
+            continue;
+        }
+
+        const Vector3 axle = (a1->AbsPosition - a0->AbsPosition).normalisedCopy();
+        Vector3 ahead(-axle.z, 0.f, axle.x);        // the way the wheel points
+        if (ahead.normalise() < 0.3f)
+            continue;                               // lies on its side
+        const Vector3 side(ahead.z, 0.f, -ahead.x);
+
+        // Spin about the axle: positive drives it along `ahead`.
+        float spin = 0.f;
+        for (int j = 0; j < w.wh_num_nodes; ++j)
+        {
+            const Vector3 arm = w.wh_nodes[j]->AbsPosition - hub;
+            const Vector3 tangent = axle.crossProduct(arm);
+            const float sq = tangent.squaredLength();
+            if (sq > 1e-4f) spin += tangent.dotProduct(w.wh_nodes[j]->Velocity - vel) / sq;
+        }
+        spin /= w.wh_num_nodes;
+        const float tread = spin * r;               // m/s
+        const float along = vel.dotProduct(ahead), across = vel.dotProduct(side);
+        const float sp = std::sqrt(along * along + across * across);
+        const float slipAlong = along - tread;      // of the footprint over the ground
+        const float slip = std::sqrt(slipAlong * slipAlong + across * across);
+        const Vector3 way = sp > 0.3f ? Vector3(vel.x, 0.f, vel.z) / sp : ahead * (tread < 0.f ? -1.f : 1.f);
+
+        const float width = std::clamp(w.wh_phys_width > 0.04f ? w.wh_phys_width : 0.2f, 0.08f, 0.8f);
+        const float in = std::clamp(top - bottom, 0.f, 2.f * r);
+        const float print = std::min(2.f * std::sqrt(2.f * r * in + 4e-4f), 2.f * r) * width;   // m2
+        const float excess = std::max(0.f, std::fabs(tread) - std::fabs(along));
+        const float firm = Collisions::mudFirmness(hub.x, hub.z);
+
+        // 1. The rut it has to press, and what carries it: the mud gives way for good under more than it can bear, creeps
+        // away under a wheel that stands, and is as high as before where the wheel rolls on to. Spun, it is stirred soft.
+        float g2, f2, t2, b2;
+        const bool more = collisions->mudAt(hub.x + way.x * r * 1.15f, hub.z + way.z * r * 1.15f, g2, f2, t2, b2);
+        const float wall = more ? std::clamp(t2 - bottom, 0.f, 2.f * r) : 0.f;
+        const float mass = a0->mass + a1->mass;
+        float lift = 0.f;
+        if (in > 0.f)
+        {
+            const float bears = Collisions::MUD_BEARING * firm * print * (1.f + 0.07f * std::min(sp, 25.f)) / (1.f + 0.30f * std::min(excess, 12.f));
+            const float stiff = std::min(bears / 0.03f, 0.02f * mass / (dt * dt));
+            if (w.wh_mud_bed < bottom - 0.3f || w.wh_mud_bed > fresh) w.wh_mud_bed = top;
+            if (more) w.wh_mud_bed += (t2 - w.wh_mud_bed) * std::min(1.f, sp * dt / std::max(0.15f, std::sqrt(2.f * r * in)));
+            w.wh_mud_bed = std::min(w.wh_mud_bed, bottom + bears / stiff);
+            lift = std::clamp(stiff * (w.wh_mud_bed - bottom) - 0.5f * std::sqrt(stiff * mass) * vel.y, 0.f, bears);
+            w.wh_mud_bed -= Collisions::MUD_CREEP * lift / bears * dt;
+        }
+        else
+            w.wh_mud_bed = top;
+        Vector3 force(0.f, lift, 0.f);
+        if (sp > 0.02f)
+        {
+            float hold = Collisions::MUD_BEARING * 0.62f * width * wall * (1.f + 0.045f * std::min(sp, 30.f))
+                       + 1500.f * in * r * (1.f + 0.25f * std::min(sp, 30.f));
+            hold *= std::min(sp / 0.25f, 1.f);
+            hold = std::min(hold, 0.4f * sp * mass / dt);       // never pushes it back
+            force -= Vector3(vel.x, 0.f, vel.z) * (hold / sp);
+            const float push = std::min(Collisions::MUD_BEARING * 0.30f * in * r * std::min(std::fabs(across) / 0.4f, 1.f), 0.4f * std::fabs(across) * mass / dt);
+            force -= side * (across < 0.f ? -push : push);
+        }
+
+        // 3. The tread shears the mud: this is all that drives, brakes and steers it here.
+        const float grip = (Collisions::MUD_COHESION * firm * print + 0.10f * lift) * w.wh_nodes[0]->nd_axle_grip * ar_mud_tyres;
+        const float pull = grip * slip / (slip + 0.45f);
+        float turn = 0.f;                                       // on the rim, along the tread
+        if (slip > 1e-3f)
+        {
+            force -= ahead * (pull * slipAlong / slip) + side * (pull * across / slip);
+            turn = pull * slipAlong / slip;
+        }
+        // Stirring it costs power too.
+        const float churn = std::min((900.f + 160.f * std::min(std::fabs(tread), 25.f)) * in * r * 2.f, 4000.f) * std::min(std::fabs(tread) / 0.5f, 1.f);
+        turn -= tread < 0.f ? -churn : churn;
+
+        a0->Forces += force * 0.5f;
+        a1->Forces += force * 0.5f;
+        const float each = turn / w.wh_num_nodes;
+        for (int j = 0; j < w.wh_num_nodes; ++j)
+        {
+            const Vector3 arm = w.wh_nodes[j]->AbsPosition - hub;
+            Vector3 tangent = axle.crossProduct(arm);
+            if (tangent.normalise() > 1e-3f) w.wh_nodes[j]->Forces += tangent * each;
+        }
+
+        w.wh_mud = std::max(in, wall);
+        w.wh_mud_slip = slip;
+
+        // 4. The rut stays behind it; a wheel that spins on the spot digs.
+        SnowField& field = collisions->mudField();
+        if (excess > 0.8f && in > 0.f)
+            w.wh_mud_dug += 0.016f * (excess - 0.8f) * dt;
+        else
+            w.wh_mud_dug = std::max(0.f, w.wh_mud_dug - 0.02f * dt);
+        const int strips = std::max(1, static_cast<int>(std::ceil(width / 0.2f)));
+        auto lower = [&](float x, float z, float y) {
+            float g, f, t, b;
+            for (int k = 0; k < strips; ++k)
+            {
+                const float off = strips == 1 ? 0.f : (float(k) / (strips - 1) - 0.5f) * width;
+                const float px = x + side.x * off, pz = z + side.z * off;
+                if (collisions->mudAt(px, pz, g, f, t, b) && y < t)
+                    field.press(px, pz, (y - g) / (f - g));
+            }
+        };
+        if (w.wh_mud_dug > 0.012f)
+        {
+            lower(hub.x, hub.z, top - w.wh_mud_dug);
+            w.wh_mud_dug = 0.f;
+        }
+        if (sp > 0.2f && ((m_mud_tick + i) & 3u) == 0u)
+        {
+            const float back = 0.5f * std::sqrt(2.f * r * in + 1e-3f) + 0.16f;
+            lower(hub.x - way.x * back, hub.z - way.z * back, bottom + 0.01f);
+        }
     }
 }
 

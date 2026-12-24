@@ -122,10 +122,10 @@ public:
         const float py = node->AbsPosition.y;
         if (m_terrain_is_flat)
         {
-            if (__builtin_expect(py >= m_terrain_flat_height + m_snow_pad, 1))
+            if (__builtin_expect(py >= m_terrain_flat_height + m_snow_pad + m_mud_pad, 1))
                 return false;
         }
-        else if (__builtin_expect(py >= m_terrain_max_height + m_snow_pad, 0))
+        else if (__builtin_expect(py >= m_terrain_max_height + m_snow_pad + m_mud_pad, 0))
         {
             return false;
         }
@@ -220,6 +220,39 @@ public:
         floorY = ground + d0 * SnowField::FLOOR;
         return true;
     }
+
+    /// Mud of the map: soft down to the ground under it. depth: metres on a w x h grid of `cell` metres from (x0, z0),
+    /// empty = none. Frozen hard in winter, when only the ground counts.
+    void setMud(float x0, float z0, int w, int h, float cell, const std::vector<float>& depth);
+    SnowField& mudField() { return m_mud; }
+    const SnowField& mudField() const { return m_mud; }
+    bool isMudSoft() const { return m_mud.active() && !m_winter; }
+    /// As snowAt(), for the mud.
+    bool mudAt(float x, float z, float& ground, float& freshTop, float& top, float& floorY) const
+    {
+        if (!m_terrain || !isMudSoft())
+            return false;
+        const float d0 = m_mud.fresh(x, z);
+        if (d0 <= 0.01f)
+            return false;
+        ground = m_terrain->getHeightAt(x, z);
+        freshTop = ground + d0;
+        top = ground + d0 * m_mud.left(x, z);
+        floorY = ground + d0 * m_mud.floor();
+        return true;
+    }
+    /// It is never the same everywhere: 0.55 where the wheel falls through .. 1.45 on a lump
+    static float mudFirmness(float x, float z);
+    /// The bottom under the mud
+    ground_model_t* mudFloorModel() const { return m_gm_mud_floor; }
+    static constexpr float MUD_FLOOR = 0.06f;
+    static constexpr float MUD_BEARING = 26000.0f;   // Pa: what a slowly sinking wheel or belly finds under it
+    static constexpr float MUD_COHESION = 7000.0f;   // Pa: what the tread can push against
+    static constexpr float MUD_BELLY = 2000.0f;      // Pa: carries the underside once it lies on the mud
+    static constexpr float MUD_CREEP = 0.008f;       // m/s: how fast it gives way under all it can just bear
+    static constexpr float MUD_STICK = 1300.0f;      // Pa: holds the underside that slides over it
+    static constexpr float MUD_WALL = 6500.0f;       // N per m2 of mud pushed ahead of the body
+
     static constexpr float SNOW_WHEEL_K = 150000.0f;  // N per (m of snow ahead)^2 per m of tyre width: compaction grows ~ with depth squared
     /// Horizontal drag per metre of soft snow a node pushes through (1/(m*s) * mass).
     static constexpr float SNOW_DRAG = 7.0f;
@@ -227,6 +260,10 @@ public:
     static constexpr float SNOW_LOOK = 0.30f;     // how far ahead of a node its snow is sampled (m)
 
 private:
+    bool mudContact(node_t* node, float ground, float dt, float& floorY);
+    SnowField m_mud;
+    float m_mud_pad = 0.0f;
+    ground_model_t* m_gm_mud_floor = nullptr;
     SnowField m_snow;
     float m_snow_pad = 0.0f;   // added to the fast "above all terrain" rejection while deep snow is on
     bool m_winter = false;

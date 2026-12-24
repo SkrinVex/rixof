@@ -122,7 +122,8 @@ void Collisions::initBuiltinDefaultModels()
         "[ice]\nadhesion velocity = 1.0\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\nhydrodynamic friction = 0.0001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = NONE\n"
         "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 1, 1, 1\n"
         "[metal]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Sparks\n"
-        "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.42, 0.32, 0.22\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n";
+        "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.42, 0.32, 0.22\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n"
+        "[mud_bottom]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.34\nsliding friction coefficient = 0.26\nhydrodynamic friction = 0.0001\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.30, 0.22, 0.15\n";
     loadGroundModelsFromText(defaultCfg);
 }
 
@@ -225,6 +226,7 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
     m_gm_dirt = getGroundModelByString("dirt");
     m_gm_grass = getGroundModelByString("grass");
     m_gm_mud = getGroundModelByString("mud");
+    m_gm_mud_floor = getGroundModelByString("mud_bottom");
     for (auto& kv : ground_models)
     {
         String n = kv.first;
@@ -1022,9 +1024,17 @@ bool Collisions::groundCollision(node_t* node, float dt)
             v = floorY;   // packed snow under it is solid ground
         }
     }
+    bool muddy = false;
+    if (isMudSoft() && p.y < v + m_mud.maxDepth())
+    {
+        float floorY = v;
+        muddy = mudContact(node, v, dt, floorY);
+        soft |= muddy && node->nd_tyre_node;    // the body does not get scratched by it
+        v = floorY;
+    }
     if (v > p.y)
     {
-        ground_model_t* ogm = seasonal(resolveTerrainGroundModel(p.x, p.z));
+        ground_model_t* ogm = muddy && m_gm_mud_floor ? m_gm_mud_floor : seasonal(resolveTerrainGroundModel(p.x, p.z));
         Vector3 normal = m_terrain->getNormalAt(p.x, v, p.z);
         node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - p.y);
         node->nd_last_collision_gm = ogm;
@@ -1538,5 +1548,82 @@ void Collisions::buildSnowField(float depth, float x0, float z0, float sx, float
             base[k] = static_cast<uint8_t>(base[k] * std::clamp(1.0f - 1.6f * near[k] / area, 0.0f, 1.0f));
     }
     m_snow_pad = m_snow.maxDepth();
+}
+
+// ------------------------------------------------------------------------------------------ mud
+
+void Collisions::setMud(float x0, float z0, int w, int h, float cell, const std::vector<float>& depth)
+{
+    m_mud.reset();
+    m_mud_pad = 0.0f;
+    const float deepest = depth.empty() ? 0.0f : *std::max_element(depth.begin(), depth.end());
+    if (w < 2 || h < 2 || cell <= 0.0f || depth.size() != static_cast<size_t>(w) * h || deepest < 0.02f)
+        return;
+    m_mud.configure(x0, z0, (w - 1) * cell, (h - 1) * cell, deepest, MUD_FLOOR, deepest, cell);
+    for (int j = 0; j < std::min(h, m_mud.baseH()); ++j)
+        for (int i = 0; i < std::min(w, m_mud.baseW()); ++i)
+            m_mud.setBase(i, j, depth[static_cast<size_t>(j) * w + i]);
+    m_mud_pad = deepest;
+}
+
+float Collisions::mudFirmness(float x, float z)
+{
+    const float n = SnowValueNoise(x / 2.6f + 31.7f, z / 2.6f - 12.9f) * 0.65f + SnowValueNoise(x / 0.9f - 5.3f, z / 0.9f + 44.1f) * 0.35f;
+    return std::clamp(0.55f + 1.8f * (n - 0.25f), 0.55f, 1.45f);
+}
+
+/// A node at or under the surface of the mud. Wheels are counted as a whole in Actor::CalcMudWheels(); here is the body:
+/// the belly lies on the mud, is held back by it and leaves a trail. floorY: the hard bottom under the node.
+bool Collisions::mudContact(node_t* node, float ground, float dt, float& floorY)
+{
+    const Vector3& p = node->AbsPosition;
+    const float d0 = m_mud.fresh(p.x, p.z);
+    if (d0 > 0.01f)
+        floorY = ground + d0 * m_mud.floor();
+    const float top = ground + d0 * m_mud.left(p.x, p.z);
+    if (d0 <= 0.01f || p.y >= top)
+    {
+        node->nd_mud_bed = -1e9f;
+        return false;
+    }
+    if (node->nd_tyre_node || node->nd_rim_node)
+    {
+        node->nd_last_collision_gm = m_gm_mud_floor;
+        node->nd_last_collision_slip = Vector3(node->Velocity.x, 0.0f, node->Velocity.z);
+        return true;
+    }
+    if (node->nd_belly <= 0.0f)
+        return true;
+    // It lies on the mud with its share of the underside; what holds it is the mud sticking to it and the wall it pushes.
+    constexpr float GIVE = 0.06f;       // sinks in this far before the mud under it is pushed away
+    const float pen = top - p.y;
+    const Vector3& vel = node->Velocity;
+    const float load = std::min(pen / GIVE, 1.0f);
+    const float sp = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+    const float dx = sp > 0.02f ? vel.x / sp : 0.0f, dz = sp > 0.02f ? vel.z / sp : 0.0f;
+    const float ax = p.x + dx * SNOW_LOOK, az = p.z + dz * SNOW_LOOK;
+    const float topAhead = sp > 0.02f ? m_terrain->getHeightAt(ax, az) + m_mud.fresh(ax, az) * m_mud.left(ax, az) : top;
+    // What carries it (as for the wheels, Actor::CalcMudWheels): gives way for good, creeps, is new where it slides on to.
+    const float bears = MUD_BELLY * node->nd_belly;
+    const float stiff = std::min(bears / 0.04f, 0.02f * node->mass / (dt * dt));
+    float& bed = node->nd_mud_bed;
+    if (bed < p.y - 0.3f || bed > ground + d0) bed = top;
+    bed += (topAhead - bed) * std::min(1.0f, sp * dt / SNOW_LOOK);
+    bed = std::min(bed, p.y + bears / stiff);
+    const float lift = std::clamp(stiff * (bed - p.y) - 0.5f * std::sqrt(stiff * node->mass) * vel.y, 0.0f, bears);
+    bed -= MUD_CREEP * lift / bears * dt;
+    node->Forces.y += lift;
+    if (pen > GIVE)
+        m_mud.press(p.x, p.z, (p.y + GIVE - ground) / d0);
+    if (sp > 0.02f)
+    {
+        const float ahead = topAhead - p.y;
+        float hold = (MUD_STICK * node->nd_belly * load + MUD_WALL * std::sqrt(node->nd_belly) * std::clamp(ahead, 0.0f, 0.7f))
+                   * (0.75f + 0.05f * std::min(sp, 20.0f)) * std::min(sp / 0.3f, 1.0f);
+        hold = std::min(hold, 0.5f * node->mass * sp / std::max(dt, 1e-5f));      // never pushes it back
+        node->Forces.x -= dx * hold;
+        node->Forces.z -= dz * hold;
+    }
+    return true;
 }
 } // namespace RoR

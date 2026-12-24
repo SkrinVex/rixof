@@ -90,6 +90,16 @@ public:
     bool validate_snow(const PackedByteArray& data) const;
     bool restore_snow(const PackedByteArray& data);
     Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y, double seconds) const;
+    void set_mud(const PackedFloat32Array& zones);
+    int64_t get_mud_revision() const;
+    PackedFloat32Array get_mud_info() const;
+    Ref<Image> get_mud_ground(double origin_x, double origin_z, int64_t nx, int64_t nz) const;
+    Ref<Image> get_mud_left(double origin_x, double origin_z, int64_t nx, int64_t nz, double seconds) const;
+    double get_mud_height_at(double x, double z) const;
+    PackedByteArray capture_mud() const;
+    bool validate_mud(const PackedByteArray& data) const;
+    bool restore_mud(const PackedByteArray& data);
+    PackedFloat32Array get_wheel_mud_for(int actor_idx) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(

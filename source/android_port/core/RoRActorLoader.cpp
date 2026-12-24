@@ -18,6 +18,7 @@
 #include "DynamicCollisions.h"
 #include "RoRTruckCompat.h"
 
+#include <map>
 #include <algorithm>
 #include <cstring>
 #include <cctype>
@@ -387,6 +388,7 @@ bool Actor::LoadFromTruckText(
     tc_ratio = 1.0f;
     tc_wheelslip_constant = 0.25f;
     tc_slip_floor = 0.0f;
+    ar_mud_tyres = 1.0f;
     m_tractioncontrol = false;
     alb_mode = false;
     alb_notoggle = false;
@@ -796,6 +798,13 @@ bool Actor::LoadFromTruckText(
         {
             tc_wheelslip_constant = Math::Clamp(ParseFloat(rawLine.substr(TC_SLIP.size()), 0.25f), 0.01f, 1.0f);
             tc_slip_floor = 10.0f; // a tight limit in percent alone would strangle the start
+            continue;
+        }
+        // Rixof extension: how well the tread bites in mud, against a road tyre (Actor::CalcMudWheels).
+        static const std::string MUD_TYRES = ";rixof_mud_tyres ";
+        if (rawLine.compare(0, MUD_TYRES.size(), MUD_TYRES) == 0)
+        {
+            ar_mud_tyres = Math::Clamp(ParseFloat(rawLine.substr(MUD_TYRES.size()), 1.0f), 0.3f, 3.0f);
             continue;
         }
         // Rixof extension: the body bends as one sheet (see FlexBody.cpp, "Smooth body"); the number is how much it buckles.
@@ -4000,6 +4009,7 @@ bool Actor::LoadFromTruckText(
         ar_initial_node_masses[i] = ar_nodes[i].mass;
         ar_initial_node_no_ground_contact[i] = ar_nodes[i].nd_no_ground_contact ? 1 : 0;
     }
+    ShareUnderside();
     ar_initial_beam_lengths.resize(ar_num_beams);
     ar_initial_beam_strengths.resize(ar_num_beams);
     ar_initial_beam_maxposstress.resize(ar_num_beams);
@@ -4650,4 +4660,33 @@ void Actor::BuildDualRingWheelNodesAndBeams(
             addWBeam(a2_pos, tyre_in, tyre_spring, tyre_damping, -1.0f, -1.0f, BEAM_NORMAL);
         }
     }
+}
+
+// The lowest body node of every 0.45 m column stands for a piece of the underside: that is what lies on mud and drags
+// through it (Collisions::mudContact), whatever the number and the mass of the nodes a mod is built of.
+void Actor::ShareUnderside()
+{
+    constexpr float COLUMN = 0.45f;
+    std::map<std::pair<int, int>, int> lowest;
+    for (int i = 0; i < ar_num_nodes; i++)
+    {
+        node_t& n = ar_nodes[i];
+        n.nd_belly = 0.f;
+        if (n.nd_tyre_node || n.nd_rim_node || n.nd_cinecam_node || n.nd_no_ground_contact) continue;
+        const Vector3& p = ar_initial_node_positions[i];
+        const std::pair<int, int> at(static_cast<int>(std::floor(p.x / COLUMN)), static_cast<int>(std::floor(p.z / COLUMN)));
+        const auto known = lowest.emplace(at, i);
+        if (!known.second && p.y < ar_initial_node_positions[known.first->second].y) known.first->second = i;
+    }
+    if (lowest.empty()) return;
+    // Outline: every row is filled from its first to its last column.
+    float area = 0.f;
+    for (auto it = lowest.begin(); it != lowest.end();)
+    {
+        const int row = it->first.first, from = it->first.second;
+        int to = from;
+        for (; it != lowest.end() && it->first.first == row; ++it) to = it->first.second;
+        area += (to - from + 1) * COLUMN * COLUMN;
+    }
+    for (const auto& column : lowest) ar_nodes[column.second].nd_belly = area / lowest.size();
 }

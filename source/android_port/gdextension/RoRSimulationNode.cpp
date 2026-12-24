@@ -103,6 +103,16 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("capture_snow"), &RoRSimulationNode::capture_snow);
     ClassDB::bind_method(D_METHOD("validate_snow", "data"), &RoRSimulationNode::validate_snow);
     ClassDB::bind_method(D_METHOD("restore_snow", "data"), &RoRSimulationNode::restore_snow);
+    ClassDB::bind_method(D_METHOD("set_mud", "zones"), &RoRSimulationNode::set_mud);
+    ClassDB::bind_method(D_METHOD("get_mud_revision"), &RoRSimulationNode::get_mud_revision);
+    ClassDB::bind_method(D_METHOD("get_mud_info"), &RoRSimulationNode::get_mud_info);
+    ClassDB::bind_method(D_METHOD("get_mud_ground", "origin_x", "origin_z", "nx", "nz"), &RoRSimulationNode::get_mud_ground);
+    ClassDB::bind_method(D_METHOD("get_mud_left", "origin_x", "origin_z", "nx", "nz", "seconds"), &RoRSimulationNode::get_mud_left, DEFVAL(-1.0));
+    ClassDB::bind_method(D_METHOD("get_mud_height_at", "x", "z"), &RoRSimulationNode::get_mud_height_at);
+    ClassDB::bind_method(D_METHOD("capture_mud"), &RoRSimulationNode::capture_mud);
+    ClassDB::bind_method(D_METHOD("validate_mud", "data"), &RoRSimulationNode::validate_mud);
+    ClassDB::bind_method(D_METHOD("restore_mud", "data"), &RoRSimulationNode::restore_mud);
+    ClassDB::bind_method(D_METHOD("get_wheel_mud_for", "actor_idx"), &RoRSimulationNode::get_wheel_mud_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
@@ -586,6 +596,123 @@ bool RoRSimulationNode::restore_snow(const PackedByteArray& data)
     if (!m_world.IsPaused() || !c || !c->snowField().restorePacking(data.ptr(), data.size())) return false;
     m_replay.Clear();
     return true;
+}
+
+// --- mud of the map. zones: x, z, half length, half width, level, deepest, ... ; empty = none.
+void RoRSimulationNode::set_mud(const PackedFloat32Array& zones)
+{
+    sync_step();
+    m_replay.Clear();
+    std::vector<RoR::RoRWorld::MudZone> list;
+    for (int i = 0; i + 5 < zones.size(); i += 6)
+        list.push_back({ zones[i], zones[i + 1], zones[i + 2], zones[i + 3], zones[i + 4], zones[i + 5] });
+    m_world.SetMud(list);
+}
+
+int64_t RoRSimulationNode::get_mud_revision() const
+{
+    const RoR::Collisions* c = m_world.GetCollisions();
+    return c ? static_cast<int64_t>(c->mudField().revision()) : 0;
+}
+
+// [origin_x, origin_z, size_x, size_z, deepest]; empty when the map has none.
+PackedFloat32Array RoRSimulationNode::get_mud_info() const
+{
+    PackedFloat32Array out;
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->mudField().active())
+        return out;
+    const RoR::SnowField& f = c->mudField();
+    for (float v : {f.originX(), f.originZ(), f.sizeX(), f.sizeZ(), f.maxDepth()})
+        out.push_back(v);
+    return out;
+}
+
+// What does not change, on a grid of 0.25 m points, RGF: R = height of the ground, G = depth of the mud before anyone drove there.
+Ref<Image> RoRSimulationNode::get_mud_ground(double origin_x, double origin_z, int64_t nx, int64_t nz) const
+{
+    sync_step();
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->mudField().active() || nx < 2 || nz < 2 || nx > 4096 || nz > 4096)
+        return Ref<Image>();
+    PackedByteArray px;
+    px.resize(nx * nz * 8);
+    float* out = reinterpret_cast<float*>(px.ptrw());
+    for (int64_t j = 0; j < nz; ++j)
+        for (int64_t i = 0; i < nx; ++i)
+        {
+            const float x = static_cast<float>(origin_x) + i * RoR::SnowField::FINE, z = static_cast<float>(origin_z) + j * RoR::SnowField::FINE;
+            *out++ = m_world.GetGroundHeightAt(x, z);
+            *out++ = c->mudField().fresh(x, z);
+        }
+    return Image::create_from_data(nx, nz, false, Image::FORMAT_RGF, px);
+}
+
+// How much of that depth is left, R8, the same grid. seconds >= 0: as it was at that time of the replay.
+Ref<Image> RoRSimulationNode::get_mud_left(double origin_x, double origin_z, int64_t nx, int64_t nz, double seconds) const
+{
+    sync_step();
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c == nullptr || !c->mudField().active() || nx < 2 || nz < 2 || nx > 4096 || nz > 4096)
+        return Ref<Image>();
+    const RoR::SnowField& f = c->mudField();
+    PackedByteArray px;
+    px.resize(nx * nz);
+    f.copyLeft(static_cast<float>(origin_x), static_cast<float>(origin_z), static_cast<int>(nx), static_cast<int>(nz), px.ptrw());
+    if (seconds >= 0. && m_world.IsPaused())
+        m_replay.RewindMud(f, seconds, static_cast<float>(origin_x), static_cast<float>(origin_z), static_cast<int>(nx), static_cast<int>(nz), px.ptrw());
+    return Image::create_from_data(nx, nz, false, Image::FORMAT_R8, px);
+}
+
+// The surface of the mud there; the ground where there is none, or where it is frozen.
+double RoRSimulationNode::get_mud_height_at(double x, double z) const
+{
+    sync_step();
+    float g, fresh, top, floor;
+    const RoR::Collisions* c = m_world.GetCollisions();
+    if (c && c->mudAt(static_cast<float>(x), static_cast<float>(z), g, fresh, top, floor)) return top;
+    return m_world.GetGroundHeightAt(static_cast<float>(x), static_cast<float>(z));
+}
+
+PackedByteArray RoRSimulationNode::capture_mud() const
+{
+    sync_step();
+    PackedByteArray out;
+    const auto* c = m_world.GetCollisions();
+    if (!c) return out;
+    const auto bytes = c->mudField().savePacking();
+    out.resize(bytes.size());
+    if (!bytes.empty()) std::memcpy(out.ptrw(), bytes.data(), bytes.size());
+    return out;
+}
+
+bool RoRSimulationNode::validate_mud(const PackedByteArray& data) const
+{
+    return RoR::SnowField::validPacking(data.ptr(), data.size(), RoR::Collisions::MUD_FLOOR);
+}
+
+bool RoRSimulationNode::restore_mud(const PackedByteArray& data)
+{
+    sync_step();
+    auto* c = m_world.GetCollisions();
+    if (!m_world.IsPaused() || !c || !c->mudField().restorePacking(data.ptr(), data.size())) return false;
+    m_replay.Clear();
+    return true;
+}
+
+// Per wheel: how deep it stands in mud (m), how fast its tread slips there (m/s).
+PackedFloat32Array RoRSimulationNode::get_wheel_mud_for(int actor_idx) const
+{
+    sync_step();
+    PackedFloat32Array out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return out;
+    for (int i = 0; i < a->ar_num_wheels; ++i)
+    {
+        out.push_back(a->ar_wheels[i].wh_mud);
+        out.push_back(a->ar_wheels[i].wh_mud_slip);
+    }
+    return out;
 }
 
 // The snow surface on an n x n grid of 0.25 m points starting at (origin_x, origin_z), RGF:
@@ -1524,7 +1651,11 @@ bool RoRSimulationNode::move_active_vehicle(const Vector3& delta_pos, double del
 
 void RoRSimulationNode::run_frame(double delta)
 {
-    if (auto* c = m_world.GetCollisions()) c->snowField().recordChanges(m_record_replay);
+    if (auto* c = m_world.GetCollisions())
+    {
+        c->snowField().recordChanges(m_record_replay);
+        c->mudField().recordChanges(m_record_replay);
+    }
     m_world.StepFrame(static_cast<float>(delta));
     if (m_record_replay && m_world.GetLastSubstepCount() > 0)
         m_replay.Record(m_world, m_world.GetLastSimulatedSeconds());
@@ -1536,7 +1667,11 @@ void RoRSimulationNode::set_replay_recording(bool enabled)
     m_record_replay = enabled;
     if (!enabled) {
         m_replay.Clear();
-        if (auto* c = m_world.GetCollisions()) c->snowField().recordChanges(false);
+        if (auto* c = m_world.GetCollisions())
+        {
+            c->snowField().recordChanges(false);
+            c->mudField().recordChanges(false);
+        }
     }
 }
 

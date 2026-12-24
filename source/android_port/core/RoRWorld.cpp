@@ -337,6 +337,44 @@ void RoRWorld::SetSnowDepth(float depth)
     m_collisions->buildSnowField(depth, 0.0f, 0.0f, sx, sz, m_has_water, m_water_line);
 }
 
+void RoRWorld::SetMud(const std::vector<MudZone>& zones)
+{
+    if (!m_collisions)
+        return;
+    WakeParkedActors();
+    constexpr float CELL = 1.0f;
+    float lx = 1e30f, lz = 1e30f, hx = -1e30f, hz = -1e30f;
+    for (const auto& q : zones)
+    {
+        lx = std::min(lx, q.x - q.rx); hx = std::max(hx, q.x + q.rx);
+        lz = std::min(lz, q.z - q.rz); hz = std::max(hz, q.z + q.rz);
+    }
+    lx = std::floor(std::max(lx, 0.0f)); lz = std::floor(std::max(lz, 0.0f));
+    const int w = zones.empty() ? 0 : static_cast<int>(std::ceil(hx - lx)) + 2, h = zones.empty() ? 0 : static_cast<int>(std::ceil(hz - lz)) + 2;
+    if (w < 3 || h < 3 || static_cast<int64_t>(w) * h > 4000000)
+    {
+        m_collisions->setMud(0, 0, 0, 0, CELL, {});
+        return;
+    }
+    std::vector<float> depth(static_cast<size_t>(w) * h, 0.0f);
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i)
+        {
+            const float x = lx + i * CELL, z = lz + j * CELL;
+            for (const auto& q : zones)
+            {
+                const float dx = (x - q.x) / std::max(q.rx, 0.1f), dz = (z - q.z) / std::max(q.rz, 0.1f);
+                const float in = 1.0f - std::sqrt(dx * dx + dz * dz);
+                if (in <= 0.0f) continue;
+                // Never as flat as water
+                const float lumps = 0.08f * (Collisions::mudFirmness(x * 0.45f, z * 0.45f) - 1.0f);
+                const float d = std::min({ q.level + lumps - GetGroundHeightAt(x, z), q.deepest, in * std::min(q.rx, q.rz) * 0.25f });
+                depth[static_cast<size_t>(j) * w + i] = std::max(depth[static_cast<size_t>(j) * w + i], d);
+            }
+        }
+    m_collisions->setMud(lx, lz, w, h, CELL, depth);
+}
+
 float RoRWorld::GetGroundHeightAt(float x, float z) const
 {
     return m_use_custom_terrain ? m_custom_terrain.getHeightAt(x, z) : m_terrain.getHeightAt(x, z);

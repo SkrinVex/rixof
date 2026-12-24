@@ -123,6 +123,8 @@ struct node_t
     Ogre::Real      nd_scrape;       // Accumulated surface abrasion/scratch intensity [0..1]
     Ogre::Real      nd_scrape_dir_x; // Dominant scrape streak direction in chassis local space
     Ogre::Real      nd_scrape_dir_y;
+    float           nd_belly = 0.f;  // share of the vehicle's underside this node stands for (m2, 0 = not on the underside)
+    float           nd_mud_bed = -1e9f; // height at which the mud under it starts to carry (it gives way for good)
 };
 
 struct beam_t
@@ -231,6 +233,10 @@ struct wheel_t
     float       wh_brake_scale = 1.0f;
     bool        wh_is_detached = false;
     int         wh_base_node_idx = -1;
+    float       wh_mud = 0.f;           // how deep it stands in mud (m), and how fast its tread slips there (m/s)
+    float       wh_mud_slip = 0.f;
+    float       wh_mud_bed = -1e9f;     // height at which the mud under it starts to carry (it gives way for good)
+    float       wh_mud_dug = 0.f;       // mud thrown out from under it and not yet taken off the field (m)
     bool        wh_rim_reverse = false;
     std::string wh_rim_mesh;
     std::string wh_band_material;

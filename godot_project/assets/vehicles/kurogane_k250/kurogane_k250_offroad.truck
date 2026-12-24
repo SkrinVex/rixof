@@ -1,6 +1,7 @@
 Kurogane K-250 Trail Pro 4x4
 ;rixof_gauge_panel kurogane_k250_cluster: left, right, high, low, fog, 4wd, 4lo, abs, tc, engine, oil, battery, temp, fuel, door, parking
 ;rixof_smooth_body
+;rixof_mud_tyres 1.8
 author chassis -1 Rixof Team
 author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
 fileinfo kurogane_k250_offroad, 1, 1
@@ -1921,8 +1922,8 @@ set_node_defaults -1, 1.3, 0.9, 0.9
 set_node_defaults -1, -1, -1, -1
 
 axles
-w1(86 84), w2(78 80), d(so)
-w1(98 96), w2(90 92), d(so)
+w1(86 84), w2(78 80), d(sol)
+w1(98 96), w2(90 92), d(sol)
 transfercase 2, 1, 0, 0, 1.0, 2.85
 
 fusedrag

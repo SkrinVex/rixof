@@ -146,6 +146,9 @@ public:
     /// Deep snow over the current map (winter mode); depth in metres, 0 = none. Call after the
     /// map's static collision meshes are in (they clear the snow under roads and yards).
     void  SetSnowDepth(float depth);
+    /// Mud of the map: in every ellipse the hollows of the ground are filled up to `level`, at most `deepest` metres.
+    struct MudZone { float x, z, rx, rz, level, deepest; };
+    void  SetMud(const std::vector<MudZone>& zones);
     /// Terrain height under deep snow (ground, not snow surface).
     float GetGroundHeightAt(float x, float z) const;
     bool  HasWater() const { return m_has_water; }

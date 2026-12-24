@@ -784,6 +784,7 @@ public:
     float                      tc_pulse_time = 0.0005f;
     float                      tc_ratio = 1.0f;
     float                      tc_wheelslip_constant = 0.25f;
+    float                      ar_mud_tyres = 1.f;            // `;rixof_mud_tyres`: grip of the tread in mud, 1 = a road tyre
     float                      tc_slip_floor = 0.f;           // m/s added to both speeds when the truck file sets its own slip limit
     bool                       tc_notoggle = false;
     bool                       m_tractioncontrol = false;
@@ -961,6 +962,7 @@ public:
     // Non-upstream tread pressure limit on tyre contact force. Off by default
     // so RoR mods handle as upstream; kept across SoftReset.
     bool                            ar_tyre_load_sensitivity = false;
+    uint32_t                        m_mud_tick = 0;
     bool                            ar_ror_tyres = true;  // tyre friction of upstream Rigs of Rods
     float                           ar_speedo_max_kph = 140.0f;
     std::vector<float>              ar_wheel_pressure;
@@ -1203,6 +1205,8 @@ private:
     void ApplyTransferDrive();
     void CalcWheels(bool doUpdate, int num_steps);
     void CalcSnowResistance(Collisions* collisions);
+    void CalcMudWheels(Collisions* collisions);
+    void ShareUnderside();
     void CalcShocks(bool doUpdate, int num_steps);
     void UpdateSteering();
     void UpdateCruiseControl(bool doUpdate);
