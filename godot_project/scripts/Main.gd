@@ -26,6 +26,8 @@ var occupants := preload("res://scripts/main/Occupants.gd").new(self)
 var on_foot := preload("res://scripts/main/OnFoot.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
+var _mud := MUD_FIELD_SCRIPT.new(self)
+const MUD_FIELD_SCRIPT = preload("res://scripts/main/MudField.gd")
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
 ## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
 var winter_mode := false
@@ -6097,6 +6099,7 @@ func _process(delta: float) -> void:
 	var frame_t0 := Time.get_ticks_usec()
 	var profiling := profiler_overlay_enabled or developer_mode
 	_winter.update(delta)
+	_mud.update(delta)
 	if not _startup_ready:
 		return
 	var snow_end := Time.get_ticks_usec() if profiling else 0

@@ -104,6 +104,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("validate_snow", "data"), &RoRSimulationNode::validate_snow);
     ClassDB::bind_method(D_METHOD("restore_snow", "data"), &RoRSimulationNode::restore_snow);
     ClassDB::bind_method(D_METHOD("set_mud", "zones"), &RoRSimulationNode::set_mud);
+    ClassDB::bind_method(D_METHOD("set_mud_map", "origin_x", "origin_z", "cell", "nx", "nz", "depth", "deepest"), &RoRSimulationNode::set_mud_map);
     ClassDB::bind_method(D_METHOD("get_mud_revision"), &RoRSimulationNode::get_mud_revision);
     ClassDB::bind_method(D_METHOD("get_mud_info"), &RoRSimulationNode::get_mud_info);
     ClassDB::bind_method(D_METHOD("get_mud_ground", "origin_x", "origin_z", "nx", "nz"), &RoRSimulationNode::get_mud_ground);
@@ -607,6 +608,21 @@ void RoRSimulationNode::set_mud(const PackedFloat32Array& zones)
     for (int i = 0; i + 5 < zones.size(); i += 6)
         list.push_back({ zones[i], zones[i + 1], zones[i + 2], zones[i + 3], zones[i + 4], zones[i + 5] });
     m_world.SetMud(list);
+}
+
+// Mud painted by the map: one byte per point, 255 = deepest. It lies on top of the terrain.
+void RoRSimulationNode::set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest)
+{
+    sync_step();
+    m_replay.Clear();
+    std::vector<float> d;
+    if (nx > 1 && nz > 1 && nx <= 4096 && nz <= 4096 && depth.size() == nx * nz && cell >= 0.25)
+    {
+        d.resize(depth.size());
+        const float k = std::clamp(static_cast<float>(deepest), 0.0f, 3.0f) / 255.0f;
+        for (int64_t i = 0; i < depth.size(); ++i) d[i] = depth[i] * k;
+    }
+    m_world.SetMudDepth(static_cast<float>(origin_x), static_cast<float>(origin_z), static_cast<int>(nx), static_cast<int>(nz), static_cast<float>(cell), d);
 }
 
 int64_t RoRSimulationNode::get_mud_revision() const

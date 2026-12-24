@@ -187,6 +187,7 @@ func _discover_catalogs() -> void:
 			"ground_map": tdir.path_join(str(m.get("ground_map", ""))) if not str(m.get("ground_map", "")).is_empty() else "",
 			"ground_map_size": m.get("ground_map_size", [0, 0]),
 			"ground_palette": m.get("ground_palette", []),
+			"mud": m.get("mud", null),
 			"terrain_splat": m.get("terrain_splat", {}),
 			"grass_layers": m.get("grass_layers", []),
 			"map_bounds": m.get("map_bounds", []),

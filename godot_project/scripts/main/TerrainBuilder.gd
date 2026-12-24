@@ -257,6 +257,7 @@ func _load_selected_terrain() -> void:
 		main.terrain_mesh_inst.material_override = pg_mat
 		main.terrain_mesh_inst.mesh = main.sim_node.build_terrain_mesh()
 		_build_obstacles()
+		main._mud.load_map(null, "")
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
@@ -309,6 +310,7 @@ func _load_selected_terrain() -> void:
 		main.sim_node.set_terrain_ground_map(int(gm_sz[0]), int(gm_sz[1]), gm_bytes, pal)
 
 	var tdir: String = str(t_entry.get("dir", ""))
+	main._mud.load_map(t_entry.get("mud"), tdir)
 	var mesh_dir := tdir.path_join("meshes")
 	var tex_dir := tdir.path_join("textures")
 

@@ -1508,16 +1508,20 @@ void Actor::CalcMudWheels(Collisions* collisions)
             w.wh_mud_dug += 0.016f * (excess - 0.8f) * dt;
         else
             w.wh_mud_dug = std::max(0.f, w.wh_mud_dug - 0.02f * dt);
-        const int strips = std::max(1, static_cast<int>(std::ceil(width / 0.2f)));
         auto lower = [&](float x, float z, float y) {
+            // Every point of the field within the print; the walls of the rut lean, so it runs straight at any angle to the grid.
+            constexpr float FINE = SnowField::FINE;
+            const float half = 0.5f * width, reach = half + FINE;
             float g, f, t, b;
-            for (int k = 0; k < strips; ++k)
-            {
-                const float off = strips == 1 ? 0.f : (float(k) / (strips - 1) - 0.5f) * width;
-                const float px = x + side.x * off, pz = z + side.z * off;
-                if (collisions->mudAt(px, pz, g, f, t, b) && y < t)
-                    field.press(px, pz, (y - g) / (f - g));
-            }
+            for (float pz = std::round((z - reach) / FINE) * FINE; pz <= z + reach; pz += FINE)
+                for (float px = std::round((x - reach) / FINE) * FINE; px <= x + reach; px += FINE)
+                {
+                    const float dx = px - x, dz = pz - z;
+                    const float edge = std::min(std::min(1.f, (reach - std::fabs(dx * side.x + dz * side.z)) / FINE), (0.32f - std::fabs(dx * ahead.x + dz * ahead.z)) / 0.2f);
+                    if (edge <= 0.f || !collisions->mudAt(px, pz, g, f, t, b)) continue;
+                    const float to = f - (f - y) * edge;
+                    if (to < t) field.press(px, pz, (to - g) / (f - g));
+                }
         };
         if (w.wh_mud_dug > 0.012f)
         {

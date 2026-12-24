@@ -91,6 +91,7 @@ public:
     bool restore_snow(const PackedByteArray& data);
     Ref<Image> get_snow_window(double origin_x, double origin_z, int64_t n, double base_y, double seconds) const;
     void set_mud(const PackedFloat32Array& zones);
+    void set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest);
     int64_t get_mud_revision() const;
     PackedFloat32Array get_mud_info() const;
     Ref<Image> get_mud_ground(double origin_x, double origin_z, int64_t nx, int64_t nz) const;

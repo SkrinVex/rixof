@@ -149,6 +149,7 @@ public:
     /// Mud of the map: in every ellipse the hollows of the ground are filled up to `level`, at most `deepest` metres.
     struct MudZone { float x, z, rx, rz, level, deepest; };
     void  SetMud(const std::vector<MudZone>& zones);
+    void  SetMudDepth(float x0, float z0, int nx, int nz, float cell, const std::vector<float>& depth);   // painted; empty = none
     /// Terrain height under deep snow (ground, not snow surface).
     float GetGroundHeightAt(float x, float z) const;
     bool  HasWater() const { return m_has_water; }

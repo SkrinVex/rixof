@@ -59,19 +59,23 @@ func _read(file_name: String, full: bool) -> Dictionary:
 	var result: Variant = JSON.parse_string(header.get_string_from_utf8())
 	if not result is Dictionary or not Content.valid(result):
 		return {}
-	for key in ["preview_bytes", "snow_bytes", "snow_raw"]:
+	for key in ["preview_bytes", "snow_bytes", "snow_raw", "mud_bytes", "mud_raw"]:
 		var size: Variant = result.get(key, 0)
 		if not Content._number(size) or size < 0 or size > MAX_BYTES or int(size) != size:
 			return {}
 	var preview_len := int(result.get("preview_bytes", 0))
 	var snow_len := int(result.get("snow_bytes", 0))
 	var snow_raw := int(result.get("snow_raw", 0))
+	var mud_len := int(result.get("mud_bytes", 0))
+	var mud_raw := int(result.get("mud_raw", 0))
 	if preview_len not in [0, PREVIEW_BYTES] or snow_raw > 32 * 1024 * 1024 or (snow_len == 0) != (snow_raw == 0):
 		return {}
-	if 36 + n + preview_len + snow_len >= f.get_length():
+	if mud_raw > 32 * 1024 * 1024 or (mud_len == 0) != (mud_raw == 0):
+		return {}
+	if 36 + n + preview_len + snow_len + mud_len >= f.get_length():
 		return {}
 	# Never trust JSON fields pretending to be binary payloads.
-	for k in ["preview", "snow_data", "physics", "id"]:
+	for k in ["preview", "snow_data", "mud_data", "physics", "id"]:
 		result.erase(k)
 	var expected := f.get_buffer(32)
 	result.preview = f.get_buffer(preview_len)
@@ -81,7 +85,8 @@ func _read(file_name: String, full: bool) -> Dictionary:
 		if expected != _digest(header, payload):
 			return {}
 		result.snow_data = payload.slice(preview_len, preview_len + snow_len)
-		result.physics = payload.slice(preview_len + snow_len)
+		result.mud_data = payload.slice(preview_len + snow_len, preview_len + snow_len + mud_len)
+		result.physics = payload.slice(preview_len + snow_len + mud_len)
 	return result
 
 
@@ -148,6 +153,10 @@ func save_world(title: String, overwrite := "") -> String:
 	var snow := raw.compress(FileAccess.COMPRESSION_ZSTD) if raw.size() > 8 else PackedByteArray()
 	if raw.size() > 8 and snow.is_empty():
 		return ""
+	var ruts: PackedByteArray = main.sim_node.capture_mud()
+	var mud := ruts.compress(FileAccess.COMPRESSION_ZSTD) if ruts.size() > 8 else PackedByteArray()
+	if ruts.size() > 8 and mud.is_empty():
+		return ""
 	var date := Time.get_datetime_string_from_system(false, true)
 	title = _title(title)
 	if main.app_state == Main.AppState.PLAYING and not main.replay.active and overwrite != AUTO:
@@ -164,7 +173,8 @@ func save_world(title: String, overwrite := "") -> String:
 		"camera": {"yaw": main.cam_orbit_yaw, "pitch": main.cam_orbit_pitch, "distance": main.cam_orbit_dist},
 		"winter": main.winter_mode, "snow": main.snow_depth_level, "fall": main.snowfall_level,
 		"hour": main.time_hours, "flow": main.time_flow_enabled,
-		"preview": _preview, "physics": data, "snow_data": snow, "snow_raw": raw.size() if not snow.is_empty() else 0}, overwrite)
+		"preview": _preview, "physics": data, "snow_data": snow, "snow_raw": raw.size() if not snow.is_empty() else 0,
+		"mud_data": mud, "mud_raw": ruts.size() if not mud.is_empty() else 0}, overwrite)
 
 
 func _title(value: String) -> String:
@@ -174,13 +184,15 @@ func _title(value: String) -> String:
 func _write(save: Dictionary, overwrite := "") -> String:
 	last_error = Loc.t("Could not write save. Check free space.", "Не удалось записать файл. Проверьте свободное место.")
 	var meta := save.duplicate()
-	for k in ["preview", "physics", "snow_data", "id"]:
+	for k in ["preview", "physics", "snow_data", "mud_data", "id"]:
 		meta.erase(k)
 	meta.preview_bytes = save.preview.size()
 	meta.snow_bytes = save.snow_data.size()
+	meta.mud_bytes = save.mud_data.size()
 	var header := JSON.stringify(meta).to_utf8_buffer()
 	var payload: PackedByteArray = save.preview.duplicate()
 	payload.append_array(save.snow_data)
+	payload.append_array(save.mud_data)
 	payload.append_array(save.physics)
 	if header.size() > MAX_HEADER or 36 + header.size() + payload.size() > MAX_BYTES:
 		return ""
@@ -282,6 +294,10 @@ func import_file(path: String) -> String:
 
 
 func _snow_valid(save: Dictionary) -> bool:
+	if not save.mud_data.is_empty():
+		var ruts: PackedByteArray = save.mud_data.decompress(int(save.mud_raw), FileAccess.COMPRESSION_ZSTD)
+		if ruts.size() != save.mud_raw or not main.sim_node.validate_mud(ruts):
+			return false
 	if save.snow_data.is_empty():
 		return true
 	var bytes: PackedByteArray = save.snow_data.decompress(int(save.snow_raw), FileAccess.COMPRESSION_ZSTD)
@@ -401,6 +417,8 @@ func load_world(id: String) -> bool:
 		var raw: PackedByteArray = save.snow_data.decompress(int(save.snow_raw), FileAccess.COMPRESSION_ZSTD)
 		snow_ok = main.sim_node.restore_snow(raw)
 		main._winter.restore_live_snow()
+	if not save.mud_data.is_empty() and main.sim_node.restore_mud(save.mud_data.decompress(int(save.mud_raw), FileAccess.COMPRESSION_ZSTD)):
+		main._mud.restore_live()
 	for i in resolved.size():
 		await main._loading_step(0.9 + 0.08 * i / resolved.size(),
 				Loc.t("Vehicle ", "Техника ") + "%d / %d" % [i + 1, resolved.size()])
@@ -584,7 +602,7 @@ func _refresh_list() -> void:
 		body.add_child(label)
 		var details := Label.new()
 		details.text = "%s   ·   %s   ·   ×%d" % [info.get("date", ""), info.get("map", {}).get("name", info.get("terrain", "")), info.get("vehicles", []).size()]
-		if int(info.get("snow_bytes", 0)) > 0:
+		if int(info.get("snow_bytes", 0)) > 0 or int(info.get("mud_bytes", 0)) > 0:
 			details.text += Loc.t("   ·   Snow tracks", "   ·   Колея")
 		details.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		details.modulate = Color("b4c3d5")

@@ -375,6 +375,14 @@ void RoRWorld::SetMud(const std::vector<MudZone>& zones)
     m_collisions->setMud(lx, lz, w, h, CELL, depth);
 }
 
+void RoRWorld::SetMudDepth(float x0, float z0, int nx, int nz, float cell, const std::vector<float>& depth)
+{
+    if (!m_collisions)
+        return;
+    WakeParkedActors();
+    m_collisions->setMud(x0, z0, nx, nz, cell, depth);
+}
+
 float RoRWorld::GetGroundHeightAt(float x, float z) const
 {
     return m_use_custom_terrain ? m_custom_terrain.getHeightAt(x, z) : m_terrain.getHeightAt(x, z);

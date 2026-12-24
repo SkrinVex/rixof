@@ -391,6 +391,7 @@ func close() -> void:
 	_hidden.clear()
 	_close_blasts()
 	main._winter.restore_live_snow()
+	main._mud.restore_live()
 	main.cameras.close()
 	main.camera_mode = _start_mode
 	main.cam_orbit_yaw = _start_look.x
@@ -501,6 +502,7 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 		focus_button.text = Loc.t("CAR %d/%d", "АВТО %d/%d") % [_shown.find(frame.focus) + 1, _shown.size()]
 	_place_camera()
 	main._winter._update_deep(0.06, seconds, main.camera.global_position if free else _center)
+	main._mud.update(0.06, seconds)
 	if playing:
 		audio.play_frame(frame, previous, cursor, elapsed, SPEEDS[speed_index])
 	_render_blasts(previous)
@@ -758,6 +760,7 @@ func tick(delta: float) -> void:
 				_place_camera()
 	if free:
 		main._winter._update_deep(delta, cursor, main.camera.global_position)
+		main._mud.update(delta, cursor)
 		var dir := Vector3(int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A)),
 			int(Input.is_key_pressed(KEY_E)) - int(Input.is_key_pressed(KEY_Q)),
 			int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W)))
