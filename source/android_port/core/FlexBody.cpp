@@ -1037,6 +1037,24 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
     UpdateTornTriangles();
 }
 
+void FlexBodyInstance::KeepTriangles(const std::vector<uint8_t>& keep)
+{
+    size_t n = 0;
+    for (size_t t = 0; t < m_tri_rest_max_edge.size() && t < keep.size(); ++t)
+    {
+        if (!keep[t]) continue;
+        for (int c = 0; c < 3; ++c) m_indices[3 * n + c] = m_indices[3 * t + c];
+        m_tri_rest_max_edge[n++] = m_tri_rest_max_edge[t];
+    }
+    if (n == 0) { m_indices[0] = m_indices[1] = m_indices[2] = 0; n = 1; }     // a surface needs one
+    m_indices.resize(3 * n);
+    m_tri_rest_max_edge.resize(n);
+    m_tri_torn.assign(n, 0);
+    m_active_indices = m_indices;
+    ++m_mesh_revision;
+    ++m_index_revision;
+}
+
 void FlexBodyInstance::UpdateTornTriangles()
 {
     const size_t nTris = m_tri_rest_max_edge.size();

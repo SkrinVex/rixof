@@ -126,7 +126,8 @@ public:
     const std::vector<Ogre::Vector3>& GetNormals() const { return m_dst_normals; }
     const std::vector<Ogre::Vector2>& GetUVs() const { return m_uvs; }
     const std::vector<Ogre::Vector2>& GetUV2s() const { return m_uvs2; }
-    void SetIndices(std::vector<uint32_t> indices) { m_indices = std::move(indices); ++m_mesh_revision; ++m_index_revision; }
+    /// Leaves out triangles for good: one flag each, 0 = gone. Before the vehicle is used.
+    void KeepTriangles(const std::vector<uint8_t>& keep);
     void SetUV2s(std::vector<Ogre::Vector2> uv) { if (uv.size() == m_dst_positions.size()) { m_uvs2 = std::move(uv); ++m_mesh_revision; } }
     const std::vector<float>& GetDamageAlphas() const { return m_damage_alphas; }
     const std::vector<float>& GetScrapeAlphas() const { return m_scrape_alphas; }

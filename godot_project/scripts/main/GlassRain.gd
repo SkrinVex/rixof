@@ -1,0 +1,398 @@
+class_name GlassRain
+extends RefCounted
+## What rain, snow, mud and the washer leave on the windows of the vehicles near the camera. The windscreen shows the map that
+## C++ keeps of it (core/Windscreen.h: drops, mud, snow, a wet film), so exactly what a blade passed is clean; the other windows
+## have drops as long as it rains and a while after. A second layer over the glass; on dry glass there is none.
+
+const NEAR := 20.0             # m, how far drops are drawn
+const MAX_CARS := 4
+
+const SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_schlick_ggx;
+global uniform vec4 weather_low;        // the sky at the horizon and above, linear
+global uniform vec4 weather_top;
+global uniform vec4 weather_ground;
+uniform mat4 to_car;                    // world -> along, up, to the side
+uniform float side = 0.0;               // drops on the other windows
+uniform float flow = 0.0;               // m the running drops have gone, + down
+uniform bool rising = false;            // the wind of driving pushes them up
+uniform float light = 1.0;              // how bright it is around
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;         // normal x, y, height
+#ifdef PANE
+uniform sampler2D pane : filter_linear, repeat_disable;                  // drops, mud, snow, film
+uniform vec2 size = vec2(1.0);          // of the pane, m
+uniform vec4 wiper[4];                  // pivot, inner and outer edge of what it wipes
+uniform sampler2D mud_albedo : source_color, filter_linear_mipmap, repeat_enable;
+#endif
+#ifdef RICH
+uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_disable;
+#endif
+varying vec3 v_p;
+varying vec3 v_n;
+
+void vertex() {
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_p = (to_car * vec4(wp, 1.0)).xyz;
+	v_n = mat3(to_car) * normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 eye = CAMERA_POSITION_WORLD - wp;
+	float far = length(eye);
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp + eye / max(far, 0.01) * min(0.0011 + 0.0002 * far, 0.3 * far), 1.0)).xyz;
+}
+
+vec3 luck(vec2 c) {
+	vec3 h = fract(vec3(c.x, c.y, c.x + c.y) * vec3(0.1031, 0.1030, 0.0973));
+	h += dot(h, h.yzx + 33.33);
+	return fract((h.xxy + h.yzz) * h.zyx);
+}
+
+// Rank of a drop -> how much of it is there. The wettest places carry them all.
+float grown(float rank, float water) {
+	return smoothstep(rank * 0.75, rank * 0.75 + 0.25, water);
+}
+
+// Standing drops, one per cell: slope of its surface, how deep inside it we are.
+vec3 drops(vec2 m, float cells, float seed, float water, bool on_pane, float pixel) {
+	float fade = 1.0 - smoothstep(0.30, 0.75, pixel * cells);
+	if (fade <= 0.0) return vec3(0.0);
+	// Every layer lies askew and its rows are shifted, or the eye finds the grid.
+	float turn = 0.45 + seed * 0.7;
+	mat2 askew = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn)));
+	vec2 q = askew * m * cells;
+	q.x += floor(q.y) * 0.381;
+	vec2 c = floor(q);
+	vec2 f = q - c - 0.5;
+	vec3 h = luck(c + seed);
+#ifdef PANE
+	if (on_pane) water = textureLod(pane, vec2(c.x + 0.5 - c.y * 0.381, c.y + 0.5) * askew / cells / size, 0.0).r;
+#endif
+	float r = (0.16 + 0.32 * h.y * h.y) * grown(h.z, water);
+	if (r < 0.03) return vec3(0.0);
+	vec2 off = f - (h.xy - 0.5) * (1.0 - 2.2 * r);
+	off = off * askew;                                      // upright again
+	off += 0.022 * sin(m.yx * cells * 9.0 + h.zx * 20.0);    // none is quite round
+	off.y *= off.y > 0.0 ? 0.78 : 1.0;
+	float d = length(off) / r;
+	float soft = clamp(pixel * cells / r * 1.2, 0.06, 0.7);
+	return vec3(off / r, (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, d)) * fade);
+}
+
+// Drops that run, each with its trail.
+vec3 runners(vec2 m, float water, float pixel) {
+	const float LANES = 26.0;
+	float fade = 1.0 - smoothstep(0.35, 0.8, pixel * LANES * 1.6);
+	if (fade <= 0.0 || water < 0.30) return vec3(0.0);
+	float lane = floor(m.x * LANES);
+	vec3 h = luck(vec2(lane, 7.0));
+	float y = m.y * 2.2 + flow * 2.2 * (0.55 + 0.9 * h.x) + h.y * 11.0;
+	float n = floor(y);
+	vec3 k = luck(vec2(lane, n));
+	if (k.x > (water - 0.25) * 0.95) return vec3(0.0);
+	float u = rising ? 1.0 - y + n : y - n;                 // 0 = the head
+	float bend = sin(m.y * 23.0 + h.z * 9.0) * 0.10 + sin(m.y * 57.0 + h.x * 5.0) * 0.05;
+	float x = fract(m.x * LANES) - 0.5 - (k.y - 0.5) * 0.45 - bend;
+	float head = length(vec2(x, (u - 0.07) / 2.2 * LANES)) / 0.17;
+	float trail = abs(x) / mix(0.10, 0.03, u) ;
+	float in_head = 1.0 - smoothstep(0.75, 1.0, head);
+	float in_trail = (1.0 - smoothstep(0.6, 1.0, trail)) * step(0.07, u) * (1.0 - smoothstep(0.35, 0.95, u)) * 0.75;
+	vec2 slope = in_head > in_trail ? vec2(x / 0.17, (u - 0.07) / 2.2 * LANES / 0.17) : vec2(x / 0.10, 0.0);
+	return vec3(slope, max(in_head, in_trail) * fade);
+}
+
+void fragment() {
+	vec3 n = normalize(v_n);
+	vec3 ax;
+	vec2 m;
+	vec4 d;
+	bool on_pane = false;
+#ifdef PANE
+	on_pane = UV2.x > -1.0;
+	if (on_pane) {
+		m = UV2 * size;
+		d = texture(pane, UV2);
+		ax = vec3(0.0, 0.0, 1.0);
+	} else
+#endif
+	{
+		vec3 a = abs(n);
+		m = a.y > 0.75 ? v_p.zx : (a.x > a.z ? v_p.zy : v_p.xy);
+		ax = a.y > 0.75 || a.x > a.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+		d = vec4(side, 0.0, 0.0, 0.0);
+	}
+	if (max(max(d.r, d.g), max(d.b, d.a)) < 0.004) {
+		discard;
+	}
+	float pixel = length(fwidth(m)) * 0.7;
+	float water = d.r * (1.0 - d.b);
+	// The most wins.
+	vec3 w = drops(m, 62.0, 3.0, water, on_pane, pixel);
+	vec3 fine = drops(m + 0.37, 145.0, 19.0, water * 1.15, on_pane, pixel);
+	if (fine.z > w.z) w = fine;
+#ifdef RICH
+	fine = drops(m + 0.11, 260.0, 47.0, water * 0.9, on_pane, pixel);
+	fine.z *= 0.8;
+	if (fine.z > w.z) w = fine;
+#endif
+	vec3 run = runners(m, water, pixel);
+	if (run.z > w.z) w = run;
+	// So much water that it is one sheet
+	float sheet = smoothstep(0.62, 1.0, water) * 0.85;
+	vec2 wave = vec2(0.0);
+	if (sheet > 0.0) {
+		wave = (texture(detail, m * vec2(3.1, 1.1) + vec2(0.0, flow * 1.3)).xy + texture(detail, m * vec2(7.3, 2.3) + vec2(0.4, flow * 2.9)).xy - 1.0) * 1.6 * sheet;
+	}
+	vec2 slope = w.z > 0.01 ? w.xy : wave;
+	float deep = clamp(dot(w.xy, w.xy), 0.0, 1.0);
+
+	mat3 back = mat3(VIEW_MATRIX) * transpose(mat3(to_car));
+	vec3 vn = normalize(back * n);
+	vec3 vx = normalize(back * ax);
+	vec3 vy = normalize(cross(vx, vn));
+	if (dot(back * vec3(0.0, 1.0, 0.0), vy) < 0.0) vy = -vy;
+	if (vn.z < 0.0) vn = -vn;
+
+	// A drop is a lens: it shows what is behind it upside down, dark at its rim.
+	float wet = max(w.z, sheet * 0.5);
+	vec3 seen;
+	float a;
+#ifdef RICH
+	vec2 lens = (vx.xy * slope.x + vy.xy * slope.y) * vec2(1.0, -1.0) * (w.z > 0.01 ? 0.085 : 0.018);
+	lens.x *= VIEWPORT_SIZE.y / VIEWPORT_SIZE.x;
+	seen = textureLod(screen, clamp(SCREEN_UV - lens, vec2(0.002), vec2(0.998)), w.z > 0.01 ? 0.0 : 1.5 * sheet).rgb * mix(1.04, 0.62, deep * deep * w.z);
+	seen += weather_low.rgb * 0.05 * (1.0 - deep) * light;
+	a = max(w.z * 0.96, sheet * 0.75);
+#else
+	float up = clamp(0.5 - slope.y * 0.75, 0.0, 1.0);
+	seen = mix(weather_low.rgb * vec3(0.40, 0.41, 0.42), mix(weather_low.rgb, weather_top.rgb, 0.2) * 1.12, smoothstep(0.20, 0.80, up)) * light;
+	seen *= mix(1.0, 0.62, deep * deep);
+	a = max(w.z * mix(0.30, 0.62, deep), sheet * 0.24);
+#endif
+	// Too far to tell the drops apart: a grey veil.
+	float veil = water * 0.16 * smoothstep(0.004, 0.012, pixel);
+	a = max(a, veil);
+	vec3 glow = seen;
+	vec3 paint = vec3(0.0);
+	float rough = 0.06;
+
+#ifdef PANE
+	if (on_pane) {
+		vec3 rub = texture(detail, m * 2.1).rgb;
+		vec3 broad = texture(detail, m * vec2(0.55, 0.38)).rgb;
+		// Strokes of the blade
+		float stroke = 0.5;
+		for (int i = 0; i < 4; i++) {
+			vec2 q = m - wiper[i].xy;
+			float r = length(q);
+			if (wiper[i].w > 0.0 && r > wiper[i].z && r < wiper[i].w) stroke = texture(detail, vec2(r * 9.0, 0.37 + float(i) * 0.21 + atan(q.y, q.x) * 0.03)).b;
+		}
+		if (d.a > 0.01) {
+			float film = d.a * (0.05 + 0.24 * smoothstep(0.35, 0.8, stroke)) + 0.34 * smoothstep(0.75, 1.0, d.a) * smoothstep(0.35, 0.75, rub.b);
+			film *= 1.0 - w.z;
+			glow = mix(glow, weather_low.rgb * 0.92 * light, film / max(film + a, 0.001));
+			a = 1.0 - (1.0 - a) * (1.0 - film);
+		}
+		if (d.g > 0.01) {
+			float rank = clamp((broad.b * 0.5 + rub.b * 0.5 - 0.22) * 1.9, 0.0, 1.0);
+			float smear = clamp(d.g * (0.35 + 1.1 * stroke), 0.0, 1.0);
+			float lump = smoothstep(rank - 0.10, rank + 0.10, d.g * 1.22 - 0.10);
+			float mud = max(lump * 0.97, 0.66 * smoothstep(0.0, 0.6, smear));
+			vec3 earth = texture(mud_albedo, m * 0.7).rgb * vec3(0.92, 0.75, 0.60) * mix(1.45, 0.55 + 0.75 * rub.b, lump);
+			paint = mix(paint, earth, mud);
+			glow *= 1.0 - mud;
+			a = 1.0 - (1.0 - a) * (1.0 - mud);
+			paint /= max(a, 0.001);
+			rough = mix(rough, 0.8, mud);
+		}
+		if (d.b > 0.01) {
+			float rank = clamp((broad.b * 0.35 + rub.b * 0.65 - 0.2) * 1.8, 0.0, 1.0);
+			float snow = max(smoothstep(rank - 0.16, rank + 0.16, d.b * 1.35 - 0.12) * 0.97, 0.42 * smoothstep(0.0, 0.6, d.b));
+			paint = mix(paint, vec3(0.80, 0.84, 0.90) * (0.88 + 0.2 * rub.b), snow);
+			// From inside some daylight comes through.
+			glow = mix(glow, weather_low.rgb * 0.16 * light, snow);
+			a = 1.0 - (1.0 - a) * (1.0 - snow);
+			rough = mix(rough, 0.9, snow);
+		}
+	}
+#endif
+	if (a < 0.004) {
+		discard;
+	}
+	ALBEDO = paint;
+	EMISSION = glow;
+	ALPHA = clamp(a, 0.0, 1.0);
+	NORMAL = normalize(vn + (vx * slope.x + vy * slope.y) * 0.55 * step(0.01, wet));
+	ROUGHNESS = rough;
+	SPECULAR = mix(0.0, 0.5, wet);
+}
+"""
+
+var main: Node
+var _shaders := {}
+var _textures := {}
+var _drying := {}               # slot root -> drops on the windows of a vehicle that has no ;rixof_windscreen
+
+
+func _init(m: Node) -> void:
+	main = m
+
+
+## After the dirt was laid over the vehicles, once per frame.
+func update() -> void:
+	var sim = main.sim_node
+	var slots: Array = main.vehicle_slots
+	var count := mini(slots.size(), sim.get_vehicle_count())
+	var active: int = sim.get_active_vehicle_index()
+	var dt: float = main.get_process_delta_time() * main.world_rate()
+	var near := []
+	for i in count:
+		var slot: Dictionary = slots[i]
+		var s: Dictionary = main.wipers.state(i)
+		var wet: bool = _any_rain(i, dt) if s.is_empty() else s.side > 0.01 or s.marked
+		if slot.get("traffic_frozen", false) or not wet:
+			_off(slot)
+			continue
+		var at: Vector3 = sim.get_vehicle_position_for(i)
+		var far: float = main.camera.global_position.distance_to(at)
+		if far > NEAR and i != active:
+			_off(slot)
+			continue
+		near.append([far if i != active else -1.0, i, s])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for k in near.size():
+		if k < (MAX_CARS if main.gfx_preset >= 1 else 1):
+			_on(near[k][1], slots[near[k][1]], near[k][2])
+		else:
+			_off(slots[near[k][1]])
+
+
+## Vehicles that name no windscreen still get wet.
+func _any_rain(i: int, dt: float) -> bool:
+	var root: Variant = main.vehicle_slots[i].get("root")
+	var wet: float = _drying.get(root, 0.0)
+	var r: float = main.weather.rain() * main.sim_node.get_open_sky_for(i) if main.weather.rain() > 0.0 else 0.0
+	wet = move_toward(wet, minf(1.0, 0.25 + r), dt * (0.03 + 0.2 * r)) if r > 0.0 else maxf(0.0, wet - dt * 0.02)
+	if wet > 0.0:
+		_drying[root] = wet
+	else:
+		_drying.erase(root)
+	return wet > 0.01
+
+
+func _rich() -> bool:
+	return int(main.gfx_preset) >= 2 and not OS.has_feature("mobile")
+
+
+func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
+	var pose: Transform3D = main.sim_node.get_cabin_for(i).get("to_car", Transform3D())
+	if pose == Transform3D():
+		return
+	var g: Dictionary = slot.get_or_add("glass", {"rev": -1, "flow": 0.0, "rising": false})
+	var rich := _rich()
+	if g.get("rich") != rich:
+		_off(slot)
+		g.rich = rich
+		g.pane = _material("PANE" + ("\n#define RICH" if rich else ""))
+		g.other = _material("RICH" if rich else "")
+		g.windows = []
+		var info: Dictionary = main.sim_node.get_windscreen_info_for(i)
+		g.part = int(info.get("part", -1))
+		g.pane.set_shader_parameter("size", info.get("size", Vector2.ONE))
+		g.pane.set_shader_parameter("mud_albedo", _textures.mud_albedo)
+		g.pane.set_shader_parameter("wiper", _wiped(info))
+		g.has_map = not info.is_empty()
+	if not s.is_empty() and g.has_map:
+		if g.rev != s.rev:
+			g.rev = s.rev
+			var img: Image = main.sim_node.get_windscreen_image_for(i)
+			if g.has("tex"):
+				g.tex.update(img)
+			else:
+				g.tex = ImageTexture.create_from_image(img)
+		g.pane.set_shader_parameter("pane", g.tex)
+		if s.flow != g.flow:
+			g.rising = s.flow < g.flow and g.flow - s.flow < 10.0
+			g.flow = s.flow
+	var light := _light()
+	for m: ShaderMaterial in [g.pane, g.other]:
+		m.set_shader_parameter("to_car", pose)
+		m.set_shader_parameter("side", s.get("side", _drying.get(slot.get("root"), 0.0)))
+		m.set_shader_parameter("flow", s.get("flow", 0.0))
+		m.set_shader_parameter("rising", g.rising)
+		m.set_shader_parameter("light", light)
+	_cover(slot, g)
+
+
+## Pivot and reach of every wiper on the pane, for the lines a blade leaves.
+static func _wiped(info: Dictionary) -> PackedVector4Array:
+	var out := PackedVector4Array()
+	out.resize(4)
+	var k := 0
+	for w: Dictionary in info.get("wipers", []):
+		if k < 4:
+			var t: float = deg_to_rad(w.tilt)
+			var tip := Vector2(w.arm + 0.5 * w.blade * cos(t), 0.5 * w.blade * sin(t))
+			var heel := Vector2(w.arm - 0.5 * w.blade * cos(t), 0.5 * w.blade * sin(t))
+			out[k] = Vector4(w.at.x, w.at.y, minf(tip.length(), heel.length()), maxf(tip.length(), heel.length()))
+		k += 1
+	return out
+
+
+## The sky colours are those of the day; at night the drops only have what light there is.
+func _light() -> float:
+	return 1.0 + main.weather._flash * 0.8
+
+
+func _windows(slot: Dictionary, g: Dictionary) -> Array:
+	if g.windows.is_empty():
+		for mi: MeshInstance3D in slot.get("flex_instances", []):
+			if main._dirt.is_window(mi):
+				g.windows.append(mi)
+	return g.windows
+
+
+## The dirt of the car lies on the same meshes: then this is its second pass.
+func _cover(slot: Dictionary, g: Dictionary) -> void:
+	var parts: Array = slot.get("flex_instances", [])
+	var d: Dictionary = slot.get("dirt", {})
+	for mi: MeshInstance3D in _windows(slot, g):
+		if not is_instance_valid(mi):
+			g.windows = []
+			return
+		var mine: ShaderMaterial = g.pane if g.has_map and g.part >= 0 and g.part < parts.size() and parts[g.part] == mi else g.other
+		var under := mi.material_overlay as ShaderMaterial
+		if not d.is_empty() and under != null and (under == d.get("glass") or under == d.get("pane")):
+			if under.next_pass != mine:
+				under.next_pass = mine
+				under.set_shader_parameter("split", mine == g.pane)
+		elif under != mine:
+			mi.material_overlay = mine
+	g.on = true
+
+
+func _off(slot: Dictionary) -> void:
+	var g: Dictionary = slot.get("glass", {})
+	if not g.get("on", false):
+		return
+	g.on = false
+	for mi in g.windows:
+		if is_instance_valid(mi) and mi.material_overlay in [g.pane, g.other]:
+			mi.material_overlay = null
+	var d: Dictionary = slot.get("dirt", {})
+	for k: String in ["glass", "pane"]:
+		if d.has(k):
+			d[k].next_pass = null
+			d[k].set_shader_parameter("split", false)
+
+
+func _material(defines: String) -> ShaderMaterial:
+	if _textures.is_empty():
+		_textures = {"mud_albedo": load("res://assets/effects/mud_albedo.jpg"), "detail": load("res://assets/effects/mud_detail.jpg")}
+	if not _shaders.has(defines):
+		var sh := Shader.new()
+		sh.code = ("" if defines.is_empty() else "#define " + defines + "\n") + SHADER
+		_shaders[defines] = sh
+	var m := ShaderMaterial.new()
+	m.shader = _shaders[defines]
+	m.render_priority = VehicleDirt.PRIORITY + 1
+	m.set_shader_parameter("detail", _textures.detail)
+	return m

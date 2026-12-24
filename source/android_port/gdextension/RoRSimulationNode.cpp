@@ -892,6 +892,9 @@ Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
     out["size"] = Vector2(w.Width(), w.Height());
     out["washer"] = w.HasWasher();
     out["nozzles"] = w.NozzleCount();
+    PackedByteArray drawn;
+    for (int i = 0; i < w.NozzleCount(); ++i) drawn.push_back(w.NozzleDrawn(i));
+    out["nozzles_drawn"] = drawn;
     out["points"] = RoR::Windscreen::POINTS;
     out["coverage"] = w.Coverage();
     PackedByteArray mask;
@@ -907,14 +910,17 @@ Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
     {
         const auto& d = w.Definition(i);
         Dictionary e;
-        e["arm"] = d.arm; e["blade"] = d.blade; e["park"] = d.park; e["sweep"] = d.sweep; e["flat"] = d.style == 1;
+        e["arm"] = d.arm; e["blade"] = d.blade; e["park"] = d.park; e["sweep"] = d.sweep; e["tilt"] = d.tilt; e["flat"] = d.style == 1;
+        const auto at = w.Pivot(i);
+        e["at"] = Vector2(at.x, at.y);
         wipers.append(e);
     }
     out["wipers"] = wipers;
     return out;
 }
 
-/// revision of the picture, mode, phase of the stroke (0 = parked), pressure of the washer, how dry the blades rub, 1 = moving
+/// revision of the picture, mode, phase of the stroke (0 = parked), pressure of the washer, how dry the blades rub, 1 = moving,
+/// how far the drops have run down (m), drops on the other windows, 1 = something lies on the glass
 PackedFloat32Array RoRSimulationNode::get_windscreen_state_for(int actor_idx) const
 {
     sync_step();
@@ -923,7 +929,7 @@ PackedFloat32Array RoRSimulationNode::get_windscreen_state_for(int actor_idx) co
     const auto* a = m_world.GetActorAt(actor_idx);
     const RoR::Windscreen* w = view ? view->glass.get() : a ? a->ar_windscreen.get() : nullptr;
     if (!w) return out;
-    for (float v : { static_cast<float>(w->Revision() & 0xFFFFFFu), static_cast<float>(w->GetMode()), w->Phase(), w->Spray(), w->Scrape(), w->Moving() ? 1.f : 0.f }) out.push_back(v);
+    for (float v : { static_cast<float>(w->Revision() & 0xFFFFFFu), static_cast<float>(w->GetMode()), w->Phase(), w->Spray(), w->Scrape(), w->Moving() ? 1.f : 0.f, w->Flow(), w->SideWet(), w->Idle() ? 0.f : 1.f }) out.push_back(v);
     return out;
 }
 
@@ -941,7 +947,7 @@ Ref<Image> RoRSimulationNode::get_windscreen_image_for(int actor_idx) const
     return Image::create_from_data(RoR::Windscreen::W, RoR::Windscreen::H, false, Image::FORMAT_RGBA8, d);
 }
 
-/// Per wiper its pivot, the normal of the glass there, places along the blade and the normals there; world coordinates.
+/// Per wiper its pivot in the world, the normal of the glass there, places along the blade seen from the pivot and the normals there.
 PackedVector3Array RoRSimulationNode::get_wiper_poses_for(int actor_idx) const
 {
     sync_step();

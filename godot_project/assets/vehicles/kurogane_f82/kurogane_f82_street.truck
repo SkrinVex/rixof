@@ -10,7 +10,13 @@ guid 82820000-rixof-kurogane-f82-street
 
 ; Rixof extras (comments for RoR)
 ;rixof_cabin_light #fff0d8
+; Windscreen: wipers (pivot, arm, blade, parked angle, sweep) and washer nozzles, see docs/TRUCK_EXTENSIONS.md
 ;rixof_windscreen kurogane_f82_carbody__windows_glass.mesh
+;rixof_wiper -0.835 0.891 0.589, 0.47, 0.59, 5, 82, flat
+;rixof_wiper -0.878 0.877 0.114, 0.535, 0.43, 13, 82, flat
+;rixof_washer -0.925 0.955 0.300 hidden
+;rixof_washer -0.925 0.955 -0.220 hidden
+;rixof_cut kurogane_f82_carbody__trim.mesh -0.93 0.86 -0.66 -0.70 0.98 0.62
 ;rixof_exhaust 2.468 0.293 0.381, 2.468 0.293 0.293, 2.468 0.293 -0.293, 2.468 0.293 -0.381
 ;rixof_parking_sensors front rear
 ;rixof_ignition_glow kurogane_f82_angel_ref 1.7 front, kurogane_f82_screen 0.75, kurogane_f82_climate 0.55

@@ -507,6 +507,8 @@ private:
             const float p0 = l->looks.wipe.phase, p1 = m.phase + (m.phase < p0 ? 1.f : 0.f);
             m.phase = std::fmod(p0 + (p1 - p0) * u, 1.f);
             m.spray = l->looks.wipe.spray + (m.spray - l->looks.wipe.spray) * u;
+            m.flow = l->looks.wipe.flow + (m.flow - l->looks.wipe.flow) * u;
+            m.side = l->looks.wipe.side + (m.side - l->looks.wipe.side) * u;
             it->w->Follow(m, float(t - it->time));
             it->time = t;
         }

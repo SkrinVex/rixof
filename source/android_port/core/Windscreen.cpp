@@ -12,6 +12,7 @@ using Ogre::Vector3;
 
 namespace {
 constexpr float RAD = 0.01745329252f;
+constexpr float STEADY = 0.76f, QUICK = 1.12f;      // strokes there and back per second
 
 float Hash(uint32_t n)
 {
@@ -77,10 +78,9 @@ void CutPieces(const Actor& a, FlexBodyInstance& fb)
             const Vector3 q = p[i] - shift;
             if (q.x < c.lo.x || q.y < c.lo.y || q.z < c.lo.z || q.x > c.hi.x || q.y > c.hi.y || q.z > c.hi.z) stays[piece[i]] = 1;
         }
-        std::vector<uint32_t> left;
-        for (size_t t = 0; t + 2 < idx.size(); t += 3)
-            if (stays[piece[idx[t]]]) left.insert(left.end(), { idx[t], idx[t + 1], idx[t + 2] });
-        if (left.size() != idx.size()) fb.SetIndices(std::move(left));
+        std::vector<uint8_t> keep(idx.size() / 3);
+        for (size_t t = 0; t < keep.size(); ++t) keep[t] = stays[piece[idx[3 * t]]];
+        if (std::find(keep.begin(), keep.end(), 0) != keep.end()) fb.KeepTriangles(keep);
     }
 }
 
@@ -175,7 +175,6 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
 
     // Two sheets for one pane: the blades run on the outer one.
     std::vector<uint32_t> tris;
-    float facing = 0.f;
     for (size_t t = 0; t + 2 < idx.size(); t += 3)
     {
         if (!chosen[idx[t]]) continue;
@@ -215,10 +214,7 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     for (uint32_t i : tris) w->m_flat.push_back(flat[i]);
     for (int q = 0; q < W * H; ++q)
         if (w->m_on[q])
-        {
             w->m_list.push_back(static_cast<uint16_t>(q));
-            facing += fb.GetNormals()[tris[3 * w->m_cells[q].tri]].dotProduct(fb.GetNormals()[tris[0]]);
-        }
     if (w->m_list.size() < 200) return nullptr;
     // Around the glass the nearest of it, for blades that lie half on the rubber.
     std::vector<uint16_t> ring = w->m_list, next;
@@ -246,23 +242,38 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     {
         const auto& M = fb.GetFrameBasis();
         BodyDirt::Pose now;
-        Vector3 sum(0, 0, 0);
-        for (uint32_t i : tris) sum += M * fb.GetNormals()[i];
+        w->m_flip.assign(tris.size() / 3, 1);
         if (BodyDirt::PoseOf(a, now))
-            w->m_flip = sum.dotProduct(now.along * w->m_n.x + now.up * w->m_n.y + now.side * w->m_n.z) < 0.f ? -1.f : 1.f;
+        {
+            const Vector3 out = now.along * w->m_n.x + now.up * w->m_n.y + now.side * w->m_n.z;
+            for (size_t t = 0; t < w->m_flip.size(); ++t)
+                if (out.dotProduct(M * (fb.GetNormals()[tris[3 * t]] + fb.GetNormals()[tris[3 * t + 1]] + fb.GetNormals()[tris[3 * t + 2]])) < 0.f) w->m_flip[t] = -1;
+        }
     }
     fb.SetUV2s(std::move(uv2));
 
     w->m_reached.assign(W * H, 0);
     const Vector3 zero = w->m_center - w->m_u * (w->m_w * 0.5f) - w->m_v * (w->m_h * 0.5f);
     const Vector3 shift = FileShift(a);
+    // What is mounted on the body goes with the nearest spot of the glass.
+    const auto mount = [&](const Vector3& at) {
+        Mount m;
+        m.u = std::clamp((at - zero).dotProduct(w->m_u), 0.f, w->m_w);
+        m.v = std::clamp((at - zero).dotProduct(w->m_v), 0.f, w->m_h);
+        uint32_t k[3];
+        float s, t;
+        w->Spot(m.u, m.v, k, s, t);
+        m.off = at - (p[k[0]] * (1.f - s - t) + p[k[1]] * s + p[k[2]] * t);
+        return m;
+    };
     for (const WiperDef& d : def.wipers)
     {
         if (w->m_wipers.size() >= MAX_WIPERS || d.blade < 0.05f || std::fabs(d.sweep) < 5.f) continue;
         Wiper q;
         q.def = d;
-        const Vector3 at = rest.ToLocal(d.pivot + shift) - zero;
-        q.u = at.dotProduct(w->m_u); q.v = at.dotProduct(w->m_v); q.rise = at.dotProduct(w->m_n);
+        const Vector3 at = rest.ToLocal(d.pivot + shift);
+        q.u = (at - zero).dotProduct(w->m_u); q.v = (at - zero).dotProduct(w->m_v);
+        q.mount = mount(at);
         const float turn = d.sweep > 0.f ? 1.f : -1.f;
         for (uint16_t cell : w->m_list)
         {
@@ -286,13 +297,15 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
         std::sort(q.reach.begin(), q.reach.end(), [](const Reach& l, const Reach& r) { return l.at < r.at; });
         w->m_wipers.push_back(std::move(q));
     }
-    for (const Vector3& nozzle : def.nozzles)
+    for (const WindscreenDef::Nozzle& nozzle : def.nozzles)
     {
         if (w->m_nozzles.size() >= MAX_JETS) break;
-        const Vector3 at = rest.ToLocal(nozzle + shift) - zero;
-        w->m_nozzles.push_back(Vector3(at.dotProduct(w->m_u), at.dotProduct(w->m_v), at.dotProduct(w->m_n)));
+        w->m_drawn.push_back(!nozzle.hidden);
+        const Vector3 at = rest.ToLocal(nozzle.at + shift);
+        const float u = (at - zero).dotProduct(w->m_u);
+        w->m_nozzles.push_back(mount(at));
         // Upper half of the glass, a little to the outside of the nozzle.
-        w->m_hits.push_back(Vector2(std::clamp(w->m_nozzles.back().x + (w->m_nozzles.back().x - w->m_w * 0.5f) * 0.25f, w->m_w * 0.12f, w->m_w * 0.88f), w->m_h * 0.62f));
+        w->m_hits.push_back(Vector2(std::clamp(u + (u - w->m_w * 0.5f) * 0.25f, w->m_w * 0.12f, w->m_w * 0.88f), w->m_h * 0.62f));
     }
     for (auto* f : { &w->m_water, &w->m_mud, &w->m_snow, &w->m_film }) f->assign(W * H, 0.f);
     w->m_box.assign(MX * MY, 0.f);
@@ -301,26 +314,42 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
 
 float Windscreen::Stroke(float phase) { return 0.5f - 0.5f * std::cos(phase * 6.2831853f); }
 
-void Windscreen::Glass(const Actor& a, float u, float v, Vector3& pos, Vector3& normal) const
+/// The triangle a place on the pane lies in. Beyond the edge of the glass on in the plane of its last one.
+int Windscreen::Spot(float u, float v, uint32_t k[3], float& s, float& t) const
 {
-    const auto& fb = a.ar_flexbodies[m_part];
     const float cu = std::clamp(u, 0.f, m_w), cv = std::clamp(v, 0.f, m_h);
     const int i = std::min(W - 1, static_cast<int>(cu / m_w * W)), j = std::min(H - 1, static_cast<int>(cv / m_h * H));
     const Cell& c = m_cells[static_cast<size_t>(j) * W + i];
     const Vector2 &A = m_flat[3 * c.tri], &B = m_flat[3 * c.tri + 1], &C = m_flat[3 * c.tri + 2];
     const float det = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
-    float s = ((u - A.x) * (C.y - A.y) - (C.x - A.x) * (v - A.y)) / det;
-    float t = ((B.x - A.x) * (v - A.y) - (u - A.x) * (B.y - A.y)) / det;
-    // Beyond the edge of the glass on in the plane of its last triangle.
-    s = std::clamp(s, -12.f, 12.f); t = std::clamp(t, -12.f, 12.f);
+    s = std::clamp(((u - A.x) * (C.y - A.y) - (C.x - A.x) * (v - A.y)) / det, -12.f, 12.f);
+    t = std::clamp(((B.x - A.x) * (v - A.y) - (u - A.x) * (B.y - A.y)) / det, -12.f, 12.f);
+    for (int n = 0; n < 3; ++n) k[n] = m_tris[3 * c.tri + n];
+    return c.tri;
+}
+
+void Windscreen::Glass(const Actor& a, float u, float v, Vector3& pos, Vector3& normal) const
+{
+    const auto& fb = a.ar_flexbodies[m_part];
+    uint32_t k[3];
+    float s, t;
+    const int tri = Spot(u, v, k, s, t);
     const auto& P = fb.GetPositions();
     const auto& N = fb.GetNormals();
-    const uint32_t k[3] = { m_tris[3 * c.tri], m_tris[3 * c.tri + 1], m_tris[3 * c.tri + 2] };
     const Vector3 at = P[k[0]] * (1.f - s - t) + P[k[1]] * s + P[k[2]] * t;
     const float s1 = std::clamp(s, 0.f, 1.f), t1 = std::clamp(t, 0.f, 1.f - s1);
     const Vector3 n = N[k[0]] * (1.f - s1 - t1) + N[k[1]] * s1 + N[k[2]] * t1;
     pos = fb.GetFrameOrigin() + fb.GetFrameBasis() * at;
-    normal = (fb.GetFrameBasis() * n).normalisedCopy() * m_flip;
+    normal = (fb.GetFrameBasis() * n).normalisedCopy() * static_cast<float>(m_flip[tri]);
+}
+
+Vector3 Windscreen::Mounted(const Actor& a, const Mount& m) const
+{
+    Vector3 p, n;
+    Glass(a, m.u, m.v, p, n);
+    BodyDirt::Pose now;
+    if (BodyDirt::PoseOf(a, now)) p += now.along * m.off.x + now.up * m.off.y + now.side * m.off.z;
+    return p;
 }
 
 void Windscreen::Poses(const Actor& a, std::vector<Vector3>& out) const
@@ -331,12 +360,10 @@ void Windscreen::Poses(const Actor& a, std::vector<Vector3>& out) const
     for (const Wiper& w : m_wipers)
     {
         Vector3 p, n;
-        Glass(a, w.u, w.v, p, n);
-        // The pivot sits on the scuttle, not on the glass.
-        Vector3 q, m;
-        Glass(a, std::clamp(w.u, 0.f, m_w), std::clamp(w.v, 0.f, m_h), q, m);
-        out.push_back(p + n * w.rise);
-        out.push_back(m);
+        Glass(a, w.mount.u, w.mount.v, p, n);
+        const Vector3 pivot = Mounted(a, w.mount);
+        out.push_back(pivot);
+        out.push_back(n);
         const float angle = (w.def.park + w.def.sweep * s) * RAD, lean = angle + w.def.tilt * RAD;
         const float x = w.u + std::cos(angle) * w.def.arm, y = w.v + std::sin(angle) * w.def.arm;
         std::vector<Vector3> normals;
@@ -344,7 +371,7 @@ void Windscreen::Poses(const Actor& a, std::vector<Vector3>& out) const
         {
             const float t = (static_cast<float>(i) / (POINTS - 1) - 0.5f) * w.def.blade;
             Glass(a, x + std::cos(lean) * t, y + std::sin(lean) * t, p, n);
-            out.push_back(p);
+            out.push_back(p - pivot);
             normals.push_back(n);
         }
         out.insert(out.end(), normals.begin(), normals.end());
@@ -357,10 +384,9 @@ void Windscreen::Jets(const Actor& a, float speed, std::vector<Vector3>& out) co
     if (m_part >= static_cast<int>(a.ar_flexbodies.size()) || a.ar_flexbodies[m_part].GetPositions().empty()) return;
     for (size_t i = 0; i < m_nozzles.size(); ++i)
     {
-        Vector3 p, n;
-        Glass(a, m_nozzles[i].x, m_nozzles[i].y, p, n);
-        out.push_back(p + n * m_nozzles[i].z);
+        out.push_back(Mounted(a, m_nozzles[i]));
         const float press = std::clamp(1.f - speed / 60.f, 0.45f, 1.f) * (0.35f + 0.65f * m_spray);
+        Vector3 p, n;
         Glass(a, m_hits[i].x, m_hits[i].y * press, p, n);
         out.push_back(p);
     }
@@ -373,6 +399,7 @@ void Windscreen::Clean()
     m_box_rev = 0;
     m_box_known = true;
     m_busy = false;
+    m_side = 0.f;
     ++m_jumps;
     Changed();
 }
@@ -420,6 +447,15 @@ void Windscreen::TakeMud(const Actor& a)
     }
 }
 
+/// What is not on the map of the pane: drops that run, and the other windows.
+void Windscreen::Run(const Air& air, float dt)
+{
+    m_flow = std::fmod(m_flow + dt * std::clamp((15.f - air.speed) * 0.030f, -0.60f, 0.12f), 1000.f);
+    if (air.under) m_side = 1.f;
+    else if (air.rain > 0.f) m_side += (std::min(1.f, 0.25f + air.rain) - m_side) * std::min(1.f, dt * (0.05f + 0.25f * air.rain));
+    else m_side = std::max(0.f, m_side - dt * 0.011f * (1.f + air.speed / 9.f));
+}
+
 void Windscreen::Fall(const Air& air, float dt)
 {
     if (air.under)
@@ -457,6 +493,15 @@ void Windscreen::Fall(const Air& air, float dt)
     m_busy = any;
 }
 
+/// Only the blades, for traffic: nobody looks through its glass.
+void Windscreen::Swing(float dt)
+{
+    m_moving = m_mode != OFF || m_phase > 0.f;
+    if (!m_moving) return;
+    m_phase += (m_mode == FAST ? QUICK : STEADY) * std::min(dt, 0.1f);
+    if (m_phase >= 1.f) m_phase = m_mode != OFF ? m_phase - 1.f : 0.f;
+}
+
 /// The blades went from one share of their stroke to another: exactly these cells are wiped.
 void Windscreen::Sweep(float from, float to, float dt)
 {
@@ -488,11 +533,13 @@ void Windscreen::Sweep(float from, float to, float dt)
         for (int end = 0; end < 2; ++end)
         {
             if (end == 0 ? !(from > to && lo < 0.02f) : !(to > from && hi > 0.98f)) continue;
-            const float angle = (w.def.park + w.def.sweep * (end ? 1.f : 0.f)) * RAD + (end ? 1.f : -1.f) * (w.def.sweep > 0.f ? 1.f : -1.f) * 0.035f;
+            const float beyond = (end ? 1.f : -1.f) * (w.def.sweep > 0.f ? 1.f : -1.f) * 0.035f;
+            const float angle = (w.def.park + w.def.sweep * (end ? 1.f : 0.f)) * RAD + beyond, lean = angle + w.def.tilt * RAD;
             for (int i = 0; i <= 48; ++i)
             {
-                const float r = w.def.arm + (i / 48.f - 0.5f) * w.def.blade;
-                const int x = static_cast<int>((w.u + std::cos(angle) * r) / m_w * W), y = static_cast<int>((w.v + std::sin(angle) * r) / m_h * H);
+                const float r = (i / 48.f - 0.5f) * w.def.blade;
+                const int x = static_cast<int>((w.u + std::cos(angle) * w.def.arm + std::cos(lean) * r) / m_w * W);
+                const int y = static_cast<int>((w.v + std::sin(angle) * w.def.arm + std::sin(lean) * r) / m_h * H);
                 if (x < 0 || y < 0 || x >= W || y >= H) continue;
                 const size_t q = static_cast<size_t>(y) * W + x;
                 if (!m_on[q]) continue;
@@ -531,6 +578,7 @@ void Windscreen::Step(const Actor& a, const Air& air, bool power, float dt)
 {
     dt = std::min(dt, 0.1f);
     m_air = air;
+    if (air.rain > 0.f || air.under || m_side > 0.f || m_busy) Run(air, dt);
     // Washer
     const bool pumping = m_spray_left > 0.f && power && !m_nozzles.empty();
     if (pumping) { m_spray_left -= dt; m_strokes = 3; }
@@ -551,7 +599,7 @@ void Windscreen::Step(const Actor& a, const Air& air, bool power, float dt)
         }
         if (go)
         {
-            const float rate = m_mode == FAST ? 1.12f : 0.76f;      // strokes there and back per second
+            const float rate = m_mode == FAST ? QUICK : STEADY;
             m_phase += rate * dt;
             m_moving = true;
             if (m_phase >= 1.f)
@@ -587,6 +635,8 @@ void Windscreen::Turn(float before, float dt)
 void Windscreen::Follow(const Moment& m, float dt)
 {
     m_air = { m.rain, m.snow, m.speed, m.under };
+    m_flow = m.flow;
+    m_side = m.side;
     m_spray = m.spray;
     m_mode = m.mode;
     const float before = m_phase;

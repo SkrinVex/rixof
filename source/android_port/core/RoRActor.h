@@ -45,7 +45,8 @@ struct WiperDef {
 struct WindscreenDef {
     std::string mesh;
     std::vector<WiperDef> wipers;
-    std::vector<Ogre::Vector3> nozzles;
+    struct Nozzle { Ogre::Vector3 at; bool hidden = false; };       // hidden: the vehicle shows its own, or none
+    std::vector<Nozzle> nozzles;
 };
 /// ;rixof_cut: the separate pieces of a mesh that lie wholly inside this box are left out, like wipers modelled into the body.
 struct MeshCut {

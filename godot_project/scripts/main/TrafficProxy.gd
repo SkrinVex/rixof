@@ -19,7 +19,7 @@ static func _parts(slot: Dictionary) -> Array:
 	var skip := [slot.get("beam_mesh_inst", null)]
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi.name == "TrafficProxy" or skip.has(mi) or mi.mesh == null or not mi.is_visible_in_tree():
+		if mi.name == "TrafficProxy" or mi.has_meta("no_proxy") or skip.has(mi) or mi.mesh == null or not mi.is_visible_in_tree():
 			continue
 		if mi.mesh.get_surface_count() == 0:
 			continue

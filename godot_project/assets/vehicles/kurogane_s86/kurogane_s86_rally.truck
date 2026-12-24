@@ -1,6 +1,12 @@
 Kurogane S86 Rally AWD
 ;rixof_smooth_body
+; Windscreen: wipers (pivot, arm, blade, parked angle, sweep) and washer nozzles, see docs/TRUCK_EXTENSIONS.md
 ;rixof_windscreen kurogane_s86_carbody_windows_0.mesh
+;rixof_wiper -0.801 0.864 -0.572, 0.385, 0.5, 171, -79, frame
+;rixof_wiper -0.823 0.851 -0.022, 0.385, 0.5, 166, -77, frame
+;rixof_washer -0.955 0.897 0.283 hidden
+;rixof_washer -0.955 0.897 -0.283 hidden
+;rixof_cut kurogane_s86_carbody_trim2_0.mesh -0.91 0.80 -0.64 -0.67 0.94 0.67
 
 author chassis -1 Rixof Team
 author 3d_model -1 Martin Trafas (CC-BY-4.0)

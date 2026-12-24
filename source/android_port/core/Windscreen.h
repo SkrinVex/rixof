@@ -21,7 +21,7 @@ public:
     enum Mode : uint8_t { OFF = 0, PAUSES = 1, SLOW = 2, FAST = 3 };
 
     /// What the replay keeps of one moment. The pane in between is worked out again from the last kept one.
-    struct Moment { float phase = 0.f, spray = 0.f, rain = 0.f, snow = 0.f, speed = 0.f; uint8_t mode = 0; bool under = false, idle = true; uint32_t jumps = 0; };
+    struct Moment { float phase = 0.f, spray = 0.f, rain = 0.f, snow = 0.f, speed = 0.f, flow = 0.f, side = 0.f; uint8_t mode = 0; bool under = false, idle = true; uint32_t jumps = 0; };
     struct Picture { uint32_t id = 0; std::vector<uint8_t> cells; };    // drops, mud, snow, film
 
     /// None when the vehicle names no windscreen or the mesh has none.
@@ -29,6 +29,7 @@ public:
 
     struct Air { float rain = 0.f, snow = 0.f, speed = 0.f; bool under = false; };       // under water
     void Step(const Actor& a, const Air& air, bool power, float dt);
+    void Swing(float dt);
 
     // --- the switch
     void SetMode(int m) { m_mode = static_cast<uint8_t>(m < 0 ? 0 : m > 3 ? 3 : m); }
@@ -41,20 +42,24 @@ public:
     float Phase() const { return m_phase; }
     bool Moving() const { return m_moving; }
     float Scrape() const { return m_scrape; }               // 0..1: how dry the glass under the blades is
+    float Flow() const { return m_flow; }                   // m that the drops have run down; in the wind of driving they go up
+    float SideWet() const { return m_side; }                // 0..1: drops on the other windows
     bool HasWipers() const { return !m_wipers.empty(); }
     bool HasWasher() const { return !m_nozzles.empty(); }
 
     // --- for drawing
     uint32_t Revision() const { return m_revision; }
     void Bytes(uint8_t* rgba) const;                        // W * H * 4
-    /// Per wiper: pivot, normal of the glass at it, POINTS places along the blade, POINTS normals. World coordinates.
+    /// Per wiper: pivot in the world, normal of the glass at it, POINTS places along the blade seen from the pivot, POINTS normals.
     void Poses(const Actor& a, std::vector<Ogre::Vector3>& out) const;
     /// Per nozzle: where it sits and where it hits now
     void Jets(const Actor& a, float speed, std::vector<Ogre::Vector3>& out) const;
     int  Part() const { return m_part; }                    // which flexbody
     int  WiperCount() const { return static_cast<int>(m_wipers.size()); }
     const WiperDef& Definition(int i) const { return m_wipers[static_cast<size_t>(i)].def; }
+    Ogre::Vector2 Pivot(int i) const { return { m_wipers[static_cast<size_t>(i)].u, m_wipers[static_cast<size_t>(i)].v }; }     // on the pane, m
     int  NozzleCount() const { return static_cast<int>(m_nozzles.size()); }
+    bool NozzleDrawn(int i) const { return m_drawn[static_cast<size_t>(i)] != 0; }
     float Coverage() const;                                 // share of the glass the blades reach
     void Mask(uint8_t* cells) const;                        // W * H: 0 = no glass, 1 = glass, 2 = and a blade passes there
     /// The pane in the coordinates of the .truck file: lower left corner as the driver sees it, then across, up the slope, outwards
@@ -70,7 +75,7 @@ public:
     // --- replay, saves, tests
     std::shared_ptr<const Picture> Keep();                  // a picture of now; the same one as long as nothing changes
     void Restore(const Picture* p);                         // none = clean
-    Moment Now() const { return { m_phase, m_spray, m_air.rain, m_air.snow, m_air.speed, m_mode, m_air.under, !m_busy, m_jumps }; }
+    Moment Now() const { return { m_phase, m_spray, m_air.rain, m_air.snow, m_air.speed, m_flow, m_side, m_mode, m_air.under, !m_busy, m_jumps }; }
     /// Goes on from the present state to that moment, dt later. A picture it was kept with comes after it, see Restore().
     void Follow(const Moment& m, float dt);
     void SetPhase(float phase) { m_phase = phase; }
@@ -81,14 +86,18 @@ public:
 private:
     struct Cell { uint16_t tri; float a, b; };              // barycentric, may lie a little outside
     struct Reach { float at; uint16_t cell; float along; }; // which share of the stroke passes it, and where on the blade
-    struct Wiper { WiperDef def; float u = 0.f, v = 0.f, rise = 0.f; std::vector<Reach> reach; };
+    struct Mount { float u = 0.f, v = 0.f; Ogre::Vector3 off; };     // on the body: a spot on the glass and how far from there, as built
+    struct Wiper { WiperDef def; float u = 0.f, v = 0.f; Mount mount; std::vector<Reach> reach; };
     void Fall(const Air& air, float dt);
+    void Run(const Air& air, float dt);
     void Turn(float before, float dt);
     void Changed();
     void Sweep(float from, float to, float dt);
     void Squirt(float dt);
     void TakeMud(const Actor& a);
     void Glass(const Actor& a, float u, float v, Ogre::Vector3& pos, Ogre::Vector3& normal) const;
+    int  Spot(float u, float v, uint32_t k[3], float& s, float& t) const;
+    Ogre::Vector3 Mounted(const Actor& a, const Mount& m) const;
     static float Stroke(float phase);
 
     int m_part = -1;                                        // flexbody
@@ -100,10 +109,11 @@ private:
     std::vector<uint8_t> m_reached;                         // by any blade
     Ogre::Vector3 m_center, m_n, m_u, m_v;
     float m_w = 0.f, m_h = 0.f, m_back = 0.f, m_top = 0.f;
-    float m_flip = 1.f;                                     // the normals of the mesh may point inwards
+    std::vector<int8_t> m_flip;                             // per triangle: the normals of the mesh may point inwards
     std::vector<Wiper> m_wipers;
-    std::vector<Ogre::Vector3> m_nozzles;                   // u, v, height over the pane
+    std::vector<Mount> m_nozzles;
     std::vector<Ogre::Vector2> m_hits;
+    std::vector<uint8_t> m_drawn;
 
     std::vector<float> m_water, m_mud, m_snow, m_film;
     std::vector<float> m_box;                               // the mud of the body where the pane is: MX * MY
@@ -114,7 +124,7 @@ private:
     uint32_t m_jumps = 0;                                   // changes a replay can not work out
 
     uint8_t m_mode = 0;
-    float m_phase = 0.f, m_wait = 0.f, m_spray = 0.f, m_spray_left = 0.f, m_scrape = 0.f;
+    float m_phase = 0.f, m_wait = 0.f, m_spray = 0.f, m_spray_left = 0.f, m_scrape = 0.f, m_flow = 0.f, m_side = 0.f;
     int m_strokes = 0;                                      // still to do after the washer
     bool m_moving = false, m_busy = false;
     Air m_air;

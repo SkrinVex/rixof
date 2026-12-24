@@ -6,7 +6,13 @@ author 3d_model -1 Open 3D Commercial Asset (Debranded for Rixof)
 fileinfo kurogane_k250_stock, 1, 1
 guid k2500000-rixof-kurogane-k250-stock
 ;rixof_cabin_light #ffe0b0
+; Windscreen: wipers (pivot, arm, blade, parked angle, sweep) and washer nozzles, see docs/TRUCK_EXTENSIONS.md
 ;rixof_windscreen kurogane_k250_cab_glass.mesh
+;rixof_wiper -1.511 1.201 0.500, 0.44, 0.56, 8, 84, flat
+;rixof_wiper -1.511 1.201 -0.026, 0.41, 0.5, 11, 81, flat
+;rixof_washer -1.575 1.206 0.270
+;rixof_washer -1.575 1.206 -0.270
+;rixof_cut kurogane_k250_undercarriage.mesh -1.56 1.16 -0.54 -1.48 1.23 0.54
 ;rixof_parking_sensors rear
 
 ; Zones of the panels, see docs/CONFIGURATOR_PARTS.md

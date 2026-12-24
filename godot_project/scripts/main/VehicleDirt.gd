@@ -16,6 +16,9 @@ uniform vec2 amount;
 uniform sampler3D dirt_tex : filter_linear, repeat_disable;              // mud, snow
 uniform vec3 box_size;
 #endif
+#ifdef PANE
+uniform bool split = false;     // the windscreen has its own picture of the mud on it, see GlassRain.gd
+#endif
 varying vec3 v_p;
 varying vec3 v_n;
 varying vec3 v_wn;
@@ -63,6 +66,11 @@ float drops(vec2 uv, float chance) {
 }
 
 void fragment() {
+#ifdef PANE
+	if (split && UV2.x > -1.0) {
+		discard;
+	}
+#endif
 	vec3 wn = normalize(v_wn);
 	vec3 n = normalize(v_n);
 	float outside = dot(wn, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
@@ -201,7 +209,7 @@ func _rich() -> bool:
 
 func _variants() -> Dictionary:
 	var more := "\n#define RICH" if _rich() else ""
-	return {"body": "RICH" if _rich() else "", "glass": "GLASS" + more, "lens": "GLASS\n#define LAMP" + more, "lamp": "LAMP" + more, "wheel": "WHEEL" + more}
+	return {"body": "RICH" if _rich() else "", "glass": "GLASS" + more, "pane": "GLASS\n#define PANE" + more, "lens": "GLASS\n#define LAMP" + more, "lamp": "LAMP" + more, "wheel": "WHEEL" + more}
 
 
 func clean(slot: Dictionary) -> void:
@@ -238,12 +246,13 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		d.rich = rich
 		d.body = _material(variants.body)
 		d.glass = _material(variants.glass)
+		d.pane = _material(variants.pane)
 		d.lens = _material(variants.lens)
 		d.lens.render_priority = 1                      # lenses are nearly opaque: over them, not under
 		d.lamp = _material(variants.lamp)
 		d.looks = {}                                    # which of them a mesh gets
 		d.wheels = []
-	for m: ShaderMaterial in [d.body, d.glass, d.lens, d.lamp]:
+	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.lens, d.lamp]:
 		m.set_shader_parameter("dirt_tex", d.tex)
 	var wheels: PackedByteArray = picture.wheels
 	while d.wheels.size() < wheels.size() / 2:
@@ -291,7 +300,10 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 	if mat != null and bool(mat.get_meta("ror_invisible", false)):
 		return null
 	if main.cabin_items._see_through(mat):
-		return d.lens if _any(LENSES, stem) else d.glass
+		if _any(LENSES, stem):
+			return d.lens
+		var part := int(slot.get("wipers", {}).get("info", {}).get("part", -1))
+		return d.pane if part >= 0 and part < slot.flex_instances.size() and slot.flex_instances[part] == mi else d.glass
 	if not _any(LAMPS, stem) and not slot.get("anim_light_mats", []).any(func(al: Dictionary) -> bool: return al.mat == mat):
 		return d.body
 	# A reflector behind its glass stays clean.
@@ -300,6 +312,14 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 				and lens.get_aabb().grow(0.05).encloses(lens.transform.affine_inverse() * mi.transform * mi.get_aabb()):
 			return null
 	return d.lamp
+
+
+## A window, not a lamp and not the glass of an instrument.
+func is_window(mi: MeshInstance3D) -> bool:
+	var stem := str(mi.get_meta("mesh_stem", "")).to_lower()
+	var mat := mi.material_override
+	return int(mi.get_meta("wheel_idx", -1)) < 0 and not _any(INSIDE, stem) and not _any(LENSES, stem) and mat != null \
+			and not bool(mat.get_meta("ror_invisible", false)) and main.cabin_items._see_through(mat)
 
 
 static func _any(words: Array, stem: String) -> bool:
@@ -319,7 +339,7 @@ func _place(slot: Dictionary, pose: Transform3D) -> void:
 	if d.is_empty():
 		return
 	var scale := Vector3(1.0 / Vector3(pose.basis.x.x, pose.basis.y.x, pose.basis.z.x).length(), 1.0 / Vector3(pose.basis.x.y, pose.basis.y.y, pose.basis.z.y).length(), 1.0 / Vector3(pose.basis.x.z, pose.basis.y.z, pose.basis.z.z).length())
-	for m: ShaderMaterial in [d.body, d.glass, d.lens, d.lamp]:
+	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.lens, d.lamp]:
 		m.set_shader_parameter("to_box", pose)
 		m.set_shader_parameter("box_size", scale)
 	var rims: Array = slot.get("rim_instances", [])

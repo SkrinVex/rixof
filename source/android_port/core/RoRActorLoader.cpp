@@ -846,7 +846,7 @@ bool Actor::LoadFromTruckText(
             const auto num = [&](size_t i, float def) { return i < args.size() ? ParseFloat(args[i], def) : def; };
             if (args.size() < 3) continue;
             const Vector3 at(num(0, 0.f), num(1, 0.f), num(2, 0.f));
-            if (!wiper) { ar_windscreen_def.nozzles.push_back(at); continue; }
+            if (!wiper) { ar_windscreen_def.nozzles.push_back({ at, args.size() > 3 && args[3] == "hidden" }); continue; }
             WiperDef w;
             w.pivot = at;
             w.arm = Math::Clamp(num(3, 0.4f), 0.05f, 2.f);

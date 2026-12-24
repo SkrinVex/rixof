@@ -202,7 +202,7 @@ func _behind_glass(from: Vector3, to: Vector3) -> bool:
 
 func _see_through(mat: Material) -> bool:
 	if mat is ShaderMaterial:
-		return mat.shader == main.flex_glass_shader
+		return mat.shader in [main.flex_glass_shader, main.flex_glass_low, main.flex_panes_low]      # the last two on low presets
 	return mat is BaseMaterial3D and mat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
 
 

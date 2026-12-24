@@ -3528,16 +3528,17 @@ void RoRWorld::RunSubsteps(int numSteps)
     // Their windscreens and wipers
     for (auto& a : m_actors)
     {
-        if (!a || a->m_traffic || !a->ar_windscreen) continue;
+        if (!a || !a->ar_windscreen) continue;
         Windscreen::Air air;
         air.rain = m_weather.rain * a->ar_open_sky;
         air.snow = snowing ? m_weather.snow * a->ar_open_sky : 0.f;
+        const int fits = air.rain > 0.75f ? Windscreen::FAST : air.rain > 0.02f || air.snow > 0.1f ? Windscreen::SLOW : Windscreen::OFF;
+        if (a->m_traffic) { a->ar_windscreen->SetMode(fits); a->ar_windscreen->Swing(batchTime); continue; }
         air.speed = std::max(0.f, a->GetDirection().dotProduct(a->ar_nodes[0].Velocity));
         const auto& box = a->ar_bounding_box;
         air.under = m_has_water && m_water_line > box.getMaximum().y - 0.3f;
         // The switch of a remote driver is not sent: theirs do what the weather asks for.
-        if (a->IsNetworked())
-            a->ar_windscreen->SetMode(air.rain > 0.75f ? Windscreen::FAST : air.rain > 0.02f || air.snow > 0.1f ? Windscreen::SLOW : Windscreen::OFF);
+        if (a->IsNetworked()) a->ar_windscreen->SetMode(fits);
         a->ar_windscreen->Step(*a, air, a->HasIgnitionContact() || a->IsNetworked(), batchTime);
     }
 

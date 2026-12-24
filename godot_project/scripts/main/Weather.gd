@@ -397,7 +397,7 @@ func apply_atmosphere(env: Environment, sun: DirectionalLight3D, day: float) -> 
 	sun.light_color = sun.light_color.lerp(Color(0.86, 0.90, 0.96), veil * 0.7)
 	sun.shadow_opacity = lerpf(1.0, 0.30, veil) * (1.0 - 0.5 * f)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color(0.70, 0.75, 0.82) * (0.25 + 0.75 * day), veil * 0.6)
-	env.ambient_light_energy *= lerpf(1.0, lerpf(1.9, 1.32, day), veil) * lerpf(1.0, gloom, day)
+	env.ambient_light_energy *= lerpf(1.0, lerpf(1.9, 1.65, day), veil) * lerpf(1.0, gloom, day)
 	_ambient = env.ambient_light_energy
 	env.fog_enabled = env.fog_enabled or haze > 0.01
 	var far := env.fog_depth_end
