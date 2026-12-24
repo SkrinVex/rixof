@@ -233,34 +233,36 @@ func cameras() -> void:
 
 
 ## Turned over onto the open side: the driver stays in with the doors shut and falls out with them open.
+## How the car lands is chance, so it is thrown three ways: shut has to hold every time, open has to let go at least once.
 func doors() -> void:
 	for open: bool in [false, true]:
-		load_car("kurogane_e36_street.truck")
-		if open:
-			for p: Dictionary in sim.get_interactive_parts_for(0):
-				if "door" in (str(p.id) + str(p.label)).to_lower():
-					sim.toggle_interactive_part(0, p.id)
-			settle(1500)
-		var pos: Vector3 = sim.get_vehicle_position()
-		var right := sim.get_vehicle_direction().normalized().cross(Vector3.UP)
-		var nodes: Array = sim.get_grabbable_nodes_for(0)
-		var best := 0
-		var reach := -INF
-		for k in nodes.size():
-			var p: Vector3 = nodes[k].pos if nodes[k] is Dictionary else nodes[k]
-			var side := -(p - pos).dot(right) - absf((p - pos).dot(sim.get_vehicle_direction())) * 0.3
-			if side > reach:
-				reach = side
-				best = int(nodes[k].index) if nodes[k] is Dictionary else k
 		var out := false
-		for i in 400:
-			var t := i / 60.0 * 2.4
-			if i < 70:
-				sim.set_node_grab(0, best, pos - right * reach * cos(t) + Vector3(0, 2.6 * sin(minf(t, PI / 2)) + 0.5, 0), 7.0)
-			elif i == 70:
-				sim.clear_node_grab()
-			settle(33)
-			out = out or person().get("ejected", false)
+		for lift: float in [2.0, 2.4, 2.6]:
+			load_car("kurogane_e36_street.truck")
+			if open:
+				for p: Dictionary in sim.get_interactive_parts_for(0):
+					if "door" in (str(p.id) + str(p.label)).to_lower():
+						sim.toggle_interactive_part(0, p.id)
+				settle(1500)
+			var pos: Vector3 = sim.get_vehicle_position()
+			var right := sim.get_vehicle_direction().normalized().cross(Vector3.UP)
+			var nodes: Array = sim.get_grabbable_nodes_for(0)
+			var best := 0
+			var reach := -INF
+			for k in nodes.size():
+				var p: Vector3 = nodes[k].pos if nodes[k] is Dictionary else nodes[k]
+				var side := -(p - pos).dot(right) - absf((p - pos).dot(sim.get_vehicle_direction())) * 0.3
+				if side > reach:
+					reach = side
+					best = int(nodes[k].index) if nodes[k] is Dictionary else k
+			for i in 400:
+				var t := i / 60.0 * 2.4
+				if i < 70:
+					sim.set_node_grab(0, best, pos - right * reach * cos(t) + Vector3(0, lift * sin(minf(t, PI / 2)) + 0.5, 0), 7.0)
+				elif i == 70:
+					sim.clear_node_grab()
+				settle(33)
+				out = out or person().get("ejected", false)
 		check(out == open, "Rolled over with the doors %s: the driver is %s" % ["open" if open else "shut", "out" if out else "in"])
 
 

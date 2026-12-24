@@ -142,24 +142,24 @@ soundsources
 
 nodes
 set_node_defaults -1, 0.65, 0.72, 0.85
-0, -2.2585, 0.3025, 0.3754, l 8.69 ; rail_L0 [crumple_front]
-1, -2.2585, 0.3025, -0.3754, l 8.69 ; rail_R0 [crumple_front]
-2, -1.3070, 0.2425, 0.4265, l 42.61 ; rail_L1 [chassis_core]
-3, -1.3070, 0.2425, -0.4265, l 42.61 ; rail_R1 [chassis_core]
-4, -0.6884, 0.2425, 0.4265, l 22.35 ; rail_L2 [chassis_core]
-5, -0.6884, 0.2425, -0.4265, l 22.35 ; rail_R2 [chassis_core]
-6, 0.1569, 0.2425, 0.4265, l 8.64 ; rail_L3 [chassis_core]
-7, 0.1569, 0.2425, -0.4265, l 8.64 ; rail_R3 [chassis_core]
+0, -2.2585, 0.3025, 0.3754, l 7.98 ; rail_L0 [crumple_front]
+1, -2.2585, 0.3025, -0.3754, l 7.98 ; rail_R0 [crumple_front]
+2, -1.3070, 0.2425, 0.4265, l 39.14 ; rail_L1 [chassis_core]
+3, -1.3070, 0.2425, -0.4265, l 39.14 ; rail_R1 [chassis_core]
+4, -0.6884, 0.2425, 0.4265, l 20.53 ; rail_L2 [chassis_core]
+5, -0.6884, 0.2425, -0.4265, l 20.53 ; rail_R2 [chassis_core]
+6, 0.1569, 0.2425, 0.4265, l 7.94 ; rail_L3 [chassis_core]
+7, 0.1569, 0.2425, -0.4265, l 7.94 ; rail_R3 [chassis_core]
 8, 0.7966, 0.2425, 0.4265, l 4.08 ; rail_L4 [chassis_core]
 9, 0.7966, 0.2425, -0.4265, l 4.08 ; rail_R4 [chassis_core]
 10, 1.1680, 0.2425, 0.4265, l 4.00 ; rail_L5 [chassis_core]
 11, 1.1680, 0.2425, -0.4265, l 4.00 ; rail_R5 [chassis_core]
 12, 2.1791, 0.3025, 0.3754, l 4.19 ; rail_L6 [crumple_rear]
 13, 2.1791, 0.3025, -0.3754, l 4.19 ; rail_R6 [crumple_rear]
-14, -0.6884, 0.2825, 0.8609, l 7.78 ; sill_L2 [cabin_cell]
-15, -0.6884, 0.2825, -0.8609, l 7.78 ; sill_R2 [cabin_cell]
-16, 0.1569, 0.2825, 0.8609, l 5.39 ; sill_L3 [cabin_cell]
-17, 0.1569, 0.2825, -0.8609, l 5.39 ; sill_R3 [cabin_cell]
+14, -0.6884, 0.2825, 0.8609, l 7.15 ; sill_L2 [cabin_cell]
+15, -0.6884, 0.2825, -0.8609, l 7.15 ; sill_R2 [cabin_cell]
+16, 0.1569, 0.2825, 0.8609, l 4.95 ; sill_L3 [cabin_cell]
+17, 0.1569, 0.2825, -0.8609, l 4.95 ; sill_R3 [cabin_cell]
 18, 0.7966, 0.2825, 0.8609, l 4.00 ; sill_L4 [cabin_cell]
 19, 0.7966, 0.2825, -0.8609, l 4.00 ; sill_R4 [cabin_cell]
 20, -2.2585, 0.6143, 0.7494, l 4.19 ; belt_L0 [crumple_front]
@@ -190,24 +190,24 @@ set_node_defaults -1, 0.65, 0.72, 0.85
 45, 0.8895, 1.2032, 0.6480, l 4.19 ; roof_LC [roof_cage]
 46, 0.8895, 1.2032, -0.6480, l 4.19 ; roof_RC [roof_cage]
 47, 0.8895, 1.2332, 0.0000, l 4.19 ; roof_CC [roof_cage]
-48, -1.6366, 0.2989, 0.4265, cl 10.29 ; sub_F_Lf [chassis_core]
-49, -1.0089, 0.2989, 0.4265, cl 10.21 ; sub_F_La [chassis_core]
-50, -1.3070, 0.6709, 0.4265, cl 10.73 ; usub_F_Lm [chassis_core]
-51, -1.6366, 0.6709, 0.4265, cl 10.29 ; usub_F_Lf [chassis_core]
-52, -1.0089, 0.6709, 0.4265, cl 10.21 ; usub_F_La [chassis_core]
-53, -1.6366, 0.2989, -0.4265, cl 10.29 ; sub_F_Rf [chassis_core]
-54, -1.0089, 0.2989, -0.4265, cl 10.21 ; sub_F_Ra [chassis_core]
-55, -1.3070, 0.6709, -0.4265, cl 10.73 ; usub_F_Rm [chassis_core]
-56, -1.6366, 0.6709, -0.4265, cl 10.29 ; usub_F_Rf [chassis_core]
-57, -1.0089, 0.6709, -0.4265, cl 10.21 ; usub_F_Ra [chassis_core]
+48, -1.6366, 0.2989, 0.4265, cl 9.45 ; sub_F_Lf [chassis_core]
+49, -1.0089, 0.2989, 0.4265, cl 9.38 ; sub_F_La [chassis_core]
+50, -1.3070, 0.6709, 0.4265, cl 9.86 ; usub_F_Lm [chassis_core]
+51, -1.6366, 0.6709, 0.4265, cl 9.45 ; usub_F_Lf [chassis_core]
+52, -1.0089, 0.6709, 0.4265, cl 9.38 ; usub_F_La [chassis_core]
+53, -1.6366, 0.2989, -0.4265, cl 9.45 ; sub_F_Rf [chassis_core]
+54, -1.0089, 0.2989, -0.4265, cl 9.38 ; sub_F_Ra [chassis_core]
+55, -1.3070, 0.6709, -0.4265, cl 9.86 ; usub_F_Rm [chassis_core]
+56, -1.6366, 0.6709, -0.4265, cl 9.45 ; usub_F_Rf [chassis_core]
+57, -1.0089, 0.6709, -0.4265, cl 9.38 ; usub_F_Ra [chassis_core]
 58, 0.8358, 0.2989, 0.4265, cl 4.00 ; sub_R_Lf [chassis_core]
 59, 1.4795, 0.2989, 0.4265, cl 4.00 ; sub_R_La [chassis_core]
-60, 1.1680, 0.6709, 0.4265, cl 4.00 ; usub_R_Lm [chassis_core]
+60, 1.1680, 0.6709, 0.4265, cl 16.00 ; usub_R_Lm [chassis_core]
 61, 0.8358, 0.6709, 0.4265, cl 4.00 ; usub_R_Lf [chassis_core]
 62, 1.4795, 0.6709, 0.4265, cl 4.00 ; usub_R_La [chassis_core]
 63, 0.8358, 0.2989, -0.4265, cl 4.00 ; sub_R_Rf [chassis_core]
 64, 1.4795, 0.2989, -0.4265, cl 4.00 ; sub_R_Ra [chassis_core]
-65, 1.1680, 0.6709, -0.4265, cl 4.00 ; usub_R_Rm [chassis_core]
+65, 1.1680, 0.6709, -0.4265, cl 16.00 ; usub_R_Rm [chassis_core]
 66, 0.8358, 0.6709, -0.4265, cl 4.00 ; usub_R_Rf [chassis_core]
 67, 1.4795, 0.6709, -0.4265, cl 4.00 ; usub_R_Ra [chassis_core]
 68, -1.3070, 0.3109, 0.6153, l 6.32 ; wh_FL_in [suspension_upright]
@@ -334,7 +334,7 @@ nodes
 ;crash_cage end
 beams
 ; --- Zone: crumple_front (44 beams) ---
-set_beam_defaults 1450000, 560, 8200, 25000000, 0.02, tracks/beamblack, 0.92
+set_beam_defaults 2900000, 560, 8200, 25000000, 0.02, tracks/beamblack, 0.92
 2, 3, i
 set_beam_defaults_scale 0.220, 1.000, 0.500, 1.000
 set_beam_defaults_scale 0.250, 0.782, 0.480, 1.000
@@ -378,7 +378,7 @@ set_beam_defaults_scale 0.494, 0.920, 1.000, 1.000
 36, 23, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: chassis_core (30 beams) ---
-set_beam_defaults 2400000, 740, 64000, 25000000, 0.02, tracks/beamblack, 0.78
+set_beam_defaults 4800000, 740, 64000, 25000000, 0.02, tracks/beamblack, 0.78
 2, 4, i
 4, 5, i
 5, 3, i
@@ -418,7 +418,7 @@ set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
 19, 11, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: crumple_rear (36 beams) ---
-set_beam_defaults 1450000, 540, 9200, 25000000, 0.02, tracks/beamblack, 0.9
+set_beam_defaults 2900000, 540, 9200, 25000000, 0.02, tracks/beamblack, 0.9
 set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
 set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 set_beam_defaults_scale 0.725, 1.000, 1.000, 1.000
@@ -450,7 +450,7 @@ set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: cabin_cell (75 beams) ---
-set_beam_defaults 2150000, 680, 48000, 25000000, 0.02, tracks/beamblack, 0.8
+set_beam_defaults 4300000, 680, 48000, 25000000, 0.02, tracks/beamblack, 0.8
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
 4, 24, i
 24, 22, i
@@ -576,7 +576,7 @@ set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
 36, 5, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: body_skin (12 beams) ---
-set_beam_defaults 1150000, 420, 10500, 25000000, 0.02, tracks/beamblack, 0.92
+set_beam_defaults 2300000, 420, 10500, 25000000, 0.02, tracks/beamblack, 0.92
 set_beam_defaults_scale 0.519, 1.000, 1.000, 1.000
 14, 26, i
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.000
@@ -603,7 +603,7 @@ set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
 19, 31, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: roof_cage (66 beams) ---
-set_beam_defaults 1750000, 580, 34000, 25000000, 0.02, tracks/beamblack, 0.84
+set_beam_defaults 3500000, 580, 34000, 25000000, 0.02, tracks/beamblack, 0.84
 set_beam_defaults_scale 0.699, 1.000, 1.000, 1.000
 39, 41, i
 40, 41, i
@@ -708,7 +708,7 @@ set_beam_defaults_scale 0.699, 1.000, 0.750, 1.000
 40, 36, i
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: subframe_mount (138 beams) ---
-set_beam_defaults 2300000, 620, 240000, 25000000, 0.02, tracks/beamblack, 0.15
+set_beam_defaults 4600000, 620, 240000, 25000000, 0.02, tracks/beamblack, 0.15
 48, 2, i
 48, 4, i
 48, 3, i
@@ -1024,7 +1024,7 @@ detacher_group -14
 93, 87, i
 detacher_group 0
 ; --- Zone: arb_spring (8 beams) ---
-set_beam_defaults 420000, 620, 480000, 25000000, 0.02, tracks/beamblack, 0.0
+set_beam_defaults 210000, 620, 480000, 25000000, 0.02, tracks/beamblack, 0.0
 set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
 92, 50, i
 92, 55, i
@@ -1045,7 +1045,7 @@ set_beam_defaults_scale 1.000, 1.000, 0.700, 1.000
 set_beam_defaults_scale 0.750, 1.000, 0.600, 1.000
 set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 ; --- Zone: hinge_mount (42 beams) ---
-set_beam_defaults 1750000, 540, 58000, 120000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults 3500000, 540, 58000, 120000, 0.02, tracks/beamblack, 0.65
 set_beam_defaults_scale 0.366, 0.782, 1.000, 1.100
 detacher_group 3
 set_beam_defaults_scale 0.699, 1.000, 1.000, 1.100
@@ -1084,7 +1084,7 @@ set_beam_defaults_scale 0.944, 1.000, 1.000, 1.000
 set_beam_defaults_scale 0.522, 1.000, 1.000, 1.000
 set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
 detacher_group 7
-set_beam_defaults 1750000, 540, 8583, 120000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults 3500000, 540, 8583, 120000, 0.02, tracks/beamblack, 0.65
 set_beam_defaults_scale 0.741, 1.000, 1.000, 0.450
 set_beam_defaults_scale 0.494, 0.920, 1.000, 0.450
 set_beam_defaults_scale 1.000, 1.000, 1.000, 0.450
@@ -1145,7 +1145,7 @@ set_beam_defaults_scale 0.600, 1.000, 0.650, 1.000
 set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
 ; --- Zone: detachable_mount (28 beams) ---
-set_beam_defaults 950000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
+set_beam_defaults 1900000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
 detacher_group 1
 117, 0, i
 117, 20, i
@@ -1190,31 +1190,31 @@ set_beam_defaults_scale 1.000, 1.000, 1.000, 1.000
 128, 38, i
 detacher_group 0
 
-set_beam_defaults 950000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
+set_beam_defaults 1900000, 320, 14000, 800000, 0.02, tracks/beamblack, 0.82
 
 ; --- Zone: hood_articulated_vbuckle ---
 set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
-set_beam_defaults 1250000, 420, 13500, 25000000, 0.02, tracks/beamblack, 0.92
+set_beam_defaults 2500000, 420, 13500, 25000000, 0.02, tracks/beamblack, 0.92
 ; Rear hood panel lattice (94, 139, 95 <-> 96, 97, 98)
 ; Rear hood pyramid apex (101)
 ; Front hood panel lattice (96, 97, 98 <-> 99, 137, 100) — softer front lip for crisp folding
-set_beam_defaults 1150000, 400, 8800, 25000000, 0.02, tracks/beamblack, 0.94
+set_beam_defaults 2300000, 400, 8800, 25000000, 0.02, tracks/beamblack, 0.94
 ; Front hood pyramid apex (138)
 ; Controlled V-buckling crease hinge between rear (101) & front (138) hood halves!
-set_beam_defaults 620000, 260, 4600, 25000000, 0.02, tracks/beamblack, 0.96
+set_beam_defaults 1240000, 260, 4600, 25000000, 0.02, tracks/beamblack, 0.96
 ; Extra center hinge mount (139 -> cowl 36)
-set_beam_defaults 1650000, 480, 58000, 120000, 0.02, tracks/beamblack, 0.65
+set_beam_defaults 3300000, 480, 58000, 120000, 0.02, tracks/beamblack, 0.65
 detacher_group 3
 detacher_group 0
 
 ; --- Zone: headlight_rigid_pods (ZERO stretching spikes on crash!) ---
-set_beam_defaults 1850000, 560, 8583, 25000000, 0.02, tracks/beamblack, 0.05
+set_beam_defaults 3700000, 560, 8583, 25000000, 0.02, tracks/beamblack, 0.05
 
 ; --- Zone: side_door_impact_nodes (142 left, 143 right) ---
-set_beam_defaults 1200000, 420, 12500, 25000000, 0.02, tracks/beamblack, 0.90
+set_beam_defaults 2400000, 420, 12500, 25000000, 0.02, tracks/beamblack, 0.90
 
 ; --- Zone: exhaust_tailpipe (140, 141 rear-left + 144 symmetrical rear-right ballast) ---
-set_beam_defaults 1400000, 460, 6131, 25000000, 0.02, tracks/beamblack, 0.25
+set_beam_defaults 2800000, 460, 6131, 25000000, 0.02, tracks/beamblack, 0.25
 132, 133, i
 132, 10, i
 132, 12, i
@@ -1231,20 +1231,20 @@ set_beam_defaults 1400000, 460, 6131, 25000000, 0.02, tracks/beamblack, 0.25
 136, 10, i
 
 ; the bump stops: steel ones threw the car up again after a landing
-set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
+set_beam_defaults 300000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
 ;crash_cage begin
 beams
 set_beam_defaults_scale 1, 1, 1, 1
 detacher_group 0
 ; --- nose ---
 ; bay 1: 674 kN
-set_beam_defaults 1450000, 520, 161865, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 161865, 25000000, 0.02, tracks/beamblack, 0.60
 0, 137, i
 1, 143, i
-set_beam_defaults 1450000, 520, 74188, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 74188, 25000000, 0.02, tracks/beamblack, 0.60
 20, 138, i
 21, 144, i
-set_beam_defaults 1450000, 520, 11561, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 11561, 25000000, 0.02, tracks/beamblack, 0.60
 34, 153, i
 176, 153, i
 177, 153, i
@@ -1252,7 +1252,7 @@ set_beam_defaults 1450000, 520, 11561, 25000000, 0.02, tracks/beamblack, 0.60
 156, 153, i
 158, 153, i
 160, 153, i
-set_beam_defaults 1450000, 520, 5950, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 5950, 25000000, 0.02, tracks/beamblack, 0.75
 0, 143, i
 0, 138, i
 0, 153, i
@@ -1288,17 +1288,17 @@ set_beam_defaults 1450000, 520, 5950, 25000000, 0.02, tracks/beamblack, 0.75
 160, 138, i
 160, 144, i
 ; bay 2: 2023 kN
-set_beam_defaults 1450000, 520, 485595, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 485595, 25000000, 0.02, tracks/beamblack, 0.60
 137, 2, i
 143, 3, i
-set_beam_defaults 1450000, 520, 222564, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 222564, 25000000, 0.02, tracks/beamblack, 0.60
 138, 22, i
 144, 23, i
-set_beam_defaults 1450000, 520, 80932, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 80932, 25000000, 0.02, tracks/beamblack, 0.60
 153, 35, i
 153, 50, i
 153, 55, i
-set_beam_defaults 1450000, 520, 43356, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 43356, 25000000, 0.02, tracks/beamblack, 0.75
 137, 22, i
 137, 35, i
 137, 50, i
@@ -1314,7 +1314,7 @@ set_beam_defaults 1450000, 520, 43356, 25000000, 0.02, tracks/beamblack, 0.75
 153, 2, i
 153, 3, i
 ; the rows themselves
-set_beam_defaults 1450000, 520, 7725, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 7725, 25000000, 0.02, tracks/beamblack, 0.75
 0, 1, i
 0, 20, i
 0, 21, i
@@ -1370,7 +1370,7 @@ set_beam_defaults 1450000, 520, 7725, 25000000, 0.02, tracks/beamblack, 0.75
 160, 176, i
 160, 177, i
 160, 178, i
-set_beam_defaults 1450000, 520, 11036, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 11036, 25000000, 0.02, tracks/beamblack, 0.75
 137, 143, i
 137, 138, i
 137, 144, i
@@ -1383,18 +1383,18 @@ set_beam_defaults 1450000, 520, 11036, 25000000, 0.02, tracks/beamblack, 0.75
 144, 153, i
 ; --- tail ---
 ; bay 1: 674 kN
-set_beam_defaults 1450000, 520, 161865, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 161865, 25000000, 0.02, tracks/beamblack, 0.60
 12, 141, i
 13, 147, i
-set_beam_defaults 1450000, 520, 74188, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 74188, 25000000, 0.02, tracks/beamblack, 0.60
 32, 142, i
 33, 148, i
-set_beam_defaults 1450000, 520, 20233, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 20233, 25000000, 0.02, tracks/beamblack, 0.60
 38, 155, i
 157, 155, i
 159, 155, i
 161, 155, i
-set_beam_defaults 1450000, 520, 8430, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 8430, 25000000, 0.02, tracks/beamblack, 0.75
 12, 147, i
 12, 142, i
 12, 155, i
@@ -1420,15 +1420,15 @@ set_beam_defaults 1450000, 520, 8430, 25000000, 0.02, tracks/beamblack, 0.75
 161, 147, i
 161, 148, i
 ; bay 2: 910 kN
-set_beam_defaults 1450000, 520, 218517, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 218517, 25000000, 0.02, tracks/beamblack, 0.60
 141, 139, i
 147, 145, i
-set_beam_defaults 1450000, 520, 100153, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 100153, 25000000, 0.02, tracks/beamblack, 0.60
 142, 140, i
 148, 146, i
-set_beam_defaults 1450000, 520, 109258, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 109258, 25000000, 0.02, tracks/beamblack, 0.60
 155, 154, i
-set_beam_defaults 1450000, 520, 19510, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 19510, 25000000, 0.02, tracks/beamblack, 0.75
 141, 145, i
 141, 140, i
 141, 154, i
@@ -1444,17 +1444,17 @@ set_beam_defaults 1450000, 520, 19510, 25000000, 0.02, tracks/beamblack, 0.75
 155, 140, i
 155, 146, i
 ; bay 3: 1229 kN
-set_beam_defaults 1450000, 520, 294998, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 294998, 25000000, 0.02, tracks/beamblack, 0.60
 139, 10, i
 145, 11, i
-set_beam_defaults 1450000, 520, 135207, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 135207, 25000000, 0.02, tracks/beamblack, 0.60
 140, 30, i
 146, 31, i
-set_beam_defaults 1450000, 520, 49166, 25000000, 0.02, tracks/beamblack, 0.60
+set_beam_defaults 2900000, 520, 49166, 25000000, 0.02, tracks/beamblack, 0.60
 154, 37, i
 154, 60, i
 154, 65, i
-set_beam_defaults 1450000, 520, 18437, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 18437, 25000000, 0.02, tracks/beamblack, 0.75
 139, 11, i
 139, 30, i
 139, 37, i
@@ -1476,7 +1476,7 @@ set_beam_defaults 1450000, 520, 18437, 25000000, 0.02, tracks/beamblack, 0.75
 154, 30, i
 154, 31, i
 ; the rows themselves
-set_beam_defaults 1450000, 520, 6867, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 6867, 25000000, 0.02, tracks/beamblack, 0.75
 12, 13, i
 12, 32, i
 12, 33, i
@@ -1505,7 +1505,7 @@ set_beam_defaults 1450000, 520, 6867, 25000000, 0.02, tracks/beamblack, 0.75
 157, 159, i
 157, 161, i
 159, 161, i
-set_beam_defaults 1450000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
 141, 147, i
 141, 142, i
 141, 148, i
@@ -1516,7 +1516,7 @@ set_beam_defaults 1450000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
 142, 148, i
 142, 155, i
 148, 155, i
-set_beam_defaults 1450000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
+set_beam_defaults 2900000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
 139, 145, i
 139, 140, i
 139, 146, i
@@ -1527,7 +1527,7 @@ set_beam_defaults 1450000, 520, 9810, 25000000, 0.02, tracks/beamblack, 0.75
 140, 154, i
 146, 154, i
 ; the lower corners of the wings
-set_beam_defaults 700000, 300, 7357, 25000000, 0.02, tracks/beamblack, 0.70
+set_beam_defaults 1400000, 300, 7357, 25000000, 0.02, tracks/beamblack, 0.70
 149, 138, i
 149, 137, i
 149, 20, i
@@ -1553,14 +1553,14 @@ set_beam_defaults 700000, 300, 7357, 25000000, 0.02, tracks/beamblack, 0.70
 152, 31, i
 152, 64, i
 ; the nose and the tail are pushed in, they do not sag onto the road
-set_beam_defaults 1450000, 520, 49050, 25000000, 0.02, tracks/beamblack, 0.10
+set_beam_defaults 2900000, 520, 49050, 25000000, 0.02, tracks/beamblack, 0.10
 137, 51, i
 143, 56, i
 139, 62, i
 145, 67, i
 ; the bumpers go along with the metal behind them
 detacher_group 0
-set_beam_defaults 700000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
+set_beam_defaults 1400000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
 162, 118, i
 162, 119, i
 162, 121, i
@@ -1568,7 +1568,7 @@ set_beam_defaults 700000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
 162, 117, i
 162, 120, i
 detacher_group 1
-set_beam_defaults 700000, 300, 11036, 800000, 0.02, tracks/beamblack, 0.80
+set_beam_defaults 1400000, 300, 11036, 800000, 0.02, tracks/beamblack, 0.80
 162, 156, i
 162, 158, i
 162, 160, i
@@ -1589,7 +1589,7 @@ set_beam_defaults 700000, 300, 11036, 800000, 0.02, tracks/beamblack, 0.80
 122, 144, i
 119, 178, i
 detacher_group 0
-set_beam_defaults 700000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
+set_beam_defaults 1400000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
 163, 124, i
 163, 125, i
 163, 127, i
@@ -1597,7 +1597,7 @@ set_beam_defaults 700000, 300, 6131, 25000000, 0.02, tracks/beamblack, 0.80
 163, 123, i
 163, 126, i
 detacher_group 2
-set_beam_defaults 700000, 300, 11036, 800000, 0.02, tracks/beamblack, 0.80
+set_beam_defaults 1400000, 300, 11036, 800000, 0.02, tracks/beamblack, 0.80
 163, 157, i
 163, 159, i
 163, 161, i
@@ -1908,13 +1908,13 @@ set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
 shocks2
 ; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
 detacher_group -11
-69, 50, 51597.0, 3433.7, 1.00, 0.80, 51597.0, 5952.1, 0.40, 0.25, 0.360, 0.160, 1.032, i
+69, 50, 51597.0, 5493.9, 1.00, 0.80, 51597.0, 9523.4, 0.40, 0.25, 0.360, 0.160, 1.032, i
 detacher_group -12
-75, 55, 51597.0, 3433.7, 1.00, 0.80, 51597.0, 5952.1, 0.40, 0.25, 0.360, 0.160, 1.032, i
+75, 55, 51597.0, 5493.9, 1.00, 0.80, 51597.0, 9523.4, 0.40, 0.25, 0.360, 0.160, 1.032, i
 detacher_group -13
-81, 60, 33345.0, 2661.8, 1.00, 0.80, 33345.0, 4779.4, 0.40, 0.25, 0.360, 0.160, 1.028, i
+81, 60, 33345.0, 4258.9, 1.00, 0.80, 33345.0, 7647.0, 0.40, 0.25, 0.360, 0.160, 1.028, i
 detacher_group -14
-87, 65, 33345.0, 2661.8, 1.00, 0.80, 33345.0, 4779.4, 0.40, 0.25, 0.360, 0.160, 1.028, i
+87, 65, 33345.0, 4258.9, 1.00, 0.80, 33345.0, 7647.0, 0.40, 0.25, 0.360, 0.160, 1.028, i
 detacher_group 0
 
 shocks
@@ -1978,8 +1978,8 @@ set_node_defaults -1, 0.95, 0.9, 0.9
 0.3080, 0.2320, 0.2150, 14, 68, 70, 9999, 4, 0, 0, 22.0, 76000.0, 740.0, l, kurogane_s13_wheel.mesh kurogane_s13_wheelband
 0.3080, 0.2320, 0.2150, 14, 76, 74, 9999, 4, 0, 1, 22.0, 76000.0, 740.0, r, kurogane_s13_wheel.mesh kurogane_s13_wheelband
 set_node_defaults -1, 1.80, 0.9, 0.9
-0.3080, 0.2320, 0.2150, 14, 80, 82, 9999, 1, 1, 12, 22.0, 76000.0, 740.0, l, kurogane_s13_wheel.mesh kurogane_s13_wheelband
-0.3080, 0.2320, 0.2150, 14, 88, 86, 9999, 1, 1, 13, 22.0, 76000.0, 740.0, r, kurogane_s13_wheel.mesh kurogane_s13_wheelband
+0.3080, 0.2320, 0.2150, 14, 80, 82, 9999, 1, 1, 8, 22.0, 90000.0, 1500.0, l, kurogane_s13_wheel.mesh kurogane_s13_wheelband
+0.3080, 0.2320, 0.2150, 14, 88, 86, 9999, 1, 1, 9, 22.0, 90000.0, 1500.0, r, kurogane_s13_wheel.mesh kurogane_s13_wheelband
 set_node_defaults -1, -1, -1, -1
 
 axles
@@ -2440,6 +2440,7 @@ materialflarebindings
 position_nodes
 include 0-47
 
+; drift_calm: applied
 end
 
 occupants

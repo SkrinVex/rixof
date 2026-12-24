@@ -89,24 +89,24 @@ soundsources
 
 nodes
 set_node_defaults -1, 0.65, 0.72, 0.85
-0, -2.0700, 0.3025, 0.3890, l 5.81 ; rail_L0 [crumple_front]
-1, -2.0700, 0.3025, -0.3890, l 5.81 ; rail_R0 [crumple_front]
-2, -1.2439, 0.2425, 0.4420, l 29.50 ; rail_L1 [chassis_core]
-3, -1.2439, 0.2425, -0.4420, l 29.50 ; rail_R1 [chassis_core]
-4, -0.6477, 0.2425, 0.4420, l 18.69 ; rail_L2 [chassis_core]
-5, -0.6477, 0.2425, -0.4420, l 18.69 ; rail_R2 [chassis_core]
-6, 0.2109, 0.2425, 0.4420, l 9.05 ; rail_L3 [chassis_core]
-7, 0.2109, 0.2425, -0.4420, l 9.05 ; rail_R3 [chassis_core]
+0, -2.0700, 0.3025, 0.3890, l 5.18 ; rail_L0 [crumple_front]
+1, -2.0700, 0.3025, -0.3890, l 5.18 ; rail_R0 [crumple_front]
+2, -1.2439, 0.2425, 0.4420, l 26.32 ; rail_L1 [chassis_core]
+3, -1.2439, 0.2425, -0.4420, l 26.32 ; rail_R1 [chassis_core]
+4, -0.6477, 0.2425, 0.4420, l 16.67 ; rail_L2 [chassis_core]
+5, -0.6477, 0.2425, -0.4420, l 16.67 ; rail_R2 [chassis_core]
+6, 0.2109, 0.2425, 0.4420, l 8.07 ; rail_L3 [chassis_core]
+7, 0.2109, 0.2425, -0.4420, l 8.07 ; rail_R3 [chassis_core]
 8, 0.8211, 0.2425, 0.4420, l 4.79 ; rail_L4 [chassis_core]
 9, 0.8211, 0.2425, -0.4420, l 4.79 ; rail_R4 [chassis_core]
 10, 1.1411, 0.2425, 0.4420, l 4.00 ; rail_L5 [chassis_core]
 11, 1.1411, 0.2425, -0.4420, l 4.00 ; rail_R5 [chassis_core]
 12, 2.0700, 0.3025, 0.3890, l 3.58 ; rail_L6 [crumple_rear]
 13, 2.0700, 0.3025, -0.3890, l 3.58 ; rail_R6 [crumple_rear]
-14, -0.6477, 0.2825, 0.8921, l 6.59 ; sill_L2 [cabin_cell]
-15, -0.6477, 0.2825, -0.8921, l 6.59 ; sill_R2 [cabin_cell]
-16, 0.2109, 0.2825, 0.8921, l 5.73 ; sill_L3 [cabin_cell]
-17, 0.2109, 0.2825, -0.8921, l 5.73 ; sill_R3 [cabin_cell]
+14, -0.6477, 0.2825, 0.8921, l 5.88 ; sill_L2 [cabin_cell]
+15, -0.6477, 0.2825, -0.8921, l 5.88 ; sill_R2 [cabin_cell]
+16, 0.2109, 0.2825, 0.8921, l 5.11 ; sill_L3 [cabin_cell]
+17, 0.2109, 0.2825, -0.8921, l 5.11 ; sill_R3 [cabin_cell]
 18, 0.8211, 0.2825, 0.8921, l 4.44 ; sill_L4 [cabin_cell]
 19, 0.8211, 0.2825, -0.8921, l 4.44 ; sill_R4 [cabin_cell]
 20, -2.0700, 0.6143, 0.7766, l 3.58 ; belt_L0 [crumple_front]
@@ -137,24 +137,24 @@ set_node_defaults -1, 0.65, 0.72, 0.85
 45, 0.9011, 1.2032, 0.6715, l 3.58 ; roof_LC [roof_cage]
 46, 0.9011, 1.2032, -0.6715, l 3.58 ; roof_RC [roof_cage]
 47, 0.9011, 1.2332, 0.0000, l 3.58 ; roof_CC [roof_cage]
-48, -1.5301, 0.2989, 0.4420, cl 6.48 ; sub_F_Lf [chassis_core]
-49, -0.9577, 0.2989, 0.4420, cl 7.77 ; sub_F_La [chassis_core]
-50, -1.2439, 0.6709, 0.4420, cl 7.43 ; usub_F_Lm [chassis_core]
-51, -1.5301, 0.6709, 0.4420, cl 6.48 ; usub_F_Lf [chassis_core]
-52, -0.9577, 0.6709, 0.4420, cl 7.77 ; usub_F_La [chassis_core]
-53, -1.5301, 0.2989, -0.4420, cl 6.48 ; sub_F_Rf [chassis_core]
-54, -0.9577, 0.2989, -0.4420, cl 7.77 ; sub_F_Ra [chassis_core]
-55, -1.2439, 0.6709, -0.4420, cl 7.43 ; usub_F_Rm [chassis_core]
-56, -1.5301, 0.6709, -0.4420, cl 6.48 ; usub_F_Rf [chassis_core]
-57, -0.9577, 0.6709, -0.4420, cl 7.77 ; usub_F_Ra [chassis_core]
+48, -1.5301, 0.2989, 0.4420, cl 5.78 ; sub_F_Lf [chassis_core]
+49, -0.9577, 0.2989, 0.4420, cl 6.93 ; sub_F_La [chassis_core]
+50, -1.2439, 0.6709, 0.4420, cl 6.63 ; usub_F_Lm [chassis_core]
+51, -1.5301, 0.6709, 0.4420, cl 5.78 ; usub_F_Lf [chassis_core]
+52, -0.9577, 0.6709, 0.4420, cl 6.93 ; usub_F_La [chassis_core]
+53, -1.5301, 0.2989, -0.4420, cl 5.78 ; sub_F_Rf [chassis_core]
+54, -0.9577, 0.2989, -0.4420, cl 6.93 ; sub_F_Ra [chassis_core]
+55, -1.2439, 0.6709, -0.4420, cl 6.63 ; usub_F_Rm [chassis_core]
+56, -1.5301, 0.6709, -0.4420, cl 5.78 ; usub_F_Rf [chassis_core]
+57, -0.9577, 0.6709, -0.4420, cl 6.93 ; usub_F_Ra [chassis_core]
 58, 0.8549, 0.2989, 0.4420, cl 4.00 ; sub_R_Lf [chassis_core]
 59, 1.4273, 0.2989, 0.4420, cl 4.00 ; sub_R_La [chassis_core]
-60, 1.1411, 0.6709, 0.4420, cl 4.00 ; usub_R_Lm [chassis_core]
+60, 1.1411, 0.6709, 0.4420, cl 16.00 ; usub_R_Lm [chassis_core]
 61, 0.8549, 0.6709, 0.4420, cl 4.00 ; usub_R_Lf [chassis_core]
 62, 1.4273, 0.6709, 0.4420, cl 4.00 ; usub_R_La [chassis_core]
 63, 0.8549, 0.2989, -0.4420, cl 4.00 ; sub_R_Rf [chassis_core]
 64, 1.4273, 0.2989, -0.4420, cl 4.00 ; sub_R_Ra [chassis_core]
-65, 1.1411, 0.6709, -0.4420, cl 4.00 ; usub_R_Rm [chassis_core]
+65, 1.1411, 0.6709, -0.4420, cl 16.00 ; usub_R_Rm [chassis_core]
 66, 0.8549, 0.6709, -0.4420, cl 4.00 ; usub_R_Rf [chassis_core]
 67, 1.4273, 0.6709, -0.4420, cl 4.00 ; usub_R_Ra [chassis_core]
 68, -1.2439, 0.3109, 0.5973, l 5.40 ; wh_FL_in [suspension_upright]
@@ -977,7 +977,7 @@ detacher_group -14
 93, 87, i
 detacher_group 0
 ; --- Zone: arb_spring (8 beams) ---
-set_beam_defaults 420000, 620, 480000, 25000000, 0.02, tracks/beamblack, 0.0
+set_beam_defaults 210000, 620, 480000, 25000000, 0.02, tracks/beamblack, 0.0
 set_beam_defaults_scale 1.200, 1.000, 1.000, 1.000
 92, 50, i
 92, 55, i
@@ -1832,13 +1832,13 @@ set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
 shocks2
 ; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
 detacher_group -11
-69, 50, 37500.0, 2357.5, 1.00, 0.80, 37500.0, 3307.5, 0.40, 0.25, 0.360, 0.150, 1.050, i
+69, 50, 37500.0, 3772.0, 1.00, 0.80, 37500.0, 5292.0, 0.40, 0.25, 0.360, 0.150, 1.050, i
 detacher_group -12
-75, 55, 37500.0, 2357.5, 1.00, 0.80, 37500.0, 3307.5, 0.40, 0.25, 0.360, 0.150, 1.050, i
+75, 55, 37500.0, 3772.0, 1.00, 0.80, 37500.0, 5292.0, 0.40, 0.25, 0.360, 0.150, 1.050, i
 detacher_group -13
-81, 60, 26500.0, 2012.5, 1.00, 0.80, 26500.0, 2902.5, 0.40, 0.25, 0.360, 0.150, 1.045, i
+81, 60, 26500.0, 3220.0, 1.00, 0.80, 26500.0, 4644.0, 0.40, 0.25, 0.360, 0.150, 1.045, i
 detacher_group -14
-87, 65, 26500.0, 2012.5, 1.00, 0.80, 26500.0, 2902.5, 0.40, 0.25, 0.360, 0.150, 1.045, i
+87, 65, 26500.0, 3220.0, 1.00, 0.80, 26500.0, 4644.0, 0.40, 0.25, 0.360, 0.150, 1.045, i
 detacher_group 0
 
 shocks
@@ -1904,8 +1904,8 @@ set_node_defaults -1, 0.94, 0.9, 0.9
 0.3080, 0.2320, 0.2150, 20, 68, 70, 9999, 4, 0, 0, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 0.3080, 0.2320, 0.2150, 20, 76, 74, 9999, 4, 0, 1, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 set_node_defaults -1, 1.6, 0.9, 0.9
-0.3080, 0.2320, 0.2150, 20, 80, 82, 9999, 1, 1, 12, 22.0, 76000.0, 740.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
-0.3080, 0.2320, 0.2150, 20, 88, 86, 9999, 1, 1, 13, 22.0, 76000.0, 740.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
+0.3080, 0.2320, 0.2150, 20, 80, 82, 9999, 1, 1, 8, 22.0, 90000.0, 1500.0, l, kurogane_s86_wheel.mesh kurogane_s86_wheelband
+0.3080, 0.2320, 0.2150, 20, 88, 86, 9999, 1, 1, 9, 22.0, 90000.0, 1500.0, r, kurogane_s86_wheel.mesh kurogane_s86_wheelband
 set_node_defaults -1, -1, -1, -1
 
 axles
@@ -2284,6 +2284,7 @@ materialflarebindings
 position_nodes
 include 0-47
 
+; drift_calm: applied
 end
 
 occupants
