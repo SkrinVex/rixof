@@ -80,6 +80,13 @@ public:
         int hm_height,
         const PackedByteArray& raw16_bytes);
     void set_winter_mode(bool enabled);
+    void set_weather(double rain, double snow, double wet, double puddles, double ice, const godot::Vector3& wind);
+    void set_weather_noise(const godot::Ref<godot::Image>& image);
+    double get_weather_patch(double x, double z, double amount);
+    double get_open_sky_for(int actor_idx);
+    bool update_cover(const godot::Vector3& center, int budget);
+    godot::Ref<godot::Image> get_cover_image();
+    void reset_cover();
     void set_snow_depth(double depth);
     void set_tyre_kind(int64_t kind);
     Dictionary get_tyre_info() const;
@@ -105,6 +112,14 @@ public:
     bool validate_mud(const PackedByteArray& data) const;
     bool restore_mud(const PackedByteArray& data);
     PackedFloat32Array get_wheel_mud_for(int actor_idx) const;
+    Dictionary get_windscreen_info_for(int actor_idx) const;
+    PackedFloat32Array get_windscreen_state_for(int actor_idx) const;
+    godot::Ref<godot::Image> get_windscreen_image_for(int actor_idx) const;
+    godot::PackedVector3Array get_wiper_poses_for(int actor_idx) const;
+    godot::PackedVector3Array get_washer_jets_for(int actor_idx) const;
+    void set_wipers_for(int actor_idx, int mode);
+    void wash_windscreen_for(int actor_idx, double seconds);
+    Dictionary get_cabin_for(int actor_idx) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(
@@ -517,6 +532,9 @@ private:
         Dictionary headlights;
         Array emitters, flares, videocameras;
         Transform3D dirt_pose;
+        Dictionary cabin;
+        godot::PackedVector3Array wipers, jets;
+        std::shared_ptr<const RoR::Windscreen> glass;
         Vector3 position;
         int64_t lamp_signature = 0, dirt_id = 0;
         int dash_lamps = 0;
@@ -553,6 +571,12 @@ private:
 
     void run_frame(double delta);
     RoR::VehicleReplay m_replay;
+    static constexpr int COVER_N = 64;              // cells each way, a power of two
+    static constexpr float COVER_CELL = 0.75f;      // m
+    std::vector<std::pair<int, int>> m_cover_at;    // which cell of the world each one holds
+    godot::PackedByteArray m_cover_height;          // floats
+    std::pair<int, int> m_cover_center{ INT32_MIN, 0 };
+    bool m_cover_done = false;
     bool m_record_replay = false;
     RoR::RoRWorld m_world;
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;

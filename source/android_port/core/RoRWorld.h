@@ -142,6 +142,15 @@ public:
         const std::vector<std::string>& palette);
     void  SetWaterLevel(bool enabled, float waterLine);
     void  SetWinterMode(bool on);
+    /// What falls, how wet or icy the ground already is and how the wind blows. The game leads it (Weather.gd).
+    struct Weather {
+        float rain = 0.f, snow = 0.f, wet = 0.f, puddles = 0.f, ice = 0.f;  // 0..1
+        Ogre::Vector3 wind = Ogre::Vector3::ZERO;                           // m/s
+    };
+    void  SetWeather(const Weather& w);
+    const Weather& GetWeather() const { return m_weather; }
+    /// GroundWeather::NOISE squared bytes: the noise the ground shaders use, so puddles and ice are where they are drawn
+    void  SetWeatherNoise(std::vector<uint8_t> texels);
     bool  IsWinterMode() const { return m_winter; }
     /// Deep snow over the current map (winter mode); depth in metres, 0 = none. Call after the
     /// map's static collision meshes are in (they clear the snow under roads and yards).
@@ -506,6 +515,9 @@ private:
     Ogre::Vector3 m_terrain_start_pos{ProvingGroundTerrain::SPAWN_X, 0.55f, ProvingGroundTerrain::SPAWN_Z};
     std::unique_ptr<Collisions> m_collisions;
     bool m_winter = false;
+    Weather m_weather;
+    std::vector<uint8_t> m_weather_noise;
+    void FeelWeather(float batchTime);
     std::vector<std::unique_ptr<Actor>> m_actors;
     std::vector<Ogre::Vector3> m_actor_spawn_positions;
     std::vector<Ogre::Quaternion> m_actor_spawn_rotations;

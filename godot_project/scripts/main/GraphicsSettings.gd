@@ -116,7 +116,10 @@ func _load_persistent_settings() -> void:
 		main.survey_map_pref = clampi(int(cfg.get_value("hud", "survey_map_mode", 1)), 0, 1)
 		main.survey_map_small_zoom = clampi(int(cfg.get_value("hud", "survey_map_small_zoom", 2)), 0, 4)
 		main.winter_mode = bool(cfg.get_value("graphics", "winter_mode", false))
-		main.snowfall_level = clampi(int(cfg.get_value("graphics", "snowfall_level", 1)), 0, 2)
+		if cfg.has_section_key("weather", "state"):
+			main.weather.from_save(cfg.get_value("weather", "state"))
+		else:
+			main.snowfall_level = clampi(int(cfg.get_value("graphics", "snowfall_level", 1)), 0, 2)
 		if main.radio != null:
 			main.radio.load_cfg(cfg)
 		if main.traffic != null:
@@ -171,6 +174,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "survey_map_small_zoom", main.survey_map_small_zoom)
 	cfg.set_value("graphics", "winter_mode", main.winter_mode)
 	cfg.set_value("graphics", "snowfall_level", main.snowfall_level)
+	cfg.set_value("weather", "state", main.weather.to_save())
 	cfg.set_value("graphics", "snow_depth_level", main.snow_depth_level)
 	cfg.set_value("hud", "show_vehicle_name", main.show_vehicle_name)
 	cfg.set_value("hud", "show_damage_counter", main.show_damage_counter)

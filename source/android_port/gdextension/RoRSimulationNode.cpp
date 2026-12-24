@@ -95,6 +95,13 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_water_level", "enabled", "water_line"), &RoRSimulationNode::set_water_level);
     ClassDB::bind_method(D_METHOD("set_winter_mode", "enabled"), &RoRSimulationNode::set_winter_mode);
     ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
+    ClassDB::bind_method(D_METHOD("set_weather", "rain", "snow", "wet", "puddles", "ice", "wind"), &RoRSimulationNode::set_weather);
+    ClassDB::bind_method(D_METHOD("set_weather_noise", "image"), &RoRSimulationNode::set_weather_noise);
+    ClassDB::bind_method(D_METHOD("get_weather_patch", "x", "z", "amount"), &RoRSimulationNode::get_weather_patch);
+    ClassDB::bind_method(D_METHOD("get_open_sky_for", "actor_idx"), &RoRSimulationNode::get_open_sky_for);
+    ClassDB::bind_method(D_METHOD("update_cover", "center", "budget"), &RoRSimulationNode::update_cover);
+    ClassDB::bind_method(D_METHOD("get_cover_image"), &RoRSimulationNode::get_cover_image);
+    ClassDB::bind_method(D_METHOD("reset_cover"), &RoRSimulationNode::reset_cover);
     ClassDB::bind_method(D_METHOD("set_snow_depth", "depth"), &RoRSimulationNode::set_snow_depth);
     ClassDB::bind_method(D_METHOD("set_tyre_kind", "kind"), &RoRSimulationNode::set_tyre_kind);
     ClassDB::bind_method(D_METHOD("get_tyre_info"), &RoRSimulationNode::get_tyre_info);
@@ -119,6 +126,14 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_dirt_pose_for", "actor_idx"), &RoRSimulationNode::get_dirt_pose_for);
     ClassDB::bind_method(D_METHOD("end_replay_view"), &RoRSimulationNode::end_replay_view);
     ClassDB::bind_method(D_METHOD("get_wheel_mud_for", "actor_idx"), &RoRSimulationNode::get_wheel_mud_for);
+    ClassDB::bind_method(D_METHOD("get_windscreen_info_for", "actor_idx"), &RoRSimulationNode::get_windscreen_info_for);
+    ClassDB::bind_method(D_METHOD("get_windscreen_state_for", "actor_idx"), &RoRSimulationNode::get_windscreen_state_for);
+    ClassDB::bind_method(D_METHOD("get_windscreen_image_for", "actor_idx"), &RoRSimulationNode::get_windscreen_image_for);
+    ClassDB::bind_method(D_METHOD("get_wiper_poses_for", "actor_idx"), &RoRSimulationNode::get_wiper_poses_for);
+    ClassDB::bind_method(D_METHOD("get_washer_jets_for", "actor_idx"), &RoRSimulationNode::get_washer_jets_for);
+    ClassDB::bind_method(D_METHOD("set_wipers_for", "actor_idx", "mode"), &RoRSimulationNode::set_wipers_for);
+    ClassDB::bind_method(D_METHOD("wash_windscreen_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_windscreen_for);
+    ClassDB::bind_method(D_METHOD("get_cabin_for", "actor_idx"), &RoRSimulationNode::get_cabin_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
     ClassDB::bind_method(D_METHOD("has_water"), &RoRSimulationNode::has_water);
@@ -539,6 +554,86 @@ void RoRSimulationNode::set_winter_mode(bool enabled)
     m_world.SetWinterMode(enabled);
 }
 
+void RoRSimulationNode::set_weather(double rain, double snow, double wet, double puddles, double ice, const Vector3& wind)
+{
+    sync_step();
+    RoR::RoRWorld::Weather w;
+    w.rain = static_cast<float>(rain); w.snow = static_cast<float>(snow); w.wet = static_cast<float>(wet);
+    w.puddles = static_cast<float>(puddles); w.ice = static_cast<float>(ice);
+    w.wind = Ogre::Vector3(wind.x, 0.f, wind.z);
+    m_world.SetWeather(w);
+}
+
+void RoRSimulationNode::set_weather_noise(const Ref<Image>& image)
+{
+    if (image.is_null() || image->get_format() != Image::FORMAT_L8) return;
+    sync_step();
+    const PackedByteArray d = image->get_data();
+    const int64_t n = static_cast<int64_t>(RoR::GroundWeather::NOISE) * RoR::GroundWeather::NOISE;
+    if (image->get_width() != RoR::GroundWeather::NOISE || d.size() < n) return;
+    m_world.SetWeatherNoise(std::vector<uint8_t>(d.ptr(), d.ptr() + n));
+}
+
+double RoRSimulationNode::get_weather_patch(double x, double z, double amount)
+{
+    sync_step();
+    const auto* c = m_world.GetCollisions();
+    return c ? c->weather().patch(static_cast<float>(x), static_cast<float>(z), static_cast<float>(amount)) : 0.0;
+}
+
+double RoRSimulationNode::get_open_sky_for(int actor_idx)
+{
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a ? a->ar_open_sky : 1.0;
+}
+
+void RoRSimulationNode::reset_cover()
+{
+    m_cover_at.clear();
+}
+
+/// The roof over every spot around the camera: a grid that repeats every COVER_N cells, so only new rows are looked up as it
+/// moves, `budget` cells at a time. True when the picture changed.
+bool RoRSimulationNode::update_cover(const Vector3& center, int budget)
+{
+    const auto* c = m_world.GetCollisions();
+    if (!c) return false;
+    constexpr int N = COVER_N;
+    if (m_cover_at.empty())
+    {
+        m_cover_at.assign(static_cast<size_t>(N) * N, { INT32_MIN, INT32_MIN });
+        m_cover_height.resize(N * N * 4);
+        float* h = reinterpret_cast<float*>(m_cover_height.ptrw());
+        std::fill(h, h + N * N, -1e6f);
+        m_cover_center = { INT32_MIN, 0 };
+    }
+    const int cx = static_cast<int>(std::floor(center.x / COVER_CELL)), cz = static_cast<int>(std::floor(center.z / COVER_CELL));
+    if (m_cover_center == std::pair<int, int>(cx, cz) && m_cover_done) return false;
+    m_cover_center = { cx, cz };
+    float* h = reinterpret_cast<float*>(m_cover_height.ptrw());
+    int left = budget;
+    // From the middle outwards.
+    for (int ring = 0; ring < N / 2 && left > 0; ++ring)
+        for (int j = -ring; j <= ring && left > 0; ++j)
+            for (int i = -ring; i <= ring; i += (std::abs(j) == ring || ring == 0) ? 1 : 2 * ring)
+            {
+                const int x = cx + i, z = cz + j;
+                const size_t q = static_cast<size_t>(z & (N - 1)) * N + (x & (N - 1));
+                if (m_cover_at[q].first == x && m_cover_at[q].second == z) continue;
+                m_cover_at[q] = { x, z };
+                h[q] = c->coverHeightAt((x + 0.5f) * COVER_CELL, (z + 0.5f) * COVER_CELL);
+                if (--left <= 0) break;
+            }
+    m_cover_done = left > 0;
+    return left < budget;
+}
+
+Ref<Image> RoRSimulationNode::get_cover_image()
+{
+    if (m_cover_at.empty()) return Ref<Image>();
+    return Image::create_from_data(COVER_N, COVER_N, false, Image::FORMAT_RF, m_cover_height);
+}
+
 void RoRSimulationNode::set_snow_depth(double depth)
 {
     sync_step();
@@ -773,6 +868,149 @@ Transform3D RoRSimulationNode::get_dirt_pose_for(int actor_idx) const
     if (const auto* view = replay_view(actor_idx)) return view->dirt_pose;
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->ar_dirt ? dirt_pose(*a, *a->ar_dirt) : Transform3D();
+}
+
+// --- the windscreen, its wipers and the washer (core/Windscreen.h)
+static PackedVector3Array packed(const std::vector<Ogre::Vector3>& v)
+{
+    PackedVector3Array out;
+    out.resize(static_cast<int64_t>(v.size()));
+    Vector3* w = out.ptrw();
+    for (size_t i = 0; i < v.size(); ++i) w[i] = Vector3(v[i].x, v[i].y, v[i].z);
+    return out;
+}
+
+/// What never changes: the part of the body with the glass, its size, the wipers as the .truck file names them.
+Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
+{
+    sync_step();
+    Dictionary out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || !a->ar_windscreen) return out;
+    const auto& w = *a->ar_windscreen;
+    out["part"] = w.Part();
+    out["size"] = Vector2(w.Width(), w.Height());
+    out["washer"] = w.HasWasher();
+    out["nozzles"] = w.NozzleCount();
+    out["points"] = RoR::Windscreen::POINTS;
+    out["coverage"] = w.Coverage();
+    Array wipers;
+    for (int i = 0; i < w.WiperCount(); ++i)
+    {
+        const auto& d = w.Definition(i);
+        Dictionary e;
+        e["arm"] = d.arm; e["blade"] = d.blade; e["park"] = d.park; e["sweep"] = d.sweep; e["flat"] = d.style == 1;
+        wipers.append(e);
+    }
+    out["wipers"] = wipers;
+    return out;
+}
+
+/// revision of the picture, mode, phase of the stroke (0 = parked), pressure of the washer, how dry the blades rub, 1 = moving
+PackedFloat32Array RoRSimulationNode::get_windscreen_state_for(int actor_idx) const
+{
+    sync_step();
+    PackedFloat32Array out;
+    const auto* view = replay_view(actor_idx);
+    const auto* a = m_world.GetActorAt(actor_idx);
+    const RoR::Windscreen* w = view ? view->glass.get() : a ? a->ar_windscreen.get() : nullptr;
+    if (!w) return out;
+    for (float v : { static_cast<float>(w->Revision() & 0xFFFFFFu), static_cast<float>(w->GetMode()), w->Phase(), w->Spray(), w->Scrape(), w->Moving() ? 1.f : 0.f }) out.push_back(v);
+    return out;
+}
+
+/// Drops, mud, snow and film over the pane, x to the right of the driver, y up.
+Ref<Image> RoRSimulationNode::get_windscreen_image_for(int actor_idx) const
+{
+    sync_step();
+    const auto* view = replay_view(actor_idx);
+    const auto* a = m_world.GetActorAt(actor_idx);
+    const RoR::Windscreen* w = view ? view->glass.get() : a ? a->ar_windscreen.get() : nullptr;
+    if (!w) return Ref<Image>();
+    PackedByteArray d;
+    d.resize(RoR::Windscreen::W * RoR::Windscreen::H * 4);
+    w->Bytes(d.ptrw());
+    return Image::create_from_data(RoR::Windscreen::W, RoR::Windscreen::H, false, Image::FORMAT_RGBA8, d);
+}
+
+/// Per wiper its pivot, the normal of the glass there, places along the blade and the normals there; world coordinates.
+PackedVector3Array RoRSimulationNode::get_wiper_poses_for(int actor_idx) const
+{
+    sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->wipers;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    std::vector<Ogre::Vector3> out;
+    if (a && a->ar_windscreen) a->ar_windscreen->Poses(*a, out);
+    return packed(out);
+}
+
+/// Per nozzle where it is and where its jet hits the glass
+PackedVector3Array RoRSimulationNode::get_washer_jets_for(int actor_idx) const
+{
+    sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->jets;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    std::vector<Ogre::Vector3> out;
+    if (a && a->ar_windscreen) a->ar_windscreen->Jets(*a, std::max(0.f, a->GetDirection().dotProduct(a->ar_nodes[0].Velocity)), out);
+    return packed(out);
+}
+
+void RoRSimulationNode::set_wipers_for(int actor_idx, int mode)
+{
+    sync_step();
+    auto* a = m_world.GetActorAt(actor_idx);
+    if (a && a->ar_windscreen) a->ar_windscreen->SetMode(mode);
+}
+
+void RoRSimulationNode::wash_windscreen_for(int actor_idx, double seconds)
+{
+    sync_step();
+    auto* a = m_world.GetActorAt(actor_idx);
+    if (a && a->ar_windscreen) a->ar_windscreen->Wash(static_cast<float>(std::clamp(seconds, 0.0, 5.0)));
+}
+
+/// Where it is dry: a box around the seats, in front closed by the plane of the windscreen. Empty for what has no cabin.
+Dictionary RoRSimulationNode::get_cabin_for(int actor_idx) const
+{
+    sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->cabin;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    Dictionary out;
+    RoR::BodyDirt::Pose p, rest;
+    if (!a || a->m_traffic || !RoR::BodyDirt::PoseOf(*a, p) || !RoR::BodyDirt::RestPose(*a, rest)) return out;
+    Ogre::Vector3 lo, hi, n(1.f, 0.f, 0.f);
+    float d = 1000.f;
+    if (const auto* w = a->ar_windscreen.get())
+    {
+        const auto c = w->Center();
+        const float half = w->Width() * 0.5f + 0.10f;
+        lo = Ogre::Vector3(std::min(w->BackEnd(), c.x - 1.2f), c.y - 1.5f, c.z - half);
+        hi = Ogre::Vector3(c.x + w->Height(), w->Top() + 0.03f, c.z + half);
+        n = w->Normal();
+        d = n.dotProduct(c);
+    }
+    else
+    {
+        // A vehicle without the line in its file: around the eyes of the driver, if it is as wide as a car.
+        if (a->ar_cinecam_nodes.empty() || a->GetBike().on) return out;
+        const auto eye = rest.ToLocal(a->ar_initial_node_positions[a->ar_cinecam_nodes[0]]);
+        float left = 0.f, right = 0.f, top = eye.y + 0.12f;
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+        {
+            const auto q = rest.ToLocal(a->ar_initial_node_positions[i]);
+            left = std::min(left, q.z); right = std::max(right, q.z);
+            if (std::fabs(q.x - eye.x) < 1.2f) top = std::max(top, q.y);
+        }
+        if (right - left < 1.2f) return out;
+        lo = Ogre::Vector3(eye.x - 1.3f, eye.y - 1.4f, left);
+        hi = Ogre::Vector3(eye.x + 0.8f, std::min(top, eye.y + 0.5f), right);
+    }
+    out["to_car"] = Transform3D(Basis(p.along.x, p.along.y, p.along.z, p.up.x, p.up.y, p.up.z, p.side.x, p.side.y, p.side.z),
+        Vector3(-p.along.dotProduct(p.center), -p.up.dotProduct(p.center), -p.side.dotProduct(p.center)));
+    out["lo"] = Vector3(lo.x, lo.y, lo.z);
+    out["hi"] = Vector3(hi.x, hi.y, hi.z);
+    out["pane"] = Vector4(n.x, n.y, n.z, d);
+    return out;
 }
 
 // Eight numbers per wheel: how deep it stands in mud (m), how fast its tread slips there (m/s), the point where the tread
@@ -1901,6 +2139,13 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 view.dirt_id = picture->id;
                 view.dirt_pose = dirt_pose(*a, a->ar_dirt ? *a->ar_dirt : RoR::BodyDirt(*a));
                 view.dirt = dirt_picture(*picture);
+            }
+            view.cabin = get_cabin_for(i);
+            if (a->ar_windscreen)
+            {
+                view.glass = a->ar_windscreen;
+                view.wipers = get_wiper_poses_for(i);
+                view.jets = get_washer_jets_for(i);
             }
             const auto& sound = sample.sound;
             broken += sample.broken;

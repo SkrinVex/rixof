@@ -171,7 +171,7 @@ func save_world(title: String, overwrite := "") -> String:
 		"date": date, "terrain": terrain, "map": content.package(main.TERRAIN_CATALOG[main.loaded_terrain_idx]),
 		"vehicles": vehicles, "traffic": traffic,
 		"camera": {"yaw": main.cam_orbit_yaw, "pitch": main.cam_orbit_pitch, "distance": main.cam_orbit_dist},
-		"winter": main.winter_mode, "snow": main.snow_depth_level, "fall": main.snowfall_level,
+		"winter": main.winter_mode, "snow": main.snow_depth_level, "fall": main.snowfall_level, "weather": main.weather.to_save(),
 		"hour": main.time_hours, "flow": main.time_flow_enabled,
 		"preview": _preview, "physics": data, "snow_data": snow, "snow_raw": raw.size() if not snow.is_empty() else 0,
 		"mud_data": mud, "mud_raw": ruts.size() if not mud.is_empty() else 0}, overwrite)
@@ -406,7 +406,9 @@ func load_world(id: String) -> bool:
 	main.selected_terrain_idx = terrain
 	main.winter_mode = bool(save.winter)
 	main.snow_depth_level = clampi(int(save.snow), 0, 3)
-	main.snowfall_level = clampi(int(save.fall), 0, 2)
+	main.weather.from_save(save.get("weather"))
+	if not save.has("weather"):
+		main.snowfall_level = clampi(int(save.fall), 0, 2)
 	main.time_flow_enabled = bool(save.flow)
 	main.set_time_hours(float(save.hour), false)
 	main.physics_detail = main.sim_node.get_physics_detail()

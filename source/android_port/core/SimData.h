@@ -114,6 +114,7 @@ struct node_t
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
     float           nd_axle_grip = 1.0f;
+    float           nd_hub_speed = 0.f; // speed of the wheel over the ground (m/s)
     bool            nd_ror_tyre = false; // friction exactly as in Rigs of Rods (see Actor::ar_ror_tyres)
     uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
     Ogre::Real      nd_avg_collision_slip;
@@ -422,6 +423,8 @@ struct ground_model_t
     char basename[256] = {};
     char particle_name[256] = {};
     uint8_t winter_class = 0;   // 0 other, 1 loose snow, 2 packed snow, 3 ice (tyre compounds)
+    float wet_grip = 1.0f;      // what is left of the grip once it is soaked (Collisions::weatherGrip)
+    bool holds_water = false;   // hard and even: puddles in summer, patches of ice in winter
 
     int fx_particle_amount = 20;
     float fx_particle_min_velo = 5.0f;

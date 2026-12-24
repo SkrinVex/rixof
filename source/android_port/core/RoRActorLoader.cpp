@@ -408,6 +408,9 @@ bool Actor::LoadFromTruckText(
     ar_managed_materials.clear();
     ar_flexbody_defs.clear();
     ar_smooth_body = -1.0f;
+    ar_windscreen_def = WindscreenDef();
+    ar_mesh_cuts.clear();
+    ar_windscreen.reset();
     ar_prop_defs.clear();
     ar_prop_anims.clear();
     ar_flares.clear();
@@ -812,6 +815,47 @@ bool Actor::LoadFromTruckText(
         if (rawLine.compare(0, SMOOTH.size(), SMOOTH) == 0)
         {
             ar_smooth_body = Math::Clamp(ParseFloat(rawLine.substr(SMOOTH.size()), 1.0f), 0.0f, 2.0f);
+            continue;
+        }
+        // Rixof extension: the windscreen, its wipers and the washer (Windscreen.cpp).
+        static const std::string GLASS = ";rixof_windscreen ", WIPER = ";rixof_wiper ", WASHER = ";rixof_washer ";
+        if (rawLine.compare(0, GLASS.size(), GLASS) == 0)
+        {
+            std::string name = rawLine.substr(GLASS.size());
+            StringUtil::trim(name);
+            ar_windscreen_def.mesh = name;
+            continue;
+        }
+        static const std::string CUT = ";rixof_cut ";
+        if (rawLine.compare(0, CUT.size(), CUT) == 0)
+        {
+            const auto args = SplitArgs(rawLine.substr(CUT.size()));
+            if (args.size() < 7) continue;
+            MeshCut c;
+            c.mesh = args[0];
+            const Vector3 p(ParseFloat(args[1], 0.f), ParseFloat(args[2], 0.f), ParseFloat(args[3], 0.f)), q(ParseFloat(args[4], 0.f), ParseFloat(args[5], 0.f), ParseFloat(args[6], 0.f));
+            c.lo = Vector3(std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z));
+            c.hi = Vector3(std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z));
+            ar_mesh_cuts.push_back(c);
+            continue;
+        }
+        if (rawLine.compare(0, WIPER.size(), WIPER) == 0 || rawLine.compare(0, WASHER.size(), WASHER) == 0)
+        {
+            const bool wiper = rawLine.compare(0, WIPER.size(), WIPER) == 0;
+            const auto args = SplitArgs(rawLine.substr(wiper ? WIPER.size() : WASHER.size()));
+            const auto num = [&](size_t i, float def) { return i < args.size() ? ParseFloat(args[i], def) : def; };
+            if (args.size() < 3) continue;
+            const Vector3 at(num(0, 0.f), num(1, 0.f), num(2, 0.f));
+            if (!wiper) { ar_windscreen_def.nozzles.push_back(at); continue; }
+            WiperDef w;
+            w.pivot = at;
+            w.arm = Math::Clamp(num(3, 0.4f), 0.05f, 2.f);
+            w.blade = Math::Clamp(num(4, 0.5f), 0.05f, 2.f);
+            w.park = num(5, 0.f);
+            w.sweep = Math::Clamp(num(6, 90.f), -180.f, 180.f);
+            w.style = args.size() > 7 && args[7] == "flat" ? 1 : 0;
+            w.tilt = Math::Clamp(num(8, 0.f), -90.f, 90.f);
+            ar_windscreen_def.wipers.push_back(w);
             continue;
         }
         // Rixof extension: a two-wheeler that leans into turns, see RoRActorBike.cpp.

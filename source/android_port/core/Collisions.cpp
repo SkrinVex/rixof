@@ -234,6 +234,13 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
         kv.second.winter_class = n.find("ice") != String::npos ? 3
                                : n.find("packed") != String::npos ? 2
                                : n.find("snow") != String::npos ? 1 : 0;
+        // Wet against dry, sliding tyres on real roads: asphalt loses about a quarter, grass and clay more, sand gains.
+        const auto has = [&](const char* s) { return n.find(s) != String::npos; };
+        const bool hard = has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("pavement");
+        kv.second.holds_water = hard;
+        kv.second.wet_grip = kv.second.winter_class || has("water") || has("mud") ? 1.f
+                           : hard ? 0.74f : has("metal") ? 0.55f : has("rock") ? 0.70f : has("grass") ? 0.66f
+                           : has("sand") ? 1.05f : has("gravel") ? 0.88f : has("dirt") ? 0.68f : 0.80f;
     }
     setWinterMode(m_winter);
     return 0;
@@ -261,6 +268,81 @@ void Collisions::setWinterMode(bool on)
         const bool road = has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("pavement");
         m_winter_remap[&kv.second] = road ? packed : snow;
     }
+}
+
+float GroundWeather::at(float x, float z) const
+{
+    if (noise.size() != static_cast<size_t>(NOISE) * NOISE) return 0.5f;
+    // As the graphics card reads it: between the middles of the texels, over the edge on the other side.
+    const float u = x * SCALE * NOISE - 0.5f, v = z * SCALE * NOISE - 0.5f;
+    const float fu = std::floor(u), fv = std::floor(v);
+    const int i = static_cast<int>(fu) & (NOISE - 1), j = static_cast<int>(fv) & (NOISE - 1);
+    const int i1 = (i + 1) & (NOISE - 1), j1 = (j + 1) & (NOISE - 1);
+    const float a = u - fu, b = v - fv;
+    const float top = noise[j * NOISE + i] * (1.f - a) + noise[j * NOISE + i1] * a;
+    const float low = noise[j1 * NOISE + i] * (1.f - a) + noise[j1 * NOISE + i1] * a;
+    return (top * (1.f - b) + low * b) * (1.f / 255.f);
+}
+
+float GroundWeather::patch(float x, float z, float amount) const
+{
+    if (amount <= 0.f) return 0.f;
+    const float t = std::clamp((at(x, z) - edge(amount)) / 0.07f, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+float Collisions::weatherGrip(const ground_model_t* gm, float x, float z, float normalY, float speed, bool tyre, uint8_t kind) const
+{
+    if (!gm || normalY < 0.5f) return 1.f;
+    const float flat = std::clamp((normalY - 0.90f) / 0.07f, 0.f, 1.f);
+    if (m_winter)
+    {
+        // Rain on frozen ground: a glaze that lies in patches, on roads much more than on loose snow.
+        if (m_weather.ice <= 0.f || (gm->winter_class != 1 && gm->winter_class != 2)) return 1.f;
+        const float glaze = m_weather.patch(x, z, m_weather.ice) * std::max(flat, 0.35f) * (gm->winter_class == 2 ? 1.f : 0.45f);
+        if (glaze <= 0.f) return 1.f;
+        constexpr float ICE = 0.24f;
+        float slick = ICE / std::max(gm->ms, 0.1f);
+        if (tyre) slick *= TyreSurfaceGrip(kind, 3) / TyreSurfaceGrip(kind, gm->winter_class);
+        return 1.f + glaze * (std::min(slick, 1.f) - 1.f);
+    }
+    float g = 1.f + m_weather.wet * (gm->wet_grip - 1.f);
+    if (tyre && gm->holds_water && m_weather.puddles > 0.f)
+    {
+        // In standing water a tyre starts to float, the faster the more.
+        const float pool = m_weather.patch(x, z, m_weather.puddles) * flat;
+        const float t = std::clamp((speed - 15.f) / 20.f, 0.f, 1.f);
+        g *= 1.f - pool * (0.06f + 0.50f * t * t * (3.f - 2.f * t));
+    }
+    return g;
+}
+
+float Collisions::coverHeightAt(float x, float z) const
+{
+    float best = m_terrain ? m_terrain->getHeightAt(x, z) : 0.0f;
+    const int refx = static_cast<int>(std::floor(x / static_cast<float>(CELL_SIZE)));
+    const int refz = static_cast<int>(std::floor(z / static_cast<float>(CELL_SIZE)));
+    if (refx < 0 || refz < 0 || refx > MAXIMUM_CELL || refz > MAXIMUM_CELL) return best;
+    const unsigned int cell_id = (static_cast<unsigned int>(refx) << 16) + static_cast<unsigned int>(refz);
+    for (const auto& elem : hashtable[hash_find(refx, refz)])
+    {
+        if (elem.cell_id != cell_id) continue;
+        if (elem.IsCollisionBox())
+        {
+            const collision_box_t& box = m_collision_boxes[elem.element_index];
+            if (box.enabled && !box.virt && x >= box.lo.x && x <= box.hi.x && z >= box.lo.z && z <= box.hi.z) best = std::max(best, box.hi.y);
+            continue;
+        }
+        const collision_tri_t& tri = m_collision_tris[elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX];
+        if (!tri.enabled || tri.aab.getMaximum().y <= best) continue;
+        const Vector3 e1 = tri.b - tri.a, e2 = tri.c - tri.a;
+        const float denom = e1.x * e2.z - e1.z * e2.x;
+        if (std::fabs(denom) < 1e-5f) continue;
+        const float px = x - tri.a.x, pz = z - tri.a.z;
+        const float u = (px * e2.z - pz * e2.x) / denom, v = (e1.x * pz - e1.z * px) / denom;
+        if (u >= -1e-4f && v >= -1e-4f && u + v <= 1.0001f) best = std::max(best, tri.a.y + u * e1.y + v * e2.y);
+    }
+    return best;
 }
 
 int Collisions::loadGroundModelsConfigFile(const std::string& filename)
@@ -1036,7 +1118,7 @@ bool Collisions::groundCollision(node_t* node, float dt)
     {
         ground_model_t* ogm = muddy && m_gm_mud_floor ? m_gm_mud_floor : seasonal(resolveTerrainGroundModel(p.x, p.z));
         Vector3 normal = m_terrain->getNormalAt(p.x, v, p.z);
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - p.y);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, ogm, v - p.y, muddy ? 1.f : contactGrip(node, ogm, normal));
         node->nd_last_collision_gm = ogm;
         return true;
     }
@@ -1200,7 +1282,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                         if (cbox->refined) normal = cbox->rot * normal;
 
                         ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
-                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
+                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal));
                         node->nd_last_collision_gm = boxGm;
                     }
                 }
@@ -1221,7 +1303,7 @@ bool Collisions::nodeCollision(node_t* node, float dt)
                     if (t < min) { min = t; normal = Vector3(0, 1, 0); }
 
                     ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
-                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm);
+                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal));
                     node->nd_last_collision_gm = boxGm;
                 }
             }
@@ -1255,14 +1337,14 @@ bool Collisions::nodeCollision(node_t* node, float dt)
         contacted = true;
         Vector3 normal = minctri->reverse * Vector3::UNIT_Z;
         ground_model_t* triGm = seasonal(minctri->gm);
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, triGm);
+        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, triGm, 0.f, contactGrip(node, triGm, normal));
         node->nd_last_collision_gm = triGm;
     }
 
     return contacted;
 }
 
-Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vector3 normal, float dt, ground_model_t* gm, float penetration)
+Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vector3 normal, float dt, ground_model_t* gm, float penetration, float grip)
 {
     if (!gm) return Vector3::ZERO;
     Vector3 force = Vector3::ZERO;
@@ -1305,7 +1387,7 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
             const Vector3 vt = velocity - Vnormal * normal;
             Vector3 slip = vt;
             const float slipv = slip.normalise();
-            const float Greaction = Freaction * gm->strength * node->friction_coef *
+            const float Greaction = Freaction * gm->strength * node->friction_coef * grip *
                                     (node->nd_tyre_node ? node->nd_axle_grip * TyreSurfaceGrip(node->nd_tyre_kind, gm->winter_class) : 1.0f);
             const float msGreaction = gm->ms * Greaction;
 

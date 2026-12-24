@@ -39,6 +39,22 @@ world_clock={
 "type": "float",
 "value": 0.0
 }
+weather_ground={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+weather_sky={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+weather_low={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+weather_top={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 
 [rendering]
 

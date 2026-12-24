@@ -52,20 +52,17 @@ bool BodyDirt::PoseOf(const Actor& a, Pose& out)
     return std::isfinite(out.center.x + out.along.x + out.up.x);
 }
 
-BodyDirt::BodyDirt(const Actor& a)
+/// The same frame in the rest positions: of the rest pose itself, not of the bent body.
+bool BodyDirt::RestPose(const Actor& a, Pose& at)
 {
-    m_wheels.assign(static_cast<size_t>(std::max(0, a.ar_num_wheels)) * 2, 0.f);
-    // The box around everything as it was built, in the pose it had then.
     const auto& rest = a.ar_initial_node_positions;
-    Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
-    Pose p;
-    if (!PoseOf(a, p)) return;
-    // Rest positions in the frame PoseOf() finds: the frame of the rest pose itself, not of the bent body.
+    if (a.ar_num_nodes < 8 || static_cast<int>(rest.size()) < a.ar_num_nodes) return false;
     Vector3 mid(0, 0, 0), part[4];
     int n = 0, in[4] = { 0, 0, 0, 0 };
     const Vector3 dir = a.ar_dirt_axis, across(-dir.z, 0.f, dir.x);
     for (int i = 0; i < a.ar_num_nodes; ++i) if (Counts(a.ar_nodes[i])) { mid += rest[i]; ++n; }
-    mid /= static_cast<float>(std::max(1, n));
+    if (n < 8) return false;
+    mid /= static_cast<float>(n);
     for (int i = 0; i < a.ar_num_nodes; ++i)
     {
         if (!Counts(a.ar_nodes[i])) continue;
@@ -74,12 +71,23 @@ BodyDirt::BodyDirt(const Actor& a)
         part[f] += rest[i]; ++in[f];
         part[s] += rest[i]; ++in[s];
     }
-    Pose at;
     at.center = mid;
+    at.velocity = Vector3(0, 0, 0);
     at.along = (part[0] / static_cast<float>(std::max(1, in[0])) - part[1] / static_cast<float>(std::max(1, in[1]))).normalisedCopy();
     at.side = (part[2] / static_cast<float>(std::max(1, in[2])) - part[3] / static_cast<float>(std::max(1, in[3]))).normalisedCopy();
     at.up = at.side.crossProduct(at.along).normalisedCopy();
     at.side = at.along.crossProduct(at.up);
+    return true;
+}
+
+BodyDirt::BodyDirt(const Actor& a)
+{
+    m_wheels.assign(static_cast<size_t>(std::max(0, a.ar_num_wheels)) * 2, 0.f);
+    // The box around everything as it was built, in the pose it had then.
+    const auto& rest = a.ar_initial_node_positions;
+    Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+    Pose p, at;
+    if (!PoseOf(a, p) || !RestPose(a, at)) return;
     for (int i = 0; i < a.ar_num_nodes; ++i)
     {
         if (a.ar_nodes[i].nd_cinecam_node) continue;
@@ -94,6 +102,31 @@ BodyDirt::BodyDirt(const Actor& a)
     m_nz = std::max(2, static_cast<int>(std::ceil(size.z / m_cell)));
     m_lo = (lo + hi) * 0.5f - Vector3(m_nx, m_ny, m_nz) * (0.5f * m_cell);
     m_mud.assign(static_cast<size_t>(m_nx) * m_ny * m_nz, 0.f);
+    // The top of the body over every column, from the nodes around it.
+    m_open.assign(m_mud.size(), 0);
+    std::vector<Vector3> at_rest;
+    for (int i = 0; i < a.ar_num_nodes; ++i) if (Counts(a.ar_nodes[i])) at_rest.push_back(at.ToLocal(rest[i]) - m_lo);
+    for (int k = 0; k < m_nz; ++k)
+        for (int i = 0; i < m_nx; ++i)
+        {
+            const float x = (i + 0.5f) * m_cell, z = (k + 0.5f) * m_cell;
+            float top = -1.f, reach = 1e9f;
+            for (const Vector3& q : at_rest)
+            {
+                const float d = std::hypot(q.x - x, q.z - z);
+                reach = std::min(reach, d);
+                if (d < 0.55f) top = std::max(top, q.y);
+            }
+            const float edge = std::min(z, m_nz * m_cell - z) - pad.z;      // m to the side of the body
+            const float skin = std::clamp(1.f - edge / 0.35f, 0.f, 1.f);
+            for (int j = 0; j < m_ny; ++j)
+            {
+                const float y = (j + 0.5f) * m_cell, under = top < 0.f ? 0.f : top - y;
+                const float high = std::clamp((y - 0.35f) / 0.35f, 0.f, 1.f);       // sills and arches stay dirty the longest
+                const float open = std::max(std::exp(-std::max(0.f, under - 0.12f) / 0.22f), skin * (0.10f + 0.32f * high));
+                m_open[(static_cast<size_t>(k) * m_ny + j) * m_nx + i] = static_cast<uint8_t>(std::clamp(std::max(open, 0.02f), 0.f, 1.f) * 255.f);
+            }
+        }
     m_snow.assign(m_mud.size(), 0.f);
 }
 
@@ -146,6 +179,7 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
             mud = std::max(0.f, mud - (0.25f + 0.25f * std::min(tread, 6.f)) * dt);
             white = std::max(0.f, white - 2.f * dt);
         }
+        if (around.wetRoad > 0.f && muddy <= 0.f) mud = std::max(0.f, mud - (0.002f + 0.0025f * std::min(tread, 16.f)) * around.wetRoad * dt);
         const float pace = std::max(tread, std::hypot(vel.x, vel.z));
         if (pace > 1.f && (muddy > 0.f || snowy > 0.f))
         {
@@ -163,6 +197,10 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
     const bool under = around.water && a.ar_in_water;
     const float shed = speed > 10.f ? 0.004f * (speed - 10.f) * 0.1f : 0.f;
     bool any = false;
+    // A steady rain cleans the roof in some three minutes and the doors in seven; whoever drives into it meets more of it in front.
+    const float wash = around.rain * (0.35f + 0.65f * around.rain) / 170.f;
+    const float ahead = std::clamp(pose.velocity.dotProduct(pose.along) / 25.f, 0.f, 1.f) * 0.5f;
+    const float settle = around.snowfall * std::clamp(1.f - speed / 9.f, 0.f, 1.f) / 190.f;
     for (int k = 0; k < m_nz; ++k)
         for (int j = 0; j < m_ny; ++j)
             for (int i = 0; i < m_nx; ++i)
@@ -210,6 +248,15 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
                 {
                     white -= shed * dt;
                     if (!around.winter) white -= 0.30f * dt;
+                }
+                if (wash > 0.f || settle > 0.f)
+                {
+                    const float open = m_open[q] * (1.f / 255.f);
+                    const float front = ahead * std::clamp((static_cast<float>(i) / m_nx - 0.72f) / 0.2f, 0.f, 1.f);
+                    // What is left when most is gone comes off slower: streaks and corners.
+                    mud -= wash * std::min(1.f, open + front) * (0.35f + 0.65f * mud) * 1.5f * dt;
+                    white -= wash * 8.f * std::max(open, 0.15f) * dt;
+                    if (settle > 0.f && open > 0.6f && white < 0.85f) white += settle * (open - 0.6f) * 2.5f * dt;
                 }
                 if (under)
                 {

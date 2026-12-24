@@ -31,6 +31,27 @@
 
 namespace RoR {
 class BodyDirt;
+class Windscreen;
+
+/// One wiper, from a line ;rixof_wiper of the .truck file.
+struct WiperDef {
+    Ogre::Vector3 pivot;                // as the nodes of the .truck file
+    float arm = 0.4f, blade = 0.5f;     // m: pivot to the middle of the blade; the blade itself
+    float park = 0.f, sweep = 90.f;     // degrees seen from the driver's seat: 0 points right, 90 up
+    float tilt = 0.f;                   // degrees between the arm and the blade
+    int   style = 0;                    // 0 = frame with claws, 1 = flat
+};
+/// ;rixof_windscreen, ;rixof_wiper and ;rixof_washer
+struct WindscreenDef {
+    std::string mesh;
+    std::vector<WiperDef> wipers;
+    std::vector<Ogre::Vector3> nozzles;
+};
+/// ;rixof_cut: the separate pieces of a mesh that lie wholly inside this box are left out, like wipers modelled into the body.
+struct MeshCut {
+    std::string mesh;
+    Ogre::Vector3 lo, hi;               // as the nodes of the .truck file
+};
 
 
 class Collisions;
@@ -310,7 +331,7 @@ public:
     bool  IsFlareBaseLit(size_t flareIdx, bool hasMainF) const;
     /// 0..1 light output after blinking and flares3 inertia; refreshed every physics frame.
     float LampClarity(size_t flareIdx) const { return flareIdx < ar_flare_rt.size() ? ar_flare_rt[flareIdx].clarity : 1.f; }
-    void  CleanDirt() { ar_dirt.reset(); for (auto& lamp : ar_flare_rt) lamp.clarity = 1.f; }
+    void  CleanDirt();                          // of the windscreen too
     float GetFlareIntensity(size_t flareIdx) const
     {
         return flareIdx < ar_flare_rt.size() ? ar_flare_rt[flareIdx].intensity : 0.f;
@@ -734,6 +755,13 @@ public:
     Ogre::Vector3              ar_dirt_axis = Ogre::Vector3(1, 0, 0);   // the way it points in ar_initial_node_positions, level
     std::shared_ptr<BodyDirt>  ar_dirt;                                // mud and snow on it; none until it gets dirty
     float                      ar_dirt_wait = 0.f;
+    WindscreenDef              ar_windscreen_def;
+    std::vector<MeshCut>       ar_mesh_cuts;
+    std::shared_ptr<Windscreen> ar_windscreen;                         // drops, dirt and wipers on it; none without the line in the .truck file
+    bool                       ar_windy = false;                       // wind blows and it stands or drives in it
+    Ogre::Vector3              ar_wind_push = Ogre::Vector3::ZERO;     // N per node, on top of the drag of its own speed
+    Ogre::Vector3              ar_body_size = Ogre::Vector3::ZERO;     // length, height, width; 0 = not measured yet
+    float                      ar_open_sky = 1.f;                      // 0 = under a roof: no rain, hardly any wind
     bool                       ar_minimass_skip_loaded_nodes = false;
     float                      ar_dry_mass = 1000.0f;
     float                      ar_load_mass = 0.0f;

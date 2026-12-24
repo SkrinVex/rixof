@@ -31,6 +31,7 @@ public:
 
     explicit BodyDirt(const Actor& a);
     static bool PoseOf(const Actor& a, Pose& out);
+    static bool RestPose(const Actor& a, Pose& out);        // of ar_initial_node_positions
     /// The picture of a vehicle that has none of its own yet, for the replay and for saves.
     static std::shared_ptr<BodyDirt> From(const Actor& a, const Picture& p);
     /// World position -> 0..1 in the box.
@@ -41,6 +42,8 @@ public:
         const Collisions* ground = nullptr;
         bool water = false, winter = false;
         float waterLine = 0.f;
+        float rain = 0.f, snowfall = 0.f;   // 0..1, what of it reaches this vehicle
+        float wetRoad = 0.f;                // 0..1
     };
     void Step(const Actor& a, const Surroundings& around, float dt);
     const std::shared_ptr<const Picture>& Shown() const { return m_shown; }
@@ -59,6 +62,8 @@ public:
 private:
     float Sample(const std::vector<float>& field, const Ogre::Vector3& local) const;
     void Publish();
+    /// How much of the rain a cell gets: all on top of the body, some on its sides, next to nothing underneath.
+    std::vector<uint8_t> m_open;
     int m_nx = 0, m_ny = 0, m_nz = 0;
     float m_cell = 0.2f;
     Ogre::Vector3 m_lo;

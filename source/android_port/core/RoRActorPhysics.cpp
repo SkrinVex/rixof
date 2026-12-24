@@ -600,10 +600,12 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         const Vector3 axle = (w.wh_axis_node_1->RelPosition - w.wh_axis_node_0->RelPosition).normalisedCopy();
         const Vector3 hub = w.wh_axis_node_0->Velocity.midPoint(w.wh_axis_node_1->Velocity);
         const float lateral = std::fabs(hub.dotProduct(axle));
+        const float pace = collisions && collisions->weather().active() ? hub.length() : 0.f;
         for (int j = 0; j < w.wh_num_nodes; ++j)
         {
             w.wh_nodes[j]->nd_tread_load = treadLoad;
             w.wh_nodes[j]->nd_lateral_speed = lateral;
+            w.wh_nodes[j]->nd_hub_speed = pace;
             w.wh_nodes[j]->nd_ror_tyre = ar_ror_tyres;
         }
     }
@@ -678,6 +680,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
     const bool hasFusedrag = m_has_fusedrag;
     const bool aeroDrag = !hasFusedrag && !ar_disable_aerodyn_turbulent_drag;
     const Vector3 fusedrag = ar_fusedrag;
+    const bool windy = ar_windy;
+    const Vector3 gust = ar_wind_push;
     const Vector3 origin = ar_origin;
     const NodeNum_t camNode = ar_main_camera_node_pos;
     constexpr float MAX_SPEED_SQ = 6860.0f * 6860.0f;
@@ -783,6 +787,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     n.Forces += fusedrag;
                 else if (aeroDrag)
                     n.Forces -= (DEFAULT_DRAG * approx_speed) * n.Velocity;
+                if (windy)
+                    n.Forces += gust;
 
                 // Detached wheels from an exploded vehicle experience natural rolling/tumble drag on ground
                 // so blown-off tyres come to a realistic stop instead of endlessly rolling & crashing into cars!
@@ -909,6 +915,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 fBody += fusedrag * static_cast<float>(nRigid);
             else if (aeroDrag)
                 fBody -= (DEFAULT_DRAG * approx_sqrt(bodyVelSq) * static_cast<float>(nRigid)) * m_rigid_vel;
+            if (windy)
+                fBody += gust * static_cast<float>(nRigid);
 
             if (camNode >= 0 && camNode < ar_num_nodes && m_node_is_rigid[camNode])
                 m_camera_gforces_accu += fBody * m_rigid_inv_mass;
@@ -1092,6 +1100,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             }
             n.Forces += drag;
         }
+        if (windy)
+            n.Forces += gust;
 
         // Authentic upstream Rigs of Rods water buoyancy & hydrodynamic drag (ActorForcesEuler.cpp:1675-1691)
         if (hasWater)

@@ -26,6 +26,23 @@
 
 namespace RoR {
 
+/// What the weather does to the ground. All zero = dry, and then nothing changes anywhere.
+struct GroundWeather
+{
+    static constexpr int NOISE = 256;           // texels each way, repeats
+    static constexpr float SCALE = 0.019f;      // repeats per metre; as in the shaders of the ground (WinterMode.gd)
+    float wet = 0.f;        // 0..1: how soaked it is
+    float puddles = 0.f;    // 0..1
+    float ice = 0.f;        // 0..1: glaze on hard ground, in winter
+    std::vector<uint8_t> noise;
+
+    bool active() const { return wet > 0.f || puddles > 0.f || ice > 0.f; }
+    float at(float x, float z) const;
+    /// Where the water stands: the same places the shaders draw. amount: puddles or ice
+    static float edge(float amount) { return 0.86f - 0.42f * amount; }
+    float patch(float x, float z, float amount) const;
+};
+
 struct collision_tri_t
 {
     Ogre::Vector3 a;
@@ -198,6 +215,13 @@ public:
         return it != m_winter_remap.end() ? it->second : gm;
     }
 
+    GroundWeather& weather() { return m_weather; }
+    const GroundWeather& weather() const { return m_weather; }
+    /// Grip of this contact against the same ground without the weather: 1 in dry weather
+    float weatherGrip(const ground_model_t* gm, float x, float z, float normalY, float speed, bool tyre, uint8_t tyreKind) const;
+    /// The highest thing at (x, z), whichever way it faces: what keeps the rain off. Never under the ground.
+    float coverHeightAt(float x, float z) const;
+
     /// Deep snow (winter mode): soft fresh snow over a packed floor, ruts written by contacts.
     /// depth <= 0 removes it. Call after the map's collision meshes are loaded (they clear it).
     void buildSnowField(float depth, float x0, float z0, float sx, float sz, bool hasWater, float waterY);
@@ -261,6 +285,12 @@ public:
     static constexpr float SNOW_LOOK = 0.30f;     // how far ahead of a node its snow is sampled (m)
 
 private:
+    float contactGrip(const node_t* node, const ground_model_t* gm, const Ogre::Vector3& normal) const
+    {
+        return m_weather.active() ? weatherGrip(gm, node->AbsPosition.x, node->AbsPosition.z, normal.y, node->nd_hub_speed,
+                                                node->nd_tyre_node, node->nd_tyre_kind) : 1.f;
+    }
+    GroundWeather m_weather;
     bool mudContact(node_t* node, float ground, float dt, float& floorY);
     SnowField m_mud;
     float m_mud_pad = 0.0f;
@@ -314,6 +344,7 @@ Ogre::Vector3 primitiveCollision(
     Ogre::Vector3 normal,
     float dt,
     ground_model_t* gm,
-    float penetration = 0.0f);
+    float penetration = 0.0f,
+    float grip = 1.0f);
 
 } // namespace RoR

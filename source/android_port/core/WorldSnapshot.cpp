@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "RoRWorld.h"
 #include "BodyDirt.h"
+#include "Windscreen.h"
 #include <cmath>
 #include <utility>
 #include <cstring>
@@ -181,6 +182,20 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
             if (a.ar_dirt) a.ar_dirt->ShadeLamps(a, a.ar_dirt->Shown().get());
         }
     }
+    if (version >= 6) {
+        Windscreen* w = a.ar_windscreen.get();
+        int mode = w ? w->GetMode() : 0;
+        float phase = w ? w->Phase() : 0.f;
+        Windscreen::Picture glass;
+        if (!s.input && w && !w->Idle()) glass = *w->Keep();
+        s.fields(mode, phase);
+        s.field(glass.cells, 1 << 20);
+        if (s.input && s.ok && w) {
+            w->SetMode(mode);
+            w->SetPhase(std::isfinite(phase) ? std::clamp(phase, 0.f, 1.f) : 0.f);
+            if (!glass.cells.empty()) w->Restore(&glass);
+        }
+    }
     return s.ok;
 }
 
@@ -265,7 +280,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 5;
+    constexpr int version = 6;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -293,7 +308,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 5) return false;
+    if (version < 1 || version > 6) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

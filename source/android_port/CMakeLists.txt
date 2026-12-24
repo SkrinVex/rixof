@@ -46,6 +46,7 @@ target_compile_definitions(ror_angelscript PRIVATE AS_MAX_PORTABILITY)
 # ----------------------------------------------------------------------------
 add_library(ror_core STATIC
     core/BodyDirt.cpp
+    core/Windscreen.cpp
     core/CmdKeyInertia.cpp
     core/Collisions.cpp
     core/Differentials.cpp

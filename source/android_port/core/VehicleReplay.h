@@ -2,6 +2,7 @@
 #pragma once
 #include "RoRWorld.h"
 #include "BodyDirt.h"
+#include "Windscreen.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -30,6 +31,7 @@ public:
         if (value == seconds) return;
         seconds = value;
         while (frames.size() > 1 && (frames.size() > MaxFrames() || used > Budget() || frames.back().time - frames[1].time >= seconds)) {
+            Leave(frames.front(), nullptr);
             used -= frames.front().Bytes();
             frames.pop_front();
         }
@@ -67,6 +69,10 @@ public:
         float brake = 0.f, beaconTimer = 0.f;
         int headlight = 0, blinker = 0;
         bool headlights = false, fog = false, beacons = false, phase = false, trailerPower = false, trailerReverse = false;
+        // The windscreen: what moves on it, and every two seconds a picture. In between it is worked out again.
+        Windscreen::Moment wipe;
+        std::shared_ptr<const Windscreen::Picture> glass;
+        float glassAge = 0.f;
     };
     struct Sample {
         double time;
@@ -211,6 +217,7 @@ public:
         // Recycle old storage, including the node data, after warm-up.
         Frame f;
         if (frames.size() >= MaxFrames() || (frames.size() > 1 && clock - frames[1].time >= seconds)) {
+            Leave(frames.front(), &world);
             used -= frames.front().Bytes();
             f = std::move(frames.front());
             frames.pop_front();
@@ -273,6 +280,7 @@ public:
         if (!end) nextTime = frames.empty() || interval != period ? clock + period : std::max(nextTime + period, clock);
         interval = period;
         while (used + bytes > Budget()) {
+            Leave(frames.front(), &world);
             used -= frames.front().Bytes();
             frames.pop_front();
         }
@@ -381,6 +389,17 @@ private:
         }
         if (a.ar_dirt) l.dirt = a.ar_dirt->Shown();
         if (l.dirt && !(last && last->looks.dirt == l.dirt)) f.shared += l.dirt->cells.size() + 128;
+        if (a.ar_windscreen) {
+            l.wipe = a.ar_windscreen->Now();
+            l.glassAge = last ? last->looks.glassAge + float(f.time - last->time) : 0.f;
+            const uint32_t jumps = last ? last->looks.wipe.jumps : l.wipe.jumps;
+            const bool woke = last && last->looks.wipe.idle && !l.wipe.idle;
+            if (!last || woke || (!l.wipe.idle && l.glassAge > 2.f) || (jumps != l.wipe.jumps && l.glassAge > 0.2f)) {
+                l.glass = a.ar_windscreen->Keep();
+                l.glassAge = 0.f;
+                f.shared += l.glass->cells.size() + 64;
+            } else if (jumps != l.wipe.jumps) l.wipe.jumps = jumps;        // still to come
+        }
         l.brake = a.ar_brake;
         l.beaconTimer = a.ar_beacon_timer;
         l.headlight = a.ar_headlight_mode;
@@ -425,6 +444,73 @@ private:
         }
         flares = std::move(live);
         return was;
+    }
+
+    // --- windscreens
+    struct Glass { ActorInstanceID_t id; double time; std::shared_ptr<Windscreen> w; };
+    /// A frame falls out of the history: what the glass was like then, for the frames up to the next picture.
+    void Leave(const Frame& f, const RoRWorld* world)
+    {
+        for (const auto& s : f.actors) {
+            auto it = std::find_if(tails.begin(), tails.end(), [&](const Glass& g) { return g.id == s.id; });
+            if (it == tails.end()) {
+                const Actor* a = nullptr;
+                for (int i = 0; world && i < world->GetActorCount(); ++i)
+                    if (world->GetActorAt(i)->ar_instance_id == s.id) a = world->GetActorAt(i);
+                if (!a || !a->ar_windscreen) continue;
+                tails.push_back({ s.id, f.time, std::make_shared<Windscreen>(*a->ar_windscreen) });
+                it = tails.end() - 1;
+                it->w->Clean();
+            }
+            Go(*it, s);
+        }
+        if (tails.size() > 32) tails.erase(tails.begin());
+    }
+    static void Go(Glass& g, const Sample& s)
+    {
+        g.w->Follow(s.looks.wipe, float(std::clamp(s.time - g.time, 0., 0.5)));
+        if (s.looks.glass) g.w->Restore(s.looks.glass.get());
+        g.time = s.time;
+    }
+    /// The windscreen as it was at the cursor.
+    std::shared_ptr<Windscreen> GlassAt(const Actor& a, const Cursor& cursor, float u)
+    {
+        if (!a.ar_windscreen) return nullptr;
+        const double t = cursor.left.time + u * (cursor.right.time - cursor.left.time);
+        auto it = std::find_if(shown.begin(), shown.end(), [&](const Glass& g) { return g.id == a.ar_instance_id; });
+        if (it == shown.end()) {
+            shown.push_back({ a.ar_instance_id, 1e300, std::make_shared<Windscreen>(*a.ar_windscreen) });
+            it = shown.end() - 1;
+        }
+        int at = 0;
+        for (int lo = 0, hi = Count() - 1; lo <= hi;) {
+            const int mid = (lo + hi) / 2;
+            if (frames[mid].time <= cursor.left.time) { at = mid; lo = mid + 1; } else hi = mid - 1;
+        }
+        int from = at;
+        while (from > 0) { const auto* s = frames[from].Find(a); if (!s || s->looks.glass) break; --from; }
+        if (it->time > t || it->time < frames[from].time) {
+            const auto tail = std::find_if(tails.begin(), tails.end(), [&](const Glass& g) { return g.id == a.ar_instance_id; });
+            const auto* s = frames[from].Find(a);
+            const bool own = s && !s->looks.glass && tail != tails.end();
+            *it->w = own ? *tail->w : *a.ar_windscreen;
+            if (!own) it->w->Clean();
+            it->w->SetPhase(s ? s->looks.wipe.phase : 0.f);
+            it->time = own ? tail->time : frames[from].time;
+            if (s) Go(*it, *s);
+        }
+        for (int i = from + 1; i <= at; ++i)
+            if (frames[i].time > it->time) if (const auto* s = frames[i].Find(a)) Go(*it, *s);
+        const auto *l = cursor.left.Find(a), *r = cursor.right.Find(a);
+        if (l && r && u > 0.f && t > it->time) {
+            Windscreen::Moment m = r->looks.wipe;
+            const float p0 = l->looks.wipe.phase, p1 = m.phase + (m.phase < p0 ? 1.f : 0.f);
+            m.phase = std::fmod(p0 + (p1 - p0) * u, 1.f);
+            m.spray = l->looks.wipe.spray + (m.spray - l->looks.wipe.spray) * u;
+            it->w->Follow(m, float(t - it->time));
+            it->time = t;
+        }
+        return it->w;
     }
 
 public:
@@ -499,7 +585,10 @@ public:
         liveClarity.clear();
         for (const auto& lamp : a.ar_flare_rt) liveClarity.push_back(lamp.clarity);
         if (a.ar_dirt || pose.looks.dirt) (a.ar_dirt ? *a.ar_dirt : BodyDirt(a)).ShadeLamps(a, pose.looks.dirt.get());
+        const auto glass = a.ar_windscreen;
+        if (glass) a.ar_windscreen = GlassAt(a, cursor, u);
         render(pose);
+        a.ar_windscreen = glass;
         for (size_t i = 0; i < liveClarity.size(); ++i) a.ar_flare_rt[i].clarity = liveClarity[i];
         Swap(a, now, lamps);
         a.PoseAt(position);
@@ -558,6 +647,7 @@ private:
     std::vector<LiveNode> liveNodes;
     std::vector<uint8_t> liveFlags;
     std::vector<float> liveClarity;
+    std::vector<Glass> tails, shown;
     std::deque<Frame> frames;
     uint64_t generation = 0;
     std::vector<SnowField::Change> carry, carryMud;

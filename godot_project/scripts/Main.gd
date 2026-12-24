@@ -27,19 +27,25 @@ var on_foot := preload("res://scripts/main/OnFoot.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 var _mud := MUD_FIELD_SCRIPT.new(self)
+var weather := Weather.new(self)
 var _dirt := preload("res://scripts/main/VehicleDirt.gd").new(self)
 const MUD_FIELD_SCRIPT = preload("res://scripts/main/MudField.gd")
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
-## Procedural winter (snow on terrain + objects, snow physics, snowfall). Saved in settings.
+## Procedural winter (snow on terrain + objects, snow physics). Saved in settings.
 var winter_mode := false
 ## Snowfall while winter is on: 0 off, 1 light, 2 heavy.
-var snowfall_level := 1
+var snowfall_level: int:
+	get:
+		return 0 if weather.goal.snow < 0.05 else (1 if weather.goal.snow < 0.7 else 2)
+	set(level):
+		weather.goal.snow = [0.0, 0.4, 1.0][clampi(level, 0, 2)]
 
 func set_winter_mode(on: bool) -> void:
 	if on == winter_mode and _winter.applied == on:
 		return
 	winter_mode = on
 	_winter.apply(on)
+	weather.season_changed()
 	_save_persistent_settings()
 	# The survey-map picture shows the snow too (cached separately).
 	if survey_map != null and survey_map.map_texture != null:
@@ -48,9 +54,8 @@ func set_winter_mode(on: bool) -> void:
 	_show_hud_toast(Loc.t("WINTER ON", "ЗИМА ВКЛЮЧЕНА") if on else Loc.t("WINTER OFF", "ЗИМА ВЫКЛЮЧЕНА"), 1.6)
 
 func set_snowfall_level(level: int) -> void:
-	snowfall_level = clampi(level, 0, 2)
-	_winter.refresh_snowfall()
-	_save_persistent_settings()
+	snowfall_level = level
+	weather.asked()
 
 ## Deep snow (drifts you sink into, ruts): 0 none, 1 thin, 2 medium, 3 deep. Rebuilds it live.
 var snow_depth_level := 2
@@ -1288,13 +1293,14 @@ func _apply_terrain_atmosphere(t_entry: Dictionary) -> void:
 	if world_env == null or world_env.environment == null or sun_light == null:
 		return
 	var env := world_env.environment
-	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if env.sky != null else null
+	var sky_mat := weather.sky_base(env)
 	_is_large_terrain = LIGHTING.apply_terrain_daylight(env, sky_mat, sun_light, t_entry)
 	_tod_weights = LIGHTING.apply_time_of_day(env, sky_mat, sun_light, time_hours)
 	time_of_day = LIGHTING.phase(_tod_weights)
 	plates.set_light(LIGHTING.blend(_tod_weights, plates.DAY_GLOW, 0.36, 0.2))
 	_winter.apply_atmosphere(env, sky_mat, sun_light, LIGHTING.blend(_tod_weights, 1.0, 0.55, 0.1))
 	_apply_env_quality()
+	weather.apply_atmosphere(env, sun_light, LIGHTING.blend(_tod_weights, 1.0, 0.55, 0.1))
 	_sync_water_shader_atmosphere()
 
 func _sync_water_shader_atmosphere() -> void:
@@ -1303,11 +1309,10 @@ func _sync_water_shader_atmosphere() -> void:
 	var wmat := water_mesh_inst.material_override as ShaderMaterial
 	if wmat == null:
 		return
-	var env := world_env.environment if world_env != null else null
-	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if (env != null and env.sky != null) else null
-	if sky_mat != null:
-		wmat.set_shader_parameter("sky_top_col", sky_mat.sky_top_color)
-		wmat.set_shader_parameter("sky_horizon_col", sky_mat.sky_horizon_color)
+	var sky := weather.sky_colors()
+	if sky.size() == 2:
+		wmat.set_shader_parameter("sky_top_col", sky[0])
+		wmat.set_shader_parameter("sky_horizon_col", sky[1])
 	if sun_light != null:
 		var sdir := (sun_light.global_transform.basis.z).normalized()
 		wmat.set_shader_parameter("sun_dir", sdir)
@@ -1349,7 +1354,6 @@ func world_rate() -> float:
 ## Shaders read the global world_clock instead of TIME, which never stops.
 func _run_world_clock(delta: float) -> void:
 	var rate := world_rate()
-	_winter.set_rate(rate)
 	if rate > 0.0:
 		_world_clock = fposmod(_world_clock + delta * rate, 3600.0)
 		RenderingServer.global_shader_parameter_set(&"world_clock", _world_clock)
@@ -1384,6 +1388,7 @@ func _load_selected_terrain() -> void:
 		traffic.on_map_unloading()
 	await _terrain_builder._load_selected_terrain()
 	_winter.on_map_loaded()
+	weather.on_map_loaded()
 	_rebuild_survey_map()
 
 # --- Loading screen -----------------------------------------------------------------------
@@ -4577,7 +4582,6 @@ func _set_gpu_relief(enabled: bool) -> void:
 	_gfx_settings.apply_sun_shadows()
 	if tire_effects != null:
 		_apply_smoke_quality()
-	_winter.refresh_snowfall()
 
 
 func _sample_effects_budget(delta: float, gpu_ms: float, budget: float, at_floor: bool) -> void:
@@ -6110,6 +6114,7 @@ func _process(delta: float) -> void:
 	var profiling := profiler_overlay_enabled or developer_mode
 	_winter.update(delta)
 	_mud.update(delta)
+	weather.tick(delta)
 	if not _startup_ready:
 		return
 	var snow_end := Time.get_ticks_usec() if profiling else 0

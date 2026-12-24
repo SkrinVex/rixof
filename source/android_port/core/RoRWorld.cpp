@@ -11,6 +11,7 @@
 */
 
 #include "BodyDirt.h"
+#include "Windscreen.h"
 #include "RoRWorld.h"
 #include "DynamicCollisions.h"
 
@@ -312,6 +313,7 @@ void RoRWorld::RebuildCollisions(const Vector3& worldSize)
     m_collisions->setTerrainQuery(m_use_custom_terrain ? static_cast<TerrainHeightQuery*>(&m_custom_terrain)
                                                        : static_cast<TerrainHeightQuery*>(&m_terrain));
     m_collisions->setWinterMode(m_winter);
+    SetWeather(m_weather);
     if (!m_ground_models_text.empty())
         m_collisions->loadGroundModelsFromText(m_ground_models_text);
 }
@@ -322,6 +324,66 @@ void RoRWorld::SetWinterMode(bool on)
     m_winter = on;
     if (m_collisions)
         m_collisions->setWinterMode(on);
+}
+
+void RoRWorld::SetWeather(const Weather& w)
+{
+    if (!m_collisions) return;
+    GroundWeather& g = m_collisions->weather();
+    // Parked cars sleep on dry and on wet ground alike: they stood still on it.
+    g.wet = Math::Clamp(w.wet, 0.f, 1.f);
+    g.puddles = Math::Clamp(w.puddles, 0.f, 1.f);
+    g.ice = Math::Clamp(w.ice, 0.f, 1.f);
+    if (g.noise.size() != m_weather_noise.size()) g.noise = m_weather_noise;
+    m_weather = w;
+}
+
+void RoRWorld::SetWeatherNoise(std::vector<uint8_t> texels)
+{
+    if (texels.size() != static_cast<size_t>(GroundWeather::NOISE) * GroundWeather::NOISE) return;
+    m_weather_noise = std::move(texels);
+    if (m_collisions) m_collisions->weather().noise = m_weather_noise;
+}
+
+void RoRWorld::FeelWeather(float batchTime)
+{
+    const bool falling = m_weather.rain > 0.f || m_weather.snow > 0.f;
+    const bool windy = m_weather.wind.squaredLength() > 0.25f;
+    for (auto& a : m_actors)
+    {
+        if (!a) continue;
+        a->ar_windy = false;
+        if (!falling && !windy) { a->ar_open_sky = 1.f; continue; }
+        const auto box = a->ar_bounding_box;
+        const Vector3 mid = (box.getMinimum() + box.getMaximum()) * 0.5f;
+        const bool roofed = m_collisions->coverHeightAt(mid.x, mid.z) > box.getMaximum().y - 0.3f;
+        a->ar_open_sky += ((roofed ? 0.f : 1.f) - a->ar_open_sky) * std::min(1.f, batchTime * 4.f);
+        BodyDirt::Pose pose;
+        if (!windy || a->m_traffic || a->ar_num_nodes < 8 || !BodyDirt::PoseOf(*a, pose)) continue;
+        if (a->ar_body_size.x <= 0.f)
+        {
+            Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+            for (int i = 0; i < a->ar_num_nodes; ++i)
+            {
+                const Vector3 q = pose.ToLocal(a->ar_nodes[i].AbsPosition);
+                lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); lo.z = std::min(lo.z, q.z);
+                hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); hi.z = std::max(hi.z, q.z);
+            }
+            a->ar_body_size = hi - lo;
+        }
+        // Air against the body with the wind, less what it already feels from its own speed.
+        const Vector3 size = a->ar_body_size;
+        const auto press = [&](const Vector3& flow) {
+            const float v = flow.length();
+            if (v < 0.1f) return Vector3::ZERO;
+            const float nose = std::fabs(flow.dotProduct(pose.along)) / v, flank = std::fabs(flow.dotProduct(pose.side)) / v;
+            return flow * (0.6f * v * (nose * 0.38f * size.z * size.y + flank * 0.85f * size.x * size.y));
+        };
+        const Vector3 wind = m_weather.wind * (0.15f + 0.85f * a->ar_open_sky);
+        a->ar_wind_push = (press(wind - pose.velocity) - press(-pose.velocity)) / static_cast<float>(a->ar_num_nodes);
+        a->ar_wind_push.y = 0.f;
+        a->ar_windy = std::isfinite(a->ar_wind_push.x + a->ar_wind_push.z);
+    }
 }
 
 void RoRWorld::SetSnowDepth(float depth)
@@ -2995,6 +3057,8 @@ void RoRWorld::RunSubsteps(int numSteps)
     const int nActors = static_cast<int>(m_actors.size());
     const float batchTime = static_cast<float>(numSteps) * m_step_dt;
 
+    FeelWeather(batchTime);
+
     // Traffic cars hit during the last LITE batch become soft bodies now (before SetPhysicsStep
     // below captures their rigid body from the node positions).
     for (int i = 0; i < nActors; ++i)
@@ -3447,17 +3511,34 @@ void RoRWorld::RunSubsteps(int numSteps)
     }
 
     // Mud and snow that stick to the vehicles
-    const bool dirtyPlace = m_collisions->isMudSoft() || m_collisions->snowField().active();
+    const bool snowing = m_weather.snow > 0.f && m_winter;
+    const bool dirtyPlace = m_collisions->isMudSoft() || m_collisions->snowField().active() || snowing;
     for (auto& a : m_actors)
     {
         if (!a || a->m_traffic || (!dirtyPlace && !a->ar_dirt)) continue;
         a->ar_dirt_wait += batchTime;
         if (a->ar_dirt_wait < BodyDirt::INTERVAL) continue;
         if (!a->ar_dirt) a->ar_dirt = std::make_shared<BodyDirt>(*a);
-        a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line }, a->ar_dirt_wait);
+        a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line, m_weather.rain * a->ar_open_sky, snowing ? m_weather.snow * a->ar_open_sky : 0.f,
+                             m_winter ? 0.f : m_collisions->weather().wet }, a->ar_dirt_wait);
         a->ar_dirt_wait = 0.f;
         a->ar_dirt->ShadeLamps(*a, a->ar_dirt->Shown().get());
-        if (!dirtyPlace && a->ar_dirt->Clean()) a->CleanDirt();
+        if (!dirtyPlace && a->ar_dirt->Clean()) a->ar_dirt.reset();
+    }
+    // Their windscreens and wipers
+    for (auto& a : m_actors)
+    {
+        if (!a || a->m_traffic || !a->ar_windscreen) continue;
+        Windscreen::Air air;
+        air.rain = m_weather.rain * a->ar_open_sky;
+        air.snow = snowing ? m_weather.snow * a->ar_open_sky : 0.f;
+        air.speed = std::max(0.f, a->GetDirection().dotProduct(a->ar_nodes[0].Velocity));
+        const auto& box = a->ar_bounding_box;
+        air.under = m_has_water && m_water_line > box.getMaximum().y - 0.3f;
+        // The switch of a remote driver is not sent: theirs do what the weather asks for.
+        if (a->IsNetworked())
+            a->ar_windscreen->SetMode(air.rain > 0.75f ? Windscreen::FAST : air.rain > 0.02f || air.snow > 0.1f ? Windscreen::SLOW : Windscreen::OFF);
+        a->ar_windscreen->Step(*a, air, a->HasIgnitionContact() || a->IsNetworked(), batchTime);
     }
 
     // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)

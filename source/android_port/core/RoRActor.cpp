@@ -13,6 +13,7 @@
 #include "ApproxMath.h"
 #include "Collisions.h"
 #include "DynamicCollisions.h"
+#include "Windscreen.h"
 
 #include <algorithm>
 #include <cstring>
@@ -25,6 +26,13 @@
 using namespace Ogre;
 using namespace RoR;
 
+
+void Actor::CleanDirt()
+{
+    ar_dirt.reset();
+    if (ar_windscreen) ar_windscreen->Clean();
+    for (auto& lamp : ar_flare_rt) lamp.clarity = 1.f;
+}
 
 void Actor::ResetPosition(const Vector3& spawnPos, const Quaternion& spawnRot)
 {
@@ -1573,6 +1581,7 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
                     if (bestW >= 0 && bestCnt * 2 >= static_cast<int>(used.size()))
                         inst.SetWheelIndex(bestW);
                 }
+                CutPieces(*this, inst);
                 ar_flexbodies.push_back(std::move(inst));
             }
         }
@@ -1587,6 +1596,9 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
                 ar_wheel_visuals.push_back(std::move(wv));
         }
     }
+    const int wipers = ar_windscreen ? ar_windscreen->GetMode() : 0;
+    ar_windscreen = Windscreen::Make(*this, ar_windscreen_def);
+    if (ar_windscreen) ar_windscreen->SetMode(wipers);
 }
 
 void Actor::UpdateFlexBodies(const FlexRenderOptions* options)
