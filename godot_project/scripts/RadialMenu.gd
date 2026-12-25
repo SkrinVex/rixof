@@ -334,6 +334,17 @@ func set_gadget_state(light: int, sensors: int) -> void:
 		drive_items.append({"id": "parking_sensors", "label": "PARKING: ON" if sensors == 1 else "PARKING: OFF", "accent": Color(0.35, 0.85, 0.45), "enabled": true, "active": sensors == 1})
 	queue_redraw()
 
+## Wipers and washer (LIGHTS) of vehicles that have them; mode -1 = none. Call after the pages are rebuilt.
+func set_wiper_state(mode: int, washer: bool) -> void:
+	for i in range(lights_items.size() - 1, -1, -1):
+		if str(lights_items[i]["id"]) in ["wipers", "washer"]:
+			lights_items.remove_at(i)
+	if mode >= 0:
+		lights_items.append({"id": "wipers", "label": ["WIPERS: OFF", "WIPERS: PAUSES", "WIPERS: SLOW", "WIPERS: FAST"][mode], "accent": Color(0.42, 0.72, 1.00), "enabled": true, "active": mode > 0})
+	if washer:
+		lights_items.append({"id": "washer", "label": "WASHER", "accent": Color(0.36, 0.86, 0.92), "enabled": true})
+	queue_redraw()
+
 ## WORLD -> MAP is an on/off switch for the corner map (state saved by Main).
 func set_map_shown(shown: bool) -> void:
 	for it in world_items:
@@ -554,6 +565,8 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_rect(Rect2(p + Vector2(-4.5, -2.0), Vector2(10.0, 3.8)), col)
 			for wx: float in [-4.5, 0.5, 5.5]:
 				draw_line(p + Vector2(wx, 4.5), p + Vector2(wx - 2.0, 9.5), col, sw, true)
+		"wipers", "washer":
+			WiperButton.symbol(self, p, col, sw, str(id) == "washer")
 		"light_hazard":
 			draw_polyline(PackedVector2Array([p + Vector2(0, -8.5), p + Vector2(9.0, 7.5), p + Vector2(-9.0, 7.5), p + Vector2(0, -8.5)]), col, sw, true)
 			draw_line(p + Vector2(0, -3.0), p + Vector2(0, 2.0), col, sw, true)

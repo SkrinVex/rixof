@@ -341,6 +341,12 @@ func _connect_ui_signals() -> void:
 			)
 			sig_hbox.add_child(main.btn_siren)
 			sig_hbox.move_child(main.btn_siren, 3)
+
+			main.btn_wipers = WiperButton.new(main, false)
+			main.btn_washer = WiperButton.new(main, true)
+			for b: Button in [main.btn_wipers, main.btn_washer]:
+				b.visible = false
+				sig_hbox.add_child(b)
 	main.btn_sig_left.pressed.connect(func():
 		main.sim_node.toggle_blinker_mode(1)
 		main._update_all_vehicle_visuals()

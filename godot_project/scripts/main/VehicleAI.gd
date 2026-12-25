@@ -31,6 +31,7 @@ var _senses := {}
 var _busy := false              # some car has an order
 var _voices: Array = []
 var _hurt_t := 0.0
+var _wipe_t := 0.0
 
 
 func setup(game: Main) -> void:
@@ -174,12 +175,26 @@ func tick(delta: float) -> void:
 	if not _busy:
 		audio.silence()
 		return
+	_wipe_t -= dt
 	for i in cars:
 		if driving(i):
 			_drive(i, order(i), dt)
+			if _wipe_t <= 0.0:
+				_wipe(i)
 		elif not order(i).is_empty():
 			order(i).taken = false
+	if _wipe_t <= 0.0:
+		_wipe_t = 1.0
 	_sound(cars, delta)
+
+
+## The wipers as the weather asks for them, like those of other drivers (RoRWorld.cpp).
+func _wipe(i: int) -> void:
+	var sky: float = sim.get_open_sky_for(i)
+	var rain: float = main.weather.rain() * sky
+	var mode := 3 if rain > 0.75 else 2 if rain > 0.02 or main.weather.snow() * sky > 0.1 else 0
+	if int(main.wipers.state(i).get("mode", mode)) != mode:
+		sim.set_wipers_for(i, mode)
 
 
 func sense(i: int) -> Dictionary:

@@ -672,6 +672,8 @@ const TRAFFIC_PANEL_SCRIPT := preload("res://scripts/main/TrafficPanel.gd")
 var traffic: Node = null
 var siren: RefCounted = null
 var btn_siren: Button = null
+var btn_wipers: WiperButton = null
+var btn_washer: WiperButton = null
 var traffic_panel: PanelContainer = null
 const VEHICLE_AI_SCRIPT := preload("res://scripts/main/VehicleAI.gd")
 const AI_PANEL_SCRIPT := preload("res://scripts/main/AiPanel.gd")
@@ -2882,6 +2884,7 @@ func _sync_radial_state() -> void:
 	var sai_r: int = sim_node.get_active_vehicle_index()
 	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
 	radial_menu.set_gadget_state(car_gadgets.light_mode(sai_r) if car_gadgets.has_light(sai_r) else -1, int(car_gadgets.sensors_on(sai_r)) if car_gadgets.has_sensors(sai_r) else -1)
+	radial_menu.set_wiper_state(int(wipers.state(sai_r).get("mode", 0)) if wipers.has_wipers(sai_r) else -1, wipers.has_washer(sai_r))
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
 	for dst_r in _dummy_cached_states:
@@ -3815,7 +3818,10 @@ func _refresh_signals_ui() -> void:
 	var sai := sim_node.get_active_vehicle_index()
 	var has_srn: bool = siren != null and siren.has_siren(sai)
 	var srn_on: bool = has_srn and siren.is_on(sai)
-	var st_key: int = bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0) + (128 if has_srn else 0) + (4096 if srn_on else 0) + (8192 * (int(siren.mode_of(sai)) if has_srn else 0))
+	var glass: Dictionary = wipers.state(sai)
+	var wipe := int(glass.get("mode", 0)) if wipers.has_wipers(sai) else -1
+	var washing := int(float(glass.get("spray", 0.0)) > 0.05) if wipers.has_washer(sai) else -1
+	var st_key: int = bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0) + (128 if has_srn else 0) + (4096 if srn_on else 0) + (8192 * (int(siren.mode_of(sai)) if has_srn else 0)) + (1 << 24) * (wipe + 1) + (1 << 28) * (washing + 1)
 	if st_key == _last_blinker_ui_state:
 		return
 	_last_blinker_ui_state = st_key
@@ -3849,12 +3855,44 @@ func _refresh_signals_ui() -> void:
 		btn_siren.visible = has_srn
 		btn_siren.text = siren.mode_label(sai) if srn_on else "SRN"
 		_style_button(btn_siren, haz_on if srn_on else idle_bg, idle_h, 6, 6, 3)
+	if btn_wipers != null:
+		btn_wipers.visible = wipe >= 0
+		btn_wipers.level = maxi(wipe, 0)
+		_style_button(btn_wipers, amb_on if wipe > 0 else idle_bg, idle_h, 6, 6, 3)
+		btn_washer.visible = washing >= 0
+		btn_washer.level = maxi(washing, 0)
+		_style_button(btn_washer, amb_on if washing > 0 else idle_bg, idle_h, 6, 6, 3)
 	if signals_dropdown != null:
-		var extra_w := (64.0 if has_fog else 0.0) + (64.0 if has_bcn else 0.0) + (64.0 if has_srn else 0.0)
+		var extra_w := (64.0 if has_fog else 0.0) + (64.0 if has_bcn else 0.0) + (64.0 if has_srn else 0.0) + (64.0 if wipe >= 0 else 0.0) + (64.0 if washing >= 0 else 0.0)
 		signals_dropdown.offset_left = -(260.0 + extra_w)
 	_style_button(btn_sig_left, (amb_on if ph else amb_dim) if bm == 1 else idle_bg, amb_on if bm == 1 else idle_h, 6, 6, 3)
 	_style_button(btn_sig_hazard, (haz_on if ph else haz_dim) if bm == 3 else idle_bg, haz_on if bm == 3 else idle_h, 6, 6, 3)
 	_style_button(btn_sig_right, (amb_on if ph else amb_dim) if bm == 2 else idle_bg, amb_on if bm == 2 else idle_h, 6, 6, 3)
+
+## Off -> with pauses -> slow -> fast -> off. mode: set this one.
+func switch_wipers(mode := -1) -> void:
+	var ai: int = sim_node.get_active_vehicle_index()
+	if not wipers.has_wipers(ai) or not _glass_has_power():
+		return
+	var next: int = (int(wipers.state(ai).get("mode", 0)) + 1) % 4 if mode < 0 else mode
+	sim_node.set_wipers_for(ai, next)
+	_show_hud_toast([Loc.t("WIPERS OFF", "ДВОРНИКИ ВЫКЛЮЧЕНЫ"), Loc.t("WIPERS: WITH PAUSES", "ДВОРНИКИ: С ПАУЗАМИ"), Loc.t("WIPERS: SLOW", "ДВОРНИКИ: МЕДЛЕННО"), Loc.t("WIPERS: FAST", "ДВОРНИКИ: БЫСТРО")][next], 1.0)
+	_last_blinker_ui_state = -1
+	_refresh_signals_ui()
+
+
+func wash_windscreen(seconds: float) -> void:
+	var ai: int = sim_node.get_active_vehicle_index()
+	if wipers.has_washer(ai) and _glass_has_power():
+		sim_node.wash_windscreen_for(ai, seconds)
+
+
+func _glass_has_power() -> bool:
+	if sim_node.has_ignition_contact() or not sim_node.has_engine():
+		return true
+	_show_hud_toast(Loc.t("TURN ON THE IGNITION FIRST", "СНАЧАЛА ВКЛЮЧИТЕ ЗАЖИГАНИЕ"), 1.4)
+	return false
+
 
 func _reset_active_vehicle() -> void:
 	_clear_all_touch_inputs()
@@ -3926,8 +3964,12 @@ func _on_radial_action(action_id: String) -> void:
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
 		return
-	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors"]:
+	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "wipers", "washer"]:
 		match action_id:
+			"wipers":
+				switch_wipers()
+			"washer":
+				wash_windscreen(1.6)
 			"light_cabin":
 				car_gadgets.cycle_light(sim_node.get_active_vehicle_index())
 			"parking_sensors":
@@ -5494,6 +5536,11 @@ func _input(event: InputEvent) -> void:
 			elif ke.keycode in [KEY_COMMA, KEY_PERIOD, KEY_SLASH]:
 				sim_node.toggle_blinker_mode([KEY_COMMA, KEY_PERIOD, KEY_SLASH].find(ke.keycode) + 1)
 				_refresh_signals_ui()
+			elif ke.keycode == KEY_I and not is_walking and not move_vehicle_mode:
+				if ke.shift_pressed:
+					wash_windscreen(1.6)
+				else:
+					switch_wipers()
 			elif ke.keycode == KEY_Q and not move_vehicle_mode and camera_mode != View.FREE:
 				btn_gearbox_mode.pressed.emit()
 			elif gearbox_mode == 0 and camera_mode != View.FREE and not move_vehicle_mode and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
