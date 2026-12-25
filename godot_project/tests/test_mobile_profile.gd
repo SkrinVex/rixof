@@ -7,6 +7,12 @@ func check(ok: bool, label: String) -> void:
 	if not ok:
 		failures += 1
 
+## How much of the snow in the air is drawn now
+func _flakes(game: Main) -> float:
+	game.weather.fx.tick(0.0, 0.0)
+	return game.weather.fx._snow.material_override.get_shader_parameter("amount")
+
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -49,13 +55,13 @@ func _run() -> void:
 	game.render_scale_idx = 0
 	game._apply_graphics_settings()
 	var winter = game._winter
-	var flakes: int = winter._snowfall.amount
+	var flakes := _flakes(game)
 	for i in 80:
 		game._sample_dynamic_resolution(0.1, 55.0)
-	check(game._gpu_relief and not game.sun_light.shadow_enabled and game.tire_effects.smoke_quality == 1 and winter._snowfall.amount * 2 == flakes, "Effects reduced at sustained overload")
+	check(game._gpu_relief and not game.sun_light.shadow_enabled and game.tire_effects.smoke_quality == 1 and is_equal_approx(_flakes(game) * 2.0, flakes), "Effects reduced at sustained overload")
 	for i in 100:
 		game._sample_dynamic_resolution(0.1, 12.0)
-	check(not game._gpu_relief and game.sun_light.shadow_enabled and game.tire_effects.smoke_quality == 2 and winter._snowfall.amount == flakes, "User effects restored")
+	check(not game._gpu_relief and game.sun_light.shadow_enabled and game.tire_effects.smoke_quality == 2 and is_equal_approx(_flakes(game), flakes), "User effects restored")
 	game.profiler_overlay_enabled = true
 	game.traffic.enabled = true
 	game.traffic.density = 6

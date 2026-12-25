@@ -57,7 +57,7 @@ func tick(delta: float) -> void:
 	_inside = move_toward(_inside, 1.0 if weather.fx.inside else 0.0, delta * 5.0)
 	var k := 0.0 if quiet else 1.0
 	var rain := weather.rain()
-	var open: float = main.sim_node.get_open_sky_for(main.sim_node.get_active_vehicle_index()) if main.sim_node != null and main.sim_node.get_vehicle_count() > 0 else 1.0
+	var open := weather.open
 	var pour := sqrt(rain)
 	_loop("rain", k * pour * lerpf(0.75, 0.16, _inside) * lerpf(0.55, 1.0, open), pitch * lerpf(0.94, 1.03, rain))
 	_loop("rain_roof", k * pour * 0.62 * _inside * open, pitch * lerpf(1.06, 0.98, rain))

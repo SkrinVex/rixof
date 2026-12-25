@@ -34,6 +34,8 @@ var _take := {"L": 1.0, "R": 1.0}
 var _frame_was: Variant = null      # the vehicle when the hands were placed last
 var _last_angle := INF
 var _hold_frame := {}
+var _settled := false         # everything is where it belongs, no way there
+var _feet_settled := false
 var _brake_side := 0.0       # 0 the right foot is on the gas, 1 on the brake
 var _press := {"L": 0.0, "R": 0.0}
 
@@ -86,6 +88,8 @@ func command_keys() -> PackedInt32Array:
 ## frame: vehicle file coordinates -> world. prop: {"xf": transform of the shown wheel, "info": its measures} or {}.
 ## steer: -1..1 for a wheel described by hand. rig: receives the grips.
 func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, values: PackedFloat32Array, st: Dictionary, rig: OccupantRig, props: Array = []) -> void:
+	if _settled:
+		dt = 1.0
 	var column: Variant = null
 	if not bool(_seat.get("hands", "") == "knees"):
 		column = _column(frame, prop, steer)
@@ -131,7 +135,7 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			target = wheel.grip(s, column)
 			curl = wheel.curl(s)
 		if want != source[s]:
-			_take[s] = 1.0 if source[s] == "" and want == "" or rig.hand_position(s) == Transform3D.IDENTITY else 0.0
+			_take[s] = 1.0 if _settled or source[s] == "" and want == "" or rig.hand_position(s) == Transform3D.IDENTITY else 0.0
 			# The hand was placed in the vehicle of the last frame, which has driven on since: at 100 km/h by half a metre.
 			_from[s] = (frame if _frame_was == null else _frame_was as Transform3D).affine_inverse() * rig.hand_position(s)
 			source[s] = want
@@ -145,6 +149,20 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 		rig.grips[s] = target
 		rig.finger_curl[s] = curl
 	_frame_was = frame
+	_settled = false
+
+
+## The replay jumped to another moment.
+func settle() -> void:
+	_settled = true
+	_feet_settled = true
+	wheel.settle()
+	_gear_at = 99
+	_gear_move = 1.0
+	_gear_rest = INF
+	_lever_idle = {"L": INF, "R": INF}
+	source = {"L": "", "R": ""}
+	stalk = {}
 
 
 func on_stalk() -> bool:
@@ -162,6 +180,9 @@ func _stalk_grip(s: String) -> Transform3D:
 ## Feet of the driver: the right one works gas and brake, the left one the clutch. The heel stands, the toe presses.
 ## stand: ankles in the world as the seat puts them. work: {gas, brake, clutch} 0..1.
 func update_feet(dt: float, frame: Transform3D, stand: Dictionary, work: Dictionary, rig: OccupantRig) -> void:
+	if _feet_settled:
+		dt = 1.0
+		_feet_settled = false
 	rig.feet = {}
 	var pedals: Dictionary = _seat.get("pedals", {})
 	if pedals.is_empty() and source.L != "wheel" and source.R != "wheel" or stand.is_empty():

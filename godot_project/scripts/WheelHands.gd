@@ -39,9 +39,17 @@ func setup(seat: Dictionary) -> void:
 	clock = home.duplicate()
 
 
+func settle() -> void:
+	_last = INF
+	_move = {"L": null, "R": null}
+
+
 func update(wheel_deg: float, dt: float) -> void:
 	if _last == INF:
 		_last = wheel_deg
+		for s: String in ["L", "R"]:
+			var at: float = home[s] + wheel_deg / 30.0
+			clock[s] = at if at > regrip[s].ccw[0] and at < regrip[s].cw[0] else home[s]
 	var d := (wheel_deg - _last) / 30.0
 	_last = wheel_deg
 	d = clampf(d, -SPEED * dt, SPEED * dt)

@@ -41,6 +41,7 @@ var ice := 0.0
 var strikes: Array[Array] = []      # lightning: [time on its clock, azimuth, seed, km away]
 var clock := 0.0                    # s this weather has been running; stands with the world
 var drift := Vector2.ZERO           # how far the clouds have moved
+var open := 1.0                     # 0: the vehicle one sits in stands under a roof
 var showing := false                # the replay shows a recorded moment
 var _next_strike := 8.0
 var _next_change := 0.0
@@ -253,6 +254,8 @@ func tick(delta: float) -> void:
 		drift += Vector2(flow.x, flow.z) * dt * 0.0006 + Vector2(0.0011, 0.0004) * dt * now.clouds
 	_send()
 	_light(delta)
+	var sim: Node = main.sim_node
+	open = sim.get_open_sky_for(sim.get_active_vehicle_index()) if sim != null and sim.get_vehicle_count() > 0 else 1.0
 	fx.tick(delta, dt)
 	sounds.tick(delta)
 
@@ -524,17 +527,39 @@ void sky() {
 
 # ------------------------------------------------------------------------------------------------------- the replay
 
+const ANY := 18                     # where note() says whether there was any weather
+
+## Something falls, blows, lies on the ground or hangs in the sky.
+func any() -> bool:
+	return not calm() or wet > 0.0 or puddles > 0.0 or ice > 0.0
+
+
 ## One moment, for ReplayEffects.
 func note() -> PackedFloat32Array:
 	return PackedFloat32Array([now.rain, now.snow, now.fog, now.clouds, now.wind, now.heading, now.thunder, wet, puddles, ice, clock, drift.x, drift.y,
-		fx.moved.x, fx.moved.y, fx.moved.z, fx.age])
+		fx.moved.x, fx.moved.y, fx.moved.z, fx.age, open, 1.0 if any() else 0.0])
+
+
+static func between(a: PackedFloat32Array, b: PackedFloat32Array, t: float) -> PackedFloat32Array:
+	var out := a.duplicate()
+	for i in a.size():
+		out[i] = lerp_angle(a[i], b[i], t) if i == 5 else lerpf(a[i], b[i], t)
+	# These run in circles: from the end on to the start is a small step, not all the way back.
+	for i in range(13, 17):
+		if absf(b[i] - a[i]) > 100.0:
+			out[i] = a[i]
+	return out
 
 
 func show(n: PackedFloat32Array, delta: float) -> void:
 	if not showing:
-		_kept = {"now": now.duplicate(), "wet": wet, "puddles": puddles, "ice": ice, "clock": clock, "drift": drift, "moved": fx.moved, "age": fx.age}
+		_kept = {"now": now.duplicate(), "wet": wet, "puddles": puddles, "ice": ice, "clock": clock, "drift": drift, "moved": fx.moved, "age": fx.age, "open": open}
 		showing = true
+	if absf(n[10] - clock) > 0.5:
+		_light_wait = 0.0          # another moment, another sky, at once
 	_take(n)
+	if not main._winter.wet_on and (wet > 0.0 or ice > 0.0 or now.rain > 0.0):
+		main._winter.set_wet(true)
 	_show_ground()
 	_light(delta)
 	fx.tick(delta, 0.0)
@@ -550,6 +575,7 @@ func _take(n: PackedFloat32Array) -> void:
 	drift = Vector2(n[11], n[12])
 	fx.moved = Vector3(n[13], n[14], n[15])
 	fx.age = n[16]
+	open = n[17]
 
 
 ## Back from the replay.
@@ -565,6 +591,7 @@ func restore_live() -> void:
 	drift = _kept.drift
 	fx.moved = _kept.moved
 	fx.age = _kept.age
+	open = _kept.open
 	_sent.clear()
 	_show_ground()
 	_lit.clear()

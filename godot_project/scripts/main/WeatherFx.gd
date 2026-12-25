@@ -355,9 +355,14 @@ func _light() -> Vector3:
 	return Vector3(c.r, c.g, c.b) * k + Vector3.ONE * 0.012
 
 
+## The vehicle the camera may be in.
+func _whose() -> int:
+	return main.replay._focus if main.replay.active else main.sim_node.get_active_vehicle_index()
+
+
 func _find_cabin() -> void:
 	var sim: Node = main.sim_node
-	_cabin_now = sim.get_cabin_for(sim.get_active_vehicle_index()) if sim != null and sim.get_vehicle_count() > 0 and main.camera != null else {}
+	_cabin_now = sim.get_cabin_for(_whose()) if sim != null and sim.get_vehicle_count() > 0 and main.camera != null else {}
 	inside = false
 	if _cabin_now.is_empty():
 		return

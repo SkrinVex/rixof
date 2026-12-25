@@ -1243,8 +1243,9 @@ func _test_winter_mode(main: Node) -> void:
 	check(gm_winter in ["snow", "packed_snow", "ice"], "Winter on: ground under the car is snow (%s -> %s)" % [gm_summer, gm_winter])
 	check(tm is ShaderMaterial and tm.shader.code.contains("snow_mask"), "Winter on: terrain uses the snow shader variant")
 	check(main._winter._swaps.size() > 0, "Winter on: map objects got snow materials (%d swaps)" % main._winter._swaps.size())
-	var fall = main.get_node_or_null("WinterSnowfall")
-	check(fall is GPUParticles3D and fall.emitting, "Winter on: snowfall particles are emitting")
+	main.weather.arrive()
+	await process_frame
+	check(main.weather.snow() > 0.0 and main.weather.fx._snow.visible and not main.weather.fx._rain.visible, "Winter on: it snows")
 	var cfg := ConfigFile.new()
 	check(cfg.load(main.SETTINGS_CFG_PATH) == OK and bool(cfg.get_value("graphics", "winter_mode", false)), "Winter on is saved in settings")
 	# Deep snow: physics field + rut surface follow the SUGROBY level; NONE removes both.
@@ -1260,11 +1261,12 @@ func _test_winter_mode(main: Node) -> void:
 	check(sim.get_snow_base_info().is_empty() and not main._winter.deep_active(), "Snow depth NONE: no deep snow")
 	main.set_snow_depth_level(prev_depth)
 	var gfx: Node = main.tab_graphics
-	check(gfx != null and gfx.get_node_or_null("BtnWinter") != null and gfx.get_node_or_null("BtnSnowfall") != null and gfx.get_node_or_null("BtnSnowDepth") != null,
-		"Graphics settings have WINTER / SNOWFALL / SNOW DEPTH")
+	check(gfx != null and gfx.get_node_or_null("BtnWinter") != null and gfx.get_node_or_null("BtnWeather") != null and gfx.get_node_or_null("BtnSnowDepth") != null,
+		"Graphics settings have WINTER / WEATHER / SNOW DEPTH")
 	main.set_snowfall_level(0)
+	main.weather.arrive()
 	await process_frame
-	check(main._winter._snowfall == null, "Snowfall OFF removes the particles")
+	check(not main.weather.fx._snow.visible, "Snowfall OFF: nothing falls")
 	main.set_winter_mode(false)
 	await process_frame
 	check(not sim.is_winter_mode() and sim.get_ground_model_name_at(p.x, p.z) == gm_summer, "Winter off: ground model restored (%s)" % gm_summer)
@@ -1277,7 +1279,7 @@ func _test_winter_mode(main: Node) -> void:
 	main.pending_terrain_idx = main.loaded_terrain_idx
 	main._set_app_state(main.AppState.MAP_SELECT)
 	picker.get_node("BtnSeasonWinter").emit_signal("pressed")
-	check(picker.get_node("BtnSnowfall").visible and picker.get_node("BtnSnowDepth").visible and not main._winter.applied, "Picking WINTER shows SNOWFALL and SNOW DEPTH, nothing applied before loading")
+	check(picker.get_node("BtnWeather").visible and picker.get_node("BtnSnowDepth").visible and not main._winter.applied, "Picking WINTER shows WEATHER and SNOW DEPTH, nothing applied before loading")
 	main._set_app_state(main.AppState.MENU)
 	main._set_app_state(main.AppState.MAP_SELECT)
 	check(not picker.winter, "Reopening the selector without loading resets the choice to the current season")

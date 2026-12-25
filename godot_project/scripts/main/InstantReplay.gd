@@ -406,6 +406,9 @@ func close() -> void:
 	_show_hour(_start_hour)
 	main._winter.restore_live_snow()
 	main._mud.restore_live()
+	main.weather.restore_live()
+	main._glass.restore_live()
+	main.occupants.settle()
 	main.cameras.close()
 	main.camera_mode = _start_mode
 	main.cam_orbit_yaw = _start_look.x
@@ -498,6 +501,8 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 	if frame.is_empty():
 		close()
 		return
+	if elapsed <= 0.0:
+		main.occupants.settle()
 	var previous := cursor if elapsed > 0 else seconds
 	cursor = seconds
 	_shown = frame.visible
@@ -521,7 +526,7 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 		audio.play_frame(frame, previous, cursor, elapsed, SPEEDS[speed_index])
 	_render_blasts(previous)
 	_effects_view.play(effects, _clip_start + cursor, main.sim_node)
-	_render_lights(frame)
+	_render_lights(frame, elapsed)
 	timeline.set_value_no_signal(seconds)
 	clock.text = "%s / %s" % [_stamp(cursor), _stamp(duration)]
 	if _shown.is_empty():
@@ -536,8 +541,9 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 
 ## The lamps, beams, beacons and instruments of that moment and the dirt on the cars. The simulation answers for the shown
 ## moment until end_replay_view(), so all of it is drawn by the same code as in the game.
-func _render_lights(frame: Dictionary) -> void:
+func _render_lights(frame: Dictionary, elapsed: float) -> void:
 	_show_hour(effects.hour_at(_clip_start + cursor))
+	_show_weather(elapsed)
 	for i in _shown:
 		main._update_vehicle_lamp_emission_for(i, main.vehicle_slots[i])
 	main.wipers.update()
@@ -558,6 +564,10 @@ func _render_lights(frame: Dictionary) -> void:
 func _show_hour(hour: float) -> void:
 	if absf(hour - main.time_hours) > 0.004:
 		main.show_time(hour)
+
+
+func _show_weather(delta: float) -> void:
+	main.weather.show(effects.weather_at(_clip_start + cursor), delta)
 
 
 func _change_speed() -> void:
@@ -782,6 +792,8 @@ func tick(delta: float) -> void:
 		_render(minf(duration, cursor + delta * SPEEDS[speed_index]), delta)
 		if active and cursor >= duration:
 			_pause()
+	elif active:
+		_show_weather(delta)
 	if not active:
 		return
 	var pad := main._get_gamepad_device_id()

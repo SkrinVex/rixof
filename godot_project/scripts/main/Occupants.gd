@@ -376,6 +376,13 @@ func first_person_pitch() -> float:
 	return 0.04
 
 
+## Another moment is shown: hands, gear levers and stalks are where they belong then, without a way there.
+func settle() -> void:
+	for hands: OccupantHands in _hands.values():
+		hands.settle()
+	main.stalks.settle()
+
+
 func forget(dummy_ids: Array) -> void:
 	for id: int in dummy_ids:
 		_hands.erase(id)

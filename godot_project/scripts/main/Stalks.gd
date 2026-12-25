@@ -59,6 +59,12 @@ func touched(i: int) -> void:
 	main.vehicle_slots[i].stalks.held = true
 
 
+func settle() -> void:
+	for slot: Dictionary in main.vehicle_slots:
+		for l: Dictionary in slot.get("stalks", {}).get("levers", []):
+			l.fresh = true
+
+
 func _hide(s: Dictionary) -> void:
 	s.ask = {}
 	for l: Dictionary in s.levers:

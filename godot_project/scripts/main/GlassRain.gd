@@ -153,7 +153,7 @@ void fragment() {
 	vec3 vx = normalize(back * ax);
 	vec3 vy = normalize(cross(vx, vn));
 	if (dot(back * vec3(0.0, 1.0, 0.0), vy) < 0.0) vy = -vy;
-	if (vn.z < 0.0) vn = -vn;
+	if (dot(vn, VIEW) < 0.0) vn = -vn;
 
 	// A drop is a lens: it shows what is behind it upside down, dark at its rim.
 	float wet = max(w.z, sheet * 0.5);
@@ -272,6 +272,10 @@ func update() -> void:
 ## Vehicles that name no windscreen still get wet.
 func _any_rain(i: int, dt: float) -> bool:
 	var root: Variant = main.vehicle_slots[i].get("root")
+	if main.replay.active:
+		var shown: float = main.replay.effects.drops_at(root.get_instance_id(), main.replay._clip_start + main.replay.cursor)
+		_drying[root] = shown
+		return shown > 0.01
 	var wet: float = _drying.get(root, 0.0)
 	var r: float = main.weather.rain() * main.sim_node.get_open_sky_for(i) if main.weather.rain() > 0.0 else 0.0
 	wet = move_toward(wet, minf(1.0, 0.25 + r), dt * (0.03 + 0.2 * r)) if r > 0.0 else maxf(0.0, wet - dt * 0.02)
@@ -279,7 +283,13 @@ func _any_rain(i: int, dt: float) -> bool:
 		_drying[root] = wet
 	else:
 		_drying.erase(root)
+	main.replay.effects.note_drops(root.get_instance_id(), wet)
 	return wet > 0.01
+
+
+func restore_live() -> void:
+	for root: Node in _drying:
+		_drying[root] = main.replay.effects.drops_at(root.get_instance_id(), INF)
 
 
 func _rich() -> bool:
