@@ -853,6 +853,74 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
     assert(cursor.left.Find(*world.GetActorAt(0))->id == survivor);
 }
 
+/// Dry weather changes nothing at all; rain, puddles and ice take grip, the wind pushes, and the glass gets wet.
+static void verifyWeather(const std::string& assetsDir, const std::string& gm,
+                          const std::string& tq, const std::string& in)
+{
+    const std::string name = "kurogane_f82_street.truck";
+    const auto car = readFileStr(assetsDir + "/vehicles/kurogane_f82/" + name);
+    std::vector<uint8_t> noise(GroundWeather::NOISE * GroundWeather::NOISE);
+    for (size_t i = 0; i < noise.size(); ++i) noise[i] = static_cast<uint8_t>((i * 7 + i / 256 * 13) % 256);
+    const auto drive = [&](const RoRWorld::Weather* weather) {
+        RoRWorld w;
+        SetupFlatWorld(w, gm, tq, in);
+        if (weather) {
+            RoRWorld::Weather storm;
+            storm.rain = storm.wet = storm.puddles = 1.f;
+            storm.wind = Vector3(9.f, 0.f, 12.f);
+            w.SetWeatherNoise(noise);
+            w.SetWeather(storm);
+            w.SetWeather(*weather);
+        }
+        assert(w.LoadVehicleFromText(car, name));
+        Actor* a = w.GetActor();
+        a->SetEngineRunning(true);
+        a->SetParkingBrake(false);
+        a->ar_brake = 0.f;
+        for (int i = 0; i < 300; ++i) {
+            a->SetThrottle(1.f);
+            a->SetSteering(i > 200 ? 0.3f : 0.f);
+            w.StepFrame(1.f / 60);
+        }
+        return a->GetPosition();
+    };
+    const RoRWorld::Weather calm;
+    const Vector3 plain = drive(nullptr), after = drive(&calm);
+    std::cout << "  Weather: " << plain.distance(Vector3(2048, 0, 2048)) << " m driven, after a storm that went by " << plain.distance(after) << " m off\n";
+    assert(plain == after);
+    RoRWorld::Weather side;
+    side.wind = Vector3(0.f, 0.f, 25.f);
+    assert(drive(&side) != plain);
+
+    RoRWorld w;
+    SetupFlatWorld(w, gm, tq, in);
+    w.SetWeatherNoise(noise);
+    auto& c = *w.GetCollisions();
+    const auto* road = c.getGroundModelByString("asphalt");
+    const auto grip = [&](float x, float speed) { return c.weatherGrip(road, x, 0.f, 1.f, speed, true, 0); };
+    assert(road && grip(3.f, 30.f) == 1.f);
+    RoRWorld::Weather rain;
+    rain.wet = 1.f;
+    w.SetWeather(rain);
+    const float wet = grip(3.f, 10.f);
+    assert(wet > 0.6f && wet < 0.95f);
+    rain.puddles = 1.f;
+    w.SetWeather(rain);
+    float slow = 1.f, fast = 1.f;
+    for (int x = 0; x < 200; ++x) { slow = std::min(slow, grip(x * 0.37f, 8.f)); fast = std::min(fast, grip(x * 0.37f, 38.f)); }
+    std::cout << "  Weather: grip on a wet road " << wet << ", in a puddle " << slow << ", fast in it " << fast << "\n";
+    assert(slow < wet && fast < slow * 0.75f);
+    w.SetWinterMode(true);
+    RoRWorld::Weather glaze;
+    glaze.ice = 1.f;
+    w.SetWeather(glaze);
+    const auto* ice = c.getGroundModelByString("packed_snow");
+    float least = 1.f, most = 0.f;
+    for (int x = 0; x < 400; ++x) { const float g = c.weatherGrip(ice, x * 0.37f, 0.f, 1.f, 10.f, true, 0); least = std::min(least, g); most = std::max(most, g); }
+    std::cout << "  Weather: winter road under ice " << least << " .. " << most << std::endl;
+    assert(least < 0.75f && most > least);
+}
+
 static void verifyHandlingAndParking(const std::string& assetsDir, const std::string& gm,
                                      const std::string& tq, const std::string& in)
 {
@@ -881,9 +949,13 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 200 && legacy.front() == 5);
-        // Version 4 had no dirt after the vehicle: five numbers when it is clean. Behind them three empty lists of
+        assert(legacy.size() > 200 && legacy.front() == 6);
+        // Version 5 had no windscreen after the vehicle: mode, phase and an empty picture. Behind them three empty lists of
         // connections and an empty one of people.
+        legacy[0] = 5;
+        legacy.erase(legacy.end() - 28, legacy.end() - 16);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        // Version 4 had no dirt either: five numbers when it is clean.
         legacy[0] = 4;
         legacy.erase(legacy.end() - 36, legacy.end() - 16);
         assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
@@ -1697,6 +1769,7 @@ int main()
     verifyTieSemantics(world);
 
     verifyReplay(assetsDir, gmCfg, tqCfg, inCfg);
+    verifyWeather(assetsDir, gmCfg, tqCfg, inCfg);
     verifyHandlingAndParking(assetsDir, gmCfg, tqCfg, inCfg);
 
     std::cout << "ALL LEVEL B INTEGRATION TESTS PASSED.\n";

@@ -193,6 +193,27 @@ func brake_from(kmh: float) -> float:
 	return from.distance_to(sim.get_vehicle_position())
 
 
+## Per wiper: hub, normal, eight places along the blade seen from the hub, eight normals. Compared with the first moment.
+var _built: Array = []
+
+
+func keeps_shape(i: int) -> bool:
+	var p := sim.get_wiper_poses_for(0)
+	var ok := not p.is_empty()
+	if i == 0:
+		_built.clear()
+	for k in p.size() / 18:
+		var o := k * 18 + 2
+		var now := [((p[o + 3] + p[o + 4]) * 0.5).length()]
+		for n in 7:
+			now.append(p[o + n].distance_to(p[o + n + 1]))
+		if i == 0:
+			_built.append(now)
+		for n in now.size():
+			ok = ok and absf(now[n] - _built[k][n]) < (0.035 if n == 0 else 0.006)
+	return ok
+
+
 func windscreen(car: String) -> void:
 	load_car(car)
 	var info: Dictionary = sim.get_windscreen_info_for(0)
@@ -209,7 +230,11 @@ func windscreen(car: String) -> void:
 	check(wet.x > 0.15 and wet.y > 0.15, "%s: rain lies on all of it (%.2f, %.2f)" % [car, wet.x, wet.y])
 	check(game.wipers.state(0).side > 0.1, car + ": and on the other windows")
 	sim.set_wipers_for(0, 3)
-	run(4.0)
+	var stiff := true
+	for i in 120:
+		run(1.0 / 30.0)
+		stiff = stiff and keeps_shape(i)
+	check(stiff, car + ": arms and blades keep their length all the way")
 	var wiped := glass(0)
 	check(wiped.y < wet.y * 0.45 and wiped.x > wet.x * 0.8, "%s: the blades clean what they reach (%.2f) and nothing else (%.2f)" % [car, wiped.y, wiped.x])
 	sim.set_wipers_for(0, 0)

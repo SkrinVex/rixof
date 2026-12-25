@@ -479,6 +479,8 @@ func _set_frozen(c: Dictionary, slot: Dictionary, on: bool) -> void:
 	c["frozen"] = on
 	slot["traffic_frozen"] = on
 	sim.set_actor_visual_frozen(ai, on)
+	if on:
+		main.wipers.hold(ai)
 	if not on and bool(c.get("proxy", false)):
 		_proxy.detach(slot)
 		c["proxy"] = false

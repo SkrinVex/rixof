@@ -140,13 +140,22 @@ func update() -> void:
 			w = _make(i, slot)
 		if w.arms.is_empty() and not w.washer:
 			continue
-		var far: float = main.camera.global_position.distance_to(w.at) if w.has("at") else 0.0
+		var far: float = main.camera.global_position.distance_to(sim.get_vehicle_position_for(i))
 		var hidden: bool = far > REACH + 8.0 and i != active and w.has("at")
 		if hidden and Engine.get_process_frames() % 30 != i % 30:
+			for mi: MeshInstance3D in w.arms:
+				mi.visible = false      # they stay behind where they were posed last
 			continue
 		_pose(i, w)
 		_jet(i, slot, w, far)
 	_sound(active)
+
+
+## A car of the traffic is moved as one piece from now on: its wipers have to lie on the glass as it was drawn last.
+func hold(i: int) -> void:
+	var w: Dictionary = main.vehicle_slots[i].get("wipers", {})
+	if not w.get("arms", []).is_empty():
+		_pose(i, w)
 
 
 ## How the wipers of a vehicle are doing: get_windscreen_state_for() with names.
@@ -447,9 +456,7 @@ func _sound(i: int) -> void:
 	var gain := 0.85 if inside else 0.16
 	_washer(0.0 if quiet else float(s.spray), gain, clampf(rate, 0.25, 1.0))
 	if quiet:
-		_heard = null
-		for v: AudioStreamPlayer in _voices.values():
-			v.stop()
+		silence()
 		return
 	var was := _phase
 	_phase = s.phase
@@ -469,6 +476,13 @@ func _sound(i: int) -> void:
 	v.volume_db = linear_to_db(gain * lerpf(0.42, 0.9, s.scrape))
 	v.pitch_scale = speed * lerpf(0.94, 1.08, s.scrape) * maxf(1.0, THUMP[clip] / lasts)
 	v.play(maxf(0.0, THUMP[clip] - lasts * v.pitch_scale / speed))
+
+
+## WeatherSounds too calls it: in a pause the vehicles are not drawn anew.
+func silence() -> void:
+	_heard = null
+	for v: AudioStreamPlayer in _voices.values():
+		v.stop()
 
 
 func _washer(spray: float, gain: float, pitch: float) -> void:

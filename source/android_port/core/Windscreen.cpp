@@ -8,6 +8,7 @@
 
 namespace RoR {
 using Ogre::Vector2;
+using Ogre::Matrix3;
 using Ogre::Vector3;
 
 namespace {
@@ -256,14 +257,27 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     const Vector3 zero = w->m_center - w->m_u * (w->m_w * 0.5f) - w->m_v * (w->m_h * 0.5f);
     const Vector3 shift = FileShift(a);
     // What is mounted on the body goes with the nearest spot of the glass.
+    {
+        int far[4] = { 1 << 20, 1 << 20, 1 << 20, 1 << 20 };
+        for (uint16_t q : w->m_list)
+        {
+            const int i = q % W, j = q / W, x = std::abs(i - W / 2), y = 2 * std::abs(j - H / 2);
+            const int away[4] = { i + 3 * y, W - 1 - i + 3 * y, 2 * j + 3 * x, 2 * (H - 1 - j) + 3 * x };
+            for (int n = 0; n < 4; ++n)
+                if (away[n] < far[n]) { far[n] = away[n]; w->m_corner[n] = q; }
+        }
+    }
+    const Matrix3 own = w->Own(p), to_own = own.Inverse();
+    w->m_own_n = to_own * w->m_n; w->m_own_u = to_own * w->m_u; w->m_own_v = to_own * w->m_v;
     const auto mount = [&](const Vector3& at) {
         Mount m;
         m.u = std::clamp((at - zero).dotProduct(w->m_u), 0.f, w->m_w);
         m.v = std::clamp((at - zero).dotProduct(w->m_v), 0.f, w->m_h);
         uint32_t k[3];
         float s, t;
-        w->Spot(m.u, m.v, k, s, t);
-        m.off = at - (p[k[0]] * (1.f - s - t) + p[k[1]] * s + p[k[2]] * t);
+        Vector2 beyond;
+        w->Spot(m.u, m.v, k, s, t, beyond);
+        m.off = to_own * (at - (p[k[0]] * (1.f - s - t) + p[k[1]] * s + p[k[2]] * t));
         return m;
     };
     for (const WiperDef& d : def.wipers)
@@ -314,42 +328,87 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
 
 float Windscreen::Stroke(float phase) { return 0.5f - 0.5f * std::cos(phase * 6.2831853f); }
 
-/// The triangle a place on the pane lies in. Beyond the edge of the glass on in the plane of its last one.
-int Windscreen::Spot(float u, float v, uint32_t k[3], float& s, float& t) const
+/// The triangle a place on the pane lies in and where in it. Next to the glass: the nearest place on its edge and how far beyond.
+int Windscreen::Spot(float u, float v, uint32_t k[3], float& s, float& t, Vector2& beyond) const
 {
     const float cu = std::clamp(u, 0.f, m_w), cv = std::clamp(v, 0.f, m_h);
     const int i = std::min(W - 1, static_cast<int>(cu / m_w * W)), j = std::min(H - 1, static_cast<int>(cv / m_h * H));
     const Cell& c = m_cells[static_cast<size_t>(j) * W + i];
-    const Vector2 &A = m_flat[3 * c.tri], &B = m_flat[3 * c.tri + 1], &C = m_flat[3 * c.tri + 2];
-    const float det = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
-    s = std::clamp(((u - A.x) * (C.y - A.y) - (C.x - A.x) * (v - A.y)) / det, -12.f, 12.f);
-    t = std::clamp(((B.x - A.x) * (v - A.y) - (u - A.x) * (B.y - A.y)) / det, -12.f, 12.f);
+    const Vector2 at(u, v), corner[3] = { m_flat[3 * c.tri], m_flat[3 * c.tri + 1], m_flat[3 * c.tri + 2] };
+    const Vector2 &A = corner[0], &B = corner[1], &C = corner[2];
     for (int n = 0; n < 3; ++n) k[n] = m_tris[3 * c.tri + n];
+    const float det = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
+    s = ((u - A.x) * (C.y - A.y) - (C.x - A.x) * (v - A.y)) / det;
+    t = ((B.x - A.x) * (v - A.y) - (u - A.x) * (B.y - A.y)) / det;
+    beyond = Vector2(0.f, 0.f);
+    if (s >= 0.f && t >= 0.f && s + t <= 1.f) return c.tri;
+    float best = 1e9f;
+    for (int n = 0; n < 3; ++n)
+    {
+        const Vector2 &P = corner[n], &Q = corner[(n + 1) % 3];
+        const Vector2 way(Q.x - P.x, Q.y - P.y);
+        const float f = std::clamp(((at.x - P.x) * way.x + (at.y - P.y) * way.y) / std::max(1e-9f, way.x * way.x + way.y * way.y), 0.f, 1.f);
+        const Vector2 off(at.x - P.x - way.x * f, at.y - P.y - way.y * f);
+        const float d = off.x * off.x + off.y * off.y;
+        if (d >= best) continue;
+        best = d;
+        beyond = off;
+        const float share[3] = { 1.f - f, f, 0.f };         // of P, Q and the third corner
+        s = share[(1 - n + 3) % 3];
+        t = share[(2 - n + 3) % 3];
+    }
     return c.tri;
 }
 
+/// Three directions that go with the glass, from four places at its edges: whatever the vehicle does and however old the mesh is.
+Matrix3 Windscreen::Own(const std::vector<Vector3>& p) const
+{
+    Vector3 at[4];
+    for (int n = 0; n < 4; ++n)
+    {
+        const Cell& c = m_cells[m_corner[n]];
+        at[n] = p[m_tris[3 * c.tri]] * (1.f - c.a - c.b) + p[m_tris[3 * c.tri + 1]] * c.a + p[m_tris[3 * c.tri + 2]] * c.b;
+    }
+    const Vector3 x = (at[1] - at[0]).normalisedCopy();
+    Vector3 y = at[3] - at[2];
+    y = (y - x * x.dotProduct(y)).normalisedCopy();
+    Matrix3 m;
+    m.SetColumn(0, x);
+    m.SetColumn(1, y);
+    m.SetColumn(2, x.crossProduct(y));
+    return m;
+}
+
+/// Where a place on the pane is now. Past the edge the surface goes on straight, with the slope it has there.
 void Windscreen::Glass(const Actor& a, float u, float v, Vector3& pos, Vector3& normal) const
 {
     const auto& fb = a.ar_flexbodies[m_part];
     uint32_t k[3];
     float s, t;
-    const int tri = Spot(u, v, k, s, t);
+    Vector2 beyond;
+    const int tri = Spot(u, v, k, s, t, beyond);
     const auto& P = fb.GetPositions();
     const auto& N = fb.GetNormals();
-    const Vector3 at = P[k[0]] * (1.f - s - t) + P[k[1]] * s + P[k[2]] * t;
-    const float s1 = std::clamp(s, 0.f, 1.f), t1 = std::clamp(t, 0.f, 1.f - s1);
-    const Vector3 n = N[k[0]] * (1.f - s1 - t1) + N[k[1]] * s1 + N[k[2]] * t1;
+    Vector3 at = P[k[0]] * (1.f - s - t) + P[k[1]] * s + P[k[2]] * t;
+    const Matrix3 own = Own(P);
+    const Vector3 out = own * m_own_n;
+    Vector3 n = (N[k[0]] * (1.f - s - t) + N[k[1]] * s + N[k[2]] * t).normalisedCopy() * static_cast<float>(m_flip[tri]);
+    if (n.dotProduct(out) < 0.7f) n = out;                  // the edge of the glass, seen from the side
+    const Vector3 way = own * (m_own_u * beyond.x + m_own_v * beyond.y);
+    at += way - out * (way.dotProduct(n) / n.dotProduct(out));
     pos = fb.GetFrameOrigin() + fb.GetFrameBasis() * at;
-    normal = (fb.GetFrameBasis() * n).normalisedCopy() * static_cast<float>(m_flip[tri]);
+    normal = (fb.GetFrameBasis() * n).normalisedCopy();
 }
 
 Vector3 Windscreen::Mounted(const Actor& a, const Mount& m) const
 {
-    Vector3 p, n;
-    Glass(a, m.u, m.v, p, n);
-    BodyDirt::Pose now;
-    if (BodyDirt::PoseOf(a, now)) p += now.along * m.off.x + now.up * m.off.y + now.side * m.off.z;
-    return p;
+    const auto& fb = a.ar_flexbodies[m_part];
+    uint32_t k[3];
+    float s, t;
+    Vector2 beyond;                                         // part of the way to what is mounted
+    Spot(m.u, m.v, k, s, t, beyond);
+    const auto& P = fb.GetPositions();
+    return fb.GetFrameOrigin() + fb.GetFrameBasis() * (P[k[0]] * (1.f - s - t) + P[k[1]] * s + P[k[2]] * t + Own(P) * m.off);
 }
 
 void Windscreen::Poses(const Actor& a, std::vector<Vector3>& out) const

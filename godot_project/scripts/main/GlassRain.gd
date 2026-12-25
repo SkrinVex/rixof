@@ -233,7 +233,7 @@ void fragment() {
 var main: Node
 var _shaders := {}
 var _textures := {}
-var _drying := {}               # slot root -> drops on the windows of a vehicle that has no ;rixof_windscreen
+var _drying := {}               # id of the slot root -> drops on the windows of a vehicle that has no ;rixof_windscreen
 
 
 func _init(m: Node) -> void:
@@ -271,25 +271,25 @@ func update() -> void:
 
 ## Vehicles that name no windscreen still get wet.
 func _any_rain(i: int, dt: float) -> bool:
-	var root: Variant = main.vehicle_slots[i].get("root")
+	var id: int = main.vehicle_slots[i].root.get_instance_id()
 	if main.replay.active:
-		var shown: float = main.replay.effects.drops_at(root.get_instance_id(), main.replay._clip_start + main.replay.cursor)
-		_drying[root] = shown
+		var shown: float = main.replay.effects.drops_at(id, main.replay._clip_start + main.replay.cursor)
+		_drying[id] = shown
 		return shown > 0.01
-	var wet: float = _drying.get(root, 0.0)
+	var wet: float = _drying.get(id, 0.0)
 	var r: float = main.weather.rain() * main.sim_node.get_open_sky_for(i) if main.weather.rain() > 0.0 else 0.0
 	wet = move_toward(wet, minf(1.0, 0.25 + r), dt * (0.03 + 0.2 * r)) if r > 0.0 else maxf(0.0, wet - dt * 0.02)
 	if wet > 0.0:
-		_drying[root] = wet
+		_drying[id] = wet
 	else:
-		_drying.erase(root)
-	main.replay.effects.note_drops(root.get_instance_id(), wet)
+		_drying.erase(id)
+	main.replay.effects.note_drops(id, wet)
 	return wet > 0.01
 
 
 func restore_live() -> void:
-	for root: Node in _drying:
-		_drying[root] = main.replay.effects.drops_at(root.get_instance_id(), INF)
+	for id: int in _drying:
+		_drying[id] = main.replay.effects.drops_at(id, INF)
 
 
 func _rich() -> bool:
@@ -329,7 +329,7 @@ func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
 	var light := _light()
 	VehicleDirt.tell_cabin([g.pane, g.other], cabin)
 	for m: ShaderMaterial in [g.pane, g.other]:
-		m.set_shader_parameter("side", s.get("side", _drying.get(slot.get("root"), 0.0)))
+		m.set_shader_parameter("side", s.get("side", _drying.get(slot.root.get_instance_id(), 0.0)))
 		m.set_shader_parameter("flow", s.get("flow", 0.0))
 		m.set_shader_parameter("rising", g.rising)
 		m.set_shader_parameter("light", light)

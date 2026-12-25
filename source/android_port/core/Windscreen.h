@@ -86,7 +86,7 @@ public:
 private:
     struct Cell { uint16_t tri; float a, b; };              // barycentric, may lie a little outside
     struct Reach { float at; uint16_t cell; float along; }; // which share of the stroke passes it, and where on the blade
-    struct Mount { float u = 0.f, v = 0.f; Ogre::Vector3 off; };     // on the body: a spot on the glass and how far from there, as built
+    struct Mount { float u = 0.f, v = 0.f; Ogre::Vector3 off; };     // on the body: a spot on the glass and how far from there, see Own()
     struct Wiper { WiperDef def; float u = 0.f, v = 0.f; Mount mount; std::vector<Reach> reach; };
     void Fall(const Air& air, float dt);
     void Run(const Air& air, float dt);
@@ -96,7 +96,8 @@ private:
     void Squirt(float dt);
     void TakeMud(const Actor& a);
     void Glass(const Actor& a, float u, float v, Ogre::Vector3& pos, Ogre::Vector3& normal) const;
-    int  Spot(float u, float v, uint32_t k[3], float& s, float& t) const;
+    int  Spot(float u, float v, uint32_t k[3], float& s, float& t, Ogre::Vector2& beyond) const;
+    Ogre::Matrix3 Own(const std::vector<Ogre::Vector3>& p) const;
     Ogre::Vector3 Mounted(const Actor& a, const Mount& m) const;
     static float Stroke(float phase);
 
@@ -108,6 +109,8 @@ private:
     std::vector<uint16_t> m_list;                           // cells with glass
     std::vector<uint8_t> m_reached;                         // by any blade
     Ogre::Vector3 m_center, m_n, m_u, m_v;
+    Ogre::Vector3 m_own_n, m_own_u, m_own_v;                // the same three, see Own()
+    uint16_t m_corner[4] = { 0, 0, 0, 0 };                  // cells at the left, right, lower and upper edge of the glass
     float m_w = 0.f, m_h = 0.f, m_back = 0.f, m_top = 0.f;
     std::vector<int8_t> m_flip;                             // per triangle: the normals of the mesh may point inwards
     std::vector<Wiper> m_wipers;

@@ -148,7 +148,12 @@ func follow() -> void:
 	brain.stop(0)
 	drive(4, 0, 0.0)
 	game._update_all_vehicle_visuals()
-	check(sim.get_dummy_states().filter(func(d: Dictionary) -> bool: return d.actor_idx == 0).is_empty(), "The driver leaves with the order")
+	var at_wheel := func() -> int: return sim.get_dummy_states().filter(func(d: Dictionary) -> bool: return d.actor_idx == 0 and d.seat_slot == 0).size()
+	check(at_wheel.call() == 1, "The driver of this car stays: the player has been in it")
+	game.occupants.crew(0).sits = false
+	drive(1, 0, 0.0)
+	game._update_all_vehicle_visuals()
+	check(at_wheel.call() == 0, "Without him nobody is left when the order ends")
 	check(brain.order(0).is_empty() and sim.get_ai_sense_for(0).vel.length() < 0.3, "Stop parks it")
 
 
@@ -218,7 +223,7 @@ func panel() -> void:
 	await process_frame
 	var p: PanelContainer = game.ai_panel
 	check(p != null and p.visible, "The menu opens the window")
-	print("name: ", p._car_name(0))
+	print("name: ", p.car_name(game, 0))
 	(p.find_child("AiMode%d" % Mode.CHASE, true, false) as Button).pressed.emit()
 	check(brain.order(0).get("mode", 0) == Mode.CHASE, "A press gives the order")
 	(p.find_child("AiDist", true, false) as HSlider).value = 25

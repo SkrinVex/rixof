@@ -179,6 +179,7 @@ func _build_about() -> void:
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recordings", "Записи двигателей"))
+	_credit(_about_vb, "Joseph SARDIN, BigSoundBank.com", Loc.t("Recordings of rain, wind, thunder and wipers", "Записи дождя, ветра, грома и дворников"))
 
 	_section(_about_vb, Loc.t("SOURCE CODE", "ИСХОДНЫЙ КОД"))
 	_para(_about_vb, Loc.t(
@@ -353,6 +354,13 @@ func _build_licenses() -> void:
 		Loc.t("Engine seizure sound", "Звук заклинивания двигателя"),
 		[Loc.t("Public domain dedication", "Передан в общественное достояние")],
 		Loc.t("Sound effect", "Звуковой эффект"),
+		"CC0 1.0 Universal",
+		str(godot_lic.get("CC0-1.0", "")),
+		"https://creativecommons.org/publicdomain/zero/1.0/")
+	_license_card(
+		Loc.t("Weather and wiper sounds", "Звуки погоды и дворников"),
+		[Loc.t("Recordings by Joseph SARDIN, BigSoundBank.com, cut and looped", "Записи Joseph SARDIN, BigSoundBank.com, обрезаны и зациклены")],
+		Loc.t("Sound effects", "Звуковые эффекты"),
 		"CC0 1.0 Universal",
 		str(godot_lic.get("CC0-1.0", "")),
 		"https://creativecommons.org/publicdomain/zero/1.0/")

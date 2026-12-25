@@ -182,12 +182,21 @@ prop.
    steering wheel model near the driver.
 4. A trailer, a load or a vehicle without a driver camera gets no driver by default. One can be seated by hand.
 
-What the hands do, by priority: limp after a crash, a worked lever, `hold`, the steering wheel, the knees.
+What the hands do, by priority: limp after a crash, the gear lever, a lever behind the steering wheel (wipers, washer,
+indicators; see [`;rixof_stalks`](TRUCK_EXTENSIONS.md#wiper-and-indicator-levers)), a worked lever, `hold`, the steering wheel,
+the knees.
+
+## Collisions
+
+People in a cabin wear a belt. A hit throws them into it and they sit up again. After a hard one, from some 45 km/h into a
+wall, the head hangs for a moment; only a very heavy one, from some 75 km/h, knocks them out, and then they hang in the
+belt with loose arms. A car on its side or its roof does not knock anybody out. On a motorcycle there is no belt, and much
+less is enough. Nothing has to be written for this.
 
 ## Open doors
 
-In a crash a limp person stays inside the cabin. If a door of the vehicle is open at that moment, the person can fall out
-on that side. The game takes for doors the parts opened by the player whose name contains "door", so nothing has to be
+In a crash people stay inside the cabin. If a door of the vehicle is open while it rolls over, or the person is senseless,
+they can fall out on that side. The game takes for doors the parts opened by the player whose name contains "door", so nothing has to be
 written for this.
 
 ## Errors
@@ -317,5 +326,5 @@ Requirements for the model:
 - An optional blend shape `Blink` on `Head` makes the character blink.
 - About 30 000 triangles or fewer, 5–6 materials.
 
-The driver's skin is stored once for all vehicles, passengers' skins per vehicle. If a skin is removed, the crash dummy
-takes its place.
+The skins of the driver and the passengers are stored for each vehicle. If a skin is removed, the crash dummy takes its
+place.

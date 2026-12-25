@@ -66,6 +66,8 @@ func tick(delta: float) -> void:
 	_thunder(quiet, pitch)
 	for p in _claps:
 		p.stream_paused = quiet
+	if quiet:
+		main.wipers.silence()
 
 
 func _thunder(quiet: bool, pitch: float) -> void:

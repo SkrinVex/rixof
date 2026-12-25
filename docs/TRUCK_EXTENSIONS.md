@@ -5,7 +5,7 @@
 Rixof reads the usual Rigs of Rods vehicle files and adds a few things of its own. All of them are optional: a vehicle
 without them works as before, and a vehicle with them still loads in Rigs of Rods, which does not see them.
 
-The extensions are available in Rixof 1.5.4 and later.
+The extensions are available in Rixof 1.5.4 and later, those of the windscreen in Rixof 1.6 and later.
 
 | Extension | What it does |
 |---|---|
@@ -13,6 +13,9 @@ The extensions are available in Rixof 1.5.4 and later.
 | [`;rixof_ignition_glow`](#ignition-glow) | materials that shine while the ignition is on: daytime running lights, screens |
 | [`;rixof_parking_sensors`](#parking-sensors) | parking sensors with a display and a sound |
 | [`;rixof_plate`](#number-plates) | where the number plates belong |
+| [`;rixof_windscreen`, `;rixof_wiper`, `;rixof_washer`](#windscreen-wipers-and-washer) | rain, dirt and snow on the windscreen, wipers that clean exactly what they reach, the washer |
+| [`;rixof_stalks`](#wiper-and-indicator-levers) | levers behind the steering wheel for a cabin that has none |
+| [`;rixof_cut`](#cutting-pieces-out-of-a-mesh) | leaves pieces of a mesh out, like wipers that are part of the body |
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_mud_tyres`](#mud-tyres) | how well the tread bites in mud |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
@@ -156,6 +159,90 @@ wrong spot:
   body texture stays; put ours over it with the line above.
 - The vehicle needs a `cameras` section: it tells front from rear.
 - The player can move the plates up, down and sideways and tilt them.
+
+## Windscreen, wipers and washer
+
+*Available in Rixof 1.6 and later.*
+
+```
+;rixof_windscreen <mesh>
+;rixof_wiper <x> <y> <z>, <arm>, <blade>, <parked>, <sweep> [, frame|flat [, <tilt>]]
+;rixof_washer <x> <y> <z> [hidden]
+```
+
+Rain, mud, snow and the fluid of the washer lie on the windscreen, and a wiper takes away what it passes over. What it does
+not reach stays. The player switches them with the buttons in the bar of the lights, in the radial menu under LIGHTS, or
+with the keys I (off, with pauses, slow, fast) and Shift+I (washer). The ignition must be on.
+
+A vehicle without these lines gets wet windows in the rain, but nothing cleans them.
+
+**`;rixof_windscreen`** names the mesh of the glass, as in `flexbodies`. It may hold the other windows too: Rixof takes the
+pane at the front that looks forward. The glass must have a transparent material (`flexmesh_transparent` or
+`mesh_transparent`), and the vehicle needs a `cameras` section.
+
+**`;rixof_wiper`** is one wiper, up to four per vehicle:
+
+| Value | Meaning |
+|---|---|
+| `x y z` | the pivot, in the coordinates of the `nodes` section. It is laid onto the glass, so a few centimetres more or less do no harm |
+| `arm` | metres from the pivot to the middle of the blade |
+| `blade` | length of the blade in metres |
+| `parked` | where the wiper rests, in degrees as the driver sees it: 0 points to the right, 90 up, 180 to the left |
+| `sweep` | how far it turns from there: positive is counter-clockwise, negative clockwise |
+| `frame`, `flat` | the look: a frame with claws, as on older cars, or a flat blade. `frame` if left out |
+| `tilt` | degrees between the arm and the blade, 0 if left out. For wipers whose blade lies level while the arm stands at an angle |
+
+**`;rixof_washer`** is one nozzle, up to six per vehicle. `hidden` draws none: the car has its own, or it is under the
+edge of the bonnet.
+
+```
+;rixof_windscreen mycar_glass.mesh
+;rixof_wiper -0.835 0.891 0.589, 0.47, 0.59, 5, 82, flat
+;rixof_wiper -0.878 0.877 0.114, 0.535, 0.43, 13, 82, flat
+;rixof_washer -0.925 0.955 0.300
+;rixof_washer -0.925 0.955 -0.220
+```
+
+- The wipers lie on the real glass, also on a curved one and after it was bent in a crash.
+- Two wipers must not meet: give both the same direction, or let them run towards each other with enough room between.
+- A blade that leaves the glass is drawn over the frame. Shorten it, or change `parked` and `sweep`.
+- Are there wipers in the model already? Take them out with [`;rixof_cut`](#cutting-pieces-out-of-a-mesh).
+
+## Wiper and indicator levers
+
+*Available in Rixof 1.6 and later.*
+
+```
+;rixof_stalks both|wipers [, flat|rod] [, <depth>]
+```
+
+Draws levers behind the steering wheel. The driver works them: his hand leaves the wheel, moves the lever and comes back.
+
+| Value | Meaning |
+|---|---|
+| `both` | a lever for the wipers and one for the indicators |
+| `wipers` | only the one for the wipers, when the model has a lever for the indicators |
+| `flat`, `rod` | broad flat levers as in newer cars, or thin rods with a knob. `flat` if left out |
+| `depth` | metres from the middle of the rim to the levers, 0.06 if left out |
+
+The lever of the indicators is on the side of the driver's door, the one of the wipers opposite. The steering wheel is found
+as described in [people in vehicles](OCCUPANTS.md). Without a steering wheel there are no levers.
+
+## Cutting pieces out of a mesh
+
+*Available in Rixof 1.6 and later.*
+
+```
+;rixof_cut <mesh> <x1> <y1> <z1> <x2> <y2> <z2>
+```
+
+Every separate piece of the mesh that lies wholly inside the box is left out. Two opposite corners give the box, in the
+coordinates of the `nodes` section. A piece is a group of triangles that share vertices, so a wiper modelled into the trim
+goes and the trim around it stays. The mesh file does not change, and Rigs of Rods still shows everything.
+
+```
+;rixof_cut mycar_trim.mesh -0.93 0.86 -0.66 -0.70 0.98 0.62
+```
 
 ## Traction control limit
 

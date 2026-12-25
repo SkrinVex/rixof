@@ -18,6 +18,7 @@ Soft-body vehicle simulator powered by the [Rigs of Rods](https://www.rigsofrods
 
 - **2000 Hz Soft-Body Physics** — node-and-beam chassis deformation, plastic bending, breakable parts, suspension shocks, differentials, tire pressure/damage, engine thermals, fuel consumption, couplers, winches, and node-grabbing, plus an optional 120 Hz `LITE` mode for lower-end devices.
 - **RoR Mod Support** — imports Rigs of Rods `.zip` vehicle/trailer/prop archives directly in-game (Ogre `.mesh` parsing in C++, DDS/PNG/JPG/TGA/WebP textures, `.material` and `.soundscript` support, plus shared upstream RoR materials and prop meshes).
+- **Weather** — rain, snow, fog, clouds, wind and thunderstorms with their own window and sliders; wet roads, puddles and black ice that change the grip, drops, mud and snow on the windscreen, wipers that clean exactly what they reach, a washer, and rain that slowly washes the mud off.
 - **X-Ray & Telemetry (`F4`)** — live beam skeleton overlay (structure, stress, deformation, shocks, hydros, actuators, center of mass) and per-wheel telemetry (load, slip, pressure, surface, suspension travel).
 - **Walk Mode & First-Person Interaction** — walk around vehicles, open doors/hood/trunk from outside or inside the cabin, crash-test dummies with head-cam, live 3D side mirrors, photo mode, and multiplayer.
 - **Mobile & Desktop Controls** — customizable touch HUD layout editor, steering buttons / virtual wheel / analog pedals, keyboard/mouse, and gamepad support.
@@ -31,7 +32,7 @@ Soft-body vehicle simulator powered by the [Rigs of Rods](https://www.rigsofrods
 
 ## Modding
 
-- [Extensions of the `.truck` format](docs/TRUCK_EXTENSIONS.md) ([по-русски](docs/TRUCK_EXTENSIONS.ru.md)): cabin light, parking sensors, traction control limit, body zones, exchangeable parts
+- [Extensions of the `.truck` format](docs/TRUCK_EXTENSIONS.md) ([по-русски](docs/TRUCK_EXTENSIONS.ru.md)): cabin light, parking sensors, traction control limit, windscreen wipers and washer, body zones, exchangeable parts
 - [People in vehicles](docs/OCCUPANTS.md) ([по-русски](docs/OCCUPANTS.ru.md)): seats, driver, steering wheel, levers, pedals, character skins
 - [Missions](docs/MISSIONS.md): AngelScript missions
 
