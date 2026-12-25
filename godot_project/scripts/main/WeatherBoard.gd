@@ -144,7 +144,7 @@ func refresh() -> void:
 				ch.lit = on
 				ch.queue_redraw()
 	for key: String in _rows:
-		_rows[key].bar.value = weather.goal[key]
+		_rows[key].bar.value = _asked(key)
 		_rows[key].text.text = _reading(key)
 	_compass.heading = weather.goal.heading
 	_compass.strength = weather.goal.wind
@@ -165,8 +165,13 @@ func refresh() -> void:
 	_show_state()
 
 
+## What the slider stands at. The winter's snow is kept for the next winter, in summer there is none.
+func _asked(key: String) -> float:
+	return 0.0 if key == "snow" and not main.winter_mode else float(weather.goal[key])
+
+
 func _reading(key: String) -> String:
-	var v: float = weather.goal[key]
+	var v := _asked(key)
 	if key == "wind":
 		return "%d %s" % [roundi(v * Weather.MAX_WIND), Loc.t("m/s", "м/с")]
 	return "%d%%" % roundi(v * 100.0) if v > 0.0 else Loc.t("no", "нет")

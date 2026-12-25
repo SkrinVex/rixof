@@ -137,8 +137,15 @@ func sky() -> void:
 	w.from_save(null)
 	w.preset("snowfall")
 	check(game.winter_mode and w.goal.snow > 0.0, "Snowfall brings the winter with it")
-	w.preset("clear")
+	var board := preload("res://scripts/main/WeatherBoard.gd").new()
+	board.setup(game, true)
+	root.add_child(board)
+	var winter: float = board._rows.snow.bar.value
 	game.set_winter_mode(false)
+	board.refresh()
+	check(winter > 0.0 and board._rows.snow.bar.value == 0.0 and w.goal.snow > 0.0, "The window shows no snow in summer and keeps it for the winter")
+	board.free()
+	w.preset("clear")
 	w.arrive()
 
 

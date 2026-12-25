@@ -1083,6 +1083,8 @@ func _complete_deferred_startup() -> void:
 		selected_config_idx = 0
 		_load_initial_vehicle()
 	if sim_node.get_vehicle_count() > 0:
+		# The menu already holds the world: let the car sit down on its wheels before it is shown.
+		sim_node.set_paused(false)
 		sim_node.step_exact_substeps(700)
 		_update_all_vehicle_visuals()
 
