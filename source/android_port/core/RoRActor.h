@@ -47,6 +47,10 @@ struct WindscreenDef {
     std::vector<WiperDef> wipers;
     struct Nozzle { Ogre::Vector3 at; bool hidden = false; };       // hidden: the vehicle shows its own, or none
     std::vector<Nozzle> nozzles;
+    // ;rixof_stalks: levers behind the steering wheel that the game draws, for a cabin that has none
+    int stalks = 0;                     // 0 = none, 1 = wipers, 2 = wipers and indicators
+    bool stalkRods = false;             // thin rods with a knob
+    float stalkDepth = 0.06f;           // m behind the middle of the rim
 };
 /// ;rixof_cut: the separate pieces of a mesh that lie wholly inside this box are left out, like wipers modelled into the body.
 struct MeshCut {

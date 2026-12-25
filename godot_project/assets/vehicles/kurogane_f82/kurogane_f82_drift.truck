@@ -16,6 +16,7 @@ guid 82820000-rixof-kurogane-f82-drift
 ;rixof_wiper -0.878 0.877 0.114, 0.535, 0.43, 13, 82, flat
 ;rixof_washer -0.925 0.955 0.300 hidden
 ;rixof_washer -0.925 0.955 -0.220 hidden
+;rixof_stalks both, flat
 ;rixof_cut kurogane_f82_carbody__trim.mesh -0.93 0.86 -0.66 -0.70 0.98 0.62
 ;rixof_exhaust 2.468 0.293 0.381, 2.468 0.293 0.293, 2.468 0.293 -0.293, 2.468 0.293 -0.381
 ;rixof_parking_sensors front rear

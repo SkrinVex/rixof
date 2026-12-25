@@ -1,7 +1,7 @@
 extends RefCounted
 class_name OccupantHands
 ## Decides what each hand of a seated person holds and where that is now:
-## gear lever -> worked lever -> fixed grip (handlebar) -> steering wheel -> knees.
+## gear lever -> lever behind the steering wheel -> worked lever -> fixed grip (handlebar) -> steering wheel -> knees.
 
 const Rig := preload("OccupantRig.gd")
 const LEVER_TIME := 0.15     # s from rest to full stroke
@@ -11,6 +11,7 @@ const GEAR_TIME := 0.24      # s for the gear lever to go from one gear to anoth
 var wheel := WheelHands.new()
 var angle := 0.0             # shown angle of the wheel, degrees, + clockwise for the driver
 var source := {"L": "", "R": ""}
+var stalk := {}              # a lever behind the wheel that wants a hand, see Stalks.wanted()
 
 var _seat := {}
 var _forward := Vector3(-1, 0, 0)
@@ -113,6 +114,10 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			want = "gear"
 			target = _gear_grip(s, frame, st)
 			curl = 0.8
+		elif column != null and s == stalk.get("side", "") and absf(angle) < 100.0:
+			want = "stalk"
+			target = _stalk_grip(s)
+			curl = 0.35
 		elif lever != null:
 			want = "lever " + str(lever.name)
 			target = _lever_grip(lever, s, frame)
@@ -140,6 +145,18 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 		rig.grips[s] = target
 		rig.finger_curl[s] = curl
 	_frame_was = frame
+
+
+func on_stalk() -> bool:
+	return not stalk.is_empty() and source[stalk.side] == "stalk" and _take[stalk.side] >= 1.0
+
+
+## The fingers go behind the rim from outside and lie on the far side of the lever.
+func _stalk_grip(s: String) -> Transform3D:
+	var out: Vector3 = stalk.out
+	var axis: Vector3 = stalk.axis
+	var reach := (-out * 0.86 - axis * 0.48 + (stalk.up as Vector3) * 0.10).normalized()
+	return Rig.hand_frame((stalk.tip as Vector3) - reach * 0.055, reach, (axis * 0.8 - out * 0.45).slide(reach), s)
 
 
 ## Feet of the driver: the right one works gas and brake, the left one the clutch. The heel stands, the toe presses.

@@ -4,6 +4,20 @@ extends RefCounted
 ## vehicle. This lays a second material over its meshes that turns the amounts into clumps, splashes and a film of dirt.
 ## A clean vehicle has no such material and costs nothing.
 
+## The glass over the instruments may be in one mesh with the windows: neither rain nor mud gets there.
+const DASH := """
+uniform bool has_dash = false;
+uniform vec4 screen_plane;              // of the windscreen, in the coordinates of the car
+uniform vec3 cabin_lo;
+uniform vec3 cabin_hi;
+
+bool of_dash(vec3 q) {
+	float mid = cabin_lo.y + 1.5;       // the middle of the windscreen
+	return has_dash && dot(q, screen_plane.xyz) < screen_plane.w - 0.10 && q.y < mid && abs(q.z - 0.5 * (cabin_lo.z + cabin_hi.z)) < 0.5 * (cabin_hi.z - cabin_lo.z) - 0.30
+			&& q.x > (screen_plane.w - screen_plane.y * mid) / screen_plane.x - 1.1;
+}
+"""
+
 const SHADER := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert;
@@ -15,6 +29,14 @@ uniform vec2 amount;
 #else
 uniform sampler3D dirt_tex : filter_linear, repeat_disable;              // mud, snow
 uniform vec3 box_size;
+#endif
+#ifdef GLASS
+#ifndef LAMP
+#define WINDOW
+uniform mat4 to_car;            // world -> along, up, to the side
+varying vec3 v_c;
+%s
+#endif
 #endif
 #ifdef PANE
 uniform bool split = false;     // the windscreen has its own picture of the mud on it, see GlassRain.gd
@@ -30,6 +52,9 @@ void vertex() {
 	v_n = mat3(to_box) * v_wn;
 #ifndef WHEEL
 	v_n *= box_size;
+#endif
+#ifdef WINDOW
+	v_c = (to_car * vec4(wp, 1.0)).xyz;
 #endif
 	// Towards the eye by a hair: the same place on the screen, but safely on top of the panel.
 	vec3 eye = CAMERA_POSITION_WORLD - wp;
@@ -66,6 +91,11 @@ float drops(vec2 uv, float chance) {
 }
 
 void fragment() {
+#ifdef WINDOW
+	if (of_dash(v_c)) {
+		discard;
+	}
+#endif
 #ifdef PANE
 	if (split && UV2.x > -1.0) {
 		discard;
@@ -147,10 +177,12 @@ void fragment() {
 }
 """
 
+static var code := SHADER.replace("%s", DASH)
+
 const PRIORITY := -5                      # before smoke, water and glass
-const LENSES := ["light", "lamp", "lens", "glow", "glass_red", "glass_amber"]
+const LENSES := ["light", "lamp", "blinker", "indicator", "lens", "glow", "glass_red", "glass_amber"]
 const LAMPS := ["lamp", "_ref", "reflector", "lens"]
-const INSIDE := ["interior", "inner_", "seat", "dash", "steer", "pedal", "gauge", "console", "needle", "speedo", "tacho", "doorpanel", "engine"]
+const INSIDE := ["interior", "inner_", "seat", "dash", "steer", "pedal", "gauge", "console", "needle", "speedo", "tacho", "doorpanel", "engine", "cluster", "shifter", "gearlever", "rollcage", "_cage", "bucket", "smallhand"]
 
 var main: Node
 var _shaders := {}
@@ -179,6 +211,7 @@ func update() -> void:
 		if not slot.has("dirt") or slot.dirt.id != rev:
 			show(slot, sim.get_dirt_for(i), pose)
 		_place(slot, pose)
+		tell_cabin([slot.dirt.glass, slot.dirt.pane] if slot.has("dirt") else [], sim.get_cabin_for(i))
 
 
 ## Where a vehicle can get dirty the shaders are compiled at the start and not at the first splash: specks before the
@@ -299,6 +332,8 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 	var mat := mi.material_override
 	if mat != null and bool(mat.get_meta("ror_invisible", false)):
 		return null
+	if _in_cabin(mi, slot):
+		return null
 	if main.cabin_items._see_through(mat):
 		if _any(LENSES, stem):
 			return d.lens
@@ -312,6 +347,32 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 				and lens.get_aabb().grow(0.05).encloses(lens.transform.affine_inverse() * mi.transform * mi.get_aabb()):
 			return null
 	return d.lamp
+
+
+## Small things whose name does not tell that they are inside.
+func _in_cabin(mi: MeshInstance3D, slot: Dictionary) -> bool:
+	var box := mi.get_aabb()
+	var cabin: Dictionary = main.sim_node.get_cabin_for(main.vehicle_slots.find(slot)) if box.size.length() < 0.7 else {}
+	if cabin.is_empty():
+		return false
+	var at: Transform3D = cabin.to_car * mi.global_transform
+	for k in 8:
+		var q := at * box.get_endpoint(k)
+		if q.dot(Vector3(cabin.pane.x, cabin.pane.y, cabin.pane.z)) > cabin.pane.w - 0.02 or q.y < cabin.lo.y + 0.5 or q.x < cabin.lo.x \
+				or absf(q.z - 0.5 * (cabin.lo.z + cabin.hi.z)) > 0.5 * (cabin.hi.z - cabin.lo.z) - 0.15:
+			return false
+	return true
+
+
+static func tell_cabin(mats: Array, cabin: Dictionary) -> void:
+	if cabin.is_empty():
+		return
+	for m: ShaderMaterial in mats:
+		m.set_shader_parameter("to_car", cabin.to_car)
+		m.set_shader_parameter("has_dash", cabin.pane.w < 900.0)
+		m.set_shader_parameter("screen_plane", cabin.pane)
+		m.set_shader_parameter("cabin_lo", cabin.lo)
+		m.set_shader_parameter("cabin_hi", cabin.hi)
 
 
 ## A window, not a lamp and not the glass of an instrument.
@@ -353,7 +414,7 @@ func _material(defines: String) -> ShaderMaterial:
 		_textures = {"mud_albedo": load("res://assets/effects/mud_albedo.jpg"), "mud_detail": load("res://assets/effects/mud_detail.jpg")}
 	if not _shaders.has(defines):
 		var sh := Shader.new()
-		sh.code = ("" if defines.is_empty() else "#define " + defines + "\n") + SHADER
+		sh.code = ("" if defines.is_empty() else "#define " + defines + "\n") + code
 		_shaders[defines] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[defines]

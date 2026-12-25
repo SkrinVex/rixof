@@ -916,11 +916,16 @@ Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
         wipers.append(e);
     }
     out["wipers"] = wipers;
+    const auto& def = a->ar_windscreen_def;
+    out["stalks"] = def.stalks;
+    out["stalk_rods"] = def.stalkRods;
+    out["stalk_depth"] = def.stalkDepth;
     return out;
 }
 
 /// revision of the picture, mode, phase of the stroke (0 = parked), pressure of the washer, how dry the blades rub, 1 = moving,
-/// how far the drops have run down (m), drops on the other windows, 1 = something lies on the glass
+/// how far the drops have run down (m), drops on the other windows, 1 = something lies on the glass,
+/// what the indicator lever is set to (1 left, 2 right, 3 hazard lights)
 PackedFloat32Array RoRSimulationNode::get_windscreen_state_for(int actor_idx) const
 {
     sync_step();
@@ -930,6 +935,7 @@ PackedFloat32Array RoRSimulationNode::get_windscreen_state_for(int actor_idx) co
     const RoR::Windscreen* w = view ? view->glass.get() : a ? a->ar_windscreen.get() : nullptr;
     if (!w) return out;
     for (float v : { static_cast<float>(w->Revision() & 0xFFFFFFu), static_cast<float>(w->GetMode()), w->Phase(), w->Spray(), w->Scrape(), w->Moving() ? 1.f : 0.f, w->Flow(), w->SideWet(), w->Idle() ? 0.f : 1.f }) out.push_back(v);
+    out.push_back(view ? static_cast<float>(static_cast<int>(view->light.get("blinker_mode", 0))) : static_cast<float>(a->HasIgnitionContact() ? a->ar_blinker_mode : 0));
     return out;
 }
 

@@ -6,6 +6,7 @@ Kurogane S86 GT
 ;rixof_wiper -0.823 0.851 -0.022, 0.385, 0.5, 166, -77, frame
 ;rixof_washer -0.955 0.897 0.283 hidden
 ;rixof_washer -0.955 0.897 -0.283 hidden
+;rixof_stalks wipers, rod
 ;rixof_cut kurogane_s86_carbody_trim2_0.mesh -0.91 0.80 -0.64 -0.67 0.94 0.67
 
 author chassis -1 Rixof Team

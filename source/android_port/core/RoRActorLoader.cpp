@@ -826,6 +826,20 @@ bool Actor::LoadFromTruckText(
             ar_windscreen_def.mesh = name;
             continue;
         }
+        static const std::string STALKS = ";rixof_stalks ";
+        if (rawLine.compare(0, STALKS.size(), STALKS) == 0)
+        {
+            const auto args = SplitArgs(rawLine.substr(STALKS.size()));
+            if (args.empty()) continue;
+            auto& def = ar_windscreen_def;
+            def.stalks = args[0] == "both" ? 2 : args[0] == "wipers" ? 1 : 0;
+            for (size_t i = 1; i < args.size(); ++i)
+            {
+                if (args[i] == "rod") def.stalkRods = true;
+                else if (args[i] != "flat") def.stalkDepth = Math::Clamp(ParseFloat(args[i], def.stalkDepth), 0.02f, 0.2f);
+            }
+            continue;
+        }
         static const std::string CUT = ";rixof_cut ";
         if (rawLine.compare(0, CUT.size(), CUT) == 0)
         {

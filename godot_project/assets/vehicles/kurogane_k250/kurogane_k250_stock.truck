@@ -12,6 +12,7 @@ guid k2500000-rixof-kurogane-k250-stock
 ;rixof_wiper -1.511 1.201 -0.026, 0.41, 0.5, 11, 81, flat
 ;rixof_washer -1.575 1.206 0.270
 ;rixof_washer -1.575 1.206 -0.270
+;rixof_stalks both, flat
 ;rixof_cut kurogane_k250_undercarriage.mesh -1.56 1.16 -0.54 -1.48 1.23 0.54
 ;rixof_parking_sensors rear
 

@@ -30,6 +30,7 @@ uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_dis
 #endif
 varying vec3 v_p;
 varying vec3 v_n;
+%s
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -114,6 +115,9 @@ void fragment() {
 	} else
 #endif
 	{
+		if (of_dash(v_p)) {
+			discard;
+		}
 		vec3 a = abs(n);
 		m = a.y > 0.75 ? v_p.zx : (a.x > a.z ? v_p.zy : v_p.xy);
 		ax = a.y > 0.75 || a.x > a.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
@@ -283,8 +287,8 @@ func _rich() -> bool:
 
 
 func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
-	var pose: Transform3D = main.sim_node.get_cabin_for(i).get("to_car", Transform3D())
-	if pose == Transform3D():
+	var cabin: Dictionary = main.sim_node.get_cabin_for(i)
+	if cabin.is_empty():
 		return
 	var g: Dictionary = slot.get_or_add("glass", {"rev": -1, "flow": 0.0, "rising": false})
 	var rich := _rich()
@@ -313,8 +317,8 @@ func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
 			g.rising = s.flow < g.flow and g.flow - s.flow < 10.0
 			g.flow = s.flow
 	var light := _light()
+	VehicleDirt.tell_cabin([g.pane, g.other], cabin)
 	for m: ShaderMaterial in [g.pane, g.other]:
-		m.set_shader_parameter("to_car", pose)
 		m.set_shader_parameter("side", s.get("side", _drying.get(slot.get("root"), 0.0)))
 		m.set_shader_parameter("flow", s.get("flow", 0.0))
 		m.set_shader_parameter("rising", g.rising)
@@ -389,7 +393,7 @@ func _material(defines: String) -> ShaderMaterial:
 		_textures = {"mud_albedo": load("res://assets/effects/mud_albedo.jpg"), "detail": load("res://assets/effects/mud_detail.jpg")}
 	if not _shaders.has(defines):
 		var sh := Shader.new()
-		sh.code = ("" if defines.is_empty() else "#define " + defines + "\n") + SHADER
+		sh.code = ("" if defines.is_empty() else "#define " + defines + "\n") + SHADER.replace("%s", VehicleDirt.DASH)
 		_shaders[defines] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[defines]

@@ -475,8 +475,12 @@ func _place_hands(st: Dictionary, id: int, ai: int, rig: OccupantRig, dt: float)
 	for s: String in ["L", "R"]:
 		if st.has("hold_" + s):
 			hands.set_hold_frame(s, st["hold_" + s])
+	var driving := int(st.get("seat_slot", 0)) == 0
+	hands.stalk = main.stalks.wanted(ai) if driving else {}
 	hands.update(dt, st.frame, prop, float(st.get("steer", 0.0)), values, st, rig, main.vehicle_slots[ai].get("prop_instances", []) if ai < main.vehicle_slots.size() else [])
-	if int(st.get("seat_slot", 0)) == 0 and hands.has_gear_lever() and not (rig.limp or st.get("ejected", false)):
+	if hands.on_stalk():
+		main.stalks.touched(ai)
+	if driving and hands.has_gear_lever() and not (rig.limp or st.get("ejected", false)):
 		main.sim_node.set_gear_lever_for(ai, hands.gear_pose)
 	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
 	rig.feet = {}

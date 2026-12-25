@@ -152,9 +152,9 @@ func update() -> void:
 ## How the wipers of a vehicle are doing: get_windscreen_state_for() with names.
 func state(i: int) -> Dictionary:
 	var s: PackedFloat32Array = main.sim_node.get_windscreen_state_for(i)
-	if s.size() < 9:
+	if s.size() < 10:
 		return {}
-	return {"rev": int(s[0]), "mode": int(s[1]), "phase": s[2], "spray": s[3], "scrape": s[4], "moving": s[5] > 0.5, "flow": s[6], "side": s[7], "marked": s[8] > 0.5}
+	return {"rev": int(s[0]), "mode": int(s[1]), "phase": s[2], "spray": s[3], "scrape": s[4], "moving": s[5] > 0.5, "flow": s[6], "side": s[7], "marked": s[8] > 0.5, "signals": int(s[9])}
 
 
 ## Is there anything to switch on? The buttons ask.
