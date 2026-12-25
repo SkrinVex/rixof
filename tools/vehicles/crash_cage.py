@@ -11,6 +11,8 @@ What it does, all of it derived from the car itself (node names, meshes, mass):
   * gives the doors a soft skin between the sill and the belt line. Doors that open get it inside their own frame, and
     the sides get collision triangles, so that another car hits the metal instead of driving into the cabin;
   * lays the hood and the boot lid as a 3 x 3 grid on their real surface, hinged and latched, soft enough to buckle;
+  * with --shell closes the skin all round with contact triangles of some 40 cm: nose, hood, wings, glass, roof, lid, tail and
+    the doors down to the sill. Through the gaps of a coarse skin the corners of another car got in and hooked there;
   * binds the meshes to these nodes and switches on the smooth body.
 Start from the original file: it refuses its own output."""
 import argparse, math, re, struct
@@ -85,6 +87,7 @@ def main():
     ap.add_argument("--hood-hinge", choices=("front", "rear"), default="rear")
     ap.add_argument("--lid-mount", type=float, default=95, help="force in kN that tears the boot lid off its hinges")
     ap.add_argument("--lid-hinge", choices=("deck", "roof"), default="deck", help="roof: a hatchback")
+    ap.add_argument("--shell", action="store_true", help="close the whole skin with contact triangles, or two crushed cars hook into each other")
     ap.add_argument("--balance", action="store_true", help="keep the centre of mass where it was, front to back")
     ap.add_argument("--wrinkle", type=float, default=1.)
     ap.add_argument("-o", "--out")
@@ -134,6 +137,7 @@ def main():
         add("cf1_skirt" + k, (min(new["cf1_belt" + k][0][0], pos[A][0] - .36), .42, .84 * s))
         add("cr1_skirt" + k, (max(new["cr1_belt" + k][0][0], pos[R][0] + .36), .42, .84 * s))
     x0, x1 = pos[F][0] - .01, pos[T][0] + .01
+    if a.shell: x0, x1 = pos[F][0] + .045, pos[T][0] - .045       # the bumper must not lie on the skin behind it, contact starts at 2 cm
     add("cf1_mid", (Lr(34, a.row, 35)[0], .5, 0.)); add("cr1_mid", (Lr(37, .35, 38)[0], .34, 0.)); add("cr2_mid", (Lr(37, .68, 38)[0], .34, 0.))
     for k, z in (("L", .2), ("C", 0.), ("R", -.2)):
         add("face_f" + k, (x0, .47, z)); add("face_r" + k, (x1, .47, z))
@@ -159,6 +163,16 @@ def main():
         pos_mid = ((xf + xr) / 2, yy, z(d["mid"]))
         for n, y in (("sb", pos[16 + s_][1]), ("st", belt_y)): add(f"pillar{k}_{n}", (xr + .02, y, z(26 + s_)))
         doors[k] = (d, pos_mid, s_)
+    if a.shell:
+        for s_, k in ((0, "L"), (1, "R")):
+            z = pos[14 + s_][2]; sg = 1 if s_ == 0 else -1
+            # the lower corners of both ends
+            add("cf0_skirt" + k, (pos[F][0] + .05, .44, .72 * sg)); add("cr2_skirt" + k, (pos[T][0] - .10, .46, .76 * sg))
+            for n, i in enumerate((14, 16, 18)): add(f"rock{k}_{n}", (pos[i + s_][0], pos[i + s_][1] + .13, z * .985))
+            if k in doors:
+                d, mid, _ = doors[k]; y = pos[d["hb"]][1] + .22
+                xf, xr = pos[d["hb"]][0], pos[d["lb"]][0]
+                for n, t in (("lf", .25), ("lm", .5), ("lr", .75)): add(f"dr{k}_{n}", (xf + (xr - xf) * t, y, lerp(pos[d["hb"]], mid, .4)[2]))
     hg = grid(load_mesh(a.hood))
     i = 1 if a.hood_hinge == "front" else 7            # hinges off one line would bend the hood whenever it opens
     hg[i] = (hg[i][0], (hg[i - 1][1] + hg[i + 1][1]) / 2, hg[i][2])
@@ -325,6 +339,20 @@ def main():
         sb, st = I(f"pillar{k}_sb"), I(f"pillar{k}_st")
         beams([(d["lb"], st), (br, sb)], "is, 60")          # the latch: a shut door cannot ride up or down
         beams([(sb, i + s_) for i in (16, 18, 8, 6, 26, 28)] + [(st, i + s_) for i in (26, 28, 16, 18, 8, 42)] + [(sb, st)])
+    if a.shell:
+        for s_, k in ((0, "L"), (1, "R")):
+            defaults(W * .6, k=700000, d=300, plastic=.7)
+            beams([(I("cf0_skirt" + k), i) for i in (0 + s_, 20 + s_, I("cf1_skirt" + k), I("cf1_rail" + k), I("cf1_belt" + k), I("face_f" + k))])
+            beams([(I("cr2_skirt" + k), i) for i in (12 + s_, 32 + s_, I("cr1_skirt" + k), I("cr2_rail" + k), I("cr2_belt" + k), I("face_r" + k))])
+            q = [I(f"rock{k}_{n}") for n in range(3)]
+            out.append("; the sill has a height"); defaults(W * 1.6, k=1200000, d=420, plastic=.7)
+            beams([(q[n], i + s_) for n, m in enumerate((14, 16, 18)) for i in (m, m - 10, m + 10)] + [(q[0], 16 + s_), (q[1], 14 + s_), (q[1], 18 + s_), (q[2], 16 + s_), (q[0], q[1]), (q[1], q[2])])
+            if k not in doors: continue
+            d = doors[k][0]; bf, br, mf, mr, lf, lm, lr = (I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr", "lf", "lm", "lr"))
+            defaults(W * a.side * .6, k=500000, d=120, plastic=.8)
+            beams([(m, i) for m in (lf, lm, lr) for i in (d["hb"], d["lb"], mf, d["mid"], mr)] + [(lf, lm), (lm, lr), (lf, bf), (lr, br)])
+            defaults(W * a.side, k=500000, d=120, plastic=.8)
+            beams([(m, i) for m, n in ((lf, 4), (lm, 6), (lr, 8)) for i in (n, n + 1)], "is, 60")
     for k, q in sides.items():
         defaults(W * .25, k=500000, d=120, plastic=.8)
         beams((ids[k], i) for i in q)
@@ -385,6 +413,10 @@ def main():
     # The top of the engine bay is a collision surface. A flat hood lies on it or a little below, and it caught the hood on its way up.
     bay = ([P[i] for i in range(48)], [(20, 22, 35), (20, 35, 34), (34, 35, 23), (34, 23, 21), (22, 24, 36), (22, 36, 35), (35, 36, 25), (35, 25, 23)])
     caught = {i for i in hood if P[i][1] - top(bay, P[i][0], P[i][2]) < .03} if not overlay else set()
+    if a.shell:
+        b1, b2 = (I("cr1_beltL"), I("cr1_beltR")), (I("cr2_beltL"), I("cr2_beltR"))
+        deck = ([P[i] for i in range(48)] + [P[i] for i in b1 + b2], [(30, 37, 48), (31, 37, 49), (48, 50, 37), (49, 51, 37), (50, 38, 37), (51, 38, 37), (50, 32, 38), (51, 33, 38)])
+        caught |= {i for i in lidg if P[i][1] - top(deck, P[i][0], P[i][2]) < .03}
     owner = {}                                           # commands of the boxy panels move to the grid
     if overlay:
         near = lambda p, c: min(c, key=lambda i: math.dist(p, P[i]))
@@ -396,7 +428,7 @@ def main():
     skins = [(set(hood) | set(apex), hood), (set(lid4.values()), lidg)]      # which old set of nodes a mesh hangs on -> the new one
     for pre, new_ in (("Hood", hood), ("Trunk", lidg)): skins.append(({i for k, i in names.items() if re.fullmatch(pre + r"_\d", k)}, new_))
     for k, (d, _, _) in doors.items():
-        skins.append((set(d.values()), [i for n, i in d.items() if n != "st"] + [I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr")]))
+        skins.append((set(d.values()), [i for n, i in d.items() if n != "st"] + [I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr") + (("lf", "lm", "lr") if a.shell else ())]))
     if a.bumper:
         for k, lo in (("f", 117), ("r", 123)): skins.append((set(range(lo, lo + 6)), list(range(lo, lo + 6)) + [I("bump_" + k)]))
     framed = set()                                       # flexbodies that stay on the frame, by the line of their forset
@@ -415,6 +447,59 @@ def main():
                       (sb, 18 + s_, 28 + s_), (sb, 28 + s_, st), (20 + s_, 14 + s_, 22 + s_), (22 + s_, 14 + s_, 24 + s_),
                       (18 + s_, 30 + s_, 28 + s_), (18 + s_, 32 + s_, 30 + s_)]:
                 yield "%d, %d, %d, u" % outward(t, zs)
+    def shell_cab():
+        """The whole skin. Two rows of nodes at a time, front to back or side to side."""
+        t = []
+        def strip(p, q):
+            i = j = 0
+            while i < len(p) - 1 or j < len(q) - 1:
+                di = dist(p[i + 1], q[j]) if i < len(p) - 1 else 1e9
+                dj = dist(p[i], q[j + 1]) if j < len(q) - 1 else 1e9
+                if di <= dj: t.append((p[i], p[i + 1], q[j])); i += 1
+                else: t.append((p[i], q[j + 1], q[j])); j += 1
+        skF, skR = (I("cf1_skirtL"), I("cf1_skirtR")), (I("cr1_skirtL"), I("cr1_skirtR"))
+        face = lambda k, sk: [sk[0]] + [I(f"face_{k}{c}") for c in "LCR"] + [sk[1]]
+        cF, cR = (I("cf0_skirtL"), I("cf0_skirtR")), (I("cr2_skirtL"), I("cr2_skirtR"))
+        strip([cF[0], 0, 1, cF[1]], face("f", cF))
+        strip(face("f", cF), [cF[0], 20, 34, 21, cF[1]])
+        strip([20, 34, 21], [I("cf1_beltL"), I("nose_L"), I("nose_C"), I("nose_R"), I("cf1_beltR")])
+        strip([cR[0], 12, 13, cR[1]], face("r", cR))
+        strip(face("r", cR), [32, 38, 33])
+        for g in (hood, lidg):
+            strip(g[:3], g[3:6]); strip(g[3:6], g[6:])
+        strip([30, 37, 31], [I("cr1_beltL"), 37, I("cr1_beltR")])         # the deck under the lid, up to its edges
+        for s_, k in ((0, "L"), (1, "R")): t.extend([(I("cr1_belt" + k), I("cr2_belt" + k), 37), (I("cr2_belt" + k), 38, 37), (I("cr2_belt" + k), 32 + s_, 38)])
+        lid_front = [lidg[0], lidg[1], lidg[2]]
+        strip([24, 36, 25], [39, 41, 40]); strip([45, 47, 46], lid_front)
+        for s_, k in ((0, "L"), (1, "R")):
+            f, r1, r2, sf, sr = I("cf1_belt" + k), I("cr1_belt" + k), I("cr2_belt" + k), skF[s_], skR[s_]
+            rock = [I(f"rock{k}_{n}") for n in range(3)]
+            strip([sf, 22 + s_], [20 + s_, f, 22 + s_]); t.extend([(cF[s_], sf, 20 + s_), (cF[s_], 0 + s_, sf), (0 + s_, I("cf1_rail" + k), sf)])
+            t.extend([(cR[s_], 32 + s_, r2), (cR[s_], r2, sr), (cR[s_], sr, 12 + s_), (12 + s_, sr, I("cr2_rail" + k))])
+            t.extend([(sf, 22 + s_, rock[0]), (22 + s_, 24 + s_, rock[0]), (rock[2], 30 + s_, 28 + s_), (rock[2], sr, 30 + s_), (30 + s_, sr, r1), (sr, r2, r1)])
+            strip([14 + s_, 16 + s_, 18 + s_], rock); strip([4 + s_, 6 + s_, 8 + s_], [14 + s_, 16 + s_, 18 + s_])
+            strip([24 + s_, 26 + s_, 28 + s_], [39 + s_, 42 + s_, 45 + s_])
+            strip([45 + s_], [28 + s_, 30 + s_, r1]); t.extend([(45 + s_, r1, lidg[2 * s_]), (r1, r2, lidg[2 * s_])])
+            if k in doors:
+                d = doors[k][0]; mf, mr, lf, lm, lr = (I(f"dr{k}_{n}") for n in ("mf", "mr", "lf", "lm", "lr"))
+                strip([d["hb"], d["lb"]], [lf, lm, lr]); strip([lf, lm, lr], [mf, d["mid"], mr])
+                t.extend([(d["hb"], lf, mf), (d["lb"], mr, lr)])
+        return ["%d, %d, %d, u" % x for x in t if len(set(x)) == 3]
+    def facing_out(ln):
+        """Turns a contact triangle away from the middle of the car, seen from outside it runs counter-clockwise."""
+        m = re.match(r"\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(.*)", ln)
+        if not m: return ln
+        i, j, k = (int(m[n]) for n in (1, 2, 3)); o, p, q = P[i], P[j], P[k]
+        u, v = [p[c] - o[c] for c in range(3)], [q[c] - o[c] for c in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        mid = [(o[c] + p[c] + q[c]) / 3 for c in range(3)]
+        core = (min(max(mid[0], P[2][0]), P[10][0]), .55, min(max(mid[2], -.3), .3))
+        return ln if sum(n[c] * (mid[c] - core[c]) for c in range(3)) > 0 else "%d, %d, %d%s" % (i, k, j, m[4])
+    coarse = [{0, 20, 21}, {0, 21, 1}, {13, 33, 32}, {13, 32, 12}] + [{i + s_ for i in t} for s_ in (0, 1) for t in ((20, 14, 22), (22, 14, 24), (18, 30, 28), (18, 32, 30))]
+    if a.shell:                                          # the lower half of the door is finer now
+        for k, (d, _, _) in doors.items():
+            mf, mr = I(f"dr{k}_mf"), I(f"dr{k}_mr"); coarse += [{d["hb"], d["lb"], d["mid"]}, {d["hb"], d["mid"], mf}, {d["lb"], mr, d["mid"]}]
+    def coarse_(ln): return a.shell and set(map(int, re.findall(r"\d+", ln.split(";")[0])[:3])) in coarse
     def reref(s): return re.sub(r"^(\d+)", lambda m: str(renum.get(int(m[1]), int(m[1]))), s)
     for at, ln in enumerate(lines):
         s = ln.split(";")[0].strip()
@@ -430,7 +515,7 @@ def main():
                 for k in order: res.append("%d, %.4f, %.4f, %.4f, %s ; %s" % (ids[k], *new[k][0], new[k][1], k))
                 res += [reref(x) for x in soft.get("tail", [])]
                 res.append(END)
-            if s == "contacters" and sec == "cab" and doors: res += [BEGIN] + list(side_cab()) + [END]
+            if s == "contacters" and sec == "cab" and doors: res += [BEGIN] + [x for x in side_cab() if not coarse_(x)] + (shell_cab() if a.shell else []) + [END]
             sec = s; res.append(ln); continue
         first = re.match(r"(\d+)\s*,", s)
         if s.startswith("set_beam_defaults "): soft["defaults"] = s
@@ -467,7 +552,7 @@ def main():
             res.append(ln); continue
         if sec == "cab" and first:
             n = numbers(s)
-            if set(n) & overlay: continue
+            if set(n) & overlay or coarse_(s): continue
             t3 = [int(x) for x in re.findall(r"\d+", s)[:3]]
             # A bumper or a lamp comes off, and a triangle tied to it would then stretch under the car and hold it up.
             loose = {117: 14, 120: 15, 123: 18, 126: 19}
@@ -517,6 +602,14 @@ def main():
             p = [x.strip() for x in hinge.split(",")]; p[2] = "%d" % (W * .7); fixed.append("set_beam_defaults " + ", ".join(p))
     t = head + "\nnodes\n" + "\n".join(fixed)
     t = re.sub(r"\n;rixof_smooth_body[^\n]*", "", t)
+    if a.shell:
+        head, body = t.split("\ncab\n", 1); body, tail_ = body.split("\ncontacters\n", 1)
+        body = [facing_out(ln) for ln in body.split("\n")]
+        of_door = [set(d.values()) | {I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr", "lf", "lm", "lr")} for k, (d, _, _) in doors.items()]
+        def loose_(ln):                                  # an open door has two sides
+            q = set(map(int, re.findall(r"\d+", ln.split(";")[0])[:3])); return any(q <= d for d in of_door)
+        fixed_, moving = [ln for ln in body if not loose_(ln) or not ln.strip()], [ln for ln in body if ln.strip() and loose_(ln)]
+        t = "\n".join([head, "cab", *(ln for ln in fixed_ if ln.strip() and not ln.startswith(MARK)), *moving, "", "contacters", tail_])
     first_line, rest = t.split("\n", 1)
     t = first_line + "\n;rixof_smooth_body" + ("" if a.wrinkle == 1 else " %g" % a.wrinkle) + "\n" + rest
     for i in overlay - set(pool[:len(order)]): assert False, "node %d left without a use" % i

@@ -328,7 +328,7 @@ func fallen() -> void:
 		cams.select({"mode": Main.View.COCKPIT, "index": 0, "eyes": true})
 		sim.set_dummy_stay_in_cabin(id, not thrown)
 		var dir := sim.get_vehicle_direction().normalized()
-		var wall: Vector3 = sim.get_vehicle_position() + dir * (60.0 if thrown else 170.0)
+		var wall: Vector3 = sim.get_vehicle_position() + dir * 170.0      # a lighter hit leaves one without a belt in the car as well
 		sim.add_terrain_collision_box(wall, Vector3(0, rad_to_deg(atan2(dir.x, dir.z)), 0), Vector3(-6, -1, -0.5), Vector3(6, 2, 0.5), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
 		sim.set_ignition_contact(true)
 		sim.set_engine_running(true)

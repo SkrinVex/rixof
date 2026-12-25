@@ -72,6 +72,20 @@ func _setup_base_materials() -> void:
 	main.xray_beam_mat.no_depth_test = true
 	main.xray_beam_mat.render_priority = 50
 
+## The Mobile renderer has no depth prepass and sorts opaque surfaces by priority and shader, hardly by distance: without
+## an order the whole map is shaded first and then covered by the car. So the car comes before the world, from outside its
+## panels before what is behind them, from inside the cabin first. For every preset: high ones have the dearest pixels.
+func order_draws(slot: Dictionary, inside: bool) -> void:
+	for mat: StandardMaterial3D in slot.matte_mats:
+		var at := -4 if inside else -1
+		if mat.render_priority != at:
+			mat.render_priority = at
+	for sm: ShaderMaterial in slot.get("shader_mats", []):
+		if sm.shader in [main.flex_std_shader, main.flex_std_low, main.flex_std_ni, main.flex_std_ni_low]:
+			var at := -2 if (sm in slot.paintable_mats) == inside else -3
+			if sm.render_priority != at:
+				sm.render_priority = at
+
 func _apply_vehicle_material_quality(slot: Dictionary) -> void:
 	var low := main.gfx_preset <= 1
 	for rim: MeshInstance3D in slot.rim_instances:
@@ -90,8 +104,6 @@ func _apply_vehicle_material_quality(slot: Dictionary) -> void:
 			# Traffic: no instance uniforms (shared catalog materials stay as they are: the player's car uses them too).
 			if bool(slot.get("no_instance_params", false)) and not main._shared_ror_mat_cache.values().has(sm):
 				target = main.flex_std_ni_low if low else main.flex_std_ni
-			# Mobile has no opaque depth prepass. Fill depth with the outer panels first.
-			sm.render_priority = (-3 if sm in slot.paintable_mats else -2) if low else 0
 			sm.set_shader_parameter("fast_shading", main.gfx_preset <= 2)
 		elif sm.shader == main.flex_glass_shader or sm.shader == main.flex_glass_low or sm.shader == main.flex_panes_low:
 			target = main.flex_glass_shader
@@ -103,6 +115,7 @@ func _apply_vehicle_material_quality(slot: Dictionary) -> void:
 		if sm.shader != target:
 			sm.shader = target
 		sm.set_shader_parameter("scratches_enabled", 1.0 if main.scratches_enabled else 0.0)
+	order_draws(slot, false)             # the view sorts its own car: Main._update_vehicle_lod_visibility()
 
 func _classify_anim_light_role(mat_name: String) -> String:
 	var low: String = mat_name.to_lower()

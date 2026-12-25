@@ -132,7 +132,7 @@ func crew(ai: int) -> Dictionary:
 		var skins: Dictionary = last.get("skins", {}).duplicate()
 		if not skins.has(0):
 			skins[0] = driver_skin
-		slot["crew"] = {"skins": skins, "sits": false, "stay": true, "to_seat": last.get("seated", {}).duplicate()}
+		slot["crew"] = {"skins": skins, "sits": false, "stay": bool(last.get("belts", true)), "to_seat": last.get("seated", {}).duplicate()}
 	return slot.crew
 
 
@@ -166,7 +166,7 @@ func remember(ai: int) -> void:
 	for st: Dictionary in main.sim_node.get_dummy_states():
 		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) > 0:
 			seated[int(st.seat_slot)] = st.get("manual_offset", Vector3.ZERO)
-	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated}
+	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated, "belts": c.get("stay", true)}
 	main._save_persistent_settings()
 
 
@@ -177,6 +177,25 @@ func set_stay(ai: int, stay: bool) -> void:
 
 func stays(ai: int) -> bool:
 	return bool(crew(ai).get("stay", true))
+
+
+## The belts of the people in the car, for the round menu: 1 on, 0 off, -1 no seat with one (nobody inside, a motorcycle).
+func belt_state(ai: int) -> int:
+	for seat: Dictionary in info(ai).get("seats", []):
+		if seat.get("hold", {}).size() == 2:
+			return -1
+	for st: Dictionary in main._dummy_cached_states:
+		if int(st.get("actor_idx", -1)) == ai and st.get("has_cabin", false):
+			return int(stays(ai))
+	return -1
+
+
+## Buckles or unbuckles everybody in the car and keeps it for the next time the car is taken.
+func toggle_belts(ai: int) -> bool:
+	var on := not stays(ai)
+	set_stay(ai, on)
+	remember(ai)
+	return on
 
 
 ## For a saved world. The people themselves are in the snapshot of the physics.

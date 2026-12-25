@@ -787,6 +787,7 @@ bool Actor::LoadFromTruckText(
     ar_compat.commentBlocks = pre.commentBlocks;
     std::string currentBlockKw;
     float bikeLean = 0.0f;
+    int bikeHead[2] = {-1, -1};
 
     std::istringstream iss(pre.text);
     std::string rawLine;
@@ -876,7 +877,11 @@ bool Actor::LoadFromTruckText(
         static const std::string BIKE = ";rixof_bike";
         if (rawLine.compare(0, BIKE.size(), BIKE) == 0)
         {
-            bikeLean = ParseFloat(rawLine.substr(BIKE.size()), 45.0f);
+            std::istringstream args(rawLine.substr(BIKE.size()));
+            std::string lean;
+            args >> lean >> bikeHead[0] >> bikeHead[1];
+            if (!args) bikeHead[0] = bikeHead[1] = -1;
+            bikeLean = ParseFloat(lean, 45.0f);
             continue;
         }
         // Rixof extension: which body part a mesh belongs to, when its name does not say so.
@@ -4196,7 +4201,7 @@ bool Actor::LoadFromTruckText(
     }
     ValidateOccupantNodes(ar_occupants, ar_num_nodes);
     FinalizeTruckMetadata(numCollisionBoxes);
-    if (bikeLean > 0.0f) SetupBike(bikeLean);
+    if (bikeLean > 0.0f) SetupBike(bikeLean, bikeHead[0], bikeHead[1]);
     return true;
 }
 

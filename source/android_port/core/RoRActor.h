@@ -188,8 +188,26 @@ public:
         float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f, slowYaw = 0.0f;
         float hold = 0.785f;                        // the lean the ground has carried lately
         bool lite = false;                          // LITE body: the push of the ground does not roll it, only the rider does
+        int head[2] = {-1, -1};                     // the steering axis, see BarsShown
+        std::vector<int> bars;                      // nodes that turn with the bars, the front wheel too
+        bool shown = false;
     };
     const BikeState& GetBike() const { return m_bike; }
+    // A leaning bike turns on a few degrees of its front wheel, too few to be seen. While this lives the bars, the fork and the
+    // front wheel stand turned further, by a share of the lean: for the drawing only, the physics never sees it. It follows
+    // from the pose alone, so the replay shows the same.
+    class BarsShown
+    {
+    public:
+        explicit BarsShown(Actor* a);
+        ~BarsShown();
+        BarsShown(BarsShown&& o) noexcept : m_actor(o.m_actor), m_was(std::move(o.m_was)) { o.m_actor = nullptr; }
+        BarsShown(const BarsShown&) = delete;
+        BarsShown& operator=(const BarsShown&) = delete;
+    private:
+        Actor* m_actor = nullptr;
+        std::vector<Ogre::Vector3> m_was;
+    };
 
     // Universal Interactive Hinged Panels (Hood, Trunk, Doors) in BOTH FULL, LITE & Multiplayer!
     struct InteractivePartInfo
@@ -1418,7 +1436,7 @@ private:
     LiteState m_lite;
     Handling m_handling;
     BikeState m_bike;
-    void SetupBike(float maxLeanDeg);
+    void SetupBike(float maxLeanDeg, int headLow, int headHigh);
     void UpdateBike();
     void BikeRider(float lean, float leanRate, float speed, float yawRate, float slide, bool grounded, float& leanAccel);
     float m_tune_power_mul = 1.0f;

@@ -275,11 +275,15 @@ line. For an off-road car with a coarse tread try `1.5`–`2`.
 ## Motorcycle
 
 ```
-;rixof_bike [max lean]
+;rixof_bike [max lean] [node] [node]
 ```
 
 The vehicle stands on two wheels and leans into turns; no hidden side wheels are needed. The number is the deepest lean
 in degrees, from `15` to `60`, `45` without a number.
+
+The two nodes are the steering axis: both lie on it and belong to the frame and to the fork. With them the bars, the fork
+and the front wheel are drawn turned further in a lean, for example `;rixof_bike 52 10 11`. A leaning bike turns on a few
+degrees of its front wheel, which nobody sees. Only the picture changes, not the physics.
 
 - The steering input asks for a lean. The front wheel first turns a little the other way, the bike falls into the turn,
   and the turn holds it up. At walking pace the rider puts the feet down and steers like a bicycle.
@@ -360,6 +364,7 @@ start from the original file: the tool refuses its own output.
 | `--lid-hinge roof` | the lid hangs from the roof, as on a hatchback; the default is `deck` |
 | `--row` | where the row between the nose (0) and the front axle (1) stands; bring it closer to the nose (`.28`) on a car with a long one |
 | `--bumper` | force in kN that tears a bumper off; its mounts then also hold on to the nose and the tail, and its middle can be dented. Without it the mounts stay as they were |
+| `--shell` | closes the whole skin with contact triangles: nose, hood, wings, glass, roof, boot lid, tail, doors down to the sill. Without it the corners of another car get in through the gaps of the skin and hook there. Check with `tests/test_cars_come_apart.gd -- car.truck` |
 | `--frame` | a regular expression: these meshes (floor, wheel arches) stay on the frame and are not pushed out from under the car |
 | `--hood-yield` | how hard the hood is to bend, in weights of the car; the default is `.55` |
 | `--lid-mount` | force in kN that tears the boot lid off its hinges; the default is `95` |

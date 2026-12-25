@@ -2066,6 +2066,7 @@ static Transform3D gt(const RoR::OccupantTransform& t) { return Transform3D(Basi
 // What the hands need besides the body: where the cab is, the steering and grips on moving parts.
 static void add_occupant_controls(Dictionary& d, const RoR::Actor& a, int seat_slot)
 {
+    const RoR::Actor::BarsShown bars(const_cast<RoR::Actor*>(&a));      // the hands hold the bars that are drawn
     d["frame"] = gt(RoR::ComputeOccupantTransform(a));
     d["steer"] = a.ar_hydro_dir_state;
     d["gear"] = a.ar_engine ? a.ar_engine->getGear() : 0;
@@ -2133,6 +2134,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
         Dictionary slot = slots[i];
         if (!a || !slot.has("flex_instances")) continue;
         m_replay.Preview(*a, cursor, [&](const auto& sample) {
+            const RoR::Actor::BarsShown bars(a);
             // Only the renderer runs with the sampled coordinates. The solver,
             // panel animations, scrape queues and traffic remain paused.
             if (a->HasFlexBodies()) {
@@ -3454,6 +3456,9 @@ void RoRSimulationNode::prepare_all_flexbodies_parallel(const Array& slots, Vect
                 opt.hidden[index] = 1;
         }
     }
+    std::vector<RoR::Actor::BarsShown> bars;
+    for (int i = 0; i < count; ++i)
+        if (auto* a = m_world.GetActorAt(i); a && a->GetBike().on) bars.emplace_back(a);
     m_world.UpdateAllFlexBodiesParallel(m_flex_options);
 }
 
@@ -3469,6 +3474,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (!a || actor_idx < 0) return;
+    const RoR::Actor::BarsShown bars(a);
 
     if (static_cast<int>(m_actor_visuals.size()) <= actor_idx)
         m_actor_visuals.resize(static_cast<size_t>(actor_idx + 1));
@@ -8765,6 +8771,8 @@ Array RoRSimulationNode::get_dummy_states() const
         d["seat_slot"] = dm.seatSlot;
         d["seat_label"] = String(dm.seatLabel.c_str());
         d["stay_in_cabin"] = dm.stayInCabin;
+        d["has_cabin"] = dm.hasCabinBounds;
+        d["belted"] = dm.belted;
         d["ragdoll_in_cabin"] = dm.ragdollInCabin;
         d["ejected"] = dm.ejected;
         d["peak_g"] = static_cast<double>(dm.peakImpactG);

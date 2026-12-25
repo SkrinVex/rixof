@@ -233,6 +233,8 @@ void fragment() {
 var main: Node
 var _shaders := {}
 var _textures := {}
+var _warm := {}                 # quality, smoothing of edges and layout of a window mesh -> compiled for them
+var _warm_for := []             # the car, quality and smoothing looked at last
 var _drying := {}               # id of the slot root -> drops on the windows of a vehicle that has no ;rixof_windscreen
 
 
@@ -247,6 +249,8 @@ func update() -> void:
 	var count := mini(slots.size(), sim.get_vehicle_count())
 	var active: int = sim.get_active_vehicle_index()
 	var dt: float = main.get_process_delta_time() * main.world_rate()
+	if active >= 0 and active < count:
+		_warm_up(slots[active])
 	var near := []
 	for i in count:
 		var slot: Dictionary = slots[i]
@@ -294,6 +298,54 @@ func restore_live() -> void:
 
 func _rich() -> bool:
 	return int(main.gfx_preset) >= 2 and not OS.has_feature("mobile")
+
+
+## The shaders of wet glass and of the spray are compiled when the car is there and not when it first drives into water, where
+## that stopped the picture: specks before the camera for a few frames, one for every kind of mesh the windows of this car have.
+func _warm_up(slot: Dictionary) -> void:
+	var now := [slot.root.get_instance_id(), _rich(), main.get_viewport().msaa_3d]
+	if now == _warm_for:
+		return
+	_warm_for = now
+	var meshes := []
+	for mi: Variant in slot.get("flex_instances", []):
+		if is_instance_valid(mi) and mi.mesh is ArrayMesh and mi.mesh.get_surface_count() > 0 and main._dirt.is_window(mi):
+			var kind := [now[1], now[2], mi.mesh.surface_get_format(0)]
+			if not _warm.has(kind):
+				_warm[kind] = true
+				meshes.append(mi.mesh)
+	if meshes.is_empty():
+		return
+	var specks := Node3D.new()
+	specks.name = "WetGlassWarmUp"
+	specks.position.z = -0.5
+	var dry := ImageTexture.create_from_image(Image.create_empty(1, 1, false, Image.FORMAT_RGBA8))
+	for defines: String in ["PANE" + ("\n#define RICH" if now[1] else ""), "RICH" if now[1] else ""]:
+		var m := _material(defines)
+		m.set_shader_parameter("pane", dry)
+		for mesh: Mesh in meshes:
+			var speck := MeshInstance3D.new()
+			speck.mesh = mesh
+			speck.scale = Vector3.ONE * 0.0002
+			speck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			speck.material_override = m
+			specks.add_child(speck)
+	if main.tire_effects != null:
+		var spray := MultiMeshInstance3D.new()       # one piece whose life is over: drawn, nowhere to be seen
+		spray.multimesh = MultiMesh.new()
+		spray.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		spray.multimesh.use_colors = true
+		spray.multimesh.mesh = QuadMesh.new()
+		spray.multimesh.instance_count = 1
+		spray.multimesh.set_instance_transform(0, Transform3D(Vector3(-100.0, 0.01, 0.0), Vector3.ZERO, Vector3.ZERO, Vector3.ZERO))
+		spray.multimesh.custom_aabb = AABB(Vector3.ONE * -1.0, Vector3.ONE * 2.0)
+		spray.material_override = main.tire_effects.spray.material_override
+		specks.add_child(spray)
+	main.camera.add_child(specks)
+	for k in 4:
+		await main.get_tree().process_frame
+	if is_instance_valid(specks):
+		specks.queue_free()
 
 
 func _on(i: int, slot: Dictionary, s: Dictionary) -> void:

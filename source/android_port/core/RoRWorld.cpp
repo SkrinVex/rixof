@@ -4041,12 +4041,7 @@ bool RoRWorld::SetDummyStayInCabin(int dummyId, bool stayInCabin)
     {
         if (d.id == dummyId)
         {
-            d.stayInCabin = stayInCabin;
-            if (stayInCabin && d.ejected)
-            {
-                if (const Actor* a = GetActorAt(d.actorIdx))
-                    SeatCrashDummy(d, *a);
-            }
+            d.stayInCabin = stayInCabin;      // the belt: one lying outside stays where he is
             return true;
         }
     }
@@ -4059,12 +4054,7 @@ void RoRWorld::SetVehicleDummiesStayInCabin(int actorIdx, bool stayInCabin)
     {
         if (d.actorIdx == actorIdx)
         {
-            d.stayInCabin = stayInCabin;
-            if (stayInCabin && d.ejected)
-            {
-                if (const Actor* a = GetActorAt(d.actorIdx))
-                    SeatCrashDummy(d, *a);
-            }
+            d.stayInCabin = stayInCabin;      // the belt: one lying outside stays where he is
         }
     }
 }

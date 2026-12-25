@@ -1787,9 +1787,7 @@ func _update_vehicle_lod_visibility() -> void:
 	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_dash else SubViewport.UPDATE_DISABLED
 	for i in range(vehicle_slots.size()):
 		var s: Dictionary = vehicle_slots[i]
-		# The dashboard is in front of the body only in the active cockpit.
-		for mat: StandardMaterial3D in s.matte_mats:
-			mat.render_priority = (-4 if in_cockpit and i == active_idx else -1) if gfx_preset <= 1 else 0
+		_vehicle_visuals.order_draws(s, in_cockpit and i == active_idx)
 		var show_skin := not (overlay_mode == 4 and i == active_idx)
 		var show_cabin := (i == active_idx) and (in_cockpit or camera_mode == View.FREE or is_walking or gfx_preset >= 2)
 		for mi: MeshInstance3D in s.get("prop_instances", []):
@@ -2893,6 +2891,7 @@ func _sync_radial_state() -> void:
 	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
 	radial_menu.set_gadget_state(car_gadgets.light_mode(sai_r) if car_gadgets.has_light(sai_r) else -1, int(car_gadgets.sensors_on(sai_r)) if car_gadgets.has_sensors(sai_r) else -1)
 	radial_menu.set_wiper_state(int(wipers.state(sai_r).get("mode", 0)) if wipers.has_wipers(sai_r) else -1, wipers.has_washer(sai_r))
+	radial_menu.set_belt_state(occupants.belt_state(sai_r))
 	var active_ai_r: int = sim_node.get_active_vehicle_index()
 	var act_dum_cnt := 0
 	for dst_r in _dummy_cached_states:
@@ -3692,19 +3691,24 @@ func driver_seated_by_game(st: Dictionary) -> bool:
 func _is_vehicle_dummy_stay_in_cabin(actor_idx: int) -> bool:
 	return occupants.stays(actor_idx)
 
+## The belt button of the people panel: for the car chosen there.
 func _toggle_vehicle_dummy_stay_in_cabin() -> void:
-	if sim_node == null:
+	if sim_node != null:
+		_toggle_seat_belts(_sandbox_panels.dummy_car())
+
+
+## Everybody in the car buckles up or takes the belt off; without it a crash throws them into the wheel or out.
+func _toggle_seat_belts(ai: int) -> void:
+	if sim_node == null or ai < 0:
 		return
-	var ai: int = _sandbox_panels.dummy_car()
-	var next_stay := not _is_vehicle_dummy_stay_in_cabin(ai)
-	occupants.set_stay(ai, next_stay)
+	var on := occupants.toggle_belts(ai)
 	_update_all_dummy_visuals()
 	if dummies_panel != null and dummies_panel.visible:
 		_refresh_dummies_panel()
 	if language_code == "ru":
-		_show_hud_toast("ПРИ ДТП: ОСТАЁТСЯ В САЛОНЕ" if next_stay else "ПРИ ДТП: ВЫЛЕТАЕТ ИЗ АВТО", 1.8)
+		_show_hud_toast("РЕМНИ ПРИСТЁГНУТЫ" if on else "РЕМНИ ОТСТЁГНУТЫ", 1.8)
 	else:
-		_show_hud_toast("ON CRASH: STAY IN CABIN" if next_stay else "ON CRASH: EJECT FROM CAR", 1.8)
+		_show_hud_toast("SEAT BELTS ON" if on else "SEAT BELTS OFF", 1.8)
 
 func _enter_dummy_camera() -> void:
 	if sim_node == null:
@@ -3971,6 +3975,10 @@ func _on_radial_action(action_id: String) -> void:
 			"drive_abs": sim_node.toggle_anti_lock_brake()
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
 		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
+		return
+	if action_id == "seat_belts":
+		_toggle_seat_belts(sim_node.get_active_vehicle_index())
+		_sync_radial_state()
 		return
 	if action_id in ["light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "wipers", "washer"]:
 		match action_id:

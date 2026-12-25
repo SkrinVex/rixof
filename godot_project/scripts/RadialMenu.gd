@@ -334,6 +334,17 @@ func set_gadget_state(light: int, sensors: int) -> void:
 		drive_items.append({"id": "parking_sensors", "label": "PARKING: ON" if sensors == 1 else "PARKING: OFF", "accent": Color(0.35, 0.85, 0.45), "enabled": true, "active": sensors == 1})
 	queue_redraw()
 
+## Seat belts of the people in the car (DRIVE): 1 on, 0 off, -1 no seat with a belt (a motorcycle). Call after the pages are rebuilt.
+func set_belt_state(state: int) -> void:
+	for i in range(drive_items.size() - 1, -1, -1):
+		if str(drive_items[i]["id"]) == "seat_belts":
+			drive_items.remove_at(i)
+	if state >= 0:
+		drive_items.append({"id": "seat_belts", "label": "BELTS: ON" if state == 1 else "BELTS: OFF", "accent": Color(0.95, 0.62, 0.22), "enabled": true, "active": state == 1})
+	if menu_page == "cat_drive":
+		items = drive_items
+	queue_redraw()
+
 ## Wipers and washer (LIGHTS) of vehicles that have them; mode -1 = none. Call after the pages are rebuilt.
 func set_wiper_state(mode: int, washer: bool) -> void:
 	for i in range(lights_items.size() - 1, -1, -1):
@@ -361,7 +372,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world", "vehicle_ai",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
@@ -554,6 +565,12 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_polyline(PackedVector2Array([p + Vector2(-7.0, -9.0), p + Vector2(-7.0, -2.0), p + Vector2(7.0, -2.0), p + Vector2(7.0, -9.0)]), col, sw, true)
 			for wr: float in [5.0, 8.5, 12.0]:
 				draw_arc(p + Vector2(0, -3.0), wr, 0.75, PI - 0.75, 10, col, sw, true)
+		"seat_belts":
+			# a seat back and the belt across it
+			draw_polyline(PackedVector2Array([p + Vector2(-5.0, -10.0), p + Vector2(-6.5, 4.0), p + Vector2(7.0, 4.0)]), col, sw, true)
+			draw_line(p + Vector2(-5.5, -7.5), p + Vector2(5.0, 2.0), col, sw + 1.0, true)
+			draw_line(p + Vector2(-6.0, 1.5), p + Vector2(5.0, 1.5), col, sw, true)
+			draw_rect(Rect2(p + Vector2(4.0, 0.0), Vector2(3.5, 3.5)), col, true)
 		"light_particles":
 			# three rising puffs
 			draw_arc(p + Vector2(-4.5, 5.0), 3.6, 0, TAU, 12, col, sw, true)

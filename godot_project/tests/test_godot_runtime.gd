@@ -128,8 +128,8 @@ func _check_vehicle_graphics(main: Node) -> void:
 			and is_equal_approx(rims[0].lod_bias, 0.30 if preset == 0 else (0.50 if low else 1.0)),
 			"Preset %d applies and restores matte trim and wheel LOD" % preset)
 		check(glass.render_priority == 0 and lens.render_priority == 0
-			and (body.render_priority < trim.render_priority if low else body.render_priority == 0 and trim.render_priority == 0),
-			"Preset %d keeps glass order and prioritizes opaque panels on low" % preset)
+			and body.render_priority < trim.render_priority and trim.render_priority < 0,
+			"Preset %d keeps glass order and draws the car before the world, panels first" % preset)
 		check(panel.visible and panel.mesh != null, "Preset %d restores a stale hidden body panel" % preset)
 		check(body.shader == (main.flex_std_low if low else main.flex_std_shader)
 			and glass.shader == (main.flex_panes_low if low else main.flex_glass_shader)

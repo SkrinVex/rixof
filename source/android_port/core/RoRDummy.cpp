@@ -827,12 +827,37 @@ void FeelSpin(CrashDummy& dummy, const LiveActorFrame& f, float batchDt)
     dummy.hasPrevAxes = true;
 }
 
+// Without a belt, as HitSeverity: thrown out of the seat (about a crash into a wall at 25-30 km/h), out of the car.
+constexpr float UNBELTED_THROWN = 7.0f;
+constexpr float UNBELTED_EJECTED = 13.0f;
+constexpr float UNBELTED_WINDOW = 0.3f;        // s, a crash grows over many steps: this long the hit is still watched
+
 // How hard the hit is, as the speed taken in a crash straight ahead, m/s. The side of a car and the spine take less than
 // a belt across the chest; on a motorcycle the legs take the landing.
 float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hold)
 {
     const Ogre::Vector3 hit = ToLocalDir(f, dummy.knock);
     return Ogre::Vector3(hit.x * 1.35f, hit.y * (hold == SeatHold::HANDLEBAR ? 0.6f : 1.15f), hit.z).length();
+}
+
+// Out of the car, up and ahead, as fast as the hit was hard. From here on PATH C of StepCrashDummy.
+void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, const Ogre::Vector3& carVel, float severity)
+{
+    const bool exploded = hostActor.ar_exploded;
+    dummy.ragdollInCabin = false;
+    dummy.ejected = true;
+    dummy.ejectExitTimer = 0.24f;
+    const float kickMag = std::clamp(severity * 0.75f, 4.5f, 16.5f);
+    const Ogre::Vector3 ahead = ComputeLiveActorFrame(hostActor).fwd; // not where the seat faces
+    Ogre::Vector3 ejectDir = exploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
+    ejectDir.normalise();
+    const Ogre::Vector3 launchVel = carVel + ejectDir * kickMag;
+    const Ogre::Vector3 exitNudge = f.up * 0.14f + ahead * 0.16f;
+    for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+    {
+        dummy.pos[i] += exitNudge;
+        dummy.prevPos[i] = dummy.pos[i] - launchVel * (1.0f / 120.0f);
+    }
 }
 
 // How much of the muscles is left, and which hand is torn off the wheel. Muscles are back a second or two after the hit,
@@ -880,7 +905,7 @@ void LoseHold(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float s
 // whips after the chest. What pushes is what a person in the car feels: its acceleration, its turning, and gravity once the
 // car no longer stands upright. Muscles hold against it; how much is left of them says `shock`. A senseless one has none:
 // it hangs in the belt.
-void SwayInSeat(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float severity, bool senseless)
+void SwayInSeat(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float severity, bool senseless, bool belted = true)
 {
     const Ogre::Vector3 localAccel = ToLocalDir(f, dummy.smoothedWorldAccel);
     const Ogre::Vector3 seat = dummy.baseSeatLocal + dummy.manualOffset + Ogre::Vector3(0.0f, 0.35f, 0.0f);
@@ -943,16 +968,17 @@ void SwayInSeat(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float
         dummy.pelvisSway += dummy.pelvisSwayVel * sdt;
         stop(dummy.pelvisSway.x, dummy.pelvisSwayVel.x, -0.035f, 0.035f);
         stop(dummy.pelvisSway.y, dummy.pelvisSwayVel.y, -0.022f, 0.050f);
-        stop(dummy.pelvisSway.z, dummy.pelvisSwayVel.z, -0.012f, 0.045f);
+        // Without a belt the hips slide on the cushion and only arms and the wheel stop the chest.
+        stop(dummy.pelvisSway.z, dummy.pelvisSwayVel.z, -0.012f, belted ? 0.045f : 0.090f);
 
         const Ogre::Vector3 chestWas = dummy.chestSwayVel;
         Ogre::Vector3 belt = Ogre::Vector3::ZERO;       // slack first, then it catches
-        if (dummy.chestSway.z > 0.10f) belt.z = -(dummy.chestSway.z - 0.10f) * 700.0f;
+        if (belted && dummy.chestSway.z > 0.10f) belt.z = -(dummy.chestSway.z - 0.10f) * 700.0f;
         dummy.chestSwayVel += (push * gC + belt + (chestTo - dummy.chestSway) * kC - dummy.chestSwayVel * dC) * sdt;
         dummy.chestSway += dummy.chestSwayVel * sdt;
         stop(dummy.chestSway.x, dummy.chestSwayVel.x, -lean, lean);
         stop(dummy.chestSway.y, dummy.chestSwayVel.y, -0.055f, 0.055f);
-        stop(dummy.chestSway.z, dummy.chestSwayVel.z, -0.045f, 0.200f);
+        stop(dummy.chestSway.z, dummy.chestSwayVel.z, -0.045f, belted ? 0.200f : 0.300f);
 
         // The neck is bent by what pushes the head and by the chest that stops below it.
         const Ogre::Vector3 jerk = ClampVecLen(dummy.chestSwayVel - chestWas, 3.0f) * whip;
@@ -1569,6 +1595,7 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.ragdollInCabin = false;
     dummy.ejected = false;
     dummy.ejectGraceTimer = 0.45f;
+    dummy.throwTimer = 0.0f;
     dummy.ejectExitTimer = 0.0f;
     dummy.doorLookTimer = 0.0f;
     dummy.doorOpen[0] = dummy.doorOpen[1] = false;
@@ -1578,6 +1605,7 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.hardestHit = 0.0f;
     dummy.overTimer = 0.0f;
     dummy.loose = false;
+    dummy.belted = HoldOfSeat(dummy, actor) == SeatHold::BELT;
 
     dummy.pelvisSway = Ogre::Vector3::ZERO;
     dummy.pelvisSwayVel = Ogre::Vector3::ZERO;
@@ -1657,6 +1685,10 @@ void StepCrashDummy(
         dummy.hardestHit = std::max(dummy.hardestHit, severity);
 
         dummy.overTimer = rolledOver ? dummy.overTimer + batchDt : 0.0f;
+        // In a car without the belt: a hit of a town crash throws him into the wheel and the dashboard, a car on its
+        // side or roof throws him about inside; out through the windscreen only by a heavy one.
+        const bool unbeltedInCabin = hold == SeatHold::NO_BELT && dummy.hasCabinBounds;
+        dummy.belted = hold == SeatHold::BELT && !dummy.loose;
         bool triggerRagdoll = false;
         if (dummy.ejectGraceTimer <= 0.0f)
         {
@@ -1664,6 +1696,8 @@ void StepCrashDummy(
             {
                 triggerRagdoll = hostExploded || severity > 17.0f || FallsToDoor(dummy, *hostActor, f, batchDt);
             }
+            else if (unbeltedInCabin)
+                triggerRagdoll = hostExploded || severity > UNBELTED_THROWN || dummy.overTimer > 0.15f;
             else
                 triggerRagdoll = hostExploded || rolledOver || severity > (hold == SeatHold::NO_BELT ? 9.5f : 6.0f);
         }
@@ -1676,10 +1710,11 @@ void StepCrashDummy(
                 if (dummy.handOff[i >= CrashDummy::N_R_ELBOW] > 0.0f) dummy.pos[i] = pos[i];
             const float ragDt = 1.0f / 120.0f;
 
-            if (dummy.stayInCabin && dummy.hasCabinBounds)
+            if (dummy.hasCabinBounds && !hostExploded && (dummy.stayInCabin || (unbeltedInCabin && severity <= UNBELTED_EJECTED)))
             {
                 // PATH B HANDOFF: senseless until the vehicle is reset or repaired
                 dummy.ragdollInCabin = true;
+                dummy.throwTimer = unbeltedInCabin && !dummy.stayInCabin ? UNBELTED_WINDOW : 0.0f;
                 // The body goes on at the speed the vehicle had before the hit
                 const Ogre::Vector3 launchVel = carVel - ClampVecLen(dummy.knock, 12.0f) * 0.85f;
                 for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
@@ -1695,29 +1730,34 @@ void StepCrashDummy(
             else
             {
                 // PATH C HANDOFF: Eject cleanly out of vehicle with solid 2-box OBB car collision!
-                dummy.ejected = true;
-                dummy.ejectExitTimer = 0.24f;
-                const float kickMag = std::clamp(severity * 0.75f, 4.5f, 16.5f);
-                const Ogre::Vector3 ahead = ComputeLiveActorFrame(*hostActor).fwd; // not where the seat faces
-                Ogre::Vector3 ejectDir = hostExploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
-                ejectDir.normalise();
-                const Ogre::Vector3 launchVel = carVel + ejectDir * kickMag;
-                const Ogre::Vector3 exitNudge = f.up * 0.14f + ahead * 0.16f;
-                for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
-                {
-                    dummy.pos[i] += exitNudge;
-                    dummy.prevPos[i] = dummy.pos[i] - launchVel * ragDt;
-                }
+                FlyOut(dummy, *hostActor, f, carVel, severity);
                 // Fall through immediately into Path C below!
             }
         }
         else
         {
             LoseHold(dummy, f, batchDt, severity, hold, carVel);
-            SwayInSeat(dummy, f, batchDt, severity, false);
+            SwayInSeat(dummy, f, batchDt, severity, false, hold != SeatHold::NO_BELT);
             PoseInSeat(dummy, *hostActor, f, carVel, gravity, batchDt);
             return;
         }
+    }
+
+    // The hit goes on growing after it threw him out of the seat: a hard one throws him out of the car.
+    if (hasHost && dummy.ragdollInCabin && !dummy.ejected && dummy.throwTimer > 0.0f)
+    {
+        dummy.throwTimer -= batchDt;
+        const LiveActorFrame f = SeatFrame(dummy, *hostActor);
+        const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
+        if (!FeelVehicle(dummy, carVel, batchDt))
+        {
+            SeatCrashDummy(dummy, *hostActor);
+            return;
+        }
+        const float severity = HitSeverity(dummy, f, SeatHold::NO_BELT);
+        dummy.hardestHit = std::max(dummy.hardestHit, severity);
+        if (severity > UNBELTED_EJECTED)
+            FlyOut(dummy, *hostActor, f, carVel, severity);
     }
 
     // =========================================================================
@@ -1737,7 +1777,8 @@ void StepCrashDummy(
         }
 
         dummy.overTimer = f.up.y < 0.42f ? dummy.overTimer + batchDt : 0.0f;
-        if (HoldOfSeat(dummy, *hostActor) == SeatHold::BELT && !FallsToDoor(dummy, *hostActor, f, batchDt))
+        dummy.belted = HoldOfSeat(dummy, *hostActor) == SeatHold::BELT && !FallsToDoor(dummy, *hostActor, f, batchDt);
+        if (dummy.belted)
         {
             if (!FeelVehicle(dummy, carVel, batchDt))
             {
@@ -1835,6 +1876,7 @@ void StepCrashDummy(
     // PATH C: EJECTED FREE-FLYING 12-NODE 120 Hz VERLET RAGDOLL + SOLID 2-BOX CAR OBB COLLISION
     // =========================================================================
     dummy.ejected = true;
+    dummy.belted = false;
     constexpr float RAG_DT = 1.0f / 120.0f;
     const int ragSteps = std::clamp(static_cast<int>(std::round(batchDt / RAG_DT)), 1, 6);
     const float dt = batchDt / static_cast<float>(ragSteps);

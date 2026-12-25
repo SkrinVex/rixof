@@ -380,6 +380,8 @@ const EN_TO_RU := {
 	"CABIN: OFF": "САЛОН: ВЫКЛ",
 	"PARKING: ON": "ПАРКТРОНИК: ВКЛ",
 	"PARKING: OFF": "ПАРКТРОНИК: ВЫКЛ",
+	"BELTS: ON": "РЕМНИ: ПРИСТЁГНУТЫ",
+	"BELTS: OFF": "РЕМНИ: ОТСТЁГНУТЫ",
 	"SIREN: WAIL": "СИРЕНА: WAIL",
 	"MODE: WAIL": "РЕЖИМ: WAIL",
 	"SIREN: YELP": "СИРЕНА: YELP",

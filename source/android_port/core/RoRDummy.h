@@ -108,11 +108,14 @@ struct CrashDummy
     Ogre::Vector3 cabMaxLocal{ 0.70f,  0.85f,  0.80f};
     bool hasCabinBounds = false;
 
-    // Crash behavior mode:
+    // The seat belt (the name is older than the belt):
     //   true  (DEFAULT) = wears a belt: thrown about by a hit and back upright, senseless in the belt after a very heavy one
-    //   false           = no belt: flies out of the car on a heavy impact with full solid car OBB collision
+    //   false           = no belt: slides forward under braking, a hit throws him into the wheel and the dashboard and he
+    //                     stays there senseless; a heavy one throws him out through the windscreen
     bool stayInCabin = true;
+    bool belted = false;          // has the belt on now: a belted seat, not fallen out of it, see Step
     bool ragdollInCabin = false;
+    float throwTimer = 0.0f;      // s, just thrown out of the seat without a belt: the hit may still grow into one that throws out of the car
     bool ejected = false;
     float ejectGraceTimer = 0.0f;
     float ejectExitTimer = 0.0f;  // brief windshield-exit pass for ejected mode

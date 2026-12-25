@@ -6,7 +6,7 @@
     published by the Free Software Foundation.
 */
 
-// Actor: two-wheelers (`;rixof_bike [max lean, degrees]`).
+// Actor: two-wheelers (`;rixof_bike [max lean, degrees] [two nodes of the steering axis]`).
 //
 // The rider steers with the lean. The steering input asks for a lean angle; the front wheel gets the angle at which
 // the turn holds the bike up at this lean and speed. What is left is done by the weight of the rider: a couple
@@ -24,12 +24,12 @@ using namespace RoR;
 namespace
 {
 constexpr float DEG = 0.01745329f;
-constexpr float RIDER = 25.0f;          // the most a moving rider can do, rad/s^2
+constexpr float RIDER = 45.0f;          // the most a moving rider can do, rad/s^2
 constexpr float FEET = 34.0f;           // on two feet at walking pace
 constexpr float FALLEN = 68.0f * DEG;   // past this lean nobody holds a bike
 }
 
-void Actor::SetupBike(float maxLeanDeg)
+void Actor::SetupBike(float maxLeanDeg, int headLow, int headHigh)
 {
     m_bike = {};
     if (ar_num_wheels < 2 || !ar_wheels[0].wh_axis_node_0 || !ar_wheels[1].wh_axis_node_0) return;
@@ -62,6 +62,73 @@ void Actor::SetupBike(float maxLeanDeg)
     m_bike.topple = (cm.y - low) / std::max(inertia / std::max(mass, 1.0f), 0.02f);
     m_bike.hold = m_bike.maxLean;
     m_bike.on = true;
+
+    if (headLow < 0 || headHigh < 0 || headLow == headHigh || headLow >= ar_num_nodes || headHigh >= ar_num_nodes) return;
+    // Two bodies hang on the steering axis: what beams join to the rear wheel is the frame, what is left and joined to the front
+    // wheel turns with the bars.
+    std::vector<uint8_t> hydro(ar_num_beams, 0);
+    for (const auto& h : ar_hydros) if (h.hb_beam_index < hydro.size()) hydro[h.hb_beam_index] = 1;
+    std::vector<uint8_t> side(ar_num_nodes, 0);
+    side[headLow] = side[headHigh] = 3;
+    auto fill = [&](int wheel, uint8_t mark, bool shocks)
+    {
+        std::vector<int> open;
+        for (const node_t* n : {ar_wheels[wheel].wh_axis_node_0, ar_wheels[wheel].wh_axis_node_1})
+            if (!side[n - ar_nodes]) { side[n - ar_nodes] = mark; open.push_back(static_cast<int>(n - ar_nodes)); }
+        while (!open.empty())
+        {
+            const int at = open.back();
+            open.pop_back();
+            for (int i = 0; i < ar_num_beams; ++i)
+            {
+                const beam_t& b = ar_beams[i];
+                if (hydro[i] || !b.p1 || !b.p2 || (!shocks && b.bounded != SpecialBeam::NOSHOCK)) continue;
+                const int p = static_cast<int>(b.p1 - ar_nodes), q = static_cast<int>(b.p2 - ar_nodes);
+                const int next = p == at ? q : q == at ? p : -1;
+                if (next >= 0 && !side[next]) { side[next] = mark; open.push_back(next); }
+            }
+        }
+    };
+    fill(m_bike.rear, 1, false);
+    fill(m_bike.front, 2, true);
+    for (int i = 0; i < ar_num_nodes; ++i) if (side[i] == 2) m_bike.bars.push_back(i);
+    m_bike.head[0] = headLow;
+    m_bike.head[1] = headHigh;
+}
+
+Actor::BarsShown::BarsShown(Actor* a)
+{
+    if (!a || !a->m_bike.on || a->m_bike.bars.empty() || a->m_bike.shown || a->ar_exploded) return;
+    const auto& wf = a->ar_wheels[a->m_bike.front];
+    const auto& wr = a->ar_wheels[a->m_bike.rear];
+    if (wf.wh_is_detached || wr.wh_is_detached) return;
+    const Vector3 f = (wf.wh_axis_node_0->AbsPosition - wr.wh_axis_node_0->AbsPosition).normalisedCopy();
+    const Vector3 side = (wr.wh_axis_node_1->AbsPosition - wr.wh_axis_node_0->AbsPosition).normalisedCopy() * a->m_bike.axleSign;
+    const Vector3 up = side.crossProduct(f);
+    const float lean = std::atan2(-side.y, up.y);
+    // Lying on its side the bars are as they fell.
+    const float angle = Math::Clamp(lean * 0.32f, -0.26f, 0.26f) * Math::Clamp((FALLEN - std::fabs(lean)) / (12.0f * DEG), 0.0f, 1.0f);
+    if (std::fabs(angle) < 0.002f) return;
+    const Vector3 at = a->ar_nodes[a->m_bike.head[0]].AbsPosition;
+    Vector3 axis = (a->ar_nodes[a->m_bike.head[1]].AbsPosition - at).normalisedCopy();
+    if (axis.dotProduct(up) < 0.0f) axis = -axis;
+    const Quaternion turn(Radian(-angle), axis);
+    m_actor = a;
+    a->m_bike.shown = true;
+    m_was.reserve(a->m_bike.bars.size());
+    for (int i : a->m_bike.bars)
+    {
+        node_t& n = a->ar_nodes[i];
+        m_was.push_back(n.AbsPosition);
+        n.AbsPosition = at + turn * (n.AbsPosition - at);
+    }
+}
+
+Actor::BarsShown::~BarsShown()
+{
+    if (!m_actor) return;
+    for (size_t i = 0; i < m_was.size(); ++i) m_actor->ar_nodes[m_actor->m_bike.bars[i]].AbsPosition = m_was[i];
+    m_actor->m_bike.shown = false;
 }
 
 void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, float slide, bool grounded, float& leanAccel)
@@ -124,7 +191,7 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     float steer = input * b.steerMax * (1.0f - fast);
     if (fast > 0.0f && speed > 0.0f)
     {
-        const float byWheel = b.lite ? 0.0f : 1.3f * wantAccel * Math::Clamp((v - 3.0f) / 6.0f, 0.0f, 1.0f);
+        const float byWheel = b.lite ? 0.0f : 0.8f * wantAccel * Math::Clamp((v - 3.0f) / 6.0f, 0.0f, 1.0f);
         const float turnRate = Math::Clamp((g * sinLean - byWheel / b.topple) / (v * cosLean), -2.5f, 2.5f);
         const float gain = b.wheelbase / v;
         if (grounded) b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * (b.lite ? 0.8f : 0.06f) * dt, -0.12f, 0.12f);
@@ -146,7 +213,7 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     // The tail may twitch, the rider does not answer to every twitch.
     b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * (b.lite ? 6.0f : 15.0f));
     const float fall = grounded ? b.topple * (g * sinLean - speed * b.slowYaw * cosLean) : 0.0f;
-    leanAccel = Math::Clamp((b.lite ? 1.0f : 0.9f) * (75.0f * (b.target - lean) - 15.0f * leanRate) - fall, -limit, limit);
+    leanAccel = Math::Clamp((b.lite ? 75.0f : 110.0f) * (b.target - lean) - (b.lite ? 15.0f : 19.0f) * leanRate - fall, -limit, limit);
 }
 
 void Actor::UpdateBike()
@@ -215,6 +282,15 @@ void Actor::UpdateBike()
     float accel = 0.0f;
     b.lite = false;
     BikeRider(b.lean, b.leanRate, speed, b.yawRate, slide, b.air < 0.05f, accel);
+    // The rider pushes the bike round with the hips and does not wait until the lean has built up: without it the first 20
+    // degrees of a turn took a second. Straight on the same push keeps the bike on its line when it hits a kerb.
+    if (b.air < 0.05f && speed > 3.0f && !b.fallen && !b.lifting)
+    {
+        const float wanted = Math::Clamp(9.81f * std::tan(b.target) / speed, -2.5f, 2.5f);
+        const float turn = Math::Clamp(14.0f * (wanted - b.yawRate), -25.0f, 25.0f) * std::min(1.0f, (speed - 3.0f) / 3.0f);
+        for (int i = 0; i < ar_num_nodes; ++i)
+            ar_nodes[i].Forces -= Vector3::UNIT_Y.crossProduct(ar_nodes[i].RelPosition - cm) * (ar_nodes[i].mass * turn);
+    }
     if (accel == 0.0f) return;
     for (int i = 0; i < ar_num_nodes; ++i)
         ar_nodes[i].Forces += f.crossProduct(ar_nodes[i].RelPosition - cm) * (ar_nodes[i].mass * accel);

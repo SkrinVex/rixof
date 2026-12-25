@@ -222,10 +222,11 @@ func _run() -> void:
 		viewer.open()
 		viewer.seek(0.5)
 		check(frozen and not slot.traffic_frozen and slot.root.transform.is_equal_approx(Transform3D.IDENTITY), "Release traffic proxy while replaying")
-		var traffic_mesh: MeshInstance3D = slot.flex_instances[0]
-		var start_pos := traffic_mesh.global_position
+		# Traffic is random and one car of it may stand: any of them has to move.
+		var meshes: Array = game.traffic._cars.map(func(c: Dictionary) -> MeshInstance3D: return game.vehicle_slots[c.actor].flex_instances[0])
+		var starts: Array = meshes.map(func(m: MeshInstance3D) -> Vector3: return m.global_position)
 		viewer.seek(viewer.duration)
-		check(viewer._shown.size() == count + 1 and start_pos.distance_to(traffic_mesh.global_position) > 0.1, "Traffic moves on the same timeline")
+		check(viewer._shown.size() == count + 1 and range(meshes.size()).any(func(i: int) -> bool: return starts[i].distance_to(meshes[i].global_position) > 0.1), "Traffic moves on the same timeline")
 		viewer.seek(0.5)
 		viewer._next_vehicle()
 		viewer.toggle()

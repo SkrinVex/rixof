@@ -935,7 +935,7 @@ func _ensure_dummies_panel() -> void:
 	main._dummy_car_box.add_theme_constant_override("separation", 4)
 	vb.add_child(main._dummy_car_box)
 
-	# Crash behavior mode toggle (Stay in cabin vs Eject with solid car collision)
+	# Seat belts of the people in the car chosen above
 	main._dummy_mode_btn = Button.new()
 	main._dummy_mode_btn.name = "BtnCrashMode"
 	main._dummy_mode_btn.custom_minimum_size = Vector2(0, 34)
@@ -1090,7 +1090,7 @@ func _refresh_dummies_panel() -> void:
 
 	var stay_in := main._is_vehicle_dummy_stay_in_cabin(ai)
 	if main._dummy_mode_btn != null:
-		main._dummy_mode_btn.text = ("ПРИ ДТП: В САЛОНЕ" if stay_in else "ПРИ ДТП: ВЫЛЕТАЕТ") if is_ru else ("ON CRASH: STAY IN CABIN" if stay_in else "ON CRASH: EJECT")
+		main._dummy_mode_btn.text = ("РЕМНИ: ПРИСТЁГНУТЫ" if stay_in else "РЕМНИ: ОТСТЁГНУТЫ") if is_ru else ("SEAT BELTS: ON" if stay_in else "SEAT BELTS: OFF")
 		if stay_in:
 			main._style_button(main._dummy_mode_btn, Color(0.14, 0.34, 0.22, 0.96), Color(0.18, 0.44, 0.28, 1.0), 8, 8, 4)
 		else:
