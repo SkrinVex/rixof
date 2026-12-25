@@ -2,11 +2,16 @@ kurogane_k250_Engine
 {
 	trigger_source engine
 	pitch_source engine_rpm
-	pitch_factors 0.0 0.72
+	pitch_factors 0.0 1.0
 	gain_source injector_ratio
-	gain_factors 0.24 0.32
-	sound 1950.0 kurogane_k250_4age_low.ogg
-	sound 3600.0 kurogane_k250_4age_high.ogg
+	gain_factors 0.24 0.45
+	sound 690.0 kurogane_k250_engine_690.wav
+	sound 1600.0 kurogane_k250_engine_1600.wav
+	sound 2200.0 kurogane_k250_engine_2200.wav
+	sound 2900.0 kurogane_k250_engine_2900.wav
+	sound 3500.0 kurogane_k250_engine_3500.wav
+	sound 4300.0 kurogane_k250_engine_4300.wav
+	sound 5000.0 kurogane_k250_engine_5000.wav
 }
 
 kurogane_k250_Starter

@@ -2,11 +2,17 @@ kurogane_e36_Engine
 {
 	trigger_source engine
 	pitch_source engine_rpm
-	pitch_factors 0.0 0.95
+	pitch_factors 0.0 1.0
 	gain_source injector_ratio
-	gain_factors 0.22 0.30
-	sound 2350.0 kurogane_e36_4age_low.ogg
-	sound 4150.0 kurogane_e36_4age_high.ogg
+	gain_factors 0.24 0.45
+	sound 950.0 kurogane_e36_engine_950.wav
+	sound 2200.0 kurogane_e36_engine_2200.wav
+	sound 2900.0 kurogane_e36_engine_2900.wav
+	sound 3700.0 kurogane_e36_engine_3700.wav
+	sound 4500.0 kurogane_e36_engine_4500.wav
+	sound 5400.0 kurogane_e36_engine_5400.wav
+	sound 6300.0 kurogane_e36_engine_6300.wav
+	sound 7000.0 kurogane_e36_engine_7000.wav
 }
 
 kurogane_e36_Starter

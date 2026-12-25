@@ -9,5 +9,7 @@ Attribution:
   modified by Rixof Team (logos, badges and lettering removed, simplified, split into opening panels, lamps
   separated, mirror glass, instrument panel, engine bay and boot added, new materials and textures).
 - Optional rims and the GT wing: from the Kurogane S13, see its LICENSE.txt.
-- Engine audio: qopsinonstudios (CC0 / CC-BY), changed by Rixof Team.
+- Engine loops: "AUDIO M4 WAV.wav" by Andreabarata, https://freesound.org/s/335345/, CC0;
+  from 4500 rpm up "BMWM3_01.wav" by ikbenraar, https://freesound.org/s/415276/, CC-BY-4.0;
+  cut into loops at constant revs by Rixof Team (tools/audio). Starter: qopsinonstudios (CC0 / CC-BY).
 - Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

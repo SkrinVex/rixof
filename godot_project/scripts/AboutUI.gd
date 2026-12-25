@@ -178,7 +178,8 @@ func _build_about() -> void:
 		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
-	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recordings", "Записи двигателей"))
+	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
+	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recording of the Kurogane S86, starters", "Запись двигателя Kurogane S86, стартеры"))
 	_credit(_about_vb, "Joseph SARDIN, BigSoundBank.com", Loc.t("Recordings of rain, wind, thunder and wipers", "Записи дождя, ветра, грома и дворников"))
 
 	_section(_about_vb, Loc.t("SOURCE CODE", "ИСХОДНЫЙ КОД"))
@@ -276,7 +277,7 @@ func _build_licenses() -> void:
 				"Модель кузова и дисков: «Nissan Silvia S13», автор IVA (W1ZZERZ на Sketchfab), изменена SkrinVex (убрана эмблема, отделены открывающиеся панели и фонари, окрашиваемый кузов)"),
 			Loc.t("Tuning parts: wheels, wings, exhaust and roll cage by the authors listed in LICENSE.txt of the vehicle and in CREDITS.md, modified by SkrinVex", "Детали тюнинга: диски, спойлеры, выхлоп и каркас, авторы указаны в LICENSE.txt машины и в CREDITS.md, изменены SkrinVex"),
 			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
-			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
+			Loc.t("Engine sound: \"SR20DET 200SX S13 - Straight pipe sound\" by Adam Vrtílka (Wikimedia Commons, CC BY 3.0), cut into loops; starter: qopsinonstudios", "Звук двигателя: «SR20DET 200SX S13 - Straight pipe sound», автор Adam Vrtílka (Wikimedia Commons, CC BY 3.0), нарезан на петли; стартер: qopsinonstudios"),
 			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
 		],
 		Loc.t("Vehicle", "Автомобиль"),
@@ -289,7 +290,7 @@ func _build_licenses() -> void:
 			Loc.t("Body and wheel model: \"BMW E36 M3\" by Martin Trafas (TinoD2 on Sketchfab), modified by SkrinVex (badges removed, opening panels and lamps separated, own fog lamps, grille and engine bay, paintable body)",
 				"Модель кузова и дисков: «BMW E36 M3», автор Martin Trafas (TinoD2 на Sketchfab), изменена SkrinVex (убраны эмблемы, отделены открывающиеся панели и фонари, свои противотуманки, решётка и моторный отсек, окрашиваемый кузов)"),
 			Loc.t("Interior: from the Kurogane S86, based on a model by Martin Trafas", "Салон: от Kurogane S86, на основе модели Martin Trafas"),
-			Loc.t("Engine sound: qopsinonstudios", "Звук двигателя: qopsinonstudios"),
+			Loc.t("Engine sound: \"BMWM3_01.wav\" by ikbenraar (freesound.org, CC BY 4.0), idle by Andreabarata (freesound.org, CC0), cut into loops; starter: qopsinonstudios", "Звук двигателя: «BMWM3_01.wav», автор ikbenraar (freesound.org, CC BY 4.0), холостой ход: Andreabarata (freesound.org, CC0), нарезаны на петли; стартер: qopsinonstudios"),
 			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
 		],
 		Loc.t("Vehicle", "Автомобиль"),
@@ -302,7 +303,7 @@ func _build_licenses() -> void:
 			Loc.t("Body, interior and wheel model: \"BMW M4 F82\" by 3D Cars Studio on Sketchfab, modified by SkrinVex (badges removed, simplified, opening panels and lamps separated, own screens, gauges, engine bay, boot and spoilers, paintable body)",
 				"Модель кузова, салона и дисков: «BMW M4 F82», автор 3D Cars Studio на Sketchfab, изменена SkrinVex (убраны эмблемы, сетка облегчена, отделены открывающиеся панели и фонари, свои экраны, приборы, моторный отсек, багажник и спойлеры, окрашиваемый кузов)"),
 			Loc.t("Optional wheels: from the Kurogane S13, based on a model by IVA", "Сменные диски: от Kurogane S13, на основе модели IVA"),
-			Loc.t("Engine sound: qopsinonstudios, modified", "Звук двигателя: qopsinonstudios, с изменениями"),
+			Loc.t("Engine sound: \"AUDIO M4 WAV.wav\" by Andreabarata (freesound.org, CC0), high revs from \"BMWM3_01.wav\" by ikbenraar (freesound.org, CC BY 4.0), cut into loops, equalized; starter: qopsinonstudios", "Звук двигателя: «AUDIO M4 WAV.wav», автор Andreabarata (freesound.org, CC0), высокие обороты из «BMWM3_01.wav», автор ikbenraar (freesound.org, CC BY 4.0), нарезаны на петли, выровнены по тембру; стартер: qopsinonstudios"),
 			Loc.t("Chassis, suspension, lighting and configurations: SkrinVex", "Шасси, подвеска, свет и комплектации: SkrinVex"),
 		],
 		Loc.t("Vehicle", "Автомобиль"),
@@ -336,7 +337,7 @@ func _build_licenses() -> void:
 		[
 			Loc.t("Body model: \"lowpoly Nissan Frontier 2016\" by car-bag (CGTrader, Royalty Free License), adapted by SkrinVex (debadged, separated lamps, paintable body, working hood, doors, tailgate and controls)",
 				"Модель кузова: «lowpoly Nissan Frontier 2016», автор car-bag (CGTrader, Royalty Free License), адаптирована SkrinVex (убраны эмблемы, отделены фары, окрашиваемый кузов, открывающиеся капот, двери и борт, анимированные органы управления)"),
-			Loc.t("Engine and effect sounds: qopsinonstudios, SkrinVex", "Звуки двигателя и эффектов: qopsinonstudios, SkrinVex"),
+			Loc.t("Engine sound: recordings 754775 and 754777 by EvanBoyerman (freesound.org, CC BY 4.0), cut into loops; effects: qopsinonstudios, SkrinVex", "Звук двигателя: записи 754775 и 754777, автор EvanBoyerman (freesound.org, CC BY 4.0), нарезаны на петли; эффекты: qopsinonstudios, SkrinVex"),
 			Loc.t("Frame, suspension, lighting and configurations: SkrinVex", "Рама, подвеска, свет и комплектации: SkrinVex"),
 		],
 		Loc.t("Vehicle. CC BY 4.0 covers the Rixof work on it; the body model is used under the CGTrader Royalty Free License", "Автомобиль. CC BY 4.0 относится к работе Rixof; модель кузова используется по лицензии CGTrader Royalty Free"),

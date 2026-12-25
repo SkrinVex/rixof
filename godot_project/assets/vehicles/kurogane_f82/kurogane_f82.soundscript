@@ -2,11 +2,17 @@ kurogane_f82_Engine
 {
 	trigger_source engine
 	pitch_source engine_rpm
-	pitch_factors 0.0 0.95
+	pitch_factors 0.0 1.0
 	gain_source injector_ratio
-	gain_factors 0.22 0.30
-	sound 1567.0 kurogane_f82_six_low.ogg
-	sound 2767.0 kurogane_f82_six_high.ogg
+	gain_factors 0.24 0.45
+	sound 750.0 kurogane_f82_engine_750.wav
+	sound 2000.0 kurogane_f82_engine_2000.wav
+	sound 2900.0 kurogane_f82_engine_2900.wav
+	sound 3700.0 kurogane_f82_engine_3700.wav
+	sound 4500.0 kurogane_f82_engine_4500.wav
+	sound 5400.0 kurogane_f82_engine_5400.wav
+	sound 6300.0 kurogane_f82_engine_6300.wav
+	sound 7000.0 kurogane_f82_engine_7000.wav
 }
 
 kurogane_f82_Starter

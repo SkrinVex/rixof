@@ -431,24 +431,41 @@
    "pitch_source": "engine_rpm",
    "pitch_factors": [
     0.0,
-    0.95
+    1.0
    ],
    "gain_source": "injector_ratio",
    "gain_factors": [
-    0.22,
-    0.3
+    0.24,
+    0.45
    ],
    "sounds": [
     {
-     "ref_pitch": 2350.0,
-     "file": "kurogane_s13_4age_low.ogg"
+     "ref_pitch": 1250.0,
+     "file": "kurogane_s13_engine_1250.wav"
     },
     {
-     "ref_pitch": 4150.0,
-     "file": "kurogane_s13_4age_high.ogg"
+     "ref_pitch": 1750.0,
+     "file": "kurogane_s13_engine_1750.wav"
+    },
+    {
+     "ref_pitch": 2300.0,
+     "file": "kurogane_s13_engine_2300.wav"
+    },
+    {
+     "ref_pitch": 3000.0,
+     "file": "kurogane_s13_engine_3000.wav"
+    },
+    {
+     "ref_pitch": 3800.0,
+     "file": "kurogane_s13_engine_3800.wav"
+    },
+    {
+     "ref_pitch": 4700.0,
+     "file": "kurogane_s13_engine_4700.wav"
     }
    ],
-   "start_sound": null
+   "start_sound": null,
+   "in_step": true
   },
   "starter": {
    "pitch_source": "",
@@ -1029,24 +1046,41 @@
      "pitch_source": "engine_rpm",
      "pitch_factors": [
       0.0,
-      0.95
+      1.0
      ],
      "gain_source": "injector_ratio",
      "gain_factors": [
-      0.22,
-      0.3
+      0.24,
+      0.45
      ],
      "sounds": [
       {
-       "ref_pitch": 2350.0,
-       "file": "kurogane_s13_4age_low.ogg"
+       "ref_pitch": 1250.0,
+       "file": "kurogane_s13_engine_1250.wav"
       },
       {
-       "ref_pitch": 4150.0,
-       "file": "kurogane_s13_4age_high.ogg"
+       "ref_pitch": 1750.0,
+       "file": "kurogane_s13_engine_1750.wav"
+      },
+      {
+       "ref_pitch": 2300.0,
+       "file": "kurogane_s13_engine_2300.wav"
+      },
+      {
+       "ref_pitch": 3000.0,
+       "file": "kurogane_s13_engine_3000.wav"
+      },
+      {
+       "ref_pitch": 3800.0,
+       "file": "kurogane_s13_engine_3800.wav"
+      },
+      {
+       "ref_pitch": 4700.0,
+       "file": "kurogane_s13_engine_4700.wav"
       }
      ],
-     "start_sound": null
+     "start_sound": null,
+     "in_step": true
     },
     "starter": {
      "pitch_source": "",
@@ -1627,24 +1661,41 @@
      "pitch_source": "engine_rpm",
      "pitch_factors": [
       0.0,
-      0.95
+      1.0
      ],
      "gain_source": "injector_ratio",
      "gain_factors": [
-      0.22,
-      0.3
+      0.24,
+      0.45
      ],
      "sounds": [
       {
-       "ref_pitch": 2350.0,
-       "file": "kurogane_s13_4age_low.ogg"
+       "ref_pitch": 1250.0,
+       "file": "kurogane_s13_engine_1250.wav"
       },
       {
-       "ref_pitch": 4150.0,
-       "file": "kurogane_s13_4age_high.ogg"
+       "ref_pitch": 1750.0,
+       "file": "kurogane_s13_engine_1750.wav"
+      },
+      {
+       "ref_pitch": 2300.0,
+       "file": "kurogane_s13_engine_2300.wav"
+      },
+      {
+       "ref_pitch": 3000.0,
+       "file": "kurogane_s13_engine_3000.wav"
+      },
+      {
+       "ref_pitch": 3800.0,
+       "file": "kurogane_s13_engine_3800.wav"
+      },
+      {
+       "ref_pitch": 4700.0,
+       "file": "kurogane_s13_engine_4700.wav"
       }
      ],
-     "start_sound": null
+     "start_sound": null,
+     "in_step": true
     },
     "starter": {
      "pitch_source": "",

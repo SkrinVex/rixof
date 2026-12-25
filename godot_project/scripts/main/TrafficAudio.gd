@@ -60,7 +60,7 @@ func _sound_set(entry: Dictionary) -> Dictionary:
 	var key := str(entry.get("path", ""))
 	if _sets.has(key):
 		return _sets[key]
-	var out := {"eng": [], "roll": null, "horn": null, "crash": null}
+	var out := {"eng": [], "roll": null, "horn": null, "crash": null, "in_step": false}
 	var sounds: Dictionary = entry.get("sounds", {}) if entry.get("sounds") is Dictionary else {}
 	var dir := str(entry.get("dir", "")).path_join("sounds")
 	var eng: Dictionary = {}
@@ -80,11 +80,27 @@ func _sound_set(entry: Dictionary) -> Dictionary:
 			var st: AudioStream = _va._load_wav(FALLBACK_DIR.path_join(str(ly[1])), true)
 			if st != null:
 				layers.append([float(ly[0]), st])
-	out["eng"] = layers.slice(0, 2)
+	out["eng"] = _two_of(layers)
+	out["in_step"] = bool(eng.get("in_step", false))
 	out["roll"] = _first(sounds, "rollin", dir, true, FALLBACK_DIR.path_join("kurogane_s86_rollin.wav"))
 	out["horn"] = _first(sounds, "horn", dir, true, FALLBACK_DIR.path_join("kurogane_s86_horn.wav"))
 	out["crash"] = _first(sounds, "break", dir, false, FALLBACK_DIR.path_join("kurogane_s86_break.wav"))
 	_sets[key] = out
+	return out
+
+
+## A traffic car has two engine players: of a car with many loops, one for low revs and one for driving.
+static func _two_of(layers: Array) -> Array:
+	if layers.size() <= 2:
+		return layers
+	var out: Array = []
+	for want in [1500.0, 3200.0]:
+		var best: Array = layers[0]
+		for ly in layers:
+			if absf(log(float(ly[0]) / want)) < absf(log(float(best[0]) / want)):
+				best = ly
+		if not out.has(best):
+			out.append(best)
 	return out
 
 
@@ -170,6 +186,7 @@ func _drive_voice(v: Dictionary, c: Dictionary, delta: float, ts: float) -> void
 	var layers: Array = v["set"].get("eng", [])
 	var engs: Array = v["eng"]
 	var pitch_ts := clampf(ts, 0.3, 1.0)
+	var in_step := bool(v["set"].get("in_step", false))
 	for k in 2:
 		var p: AudioStreamPlayer3D = engs[k]
 		p.global_position = pos
@@ -187,9 +204,10 @@ func _drive_voice(v: Dictionary, c: Dictionary, delta: float, ts: float) -> void
 			w = (1.0 - f) if k == 0 else f
 		var gain := (0.30 + 0.38 * throttle) * w
 		p.volume_db = linear_to_db(maxf(gain, 0.0001))
-		p.pitch_scale = clampf(rpm / ref * pitch_ts, 0.3, 2.6)
-		if gain > 0.01 and not p.playing:
-			p.play(randf() * 0.5)
+		# Loops cut to be in step start together and go on together, heard or not (see VehicleAudio._play_in_step).
+		p.pitch_scale = clampf(rpm / ref * pitch_ts, 0.05 if in_step else 0.3, 5.0 if in_step else 2.6)
+		if (gain > 0.01 or in_step) and not p.playing:
+			p.play(0.0 if in_step else randf() * 0.5)
 	var roll: AudioStreamPlayer3D = v["roll"]
 	roll.global_position = pos
 	var rg := clampf(speed * 3.6 * 0.006, 0.0, 0.6)

@@ -67,24 +67,45 @@
       "pitch_source": "engine_rpm",
       "pitch_factors": [
         0.0,
-        0.72
+        1.0
       ],
       "gain_source": "injector_ratio",
       "gain_factors": [
         0.24,
-        0.32
+        0.45
       ],
       "sounds": [
         {
-          "ref_pitch": 1950.0,
-          "file": "kurogane_k250_4age_low.ogg"
+          "ref_pitch": 690.0,
+          "file": "kurogane_k250_engine_690.wav"
         },
         {
-          "ref_pitch": 3600.0,
-          "file": "kurogane_k250_4age_high.ogg"
+          "ref_pitch": 1600.0,
+          "file": "kurogane_k250_engine_1600.wav"
+        },
+        {
+          "ref_pitch": 2200.0,
+          "file": "kurogane_k250_engine_2200.wav"
+        },
+        {
+          "ref_pitch": 2900.0,
+          "file": "kurogane_k250_engine_2900.wav"
+        },
+        {
+          "ref_pitch": 3500.0,
+          "file": "kurogane_k250_engine_3500.wav"
+        },
+        {
+          "ref_pitch": 4300.0,
+          "file": "kurogane_k250_engine_4300.wav"
+        },
+        {
+          "ref_pitch": 5000.0,
+          "file": "kurogane_k250_engine_5000.wav"
         }
       ],
-      "start_sound": null
+      "start_sound": null,
+      "in_step": true
     },
     "starter": {
       "pitch_source": "",
@@ -243,7 +264,7 @@
       "description": "Factory 4.0L V6 4x4 King Cab pickup with switchable 2WD/4WD-Hi/4WD-Lo transfer case, locking differentials, and balanced highway/trail suspension.",
       "description_ru": "Заводской рамный пикап 4.0L V6 с подключаемым 4x4, понижающей передачей, блокировками дифференциалов и сбалансированной подвеской.",
       "truck_file": "kurogane_k250_stock.truck",
-  "requires_file": "meshes/kurogane_k250_body_paint.rormesh",
+      "requires_file": "meshes/kurogane_k250_body_paint.rormesh",
       "preview": "preview.png",
       "has_flexbodies": true,
       "meshes": [
@@ -304,24 +325,45 @@
           "pitch_source": "engine_rpm",
           "pitch_factors": [
             0.0,
-            0.72
+            1.0
           ],
           "gain_source": "injector_ratio",
           "gain_factors": [
             0.24,
-            0.32
+            0.45
           ],
           "sounds": [
             {
-              "ref_pitch": 1950.0,
-              "file": "kurogane_k250_4age_low.ogg"
+              "ref_pitch": 690.0,
+              "file": "kurogane_k250_engine_690.wav"
             },
             {
-              "ref_pitch": 3600.0,
-              "file": "kurogane_k250_4age_high.ogg"
+              "ref_pitch": 1600.0,
+              "file": "kurogane_k250_engine_1600.wav"
+            },
+            {
+              "ref_pitch": 2200.0,
+              "file": "kurogane_k250_engine_2200.wav"
+            },
+            {
+              "ref_pitch": 2900.0,
+              "file": "kurogane_k250_engine_2900.wav"
+            },
+            {
+              "ref_pitch": 3500.0,
+              "file": "kurogane_k250_engine_3500.wav"
+            },
+            {
+              "ref_pitch": 4300.0,
+              "file": "kurogane_k250_engine_4300.wav"
+            },
+            {
+              "ref_pitch": 5000.0,
+              "file": "kurogane_k250_engine_5000.wav"
             }
           ],
-          "start_sound": null
+          "start_sound": null,
+          "in_step": true
         },
         "starter": {
           "pitch_source": "",
@@ -540,24 +582,45 @@
           "pitch_source": "engine_rpm",
           "pitch_factors": [
             0.0,
-            0.72
+            1.0
           ],
           "gain_source": "injector_ratio",
           "gain_factors": [
             0.24,
-            0.32
+            0.45
           ],
           "sounds": [
             {
-              "ref_pitch": 1950.0,
-              "file": "kurogane_k250_4age_low.ogg"
+              "ref_pitch": 690.0,
+              "file": "kurogane_k250_engine_690.wav"
             },
             {
-              "ref_pitch": 3600.0,
-              "file": "kurogane_k250_4age_high.ogg"
+              "ref_pitch": 1600.0,
+              "file": "kurogane_k250_engine_1600.wav"
+            },
+            {
+              "ref_pitch": 2200.0,
+              "file": "kurogane_k250_engine_2200.wav"
+            },
+            {
+              "ref_pitch": 2900.0,
+              "file": "kurogane_k250_engine_2900.wav"
+            },
+            {
+              "ref_pitch": 3500.0,
+              "file": "kurogane_k250_engine_3500.wav"
+            },
+            {
+              "ref_pitch": 4300.0,
+              "file": "kurogane_k250_engine_4300.wav"
+            },
+            {
+              "ref_pitch": 5000.0,
+              "file": "kurogane_k250_engine_5000.wav"
             }
           ],
-          "start_sound": null
+          "start_sound": null,
+          "in_step": true
         },
         "starter": {
           "pitch_source": "",
@@ -776,24 +839,45 @@
           "pitch_source": "engine_rpm",
           "pitch_factors": [
             0.0,
-            0.72
+            1.0
           ],
           "gain_source": "injector_ratio",
           "gain_factors": [
             0.24,
-            0.32
+            0.45
           ],
           "sounds": [
             {
-              "ref_pitch": 1950.0,
-              "file": "kurogane_k250_4age_low.ogg"
+              "ref_pitch": 690.0,
+              "file": "kurogane_k250_engine_690.wav"
             },
             {
-              "ref_pitch": 3600.0,
-              "file": "kurogane_k250_4age_high.ogg"
+              "ref_pitch": 1600.0,
+              "file": "kurogane_k250_engine_1600.wav"
+            },
+            {
+              "ref_pitch": 2200.0,
+              "file": "kurogane_k250_engine_2200.wav"
+            },
+            {
+              "ref_pitch": 2900.0,
+              "file": "kurogane_k250_engine_2900.wav"
+            },
+            {
+              "ref_pitch": 3500.0,
+              "file": "kurogane_k250_engine_3500.wav"
+            },
+            {
+              "ref_pitch": 4300.0,
+              "file": "kurogane_k250_engine_4300.wav"
+            },
+            {
+              "ref_pitch": 5000.0,
+              "file": "kurogane_k250_engine_5000.wav"
             }
           ],
-          "start_sound": null
+          "start_sound": null,
+          "in_step": true
         },
         "starter": {
           "pitch_source": "",

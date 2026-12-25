@@ -2,11 +2,15 @@ kurogane_s13_Engine
 {
 	trigger_source engine
 	pitch_source engine_rpm
-	pitch_factors 0.0 0.95
+	pitch_factors 0.0 1.0
 	gain_source injector_ratio
-	gain_factors 0.22 0.30
-	sound 2350.0 kurogane_s13_4age_low.ogg
-	sound 4150.0 kurogane_s13_4age_high.ogg
+	gain_factors 0.24 0.45
+	sound 1250.0 kurogane_s13_engine_1250.wav
+	sound 1750.0 kurogane_s13_engine_1750.wav
+	sound 2300.0 kurogane_s13_engine_2300.wav
+	sound 3000.0 kurogane_s13_engine_3000.wav
+	sound 3800.0 kurogane_s13_engine_3800.wav
+	sound 4700.0 kurogane_s13_engine_4700.wav
 }
 
 kurogane_s13_Starter

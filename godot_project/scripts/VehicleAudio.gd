@@ -705,6 +705,20 @@ static func _poly(f: Array, v: float, def_offset: float, def_mul: float) -> floa
 	var sq := float(f[2]) if f.size() >= 3 else 0.0
 	return v * v * sq + v * mul + off
 
+## Layers cut to be at the same point of the engine cycle ("in_step", tools/audio) start together and all go on, heard or
+## not: layers that are not in step cancel each other out where they cross-fade, and a player that joins later cannot hit
+## the point (its position is known to 128 samples only). Locked, so that no mix falls between two of them.
+func _play_in_step(layers: Array) -> void:
+	AudioServer.lock()
+	var start := layers.any(func(l): return not l[0].playing)
+	for l in layers:
+		var p: AudioStreamPlayer = l[0]
+		p.pitch_scale = clampf(l[2], 0.02, 16.0)
+		p.volume_db = linear_to_db(clampf(l[1], 0.0001, 1.0))
+		if start:
+			p.play()
+	AudioServer.unlock()
+
 func _set_loop_player(p: AudioStreamPlayer, gain: float, pitch: float) -> void:
 	if p == null or not is_instance_valid(p):
 		return
@@ -773,6 +787,8 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 			var pf: Array = sc_cfg.get("pitch_factors", [0.0, 1.0])
 			var gf: Array = sc_cfg.get("gain_factors", [0.20, 0.25])
 			var p_mul: float = float(pf[1]) if pf.size() >= 2 else 1.0
+			var in_step := bool(sc_cfg.get("in_step", false))
+			var together: Array = []
 			var g_base: float = float(gf[0]) if gf.size() >= 1 else 0.20
 			var g_thr: float = float(gf[1]) if gf.size() >= 2 else 0.25
 			var raw_gain: float = clampf(g_base + g_thr * throttle, 0.0, 1.2)
@@ -793,7 +809,12 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 					elif i + 1 < n_ent and rpm > ref_p:
 						weight = clampf((next_p - rpm) / maxf(80.0, next_p - ref_p), 0.0, 1.0)
 				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts
-				_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, 2.5))
+				if in_step:
+					together.append([p, eng_gain * weight, pitch])
+				else:
+					_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, 2.5))
+			if in_step:
+				_play_in_step(together)
 
 	# 2. Tire Skid (authentic upstream RoR threshold: SCREECH_THRESHOLD ~ 4.8)
 	var skid_gain := 0.0

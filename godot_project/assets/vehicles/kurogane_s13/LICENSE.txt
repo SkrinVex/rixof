@@ -24,5 +24,8 @@ Attribution:
   - four-spoke wheel: "Enkei Riverge" by jonver87, https://sketchfab.com/3d-models/e6a0a56973f54bcbad02188ae6fe70f9
 - Hoods, bumpers, skirts, flares, headlamps and liveries: Rixof Team.
 - Interior and steering wheel: from the Kurogane S86, based on a coupe by Martin Trafas (CC-BY-4.0).
-- Engine audio: qopsinonstudios (CC0 / CC-BY).
+- Engine loops: "SR20DET 200SX S13 - Straight pipe sound" by Adam Vrtílka, CC-BY-3.0
+  (https://creativecommons.org/licenses/by/3.0/), by way of Wikimedia Commons, file
+  "Nissan 200SX (S13) with modified exhaust - engine and exhaust sound (YouTube QF3N McYdwk).opus";
+  cut into loops at constant revs by Rixof Team (tools/audio). Starter: qopsinonstudios (CC0 / CC-BY).
 - Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

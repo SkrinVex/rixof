@@ -141,24 +141,49 @@
    "pitch_source": "engine_rpm",
    "pitch_factors": [
     0.0,
-    0.95
+    1.0
    ],
    "gain_source": "injector_ratio",
    "gain_factors": [
-    0.22,
-    0.3
+    0.24,
+    0.45
    ],
    "sounds": [
     {
-     "ref_pitch": 1567.0,
-     "file": "kurogane_f82_six_low.ogg"
+     "ref_pitch": 750.0,
+     "file": "kurogane_f82_engine_750.wav"
     },
     {
-     "ref_pitch": 2767.0,
-     "file": "kurogane_f82_six_high.ogg"
+     "ref_pitch": 2000.0,
+     "file": "kurogane_f82_engine_2000.wav"
+    },
+    {
+     "ref_pitch": 2900.0,
+     "file": "kurogane_f82_engine_2900.wav"
+    },
+    {
+     "ref_pitch": 3700.0,
+     "file": "kurogane_f82_engine_3700.wav"
+    },
+    {
+     "ref_pitch": 4500.0,
+     "file": "kurogane_f82_engine_4500.wav"
+    },
+    {
+     "ref_pitch": 5400.0,
+     "file": "kurogane_f82_engine_5400.wav"
+    },
+    {
+     "ref_pitch": 6300.0,
+     "file": "kurogane_f82_engine_6300.wav"
+    },
+    {
+     "ref_pitch": 7000.0,
+     "file": "kurogane_f82_engine_7000.wav"
     }
    ],
-   "start_sound": null
+   "start_sound": null,
+   "in_step": true
   },
   "starter": {
    "pitch_source": "",
@@ -449,24 +474,49 @@
      "pitch_source": "engine_rpm",
      "pitch_factors": [
       0.0,
-      0.95
+      1.0
      ],
      "gain_source": "injector_ratio",
      "gain_factors": [
-      0.22,
-      0.3
+      0.24,
+      0.45
      ],
      "sounds": [
       {
-       "ref_pitch": 1567.0,
-       "file": "kurogane_f82_six_low.ogg"
+       "ref_pitch": 750.0,
+       "file": "kurogane_f82_engine_750.wav"
       },
       {
-       "ref_pitch": 2767.0,
-       "file": "kurogane_f82_six_high.ogg"
+       "ref_pitch": 2000.0,
+       "file": "kurogane_f82_engine_2000.wav"
+      },
+      {
+       "ref_pitch": 2900.0,
+       "file": "kurogane_f82_engine_2900.wav"
+      },
+      {
+       "ref_pitch": 3700.0,
+       "file": "kurogane_f82_engine_3700.wav"
+      },
+      {
+       "ref_pitch": 4500.0,
+       "file": "kurogane_f82_engine_4500.wav"
+      },
+      {
+       "ref_pitch": 5400.0,
+       "file": "kurogane_f82_engine_5400.wav"
+      },
+      {
+       "ref_pitch": 6300.0,
+       "file": "kurogane_f82_engine_6300.wav"
+      },
+      {
+       "ref_pitch": 7000.0,
+       "file": "kurogane_f82_engine_7000.wav"
       }
      ],
-     "start_sound": null
+     "start_sound": null,
+     "in_step": true
     },
     "starter": {
      "pitch_source": "",
@@ -757,24 +807,49 @@
      "pitch_source": "engine_rpm",
      "pitch_factors": [
       0.0,
-      0.95
+      1.0
      ],
      "gain_source": "injector_ratio",
      "gain_factors": [
-      0.22,
-      0.3
+      0.24,
+      0.45
      ],
      "sounds": [
       {
-       "ref_pitch": 1567.0,
-       "file": "kurogane_f82_six_low.ogg"
+       "ref_pitch": 750.0,
+       "file": "kurogane_f82_engine_750.wav"
       },
       {
-       "ref_pitch": 2767.0,
-       "file": "kurogane_f82_six_high.ogg"
+       "ref_pitch": 2000.0,
+       "file": "kurogane_f82_engine_2000.wav"
+      },
+      {
+       "ref_pitch": 2900.0,
+       "file": "kurogane_f82_engine_2900.wav"
+      },
+      {
+       "ref_pitch": 3700.0,
+       "file": "kurogane_f82_engine_3700.wav"
+      },
+      {
+       "ref_pitch": 4500.0,
+       "file": "kurogane_f82_engine_4500.wav"
+      },
+      {
+       "ref_pitch": 5400.0,
+       "file": "kurogane_f82_engine_5400.wav"
+      },
+      {
+       "ref_pitch": 6300.0,
+       "file": "kurogane_f82_engine_6300.wav"
+      },
+      {
+       "ref_pitch": 7000.0,
+       "file": "kurogane_f82_engine_7000.wav"
       }
      ],
-     "start_sound": null
+     "start_sound": null,
+     "in_step": true
     },
     "starter": {
      "pitch_source": "",
@@ -1065,24 +1140,49 @@
      "pitch_source": "engine_rpm",
      "pitch_factors": [
       0.0,
-      0.95
+      1.0
      ],
      "gain_source": "injector_ratio",
      "gain_factors": [
-      0.22,
-      0.3
+      0.24,
+      0.45
      ],
      "sounds": [
       {
-       "ref_pitch": 1567.0,
-       "file": "kurogane_f82_six_low.ogg"
+       "ref_pitch": 750.0,
+       "file": "kurogane_f82_engine_750.wav"
       },
       {
-       "ref_pitch": 2767.0,
-       "file": "kurogane_f82_six_high.ogg"
+       "ref_pitch": 2000.0,
+       "file": "kurogane_f82_engine_2000.wav"
+      },
+      {
+       "ref_pitch": 2900.0,
+       "file": "kurogane_f82_engine_2900.wav"
+      },
+      {
+       "ref_pitch": 3700.0,
+       "file": "kurogane_f82_engine_3700.wav"
+      },
+      {
+       "ref_pitch": 4500.0,
+       "file": "kurogane_f82_engine_4500.wav"
+      },
+      {
+       "ref_pitch": 5400.0,
+       "file": "kurogane_f82_engine_5400.wav"
+      },
+      {
+       "ref_pitch": 6300.0,
+       "file": "kurogane_f82_engine_6300.wav"
+      },
+      {
+       "ref_pitch": 7000.0,
+       "file": "kurogane_f82_engine_7000.wav"
       }
      ],
-     "start_sound": null
+     "start_sound": null,
+     "in_step": true
     },
     "starter": {
      "pitch_source": "",

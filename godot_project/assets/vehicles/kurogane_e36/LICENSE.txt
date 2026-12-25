@@ -9,5 +9,7 @@ Attribution:
   modified by Rixof Team (badges and wheel lettering removed, split into opening panels, lamps
   separated, fog lamps added, wheel simplified, rescaled, paintable body, new materials).
 - Interior and steering wheel: from the Kurogane S86, based on a coupe by Martin Trafas (CC-BY-4.0).
-- Engine audio: qopsinonstudios (CC0 / CC-BY).
+- Engine loops: "BMWM3_01.wav" by ikbenraar, https://freesound.org/s/415276/, CC-BY-4.0;
+  idle "AUDIO M4 WAV.wav" by Andreabarata, https://freesound.org/s/335345/, CC0;
+  cut into loops at constant revs by Rixof Team (tools/audio). Starter: qopsinonstudios (CC0 / CC-BY).
 - Node-and-beam frame, suspension, lighting and configurations: Rixof Team.

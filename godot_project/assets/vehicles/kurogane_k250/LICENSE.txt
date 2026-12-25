@@ -9,5 +9,7 @@ Attribution:
   (debadged exterior/interior/tailgate/grille/steering wheel, separated optical lamps,
   paintable body/trim split, articulated hood/doors/tailgate, animated steering wheel,
   pedals, and gear shifter).
-- Engine & FX Audio: qopsinonstudios / Rixof Team (CC0 / CC-BY).
+- Engine loops: "Sports Car Accelerating/Speeding Up Fast - Exhaust" and "Sports Car Idling - Exhaust" by EvanBoyerman,
+  https://freesound.org/s/754775/ and https://freesound.org/s/754777/, CC-BY-4.0; cut into loops at constant revs by Rixof Team (tools/audio).
+- Starter & FX Audio: qopsinonstudios / Rixof Team (CC0 / CC-BY).
 - Node-and-Beam Body-on-Frame Chassis, Suspension, Lighting, and Configs: Rixof Team.
