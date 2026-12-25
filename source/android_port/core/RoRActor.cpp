@@ -31,6 +31,7 @@ void Actor::CleanDirt()
 {
     ar_dirt.reset();
     if (ar_windscreen) ar_windscreen->Clean();
+    ar_windscreen_kept.cells.clear();
     for (auto& lamp : ar_flare_rt) lamp.clarity = 1.f;
 }
 
@@ -1596,9 +1597,20 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
                 ar_wheel_visuals.push_back(std::move(wv));
         }
     }
-    const int wipers = ar_windscreen ? ar_windscreen->GetMode() : 0;
+    auto& kept = ar_windscreen_kept;
+    if (const Windscreen* w = ar_windscreen.get()) kept = { w->GetMode(), w->Phase(), w->Idle() ? std::vector<uint8_t>() : ar_windscreen->Keep()->cells };
     ar_windscreen = Windscreen::Make(*this, ar_windscreen_def);
-    if (ar_windscreen) ar_windscreen->SetMode(wipers);
+    if (ar_windscreen)
+    {
+        ar_windscreen->SetMode(kept.mode);
+        ar_windscreen->SetPhase(kept.phase);
+        if (!kept.cells.empty())
+        {
+            const Windscreen::Picture glass{ 0, kept.cells };
+            ar_windscreen->Restore(&glass);
+        }
+        kept = {};
+    }
 }
 
 void Actor::UpdateFlexBodies(const FlexRenderOptions* options)

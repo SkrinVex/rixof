@@ -197,8 +197,8 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
     const bool under = around.water && a.ar_in_water;
     const float shed = speed > 10.f ? 0.004f * (speed - 10.f) * 0.1f : 0.f;
     bool any = false;
-    // A steady rain cleans the roof in some three minutes and the doors in seven; whoever drives into it meets more of it in front.
-    const float wash = around.rain * (0.35f + 0.65f * around.rain) / 170.f;
+    // A steady rain cleans the roof in some four minutes and the doors in eight, a downpour twice as fast; whoever drives into it meets more of it in front.
+    const float wash = around.rain * (0.60f + 0.40f * around.rain) / 110.f;
     const float ahead = std::clamp(pose.velocity.dotProduct(pose.along) / 25.f, 0.f, 1.f) * 0.5f;
     const float settle = around.snowfall * std::clamp(1.f - speed / 9.f, 0.f, 1.f) / 190.f;
     for (int k = 0; k < m_nz; ++k)

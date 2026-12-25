@@ -762,6 +762,7 @@ public:
     float                      ar_dirt_wait = 0.f;
     WindscreenDef              ar_windscreen_def;
     std::vector<MeshCut>       ar_mesh_cuts;
+    struct { int mode = 0; float phase = 0.f; std::vector<uint8_t> cells; } ar_windscreen_kept;     // of a saved world, until the meshes are there
     std::shared_ptr<Windscreen> ar_windscreen;                         // drops, dirt and wipers on it; none without the line in the .truck file
     bool                       ar_windy = false;                       // wind blows and it stands or drives in it
     Ogre::Vector3              ar_wind_push = Ogre::Vector3::ZERO;     // N per node, on top of the drag of its own speed

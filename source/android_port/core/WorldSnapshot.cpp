@@ -190,11 +190,8 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
         if (!s.input && w && !w->Idle()) glass = *w->Keep();
         s.fields(mode, phase);
         s.field(glass.cells, 1 << 20);
-        if (s.input && s.ok && w) {
-            w->SetMode(mode);
-            w->SetPhase(std::isfinite(phase) ? std::clamp(phase, 0.f, 1.f) : 0.f);
-            if (!glass.cells.empty()) w->Restore(&glass);
-        }
+        if (s.input && s.ok)        // the glass is found when the meshes are loaded
+            a.ar_windscreen_kept = { std::clamp(mode, 0, 3), std::isfinite(phase) ? std::clamp(phase, 0.f, 1.f) : 0.f, std::move(glass.cells) };
     }
     return s.ok;
 }
