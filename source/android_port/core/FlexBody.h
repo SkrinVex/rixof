@@ -29,6 +29,7 @@ struct RawMeshData
     std::vector<Ogre::Vector3> normals;
     std::vector<Ogre::Vector2> uvs;
     std::vector<Ogre::Vector2> uvs2;
+    std::vector<uint32_t> colors;           // v4: RGBA8, sRGB; none otherwise
     std::vector<uint32_t> indices;
 
     bool IsValid() const { return !positions.empty() && !indices.empty(); }

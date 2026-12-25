@@ -68,7 +68,7 @@ public:
         std::shared_ptr<const BodyDirt::Picture> dirt;          // none = clean
         float brake = 0.f, beaconTimer = 0.f;
         int headlight = 0, blinker = 0;
-        bool headlights = false, fog = false, beacons = false, phase = false, trailerPower = false, trailerReverse = false;
+        bool headlights = false, fog = false, beacons = false, phase = false, trailerPower = false, trailerReverse = false, washed = false;
         // The windscreen: what moves on it, and every two seconds a picture. In between it is worked out again.
         Windscreen::Moment wipe;
         std::shared_ptr<const Windscreen::Picture> glass;
@@ -90,6 +90,7 @@ public:
         int id, seat;
         ActorInstanceID_t host;
         bool ejected, ragdoll;
+        std::array<float, 3> loose;      // left hand, right hand, muscles: see CrashDummy::handOff and shock
         Ogre::Vector3 forward, up;
         std::array<Ogre::Vector3, CrashDummy::NUM_NODES> points;
     };
@@ -256,7 +257,7 @@ public:
         for (const auto& d : world.GetDummies()) {
             const auto* host = world.GetActorAt(d.actorIdx);
             f.dummies.push_back({d.id, d.seatSlot, host ? host->ar_instance_id : ACTORINSTANCEID_INVALID,
-                d.ejected, d.ragdollInCabin, d.headFwd, d.headUp, d.pos});
+                d.ejected, d.ragdollInCabin, {d.handOff[0], d.handOff[1], d.shock}, d.headFwd, d.headUp, d.pos});
         }
         for (const auto& t : world.GetTethers()) {
             if (!t.active || t.broken || t.invisible) continue;
@@ -410,6 +411,7 @@ private:
         l.phase = a.ar_blinker_phase;
         l.trailerPower = a.ar_trailer_has_power;
         l.trailerReverse = a.ar_trailer_reverse_light;
+        l.washed = a.ar_wash > 0.f;
     }
     // Puts the lamps, the instruments and the engine of that moment into the actor. Calling it again with what it returned
     // brings the present back.

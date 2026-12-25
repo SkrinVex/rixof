@@ -188,10 +188,12 @@ the knees.
 
 ## Collisions
 
-People in a cabin wear a belt. A hit throws them into it and they sit up again. After a hard one, from some 45 km/h into a
-wall, the head hangs for a moment; only a very heavy one, from some 75 km/h, knocks them out, and then they hang in the
-belt with loose arms. A car on its side or its roof does not knock anybody out. On a motorcycle there is no belt, and much
-less is enough. Nothing has to be written for this.
+People in a cabin wear a belt. A hit throws them into it: the body and the head swing on, the hands are torn off the wheel,
+the feet off the pedals, and in a car that tumbles they are thrown about until it lies still. Then they sit up and reach for
+the wheel again. Bumps and hard braking only make them sway. After a hard hit, from some 45 km/h into a wall, the head hangs
+for a moment; only a very heavy one, from some 75 km/h, knocks them out, and then they hang in the belt with loose arms. A car
+on its side or its roof does not knock anybody out. On a motorcycle there is no belt, and much less is enough. The view from
+the cabin goes along with the head. Nothing has to be written for this.
 
 ## Open doors
 

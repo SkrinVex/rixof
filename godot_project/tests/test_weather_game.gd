@@ -145,6 +145,8 @@ func sky() -> void:
 	board.refresh()
 	check(winter > 0.0 and board._rows.snow.bar.value == 0.0 and w.goal.snow > 0.0, "The window shows no snow in summer and keeps it for the winter")
 	board.free()
+	var card: Button = game.map_card_panels[0].get_node("CardClickBtn")
+	check(not (card.get_theme_stylebox("focus") as StyleBoxFlat).draw_center, "The focus that comes back from the window does not cover the map's card")
 	w.preset("clear")
 	w.arrive()
 

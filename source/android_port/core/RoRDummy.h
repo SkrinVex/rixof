@@ -148,6 +148,17 @@ struct CrashDummy
     float headRollWhip = 0.0f;
     float headRollVel = 0.0f;
     float armFlailBlend = 0.0f;
+    Ogre::Vector3 feetSway{0.0f, 0.0f, 0.0f};
+    Ogre::Vector3 feetSwayVel{0.0f, 0.0f, 0.0f};
+    // How much of the muscles a hit or a tumbling car has taken: 0 = sits and holds the wheel, 1 = thrown about like a doll.
+    float shock = 0.0f;
+    // A hand torn off what it held: 0 = holds, 1 = flies free. Then how long until it reaches back.
+    float handOff[2] = {0.0f, 0.0f};
+    bool handTorn[2] = {false, false};
+    float handWait[2] = {0.0f, 0.0f};
+    Ogre::Vector3 spin{0.0f, 0.0f, 0.0f};       // of the vehicle, rad/s in the world
+    Ogre::Vector3 prevAxes[3];
+    bool hasPrevAxes = false;
 
     // Live 6-DOF Head-Cam frame
     Ogre::Vector3 headPos{0.0f, 0.0f, 0.0f};

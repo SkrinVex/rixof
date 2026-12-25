@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ## terrain.json, one of
 ##   "mud": {"map": "mud.raw", "size": [w, h], "origin": [x, z], "cell": 1.0, "max_depth": 0.6}   one byte per point
+##        and, if water stands in its hollows, "water": 23.9 (height); "tint": [r, g, b] for earth of another colour
 ##   "mud": [{"x": 100, "z": 200, "rx": 20, "rz": 12, "level": 5.0, "max_depth": 0.5}, ...]        hollows filled to a level
 
 const CHUNK := 16.0                       # m
@@ -13,16 +14,19 @@ const REACH := [22.0, 48.0, 140.0]        # m, up to which each of them is used;
 const SKIRT := -0.4
 
 const SHADER := """
-shader_type spatial;
-render_mode diffuse_lambert;
 uniform sampler2D ground_tex : filter_nearest, repeat_disable;   // height of the hard ground, depth of untouched mud
 uniform sampler2D left_tex : filter_linear, repeat_disable;      // how much of that depth is left
 uniform sampler2D mud_albedo : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D mud_detail : filter_linear_mipmap, repeat_enable;   // normal x, y, height
+uniform vec3 tint = vec3(0.80, 0.65, 0.52);
 uniform vec4 area;                                               // origin x, z, points in x, z
 varying vec3 v_wp;
 varying vec3 v_n;
 varying float v_fresh;
+#ifdef STANDING_WATER
+uniform float water_level;
+varying float v_under;                                           // m of water above the mud
+#endif
 
 vec2 ground_at(ivec2 c) {
 	return texelFetch(ground_tex, clamp(c, ivec2(0), ivec2(area.zw) - 1), 0).rg;
@@ -39,7 +43,12 @@ void vertex() {
 	// What a wheel pushed out of its rut lies beside it.
 	float around = 0.25 * (left_at(c + ivec2(2, 0)) + left_at(c - ivec2(2, 0)) + left_at(c + ivec2(0, 2)) + left_at(c - ivec2(0, 2)));
 	float berm = min(clamp(left - around, 0.0, 1.0) * g.g * 0.35, 0.07);
-	VERTEX.y += g.r + g.g * left + berm - 0.15 * (1.0 - smoothstep(0.0, 0.04, g.g));
+	float y = g.r + g.g * left + berm - 0.15 * (1.0 - smoothstep(0.0, 0.04, g.g));
+#ifdef STANDING_WATER
+	v_under = water_level - y;
+	y = max(y, water_level);
+#endif
+	VERTEX.y += y;
 	vec2 xl = ground_at(c - ivec2(4, 0)), xr = ground_at(c + ivec2(4, 0)), zl = ground_at(c - ivec2(0, 4)), zr = ground_at(c + ivec2(0, 4));
 	v_n = vec3((xl.r + xl.g - xr.r - xr.g) * 0.5, 1.0, (zl.r + zl.g - zr.r - zr.g) * 0.5);
 	v_wp = vec3(wp.x, VERTEX.y, wp.z);
@@ -66,14 +75,39 @@ void fragment() {
 	vec3 wn = normalize(vec3(v_n.x + slope.x * bumps + bump.x, 1.0, v_n.z + slope.y * bumps - bump.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	vec3 mud = mix(texture(mud_albedo, v_wp.xz * 0.34).rgb, texture(mud_albedo, v_wp.zx * vec2(0.083, -0.083) + 0.37).rgb, 0.4);
-	mud *= vec3(0.80, 0.65, 0.52);
+	mud *= tint;
 	mud *= mix(1.0, 0.68, smoothstep(0.03, 0.30, rut));       // stirred up it is wetter
 	ALBEDO = mix(mud, vec3(0.050, 0.037, 0.024), water * 0.85);
 	ROUGHNESS = mix(mix(0.78, 0.55, smoothstep(0.03, 0.30, rut)) + 0.15 * near.b, 0.05, water);
 	SPECULAR = mix(0.22, 0.42, water);
 	AO = mix(1.0, 0.55 + 0.45 * near.b, bumps);
+#ifdef STANDING_WATER
+	AO = mix(1.0, AO, 0.35);
+	float deep = v_under + 0.028 * (near.b - 0.5);
+	float shore = smoothstep(-0.018, 0.0, deep);
+	ALBEDO *= mix(1.0, 0.62, shore);                         // soaked at the edge
+	ROUGHNESS = mix(ROUGHNESS, 0.35, shore);
+	float stand = smoothstep(0.0, 0.010, deep);
+	if (stand > 0.0) {
+		float dist = length(CAMERA_POSITION_WORLD - v_wp);
+		vec2 drift = vec2(world_clock * 0.021, world_clock * -0.014);
+		vec2 ripple = (texture(mud_detail, v_wp.xz * 0.21 + drift).xy + texture(mud_detail, v_wp.zx * 0.47 - drift * 1.7).xy - 1.0) * 0.045 * smoothstep(0.0, 0.08, deep);
+		if (weather_ground.w > 0.0 && dist < 16.0) {
+			ripple += wet_rings(v_wp.xz, weather_ground.w) * (1.0 - smoothstep(4.0, 16.0, dist)) * 0.16;
+		}
+		vec3 n = normalize(vec3(ripple.x, 1.0, ripple.y));
+		vec3 silt = OUTPUT_IS_SRGB ? vec3(0.345, 0.285, 0.205) : vec3(0.098, 0.066, 0.035);
+		ALBEDO = mix(ALBEDO, mix(ALBEDO * 0.8, silt, 1.0 - exp(-13.0 * max(deep, 0.0))), stand);
+		ROUGHNESS = mix(ROUGHNESS, 0.05, stand);
+		SPECULAR = mix(SPECULAR, 0.5, stand);
+		AO = mix(AO, 1.0, stand);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(n, 0.0)).xyz, stand));
+		EMISSION = wet_sky(n, (CAMERA_POSITION_WORLD - v_wp) / max(dist, 0.01), 0.05) * stand;
+	}
+#endif
 }
 """
+const NO_WATER := -1e9
 
 var main: Node
 var cfg: Variant = null                   # as terrain.json has it
@@ -83,6 +117,7 @@ var _nx := 0
 var _nz := 0
 var _root: Node3D = null
 var _mat: ShaderMaterial = null
+var water := NO_WATER                     # height of the water in the hollows
 var _left: ImageTexture = null
 var _chunks: Array[MeshInstance3D] = []
 var _meshes: Array[ArrayMesh] = []
@@ -103,6 +138,7 @@ func load_map(source: Variant, map_dir: String) -> void:
 	dir = map_dir
 	var sim = main.sim_node
 	_drop()
+	water = float(source.get("water", NO_WATER)) if source is Dictionary else NO_WATER
 	if not sim.has_method("set_mud"):
 		return
 	var zones := PackedFloat32Array()
@@ -135,6 +171,7 @@ func _drop() -> void:
 	_chunks.clear()
 	if main.tire_effects != null:
 		main.tire_effects.mud_near = false
+		main.tire_effects.pool = Callable()
 	_info = PackedFloat32Array()
 	_left = null
 	_rev = -1
@@ -153,14 +190,17 @@ func _build() -> void:
 		return
 	_left = ImageTexture.create_from_image(left)
 	if _mat == null:
-		var sh := Shader.new()
-		sh.code = SHADER
 		_mat = ShaderMaterial.new()
-		_mat.shader = sh
 		_mat.set_shader_parameter("mud_albedo", load("res://assets/effects/mud_albedo.jpg"))
 		_mat.set_shader_parameter("mud_detail", load("res://assets/effects/mud_detail.jpg"))
 		for k in STEPS.size():
 			_meshes.append(_chunk_mesh(STEPS[k]))
+	_mat.shader = _shader(water > NO_WATER)
+	var tint: Array = cfg.get("tint", []) if cfg is Dictionary else []
+	_mat.set_shader_parameter("tint", Vector3(tint[0], tint[1], tint[2]) if tint.size() == 3 else Vector3(0.80, 0.65, 0.52))
+	if water > NO_WATER:
+		_mat.set_shader_parameter("water_level", water)
+		_mat.set_shader_parameter("snow_noise", main._winter._noise_texture())
 	_mat.set_shader_parameter("ground_tex", ImageTexture.create_from_image(ground))
 	_mat.set_shader_parameter("left_tex", _left)
 	_mat.set_shader_parameter("area", Vector4(_info[0], _info[1], _nx, _nz))
@@ -191,6 +231,23 @@ func _build() -> void:
 			_chunks.append(m)
 	_rev = sim.get_mud_revision()
 	_show_season()
+
+
+func _shader(standing: bool) -> Shader:
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode diffuse_lambert;\n"
+	if standing:
+		sh.code += "#define STANDING_WATER\nuniform sampler2D snow_noise : filter_linear_mipmap, repeat_enable;\n" + main._winter.WET_GLSL
+	sh.code += SHADER
+	return sh
+
+
+## How deep the water is that a wheel at `at` stands in, m; 0 = none.
+func water_over(at: Vector3) -> float:
+	if water <= NO_WATER or _root == null or bool(main.winter_mode) or at.x < _info[0] or at.z < _info[1] or at.x > _info[0] + _info[2] or at.z > _info[1] + _info[3]:
+		return 0.0
+	var deep := water - at.y
+	return deep if deep > 0.0 and deep < 0.7 else 0.0
 
 
 ## A CHUNK x CHUNK sheet with a skirt that hides the gaps to neighbours of another step.
@@ -229,6 +286,7 @@ func _show_season() -> void:
 		_root.visible = not bool(main.winter_mode)
 	if main.tire_effects != null:
 		main.tire_effects.mud_near = _root != null and _root.visible
+		main.tire_effects.pool = water_over if main.tire_effects.mud_near and water > NO_WATER else Callable()
 
 
 ## Per frame. seconds >= 0: the ruts as they were at that time of the replay.

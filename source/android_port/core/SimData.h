@@ -120,6 +120,9 @@ struct node_t
     Ogre::Real      nd_avg_collision_slip;
     Ogre::Vector3   nd_last_collision_slip;
     Ogre::Vector3   nd_last_collision_force;
+    int32_t         nd_wall = -1;     // the side of a wall, fence or post of the map this node has gone in through (Collisions::nodeCollision)
+    uint8_t         nd_let_out = 0;   // physics steps for which walls let this node of a wheel through, see Collisions::freeWheel
+    uint8_t         nd_vice = 0;      // physics steps for which the wall it presses on is slippery, see Collisions::loosen
     ground_model_t* nd_last_collision_gm;
     Ogre::Real      nd_scrape;       // Accumulated surface abrasion/scratch intensity [0..1]
     Ogre::Real      nd_scrape_dir_x; // Dominant scrape streak direction in chassis local space
@@ -390,7 +393,7 @@ struct collision_box_t
 };
 typedef std::vector<collision_box_t*> CollisionBoxPtrVec;
 
-/// Upright post, trunk or pillar: a collision box so thin that a car's nodes can straddle it.
+/// Post, trunk, pillar or rail: a collision box or a piece of a mesh so thin that a car's nodes can straddle it.
 struct static_post_t
 {
     Ogre::Vector3 center = Ogre::Vector3::ZERO;

@@ -3515,12 +3515,13 @@ void RoRWorld::RunSubsteps(int numSteps)
     const bool dirtyPlace = m_collisions->isMudSoft() || m_collisions->snowField().active() || snowing;
     for (auto& a : m_actors)
     {
+        if (a && a->ar_wash > 0.f) a->ar_wash = std::max(0.f, a->ar_wash - batchTime);
         if (!a || a->m_traffic || (!dirtyPlace && !a->ar_dirt)) continue;
         a->ar_dirt_wait += batchTime;
         if (a->ar_dirt_wait < BodyDirt::INTERVAL) continue;
         if (!a->ar_dirt) a->ar_dirt = std::make_shared<BodyDirt>(*a);
         a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line, m_weather.rain * a->ar_open_sky, snowing ? m_weather.snow * a->ar_open_sky : 0.f,
-                             m_winter ? 0.f : m_collisions->weather().wet }, a->ar_dirt_wait);
+                             m_winter ? 0.f : m_collisions->weather().wet, a->ar_wash > 0.f ? 1.f : 0.f }, a->ar_dirt_wait);
         a->ar_dirt_wait = 0.f;
         a->ar_dirt->ShadeLamps(*a, a->ar_dirt->Shown().get());
         if (!dirtyPlace && a->ar_dirt->Clean()) a->ar_dirt.reset();
@@ -3530,7 +3531,7 @@ void RoRWorld::RunSubsteps(int numSteps)
     {
         if (!a || !a->ar_windscreen) continue;
         Windscreen::Air air;
-        air.rain = m_weather.rain * a->ar_open_sky;
+        air.rain = std::max(m_weather.rain * a->ar_open_sky, a->ar_wash > 0.f ? 0.9f : 0.f);
         air.snow = snowing ? m_weather.snow * a->ar_open_sky : 0.f;
         const int fits = air.rain > 0.75f ? Windscreen::FAST : air.rain > 0.02f || air.snow > 0.1f ? Windscreen::SLOW : Windscreen::OFF;
         if (a->m_traffic)

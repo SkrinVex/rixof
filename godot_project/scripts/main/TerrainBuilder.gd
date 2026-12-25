@@ -258,6 +258,7 @@ func _load_selected_terrain() -> void:
 		main.terrain_mesh_inst.mesh = main.sim_node.build_terrain_mesh()
 		_build_obstacles()
 		main._mud.load_map(null, "")
+		main.map_places.load_map({})
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
@@ -311,6 +312,7 @@ func _load_selected_terrain() -> void:
 
 	var tdir: String = str(t_entry.get("dir", ""))
 	main._mud.load_map(t_entry.get("mud"), tdir)
+	main.map_places.load_map(t_entry)
 	var mesh_dir := tdir.path_join("meshes")
 	var tex_dir := tdir.path_join("textures")
 
@@ -532,6 +534,18 @@ func _load_selected_terrain() -> void:
 			std.metallic_specular = 0.55
 		elif not is_ogre_multi_splat and not splat_cfg.is_empty() and bool(splat_cfg.get("desert_tint", false)):
 			std.albedo_color = Color(0.84, 0.80, 0.76)
+		# Light and shade baked into the vertices of the mesh.
+		if bool(mdef.get("vertex_colors", false)):
+			std.vertex_color_use_as_albedo = true
+			std.vertex_color_is_srgb = true
+			std.set_meta("baked_light", true)
+		if bool(mdef.get("one_sided", false)):          # leaves that are there twice, back to back
+			std.cull_mode = BaseMaterial3D.CULL_BACK
+		# A picture that lies on the ground: earth, concrete, tracks. Drawn over it before all else that is see-through.
+		if bool(mdef.get("ground_decal", false)):
+			std.set_meta("ground_decal", true)
+			std.render_priority = -10
+			std.cull_mode = BaseMaterial3D.CULL_BACK
 		if mdef.has("emissive") and mdef["emissive"] is Array and (mdef["emissive"] as Array).size() >= 3:
 			var ef: Array = mdef["emissive"]
 			if float(ef[0]) + float(ef[1]) + float(ef[2]) > 0.05:
@@ -797,6 +811,8 @@ func _load_selected_terrain() -> void:
 						if flat != null:
 							entry["color"] = (smat as StandardMaterial3D).albedo_color
 							smat = flat
+						elif smat.has_meta("baked_light"):
+							entry["vertex_colors"] = true
 						var mid := smat.get_instance_id()
 						mat_id_to_res[mid] = smat
 						entry["mat_id"] = mid

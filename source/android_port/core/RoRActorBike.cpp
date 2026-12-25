@@ -111,22 +111,24 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     b.target += Math::Clamp(want - b.target, -rate, rate);
 
     // To lean, the front wheel first turns the other way, so that the ground pushes the wheels out from under the
-    // bike. In a steady turn the push of the ground holds the lean. Yaw rate feedback takes care of the tyre slip.
+    // bike. In a steady turn the push of the ground holds the lean; `trim` slowly makes up for the slip of the tyres.
+    // Hardly any quick answer to the yaw rate: fork and tyres give, the bike yaws a moment after the bars, and bars that
+    // chase it begin to swing by themselves. The LITE body is stiff and can have it.
     const float sinLean = std::sin(lean), cosLean = std::max(0.35f, std::cos(lean));
     // A wide tyre rolls onto its edge in the lean and rights the bike a little: `deeper` makes up for it.
     const float miss = b.target - lean;
     if (v < 3.0f || !grounded || b.lifting || b.lite) b.deeper = 0.0f;
     else if (over < 1.0f || b.deeper * miss < 0.0f) b.deeper = Math::Clamp(b.deeper + 6.0f * miss * dt, -14.0f, 14.0f);
-    const float wantAccel = Math::Clamp(14.0f * miss - 7.0f * leanRate + b.deeper, -22.0f, 22.0f);
+    const float wantAccel = Math::Clamp(19.6f * miss - 4.9f * leanRate + b.deeper, -22.0f, 22.0f);
     const float fast = b.lifting ? 0.0f : Math::Clamp((v - 1.5f) / 2.5f, 0.0f, 1.0f);
     float steer = input * b.steerMax * (1.0f - fast);
     if (fast > 0.0f && speed > 0.0f)
     {
-        const float byWheel = b.lite ? 0.0f : wantAccel * Math::Clamp((v - 3.0f) / 6.0f, 0.0f, 1.0f);
+        const float byWheel = b.lite ? 0.0f : 1.3f * wantAccel * Math::Clamp((v - 3.0f) / 6.0f, 0.0f, 1.0f);
         const float turnRate = Math::Clamp((g * sinLean - byWheel / b.topple) / (v * cosLean), -2.5f, 2.5f);
         const float gain = b.wheelbase / v;
-        if (grounded) b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * 0.8f * dt, -0.12f, 0.12f);
-        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * (b.lite ? 3.0f : 1.0f) * (0.3f * gain + 0.02f) + b.trim) * fast;
+        if (grounded) b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * (b.lite ? 0.8f : 0.06f) * dt, -0.12f, 0.12f);
+        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * (b.lite ? 3.0f : 0.1f) * (0.3f * gain + 0.02f) + b.trim) * fast;
     }
     else
         b.trim = 0.0f;
@@ -142,9 +144,9 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     if (b.lifting) limit = 75.0f;
     else if (b.lite) limit = 60.0f;
     // The tail may twitch, the rider does not answer to every twitch.
-    b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * 6.0f);
+    b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * (b.lite ? 6.0f : 15.0f));
     const float fall = grounded ? b.topple * (g * sinLean - speed * b.slowYaw * cosLean) : 0.0f;
-    leanAccel = Math::Clamp(75.0f * (b.target - lean) - 15.0f * leanRate - fall, -limit, limit);
+    leanAccel = Math::Clamp((b.lite ? 1.0f : 0.9f) * (75.0f * (b.target - lean) - 15.0f * leanRate) - fall, -limit, limit);
 }
 
 void Actor::UpdateBike()
@@ -194,12 +196,12 @@ void Actor::UpdateBike()
     b.leanRate = spin / std::max(inertia, 0.01f);
     // The axle shakes in its bushes, the whole bike does not: its roll rate, held to the axle in the long run.
     b.lean += b.leanRate * m_step_dt;
-    b.lean = std::fabs(axleLean - b.lean) > 0.6f ? axleLean : b.lean + (axleLean - b.lean) * std::min(1.0f, m_step_dt * 6.0f);
+    b.lean = std::fabs(axleLean - b.lean) > 0.6f ? axleLean : b.lean + (axleLean - b.lean) * std::min(1.0f, m_step_dt * 2.4f);
 
     const Vector3 flat = Vector3::UNIT_Y.crossProduct(right);
     const float speed = mom.dotProduct(flat);
     const float yaw = (vel(wf) - vel(wr)).dotProduct(right) / b.wheelbase;
-    b.yawRate += (yaw - b.yawRate) * std::min(1.0f, m_step_dt * 30.0f);
+    b.yawRate += (yaw - b.yawRate) * std::min(1.0f, m_step_dt * 7.0f);
     const float slide = std::fabs(speed) > 3.0f ? std::atan((vel(wr).dotProduct(right) - b.leanRate * wr.wh_radius * up.y) / std::fabs(speed)) : 0.0f;
 
     // How far the front wheel really turns, learnt from the bike itself.

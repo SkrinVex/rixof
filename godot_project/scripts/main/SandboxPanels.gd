@@ -539,7 +539,7 @@ func _build_sandbox_overlays() -> void:
 	main.walk_right_pad.add_theme_constant_override("separation", 10)
 	main.walk_right_pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	main.walk_right_pad.offset_left = -138.0; main.walk_right_pad.offset_right = -16.0
-	main.walk_right_pad.offset_top = -196.0; main.walk_right_pad.offset_bottom = -16.0
+	main.walk_right_pad.offset_top = -254.0; main.walk_right_pad.offset_bottom = -16.0
 	main.walk_overlay.add_child(main.walk_right_pad)
 
 	main.walk_btn_sprint = Button.new()
@@ -554,6 +554,16 @@ func _build_sandbox_overlays() -> void:
 		main._style_button(main.walk_btn_sprint, accent if main.walk_sprint else neutral, accent_h if main.walk_sprint else neutral_h, 10, 10, 6)
 	)
 	main.walk_right_pad.add_child(main.walk_btn_sprint)
+
+	main.walk_btn_view = Button.new()
+	main.walk_btn_view.name = "WalkViewBtn"
+	main.walk_btn_view.focus_mode = Control.FOCUS_NONE
+	main.walk_btn_view.custom_minimum_size = Vector2(122, 48)
+	main.walk_btn_view.add_theme_font_size_override("font_size", 13)
+	main._style_button(main.walk_btn_view, neutral, neutral_h, 10, 8, 6)
+	main.walk_btn_view.pressed.connect(func(): main.on_foot.toggle_view())
+	main.walk_right_pad.add_child(main.walk_btn_view)
+	main.walk_right_pad.move_child(main.walk_btn_view, 0)
 
 	main.walk_btn_jump = _make_hold_pad("JUMP", Vector2(122, 92), 16)
 	main.walk_right_pad.add_child(main.walk_btn_jump)

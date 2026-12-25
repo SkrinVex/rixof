@@ -119,6 +119,8 @@ public:
     godot::PackedVector3Array get_washer_jets_for(int actor_idx) const;
     void set_wipers_for(int actor_idx, int mode);
     void wash_windscreen_for(int actor_idx, double seconds);
+    void wash_vehicle_for(int actor_idx, double seconds);
+    bool is_washed_for(int actor_idx) const;
     Dictionary get_cabin_for(int actor_idx) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
@@ -527,7 +529,7 @@ private:
     // What the vehicles looked like at the moment the replay shows. The getters of lamps and dirt answer from here until
     // end_replay_view(), so the game draws both the same way.
     struct ReplayView {
-        bool shown = false;
+        bool shown = false, washed = false;
         Dictionary light, dirt;
         Dictionary headlights;
         Array emitters, flares, videocameras;

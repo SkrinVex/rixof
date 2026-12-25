@@ -27,6 +27,7 @@ var on_foot := preload("res://scripts/main/OnFoot.gd").new(self)
 var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 var _mud := MUD_FIELD_SCRIPT.new(self)
+var map_places := preload("res://scripts/main/MapPlaces.gd").new(self)
 var weather := Weather.new(self)
 var _dirt := preload("res://scripts/main/VehicleDirt.gd").new(self)
 var wipers := preload("res://scripts/main/Wipers.gd").new(self)
@@ -130,6 +131,7 @@ var walk_joystick: Control = null
 var walk_right_pad: Control = null
 var walk_btn_jump: PanelContainer = null
 var walk_btn_sprint: Button = null
+var walk_btn_view: Button = null
 var walk_btn_enter: Button = null
 var walk_handles_layer: Control = null
 var _walk_handle_buttons: Array[Button] = []
@@ -2306,7 +2308,11 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 ## The cockpit camera looks out of this person's head (a hood camera does not).
 func _cockpit_eye_near(st: Dictionary) -> bool:
 	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
-	return nodes.size() >= 12 and Vector3((replay.cockpit if replay.active else sim_node.get_first_person_camera(cockpit_index)).get("pos", Vector3.INF)).distance_to(nodes[3]) < 0.55
+	if nodes.size() < 12:
+		return false
+	var eye := Vector3((replay.cockpit if replay.active else sim_node.get_first_person_camera(cockpit_index)).get("pos", Vector3.INF))
+	# The hips stay where they are when a hit throws the head out of the camera's place.
+	return eye.distance_to(nodes[3]) < 0.55 or cockpit_index == 0 and int(st.get("seat_slot", -1)) == 0 and eye.distance_to(nodes[0]) < 0.95
 
 ## lens_only: rigidly moved traffic cars. Lamp lens materials only; the shader-space glow uses
 ## world positions that would trail a car that is not re-skinned, so it is switched off.
@@ -4876,6 +4882,7 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 	if is_walking and walk_overlay != null and walk_overlay.visible:
 		if walk_btn_enter != null and walk_btn_enter.visible and walk_btn_enter.get_global_rect().has_point(pos): return true
 		if walk_btn_sprint != null and walk_btn_sprint.visible and walk_btn_sprint.get_global_rect().has_point(pos): return true
+		if walk_btn_view != null and walk_btn_view.is_visible_in_tree() and walk_btn_view.get_global_rect().has_point(pos): return true
 		for hb in _walk_handle_buttons:
 			if is_instance_valid(hb) and hb.visible and hb.get_global_rect().has_point(pos):
 				return true
@@ -4902,6 +4909,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 	if weather_panel != null and weather_panel.visible and weather_panel.get_global_rect().has_point(pos):
 		return true
 	if _gas_prompt_panel != null and _gas_prompt_panel.visible and _gas_prompt_panel.get_global_rect().has_point(pos):
+		return true
+	if map_places.covers(pos):
 		return true
 	if move_vehicle_mode and mv_action_bar != null and mv_action_bar.get_global_rect().has_point(pos):
 		return true
@@ -5487,6 +5496,8 @@ func _input(event: InputEvent) -> void:
 					enter_walk_mode()
 			elif ke.keycode == KEY_G and _at_gas_station and not is_walking and not photo_mode_active:
 				_refuel_active_vehicle(1.0)
+			elif ke.keycode == KEY_G and map_places.ready():
+				map_places.press()
 			elif ke.keycode == KEY_G and not is_walking and not photo_mode_active and sim_node.has_custom_particles():
 				_toggle_custom_particles()
 			elif ke.keycode in [KEY_M, KEY_E] and not move_vehicle_mode and camera_mode != View.FREE:
@@ -6022,6 +6033,9 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	camera.global_position = eye_pos
 	camera.look_at(eye_pos + look_dir * 10.0, head_up)
 	if cockpit_index == 0:
+		var nod := occupants.first_person_tilt()
+		if nod.length_squared() > 1e-6:      # about the axes of the car, wherever the player looks
+			camera.global_basis = (Basis(base_fwd, nod.y) * Basis(right_vec, nod.x) * camera.global_basis).orthonormalized()
 		# A driver who went limp or flew out takes the view with him, by way of the seat in the first moment.
 		var fallen := occupants.fallen_driver(_dummy_cached_states, view_actor())
 		var share := occupants.fall_share(not fallen.is_empty())
@@ -6190,6 +6204,7 @@ func _process(delta: float) -> void:
 	var profiling := profiler_overlay_enabled or developer_mode
 	_winter.update(delta)
 	_mud.update(delta)
+	map_places.update(delta)
 	weather.tick(delta)
 	if not _startup_ready:
 		return
@@ -7440,6 +7455,7 @@ func enter_walk_mode() -> void:
 		couplers_panel.visible = false
 	if _gas_prompt_panel != null:
 		_gas_prompt_panel.visible = false
+	map_places.hide_prompt()
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
 	_prepare_vehicle_change()
@@ -7575,6 +7591,8 @@ func _step_walk_mode(delta: float) -> void:
 		if d < _walk_nearest_car_dist:
 			_walk_nearest_car_dist = d
 			_walk_nearest_car_idx = i
+	if walk_btn_view != null:
+		walk_btn_view.text = on_foot.view_label()
 	if walk_btn_enter != null:
 		if _walk_nearest_car_dist <= 5.0:
 			walk_btn_enter.text = Loc.t("ENTER CAR (F)", "СЕСТЬ (F)") if _is_desktop_platform() else Loc.t("ENTER CAR", "СЕСТЬ")
@@ -7740,6 +7758,7 @@ func _enter_photo_mode() -> void:
 		couplers_panel.visible = false
 	if _gas_prompt_panel != null:
 		_gas_prompt_panel.visible = false
+	map_places.hide_prompt()
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
 	_clear_all_touch_inputs()

@@ -89,6 +89,11 @@ func set_third(on: bool) -> void:
 	main._refresh_settings_labels()
 
 
+## On the button of the touch controls: what is on now.
+func view_label() -> String:
+	return Loc.t("VIEW: BEHIND", "ВИД: 3-Е ЛИЦО") if third else Loc.t("VIEW: EYES", "ВИД: 1-Е ЛИЦО")
+
+
 func views() -> Array:
 	return [
 		{"text": Loc.t("From behind", "От третьего лица"), "on": third, "do": set_third.bind(true)},

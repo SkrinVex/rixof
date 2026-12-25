@@ -696,6 +696,17 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
     bool skipStatic = m_skip_static_collisions && hasSafeBox;
     float staticMaxY = hasSafeBox ? m_static_max_y : 1e30f;
 
+    if (collisions && !skipStatic && (++m_wall_step & 3) == 0)
+    {
+        for (int w = 0; w < ar_num_wheels; ++w)
+        {
+            wheel_t& wh = ar_wheels[w];
+            if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+                collisions->freeWheel(wh.wh_nodes, wh.wh_num_nodes, (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) * 0.5f);
+        }
+        collisions->loosen(ar_nodes, ar_num_nodes);
+    }
+
     if (ar_rigid_chassis && m_rigid_active)
     {
         if (m_rigid_dirty)
@@ -3088,8 +3099,26 @@ void Actor::CalcPostCollisions(Collisions* collisions, bool doUpdate)
             NearPost near;
             near.post = post;
             // Across the post only; its length does not matter for picking candidates
-            const float reach = post.radius + 0.02f + margin + post.halfLength * std::sqrt(std::max(0.0f, 1.0f - post.axis.y * post.axis.y));
+            const float level = std::sqrt(std::max(0.0f, 1.0f - post.axis.y * post.axis.y));
+            const float reach = post.radius + 0.02f + margin + post.halfLength * level;
+            const bool lies = level > 0.6f;
+            const Vector3 across = lies ? Vector3(-post.axis.z / level, 0.0f, post.axis.x / level) : Vector3::ZERO;
             auto close = [&](node_t* const* n, int count) {
+                if (lies)
+                {
+                    // A rail is long: what counts is how near it is sideways and in height, where the part of the car is
+                    const float room = post.radius + 0.02f + margin;
+                    float s0 = 1e30f, s1 = -1e30f, h0 = 1e30f, h1 = -1e30f, l0 = 1e30f, l1 = -1e30f;
+                    for (int k = 0; k < count; ++k)
+                    {
+                        const Vector3 rel = n[k]->AbsPosition - post.center;
+                        const float l = rel.dotProduct(post.axis), s = rel.dotProduct(across), h = rel.y - l * post.axis.y;
+                        s0 = std::min(s0, s); s1 = std::max(s1, s);
+                        h0 = std::min(h0, h); h1 = std::max(h1, h);
+                        l0 = std::min(l0, l); l1 = std::max(l1, l);
+                    }
+                    return s0 < room && s1 > -room && h0 < room && h1 > -room && l0 < post.halfLength + margin && l1 > -post.halfLength - margin;
+                }
                 float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
                 for (int k = 0; k < count; ++k)
                 {
@@ -3125,7 +3154,7 @@ void Actor::CalcPostCollisions(Collisions* collisions, bool doUpdate)
     for (const NearPost& near : m_near_posts)
     {
         const static_post_t& post = near.post;
-        const Vector3 reach(post.radius + 0.02f, post.halfLength, post.radius + 0.02f);
+        const Vector3 reach(post.radius + 0.02f, post.radius + 0.02f + std::fabs(post.axis.y) * post.halfLength, post.radius + 0.02f);
         const Vector3 lean(std::fabs(post.axis.x) * post.halfLength, 0.0f, std::fabs(post.axis.z) * post.halfLength);
         const AxisAlignedBox area(post.center - reach - lean, post.center + reach + lean);
         if (!area.intersects(ar_bounding_box))

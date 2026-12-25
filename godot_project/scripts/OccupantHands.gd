@@ -107,7 +107,7 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 	rig.twist = 0.0
 	if _seat.get("hold", {}).size() == 2:      # shoulders follow the handlebar
 		var across := frame.affine_inverse().basis * (_hold_point("L", frame) - _hold_point("R", frame))
-		rig.twist = clampf(_forward.cross(-_up).signed_angle_to(across.slide(_up), _up) * 0.5, -0.35, 0.35)
+		rig.twist = clampf(_forward.cross(-_up).signed_angle_to(across.slide(_up), _up) * 0.8, -0.7, 0.7)
 	for s: String in ["L", "R"]:
 		_watch_props(s, dt, frame, props)
 		var want := ""

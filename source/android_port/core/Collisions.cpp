@@ -14,6 +14,7 @@
 #include "ApproxMath.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -118,6 +119,7 @@ void Collisions::initBuiltinDefaultModels()
         "[rock]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.95\nsliding friction coefficient = 0.7\nhydrodynamic friction = 0.007\nstribeck velocity = 8\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Dust\nfx_colour = 0.83, 0.71, 0.64\n"
         "[sand]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.55\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.93, 0.81, 0.64\n"
         "[dirt]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.88\nsliding friction coefficient = 0.62\nhydrodynamic friction = 0.008\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.73, 0.61, 0.54\n"
+        "[dirt_road]\nadhesion velocity = 3.0\nstatic friction coefficient = 1.0\nsliding friction coefficient = 0.68\nhydrodynamic friction = 0.008\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.73, 0.61, 0.54\n"
         "[grass]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.8\nsliding friction coefficient = 0.55\nhydrodynamic friction = 0.005\nstribeck velocity = 7\nalpha = 2\nstrength = 1\nfx_type = DUSTY\nfx_particle_name = tracks/Dust\nfx_colour = 0.83, 0.71, 0.64\n"
         "[ice]\nadhesion velocity = 1.0\nstatic friction coefficient = 0.3\nsliding friction coefficient = 0.2\nhydrodynamic friction = 0.0001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = NONE\n"
         "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 1, 1, 1\n"
@@ -236,11 +238,11 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
                                : n.find("snow") != String::npos ? 1 : 0;
         // Wet against dry, sliding tyres on real roads: asphalt loses about a quarter, grass and clay more, sand gains.
         const auto has = [&](const char* s) { return n.find(s) != String::npos; };
-        const bool hard = has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("pavement");
+        const bool hard = has("asphalt") || has("concrete") || (has("road") && !has("dirt")) || has("tarmac") || has("pavement");
         kv.second.holds_water = hard;
         kv.second.wet_grip = kv.second.winter_class || has("water") || has("mud") ? 1.f
                            : hard ? 0.74f : has("metal") ? 0.55f : has("rock") ? 0.70f : has("grass") ? 0.66f
-                           : has("sand") ? 1.05f : has("gravel") ? 0.88f : has("dirt") ? 0.68f : 0.80f;
+                           : has("sand") ? 1.05f : has("gravel") ? 0.88f : has("dirt") ? (has("road") ? 0.76f : 0.68f) : 0.80f;
     }
     setWinterMode(m_winter);
     return 0;
@@ -288,6 +290,15 @@ float GroundWeather::patch(float x, float z, float amount) const
 {
     if (amount <= 0.f) return 0.f;
     const float t = std::clamp((at(x, z) - edge(amount)) / 0.07f, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+float GroundWeather::puddle(float x, float z, bool soft) const
+{
+    if (!soft || puddles <= 0.f) return patch(x, z, puddles);
+    // The wheels are in the ruts. The fine pattern is the same picture, read closer.
+    const float fine = at(x * (0.16f / SCALE) + 0.21f / SCALE, z * (0.16f / SCALE) + 0.67f / SCALE);
+    const float t = std::clamp((at(x, z) + (fine - 0.5f) * 0.30f + 0.06f - edge(puddles)) / 0.05f, 0.f, 1.f);
     return t * t * (3.f - 2.f * t);
 }
 
@@ -543,20 +554,121 @@ int Collisions::addCollisionMeshFromRaw(
     int added = 0;
     const size_t nVerts = positions.size();
     const bool flipWinding = (scale.x * scale.y * scale.z) < 0.0f;
+    std::vector<Vector3> world(nVerts);
+    for (size_t i = 0; i < nVerts; ++i) world[i] = pos + q * (positions[i] * scale);
+    findPosts(world, indices, gm);
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
         uint32_t i0 = indices[i];
         uint32_t i1 = indices[i + 1];
         uint32_t i2 = indices[i + 2];
         if (i0 >= nVerts || i1 >= nVerts || i2 >= nVerts) continue;
-        Vector3 v0 = pos + q * (positions[i0] * scale);
-        Vector3 v1 = pos + q * (positions[i1] * scale);
-        Vector3 v2 = pos + q * (positions[i2] * scale);
+        Vector3 v0 = world[i0], v1 = world[i1], v2 = world[i2];
         if (flipWinding) std::swap(v1, v2);
         if (addCollisionTri(v0, v1, v2, gm) >= 0)
             added++;
     }
     return added;
+}
+
+/// Poles, trunks, fence posts and rails that are modelled as meshes: every piece of its own that is long and thin is a post
+/// for the body of a car, like the thin collision boxes are. The triangles alone only stop its nodes, and a pole that
+/// got in between them holds the car as a hook does.
+void Collisions::findPosts(const std::vector<Vector3>& world, const std::vector<uint32_t>& indices, ground_model_t* gm)
+{
+    // Same place = same corner: the pictures on a surface split its corners into several.
+    std::vector<uint32_t> parent(world.size());
+    std::unordered_map<uint64_t, uint32_t> corner;
+    corner.reserve(world.size());
+    for (uint32_t i = 0; i < parent.size(); ++i)
+    {
+        const auto mm = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 1000.f)) & 0x1FFFFF); };
+        parent[i] = corner.emplace(mm(world[i].x) | mm(world[i].y) << 21 | mm(world[i].z) << 42, i).first->second;
+    }
+    const auto root = [&](uint32_t i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    for (size_t i = 0; i + 2 < indices.size(); i += 3)
+    {
+        if (std::max({ indices[i], indices[i + 1], indices[i + 2] }) >= world.size()) continue;
+        const uint32_t a = root(indices[i]);
+        parent[root(indices[i + 1])] = a;
+        parent[root(indices[i + 2])] = a;
+    }
+    constexpr size_t MOST_CORNERS = 512;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> pieces;
+    for (uint32_t i = 0; i < parent.size(); ++i)
+    {
+        std::vector<uint32_t>& p = pieces[root(i)];
+        if (p.size() <= MOST_CORNERS) p.push_back(i);
+    }
+    constexpr float WIDEST = 0.4f, SHORTEST = 0.8f, THINNEST = 0.035f, LOWEST_RAIL = 0.3f;
+    for (const auto& entry : pieces)
+    {
+        const std::vector<uint32_t>& p = entry.second;
+        if (p.size() < 6 || p.size() > MOST_CORNERS) continue;
+        // Its long axis: between the two ends, each the middle of the corners there.
+        Vector3 lo = world[p[0]], hi = lo;
+        for (uint32_t i : p) { lo.makeFloor(world[i]); hi.makeCeil(world[i]); }
+        const Vector3 size = hi - lo;
+        const int d = size.x > size.y ? (size.x > size.z ? 0 : 2) : (size.y > size.z ? 1 : 2);
+        if (size[d] < SHORTEST) continue;
+        Vector3 low = Vector3::ZERO, high = Vector3::ZERO;
+        int lows = 0, highs = 0;
+        for (uint32_t i : p)
+        {
+            const float t = (world[i][d] - lo[d]) / size[d];
+            if (t < 0.3f) { low += world[i]; ++lows; }
+            if (t > 0.7f) { high += world[i]; ++highs; }
+        }
+        if (!lows || !highs) continue;
+        low /= static_cast<float>(lows);
+        const Vector3 axis = (high / static_cast<float>(highs) - low).normalisedCopy();
+        const bool upright = std::fabs(axis.y) > 0.85f;
+        // How wide it is seen from eight sides: a board is no post.
+        const Vector3 u = axis.crossProduct(std::fabs(axis.x) < 0.9f ? Vector3::UNIT_X : Vector3::UNIT_Z).normalisedCopy();
+        const Vector3 v = axis.crossProduct(u);
+        float wide = 0.f, thin = 1e30f, from = 1e30f, to = -1e30f;
+        for (int k = 0; k < 8 && wide <= WIDEST; ++k)
+        {
+            const float a = static_cast<float>(k) * 3.14159265f / 8.f;
+            const Vector3 side = u * std::cos(a) + v * std::sin(a);
+            float most = 0.f;
+            for (uint32_t i : p) most = std::max(most, std::fabs((world[i] - low).dotProduct(side)));
+            wide = std::max(wide, most);
+            thin = std::min(thin, most);
+        }
+        if (thin < THINNEST || wide > WIDEST || wide > thin * 3.f) continue;
+        for (uint32_t i : p)
+        {
+            const float t = (world[i] - low).dotProduct(axis);
+            from = std::min(from, t);
+            to = std::max(to, t);
+        }
+        if (to - from < 4.f * wide) continue;
+        static_post_t post;
+        post.center = low + axis * ((from + to) * 0.5f);
+        post.axis = axis;
+        post.halfLength = (to - from) * 0.5f;
+        post.radius = 0.5f * (thin + wide);
+        post.gm = gm;
+        // Kerbs and rails in the ground are for the wheels.
+        if (!upright && m_terrain && post.center.y - m_terrain->getHeightAt(post.center.x, post.center.z) < LOWEST_RAIL) continue;
+        const int index = static_cast<int>(m_mesh_posts.size());
+        m_mesh_posts.push_back(post);
+        unsigned int before = ~0u;
+        const int steps = upright ? 0 : static_cast<int>(post.halfLength * 2.f / (CELL_SIZE * 0.4f)) + 1;
+        for (int k = 0; k <= steps; ++k)
+        {
+            const Vector3 q = post.center + post.axis * (steps ? post.halfLength * (2.f * k / steps - 1.f) : 0.f);
+            const int cx = static_cast<int>(std::floor(q.x / CELL_SIZE)), cz = static_cast<int>(std::floor(q.z / CELL_SIZE));
+            const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+            if (cell_id == before || cx < 0 || cz < 0 || cx > MAXIMUM_CELL || cz > MAXIMUM_CELL) continue;
+            before = cell_id;
+            m_mesh_post_cells[cell_id].push_back(index);
+        }
+    }
 }
 
 float Collisions::getSurfaceHeightAt(float x, float z, float maxY) const
@@ -844,6 +956,10 @@ bool Collisions::queryPointCollision(
     }
 
     // 2. Static collision boxes & triangles
+    struct Face { float out; Vector3 normal; ground_model_t* gm; };
+    std::array<Face, 32> faces;
+    int faceCount = 0;
+    const float reach = radius + 0.22f;
     if ((!m_collision_tris.empty() || !m_collision_boxes.empty()) &&
         pos.y - radius <= m_collision_aab.getMaximum().y &&
         pos.y + radius >= m_collision_aab.getMinimum().y)
@@ -926,27 +1042,33 @@ bool Collisions::queryPointCollision(
                         const int tidx = elem.element_index - hash_coll_element_t::ELEMENT_TRI_BASE_INDEX;
                         const collision_tri_t& tri = m_collision_tris[tidx];
                         if (!tri.enabled) continue;
-                        if (pos.x + radius < tri.aab.getMinimum().x || pos.x - radius > tri.aab.getMaximum().x ||
-                            pos.y + radius < tri.aab.getMinimum().y || pos.y - radius > tri.aab.getMaximum().y ||
-                            pos.z + radius < tri.aab.getMinimum().z || pos.z - radius > tri.aab.getMaximum().z)
+                        if (pos.x + reach < tri.aab.getMinimum().x || pos.x - reach > tri.aab.getMaximum().x ||
+                            pos.y + reach < tri.aab.getMinimum().y || pos.y - reach > tri.aab.getMaximum().y ||
+                            pos.z + reach < tri.aab.getMinimum().z || pos.z - reach > tri.aab.getMaximum().z)
                             continue;
                         const Vector3 pt = tri.forward * (pos - tri.a);
-                        if (pt.x >= -0.04f && pt.y >= -0.04f && (pt.x + pt.y) <= 1.04f &&
-                            pt.z < radius && pt.z > -(radius + 0.22f))
-                        {
-                            const float pen = radius - pt.z;
-                            if (pen > bestPen)
-                            {
-                                hit = true;
-                                bestPen = pen;
-                                bestN = (tri.reverse * Vector3::UNIT_Z).normalisedCopy();
-                                bestGm = tri.gm ? tri.gm : defaultgm;
-                            }
-                        }
+                        if (pt.x >= -0.04f && pt.y >= -0.04f && (pt.x + pt.y) <= 1.04f && pt.z < reach && pt.z > -reach && faceCount < 32)
+                            faces[faceCount++] = { pt.z, (tri.reverse * Vector3::UNIT_Z).normalisedCopy(), tri.gm ? tri.gm : defaultgm };
                     }
                 }
             }
         }
+    }
+
+    for (int i = 0; i < faceCount; ++i)
+    {
+        const Face& f = faces[i];
+        const float pen = radius - f.out;
+        if (pen <= bestPen) continue;
+        // Before the near face of a board one is not behind its far face, however thin it is.
+        bool outside = false;
+        for (int k = 0; k < faceCount && f.out < 0.0f && !outside; ++k)
+            outside = faces[k].out >= 0.0f && faces[k].normal.dotProduct(f.normal) < -0.7f;
+        if (outside) continue;
+        hit = true;
+        bestPen = pen;
+        bestN = f.normal;
+        bestGm = f.gm;
     }
 
     if (hit)
@@ -1178,7 +1300,7 @@ bool Collisions::hasStaticCollisionInBox(const AxisAlignedBox& box) const
 
 void Collisions::collectPosts(const AxisAlignedBox& area, std::vector<static_post_t>& out) const
 {
-    if (m_collision_boxes.empty() || area.isNull() || !area.intersects(m_collision_aab))
+    if ((m_collision_boxes.empty() && m_mesh_posts.empty()) || area.isNull() || !area.intersects(m_collision_aab))
         return;
     const Vector3& lo = area.getMinimum();
     const Vector3& hi = area.getMaximum();
@@ -1192,6 +1314,17 @@ void Collisions::collectPosts(const AxisAlignedBox& area, std::vector<static_pos
         for (int cz = z0; cz <= z1; ++cz)
         {
             const unsigned int cell_id = (static_cast<unsigned int>(cx) << 16) + static_cast<unsigned int>(cz);
+            const auto own = m_mesh_post_cells.find(cell_id);
+            if (own != m_mesh_post_cells.end())
+                for (int i : own->second)
+                {
+                    const static_post_t& p = m_mesh_posts[i];
+                    const float rise = p.halfLength * std::fabs(p.axis.y) + p.radius;
+                    if (p.center.y + rise < lo.y || p.center.y - rise > hi.y || std::find(seen.begin(), seen.end(), -1 - i) != seen.end())
+                        continue;
+                    seen.push_back(-1 - i);
+                    out.push_back(p);
+                }
             for (const auto& elem : hashtable[hash_find(cx, cz)])
             {
                 if (elem.cell_id != cell_id || !elem.IsCollisionBox())
@@ -1221,6 +1354,96 @@ void Collisions::collectPosts(const AxisAlignedBox& area, std::vector<static_pos
     }
 }
 
+// Which side of a box pushes a node out: the nearest one, but never the one opposite to where it came in. Through a board
+// of 3 cm the far side is the nearest after half of it, and the node would be let through and then held there.
+int Collisions::keepSide(int wall, int box, int side)
+{
+    return wall == -(2 + box * 8 + (side ^ 1)) ? side ^ 1 : side;
+}
+
+// Keeps a node out of a thing thinner than the ground model needs to stop it: under the weight of a car in a crash a node
+// creeps on into the wall, and out of a board on its other side. It goes back to the surface at walking pace, no faster.
+static void holdOut(node_t* node, const Vector3& normal, float depth, float dt)
+{
+    const float want = std::min(depth * 40.f, 1.5f);
+    const float have = (node->Velocity + node->Forces * (dt / node->mass)).dotProduct(normal);
+    if (have < want) node->Forces += normal * ((want - have) * node->mass / dt);
+}
+
+/// The plane of what nd_wall names: points outside have normal * p > offset. False: it is no wall, or a low one.
+bool Collisions::wallFace(int wall, Vector3& normal, float& offset, float& top) const
+{
+    if (wall >= 0 && wall < static_cast<int>(m_collision_tris.size()))
+    {
+        const collision_tri_t& tri = m_collision_tris[wall];
+        normal = tri.reverse * Vector3::UNIT_Z;
+        offset = normal.dotProduct(tri.a);
+        top = tri.aab.getMaximum().y;
+        return std::fabs(normal.y) < 0.7f;
+    }
+    const int code = -2 - wall;
+    if (code < 0 || code / 8 >= static_cast<int>(m_collision_boxes.size()) || code % 8 > 3) return false;
+    const collision_box_t& box = m_collision_boxes[code / 8];
+    const int side = code % 8;
+    const bool turned = box.refined || box.selfrotated;
+    const Vector3 lo = turned ? box.relo : box.lo, hi = turned ? box.rehi : box.hi;
+    normal = side == 0 ? Vector3(0, 0, -1) : side == 1 ? Vector3(0, 0, 1) : side == 2 ? Vector3(-1, 0, 0) : Vector3(1, 0, 0);
+    Vector3 on(side == 2 ? lo.x : hi.x, 0.5f * (lo.y + hi.y), side == 0 ? lo.z : hi.z);
+    if (side < 2) on.x = 0.5f * (lo.x + hi.x); else on.z = 0.5f * (lo.z + hi.z);
+    if (box.selfrotated) { normal = box.selfrot * normal; on = box.selfrot * (on - box.selfcenter) + box.selfcenter; }
+    if (box.refined) { normal = box.rot * normal; on = box.rot * on; }
+    if (turned) on += box.center;
+    offset = normal.dotProduct(on);
+    top = box.hi.y;
+    return std::fabs(normal.y) < 0.7f;
+}
+
+void Collisions::freeWheel(node_t* const* nodes, int count, const Vector3& hub) const
+{
+    Vector3 normals[50];
+    int touching[50];
+    int n = 0, best = -1;
+    float most = -1e30f;
+    for (int i = 0; i < count && i < 50; ++i)
+    {
+        if (!nodes[i] || nodes[i]->nd_wall == -1) continue;
+        float offset, top;
+        if (!wallFace(nodes[i]->nd_wall, normals[n], offset, top) || top < hub.y) continue;
+        touching[n] = i;
+        const float before = normals[n].dotProduct(hub) - offset;       // how far the hub is in front of it
+        if (before > most) { most = before; best = n; }
+        ++n;
+    }
+    for (int k = 0; k < n; ++k)
+        if (normals[k].dotProduct(normals[best]) < -0.7f)
+        {
+            nodes[touching[k]]->nd_let_out = 200;
+            nodes[touching[k]]->nd_wall = -1;
+        }
+}
+
+void Collisions::loosen(node_t* nodes, int count) const
+{
+    constexpr int MOST = 96;
+    constexpr float NEAR = 1.2f;
+    int touching[MOST];
+    Vector3 normals[MOST];
+    int n = 0;
+    float offset, top;
+    for (int i = 0; i < count && n < MOST; ++i)
+        if (nodes[i].nd_wall != -1 && wallFace(nodes[i].nd_wall, normals[n], offset, top))
+            touching[n++] = i;
+    for (int a = 0; a < n; ++a)
+        for (int b = a + 1; b < n; ++b)
+        {
+            node_t& p = nodes[touching[a]];
+            node_t& q = nodes[touching[b]];
+            if (p.nd_vice > 100 && q.nd_vice > 100) continue;
+            if (normals[a].dotProduct(normals[b]) > -0.7f || p.AbsPosition.squaredDistance(q.AbsPosition) > NEAR * NEAR) continue;
+            p.nd_vice = q.nd_vice = 200;
+        }
+}
+
 bool Collisions::nodeCollision(node_t* node, float dt)
 {
     if (m_collision_tris.empty() && m_collision_boxes.empty())
@@ -1238,9 +1461,24 @@ bool Collisions::nodeCollision(node_t* node, float dt)
         return false;
     unsigned int cell_id = (static_cast<unsigned int>(refx) << 16) + static_cast<unsigned int>(refz);
 
+    static const Vector3 SIDES[6] = { Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(1, 0, 0), Vector3(0, -1, 0), Vector3(0, 1, 0) };
+    const int wall = node->nd_wall;
+    int nextWall = -1;
     collision_tri_t* minctri = nullptr;
     float minctridist = 100.0f;
+    collision_tri_t* sametri = nullptr;       // the nearest one on the side the node came in through
+    float sametridist = 100.0f;
+    Vector3 firstFace = Vector3::ZERO;
+    bool faced = false, thin = false;         // thin: the node is within reach of both sides of a thing
+    Vector3 front = Vector3::ZERO;            // the nearest face the node is still in front of
+    float frontdist = 100.0f;
+    constexpr float THIN = 0.30f;
+    Vector3 cameIn = wall >= 0 && wall < static_cast<int>(m_collision_tris.size()) ? m_collision_tris[wall].reverse * Vector3::UNIT_Z : Vector3::ZERO;
     bool contacted = false;
+    const bool letOut = node->nd_let_out > 0;
+    if (letOut) --node->nd_let_out;
+    const float slip = node->nd_vice > 0 ? 0.04f : 1.f;
+    if (node->nd_vice > 0) --node->nd_vice;
 
     const size_t num_elements = hashtable[hash].size();
     for (size_t k = 0; k < num_elements; k++)
@@ -1264,46 +1502,42 @@ bool Collisions::nodeCollision(node_t* node, float dt)
 
                     if (Pos > cbox->relo && Pos < cbox->rehi)
                     {
+                        const float depth[6] = { Pos.z - cbox->relo.z, cbox->rehi.z - Pos.z, Pos.x - cbox->relo.x,
+                                                 cbox->rehi.x - Pos.x, Pos.y - cbox->relo.y, cbox->rehi.y - Pos.y };
+                        int side = 0;
+                        for (int i = 1; i < 6; ++i) if (depth[i] < depth[side]) side = i;
+                        const int box = hashtable[hash][k].element_index;
+                        if (letOut && side < 4) continue;
                         contacted = true;
-                        float t = cbox->rehi.z - Pos.z;
-                        float min = Pos.z - cbox->relo.z;
-                        Vector3 normal(0, 0, -1);
-                        if (t < min) { min = t; normal = Vector3(0, 0, 1); }
-                        t = Pos.x - cbox->relo.x;
-                        if (t < min) { min = t; normal = Vector3(-1, 0, 0); }
-                        t = cbox->rehi.x - Pos.x;
-                        if (t < min) { min = t; normal = Vector3(1, 0, 0); }
-                        t = Pos.y - cbox->relo.y;
-                        if (t < min) { min = t; normal = Vector3(0, -1, 0); }
-                        t = cbox->rehi.y - Pos.y;
-                        if (t < min) { min = t; normal = Vector3(0, 1, 0); }
+                        side = keepSide(wall, box, side);
+                        nextWall = -(2 + box * 8 + side);
+                        Vector3 normal = SIDES[side];
 
                         if (cbox->selfrotated) normal = cbox->selfrot * normal;
                         if (cbox->refined) normal = cbox->rot * normal;
 
                         ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
-                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal));
+                        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal) * slip);
+                        if (depth[side] + depth[side ^ 1] < THIN && side < 4) holdOut(node, normal, depth[side], dt);
                         node->nd_last_collision_gm = boxGm;
                     }
                 }
                 else
                 {
+                    const Vector3& at = node->AbsPosition;
+                    const float depth[6] = { at.z - cbox->lo.z, cbox->hi.z - at.z, at.x - cbox->lo.x, cbox->hi.x - at.x, at.y - cbox->lo.y, cbox->hi.y - at.y };
+                    int side = 0;
+                    for (int i = 1; i < 6; ++i) if (depth[i] < depth[side]) side = i;
+                    const int box = hashtable[hash][k].element_index;
+                    if (letOut && side < 4) continue;
                     contacted = true;
-                    float t = cbox->hi.z - node->AbsPosition.z;
-                    float min = node->AbsPosition.z - cbox->lo.z;
-                    Vector3 normal(0, 0, -1);
-                    if (t < min) { min = t; normal = Vector3(0, 0, 1); }
-                    t = node->AbsPosition.x - cbox->lo.x;
-                    if (t < min) { min = t; normal = Vector3(-1, 0, 0); }
-                    t = cbox->hi.x - node->AbsPosition.x;
-                    if (t < min) { min = t; normal = Vector3(1, 0, 0); }
-                    t = node->AbsPosition.y - cbox->lo.y;
-                    if (t < min) { min = t; normal = Vector3(0, -1, 0); }
-                    t = cbox->hi.y - node->AbsPosition.y;
-                    if (t < min) { min = t; normal = Vector3(0, 1, 0); }
+                    side = keepSide(wall, box, side);
+                    nextWall = -(2 + box * 8 + side);
+                    const Vector3 normal = SIDES[side];
 
                     ground_model_t* boxGm = seasonal(cbox->gm ? cbox->gm : defaultgm);
-                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal));
+                    node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, boxGm, 0.f, contactGrip(node, boxGm, normal) * slip);
+                    if (depth[side] + depth[side ^ 1] < THIN && side < 4) holdOut(node, normal, depth[side], dt);
                     node->nd_last_collision_gm = boxGm;
                 }
             }
@@ -1320,26 +1554,60 @@ bool Collisions::nodeCollision(node_t* node, float dt)
 
             Vector3 point = ctri->forward * (node->AbsPosition - ctri->a);
             // Tiny 1.5e-4 barycentric edge epsilon eliminates wheel snag/fall-through on shared road triangle seams!
-            if (point.x >= -1.5e-4f && point.y >= -1.5e-4f && (point.x + point.y) <= 1.00015f && point.z < 0.0f && point.z > -0.14f)
+            if (point.x >= -1.5e-4f && point.y >= -1.5e-4f && (point.x + point.y) <= 1.00015f && point.z < 0.14f && point.z > -0.14f)
             {
+                const Vector3 out = ctri->reverse * Vector3::UNIT_Z;
+                if (letOut && std::fabs(out.y) < 0.7f) continue;
+                if (point.z >= 0.0f)
+                {
+                    if (point.z < frontdist) { frontdist = point.z; front = out; }
+                    continue;
+                }
                 if (-point.z < minctridist)
                 {
                     minctri = ctri;
                     minctridist = -point.z;
                 }
+                if (wall >= 0 && -point.z < sametridist && cameIn.dotProduct(out) > 0.7f)
+                {
+                    sametri = ctri;
+                    sametridist = -point.z;
+                }
+                thin = thin || (faced && firstFace.dotProduct(out) < -0.7f);
+                if (!faced) firstFace = out;
+                faced = true;
             }
         }
     }
 
     if (minctri)
     {
-        // Static mesh thickness selects a face. Only terrain feeds depth into the ground model.
-        contacted = true;
         Vector3 normal = minctri->reverse * Vector3::UNIT_Z;
-        ground_model_t* triGm = seasonal(minctri->gm);
-        node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, triGm, 0.f, contactGrip(node, triGm, normal));
-        node->nd_last_collision_gm = triGm;
+        const bool steep = std::fabs(normal.y) < 0.7f;
+        if (sametri && normal.dotProduct(cameIn) < -0.7f)
+        {
+            minctri = sametri;                // the other face of a thin board or pole: see keepSide()
+            minctridist = sametridist;
+            normal = cameIn = sametri->reverse * Vector3::UNIT_Z;
+        }
+        // A face is felt up to 14 cm deep, so the far side of a board reaches out in front of it. Whoever is there, or came
+        // from behind a sheet that has one side only, is not inside: such a node was held as if by a magnet.
+        else if (steep && normal.dotProduct(cameIn) < 0.7f &&
+                 (minctridist > 0.03f + 1.5f * dt * std::fabs(node->Velocity.dotProduct(normal)) ||
+                  (frontdist <= minctridist && front.dotProduct(normal) < -0.7f)))
+            minctri = nullptr;
+        if (minctri)
+        {
+            // Static mesh thickness selects a face. Only terrain feeds depth into the ground model.
+            contacted = true;
+            nextWall = static_cast<int>(minctri - m_collision_tris.data());
+            ground_model_t* triGm = seasonal(minctri->gm);
+            node->Forces += primitiveCollision(node, node->Velocity, node->mass, normal, dt, triGm, 0.f, contactGrip(node, triGm, normal) * (steep ? slip : 1.f));
+            if (thin && steep) holdOut(node, normal, minctridist, dt);
+            node->nd_last_collision_gm = triGm;
+        }
     }
+    node->nd_wall = nextWall;
 
     return contacted;
 }

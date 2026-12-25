@@ -698,8 +698,8 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
     dummy.pos[CrashDummy::N_NECK]   = ToWorld(f, nLoc);
     dummy.pos[CrashDummy::N_HEAD]   = ToWorld(f, hLoc);
 
-    const Ogre::Vector3 lKneeLoc = hip + Ogre::Vector3(-0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f;
-    const Ogre::Vector3 rKneeLoc = hip + Ogre::Vector3( 0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f;
+    const Ogre::Vector3 lKneeLoc = hip + Ogre::Vector3(-0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f + dummy.feetSway * 0.35f;
+    const Ogre::Vector3 rKneeLoc = hip + Ogre::Vector3( 0.12f, 0.02f, 0.36f) * k + dummy.pelvisSway * 0.30f + dummy.feetSway * 0.40f;
     // A body that grew around the head keeps its feet on the floor of the vehicle.
     const float footK = dummy.anchorHip ? k : 1.0f;
     Ogre::Vector3 lFootLoc = effLocal + Ogre::Vector3(-0.12f, -0.31f, 0.50f) * footK;
@@ -710,6 +710,8 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
         lFootLoc = dummy.feetLocal[0] + dummy.manualOffset + ankle;
         rFootLoc = dummy.feetLocal[1] + dummy.manualOffset + ankle;
     }
+    lFootLoc += dummy.feetSway;
+    rFootLoc += Ogre::Vector3(dummy.feetSway.x * 0.8f, dummy.feetSway.y * 0.85f, dummy.feetSway.z * 1.15f);
     dummy.pos[CrashDummy::N_L_KNEE] = ToWorld(f, lKneeLoc);
     dummy.pos[CrashDummy::N_R_KNEE] = ToWorld(f, rKneeLoc);
     dummy.pos[CrashDummy::N_L_FOOT] = ToWorld(f, lFootLoc);
@@ -811,6 +813,20 @@ bool FeelVehicle(CrashDummy& dummy, const Ogre::Vector3& carVel, float batchDt)
     return true;
 }
 
+// How the vehicle turns, from its axes in the last batch and now.
+void FeelSpin(CrashDummy& dummy, const LiveActorFrame& f, float batchDt)
+{
+    const Ogre::Vector3 now[3] = {f.right, f.up, f.fwd};
+    if (dummy.hasPrevAxes)
+    {
+        Ogre::Vector3 w = Ogre::Vector3::ZERO;
+        for (int i = 0; i < 3; ++i) w += dummy.prevAxes[i].crossProduct(now[i]);
+        dummy.spin += (ClampVecLen(w * (0.5f / batchDt), 25.0f) - dummy.spin) * (1.0f - std::exp(-batchDt * 22.0f));
+    }
+    for (int i = 0; i < 3; ++i) dummy.prevAxes[i] = now[i];
+    dummy.hasPrevAxes = true;
+}
+
 // How hard the hit is, as the speed taken in a crash straight ahead, m/s. The side of a car and the spine take less than
 // a belt across the chest; on a motorcycle the legs take the landing.
 float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hold)
@@ -819,83 +835,182 @@ float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hol
     return Ogre::Vector3(hit.x * 1.35f, hit.y * (hold == SeatHold::HANDLEBAR ? 0.6f : 1.15f), hit.z).length();
 }
 
-// The body in the seat: smooth critically-damped car-local posture, zero turn orbit. Muscles take the first 3 g; what a
-// hit brings on top throws the body into the belt. A senseless one has no muscles: it hangs in the belt.
+// How much of the muscles is left, and which hand is torn off the wheel. Muscles are back a second or two after the hit,
+// but not while the car tumbles or lies on its side or roof.
+void LoseHold(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float severity, SeatHold hold, const Ogre::Vector3& carVel)
+{
+    const float hit = Smooth((severity - 2.2f) / 6.0f);
+    float tumble = 0.0f;
+    if (hold == SeatHold::BELT)
+    {
+        // Turning flat, as in a slide, throws nobody about; rolling over does.
+        const float roll = (dummy.spin - f.up * dummy.spin.dotProduct(f.up)).length();
+        tumble = std::max(0.80f * Smooth((0.72f - f.up.y) / 0.55f), 0.85f * Smooth((roll - 1.4f) / 2.4f));
+    }
+    const float want = std::max(hit, tumble);
+    dummy.shock = std::max(want, dummy.shock - batchDt / 1.7f);
+
+    // The arms feel a push along the car, not a landing: that goes into the seat.
+    const Ogre::Vector3 push = ToLocalDir(f, dummy.knock);
+    const float pull = Smooth((Ogre::Vector3(push.x, push.y * 0.45f, push.z).length() - 2.2f) / 6.0f);
+    for (int side = 0; side < 2; ++side)
+    {
+        // One hand holds on longer than the other, and it is the first one back.
+        const bool strong = side == (dummy.id & 1);
+        if (hold == SeatHold::BELT && std::max(pull, tumble) > (strong ? 0.50f : 0.28f))
+        {
+            if (!dummy.handTorn[side] && dummy.handOff[side] <= 0.0f)
+            {
+                // The arm goes on at the speed the car had before the hit.
+                const Ogre::Vector3 thrown = carVel - ClampVecLen(dummy.knock, 9.0f) * 0.55f;
+                for (int i : {side == 0 ? CrashDummy::N_L_ELBOW : CrashDummy::N_R_ELBOW, side == 0 ? CrashDummy::N_L_HAND : CrashDummy::N_R_HAND})
+                    dummy.prevPos[i] = dummy.pos[i] - thrown * (1.0f / 120.0f);
+            }
+            dummy.handTorn[side] = true;
+            dummy.handWait[side] = strong ? 0.10f : 0.45f;
+        }
+        else if (dummy.handTorn[side] && dummy.shock < 0.22f && (dummy.handWait[side] -= batchDt) <= 0.0f)
+            dummy.handTorn[side] = false;
+        dummy.handOff[side] = dummy.handTorn[side] ? std::min(1.0f, dummy.handOff[side] + batchDt / 0.09f)
+                                                   : std::max(0.0f, dummy.handOff[side] - batchDt / 0.50f);
+    }
+}
+
+// The body in the seat, in the coordinates of the car: hips held by the belt, the chest bends forward into it, the head
+// whips after the chest. What pushes is what a person in the car feels: its acceleration, its turning, and gravity once the
+// car no longer stands upright. Muscles hold against it; how much is left of them says `shock`. A senseless one has none:
+// it hangs in the belt.
 void SwayInSeat(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float severity, bool senseless)
 {
     const Ogre::Vector3 localAccel = ToLocalDir(f, dummy.smoothedWorldAccel);
+    const Ogre::Vector3 seat = dummy.baseSeatLocal + dummy.manualOffset + Ogre::Vector3(0.0f, 0.35f, 0.0f);
+    const Ogre::Vector3 spin = ToLocalDir(f, dummy.spin);
+    const Ogre::Vector3 outward = ClampVecLen(spin.crossProduct(seat.crossProduct(spin)), 60.0f);
     const float accelG = localAccel.length() / 9.81f;
-    const int subN = (batchDt > 0.012f) ? 2 : 1;
+    const int subN = std::clamp(static_cast<int>(std::ceil(batchDt * 120.0f - 0.01f)), 1, 6);
     const float sdt = batchDt / static_cast<float>(subN);
-    const Ogre::Vector3 inertF = -localAccel;
-    const Ogre::Vector3 thrown = accelG > 3.0f ? inertF * (0.62f * (1.0f - 3.0f / accelG)) : Ogre::Vector3::ZERO;
 
     // On the side or upside down he hangs in the belt.
-    Ogre::Vector3 hang = ToLocalDir(f, Ogre::Vector3(0.0f, -1.0f, 0.0f)) + Ogre::Vector3(0.0f, 1.0f, 0.0f);
-    if (!senseless) hang *= Smooth((hang.length() - 0.35f) / 0.65f);
+    const Ogre::Vector3 hang = ToLocalDir(f, Ogre::Vector3(0.0f, -1.0f, 0.0f)) + Ogre::Vector3(0.0f, 1.0f, 0.0f);
 
-    dummy.daze = std::max(dummy.daze - batchDt / 4.5f, Smooth((severity - 7.0f) / 9.0f));
+    dummy.daze = std::max(dummy.daze - batchDt / 4.5f, Smooth((severity - 6.0f) / 9.0f));
     const float droop = Smooth(dummy.daze / 0.45f);
     const float shake = 0.13f * std::sin(dummy.daze * 24.0f) * droop * Smooth((0.6f - dummy.daze) / 0.2f);
 
-    Ogre::Vector3 pelvisTo(hang.x * 0.015f, hang.y * 0.018f, hang.z * 0.012f);
-    Ogre::Vector3 chestTo(hang.x * 0.060f, hang.y * 0.010f, hang.z * 0.050f + droop * 0.050f);
-    Ogre::Vector3 headTo(hang.x * 0.050f, hang.y * 0.010f, hang.z * 0.040f + droop * 0.090f);
-    float pitchTo = std::clamp(localAccel.z * 0.009f, -0.45f, 0.30f) - 0.60f * droop;
-    float rollTo = std::clamp(-localAccel.x * 0.009f, -0.35f, 0.35f) + shake;
-    float kC = 165.0f, dC = 23.0f, gC = 0.11f, kH = 120.0f, dH = 18.5f, gH = 0.19f;
+    Ogre::Vector3 push = outward - localAccel;
+    Ogre::Vector3 pelvisTo, chestTo, headTo;
+    const float shock = senseless ? 1.0f : dummy.shock;
+    const float tone = 1.0f - 0.78f * shock;
+    float kC, dC, gC, kH, dH, gH, whip, side = 0.0f, upright = 1.0f;
     if (senseless)
     {
         // Falls over forwards and a little to the side the last hit pushed him to; upside down the head hangs down.
-        const float side = (dummy.id & 1) ? 1.0f : -1.0f;
-        const float upright = std::clamp(1.0f - hang.y, -1.0f, 1.0f);
-        pelvisTo.z += 0.030f * std::max(0.0f, upright);
+        const Ogre::Vector3 thrown = accelG > 3.0f ? push * (0.62f * (1.0f - 3.0f / accelG)) : Ogre::Vector3::ZERO;
+        side = (dummy.id & 1) ? 1.0f : -1.0f;
+        upright = std::clamp(1.0f - hang.y, -1.0f, 1.0f);
+        pelvisTo = Ogre::Vector3(hang.x * 0.015f, hang.y * 0.018f, hang.z * 0.012f + 0.030f * std::max(0.0f, upright));
         chestTo = Ogre::Vector3(hang.x * 0.110f + side * 0.045f, 0.0f, std::max(0.0f, upright) * 0.125f + hang.z * 0.090f);
         headTo = Ogre::Vector3(hang.x * 0.120f + side * 0.055f, 0.0f, std::max(0.0f, upright) * 0.215f + hang.z * 0.100f);
-        pitchTo = -0.85f * std::max(0.0f, upright) + 0.25f * std::max(0.0f, -upright);
-        rollTo = side * 0.30f + std::clamp(hang.x * 0.5f, -0.4f, 0.4f);
-        kC = 60.0f, dC = 11.0f, gC = 0.22f, kH = 60.0f, dH = 9.0f, gH = 0.30f;
+        kC = 60.0f, dC = 9.0f, gC = 0.22f, kH = 60.0f, dH = 6.5f, gH = 0.30f, whip = 0.45f;
+        push += thrown * 2.6f;
+    }
+    else
+    {
+        push += hang * 9.81f;
+        // A hard landing folds the back: down and forward.
+        push.z += 0.40f * shock * std::max(0.0f, -push.y - 15.0f);
+        pelvisTo = Ogre::Vector3::ZERO;
+        chestTo = Ogre::Vector3(0.0f, 0.0f, droop * 0.055f);
+        headTo = Ogre::Vector3(0.0f, 0.0f, droop * 0.095f);
+        // A loose body swings: half the stiffness, a third of the damping.
+        kC = 165.0f * tone, dC = 2.0f * std::sqrt(kC) * (0.92f - 0.52f * shock), gC = 0.42f + 0.25f * shock;
+        kH = 125.0f * tone, dH = 2.0f * std::sqrt(kH) * (0.85f - 0.58f * shock), gH = 0.42f + 0.10f * shock;
+        whip = 0.55f * shock;
     }
 
     // Stops at the end of what belt, seat and door leave
     auto stop = [](float& x, float& v, float lo, float hi)
     {
-        if (x < lo) { x = lo; if (v < 0.0f) v *= -0.2f; }
-        if (x > hi) { x = hi; if (v > 0.0f) v *= -0.2f; }
+        if (x < lo) { x = lo; if (v < 0.0f) v *= -0.25f; }
+        if (x > hi) { x = hi; if (v > 0.0f) v *= -0.25f; }
     };
+    const float lean = 0.150f + 0.030f * shock;
 
     for (int s = 0; s < subN; ++s)
     {
-        const float kP = 420.0f, dP = 42.0f;
-        dummy.pelvisSwayVel += (inertF * 0.025f + thrown * 0.15f + (pelvisTo - dummy.pelvisSway) * kP - dummy.pelvisSwayVel * dP) * sdt;
+        const float kP = 420.0f, dP = 42.0f - 18.0f * shock;
+        dummy.pelvisSwayVel += (push * (0.10f + 0.10f * shock) + (pelvisTo - dummy.pelvisSway) * kP - dummy.pelvisSwayVel * dP) * sdt;
         dummy.pelvisSway += dummy.pelvisSwayVel * sdt;
-        stop(dummy.pelvisSway.x, dummy.pelvisSwayVel.x, -0.030f, 0.030f);
-        stop(dummy.pelvisSway.y, dummy.pelvisSwayVel.y, -0.022f, 0.045f);
-        stop(dummy.pelvisSway.z, dummy.pelvisSwayVel.z, -0.012f, 0.040f);
+        stop(dummy.pelvisSway.x, dummy.pelvisSwayVel.x, -0.035f, 0.035f);
+        stop(dummy.pelvisSway.y, dummy.pelvisSwayVel.y, -0.022f, 0.050f);
+        stop(dummy.pelvisSway.z, dummy.pelvisSwayVel.z, -0.012f, 0.045f);
 
-        dummy.chestSwayVel += (inertF * gC + thrown + (chestTo - dummy.chestSway) * kC - dummy.chestSwayVel * dC) * sdt;
+        const Ogre::Vector3 chestWas = dummy.chestSwayVel;
+        Ogre::Vector3 belt = Ogre::Vector3::ZERO;       // slack first, then it catches
+        if (dummy.chestSway.z > 0.10f) belt.z = -(dummy.chestSway.z - 0.10f) * 700.0f;
+        dummy.chestSwayVel += (push * gC + belt + (chestTo - dummy.chestSway) * kC - dummy.chestSwayVel * dC) * sdt;
         dummy.chestSway += dummy.chestSwayVel * sdt;
-        stop(dummy.chestSway.x, dummy.chestSwayVel.x, -0.150f, 0.150f);
+        stop(dummy.chestSway.x, dummy.chestSwayVel.x, -lean, lean);
         stop(dummy.chestSway.y, dummy.chestSwayVel.y, -0.055f, 0.055f);
-        stop(dummy.chestSway.z, dummy.chestSwayVel.z, -0.040f, 0.180f);
+        stop(dummy.chestSway.z, dummy.chestSwayVel.z, -0.045f, 0.200f);
 
-        dummy.headSwayVel += (inertF * gH + thrown + (headTo - dummy.headSway) * kH - dummy.headSwayVel * dH) * sdt;
+        // The neck is bent by what pushes the head and by the chest that stops below it.
+        const Ogre::Vector3 jerk = ClampVecLen(dummy.chestSwayVel - chestWas, 3.0f) * whip;
+        dummy.headSwayVel += (push * gH + (headTo - dummy.headSway) * kH - dummy.headSwayVel * dH) * sdt - jerk;
         dummy.headSway += dummy.headSwayVel * sdt;
-        stop(dummy.headSway.x, dummy.headSwayVel.x, -0.200f, 0.200f);
+        stop(dummy.headSway.x, dummy.headSwayVel.x, -0.210f, 0.210f);
         stop(dummy.headSway.y, dummy.headSwayVel.y, -0.085f, 0.085f);
-        stop(dummy.headSway.z, dummy.headSwayVel.z, -0.050f, senseless ? 0.260f : 0.200f);
+        stop(dummy.headSway.z, dummy.headSwayVel.z, -0.110f, 0.260f);
 
-        dummy.headPitchVel += ((pitchTo - dummy.headPitchWhip) * 78.0f - dummy.headPitchVel * 11.5f) * sdt;
-        dummy.headRollVel  += ((rollTo - dummy.headRollWhip) * 78.0f - dummy.headRollVel * 11.5f) * sdt;
-        dummy.headPitchWhip = std::clamp(dummy.headPitchWhip + dummy.headPitchVel * sdt, -0.95f, 0.38f);
-        dummy.headRollWhip  = std::clamp(dummy.headRollWhip + dummy.headRollVel * sdt, -0.60f, 0.60f);
+        // The face stops at the steering wheel.
+        if (dummy.hasSteeringWheel)
+        {
+            Ogre::Vector3 pLoc, cLoc, nLoc, hLoc;
+            SeatedSpine(dummy, pLoc, cLoc, nLoc, hLoc);
+            Ogre::Vector3 away = hLoc - (dummy.steerLocal + dummy.manualOffset);
+            const float d = away.normalise();
+            constexpr float FACE = 0.25f;
+            if (d > 1e-4f && d < FACE)
+            {
+                dummy.headSway += away * (FACE - d);
+                const float into = dummy.headSwayVel.dotProduct(away);
+                if (into < 0.0f) dummy.headSwayVel -= away * (into * 1.3f);
+            }
+        }
+
+        // The head turns with the neck.
+        float pitchTo, rollTo, kT = 78.0f, dT = 11.5f;
+        if (senseless)
+        {
+            pitchTo = -0.85f * std::max(0.0f, upright) + 0.25f * std::max(0.0f, -upright);
+            rollTo = side * 0.30f + std::clamp(hang.x * 0.5f, -0.4f, 0.4f);
+        }
+        else
+        {
+            pitchTo = std::clamp(-2.3f * dummy.headSway.z - 1.1f * dummy.chestSway.z, -0.85f, 0.35f) - 0.35f * droop;
+            rollTo = std::clamp(1.9f * dummy.headSway.x + 0.9f * dummy.chestSway.x, -0.55f, 0.55f) + shake;
+            kT = 78.0f + 160.0f * shock, dT = 11.5f + 4.0f * shock;
+        }
+        dummy.headPitchVel += ((pitchTo - dummy.headPitchWhip) * kT - dummy.headPitchVel * dT) * sdt;
+        dummy.headRollVel  += ((rollTo - dummy.headRollWhip) * kT - dummy.headRollVel * dT) * sdt;
+        dummy.headPitchWhip = std::clamp(dummy.headPitchWhip + dummy.headPitchVel * sdt, -1.0f, 0.42f);
+        dummy.headRollWhip  = std::clamp(dummy.headRollWhip + dummy.headRollVel * sdt, -0.65f, 0.65f);
+
+        // Feet stay on the floor until the car throws them off it.
+        const float kF = 260.0f - 190.0f * shock;
+        dummy.feetSwayVel += (push * (0.75f * shock) - dummy.feetSway * kF - dummy.feetSwayVel * (1.3f * std::sqrt(kF))) * sdt;
+        dummy.feetSway += dummy.feetSwayVel * sdt;
+        stop(dummy.feetSway.x, dummy.feetSwayVel.x, -0.120f, 0.120f);
+        stop(dummy.feetSway.y, dummy.feetSwayVel.y, 0.0f, 0.220f);
+        stop(dummy.feetSway.z, dummy.feetSwayVel.z, -0.100f, 0.060f);
 
         dummy.armFlailBlend = std::max(0.0f, dummy.armFlailBlend - sdt * 3.0f);
     }
 }
 
-// Arms of a senseless person fall from the shoulders: onto the lap, beside the seat, towards the roof of an overturned car.
-void DropArms(CrashDummy& dummy, const LiveActorFrame& f, const Ogre::Vector3& carVel, float gravity, float batchDt)
+// Arms that hold nothing hang from the shoulders and swing: onto the lap, beside the seat, towards the roof of an
+// overturned car.
+void DropArms(CrashDummy& dummy, const LiveActorFrame& f, const Ogre::Vector3& carVel, float gravity, float batchDt, bool left, bool right)
 {
     const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
     const int steps = std::clamp(static_cast<int>(std::round(batchDt * 120.0f)), 1, 6);
@@ -903,17 +1018,22 @@ void DropArms(CrashDummy& dummy, const LiveActorFrame& f, const Ogre::Vector3& c
     const Ogre::Vector3 hip = ToLocal(f, dummy.pos[CrashDummy::N_PELVIS]);
     const Ogre::Vector3 chest = dummy.pos[CrashDummy::N_CHEST];
     constexpr int ARM[4] = {CrashDummy::N_L_ELBOW, CrashDummy::N_L_HAND, CrashDummy::N_R_ELBOW, CrashDummy::N_R_HAND};
+    const bool on[2] = {left, right};
     for (int s = 0; s < steps; ++s)
     {
-        for (int i : ARM)
+        for (int a = 0; a < 4; ++a)
         {
+            const int i = ARM[a];
+            if (!on[a / 2]) continue;
             // Air and joints slow them down against the cabin, not against the world
-            const Ogre::Vector3 rel = ((dummy.pos[i] - dummy.prevPos[i]) / dt - carVel) * std::exp(-dt * 3.5f);
+            const Ogre::Vector3 cabVel = carVel + dummy.spin.crossProduct(dummy.pos[i] - f.origin);
+            const Ogre::Vector3 rel = ((dummy.pos[i] - dummy.prevPos[i]) / dt - cabVel) * std::exp(-dt * 2.8f);
             dummy.prevPos[i] = dummy.pos[i];
-            dummy.pos[i] += (carVel + ClampVecLen(rel, 12.0f)) * dt + Ogre::Vector3(0.0f, gravity * dt * dt, 0.0f);
+            dummy.pos[i] += (cabVel + ClampVecLen(rel, 12.0f)) * dt + Ogre::Vector3(0.0f, gravity * dt * dt, 0.0f);
         }
         for (int side = 0; side < 2; ++side)
         {
+            if (!on[side]) continue;
             Ogre::Vector3& elbow = dummy.pos[ARM[side * 2]];
             Ogre::Vector3& hand = dummy.pos[ARM[side * 2 + 1]];
             const float out = side == 0 ? -1.0f : 1.0f;
@@ -929,13 +1049,31 @@ void DropArms(CrashDummy& dummy, const LiveActorFrame& f, const Ogre::Vector3& c
                     if (std::abs(l.x) < 0.23f * k && l.z > -0.15f * k && l.z < 0.42f * k && l.y < 0.13f * k && l.y > -0.10f)
                         l.y = 0.13f * k;
                     if (l.x * out < 0.13f * k && l.y > 0.13f * k && p == &elbow) l.x = out * 0.13f * k;
+                    // The windscreen leans over the dashboard
+                    l.z = std::min(l.z, 0.62f * k - 1.1f * std::max(0.0f, l.y - 0.30f * k));
                     *p = ToWorld(f, l + hip);
                 }
             }
         }
-        for (int i : ARM)
-            ConfineNodeInsideCabin(dummy.pos[i], dummy.prevPos[i], 0.05f, f, carVel, dummy.cabMinLocal, dummy.cabMaxLocal, dt, 0.5f);
+        for (int a = 0; a < 4; ++a)
+            if (on[a / 2])
+                ConfineNodeInsideCabin(dummy.pos[ARM[a]], dummy.prevPos[ARM[a]], 0.05f, f, carVel, dummy.cabMinLocal, dummy.cabMaxLocal, dt, 0.5f);
     }
+}
+
+// The seated pose for this moment; free arms go their own way.
+void PoseInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, const Ogre::Vector3& carVel, float gravity, float batchDt)
+{
+    const std::array<Ogre::Vector3, CrashDummy::NUM_NODES> pos = dummy.pos, prev = dummy.prevPos;
+    const bool off[2] = {dummy.handOff[0] > 0.0f, dummy.handOff[1] > 0.0f};
+    ComposeSeatedNodes(dummy, actor, f);
+    for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+    {
+        const bool arm = i >= CrashDummy::N_L_ELBOW && i <= CrashDummy::N_R_HAND && off[i >= CrashDummy::N_R_ELBOW];
+        if (arm) dummy.pos[i] = pos[i];
+        dummy.prevPos[i] = arm ? prev[i] : dummy.pos[i] - carVel * (1.0f / 120.0f);
+    }
+    if (off[0] || off[1]) DropArms(dummy, f, carVel, gravity, batchDt, off[0], off[1]);
 }
 
 } // namespace
@@ -1452,6 +1590,15 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.headRollWhip = 0.0f;
     dummy.headRollVel = 0.0f;
     dummy.armFlailBlend = 0.0f;
+    dummy.feetSway = dummy.feetSwayVel = Ogre::Vector3::ZERO;
+    dummy.shock = 0.0f;
+    for (int side = 0; side < 2; ++side)
+    {
+        dummy.handOff[side] = dummy.handWait[side] = 0.0f;
+        dummy.handTorn[side] = false;
+    }
+    dummy.spin = Ogre::Vector3::ZERO;
+    dummy.hasPrevAxes = false;
 
     ComputeCabinBoundsForDummy(dummy, actor);
 
@@ -1502,6 +1649,7 @@ void StepCrashDummy(
             SeatCrashDummy(dummy, *hostActor);
             return;
         }
+        FeelSpin(dummy, f, batchDt);
         const bool rolledOver = (f.up.y < 0.42f);
         const bool hostExploded = hostActor->ar_exploded;
         const SeatHold hold = HoldOfSeat(dummy, *hostActor);
@@ -1522,7 +1670,10 @@ void StepCrashDummy(
 
         if (triggerRagdoll)
         {
+            const std::array<Ogre::Vector3, CrashDummy::NUM_NODES> pos = dummy.pos;
             ComposeSeatedNodes(dummy, *hostActor, f);
+            for (int i = CrashDummy::N_L_ELBOW; i <= CrashDummy::N_R_HAND; ++i)
+                if (dummy.handOff[i >= CrashDummy::N_R_ELBOW] > 0.0f) dummy.pos[i] = pos[i];
             const float ragDt = 1.0f / 120.0f;
 
             if (dummy.stayInCabin && dummy.hasCabinBounds)
@@ -1562,11 +1713,9 @@ void StepCrashDummy(
         }
         else
         {
+            LoseHold(dummy, f, batchDt, severity, hold, carVel);
             SwayInSeat(dummy, f, batchDt, severity, false);
-            ComposeSeatedNodes(dummy, *hostActor, f);
-            const float ragDt = 1.0f / 120.0f;
-            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
-                dummy.prevPos[i] = dummy.pos[i] - carVel * ragDt;
+            PoseInSeat(dummy, *hostActor, f, carVel, gravity, batchDt);
             return;
         }
     }
@@ -1595,16 +1744,10 @@ void StepCrashDummy(
                 SeatCrashDummy(dummy, *hostActor);
                 return;
             }
-            std::array<Ogre::Vector3, CrashDummy::NUM_NODES> pos = dummy.pos, prev = dummy.prevPos;
+            FeelSpin(dummy, f, batchDt);
+            dummy.handOff[0] = dummy.handOff[1] = dummy.shock = 1.0f;
             SwayInSeat(dummy, f, batchDt, 0.0f, true);
-            ComposeSeatedNodes(dummy, *hostActor, f);
-            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
-            {
-                const bool arm = i >= CrashDummy::N_L_ELBOW && i <= CrashDummy::N_R_HAND;
-                if (arm) dummy.pos[i] = pos[i];
-                dummy.prevPos[i] = arm ? prev[i] : dummy.pos[i] - carVel * (1.0f / 120.0f);
-            }
-            DropArms(dummy, f, carVel, gravity, batchDt);
+            PoseInSeat(dummy, *hostActor, f, carVel, gravity, batchDt);
             return;
         }
 

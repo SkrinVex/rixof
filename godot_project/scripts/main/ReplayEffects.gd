@@ -1,10 +1,10 @@
 class_name ReplayEffects
 extends RefCounted
-## Everything TireEffects drew, with the time it appeared: smoke, dust, exhaust, sparks, clods, flames, skid marks, puddles,
+## Everything TireEffects drew, with the time it appeared: smoke, dust, exhaust, sparks, clods, water, flames, skid marks, puddles,
 ## splinters; and the hour on the clock and the weather. A particle is written down once, when it is born, with its random numbers; its path after that is always the
 ## same, so the replay lets a second TireEffects live through it again from any moment (TireEffects.play()).
 
-enum Kind { PUFF, SPARK, CLOD, DROP, FLAME, FIRE }
+enum Kind { PUFF, SPARK, CLOD, DROP, FLAME, FIRE, SPLASH }
 const MAX_SKIDS := 6000
 const MAX_PUDDLES := 4000
 const MAX_SHARDS := 480

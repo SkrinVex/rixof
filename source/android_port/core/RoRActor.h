@@ -760,6 +760,7 @@ public:
     Ogre::Vector3              ar_dirt_axis = Ogre::Vector3(1, 0, 0);   // the way it points in ar_initial_node_positions, level
     std::shared_ptr<BodyDirt>  ar_dirt;                                // mud and snow on it; none until it gets dirty
     float                      ar_dirt_wait = 0.f;
+    float                      ar_wash = 0.f;                          // s: how long the car wash still sprays it
     WindscreenDef              ar_windscreen_def;
     std::vector<MeshCut>       ar_mesh_cuts;
     struct { int mode = 0; float phase = 0.f; std::vector<uint8_t> cells; } ar_windscreen_kept;     // of a saved world, until the meshes are there
@@ -1526,6 +1527,7 @@ private:
     std::vector<Ogre::Vector2> m_beam_step_scale;
     std::vector<float> m_beam_step_cap;
     Ogre::AxisAlignedBox m_static_safe_box;
+    unsigned int m_wall_step = 0;
     bool m_skip_static_collisions = false;
     float m_static_max_y = 1e30f;
     int m_last_flex_reskin_count = 0;

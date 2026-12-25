@@ -15,7 +15,7 @@ extends RefCounted
 ##   winter. How wet, how icy: global uniform weather_ground, and the noise says where (GroundWeather in Collisions.h).
 ## Everything is reversible: originals are kept and restored when winter is switched off.
 
-const OBJ_KEY_VERSION := 3
+const OBJ_KEY_VERSION := 5
 
 var main: Node
 var _noise: Texture2D = null
@@ -91,6 +91,24 @@ float snow_auto_road(vec3 c) {
 	float lum = dot(c, vec3(0.299, 0.587, 0.114));
 	return (1.0 - smoothstep(0.025, 0.07, sat)) * (1.0 - smoothstep(0.30, 0.55, lum));
 }
+
+// A road by its name may still be a dirt track, with the grass beside it in the same picture. What the ground is there,
+// from the picture seen through half-closed eyes. x: 0 = asphalt, concrete, gravel .. 1 = soil; y: grass; z: the wheels' ruts.
+float road_colour(vec3 c) {
+	float mx = max(c.r, max(c.g, c.b));
+	return (mx - min(c.r, min(c.g, c.b))) / max(mx, 0.02);
+}
+
+vec3 road_kind(vec3 near, vec3 wide, bool srgb) {
+	if (srgb) {                        // the Compatibility renderer works with the colours as they are in the file
+		near *= near * (near * 0.32 + 0.68);
+		wide *= wide * (wide * 0.32 + 0.68);
+	}
+	float soft = smoothstep(0.40, 0.52, 0.5 * (road_colour(near) + road_colour(wide)));
+	float green = soft * smoothstep(0.75, 0.85, near.g / max(near.r, 0.01));
+	float rut = smoothstep(0.92, 0.66, dot(near, vec3(0.299, 0.587, 0.114)) / max(dot(wide, vec3(0.299, 0.587, 0.114)), 0.01));
+	return vec3(soft, green, rut);
+}
 """
 
 ## Water and ice on the ground.
@@ -141,17 +159,27 @@ float wet_hard(vec3 c) {
 	return 1.0 - smoothstep(0.14, 0.30, (mx - min(c.r, min(c.g, c.b))) / max(mx, 0.02));
 }
 
+// The puddles of a dirt road: in the ruts, few and small beside them, none in the grass.
+float wet_ruts(vec2 xz, float amount, vec3 kind) {
+	float edge = 0.86 - 0.42 * amount;
+	float fine = texture(snow_noise, xz * 0.16 + vec2(0.21, 0.67)).r;
+	float level = texture(snow_noise, xz * 0.019).r + (fine - 0.5) * 0.30 + mix(-0.15, 0.10, kind.z) - 0.6 * kind.y;
+	return amount > 0.0 ? smoothstep(edge, edge + 0.05, level) : 0.0;
+}
+
 // hard: 1 = asphalt, concrete, stone. They shine and hold puddles; soil and grass only get darker.
-void wet_look(vec3 cam, vec3 wp, float hard, inout vec3 n, inout vec3 albedo, inout float rough, inout float spec, out vec3 glow) {
+// murk: the colour of the brown water on a dirt road, and how much of it stands here; -1 = not such a road.
+void wet_look(vec3 cam, vec3 wp, float hard, vec4 murk, inout vec3 n, inout vec3 albedo, inout float rough, inout float spec, out vec3 glow) {
 	float up = smoothstep(0.15, 0.75, n.y);
 	float wet = weather_ground.x * mix(0.45, 1.0, up);
-	float pool = wet_patch(wp.xz, weather_ground.y) * smoothstep(0.90, 0.97, n.y) * mix(0.12, 1.0, hard);
+	float flat_f = smoothstep(0.90, 0.97, n.y);
+	float pool = max(wet_patch(wp.xz, weather_ground.y) * mix(0.12, 1.0, hard) * step(murk.a, -0.5), murk.a) * flat_f;
 	float dist = length(cam - wp);
 	vec3 eye = (cam - wp) / max(dist, 0.001);
 	albedo *= mix(1.0, mix(0.68, 0.64, hard), wet);
 	rough = mix(rough, mix(0.80, 0.34, hard), wet);
 	spec = mix(spec, mix(0.20, 0.50, hard), wet);
-	albedo *= mix(1.0, 0.62, pool);
+	albedo = mix(albedo * mix(1.0, 0.62, pool), murk.rgb, max(murk.a, 0.0) * flat_f * 0.8);
 	rough = mix(rough, 0.05, pool);
 	spec = mix(spec, 0.5, pool);
 	n = normalize(mix(n, vec3(0.0, 1.0, 0.0), pool * 0.9));
@@ -245,7 +273,7 @@ const TERRAIN_WET_BLOCK := """
 	{
 		vec3 wt_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 wt_glow;
-		wet_look(CAMERA_POSITION_WORLD, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, wet_hard(ALBEDO), wt_n, ALBEDO, ROUGHNESS, SPECULAR, wt_glow);
+		wet_look(CAMERA_POSITION_WORLD, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, wet_hard(ALBEDO), vec4(-1.0), wt_n, ALBEDO, ROUGHNESS, SPECULAR, wt_glow);
 		NORMAL = normalize((VIEW_MATRIX * vec4(wt_n, 0.0)).xyz);
 		EMISSION += wt_glow;
 	}
@@ -281,9 +309,17 @@ func _ground_shader(src: Shader) -> Shader:
 	return sh
 
 
+## A picture on the ground is as far away as the ground: this much closer to the eye it wins at any distance.
+const DECAL_VERTEX := """
+	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	POSITION = PROJECTION_MATRIX * vec4(view.xyz * 0.997, 1.0);
+"""
+
+
 ## StandardMaterial3D look (the subset the map importer produces) + snow.
 func _object_shader(std: BaseMaterial3D) -> Shader:
-	var modes := PackedStringArray(["depth_draw_opaque"])
+	var decal := std.has_meta("ground_decal")
+	var modes := PackedStringArray(["depth_draw_never" if decal else "depth_draw_opaque"])
 	modes.append("cull_disabled" if std.cull_mode == BaseMaterial3D.CULL_DISABLED else ("cull_front" if std.cull_mode == BaseMaterial3D.CULL_FRONT else "cull_back"))
 	if std.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
 		modes.append("unshaded")
@@ -293,7 +329,7 @@ func _object_shader(std: BaseMaterial3D) -> Shader:
 		modes.append("specular_disabled")
 	var scissor := std.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	var aniso := std.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var key := "%s|%s|%s|%s|%s|%d" % [",".join(modes), scissor, aniso, applied, wet_on, OBJ_KEY_VERSION]
+	var key := "%s|%s|%s|%s|%s|%s|%d" % [",".join(modes), scissor, decal, aniso, applied, wet_on, OBJ_KEY_VERSION]
 	if _obj_shaders.has(key):
 		return _obj_shaders[key]
 	var filt := "filter_linear_mipmap_anisotropic" if aniso else "filter_linear_mipmap"
@@ -317,6 +353,7 @@ uniform float alpha_scissor = 0.5;
 uniform float snow_road = 0.0;
 uniform float snow_foliage = 0.0;
 uniform bool snow_road_auto = false;
+uniform float road_lod = 0.0;            // mipmap of a road's picture that is 32 texels wide
 
 void vertex() {
 	UV = UV * uv1_scale.xy + uv1_offset.xy;
@@ -326,7 +363,7 @@ void vertex() {
 		VERTEX.y += snow_ground_offset((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz, sd);
 		v_snow_depth = sd;
 	}
-}
+%s}
 
 void fragment() {
 	vec4 c = albedo;
@@ -335,7 +372,7 @@ void fragment() {
 	}
 	if (use_vcol) {
 		vec4 vc = COLOR;
-		if (vcol_srgb) {
+		if (vcol_srgb && !OUTPUT_IS_SRGB) {
 			vc.rgb = mix(pow((vc.rgb + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), vc.rgb * (1.0 / 12.92), lessThan(vc.rgb, vec3(0.04045)));
 		}
 		c *= vc;
@@ -343,9 +380,11 @@ void fragment() {
 	if (has_ao) {
 		c.rgb *= texture(ao_tex, UV2).rgb;
 	}
-""" % filt
+""" % [filt, DECAL_VERTEX if decal else ""]
 	if scissor:
 		code += "\tALPHA = c.a;\n\tALPHA_SCISSOR_THRESHOLD = alpha_scissor;\n"
+	elif decal:
+		code += "\tALPHA = c.a;\n"
 	code += """
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -353,11 +392,18 @@ void fragment() {
 	float rgh = roughness;
 	float spc = specular;
 	METALLIC = metallic;
+	vec3 kind = vec3(0.0);
+	vec3 wide = c.rgb;
+	if (snow_road > 0.0 && has_albedo_tex) {
+		vec2 q = fract(UV);
+		wide = textureLod(albedo_tex, clamp(q, vec2(0.09), vec2(0.91)), road_lod + 2.5).rgb;
+		kind = road_kind(textureLod(albedo_tex, clamp(q, vec2(0.016), vec2(0.984)), road_lod).rgb, wide, OUTPUT_IS_SRGB);
+	}
 """
 	if applied:
 		code += """
 	float deep = smoothstep(0.015, 0.06, v_snow_depth);
-	float road = (snow_road_auto ? snow_auto_road(c.rgb) : snow_road) * (1.0 - deep);
+	float road = (snow_road_auto ? snow_auto_road(c.rgb) : snow_road * (1.0 - kind.y)) * (1.0 - deep);
 	float fine;
 	float cov = max(snow_mask(wn, wp, road, snow_foliage, fine), deep);
 	look = mix(c.rgb, snow_albedo(c.rgb, road, fine), cov);
@@ -370,8 +416,9 @@ void fragment() {
 		if applied:
 			code += "\tice_look(CAMERA_POSITION_WORLD, wp, road, c.rgb, wn, look, rgh, spc, glow);\n"
 		else:
-			code += "\tfloat hard = max(snow_road, wet_hard(c.rgb));\n"
-			code += "\twet_look(CAMERA_POSITION_WORLD, wp, hard * (1.0 - snow_foliage), wn, look, rgh, spc, glow);\n"
+			code += "\tfloat hard = mix(max(snow_road, wet_hard(c.rgb)), 0.22 * (1.0 - kind.y), kind.x);\n"
+			code += "\tfloat ruts = kind.x > 0.5 ? wet_ruts(wp.xz, weather_ground.y, kind) : -1.0;\n"
+			code += "\twet_look(CAMERA_POSITION_WORLD, wp, hard * (1.0 - snow_foliage), vec4(wide * albedo.rgb, ruts), wn, look, rgh, spc, glow);\n"
 		code += "\tif (snow_foliage < 0.5) {\n\t\tNORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);\n\t\tEMISSION = glow;\n\t}\n"
 	code += "\tALBEDO = look;\n\tROUGHNESS = rgh;\n\tSPECULAR = spc;\n}\n"
 	var sh := Shader.new()
@@ -406,6 +453,8 @@ func _eligible(mat: Material) -> bool:
 	if not (mat is BaseMaterial3D):
 		return false
 	var b := mat as BaseMaterial3D
+	if b.has_meta("ground_decal"):
+		return true
 	if b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and b.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
 		return false
 	if b.shading_mode == BaseMaterial3D.SHADING_MODE_PER_VERTEX or b.blend_mode != BaseMaterial3D.BLEND_MODE_MIX:
@@ -424,12 +473,17 @@ func _eligible(mat: Material) -> bool:
 	return true
 
 
+func _wanted(mat: Material, only_decals: bool) -> bool:
+	return mat.has_meta("ground_decal") if only_decals else _eligible(mat)
+
+
 func _winter_material(src: BaseMaterial3D) -> ShaderMaterial:
 	var key := src.get_instance_id()
 	if _converted.has(key):
 		return _converted[key]
 	var sm := ShaderMaterial.new()
 	sm.shader = _object_shader(src)
+	sm.render_priority = src.render_priority
 	sm.set_shader_parameter("albedo", src.albedo_color)
 	sm.set_shader_parameter("has_albedo_tex", src.albedo_texture != null)
 	if src.albedo_texture != null:
@@ -452,8 +506,10 @@ func _winter_material(src: BaseMaterial3D) -> ShaderMaterial:
 		if nm.find(w) != -1:
 			road = 1.0
 	sm.set_shader_parameter("snow_road", road)
+	if road > 0.0 and src.albedo_texture != null:
+		sm.set_shader_parameter("road_lod", maxf(0.0, log(maxf(src.albedo_texture.get_width(), 1.0)) / log(2.0) - 5.0))
 	# Untextured vertex-colour ground (proving ground, flat maps): pick roads from the colour.
-	sm.set_shader_parameter("snow_road_auto", src.vertex_color_use_as_albedo and src.albedo_texture == null and not src.has_meta("flat_batch"))
+	sm.set_shader_parameter("snow_road_auto", src.vertex_color_use_as_albedo and src.albedo_texture == null and not src.has_meta("flat_batch") and not src.has_meta("baked_light"))
 	sm.set_shader_parameter("snow_foliage", 1.0 if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else 0.0)
 	_set_snow_params(sm)
 	sm.set_meta("winter_of", src)
@@ -499,8 +555,7 @@ func apply(on: bool) -> void:
 	_restore()
 	applied = on
 	_converted.clear()
-	if on or wet_on:
-		_apply_materials()
+	_apply_materials(not (on or wet_on))
 	if on:
 		_hide_grass()
 	_refresh_terrain_shaders()
@@ -544,7 +599,8 @@ func _restore() -> void:
 	_hidden_grass.clear()
 
 
-func _apply_materials() -> void:
+## Pictures on the ground have their shader in dry summer too.
+func _apply_materials(only_decals: bool) -> void:
 	var nodes: Array = []
 	if main.terrain_mesh_inst != null:
 		nodes.append(main.terrain_mesh_inst)
@@ -557,7 +613,7 @@ func _apply_materials() -> void:
 		if not (n is GeometryInstance3D) or n.has_meta("is_grass"):
 			continue
 		var gi := n as GeometryInstance3D
-		if gi.material_override != null and _eligible(gi.material_override):
+		if gi.material_override != null and _wanted(gi.material_override, only_decals):
 			_swaps.append(["override", gi, 0, gi.material_override])
 			gi.material_override = _winter_material(gi.material_override)
 		var mesh: Mesh = null
@@ -570,7 +626,7 @@ func _apply_materials() -> void:
 			var am := mesh as ArrayMesh
 			for si in am.get_surface_count():
 				var m := am.surface_get_material(si)
-				if m != null and _eligible(m):
+				if m != null and _wanted(m, only_decals):
 					_swaps.append(["surface", am, si, m])
 					am.surface_set_material(si, _winter_material(m))
 

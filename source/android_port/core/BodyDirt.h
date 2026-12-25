@@ -44,6 +44,7 @@ public:
         float waterLine = 0.f;
         float rain = 0.f, snowfall = 0.f;   // 0..1, what of it reaches this vehicle
         float wetRoad = 0.f;                // 0..1
+        float wash = 0.f;                   // 0..1, the lance of a car wash
     };
     void Step(const Actor& a, const Surroundings& around, float dt);
     const std::shared_ptr<const Picture>& Shown() const { return m_shown; }

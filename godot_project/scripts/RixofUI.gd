@@ -118,6 +118,15 @@ static func box_corners(
 	sb.content_margin_bottom = pad_b
 	return sb
 
+## The focus of a see-through button that lies over a card: a frame, so that the card stays visible.
+static func focus_frame() -> StyleBoxFlat:
+	var sb := box(Color.TRANSPARENT, 2, 0, 0, 0, 0)
+	sb.draw_center = false
+	sb.set_border_width_all(2)
+	sb.border_color = COL_ACCENT
+	sb.set_expand_margin_all(5)
+	return sb
+
 static func style_panel(
 	panel: PanelContainer,
 	bg: Color = Color(0.0784, 0.0863, 0.1020, 0.90),

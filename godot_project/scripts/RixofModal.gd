@@ -10,6 +10,7 @@ var header: HBoxContainer
 var close_button: Button
 var ok: Button
 var _return_focus: Control
+var _return_hidden := false      # the focus came from a tap: it comes back as unseen as it was
 
 
 func setup(parent: Node, title: String, extent: Vector2, symbol := "save") -> void:
@@ -20,6 +21,7 @@ func setup(parent: Node, title: String, extent: Vector2, symbol := "save") -> vo
 	parent.add_child(self)
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_return_focus = get_viewport().gui_get_focus_owner()
+	_return_hidden = _return_focus != null and not _return_focus.has_focus(true)
 	get_viewport().gui_release_focus()
 	var center := CenterContainer.new()
 	add_child(center)
@@ -58,7 +60,7 @@ func _on_visibility() -> void:
 	if visible:
 		return
 	if is_instance_valid(_return_focus) and _return_focus.is_visible_in_tree():
-		_return_focus.grab_focus()
+		_return_focus.grab_focus(_return_hidden)
 	dismissed.emit()
 	queue_free()
 

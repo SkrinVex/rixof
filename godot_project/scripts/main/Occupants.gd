@@ -31,6 +31,8 @@ var _body := {}                      # dummy id -> what set_dummy_body was last 
 var _manual := {}                    # dummy id -> true: a driver the player seated while the setting was off
 var _sent := ""
 var _fall := 0.0                     # see fall_share
+var _tilt := Vector2.ZERO
+var _tilt_to := Vector2.ZERO
 var _eye := {}                       # where the eyes of the driver are from the cabin camera, see first_person_eye
 
 
@@ -324,31 +326,51 @@ func _announce(active: int) -> void:
 ## First person: normally the driver camera of the vehicle, or the driver's own eyes when the player chose them or when the
 ## vehicle file seats the driver so that this camera ends up inside the body or the head (motorcycles). That is decided
 ## once, from the driver at rest: a head nodding under braking must not throw the view from one point to the other.
+## Either way the view goes along with his head, see also first_person_tilt.
 func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Dictionary, ai: int) -> Vector3:
+	_tilt_to = Vector2.ZERO
 	for id: int in rigs:
 		var rig: OccupantRig = rigs[id] if is_instance_valid(rigs[id]) else null
 		if rig == null or rig.seat_slot != 0 or rig.actor_idx != ai or rig.get_meta("away", false):
 			continue
 		var axes := Basis(forward.cross(up).normalized(), up, -forward)
 		var d := axes.inverse() * (rig.eye_position() - eye)
+		var look := axes.inverse() * rig.head_axes()
+		var tilt := Vector2(atan2(look.z.y, Vector2(look.z.x, look.z.z).length()), atan2(-look.x.y, look.y.y))
 		var key := [rig.get_instance_id(), _body.get(id)]
 		if _eye.get("key") != key:
-			_eye = {"key": key, "home": d, "now": d, "own": false, "frames": 0}
+			_eye = {"key": key, "home": d, "now": d, "own": false, "frames": 0, "tilt": tilt}
 		if _eye.frames < 6 and not rig.limp:      # a change of seat or height reaches the body a moment later
 			_eye.frames += 1
 			_eye.home = d
 			_eye.now = d
+			_eye.tilt = tilt
 			_eye.own = info(ai).get("found", false) and d.length() < 0.6 and (d.z < 0.01 or d.y > 0.12)
-		if not _eye.own and not driver_eyes or (_eye.home as Vector3).length() > 1.2:
+		if (_eye.home as Vector3).length() > 1.2:
 			return eye
-		# The view goes along with the head: softly and not far while driving, further when a hit throws him into the
-		# belt; a fallen driver: see Main._place_cockpit_camera.
+		# Softly and not far while driving, further and at once when a hit throws him into the belt or the car rolls over; a
+		# fallen driver: see Main._place_cockpit_camera.
 		var home: Vector3 = _eye.home
 		var off := (d - home).length()
-		var sway := (d - home).limit_length(minf(off, 0.05) + maxf(0.0, off - 0.09) * 0.55) if not rig.limp else Vector3.ZERO
-		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-8.0 * main.get_process_delta_time()))
+		var sway := (d - home).limit_length(minf(off, 0.05) + maxf(0.0, off - 0.09) * 0.6)
+		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-lerpf(8.0, 24.0, smoothstep(0.08, 0.2, off)) * main.get_process_delta_time()))
+		var turn: Vector2 = tilt - (_eye.tilt as Vector2)
+		_tilt_to = Vector2(_lean(wrapf(turn.x, -PI, PI)), _lean(wrapf(turn.y, -PI, PI)))
+		if not _eye.own and not driver_eyes:
+			return eye + axes * ((_eye.now as Vector3) - home)
 		return eye + axes * (_eye.now as Vector3) + forward * (0.05 if _eye.own else 0.03)
 	return eye
+
+
+## Small nods of the head are not for the view, they would only make the player sick.
+static func _lean(a: float) -> float:
+	return clampf(a, -0.8, 0.8) * 0.75 * smoothstep(0.08, 0.32, absf(a))
+
+
+## Up and to the right, radians: how far the view turns with the head after first_person_eye.
+func first_person_tilt() -> Vector2:
+	_tilt = _tilt.lerp(_tilt_to, 1.0 - exp(-16.0 * main.get_process_delta_time()))
+	return _tilt
 
 
 ## The driver whose eyes were chosen, once he hangs limp or was thrown out; empty while he sits.

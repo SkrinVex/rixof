@@ -41,6 +41,8 @@ struct GroundWeather
     /// Where the water stands: the same places the shaders draw. amount: puddles or ice
     static float edge(float amount) { return 0.86f - 0.42f * amount; }
     float patch(float x, float z, float amount) const;
+    /// How much rain water stands there. soft: a dirt track, where it stands in the ruts (wet_ruts() in the shaders).
+    float puddle(float x, float z, bool soft) const;
 };
 
 struct collision_tri_t
@@ -148,6 +150,11 @@ public:
         }
         return groundCollision(node, dt);
     }
+    /// A wheel that a fence, a board or its end has got into, with nodes on either side: they press on it like a vice and the
+    /// car cannot leave. The side of the hub is the right one, the walls let the nodes on the other one back.
+    void freeWheel(node_t* const* nodes, int count, const Ogre::Vector3& hub) const;
+    /// The same for the body: a thing it has closed around does not hold it by friction, so the car can be driven off.
+    void loosen(node_t* nodes, int count) const;
     bool nodeCollision(node_t* node, float dt);
 
     /// Appends every enabled post that touches the area (each one once).
@@ -318,6 +325,9 @@ private:
     void initBuiltinDefaultModels();
     void parseIniSection(const std::string& content, const std::string& targetModel = "");
     void hash_add(int cell_x, int cell_z, int value, float h);
+    void findPosts(const std::vector<Ogre::Vector3>& world, const std::vector<uint32_t>& indices, ground_model_t* gm);
+    static int keepSide(int wall, int box, int side);
+    bool wallFace(int wall, Ogre::Vector3& normal, float& offset, float& top) const;
     int  hash_find(int cell_x, int cell_z) const;
     unsigned int hashfunc(unsigned int cellid) const;
 
@@ -333,6 +343,8 @@ private:
     std::vector<std::vector<hash_coll_element_t>> hashtable;
     std::vector<collision_box_t> m_collision_boxes;
     std::vector<collision_tri_t> m_collision_tris;
+    std::vector<static_post_t> m_mesh_posts;                              // upright thin pieces of the meshes
+    std::unordered_map<unsigned int, std::vector<int>> m_mesh_post_cells;
     std::map<Ogre::String, ground_model_t> ground_models;
     Ogre::AxisAlignedBox m_collision_aab;
 };

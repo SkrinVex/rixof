@@ -34,7 +34,7 @@ bool ReadPod(const uint8_t* data, size_t size, size_t& offset, T& outVal)
     return true;
 }
 
-bool ReadSurface(const uint8_t* data, size_t size, size_t& off, bool hasUv2, RawMeshData& outMesh)
+bool ReadSurface(const uint8_t* data, size_t size, size_t& off, bool hasUv2, bool hasColor, RawMeshData& outMesh)
 {
     uint32_t matLen = 0;
     if (!ReadPod(data, size, off, matLen) || off + matLen > size) return false;
@@ -47,7 +47,7 @@ bool ReadSurface(const uint8_t* data, size_t size, size_t& off, bool hasUv2, Raw
     if (!ReadPod(data, size, off, vcount) || !ReadPod(data, size, off, icount)) return false;
 
     const size_t stride = (hasUv2 ? 10 : 8) * sizeof(float);
-    size_t vbytes = static_cast<size_t>(vcount) * stride;
+    size_t vbytes = static_cast<size_t>(vcount) * (stride + (hasColor ? 4 : 0));
     size_t ibytes = static_cast<size_t>(icount) * sizeof(uint32_t);
     if (off + vbytes + ibytes > size) return false;
 
@@ -64,6 +64,12 @@ bool ReadSurface(const uint8_t* data, size_t size, size_t& off, bool hasUv2, Raw
         outMesh.normals[i] = Vector3(f[3], f[4], f[5]);
         outMesh.uvs[i] = Vector2(f[6], f[7]);
         if (hasUv2) outMesh.uvs2[i] = Vector2(f[8], f[9]);
+    }
+    if (hasColor)
+    {
+        outMesh.colors.resize(vcount);
+        if (vcount > 0) std::memcpy(outMesh.colors.data(), data + off, static_cast<size_t>(vcount) * 4);
+        off += static_cast<size_t>(vcount) * 4;
     }
 
     outMesh.indices.resize(icount);
@@ -84,13 +90,13 @@ bool RoR::ParseRorMeshMulti(const uint8_t* data, size_t size, std::vector<RawMes
     if (!data || size < 12 || std::memcmp(data, "RORM", 4) != 0) return false;
     size_t off = 4;
     uint32_t version, count = 1;
-    if (!ReadPod(data, size, off, version) || version < 1 || version > 3) return false;
-    if (version == 3 && !ReadPod(data, size, off, count)) return false;
+    if (!ReadPod(data, size, off, version) || version < 1 || version > 4) return false;
+    if (version >= 3 && !ReadPod(data, size, off, count)) return false;
     std::vector<RawMeshData> decoded;
     for (uint32_t i = 0; i < count; ++i)
     {
         RawMeshData surface;
-        if (!ReadSurface(data, size, off, version == 2, surface)) return false;
+        if (!ReadSurface(data, size, off, version == 2, version == 4, surface)) return false;
         if (surface.IsValid()) decoded.push_back(std::move(surface));
     }
     surfaces.swap(decoded);

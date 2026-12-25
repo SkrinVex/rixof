@@ -179,6 +179,7 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
             mud = std::max(0.f, mud - (0.25f + 0.25f * std::min(tread, 6.f)) * dt);
             white = std::max(0.f, white - 2.f * dt);
         }
+        if (around.wash > 0.f) { mud = std::max(0.f, mud - 0.28f * around.wash * dt); white = std::max(0.f, white - 0.8f * around.wash * dt); }
         if (around.wetRoad > 0.f && muddy <= 0.f) mud = std::max(0.f, mud - (0.002f + 0.0025f * std::min(tread, 16.f)) * around.wetRoad * dt);
         const float pace = std::max(tread, std::hypot(vel.x, vel.z));
         if (pace > 1.f && (muddy > 0.f || snowy > 0.f))
@@ -267,6 +268,13 @@ void BodyDirt::Step(const Actor& a, const Surroundings& around, float dt)
                     else if (speed > 1.f && high < 2.6f) wash = 0.16f * std::min(speed, 6.f) * (1.f - high / 3.4f);
                     mud -= wash * dt;
                     white -= 2.5f * wash * dt;
+                }
+                if (around.wash > 0.f)
+                {
+                    // From the top down: what runs off the roof still has the sills before it.
+                    const float high = static_cast<float>(j) / m_ny;
+                    mud -= (0.12f + 0.28f * high + 0.10f * mud) * around.wash * dt;
+                    white -= (0.35f + 0.6f * high) * around.wash * dt;
                 }
                 mud = std::max(0.f, mud);
                 white = std::max(0.f, white);

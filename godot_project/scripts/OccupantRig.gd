@@ -21,6 +21,7 @@ var limp := false
 var _bone := {}
 var _blink := {}                   # blend shape name -> index
 var _blink_t := 2.0
+var _head_axes := Basis.IDENTITY
 var _hand_world := {}              # where each hand ended up, for smooth hand-overs
 
 
@@ -117,6 +118,11 @@ func eye_position() -> Vector3:
 	return h * Vector3(0.0, 0.09, 0.09)
 
 
+## The head in the world: x to its right, y up, z where the face looks.
+func head_axes() -> Basis:
+	return _head_axes
+
+
 func hand_position(s: String) -> Transform3D:
 	return _hand_world.get(s, Transform3D.IDENTITY)
 
@@ -143,8 +149,12 @@ func apply_state(state: Dictionary) -> void:
 		if head_mesh != null and _head_visible:
 			head_mesh.cast_shadow = shadow
 
+	# A hit tears hands off the wheel and feet off the pedals; they follow the nodes until the person has a hold again.
+	var off: Vector2 = state.get("hands_off", Vector2.ZERO)
+	var loose_feet := smoothstep(0.25, 0.7, float(state.get("shock", 0.0)))
 	var head_up: Vector3 = state.get("head_up", Vector3.UP)
 	var head_fwd: Vector3 = state.get("head_fwd", Vector3.FORWARD)
+	_head_axes = Basis(head_fwd.cross(head_up), head_up, head_fwd)
 	var up := (pts[1] - pts[0]).normalized()
 	var fwd := ((pts[8] + pts[10]) * 0.5 - pts[0]).slide(up)
 	fwd = fwd.normalized() if fwd.length() > 0.1 else head_fwd
@@ -161,6 +171,7 @@ func apply_state(state: Dictionary) -> void:
 	if twist != 0.0 and not limp:
 		for b: String in ["spine.002", "spine.003"]:      # both stand along the back, so their own Y is the axis
 			_skel.set_bone_pose_rotation(_bone[b], _skel.get_bone_pose_rotation(_bone[b]) * Quaternion(Vector3.UP, twist * 0.5))
+		_lean_to_grips(inv)
 	_aim_bone_y(_bone["neck"], p[3] - p[2], 0.5)
 	_orient_bone_yz(_bone["head"], inv.basis * head_up, inv.basis * head_fwd)
 	if not is_human and not _head_visible:
@@ -174,23 +185,39 @@ func apply_state(state: Dictionary) -> void:
 		if limp:
 			knee_pole = p[8 + o] - (p[0] + p[9 + o]) * 0.5
 		var foot: Array = feet.get(s, []) if not limp else []
-		_two_bone("thigh." + s, "shin." + s, "foot." + s, inv * (foot[0] as Vector3) if not foot.is_empty() else p[9 + o] + inv.basis * (up * 0.06 if not limp else Vector3.ZERO), knee_pole)
+		var ankle := p[9 + o] + inv.basis * (up * 0.06 if not limp else Vector3.ZERO)
+		if not foot.is_empty():
+			ankle = (inv * (foot[0] as Vector3)).lerp(ankle, loose_feet)
+		_two_bone("thigh." + s, "shin." + s, "foot." + s, ankle, knee_pole)
 		if not limp:
 			_aim_bone_y(_bone["foot." + s], inv.basis * (foot[1] as Vector3) if not foot.is_empty() else Vector3(0.12 * left, -0.35, 1.0))
 		var elbow_pole := Vector3(left * elbow_out, -1.0, -0.25)
 		var g: Variant = null if limp else grips.get(s)
 		if g is StringName:
 			g = knee_grip(s)
-		if g == null:
-			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, p[5 + o], elbow_pole if not limp else p[4 + o] - (p[1] + p[5 + o]) * 0.5)
+		var free := smoothstep(0.0, 1.0, off.x if s == "L" else off.y) if g != null else 1.0
+		if free > 0.0:
+			var at := p[5 + o]
+			var hanging := p[4 + o] - (p[1] + p[5 + o]) * 0.5
+			var grip: Transform3D = inv * (g as Transform3D) if g != null else Transform3D.IDENTITY
+			if g != null:
+				at = grip.origin.lerp(at, free)
+				hanging = elbow_pole.normalized().lerp(hanging.normalized(), free)
+			elif not limp and off == Vector2.ZERO:
+				hanging = elbow_pole
+			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, at, hanging)
 			_aim_bone_y(_bone["hand." + s], p[5 + o] - p[4 + o], 0.5)
+			var pose := _skel.get_bone_global_pose(_bone["hand." + s])
+			if g != null and free < 1.0:
+				_set_global(_bone["hand." + s], grip.basis.orthonormalized().slerp(pose.basis.orthonormalized(), free))
+			_hand_world[s] = (to_world * Transform3D(pose.basis.orthonormalized(), pose.origin)).orthonormalized()
 		else:
 			var local: Transform3D = inv * (g as Transform3D)
 			_reach("shoulder." + s, "upper_arm." + s, "forearm." + s, "hand." + s, local.origin)
 			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, local.origin, elbow_pole)
 			_set_global(_bone["hand." + s], local.basis.orthonormalized())
 			_hand_world[s] = g
-		_curl(s, 0.15 if limp else float(finger_curl[s]))
+		_curl(s, lerpf(float(finger_curl[s]), 0.15 if limp else 0.22, free))
 
 
 ## Two bones to a target, the joint bends towards the pole. Out of reach: a straight limb.
@@ -206,6 +233,39 @@ func _two_bone(a: String, b: String, tip: String, target: Vector3, pole: Vector3
 	var joint := from + n * x + side * sqrt(maxf(0.0, l1 * l1 - x * x))
 	_aim_bone_y(_bone[a], joint - from)
 	_aim_bone_y(_bone[b], from + n * r - joint)
+
+
+## A handlebar turned far takes one grip out of reach: the rider slides forward and leans after it, as far as the arm is short.
+func _lean_to_grips(inv: Transform3D) -> void:
+	var spine: int = _bone["spine.001"]
+	var hips: int = _skel.get_bone_parent(spine)
+	var left := 0.6                                       # radians, never further
+	var slide := 0.08                                     # m
+	for i in 8:
+		var short := 0.0
+		var after := Vector3.ZERO
+		var high := 1.0
+		for s: String in ["L", "R"]:
+			if not grips.get(s) is Transform3D:
+				continue
+			var arm := _skel.get_bone_global_pose(_bone["upper_arm." + s]).origin
+			var to := inv * (grips[s] as Transform3D).origin - arm
+			var length: float = (_skel.get_bone_rest(_bone["forearm." + s]).origin.length() + _skel.get_bone_rest(_bone["hand." + s]).origin.length()) * 0.985
+			var d := to.length() - length
+			if d > short:
+				short = d
+				after = Vector3(to.x, 0.0, to.z)
+				high = arm.distance_to(_skel.get_bone_global_pose(spine).origin)
+		if short <= 0.001 or after.length() < 0.1:
+			return
+		var on := minf(short * 0.4, slide)
+		slide -= on
+		var at := _skel.get_bone_global_pose(hips)
+		at.origin.z += on
+		_skel.set_bone_global_pose(hips, at)
+		var angle := minf((short - on) / high, left)
+		left -= angle
+		_set_global(spine, Basis(Vector3.UP.cross(after.normalized()), angle) * _skel.get_bone_global_pose(spine).basis.orthonormalized())
 
 
 ## A grip just out of reach: the shoulder goes after it, a few centimetres like a real one.

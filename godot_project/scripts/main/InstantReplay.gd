@@ -368,6 +368,7 @@ func open() -> void:
 	main.pause_panel.hide()
 	main.get_viewport().gui_release_focus()
 	_hide(main.tire_effects)
+	main.map_places.hush()
 	_effects_view = preload("res://scripts/TireEffects.gd").new()
 	main.effects_root.add_child(_effects_view)
 	_effects_view.set_skid_quality(main.tire_effects.skid_quality)

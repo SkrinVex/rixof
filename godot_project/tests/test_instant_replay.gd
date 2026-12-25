@@ -75,8 +75,10 @@ func _run() -> void:
 		check(first.distance_to(viewer._center) > 0.2 and first_mesh.distance_to(mesh.global_position) > 0.2, "Scrubbing moves actual mesh")
 		check(before == sim.capture_world(1), "Seek leaves live world byte-identical")
 		var driver: Dictionary = game._dummy_cached_states[0] if game._dummy_cached_states.size() == 1 else {}
-		check(driver.get("seat_slot") == 0 and driver.has("frame") and driver.has("steer")
-			and game.occupants._hands[int(driver.id)].source == {"L": "wheel", "R": "wheel"}, "The driver holds the wheel in the replay")
+		# With the long run the car ends up in a wall at 90 km/h, that knocks him out.
+		var grip := "" if driver.get("hands_off", Vector2.ZERO) == Vector2.ONE else "wheel"
+		check(driver.get("seat_slot") == 0 and driver.has("frame") and driver.has("steer") and (grip == "wheel" or lite)
+			and game.occupants._hands[int(driver.id)].source == {"L": grip, "R": grip}, "The driver holds the wheel in the replay")
 		viewer.toggle()
 		check(viewer.playing and viewer.cursor == 0.0, "Restart from end")
 		viewer._change_speed()

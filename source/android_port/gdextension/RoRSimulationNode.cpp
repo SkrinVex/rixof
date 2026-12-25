@@ -133,6 +133,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_washer_jets_for", "actor_idx"), &RoRSimulationNode::get_washer_jets_for);
     ClassDB::bind_method(D_METHOD("set_wipers_for", "actor_idx", "mode"), &RoRSimulationNode::set_wipers_for);
     ClassDB::bind_method(D_METHOD("wash_windscreen_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_windscreen_for);
+    ClassDB::bind_method(D_METHOD("wash_vehicle_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_vehicle_for);
+    ClassDB::bind_method(D_METHOD("is_washed_for", "actor_idx"), &RoRSimulationNode::is_washed_for);
     ClassDB::bind_method(D_METHOD("get_cabin_for", "actor_idx"), &RoRSimulationNode::get_cabin_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
@@ -989,6 +991,21 @@ void RoRSimulationNode::wash_windscreen_for(int actor_idx, double seconds)
     if (a && a->ar_windscreen) a->ar_windscreen->Wash(static_cast<float>(std::clamp(seconds, 0.0, 5.0)));
 }
 
+/// The car wash: takes mud and snow off the whole vehicle in some six seconds.
+void RoRSimulationNode::wash_vehicle_for(int actor_idx, double seconds)
+{
+    sync_step();
+    if (auto* a = m_world.GetActorAt(actor_idx)) a->ar_wash = static_cast<float>(std::clamp(seconds, 0.0, 30.0));
+}
+
+bool RoRSimulationNode::is_washed_for(int actor_idx) const
+{
+    sync_step();
+    if (const auto* view = replay_view(actor_idx)) return view->washed;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_wash > 0.f;
+}
+
 /// Where it is dry: a box around the seats, in front closed by the plane of the windscreen. Empty for what has no cabin.
 Dictionary RoRSimulationNode::get_cabin_for(int actor_idx) const
 {
@@ -1284,7 +1301,9 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
         const int64_t mat_id = static_cast<int64_t>(d.get("mat_id", 0));
         const bool cast_sh = static_cast<bool>(d.get("cast_shadow", false));
         // Optional flat colour of the entry, written into the vertices: untextured materials share one batch.
-        const bool has_color = d.has("color");
+        // "vertex_colors": those of the mesh itself (light that was baked into it).
+        const bool own_colors = static_cast<bool>(d.get("vertex_colors", false));
+        const bool has_color = own_colors || d.has("color");
         const Color color = d.get("color", Color());
 
         Array arrays = am->surface_get_arrays(surf);
@@ -1298,6 +1317,9 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
         PackedVector2Array src_uv = arrays[Mesh::ARRAY_TEX_UV];
         PackedVector2Array src_uv2 = arrays[Mesh::ARRAY_TEX_UV2];
         PackedInt32Array src_idx = arrays[Mesh::ARRAY_INDEX];
+        PackedColorArray src_col;
+        if (own_colors) src_col = arrays[Mesh::ARRAY_COLOR];
+        const Color* colp = src_col.size() == nv ? src_col.ptr() : nullptr;
 
         const bool has_n = (src_n.size() == nv);
         const bool has_uv = (src_uv.size() == nv);
@@ -1396,7 +1418,7 @@ Array RoRSimulationNode::build_spatial_super_batches(const Array& entries, doubl
                 if (has_uv2)
                     acc.uv2s.push_back(uv2p[ii[k]]);
                 if (has_color)
-                    acc.colors.push_back(color);
+                    acc.colors.push_back(colp ? colp[ii[k]] : own_colors ? Color(1, 1, 1) : color);
             }
         }
     }
@@ -2160,6 +2182,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 view.dirt_pose = dirt_pose(*a, a->ar_dirt ? *a->ar_dirt : RoR::BodyDirt(*a));
                 view.dirt = dirt_picture(*picture);
             }
+            view.washed = sample.looks.washed;
             view.cabin = get_cabin_for(i);
             if (a->ar_windscreen)
             {
@@ -2271,6 +2294,9 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
         d["actor_idx"] = host;
         d["ejected"] = dm.ejected;
         d["ragdoll_in_cabin"] = dm.ragdoll;
+        auto mix = [&](int i) { return dm.loose[i] + float(cursor.fraction) * (r.loose[i] - dm.loose[i]); };
+        d["hands_off"] = Vector2(mix(0), mix(1));
+        d["shock"] = static_cast<double>(mix(2));
         d["head_fwd"] = interpolate(dm.forward, r.forward);
         d["head_up"] = interpolate(dm.up, r.up);
         PackedVector3Array pts;
@@ -2989,7 +3015,7 @@ Ref<ArrayMesh> RoRSimulationNode::build_multi_surface_mesh(const std::vector<RoR
             pw[i] = Vector3(sub.positions[si].x, sub.positions[si].y, sub.positions[si].z);
             nw[i] = (si < sub.normals.size()) ? Vector3(sub.normals[si].x, sub.normals[si].y, sub.normals[si].z) : Vector3(0, 1, 0);
             uw[i] = (si < sub.uvs.size()) ? Vector2(sub.uvs[si].x, sub.uvs[si].y) : Vector2(0, 0);
-            cw[i] = Color(0.0f, 0.0f, 0.0f, 1.0f);
+            cw[i] = si < sub.colors.size() ? Color::hex(__builtin_bswap32(sub.colors[si])) : Color(0.0f, 0.0f, 0.0f, 1.0f);
         }
         for (int64_t i = 0; i + 2 < icount; i += 3)
         {
@@ -6115,6 +6141,7 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
 
     // Wheel order is mod-defined. Use the complete wheelbase, including
     // airborne wheels, so lifting one axle cannot flip front and rear.
+    const RoR::GroundWeather* weather = m_world.GetCollisions() && !m_world.IsWinterMode() ? &m_world.GetCollisions()->weather() : nullptr;
     const Ogre::Vector3 forward = a->GetDirection();
     float front = -1.e9f, rear = 1.e9f;
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
@@ -6205,6 +6232,11 @@ Array RoRSimulationNode::get_wheel_contacts_for(int actor_idx) const
             ? Color(lastGm->fx_colour.r, lastGm->fx_colour.g, lastGm->fx_colour.b, 1.0f)
             : Color(0.75f, 0.65f, 0.50f, 1.0f);
         d["gm_name"] = lastGm ? String(lastGm->name) : String("asphalt");
+        if (weather && weather->active())
+        {
+            d["wet"] = static_cast<double>(weather->wet);
+            d["puddle"] = static_cast<double>(weather->puddle(cPos.x, cPos.z, lastGm && lastGm->fx_type != RoR::Collisions::FX_HARD));
+        }
         out.append(d);
     }
     return out;
@@ -8738,6 +8770,8 @@ Array RoRSimulationNode::get_dummy_states() const
         d["peak_g"] = static_cast<double>(dm.peakImpactG);
         d["hardest_hit"] = static_cast<double>(dm.hardestHit);
         d["daze"] = static_cast<double>(dm.daze);
+        d["shock"] = static_cast<double>(dm.shock);
+        d["hands_off"] = Vector2(dm.handOff[0], dm.handOff[1]);
         d["head_pos"] = Vector3(dm.headPos.x, dm.headPos.y, dm.headPos.z);
         d["head_fwd"] = Vector3(dm.headFwd.x, dm.headFwd.y, dm.headFwd.z);
         d["head_up"] = Vector3(dm.headUp.x, dm.headUp.y, dm.headUp.z);

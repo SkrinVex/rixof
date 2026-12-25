@@ -56,5 +56,6 @@ func _draw() -> void:
 
 	if not is_pressed and not label_text.is_empty():
 		var font := RixofUI.mono_bold_font()
-		var tw := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x
-		draw_string(font, c + Vector2(-tw * 0.5, 5.0), label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, RixofUI.COL_TEXT)
+		var said: String = {"WALK": Loc.t("WALK", "ИДТИ"), "FLY": Loc.t("FLY", "ЛЕТЕТЬ"), "MOVE": Loc.t("MOVE", "ДВИГАТЬ")}.get(label_text, label_text)
+		var tw := font.get_string_size(said, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x
+		draw_string(font, c + Vector2(-tw * 0.5, 5.0), said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, RixofUI.COL_TEXT)

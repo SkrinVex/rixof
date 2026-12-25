@@ -188,6 +188,8 @@ func _discover_catalogs() -> void:
 			"ground_map_size": m.get("ground_map_size", [0, 0]),
 			"ground_palette": m.get("ground_palette", []),
 			"mud": m.get("mud", null),
+			"car_wash": m.get("car_wash", []),
+			"lamps": m.get("lamps", []),
 			"terrain_splat": m.get("terrain_splat", {}),
 			"grass_layers": m.get("grass_layers", []),
 			"map_bounds": m.get("map_bounds", []),
@@ -462,6 +464,7 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 	var click_btn := Button.new()
 	click_btn.name = "CardClickBtn"
 	click_btn.flat = true
+	click_btn.add_theme_stylebox_override("focus", RixofUI.focus_frame())
 	click_btn.disabled = is_disabled
 	click_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE if is_disabled else Control.MOUSE_FILTER_PASS
 	click_btn.set_anchors_preset(Control.PRESET_FULL_RECT)

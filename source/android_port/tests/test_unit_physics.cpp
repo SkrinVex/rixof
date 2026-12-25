@@ -610,6 +610,88 @@ static void test_vehicle_mesh_with_second_uv_channel()
     assert(surfaces.empty());
 }
 
+static void test_static_mesh_colors()
+{
+    std::vector<uint8_t> bytes;
+    auto append = [&](const auto& value) {
+        const auto* p = reinterpret_cast<const uint8_t*>(&value);
+        bytes.insert(bytes.end(), p, p + sizeof(value));
+    };
+    bytes.insert(bytes.end(), {'R', 'O', 'R', 'M'});
+    append(uint32_t{4});
+    append(uint32_t{2});
+    for (uint32_t s = 0; s < 2; ++s)
+    {
+        append(uint32_t{1}); bytes.push_back(static_cast<uint8_t>('a' + s));
+        append(uint32_t{3}); append(uint32_t{3});
+        for (int i = 0; i < 3; ++i)
+        {
+            const float vertex[] = {float(i), float(s), 0, 0, 1, 0, 0, 0};
+            append(vertex);
+        }
+        const uint32_t colors[] = {0xff102030u + s, 0xff405060u, 0xff708090u}, indices[] = {0, 1, 2};
+        append(colors);
+        append(indices);
+    }
+    std::vector<RawMeshData> surfaces;
+    assert(ParseRorMeshMulti(bytes.data(), bytes.size(), surfaces));
+    assert(surfaces.size() == 2 && surfaces[1].materialName == "b");
+    assert(surfaces[1].colors.size() == 3 && surfaces[1].colors[0] == 0xff102031u && surfaces[1].positions[2].y == 1.f);
+    assert(!ParseRorMeshMulti(bytes.data(), bytes.size() - 1, surfaces));
+}
+
+/// Boards of a fence: 2.7 cm of wood with two faces.
+static void test_thin_board_is_no_magnet()
+{
+    Collisions yard(Vector3(50, 50, 50));
+    const float x0 = 10.f, x1 = 10.027f;
+    auto face = [&](float x, bool toMinusX) {
+        const Vector3 a(x, 0, 5), b(x, 2, 5), c(x, 0, 15), d(x, 2, 15);
+        if (toMinusX) { yard.addCollisionTri(a, c, b); yard.addCollisionTri(b, c, d); }
+        else { yard.addCollisionTri(a, b, c); yard.addCollisionTri(b, d, c); }
+    };
+    face(x0, true);
+    face(x1, false);
+    const float dt = 0.0005f;
+    auto push = [&](node_t& node) {
+        node.Forces = Vector3(0, 0, 0);
+        yard.nodeCollision(&node, dt);
+        return node.Forces;
+    };
+    for (float side : {-1.f, 1.f})
+        for (float away : {0.02f, 0.06f, 0.10f, 0.13f})
+        {
+            node_t node{};
+            node.mass = 20.f; node.friction_coef = 1.f; node.nd_wall = -1;
+            node.AbsPosition = Vector3(side < 0.f ? x0 - away : x1 + away, 1.f, 10.f);
+            node.Velocity = Vector3(side * 1.0f, 0, 0);         // leaves
+            assert(push(node).x * side >= -1e-3f);              // and nothing holds it back
+            Vector3 n; float depth = 0.f; ground_model_t* gm = nullptr;
+            if (yard.queryPointCollision(node.AbsPosition, 0.2f, n, depth, gm)) assert(n.x * side > 0.7f && depth < 0.2f);
+        }
+    // Driven against it a node stops, and it gets out the way it came.
+    for (float speed : {1.f, 6.f, 15.f})
+    {
+        node_t node{};
+        node.mass = 20.f; node.friction_coef = 1.f; node.nd_wall = -1;
+        node.AbsPosition = Vector3(x0 - 0.3f, 1.f, 10.f);
+        node.Velocity = Vector3(speed, 0, 0);
+        auto run = [&](float force, float seconds) {
+            for (float t = 0.f; t < seconds; t += dt)
+            {
+                const Vector3 f = push(node) + Vector3(force, 0, 0);
+                node.Velocity += f * (dt / node.mass);
+                node.Velocity.y = node.Velocity.z = 0.f;
+                node.AbsPosition += node.Velocity * dt;
+            }
+        };
+        run(4000.f, 0.6f);
+        assert(node.AbsPosition.x < x1);
+        run(-4000.f, 0.3f);
+        assert(node.AbsPosition.x < x0 - 0.2f);
+    }
+}
+
 static void test_sideways_contact_on_solid_road()
 {
     Collisions road(Vector3(50, 50, 50));
@@ -1160,6 +1242,8 @@ int main()
     test_deep_snow_field();
     test_tyre_compounds();
     test_tyre_load_sensitivity();
+    test_static_mesh_colors();
+    test_thin_board_is_no_magnet();
     test_sideways_contact_on_solid_road();
     test_shocks_and_hydros();
     test_engine_and_differentials();

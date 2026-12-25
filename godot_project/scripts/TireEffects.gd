@@ -68,6 +68,8 @@ const CLOD_MAX_BY_Q: Array = [0, 70, 150, 240, 240]
 var _coolant_batch: MultiMesh
 var _coolant_inst: MultiMeshInstance3D
 var mud_near := false      # the map has soft mud
+var pool := Callable()     # MudField.water_over() of a map with water standing in the mud
+var spray := WaterSpray.new()
 var _coolant_drops: Array = []
 var _coolant_acc_by_actor := {}
 var _flame_batch: MultiMesh
@@ -193,6 +195,8 @@ func _ready() -> void:
 	_flame_batch.instance_count = MAX_FLAMES
 	_flame_batch.visible_instance_count = 0
 
+	add_child(spray)
+
 	_fire_light = OmniLight3D.new()
 	_fire_light.name = "VehicleFireLight"
 	_fire_light.light_color = Color(1.0, 0.52, 0.14)
@@ -238,6 +242,7 @@ func set_skid_quality(q: int) -> void:
 func set_smoke_quality(q: int) -> void:
 	smoke_quality = clampi(q, 0, SMOKE_ULTRA)
 	_aux_quality = mini(smoke_quality, 3)
+	spray.set_quality(smoke_quality)
 	_road_acc = 0.0
 	_road_next = 0
 	_smoke_spawn_acc = 0.0
@@ -308,6 +313,7 @@ func clear_all() -> void:
 	_puddle_active_by_key.clear()
 	if _puddle_batch: _puddle_batch.visible_instance_count = 0
 	if _puddle_inst: _puddle_inst.visible = false
+	spray.clear()
 	_clods.clear()
 	_clod_acc.clear()
 	if _clod_batch: _clod_batch.visible_instance_count = 0
@@ -377,6 +383,8 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 				_throw_mud(ai, mud, delta, max_smoke)
 			for c in contacts:
 				var wi: int = int(c.get("wheel_idx", 0))
+				if smoke_quality > 0:
+					_splash("%d:%d" % [ai, wi], c, delta)
 				if wi * 8 < mud.size() and mud[wi * 8] > 0.03:
 					continue       # its rut is in the mud itself
 				var pos: Vector3 = c.get("pos", Vector3.ZERO)
@@ -633,12 +641,45 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	if max_fire_int > 0.02:
 		_note(ReplayEffects.Kind.FIRE, {"int": max_fire_int, "pos": fire_light_pos})
+	_flush_spray()
 	_update_flames(delta, max_fire_int, fire_light_pos)
 	_update_coolant_drops(delta)
 	_update_clods(delta, sim_node)
 	_update_smoke_puffs(delta)
 	_update_sparks(delta)
 	_update_debris(delta, sim_node)
+
+## Water under a wheel: rain that stands in the hollows of the road, or a pool in the mud.
+func _splash(key: String, c: Dictionary, delta: float) -> void:
+	var water := float(c.get("puddle", 0.0))
+	var hard := int(c.get("fx_type", 1)) == 1
+	var name_: String = c.get("gm_name", "")
+	var tint := WaterSpray.CLEAR_WATER if hard else WaterSpray.MUDDY_WATER
+	if "grass" in name_:
+		water *= 0.4       # it soaks in
+	var deep: float = pool.call(c.pos) if pool.is_valid() else 0.0
+	if deep > 0.015:
+		water = maxf(water, clampf(deep / 0.12, 0.25, 1.0))
+		tint = WaterSpray.MUDDY_WATER
+		c = c.duplicate()
+		c.pos.y += deep
+	elif "snow" in name_ or "ice" in name_:
+		return
+	var eye := get_viewport().get_camera_3d()
+	if eye != null and eye.global_position.distance_squared_to(c.pos) > WaterSpray.FAR * WaterSpray.FAR:
+		return
+	spray.wheel(key, c, water, float(c.get("wet", 0.0)) * (1.0 if hard else 0.0), tint, delta)
+
+
+## Draws the water born in this frame and writes it down.
+func _flush_spray() -> void:
+	spray.show_at(_track_time)
+	if spray.fresh.is_empty():
+		return
+	var pieces := spray.flush()
+	_note(ReplayEffects.Kind.SPLASH, {"pieces": pieces})
+	spray.put(pieces, _track_time)
+
 
 ## Clods off the tread, eight numbers per wheel from get_wheel_mud_for(); a wheel that spins throws far more than one that rolls.
 func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) -> void:
@@ -1337,6 +1378,7 @@ func play(rec: ReplayEffects, time: float, sim_node: RoRSimulationNode) -> void:
 		from = time - CATCH_UP
 		_start_over(rec, from, time, sim_node)
 	_track_time = time
+	spray.show_at(time)
 	_track_material.set_shader_parameter("elapsed", time)
 	_puddle_material.set_shader_parameter("elapsed", time)
 	while _next[1] < rec.skids.size() and rec.skids[_next[1]][0] <= time and _tracks.instance_count > 0:
@@ -1356,7 +1398,10 @@ func play(rec: ReplayEffects, time: float, sim_node: RoRSimulationNode) -> void:
 		t += step
 		_quiet = time - t > 0.00001
 		while _next[0] < rec.events.size() and rec.events[_next[0]][0] <= t + 0.00001:
-			_bring_back(rec.events[_next[0]][1], rec.events[_next[0]][2].duplicate())
+			if rec.events[_next[0]][1] == ReplayEffects.Kind.SPLASH:
+				spray.put(rec.events[_next[0]][2].pieces, rec.events[_next[0]][0])
+			else:
+				_bring_back(rec.events[_next[0]][1], rec.events[_next[0]][2].duplicate())
 			_next[0] += 1
 		while _next[3] < rec.shards.size() and rec.shards[_next[3]][0] <= t + 0.00001:
 			if _debris_batch.instance_count > 0:
@@ -1371,6 +1416,7 @@ func play(rec: ReplayEffects, time: float, sim_node: RoRSimulationNode) -> void:
 		_update_debris(step, sim_node)
 		if not _quiet:
 			break
+	spray.show_at(time)
 	_played = time
 
 
