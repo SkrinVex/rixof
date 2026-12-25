@@ -78,6 +78,7 @@ func _run() -> void:
 	exhausts()
 	await cameras()
 	doors()
+	hits()
 	fallen()
 	mod_archive()
 	print("FAILED %d" % failures if failures else "ALL PASSED")
@@ -238,6 +239,7 @@ func cameras() -> void:
 func doors() -> void:
 	for open: bool in [false, true]:
 		var out := false
+		var awake := true
 		for lift: float in [2.0, 2.4, 2.6]:
 			load_car("kurogane_e36_street.truck")
 			if open:
@@ -264,7 +266,57 @@ func doors() -> void:
 					sim.clear_node_grab()
 				settle(33)
 				out = out or person().get("ejected", false)
+				awake = awake and not person().ragdoll_in_cabin
 		check(out == open, "Rolled over with the doors %s: the driver is %s" % ["open" if open else "shut", "out" if out else "in"])
+		if not open:
+			check(awake and hands().source.L == "wheel", "Rolled over with the doors shut: he hangs in the belt and holds on")
+
+
+## Takes the car to this speed and puts a wall in its way.
+func into_wall(kmh: float) -> void:
+	var dir := sim.get_vehicle_direction().normalized()
+	sim.set_ignition_contact(true)
+	sim.set_engine_running(true)
+	sim.set_parking_brake(false)
+	sim.set_gearbox_mode(0)
+	var was := sim.get_vehicle_position()
+	var v := 0.0
+	for i in 1500:
+		sim.set_throttle(clampf((kmh / 3.6 - v) * 0.8 + 0.12, 0.0, 1.0))
+		settle(33)
+		var at := sim.get_vehicle_position()
+		v = (at - was).dot(dir) / 0.0165
+		was = at
+		if v > kmh / 3.6 * 0.98:
+			break
+	sim.set_throttle(0.0)
+	sim.add_terrain_collision_box(was + dir * (4.0 + v * 0.3), Vector3(0, rad_to_deg(atan2(dir.x, dir.z)), 0), Vector3(-6, -1, -0.5), Vector3(6, 2, 0.5), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+
+
+## A knock throws the driver into the belt and he sits up again; he is senseless only after a crash nobody walks away from,
+## and stays in his seat even then.
+func hits() -> void:
+	for kmh: float in [15.0, 45.0, 95.0]:
+		load_car("kurogane_f82_street.truck")
+		sim.load_custom_terrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
+		settle(300)
+		var seen := func(node: int) -> Vector3: return (person().frame as Transform3D).affine_inverse() * (person().nodes[node] as Vector3)
+		var hips: Vector3 = seen.call(0)
+		var head: Vector3 = seen.call(3)
+		into_wall(kmh)
+		var far := 0.0
+		var hips_far := 0.0
+		for i in 420:
+			settle(33)
+			far = maxf(far, head.distance_to(seen.call(3)))
+			hips_far = maxf(hips_far, hips.distance_to(seen.call(0)))
+		var st := person()
+		var out := kmh > 90.0
+		check(st.hardest_hit > kmh / 3.6 * 0.6 and st.ragdoll_in_cabin == out and not st.ejected, "A wall at %.0f km/h: the driver is %s (hit %.1f)" % [kmh, "senseless" if st.ragdoll_in_cabin else "awake", st.hardest_hit])
+		check(far > (0.05 if kmh < 20.0 else 0.2) and far < 0.55, "The hit throws his head forward, %.2f m" % far)
+		check(hips_far < 0.1, "The belt holds him in the seat: %.2f m" % hips_far)
+		if not out:
+			check(head.distance_to(seen.call(3)) < 0.03 and st.daze < 0.05 and hands().source.L == "wheel", "Then he sits up straight again, hands on the wheel (%.3f m)" % head.distance_to(seen.call(3)))
 
 
 ## The eyes of the driver go with him when he hangs limp or flies out; the cabin camera stays, and so does the seat after a reset.
@@ -276,13 +328,13 @@ func fallen() -> void:
 		cams.select({"mode": Main.View.COCKPIT, "index": 0, "eyes": true})
 		sim.set_dummy_stay_in_cabin(id, not thrown)
 		var dir := sim.get_vehicle_direction().normalized()
-		var wall: Vector3 = sim.get_vehicle_position() + dir * 60.0
+		var wall: Vector3 = sim.get_vehicle_position() + dir * (60.0 if thrown else 170.0)
 		sim.add_terrain_collision_box(wall, Vector3(0, rad_to_deg(atan2(dir.x, dir.z)), 0), Vector3(-6, -1, -0.5), Vector3(6, 2, 0.5), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
 		sim.set_ignition_contact(true)
 		sim.set_engine_running(true)
 		sim.set_parking_brake(false)
 		sim.set_gearbox_mode(0)
-		for i in 700:
+		for i in 1000:
 			sim.set_throttle(1.0)
 			settle(33)
 			if person().ejected or person().ragdoll_in_cabin:

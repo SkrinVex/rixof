@@ -553,6 +553,20 @@ void LookForOpenDoors(CrashDummy& dummy, const Actor& actor, const LiveActorFram
     }
 }
 
+// On the side or the roof with a door open beside him: the belt lets go.
+bool FallsToDoor(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, float batchDt)
+{
+    dummy.doorLookTimer -= batchDt;
+    if (dummy.overTimer > 0.25f && !dummy.loose && dummy.doorLookTimer <= 0.0f)
+    {
+        dummy.doorLookTimer = 0.15f;
+        dummy.doorOpen[0] = dummy.doorOpen[1] = false;
+        LookForOpenDoors(dummy, actor, f);
+        dummy.loose = dummy.doorOpen[0] || dummy.doorOpen[1];
+    }
+    return dummy.loose;
+}
+
 void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
 {
     const LiveActorFrame initF = TurnToSeat(ComputeCanonicalInitFrame(actor), dummy);
@@ -613,41 +627,70 @@ void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
     }
 }
 
-void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
+enum class SeatHold { BELT, NO_BELT, HANDLEBAR };
+
+SeatHold HoldOfSeat(const CrashDummy& dummy, const Actor& actor)
+{
+    if (dummy.anchorHip)
+        for (const auto& seat : actor.ar_occupants.seats)
+            if (seat.name == dummy.seatLabel && seat.hold[0].set && seat.hold[1].set)
+                return SeatHold::HANDLEBAR;
+    return dummy.stayInCabin && dummy.hasCabinBounds ? SeatHold::BELT : SeatHold::NO_BELT;
+}
+
+inline float Smooth(float x)
+{
+    x = std::clamp(x, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
+
+// Hips, chest, neck and head in the seat, with the sway of the moment.
+void SeatedSpine(const CrashDummy& dummy, Ogre::Vector3& pLoc, Ogre::Vector3& cLoc, Ogre::Vector3& nLoc, Ogre::Vector3& hLoc)
 {
     const Ogre::Vector3 effLocal = dummy.baseSeatLocal + dummy.manualOffset;
-    const Ogre::Vector3 seatW = ToWorld(f, effLocal);
-    dummy.seatWorldPos = seatW;
-
-    Ogre::Vector3 pLoc = effLocal + dummy.pelvisSway;
-    Ogre::Vector3 cLoc = effLocal + Ogre::Vector3(0.0f, 0.28f, -0.07f) + dummy.chestSway;
-    Ogre::Vector3 nLoc = cLoc + Ogre::Vector3(0.0f, 0.135f, -0.005f) + dummy.headSway * 0.45f;
-    Ogre::Vector3 hLoc = nLoc + Ogre::Vector3(0.0f, 0.135f, 0.025f) + dummy.headSway * 0.55f;
+    const Ogre::Vector3 back(0.0f, 0.28f, -0.07f), neck(0.0f, 0.27f, 0.02f);
+    // A back does not get longer when it is thrown forward: it bends in the hips, the neck above the chest.
+    pLoc = effLocal + dummy.pelvisSway;
+    cLoc = pLoc + (back + dummy.chestSway - dummy.pelvisSway).normalisedCopy() * back.length();
+    hLoc = cLoc + (neck + dummy.headSway).normalisedCopy() * neck.length();
+    Ogre::Vector3 hRest = effLocal + back + neck;
 
     if (dummy.hasCabinBounds)
     {
         cLoc.x = std::clamp(cLoc.x, dummy.cabMinLocal.x + 0.06f, dummy.cabMaxLocal.x - 0.06f);
         cLoc.y = std::clamp(cLoc.y, effLocal.y + 0.18f, dummy.cabMaxLocal.y - 0.24f);
         cLoc.z = std::clamp(cLoc.z, dummy.cabMinLocal.z, dummy.cabMaxLocal.z - 0.14f);
-
-        hLoc.x = std::clamp(hLoc.x, dummy.cabMinLocal.x + 0.02f, dummy.cabMaxLocal.x - 0.02f);
-        hLoc.y = std::clamp(hLoc.y, effLocal.y + 0.38f, dummy.cabMaxLocal.y - 0.06f);
-        hLoc.z = std::clamp(hLoc.z, dummy.cabMinLocal.z - 0.02f, dummy.cabMaxLocal.z);
-
-        nLoc = cLoc + (hLoc - cLoc) * 0.48f;
+        for (Ogre::Vector3* h : {&hLoc, &hRest})
+        {
+            h->x = std::clamp(h->x, dummy.cabMinLocal.x + 0.02f, dummy.cabMaxLocal.x - 0.02f);
+            h->y = std::clamp(h->y, effLocal.y + 0.38f, dummy.cabMaxLocal.y - 0.06f);
+            h->z = std::clamp(h->z, dummy.cabMinLocal.z - 0.02f, dummy.cabMaxLocal.z);
+        }
     }
+    nLoc = cLoc + (hLoc - cLoc) * 0.48f;
 
     const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
     if (k != 1.0f || dummy.reclineDeg != 0.0f)
     {
         const float a = dummy.reclineDeg * 0.017453293f, cs = std::cos(a), sn = std::sin(a);
-        const Ogre::Vector3 fix = dummy.anchorHip ? pLoc : hLoc;
+        const Ogre::Vector3 fix = dummy.anchorHip ? pLoc : hRest;
         for (Ogre::Vector3* p : {&pLoc, &cLoc, &nLoc, &hLoc})
         {
             const Ogre::Vector3 d = (*p - fix) * k;
             *p = fix + Ogre::Vector3(d.x, d.y * cs + d.z * sn, d.z * cs - d.y * sn);
         }
     }
+}
+
+void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f)
+{
+    const Ogre::Vector3 effLocal = dummy.baseSeatLocal + dummy.manualOffset;
+    const Ogre::Vector3 seatW = ToWorld(f, effLocal);
+    dummy.seatWorldPos = seatW;
+
+    Ogre::Vector3 pLoc, cLoc, nLoc, hLoc;
+    SeatedSpine(dummy, pLoc, cLoc, nLoc, hLoc);
+    const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
     const Ogre::Vector3 hip = pLoc - dummy.pelvisSway; // legs start here
 
     dummy.pos[CrashDummy::N_PELVIS] = ToWorld(f, pLoc);
@@ -748,6 +791,151 @@ void ComposeSeatedNodes(CrashDummy& dummy, const Actor& actor, const LiveActorFr
     dummy.headFwd = hFwd;
     dummy.headUp = hUp;
     dummy.prevHeadFwd = hFwd;
+}
+
+// Hard hits of the last moments, see CrashDummy::knock. false: the vehicle was put somewhere else.
+bool FeelVehicle(CrashDummy& dummy, const Ogre::Vector3& carVel, float batchDt)
+{
+    Ogre::Vector3 rawAccel = Ogre::Vector3::ZERO;
+    if (dummy.hasPrevCarVel)
+    {
+        const Ogre::Vector3 dv = carVel - dummy.prevCarVel;
+        if (dv.length() > 110.0f) return false;
+        rawAccel = dv / batchDt;
+        dummy.knock = (dummy.knock + dv) * std::exp(-batchDt / 0.15f);
+    }
+    dummy.prevCarVel = carVel;
+    dummy.hasPrevCarVel = true;
+    dummy.smoothedWorldAccel += (rawAccel - dummy.smoothedWorldAccel) * (1.0f - std::exp(-batchDt * 28.0f));
+    dummy.peakImpactG = std::max(dummy.peakImpactG, dummy.smoothedWorldAccel.length() / 9.81f);
+    return true;
+}
+
+// How hard the hit is, as the speed taken in a crash straight ahead, m/s. The side of a car and the spine take less than
+// a belt across the chest; on a motorcycle the legs take the landing.
+float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hold)
+{
+    const Ogre::Vector3 hit = ToLocalDir(f, dummy.knock);
+    return Ogre::Vector3(hit.x * 1.35f, hit.y * (hold == SeatHold::HANDLEBAR ? 0.6f : 1.15f), hit.z).length();
+}
+
+// The body in the seat: smooth critically-damped car-local posture, zero turn orbit. Muscles take the first 3 g; what a
+// hit brings on top throws the body into the belt. A senseless one has no muscles: it hangs in the belt.
+void SwayInSeat(CrashDummy& dummy, const LiveActorFrame& f, float batchDt, float severity, bool senseless)
+{
+    const Ogre::Vector3 localAccel = ToLocalDir(f, dummy.smoothedWorldAccel);
+    const float accelG = localAccel.length() / 9.81f;
+    const int subN = (batchDt > 0.012f) ? 2 : 1;
+    const float sdt = batchDt / static_cast<float>(subN);
+    const Ogre::Vector3 inertF = -localAccel;
+    const Ogre::Vector3 thrown = accelG > 3.0f ? inertF * (0.62f * (1.0f - 3.0f / accelG)) : Ogre::Vector3::ZERO;
+
+    // On the side or upside down he hangs in the belt.
+    Ogre::Vector3 hang = ToLocalDir(f, Ogre::Vector3(0.0f, -1.0f, 0.0f)) + Ogre::Vector3(0.0f, 1.0f, 0.0f);
+    if (!senseless) hang *= Smooth((hang.length() - 0.35f) / 0.65f);
+
+    dummy.daze = std::max(dummy.daze - batchDt / 4.5f, Smooth((severity - 7.0f) / 9.0f));
+    const float droop = Smooth(dummy.daze / 0.45f);
+    const float shake = 0.13f * std::sin(dummy.daze * 24.0f) * droop * Smooth((0.6f - dummy.daze) / 0.2f);
+
+    Ogre::Vector3 pelvisTo(hang.x * 0.015f, hang.y * 0.018f, hang.z * 0.012f);
+    Ogre::Vector3 chestTo(hang.x * 0.060f, hang.y * 0.010f, hang.z * 0.050f + droop * 0.050f);
+    Ogre::Vector3 headTo(hang.x * 0.050f, hang.y * 0.010f, hang.z * 0.040f + droop * 0.090f);
+    float pitchTo = std::clamp(localAccel.z * 0.009f, -0.45f, 0.30f) - 0.60f * droop;
+    float rollTo = std::clamp(-localAccel.x * 0.009f, -0.35f, 0.35f) + shake;
+    float kC = 165.0f, dC = 23.0f, gC = 0.11f, kH = 120.0f, dH = 18.5f, gH = 0.19f;
+    if (senseless)
+    {
+        // Falls over forwards and a little to the side the last hit pushed him to; upside down the head hangs down.
+        const float side = (dummy.id & 1) ? 1.0f : -1.0f;
+        const float upright = std::clamp(1.0f - hang.y, -1.0f, 1.0f);
+        pelvisTo.z += 0.030f * std::max(0.0f, upright);
+        chestTo = Ogre::Vector3(hang.x * 0.110f + side * 0.045f, 0.0f, std::max(0.0f, upright) * 0.125f + hang.z * 0.090f);
+        headTo = Ogre::Vector3(hang.x * 0.120f + side * 0.055f, 0.0f, std::max(0.0f, upright) * 0.215f + hang.z * 0.100f);
+        pitchTo = -0.85f * std::max(0.0f, upright) + 0.25f * std::max(0.0f, -upright);
+        rollTo = side * 0.30f + std::clamp(hang.x * 0.5f, -0.4f, 0.4f);
+        kC = 60.0f, dC = 11.0f, gC = 0.22f, kH = 60.0f, dH = 9.0f, gH = 0.30f;
+    }
+
+    // Stops at the end of what belt, seat and door leave
+    auto stop = [](float& x, float& v, float lo, float hi)
+    {
+        if (x < lo) { x = lo; if (v < 0.0f) v *= -0.2f; }
+        if (x > hi) { x = hi; if (v > 0.0f) v *= -0.2f; }
+    };
+
+    for (int s = 0; s < subN; ++s)
+    {
+        const float kP = 420.0f, dP = 42.0f;
+        dummy.pelvisSwayVel += (inertF * 0.025f + thrown * 0.15f + (pelvisTo - dummy.pelvisSway) * kP - dummy.pelvisSwayVel * dP) * sdt;
+        dummy.pelvisSway += dummy.pelvisSwayVel * sdt;
+        stop(dummy.pelvisSway.x, dummy.pelvisSwayVel.x, -0.030f, 0.030f);
+        stop(dummy.pelvisSway.y, dummy.pelvisSwayVel.y, -0.022f, 0.045f);
+        stop(dummy.pelvisSway.z, dummy.pelvisSwayVel.z, -0.012f, 0.040f);
+
+        dummy.chestSwayVel += (inertF * gC + thrown + (chestTo - dummy.chestSway) * kC - dummy.chestSwayVel * dC) * sdt;
+        dummy.chestSway += dummy.chestSwayVel * sdt;
+        stop(dummy.chestSway.x, dummy.chestSwayVel.x, -0.150f, 0.150f);
+        stop(dummy.chestSway.y, dummy.chestSwayVel.y, -0.055f, 0.055f);
+        stop(dummy.chestSway.z, dummy.chestSwayVel.z, -0.040f, 0.180f);
+
+        dummy.headSwayVel += (inertF * gH + thrown + (headTo - dummy.headSway) * kH - dummy.headSwayVel * dH) * sdt;
+        dummy.headSway += dummy.headSwayVel * sdt;
+        stop(dummy.headSway.x, dummy.headSwayVel.x, -0.200f, 0.200f);
+        stop(dummy.headSway.y, dummy.headSwayVel.y, -0.085f, 0.085f);
+        stop(dummy.headSway.z, dummy.headSwayVel.z, -0.050f, senseless ? 0.260f : 0.200f);
+
+        dummy.headPitchVel += ((pitchTo - dummy.headPitchWhip) * 78.0f - dummy.headPitchVel * 11.5f) * sdt;
+        dummy.headRollVel  += ((rollTo - dummy.headRollWhip) * 78.0f - dummy.headRollVel * 11.5f) * sdt;
+        dummy.headPitchWhip = std::clamp(dummy.headPitchWhip + dummy.headPitchVel * sdt, -0.95f, 0.38f);
+        dummy.headRollWhip  = std::clamp(dummy.headRollWhip + dummy.headRollVel * sdt, -0.60f, 0.60f);
+
+        dummy.armFlailBlend = std::max(0.0f, dummy.armFlailBlend - sdt * 3.0f);
+    }
+}
+
+// Arms of a senseless person fall from the shoulders: onto the lap, beside the seat, towards the roof of an overturned car.
+void DropArms(CrashDummy& dummy, const LiveActorFrame& f, const Ogre::Vector3& carVel, float gravity, float batchDt)
+{
+    const float k = dummy.bodyScale / DUMMY_BODY_SCALE;
+    const int steps = std::clamp(static_cast<int>(std::round(batchDt * 120.0f)), 1, 6);
+    const float dt = batchDt / static_cast<float>(steps);
+    const Ogre::Vector3 hip = ToLocal(f, dummy.pos[CrashDummy::N_PELVIS]);
+    const Ogre::Vector3 chest = dummy.pos[CrashDummy::N_CHEST];
+    constexpr int ARM[4] = {CrashDummy::N_L_ELBOW, CrashDummy::N_L_HAND, CrashDummy::N_R_ELBOW, CrashDummy::N_R_HAND};
+    for (int s = 0; s < steps; ++s)
+    {
+        for (int i : ARM)
+        {
+            // Air and joints slow them down against the cabin, not against the world
+            const Ogre::Vector3 rel = ((dummy.pos[i] - dummy.prevPos[i]) / dt - carVel) * std::exp(-dt * 3.5f);
+            dummy.prevPos[i] = dummy.pos[i];
+            dummy.pos[i] += (carVel + ClampVecLen(rel, 12.0f)) * dt + Ogre::Vector3(0.0f, gravity * dt * dt, 0.0f);
+        }
+        for (int side = 0; side < 2; ++side)
+        {
+            Ogre::Vector3& elbow = dummy.pos[ARM[side * 2]];
+            Ogre::Vector3& hand = dummy.pos[ARM[side * 2 + 1]];
+            const float out = side == 0 ? -1.0f : 1.0f;
+            Ogre::Vector3 shoulder = chest + ToWorldDir(f, Ogre::Vector3(out * 0.15f, 0.06f, 0.0f)) * k;
+            for (int iter = 0; iter < 6; ++iter)
+            {
+                SolveDistanceConstraint(shoulder, 0.0f, elbow, 1.0f, 0.245f * k);
+                SolveDistanceConstraint(elbow, 0.4f, hand, 1.0f, 0.24f * k);
+                for (Ogre::Vector3* p : {&elbow, &hand})
+                {
+                    // The lap and the ribs
+                    Ogre::Vector3 l = ToLocal(f, *p) - hip;
+                    if (std::abs(l.x) < 0.23f * k && l.z > -0.15f * k && l.z < 0.42f * k && l.y < 0.13f * k && l.y > -0.10f)
+                        l.y = 0.13f * k;
+                    if (l.x * out < 0.13f * k && l.y > 0.13f * k && p == &elbow) l.x = out * 0.13f * k;
+                    *p = ToWorld(f, l + hip);
+                }
+            }
+        }
+        for (int i : ARM)
+            ConfineNodeInsideCabin(dummy.pos[i], dummy.prevPos[i], 0.05f, f, carVel, dummy.cabMinLocal, dummy.cabMaxLocal, dt, 0.5f);
+    }
 }
 
 } // namespace
@@ -1247,6 +1435,11 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.doorLookTimer = 0.0f;
     dummy.doorOpen[0] = dummy.doorOpen[1] = false;
     dummy.peakImpactG = 0.0f;
+    dummy.knock = Ogre::Vector3::ZERO;
+    dummy.daze = 0.0f;
+    dummy.hardestHit = 0.0f;
+    dummy.overTimer = 0.0f;
+    dummy.loose = false;
 
     dummy.pelvisSway = Ogre::Vector3::ZERO;
     dummy.pelvisSwayVel = Ogre::Vector3::ZERO;
@@ -1294,50 +1487,37 @@ void StepCrashDummy(
     const bool hasHost = (hostActor != nullptr && hostActor->ar_num_nodes > 0 && hostActor->ar_nodes != nullptr);
 
     // =========================================================================
-    // PATH A: SEATED & UPRIGHT IN VEHICLE (SO(3)-Invariant -> ZERO ORBIT / ZERO JITTER!)
-    // Transitions cleanly to Path B (Limp In-Cabin Ragdoll) or Path C (Ejected Ragdoll)
-    // on ANY real crash (40-80+ km/h) OR rollover (upside-down crane/car)!
+    // PATH A: SEATED (SO(3)-Invariant -> ZERO ORBIT / ZERO JITTER!)
+    // A person in a belt: a hit throws him into it and he sits up again, a hard one leaves him dazed for some seconds,
+    // on the roof he hangs in it. Only a crash of the kind nobody walks away from makes him limp (Path B); without
+    // a belt he flies out (Path C).
     // =========================================================================
     if (hasHost && !dummy.ejected && !dummy.ragdollInCabin)
     {
         const LiveActorFrame f = SeatFrame(dummy, *hostActor);
         const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
-        const Ogre::Vector3 preImpactVel = dummy.hasPrevCarVel ? dummy.prevCarVel : carVel;
 
-        Ogre::Vector3 rawAccel = Ogre::Vector3::ZERO;
-        if (dummy.hasPrevCarVel)
+        if (!FeelVehicle(dummy, carVel, batchDt))
         {
-            const Ogre::Vector3 dv = carVel - dummy.prevCarVel;
-            if (dv.length() > 110.0f)
-            {
-                SeatCrashDummy(dummy, *hostActor);
-                return;
-            }
-            rawAccel = dv / batchDt;
+            SeatCrashDummy(dummy, *hostActor);
+            return;
         }
-        dummy.prevCarVel = carVel;
-        dummy.hasPrevCarVel = true;
-
-        const float filtAlpha = 1.0f - std::exp(-batchDt * 28.0f);
-        dummy.smoothedWorldAccel += (rawAccel - dummy.smoothedWorldAccel) * filtAlpha;
-        const float accelG = dummy.smoothedWorldAccel.length() / 9.81f;
-        const float rawG = rawAccel.length() / 9.81f;
-        const float peakSampleG = std::max(accelG, rawG * 0.65f);
-        if (peakSampleG > dummy.peakImpactG)
-            dummy.peakImpactG = peakSampleG;
-
-        const Ogre::Vector3 localAccel = ToLocalDir(f, dummy.smoothedWorldAccel);
-        const float fwdDecelG = -localAccel.z / 9.81f;
-        const float latG = std::abs(localAccel.x) / 9.81f;
         const bool rolledOver = (f.up.y < 0.42f);
         const bool hostExploded = hostActor->ar_exploded;
+        const SeatHold hold = HoldOfSeat(dummy, *hostActor);
+        const float severity = HitSeverity(dummy, f, hold);
+        dummy.hardestHit = std::max(dummy.hardestHit, severity);
 
-        // Crash / rollover ragdoll transition (triggers on >= ~30-40 km/h hit, hard side hit, or rollover!)
+        dummy.overTimer = rolledOver ? dummy.overTimer + batchDt : 0.0f;
         bool triggerRagdoll = false;
         if (dummy.ejectGraceTimer <= 0.0f)
         {
-            if (hostExploded || peakSampleG > 5.0f || fwdDecelG > 3.5f || latG > 4.2f || rolledOver)
-                triggerRagdoll = true;
+            if (hold == SeatHold::BELT)
+            {
+                triggerRagdoll = hostExploded || severity > 17.0f || FallsToDoor(dummy, *hostActor, f, batchDt);
+            }
+            else
+                triggerRagdoll = hostExploded || rolledOver || severity > (hold == SeatHold::NO_BELT ? 9.5f : 6.0f);
         }
 
         if (triggerRagdoll)
@@ -1347,20 +1527,10 @@ void StepCrashDummy(
 
             if (dummy.stayInCabin && dummy.hasCabinBounds)
             {
-                // PATH B HANDOFF: Go permanently LIMP RAGDOLL INSIDE THE CABIN!
-                // Never snaps back upright — slams forward into wheel/dash or drops onto roof on rollover!
+                // PATH B HANDOFF: senseless until the vehicle is reset or repaired
                 dummy.ragdollInCabin = true;
-                dummy.doorOpen[0] = dummy.doorOpen[1] = false;
-                Ogre::Vector3 launchVel = preImpactVel;
-                if (!rolledOver || peakSampleG > 4.5f)
-                {
-                    // Inertial throw along -smoothedWorldAccel (braking/frontal crash throws body forward into wheel/dash!)
-                    Ogre::Vector3 throwDir = -dummy.smoothedWorldAccel;
-                    if (throwDir.squaredLength() < 1e-3f) throwDir = f.fwd;
-                    else throwDir.normalise();
-                    const float throwBoost = std::clamp(std::max(fwdDecelG, peakSampleG) * 0.48f, 1.5f, 9.5f);
-                    launchVel += throwDir * throwBoost;
-                }
+                // The body goes on at the speed the vehicle had before the hit
+                const Ogre::Vector3 launchVel = carVel - ClampVecLen(dummy.knock, 12.0f) * 0.85f;
                 for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
                 {
                     // Upper body & head carry slightly stronger whip momentum than feet in footwell
@@ -1376,11 +1546,11 @@ void StepCrashDummy(
                 // PATH C HANDOFF: Eject cleanly out of vehicle with solid 2-box OBB car collision!
                 dummy.ejected = true;
                 dummy.ejectExitTimer = 0.24f;
-                const float kickMag = std::clamp(std::max(fwdDecelG, peakSampleG) * 0.85f, 4.5f, 16.5f);
+                const float kickMag = std::clamp(severity * 0.75f, 4.5f, 16.5f);
                 const Ogre::Vector3 ahead = ComputeLiveActorFrame(*hostActor).fwd; // not where the seat faces
                 Ogre::Vector3 ejectDir = hostExploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
                 ejectDir.normalise();
-                const Ogre::Vector3 launchVel = preImpactVel + ejectDir * kickMag;
+                const Ogre::Vector3 launchVel = carVel + ejectDir * kickMag;
                 const Ogre::Vector3 exitNudge = f.up * 0.14f + ahead * 0.16f;
                 for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
                 {
@@ -1392,43 +1562,7 @@ void StepCrashDummy(
         }
         else
         {
-            // Normal driving & turning: smooth critically-damped car-local posture, zero turn orbit!
-            const int subN = (batchDt > 0.012f) ? 2 : 1;
-            const float sdt = batchDt / static_cast<float>(subN);
-
-            for (int s = 0; s < subN; ++s)
-            {
-                const Ogre::Vector3 inertF = -localAccel;
-
-                const float kP = 420.0f, dP = 42.0f;
-                dummy.pelvisSwayVel += (inertF * 0.025f - dummy.pelvisSway * kP - dummy.pelvisSwayVel * dP) * sdt;
-                dummy.pelvisSway += dummy.pelvisSwayVel * sdt;
-                dummy.pelvisSway.x = std::clamp(dummy.pelvisSway.x, -0.012f, 0.012f);
-                dummy.pelvisSway.z = std::clamp(dummy.pelvisSway.z, -0.012f, 0.014f);
-                dummy.pelvisSway.y = std::clamp(dummy.pelvisSway.y, -0.022f, 0.026f);
-
-                const float kC = 165.0f, dC = 23.0f;
-                dummy.chestSwayVel += (inertF * 0.11f - dummy.chestSway * kC - dummy.chestSwayVel * dC) * sdt;
-                dummy.chestSway += dummy.chestSwayVel * sdt;
-                dummy.chestSway = ClampVecLen(dummy.chestSway, 0.055f);
-                if (dummy.chestSway.z < -0.04f) { dummy.chestSway.z = -0.04f; if (dummy.chestSwayVel.z < 0.0f) dummy.chestSwayVel.z *= -0.25f; }
-
-                const float kH = 120.0f, dH = 18.5f;
-                dummy.headSwayVel += (inertF * 0.19f - dummy.headSway * kH - dummy.headSwayVel * dH) * sdt;
-                dummy.headSway += dummy.headSwayVel * sdt;
-                dummy.headSway = ClampVecLen(dummy.headSway, 0.085f);
-                if (dummy.headSway.z < -0.05f) { dummy.headSway.z = -0.05f; if (dummy.headSwayVel.z < 0.0f) dummy.headSwayVel.z *= -0.25f; }
-
-                const float targetPitch = std::clamp(localAccel.z * 0.009f, -0.45f, 0.30f);
-                const float targetRoll  = std::clamp(-localAccel.x * 0.009f, -0.35f, 0.35f);
-                dummy.headPitchVel += ((targetPitch - dummy.headPitchWhip) * 78.0f - dummy.headPitchVel * 11.5f) * sdt;
-                dummy.headRollVel  += ((targetRoll - dummy.headRollWhip) * 78.0f - dummy.headRollVel * 11.5f) * sdt;
-                dummy.headPitchWhip = std::clamp(dummy.headPitchWhip + dummy.headPitchVel * sdt, -0.55f, 0.38f);
-                dummy.headRollWhip  = std::clamp(dummy.headRollWhip + dummy.headRollVel * sdt, -0.45f, 0.45f);
-
-                dummy.armFlailBlend = std::max(0.0f, dummy.armFlailBlend - sdt * 3.0f);
-            }
-
+            SwayInSeat(dummy, f, batchDt, severity, false);
             ComposeSeatedNodes(dummy, *hostActor, f);
             const float ragDt = 1.0f / 120.0f;
             for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
@@ -1438,7 +1572,7 @@ void StepCrashDummy(
     }
 
     // =========================================================================
-    // PATH B: LIMP 120 Hz IN-CABIN VERLET RAGDOLL (STAYS LIMP AFTER CRASH & FALLS TO ROOF ON ROLLOVER!)
+    // PATH B: SENSELESS IN THE BELT; WITHOUT ONE (motorcycle, open door below) A 120 Hz IN-CABIN VERLET RAGDOLL
     // =========================================================================
     if (hasHost && dummy.ragdollInCabin && !dummy.ejected)
     {
@@ -1450,6 +1584,27 @@ void StepCrashDummy(
         if (dummy.pos[CrashDummy::N_PELVIS].distance(dummy.seatWorldPos) > 6.0f)
         {
             SeatCrashDummy(dummy, *hostActor);
+            return;
+        }
+
+        dummy.overTimer = f.up.y < 0.42f ? dummy.overTimer + batchDt : 0.0f;
+        if (HoldOfSeat(dummy, *hostActor) == SeatHold::BELT && !FallsToDoor(dummy, *hostActor, f, batchDt))
+        {
+            if (!FeelVehicle(dummy, carVel, batchDt))
+            {
+                SeatCrashDummy(dummy, *hostActor);
+                return;
+            }
+            std::array<Ogre::Vector3, CrashDummy::NUM_NODES> pos = dummy.pos, prev = dummy.prevPos;
+            SwayInSeat(dummy, f, batchDt, 0.0f, true);
+            ComposeSeatedNodes(dummy, *hostActor, f);
+            for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
+            {
+                const bool arm = i >= CrashDummy::N_L_ELBOW && i <= CrashDummy::N_R_HAND;
+                if (arm) dummy.pos[i] = pos[i];
+                dummy.prevPos[i] = arm ? prev[i] : dummy.pos[i] - carVel * (1.0f / 120.0f);
+            }
+            DropArms(dummy, f, carVel, gravity, batchDt);
             return;
         }
 

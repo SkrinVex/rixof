@@ -109,14 +109,21 @@ struct CrashDummy
     bool hasCabinBounds = false;
 
     // Crash behavior mode:
-    //   true  (DEFAULT) = goes limp ragdoll INSIDE the cabin on crash/rollover (never snaps back upright!)
-    //   false           = ejects out of the car on heavy impact with full solid car OBB collision
+    //   true  (DEFAULT) = wears a belt: thrown about by a hit and back upright, senseless in the belt after a very heavy one
+    //   false           = no belt: flies out of the car on a heavy impact with full solid car OBB collision
     bool stayInCabin = true;
     bool ragdollInCabin = false;
     bool ejected = false;
     float ejectGraceTimer = 0.0f;
     float ejectExitTimer = 0.0f;  // brief windshield-exit pass for ejected mode
     float peakImpactG = 0.0f;
+    // What the last tenths of a second did to the speed of the vehicle, m/s: that is how hard a hit is, not a peak of
+    // the acceleration in one step. Then how dazed the person is, 0..1, and how long that still lasts.
+    Ogre::Vector3 knock{0.0f, 0.0f, 0.0f};
+    float daze = 0.0f;
+    float hardestHit = 0.0f;      // since the person was seated
+    float overTimer = 0.0f;       // s the vehicle has been on its side or roof
+    bool loose = false;           // senseless and out of the belt: fell towards an open door
     // An open door beside the seat lets a limp person fall out. Looked up now and then.
     float doorLookTimer = 0.0f;
     bool doorOpen[2] = {false, false};      // left, right of the person
@@ -198,7 +205,7 @@ void GetOccupantAxes(const Actor& actor, Ogre::Vector3& forward, Ogre::Vector3& 
 // Initialize or re-seat a dummy cleanly into its target seat on the actor
 void SeatCrashDummy(CrashDummy& dummy, const Actor& actor);
 
-// Step dummy once per simulation batch (seated -> limp in-cabin ragdoll on crash/rollover -> or ejected ragdoll!)
+// Step dummy once per simulation batch (seated -> senseless in the belt after a very heavy crash -> or ejected ragdoll)
 void StepCrashDummy(
     CrashDummy& dummy,
     const Actor* hostActor,

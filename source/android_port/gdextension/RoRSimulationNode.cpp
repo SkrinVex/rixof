@@ -8730,6 +8730,8 @@ Array RoRSimulationNode::get_dummy_states() const
         d["ragdoll_in_cabin"] = dm.ragdollInCabin;
         d["ejected"] = dm.ejected;
         d["peak_g"] = static_cast<double>(dm.peakImpactG);
+        d["hardest_hit"] = static_cast<double>(dm.hardestHit);
+        d["daze"] = static_cast<double>(dm.daze);
         d["head_pos"] = Vector3(dm.headPos.x, dm.headPos.y, dm.headPos.z);
         d["head_fwd"] = Vector3(dm.headFwd.x, dm.headFwd.y, dm.headFwd.z);
         d["head_up"] = Vector3(dm.headUp.x, dm.headUp.y, dm.headUp.z);

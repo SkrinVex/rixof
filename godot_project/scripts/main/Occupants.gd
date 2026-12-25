@@ -341,9 +341,11 @@ func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Diction
 			_eye.own = info(ai).get("found", false) and d.length() < 0.6 and (d.z < 0.01 or d.y > 0.12)
 		if not _eye.own and not driver_eyes or (_eye.home as Vector3).length() > 1.2:
 			return eye
-		# The view goes along with the head, softly and not far; a fallen driver: see Main._place_cockpit_camera.
+		# The view goes along with the head: softly and not far while driving, further when a hit throws him into the
+		# belt; a fallen driver: see Main._place_cockpit_camera.
 		var home: Vector3 = _eye.home
-		var sway := (d - home).limit_length(0.05) if not rig.limp else Vector3.ZERO
+		var off := (d - home).length()
+		var sway := (d - home).limit_length(minf(off, 0.05) + maxf(0.0, off - 0.09) * 0.55) if not rig.limp else Vector3.ZERO
 		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-8.0 * main.get_process_delta_time()))
 		return eye + axes * (_eye.now as Vector3) + forward * (0.05 if _eye.own else 0.03)
 	return eye
