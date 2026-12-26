@@ -164,8 +164,7 @@ func _ensure_gas_prompt_ui() -> void:
 	main._gas_prompt_panel.offset_right = 205.0
 	main._gas_prompt_panel.offset_top = -232.0
 	main._gas_prompt_panel.offset_bottom = -178.0
-	# Strictly unified Rixof graphite panel with neutral 1px border (zero colored borders!)
-	main._style_panel(main._gas_prompt_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 14, 8, 1)
+	main._style_panel(main._gas_prompt_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 18, 16, 10, 0)
 	main.hud_root.add_child(main._gas_prompt_panel)
 
 	var hb := HBoxContainer.new()
@@ -176,17 +175,17 @@ func _ensure_gas_prompt_ui() -> void:
 	main._gas_prompt_lbl = Label.new()
 	main._gas_prompt_lbl.text = "FUEL STATION • 100%"
 	main._gas_prompt_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main._gas_prompt_lbl.add_theme_font_size_override("font_size", 13)
-	main._gas_prompt_lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99))
+	main._gas_prompt_lbl.add_theme_font_size_override("font_size", 14)
+	main._gas_prompt_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	hb.add_child(main._gas_prompt_lbl)
 
 	var btn_ref := Button.new()
 	btn_ref.name = "BtnGasStationRefuel"
 	btn_ref.text = "REFUEL 100% [G]"
 	btn_ref.focus_mode = Control.FOCUS_NONE
-	btn_ref.custom_minimum_size = Vector2(142, 36)
-	btn_ref.add_theme_font_size_override("font_size", 12)
-	main._style_button(btn_ref, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 10, 4)
+	btn_ref.custom_minimum_size = Vector2(148, 38)
+	btn_ref.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_accent_button(btn_ref, 12, 14, 6)
 	btn_ref.pressed.connect(func(): main._refuel_active_vehicle(1.0))
 	hb.add_child(btn_ref)
 	Loc.apply_tree(main._gas_prompt_panel)

@@ -25,6 +25,8 @@ const COL_DIVIDER := Color(0.9490, 0.9569, 0.9725, 0.10)
 
 static var _mono_regular: Font = null
 static var _mono_bold: Font = null
+static var _ui_regular: Font = null
+static var _ui_bold: Font = null
 static var _cached_theme: Theme = null
 
 static func graphite(alpha: float = 0.90) -> Color:
@@ -38,6 +40,36 @@ static func accent(alpha: float = 1.0) -> Color:
 
 static func red(alpha: float = 1.0) -> Color:
 	return Color(COL_RED.r, COL_RED.g, COL_RED.b, alpha)
+
+static func ui_font() -> Font:
+	if _ui_regular == null:
+		if ResourceLoader.exists("res://assets/fonts/Manrope.ttf"):
+			var base := load("res://assets/fonts/Manrope.ttf") as Font
+			if base != null:
+				var fv := FontVariation.new()
+				fv.base_font = base
+				var ts := TextServerManager.get_primary_interface()
+				if ts != null:
+					fv.variation_opentype = {ts.name_to_tag("wght"): 600}
+				_ui_regular = fv
+		if _ui_regular == null:
+			_ui_regular = ThemeDB.fallback_font
+	return _ui_regular
+
+static func ui_bold_font() -> Font:
+	if _ui_bold == null:
+		if ResourceLoader.exists("res://assets/fonts/Manrope.ttf"):
+			var base := load("res://assets/fonts/Manrope.ttf") as Font
+			if base != null:
+				var fv := FontVariation.new()
+				fv.base_font = base
+				var ts := TextServerManager.get_primary_interface()
+				if ts != null:
+					fv.variation_opentype = {ts.name_to_tag("wght"): 800}
+				_ui_bold = fv
+		if _ui_bold == null:
+			_ui_bold = ui_font()
+	return _ui_bold
 
 static func mono_font() -> Font:
 	if _mono_regular == null:
@@ -64,13 +96,13 @@ static func apply_mono(ctrl: Control, bold: bool = false) -> void:
 
 static func box(
 	bg: Color,
-	radius: int = 2,
-	pad_l: int = 12,
-	pad_r: int = 12,
+	radius: int = 12,
+	pad_l: int = 14,
+	pad_r: int = 14,
 	pad_t: int = 8,
 	pad_b: int = 8
 ) -> StyleBoxFlat:
-	var r := clampi(radius, 0, 3)
+	var r := clampi(radius, 0, 28)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_width_left = 0
@@ -81,8 +113,8 @@ static func box(
 	sb.corner_radius_top_right = r
 	sb.corner_radius_bottom_right = r
 	sb.corner_radius_bottom_left = r
-	sb.corner_detail = 2
-	sb.anti_aliasing = false
+	sb.corner_detail = 10 if r > 3 else 2
+	sb.anti_aliasing = r > 0
 	sb.content_margin_left = pad_l
 	sb.content_margin_right = pad_r
 	sb.content_margin_top = pad_t
@@ -95,8 +127,8 @@ static func box_corners(
 	tr: int,
 	br: int,
 	bl: int,
-	pad_l: int = 12,
-	pad_r: int = 12,
+	pad_l: int = 14,
+	pad_r: int = 14,
 	pad_t: int = 8,
 	pad_b: int = 8
 ) -> StyleBoxFlat:
@@ -106,12 +138,17 @@ static func box_corners(
 	sb.border_width_top = 0
 	sb.border_width_right = 0
 	sb.border_width_bottom = 0
-	sb.corner_radius_top_left = clampi(tl, 0, 3)
-	sb.corner_radius_top_right = clampi(tr, 0, 3)
-	sb.corner_radius_bottom_right = clampi(br, 0, 3)
-	sb.corner_radius_bottom_left = clampi(bl, 0, 3)
-	sb.corner_detail = 2
-	sb.anti_aliasing = false
+	var rtl := clampi(tl, 0, 28)
+	var rtr := clampi(tr, 0, 28)
+	var rbr := clampi(br, 0, 28)
+	var rbl := clampi(bl, 0, 28)
+	sb.corner_radius_top_left = rtl
+	sb.corner_radius_top_right = rtr
+	sb.corner_radius_bottom_right = rbr
+	sb.corner_radius_bottom_left = rbl
+	var max_r := maxi(maxi(rtl, rtr), maxi(rbr, rbl))
+	sb.corner_detail = 10 if max_r > 3 else 2
+	sb.anti_aliasing = max_r > 0
 	sb.content_margin_left = pad_l
 	sb.content_margin_right = pad_r
 	sb.content_margin_top = pad_t
@@ -120,7 +157,7 @@ static func box_corners(
 
 ## The focus of a see-through button that lies over a card: a frame, so that the card stays visible.
 static func focus_frame() -> StyleBoxFlat:
-	var sb := box(Color.TRANSPARENT, 2, 0, 0, 0, 0)
+	var sb := box(Color.TRANSPARENT, 14, 0, 0, 0, 0)
 	sb.draw_center = false
 	sb.set_border_width_all(2)
 	sb.border_color = COL_ACCENT
@@ -129,27 +166,28 @@ static func focus_frame() -> StyleBoxFlat:
 
 static func style_panel(
 	panel: PanelContainer,
-	bg: Color = Color(0.0784, 0.0863, 0.1020, 0.90),
-	radius: int = 2,
+	bg: Color = Color(0.0784, 0.0863, 0.1020, 0.94),
+	radius: int = 16,
 	pad_h: int = 18,
 	pad_v: int = 14
 ) -> void:
 	if panel == null:
 		return
-	panel.add_theme_stylebox_override("panel", box(bg, radius, pad_h, pad_h, pad_v, pad_v))
+	var r := 16 if radius == 2 else radius
+	panel.add_theme_stylebox_override("panel", box(bg, r, pad_h, pad_h, pad_v, pad_v))
 
 static func style_button(
 	btn: Button,
-	bg: Color = Color(0.1176, 0.1333, 0.1569, 0.94),
+	bg: Color = Color(0.1176, 0.1333, 0.1569, 0.96),
 	hover: Color = Color(0.1647, 0.1843, 0.2157, 0.98),
-	radius: int = 2,
+	radius: int = 12,
 	pad_h: int = 14,
 	pad_v: int = 8,
 	dark_text: bool = false
 ) -> void:
 	if btn == null:
 		return
-	var r := clampi(radius, 0, 3)
+	var r := 12 if (radius == 2 or radius == 3) else clampi(radius, 0, 28)
 	var n := box(bg, r, pad_h, pad_h, pad_v, pad_v)
 	var h := box(hover, r, pad_h, pad_h, pad_v, pad_v)
 	var p := box(Color(bg.r * 0.84, bg.g * 0.84, bg.b * 0.84, maxf(bg.a, 0.96)), r, pad_h, pad_h, pad_v, pad_v)
@@ -166,66 +204,80 @@ static func style_button(
 	btn.add_theme_color_override("font_focus_color", fg)
 	btn.add_theme_color_override("font_disabled_color", COL_TEXT_MUTED)
 
-static func style_accent_button(btn: Button, radius: int = 2, pad_h: int = 16, pad_v: int = 8) -> void:
-	style_button(btn, COL_ACCENT, COL_ACCENT_HOVER, radius, pad_h, pad_v, true)
+static func style_accent_button(btn: Button, radius: int = 14, pad_h: int = 18, pad_v: int = 10) -> void:
+	var r := 14 if radius <= 3 else radius
+	style_button(btn, COL_ACCENT, COL_ACCENT_HOVER, r, pad_h, pad_v, true)
+	if btn != null:
+		btn.add_theme_font_override("font", ui_bold_font())
 
-static func style_danger_button(btn: Button, radius: int = 2, pad_h: int = 14, pad_v: int = 8) -> void:
-	style_button(btn, COL_RED, COL_RED_HOVER, radius, pad_h, pad_v, false)
+static func style_danger_button(btn: Button, radius: int = 12, pad_h: int = 14, pad_v: int = 8) -> void:
+	var r := 12 if radius <= 3 else radius
+	style_button(btn, COL_RED, COL_RED_HOVER, r, pad_h, pad_v, false)
+
+static func _draw_chevron(ctrl: Control) -> void:
+	if not is_instance_valid(ctrl):
+		return
+	var col: Color = ctrl.get_meta("_chev_col", COL_TEXT_MUTED)
+	var stem: bool = bool(ctrl.get_meta("_chev_stem", false))
+	var c := Vector2(ctrl.size.x - 20.0, ctrl.size.y * 0.5)
+	ctrl.draw_polyline(PackedVector2Array([c + Vector2(-5.0, -6.5), c + Vector2(2.5, 0.0), c + Vector2(-5.0, 6.5)]), col, 2.2, true)
+	if stem:
+		ctrl.draw_line(c + Vector2(-14.0, 0.0), c + Vector2(1.5, 0.0), col, 2.2, true)
+
+static func attach_chevron(btn: Button, col: Color = COL_TEXT_MUTED, with_stem: bool = false) -> void:
+	if btn == null:
+		return
+	var chev := btn.get_node_or_null("_RixofChevron") as Control
+	if chev == null:
+		chev = Control.new()
+		chev.name = "_RixofChevron"
+		chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chev.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn.add_child(chev)
+		chev.draw.connect(func(): _draw_chevron(chev))
+	chev.set_meta("_chev_col", col)
+	chev.set_meta("_chev_stem", with_stem)
+	chev.queue_redraw()
 
 static func style_sidebar_item(btn: Button, danger: bool = false) -> void:
-	# Main-menu / sidebar secondary item:
-	# Normal = transparent (no background box), clean text + subtle shadow.
-	# Hover / Focus / Pressed = Dark Asphalt (#1E2228) fill + 3px left accent strip (#FF9500 or #E53935).
+	# Matte rounded Velora-inspired menu card item (zero glass, clean right chevron)
 	if btn == null:
 		return
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var n := box(Color(0.0, 0.0, 0.0, 0.0), 0, 18, 16, 10, 10)
-	var h := box(asphalt(0.95), 0, 18, 16, 10, 10)
-	var p := box(COL_ASPHALT_HOVER, 0, 18, 16, 10, 10)
-	var d := box(Color(0.0, 0.0, 0.0, 0.0), 0, 18, 16, 10, 10)
+	var old_marker := btn.get_node_or_null("_AccentMarker")
+	if old_marker != null:
+		old_marker.visible = false
+	if danger:
+		var n := box(Color(0.0, 0.0, 0.0, 0.0), 12, 16, 16, 8, 8)
+		var h := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.16), 12, 16, 16, 8, 8)
+		var p := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.28), 12, 16, 16, 8, 8)
+		btn.add_theme_stylebox_override("normal", n)
+		btn.add_theme_stylebox_override("hover", h)
+		btn.add_theme_stylebox_override("pressed", p)
+		btn.add_theme_stylebox_override("focus", h.duplicate())
+		btn.add_theme_stylebox_override("disabled", n.duplicate())
+		btn.add_theme_color_override("font_color", COL_TEXT_MUTED)
+		btn.add_theme_color_override("font_hover_color", COL_RED_HOVER)
+		btn.add_theme_color_override("font_pressed_color", COL_RED_HOVER)
+		btn.add_theme_color_override("font_focus_color", COL_RED_HOVER)
+		btn.add_theme_color_override("font_disabled_color", Color(COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, 0.45))
+		return
+
+	var n := box(Color(0.141, 0.153, 0.180, 0.98), 14, 18, 36, 10, 10)
+	var h := box(COL_ASPHALT_HOVER, 14, 18, 36, 10, 10)
+	var p := box(COL_ASPHALT_PRESSED, 14, 18, 36, 10, 10)
+	var d := box(asphalt(0.45), 14, 18, 36, 10, 10)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", p)
 	btn.add_theme_stylebox_override("focus", h.duplicate())
 	btn.add_theme_stylebox_override("disabled", d)
-
-	var base_fg := COL_TEXT_MUTED if danger else COL_TEXT
-	var hover_fg := COL_RED_HOVER if danger else COL_TEXT
-	btn.add_theme_color_override("font_color", base_fg)
-	btn.add_theme_color_override("font_hover_color", hover_fg)
-	btn.add_theme_color_override("font_pressed_color", hover_fg)
-	btn.add_theme_color_override("font_focus_color", hover_fg)
+	btn.add_theme_color_override("font_color", COL_TEXT)
+	btn.add_theme_color_override("font_hover_color", COL_TEXT)
+	btn.add_theme_color_override("font_pressed_color", COL_TEXT)
+	btn.add_theme_color_override("font_focus_color", COL_TEXT)
 	btn.add_theme_color_override("font_disabled_color", Color(COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, 0.45))
-	btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
-	btn.add_theme_constant_override("shadow_offset_x", 0)
-	btn.add_theme_constant_override("shadow_offset_y", 1)
-
-	# 3px left accent marker shown ONLY on hover / focus / press
-	var marker := btn.get_node_or_null("_AccentMarker") as ColorRect
-	if marker == null:
-		marker = ColorRect.new()
-		marker.name = "_AccentMarker"
-		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		marker.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-		marker.offset_left = 0.0
-		marker.offset_right = 3.0
-		marker.offset_top = 0.0
-		marker.offset_bottom = 0.0
-		marker.visible = false
-		btn.add_child(marker)
-	marker.color = COL_RED if danger else COL_ACCENT
-	if not btn.has_meta("_rixof_sidebar_wired"):
-		btn.set_meta("_rixof_sidebar_wired", true)
-		var refresh := func():
-			if not is_instance_valid(btn) or not is_instance_valid(marker):
-				return
-			marker.visible = btn.is_hovered() or btn.has_focus() or btn.button_pressed
-		btn.mouse_entered.connect(refresh)
-		btn.mouse_exited.connect(refresh)
-		btn.focus_entered.connect(refresh)
-		btn.focus_exited.connect(refresh)
-		btn.button_down.connect(refresh)
-		btn.button_up.connect(refresh)
+	attach_chevron(btn, COL_TEXT_MUTED, false)
 
 static func _draw_container_accent(ctrl: Control) -> void:
 	if not is_instance_valid(ctrl):
@@ -328,9 +380,9 @@ static func make_vsep(alpha: float = 0.12) -> VSeparator:
 static func style_input(le: LineEdit) -> void:
 	if le == null:
 		return
-	var n := box(asphalt(0.96), 2, 12, 12, 7, 7)
-	var f := box(COL_ASPHALT_HOVER, 2, 12, 12, 7, 7)
-	var ro := box(graphite(0.75), 2, 12, 12, 7, 7)
+	var n := box(asphalt(0.96), 12, 14, 14, 8, 8)
+	var f := box(COL_ASPHALT_HOVER, 12, 14, 14, 8, 8)
+	var ro := box(graphite(0.75), 12, 14, 14, 8, 8)
 	le.add_theme_stylebox_override("normal", n)
 	le.add_theme_stylebox_override("focus", f)
 	le.add_theme_stylebox_override("read_only", ro)
@@ -338,18 +390,13 @@ static func style_input(le: LineEdit) -> void:
 	le.add_theme_color_override("font_placeholder_color", COL_TEXT_MUTED)
 	le.add_theme_color_override("caret_color", COL_ACCENT)
 	le.add_theme_color_override("selection_color", Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.38))
-	set_left_indicator(le, false, COL_ACCENT, 3.0)
-	if not le.has_meta("_rixof_input_wired"):
-		le.set_meta("_rixof_input_wired", true)
-		le.focus_entered.connect(func(): set_left_indicator(le, true, COL_ACCENT, 3.0))
-		le.focus_exited.connect(func(): set_left_indicator(le, false, COL_ACCENT, 3.0))
 
 static func style_slider(sl: HSlider) -> void:
 	if sl == null:
 		return
-	sl.add_theme_stylebox_override("slider", box(asphalt(0.95), 2, 0, 0, 3, 3))
-	sl.add_theme_stylebox_override("grabber_area", box(COL_ACCENT, 2, 0, 0, 3, 3))
-	sl.add_theme_stylebox_override("grabber_area_highlight", box(COL_ACCENT_HOVER, 2, 0, 0, 3, 3))
+	sl.add_theme_stylebox_override("slider", box(asphalt(0.95), 4, 0, 0, 4, 4))
+	sl.add_theme_stylebox_override("grabber_area", box(COL_ACCENT, 4, 0, 0, 4, 4))
+	sl.add_theme_stylebox_override("grabber_area_highlight", box(COL_ACCENT_HOVER, 4, 0, 0, 4, 4))
 
 static func sanitize_tree_no_borders(root: Node, skip_names: Array = ["BootSplashOverlay"]) -> void:
 	if root == null:
@@ -363,16 +410,12 @@ static func sanitize_tree_no_borders(root: Node, skip_names: Array = ["BootSplas
 				var sb := c.get_theme_stylebox(sb_name)
 				if sb is StyleBoxFlat:
 					var f := sb as StyleBoxFlat
-					if f.border_width_left > 0 or f.border_width_top > 0 or f.border_width_right > 0 or f.border_width_bottom > 0 or f.corner_radius_top_left > 3 or f.corner_radius_top_right > 3 or f.corner_radius_bottom_left > 3 or f.corner_radius_bottom_right > 3:
+					if f.draw_center and (f.border_width_left > 0 or f.border_width_top > 0 or f.border_width_right > 0 or f.border_width_bottom > 0):
 						var dup := f.duplicate() as StyleBoxFlat
 						dup.border_width_left = 0
 						dup.border_width_top = 0
 						dup.border_width_right = 0
 						dup.border_width_bottom = 0
-						dup.corner_radius_top_left = clampi(dup.corner_radius_top_left, 0, 3)
-						dup.corner_radius_top_right = clampi(dup.corner_radius_top_right, 0, 3)
-						dup.corner_radius_bottom_left = clampi(dup.corner_radius_bottom_left, 0, 3)
-						dup.corner_radius_bottom_right = clampi(dup.corner_radius_bottom_right, 0, 3)
 						c.add_theme_stylebox_override(sb_name, dup)
 	for ch in root.get_children():
 		sanitize_tree_no_borders(ch, skip_names)
@@ -380,39 +423,35 @@ static func sanitize_tree_no_borders(root: Node, skip_names: Array = ["BootSplas
 static func get_theme() -> Theme:
 	if _cached_theme != null:
 		return _cached_theme
-	if ResourceLoader.exists("res://themes/rixof_industrial.tres"):
-		var loaded := load("res://themes/rixof_industrial.tres") as Theme
-		if loaded != null:
-			_cached_theme = loaded
-			return _cached_theme
 	var t := Theme.new()
-	# PanelContainer
-	t.set_stylebox("panel", "PanelContainer", box(graphite(0.90), 2, 16, 16, 14, 14))
-	# Button
-	t.set_stylebox("normal", "Button", box(asphalt(0.94), 2, 14, 14, 8, 8))
-	t.set_stylebox("hover", "Button", box(COL_ASPHALT_HOVER, 2, 14, 14, 8, 8))
-	t.set_stylebox("pressed", "Button", box(COL_ASPHALT_PRESSED, 2, 14, 14, 8, 8))
-	t.set_stylebox("focus", "Button", box(COL_ASPHALT_HOVER, 2, 14, 14, 8, 8))
-	t.set_stylebox("disabled", "Button", box(asphalt(0.45), 2, 14, 14, 8, 8))
+	t.default_font = ui_font()
+	# PanelContainer (clean matte rounded dark card)
+	t.set_stylebox("panel", "PanelContainer", box(graphite(0.94), 16, 18, 18, 14, 14))
+	# Button (rounded matte pill)
+	t.set_stylebox("normal", "Button", box(asphalt(0.96), 12, 14, 14, 8, 8))
+	t.set_stylebox("hover", "Button", box(COL_ASPHALT_HOVER, 12, 14, 14, 8, 8))
+	t.set_stylebox("pressed", "Button", box(COL_ASPHALT_PRESSED, 12, 14, 14, 8, 8))
+	t.set_stylebox("focus", "Button", box(COL_ASPHALT_HOVER, 12, 14, 14, 8, 8))
+	t.set_stylebox("disabled", "Button", box(asphalt(0.45), 12, 14, 14, 8, 8))
 	t.set_color("font_color", "Button", COL_TEXT)
 	t.set_color("font_hover_color", "Button", COL_TEXT)
 	t.set_color("font_pressed_color", "Button", COL_TEXT)
 	t.set_color("font_focus_color", "Button", COL_TEXT)
 	t.set_color("font_disabled_color", "Button", COL_TEXT_MUTED)
 	# LineEdit
-	t.set_stylebox("normal", "LineEdit", box(asphalt(0.96), 2, 12, 12, 6, 6))
-	t.set_stylebox("focus", "LineEdit", box(COL_ASPHALT_HOVER, 2, 12, 12, 6, 6))
-	t.set_stylebox("read_only", "LineEdit", box(graphite(0.75), 2, 12, 12, 6, 6))
+	t.set_stylebox("normal", "LineEdit", box(asphalt(0.96), 12, 14, 14, 7, 7))
+	t.set_stylebox("focus", "LineEdit", box(COL_ASPHALT_HOVER, 12, 14, 14, 7, 7))
+	t.set_stylebox("read_only", "LineEdit", box(graphite(0.75), 12, 14, 14, 7, 7))
 	t.set_color("font_color", "LineEdit", COL_TEXT)
 	t.set_color("font_placeholder_color", "LineEdit", COL_TEXT_MUTED)
 	t.set_color("caret_color", "LineEdit", COL_ACCENT)
 	# HSlider
-	t.set_stylebox("slider", "HSlider", box(asphalt(0.95), 2, 0, 0, 3, 3))
-	t.set_stylebox("grabber_area", "HSlider", box(COL_ACCENT, 2, 0, 0, 3, 3))
-	t.set_stylebox("grabber_area_highlight", "HSlider", box(COL_ACCENT_HOVER, 2, 0, 0, 3, 3))
+	t.set_stylebox("slider", "HSlider", box(asphalt(0.95), 4, 0, 0, 4, 4))
+	t.set_stylebox("grabber_area", "HSlider", box(COL_ACCENT, 4, 0, 0, 4, 4))
+	t.set_stylebox("grabber_area_highlight", "HSlider", box(COL_ACCENT_HOVER, 4, 0, 0, 4, 4))
 	# ProgressBar
-	t.set_stylebox("background", "ProgressBar", box(asphalt(0.95), 2, 0, 0, 0, 0))
-	t.set_stylebox("fill", "ProgressBar", box(COL_ACCENT, 2, 0, 0, 0, 0))
+	t.set_stylebox("background", "ProgressBar", box(asphalt(0.95), 6, 0, 0, 0, 0))
+	t.set_stylebox("fill", "ProgressBar", box(COL_ACCENT, 6, 0, 0, 0, 0))
 	# Separators
 	var hline := StyleBoxLine.new()
 	hline.color = COL_DIVIDER

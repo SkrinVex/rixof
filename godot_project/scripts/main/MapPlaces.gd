@@ -265,7 +265,7 @@ func _make_panel() -> void:
 	_panel.offset_right = 190.0
 	_panel.offset_top = -232.0
 	_panel.offset_bottom = -178.0
-	main._style_panel(_panel, Color(0.07, 0.09, 0.13, 0.94), Color(0.24, 0.30, 0.38, 0.72), 12, 14, 8, 1)
+	main._style_panel(_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 18, 16, 10, 0)
 	main.hud_root.add_child(_panel)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -273,14 +273,14 @@ func _make_panel() -> void:
 	_panel.add_child(row)
 	_label = Label.new()
 	_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label.add_theme_font_size_override("font_size", 13)
-	_label.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99))
+	_label.add_theme_font_size_override("font_size", 14)
+	_label.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	row.add_child(_label)
 	_button = Button.new()
 	_button.name = "BtnCarWash"
 	_button.focus_mode = Control.FOCUS_NONE
 	_button.custom_minimum_size = Vector2(170, 38)
-	_button.add_theme_font_size_override("font_size", 12)
-	main._style_button(_button, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 10, 4)
+	_button.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_accent_button(_button, 12, 14, 6)
 	_button.pressed.connect(press)
 	row.add_child(_button)

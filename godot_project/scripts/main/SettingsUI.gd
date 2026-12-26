@@ -892,6 +892,20 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			main._update_touch_controls_visibility()
 		)
 		main.tab_gameplay.add_child(main.btn_show_damage_diagram)
+
+		main.btn_hud_gauge_style = Button.new()
+		main.btn_hud_gauge_style.name = "BtnHudGaugeStyle"
+		main.btn_hud_gauge_style.custom_minimum_size = Vector2(0, 44)
+		main.btn_hud_gauge_style.add_theme_font_size_override("font_size", 14)
+		main._style_button(main.btn_hud_gauge_style, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 12)
+		main.btn_hud_gauge_style.pressed.connect(func():
+			main.hud_minimal_gauges = not main.hud_minimal_gauges
+			if main.gauge_cluster != null:
+				main.gauge_cluster.minimal_mode = main.hud_minimal_gauges
+			main._save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		main.tab_gameplay.add_child(main.btn_hud_gauge_style)
 	if main.btn_cockpit_gauges == null and cam_target != null:
 		main.btn_cockpit_gauges = Button.new()
 		main.btn_cockpit_gauges.name = "BtnCockpitGauges"
@@ -1350,6 +1364,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_show_vehicle_name.text = "VEHICLE NAME HUD: " + ("ON" if main.show_vehicle_name else "OFF")
 	if main.btn_show_damage_counter != null:
 		main.btn_show_damage_counter.text = "DAMAGE COUNTER: " + ("ON" if main.show_damage_counter else "OFF")
+	if main.btn_hud_gauge_style != null:
+		main.btn_hud_gauge_style.text = Loc.t("GAUGES: ", "ПРИБОРЫ: ") + (Loc.t("MINIMAL", "МИНИМАЛИСТИЧНЫЕ") if main.hud_minimal_gauges else Loc.t("DETAILED", "ПОДРОБНЫЕ"))
 	if main.btn_show_damage_diagram != null:
 		main.btn_show_damage_diagram.text = Loc.t("DAMAGE DIAGRAM: ", "СХЕМА ПОВРЕЖДЕНИЙ: ") + (Loc.t("ON", "ВКЛ") if main.show_damage_diagram else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_cockpit_gauges != null:

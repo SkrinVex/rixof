@@ -372,7 +372,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world", "vehicle_ai",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts", "wipers", "washer",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
@@ -760,15 +760,16 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_polyline(pts, col, sw, true)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.06, 0.50), true)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.06, 0.56), true)
 
 	var c := size * 0.5
 	var n := items.size()
 	if n <= 0:
 		return
 	var step := TAU / float(n)
-	var gap := 0.024
-	var font := ThemeDB.fallback_font
+	var gap := 0.020
+	var font := RixofUI.ui_bold_font()
+	var font_reg := RixofUI.ui_font()
 
 	for i in range(n):
 		var it: Dictionary = items[i]
@@ -779,22 +780,22 @@ func _draw() -> void:
 		var a0 := a_mid - step * 0.5 + gap
 		var a1 := a_mid + step * 0.5 - gap
 
-		var bg := RixofUI.graphite(0.90)
+		var bg := RixofUI.graphite(0.95)
 		var accent_arc := Color(0, 0, 0, 0)
 		if not enabled:
-			bg = RixofUI.graphite(0.54)
+			bg = RixofUI.graphite(0.56)
 		elif is_hov:
-			bg = RixofUI.asphalt(0.96)
+			bg = Color(0.155, 0.172, 0.205, 0.98)
 			accent_arc = RixofUI.COL_ACCENT
 		elif is_active:
-			bg = RixofUI.asphalt(0.94)
-			accent_arc = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.72)
+			bg = Color(0.135, 0.150, 0.180, 0.97)
+			accent_arc = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.85)
 
-		var r_out := OUTER_RADIUS + (4.0 if is_hov else 0.0)
-		_draw_wedge(c, INNER_RADIUS + 4.0, r_out, a0, a1, bg, accent_arc)
+		var r_out := OUTER_RADIUS + (5.0 if is_hov else 0.0)
+		_draw_wedge(c, INNER_RADIUS + 6.0, r_out, a0, a1, bg, accent_arc)
 
-		var r_icon := lerpf(INNER_RADIUS + 4.0, r_out, 0.44)
-		var r_text := lerpf(INNER_RADIUS + 4.0, r_out, 0.72)
+		var r_icon := lerpf(INNER_RADIUS + 6.0, r_out, 0.42)
+		var r_text := lerpf(INNER_RADIUS + 6.0, r_out, 0.72)
 		var icon_pos := c + Vector2(cos(a_mid), sin(a_mid)) * r_icon
 		var text_pos := c + Vector2(cos(a_mid), sin(a_mid)) * r_text
 		var fg := RixofUI.COL_ACCENT if ((is_active or is_hov) and enabled) else (RixofUI.COL_TEXT if enabled else RixofUI.COL_TEXT_MUTED)
@@ -807,7 +808,7 @@ func _draw() -> void:
 		_draw_slice_icon(str(it["id"]), icon_pos, fg)
 
 		var lbl: String = Loc.tr_text(str(it["label"]))
-		var max_chord_w: float = maxf(64.0, 2.0 * r_text * sin(maxf(0.14, (step - gap * 2.0) * 0.46)) - 10.0)
+		var max_chord_w: float = maxf(66.0, 2.0 * r_text * sin(maxf(0.14, (step - gap * 2.0) * 0.46)) - 10.0)
 		var fsize: int = 12
 		var single_w: float = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize).x
 		if single_w <= max_chord_w:
@@ -839,21 +840,21 @@ func _draw() -> void:
 	if menu_page == "drivetrain" and hovered_idx >= 0 and hovered_idx < n:
 		var hint := Loc.tr_text(str(items[hovered_idx].get("hint", "")))
 		if not hint.is_empty():
-			var width := minf(size.x - 24, font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 28)
-			var rect := Rect2(Vector2(c.x - width * 0.5, c.y + OUTER_RADIUS + 9), Vector2(width, 27))
-			draw_rect(rect, Color(0.07, 0.09, 0.12, 0.93))
-			draw_string(font, rect.position + Vector2(0, 19), hint, HORIZONTAL_ALIGNMENT_CENTER, width, 14)
+			var width := minf(size.x - 24, font_reg.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 32)
+			var rect := Rect2(Vector2(c.x - width * 0.5, c.y + OUTER_RADIUS + 12), Vector2(width, 32))
+			draw_style_box(RixofUI.box(RixofUI.graphite(0.95), 14, 0, 0, 0, 0), rect)
+			draw_string(font_reg, rect.position + Vector2(0, 21), hint, HORIZONTAL_ALIGNMENT_CENTER, width, 14, RixofUI.COL_TEXT)
 
-	# Center hub: BACK arrow on any sub-menu, X close on Root/FreeCam (flat borderless graphite hub!)
-	var hub_col := RixofUI.COL_ACCENT if hovered_idx == -2 else RixofUI.asphalt(0.96)
+	# Matte rounded center hub: BACK arrow on sub-menus, crisp X on Root/FreeCam
+	var hub_col := RixofUI.COL_ACCENT if hovered_idx == -2 else RixofUI.COL_GRAPHITE
 	var hub_fg := RixofUI.COL_TEXT_DARK if hovered_idx == -2 else RixofUI.COL_TEXT
-	draw_circle(c, INNER_RADIUS, hub_col)
+	draw_circle(c, INNER_RADIUS, hub_col, true, -1, true)
 	if menu_page not in ["root", "freecam"]:
-		draw_line(c + Vector2(9, -4), c + Vector2(-9, -4), hub_fg, 2.4, true)
-		draw_polyline(PackedVector2Array([c + Vector2(-2, -10), c + Vector2(-9, -4), c + Vector2(-2, 2)]), hub_fg, 2.4, true)
+		draw_line(c + Vector2(9, -4), c + Vector2(-9, -4), hub_fg, 2.5, true)
+		draw_polyline(PackedVector2Array([c + Vector2(-2, -10), c + Vector2(-9, -4), c + Vector2(-2, 2)]), hub_fg, 2.5, true)
 		var back_lbl := Loc.tr_text("BACK")
-		var back_w := font.get_string_size(back_lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 10).x
-		draw_string(font, c + Vector2(-back_w * 0.5, 19.0), back_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, hub_fg)
+		var back_w := font.get_string_size(back_lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 11).x
+		draw_string(font, c + Vector2(-back_w * 0.5, 20.0), back_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, hub_fg)
 	else:
-		draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), hub_fg, 2.4, true)
-		draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), hub_fg, 2.4, true)
+		draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), hub_fg, 2.5, true)
+		draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), hub_fg, 2.5, true)

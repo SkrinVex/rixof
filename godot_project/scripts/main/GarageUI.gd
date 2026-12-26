@@ -812,19 +812,19 @@ func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
 	pill.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pill.grow_vertical = Control.GROW_DIRECTION_BOTH
-	pill.offset_right = -12.0
-	pill.offset_left = -54.0
-	pill.offset_top = -9.0
-	pill.offset_bottom = 9.0
-	# Compact solid borderless amber plate (0px border, 2px radius)
-	pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 1, 1))
+	pill.offset_right = -36.0
+	pill.offset_left = -80.0
+	pill.offset_top = -10.0
+	pill.offset_bottom = 10.0
+	# Compact rounded amber badge cleanly left of chevron
+	pill.add_theme_stylebox_override("panel", RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.22), 6, 7, 7, 1, 1))
 	var lbl := Label.new()
 	lbl.text = badge_text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+	lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 	RixofUI.apply_mono(lbl, true)
 	pill.add_child(lbl)
 	btn.add_child(pill)

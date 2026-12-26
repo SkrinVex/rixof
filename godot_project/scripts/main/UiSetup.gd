@@ -5,6 +5,7 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 const Glyph := preload("res://scripts/RixofGlyph.gd")
+const BrandLogo := preload("res://scripts/RixofLogo.gd")
 var main: Main
 
 
@@ -22,11 +23,11 @@ func _style_pause() -> void:
 	shade.color = Color(0.01, 0.016, 0.025, 0.44)
 	shade.visible = panel.visible
 	panel.visibility_changed.connect(func(): shade.visible = panel.visible)
-	RixofUI.style_panel(panel, RixofUI.COL_GRAPHITE, 2, 24, 20)
+	RixofUI.style_panel(panel, RixofUI.COL_GRAPHITE, 20, 24, 22)
 	panel.offset_left = -245
 	panel.offset_right = 245
 	var menu := panel.get_node("VBox") as VBoxContainer
-	menu.add_theme_constant_override("separation", 8)
+	menu.add_theme_constant_override("separation", 10)
 	var title := menu.get_node("Title") as Label
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title.custom_minimum_size.y = 42
@@ -58,21 +59,71 @@ func _apply_safe_area_and_theme() -> void:
 
 	main._apply_safe_area_margins()
 
-	main._style_panel(main.gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 12, 10, 0)
-	main._style_panel(main.map_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
-	main._style_panel(main.vehicle_selector_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 22, 18, 0)
-	main._style_panel(main.specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 2, 14, 12, 0)
-	main._style_panel(main.settings_panel, RixofUI.graphite(0.92), Color.TRANSPARENT, 2, 24, 20, 0)
+	main._style_panel(main.gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 14, 12, 0)
+	main._style_panel(main.map_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	main._style_panel(main.vehicle_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	main._style_panel(main.specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 16, 12, 0)
+	main._style_panel(main.settings_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
 	_style_pause()
-	for modal_p in [main.map_selector_panel, main.vehicle_selector_panel, main.settings_panel, main.pause_panel]:
-		RixofUI.add_edge_accent(modal_p, "top", RixofUI.COL_ACCENT, 3.0)
 
-	# Industrial HUD TopBar: flat graphite StatusPill + monolithic right-docked ActionPill
-	main.status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 2, 10, 14, 6, 6))
+	# Matte rounded HUD TopBar StatusPill & floating drawers (Velora-grade clean pills, zero glass!)
+	main.status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.90), 16, 12, 14, 6, 6))
 	main.damage_panel.add_theme_stylebox_override("panel", RixofUI.box(Color(0, 0, 0, 0), 0, 0, 0, 0, 0))
 	for drawer in [main.slowmo_dropdown, main.signals_dropdown, main.vehicle_panel, main.commands_panel]:
-		drawer.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.92), 2, 0, 0, 2, 14, 14, 12, 12))
-		RixofUI.add_edge_accent(drawer, "top", RixofUI.COL_ACCENT, 3.0)
+		drawer.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.95), 18, 16, 16, 14, 14))
+	if main.gauge_cluster != null:
+		main.gauge_cluster.minimal_mode = main.hud_minimal_gauges
+
+	# Main Menu brand header: Official canonical RIXOF geometric wordmark + live car/map context!
+	var mm_vb := main.main_menu_panel.get_node_or_null("VBox") as VBoxContainer
+	if mm_vb != null:
+		mm_vb.add_theme_constant_override("separation", 8)
+		var old_accent := mm_vb.get_node_or_null("AccentBar")
+		if old_accent != null:
+			old_accent.visible = false
+		var old_title := mm_vb.get_node_or_null("Title")
+		if old_title != null:
+			old_title.visible = false
+		if mm_vb.get_node_or_null("BrandLogo") == null:
+			var logo: Control = BrandLogo.new()
+			logo.name = "BrandLogo"
+			logo.show_bars = true
+			logo.left_aligned = true
+			logo.custom_minimum_size = Vector2(210, 56)
+			mm_vb.add_child(logo)
+			var insert_at := old_title.get_index() if old_title != null else 1
+			mm_vb.move_child(logo, insert_at)
+		if mm_vb.get_node_or_null("MenuContext") == null:
+			var ctx := VBoxContainer.new()
+			ctx.name = "MenuContext"
+			ctx.add_theme_constant_override("separation", 2)
+			var row1 := HBoxContainer.new()
+			var car_lbl := Label.new()
+			car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			car_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+			car_lbl.add_theme_font_size_override("font_size", 19)
+			car_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+			car_lbl.text = "Kurogane S86"
+			var cfg_lbl := Label.new()
+			cfg_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+			cfg_lbl.add_theme_font_size_override("font_size", 14)
+			cfg_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+			cfg_lbl.text = "GT"
+			row1.add_child(car_lbl)
+			row1.add_child(cfg_lbl)
+			var map_lbl := Label.new()
+			map_lbl.add_theme_font_size_override("font_size", 14)
+			map_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+			map_lbl.text = "Rixof Proving Grounds"
+			ctx.add_child(row1)
+			ctx.add_child(map_lbl)
+			mm_vb.add_child(ctx)
+			var play_btn := mm_vb.get_node_or_null("BtnPlay")
+			if play_btn != null:
+				mm_vb.move_child(ctx, play_btn.get_index())
+			main._menu_context_car_lbl = car_lbl
+			main._menu_context_cfg_lbl = cfg_lbl
+			main._menu_context_map_lbl = map_lbl
 
 	# Tabular monospace typography on all live numeric HUD readouts
 	RixofUI.apply_mono(main.telemetry_label, false)
@@ -89,8 +140,11 @@ func _apply_safe_area_and_theme() -> void:
 	var neutral := RixofUI.COL_ASPHALT
 	var neutral_h := RixofUI.COL_ASPHALT_HOVER
 
-	# Main Menu: primary amber PLAY + frameless transparent sidebar items with 3px hover accent bar
-	RixofUI.style_accent_button(main.get_node("UILayer/MainMenuPanel/VBox/BtnPlay"), 2, 18, 12)
+	# Main Menu: primary amber rounded pill PLAY + matte rounded card items
+	var play_btn_main := main.get_node("UILayer/MainMenuPanel/VBox/BtnPlay") as Button
+	play_btn_main.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	RixofUI.style_accent_button(play_btn_main, 14, 20, 12)
+	RixofUI.attach_chevron(play_btn_main, RixofUI.COL_TEXT_DARK, true)
 	RixofUI.style_sidebar_item(main.btn_menu_garage, false)
 	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnSettings"), false)
 	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnExit"), true)
@@ -142,17 +196,17 @@ func _apply_safe_area_and_theme() -> void:
 	]:
 		main._style_button(b, neutral, neutral_h, 2, 6, 4)
 	RixofUI.style_accent_button(main.btn_cmd_all_open, 2, 6, 4)
-	# Translucent borderless mobile touch controls (34% idle alpha, 85% amber/red pressed)
-	main._style_button(main.btn_gear_up, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
-	main._style_button(main.btn_gear_down, RixofUI.graphite(0.36), RixofUI.accent(0.85), 3, 6, 4)
+	# Matte rounded mobile touch controls (Velora ergonomics + Rixof graphite/amber palette)
+	main._style_button(main.btn_gear_up, RixofUI.graphite(0.84), RixofUI.accent(0.90), 16, 6, 4)
+	main._style_button(main.btn_gear_down, RixofUI.graphite(0.84), RixofUI.accent(0.90), 16, 6, 4)
 
-	main._style_pad(main.btn_steer_left, 3)
-	main._style_pad(main.btn_steer_right, 3)
-	main._style_pad(main.btn_handbrake, 3)
-	main._style_pad(main.btn_clutch, 3)
-	main._style_pad(main.btn_reverse, 3)
-	main._style_pad(main.btn_brake, 3)
-	main._style_pad(main.btn_gas, 3)
+	main._style_pad(main.btn_steer_left, 18)
+	main._style_pad(main.btn_steer_right, 18)
+	main._style_pad(main.btn_handbrake, 18)
+	main._style_pad(main.btn_clutch, 20)
+	main._style_pad(main.btn_reverse, 18)
+	main._style_pad(main.btn_brake, 21)
+	main._style_pad(main.btn_gas, 21)
 	for rib_parent in [main.btn_brake.get_node_or_null("VBox"), main.btn_gas.get_node_or_null("VBox")]:
 		if rib_parent != null:
 			for r in rib_parent.get_children():

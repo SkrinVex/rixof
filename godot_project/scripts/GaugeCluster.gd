@@ -12,6 +12,17 @@ var max_rpm: float = 7000.0
 var redline_rpm: float = 5500.0
 var max_speed: float = 200.0
 var gear_str: String = "1"
+## true = minimalist matte digital capsule (Variant C + curved RPM arc from Variant B),
+## false = detailed classic dual analog dials. Always forced false inside cabin DashViewport.
+var minimal_mode: bool = true:
+	set(v):
+		if minimal_mode != v:
+			minimal_mode = v
+			_dirty = true
+			queue_redraw()
+var _is_cabin_dash: bool = false
+var _min_box_style: StyleBoxFlat = null
+var _min_gear_style: StyleBoxFlat = null
 
 var _display_speed: float = 0.0
 var _display_rpm: float = 800.0
@@ -52,7 +63,8 @@ var _cy := 0.0
 
 func _ready() -> void:
 	# Do not nest a SubViewport inside DashViewport (cockpit render-to-texture already caches it)
-	_use_vp_cache = not (get_viewport() is SubViewport)
+	_is_cabin_dash = (get_viewport() is SubViewport)
+	_use_vp_cache = not _is_cabin_dash
 
 func set_values(new_speed_kmh: float, new_rpm: float, new_gear: String) -> void:
 	var ns := maxf(0.0, new_speed_kmh)
@@ -347,8 +359,122 @@ static func _push_disc(
 		idxs.append(b + 1 + i)
 		idxs.append(b + 2 + i)
 
+func _draw_minimal() -> void:
+	var w := size.x
+	var h := size.y
+	if _min_box_style == null:
+		_min_box_style = RixofUI.box(RixofUI.graphite(0.92), 20, 0, 0, 0, 0)
+		_min_gear_style = RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.20), 10, 0, 0, 0, 0)
+
+	# Compact matte capsule centered vertically near bottom of the GaugeCluster box (ZERO glass!)
+	var cap_h := minf(h * 0.74, 86.0)
+	var cap_w := minf(w, 280.0)
+	var cap := Rect2((w - cap_w) * 0.5, h - cap_h, cap_w, cap_h)
+	draw_style_box(_min_box_style, cap)
+
+	# 1. Curved RPM arc along the top of the matte capsule (Variant B arc + Variant C telemetry!)
+	var rpm_frac := clampf(_display_rpm / maxf(1000.0, max_rpm), 0.0, 1.0)
+	var red_frac := clampf(redline_rpm / maxf(1000.0, max_rpm), 0.65, 0.96)
+	var arc_r := cap_w * 0.88
+	var arc_c := Vector2(cap.get_center().x, cap.position.y + arc_r + 8.0)
+	var half_span := 0.285
+	var a_start := -PI * 0.5 - half_span
+	var a_end := -PI * 0.5 + half_span
+	var a_red := lerpf(a_start, a_end, red_frac)
+	var a_cur := lerpf(a_start, a_end, rpm_frac)
+	draw_arc(arc_c, arc_r, a_start, a_end, 28, Color(1.0, 1.0, 1.0, 0.13), 3.6, true)
+	draw_arc(arc_c, arc_r, a_red, a_end, 10, Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.42), 3.6, true)
+	if rpm_frac > 0.01:
+		var bar_col := RixofUI.COL_RED if rpm_frac >= red_frac else RixofUI.COL_ACCENT
+		draw_arc(arc_c, arc_r, a_start, a_cur, maxi(6, int(28.0 * rpm_frac)), bar_col, 4.0, true)
+
+	# 2. Left compact Fuel & Coolant Temp bars (Variant C telemetry info preserved!)
+	var blink_on := _last_blink_on
+	if has_ice_engine:
+		var bx := cap.position.x + 18.0
+		var bw := 38.0
+		var bh := 4.5
+		var fy := cap.position.y + cap_h * 0.42
+		var ty := cap.position.y + cap_h * 0.68
+		var low_fuel := _display_fuel < 0.16
+		var fuel_col := Color(0.96, 0.24, 0.18, 0.98 if blink_on else 0.42) if _display_fuel < 0.09 else (
+			RixofUI.COL_ACCENT if low_fuel else RixofUI.COL_TEXT
+		)
+		var temp_frac := clampf((_display_temp - 45.0) / 85.0, 0.0, 1.0)
+		var temp_col := Color(0.32, 0.74, 1.0, 0.95) if _display_temp < 68.0 else (
+			Color(0.96, 0.22, 0.18, 0.98 if blink_on else 0.42) if _display_temp >= 114.0 else (
+				RixofUI.COL_ACCENT if _display_temp >= 108.0 else Color(0.84, 0.90, 0.96, 0.90)
+			)
+		)
+		_draw_lamp_icon(Vector2(bx, fy), 4.6, "fuel", fuel_col)
+		draw_rect(Rect2(bx + 10.0, fy - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
+		draw_rect(Rect2(bx + 10.0, fy - bh * 0.5, maxf(2.0, bw * clampf(_display_fuel, 0.0, 1.0)), bh), fuel_col, true)
+
+		_draw_lamp_icon(Vector2(bx, ty), 4.6, "temp", temp_col)
+		draw_rect(Rect2(bx + 10.0, ty - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
+		draw_rect(Rect2(bx + 10.0, ty - bh * 0.5, maxf(2.0, bw * temp_frac), bh), temp_col, true)
+
+	# 3. Center tabular speed + unit
+	var mono := RixofUI.mono_bold_font()
+	var ui_f := RixofUI.ui_font()
+	var spd_txt := str(int(round(_display_speed)))
+	var spd_px := 34
+	var spd_w := mono.get_string_size(spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, spd_px).x
+	var mid_y := cap.position.y + cap_h * 0.64
+	var cx := cap.get_center().x + 4.0
+	draw_string(mono, Vector2(cx - spd_w + 18.0, mid_y), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, spd_px, RixofUI.COL_TEXT)
+	var unit_txt := Loc.t("km/h", "км/ч")
+	draw_string(ui_f, Vector2(cx + 22.0, mid_y - 2.0), unit_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, RixofUI.COL_TEXT_MUTED)
+
+	# 4. Right gear pill badge
+	var gr := Rect2(cap.end.x - 52.0, cap.position.y + cap_h * 0.5 - 12.0, 38.0, 30.0)
+	draw_style_box(_min_gear_style, gr)
+	var g_font := RixofUI.ui_bold_font()
+	var gw := g_font.get_string_size(gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var g_col := RixofUI.COL_RED if gear_str == "R" else RixofUI.COL_ACCENT
+	draw_string(g_font, Vector2(gr.get_center().x - gw * 0.5, gr.get_center().y + 5.5), gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, g_col)
+
+	# 5. Compact top telltale row right above the capsule (turn signals, lights, parking brake, oil/overheat)
+	var strip_y := maxf(10.0, cap.position.y - 13.0)
+	if signal_mode == 1 or signal_mode == 3:
+		var lx := cap.position.x + 28.0
+		draw_colored_polygon(PackedVector2Array([Vector2(lx - 7.0, strip_y), Vector2(lx + 3.0, strip_y - 5.5), Vector2(lx + 3.0, strip_y + 5.5)]), Color.SPRING_GREEN)
+	if signal_mode == 2 or signal_mode == 3:
+		var rx := cap.end.x - 28.0
+		draw_colored_polygon(PackedVector2Array([Vector2(rx + 7.0, strip_y), Vector2(rx - 3.0, strip_y - 5.5), Vector2(rx - 3.0, strip_y + 5.5)]), Color.SPRING_GREEN)
+
+	var lamps: Array = []
+	if headlight_mode >= 1:
+		lamps.append(["low", Color(0.24, 0.92, 0.44, 0.98)])
+	if headlight_mode >= 2:
+		lamps.append(["high", Color(0.22, 0.62, 1.0, 0.98)])
+	if fog_lights_on:
+		lamps.append(["fog", Color(1.0, 0.72, 0.14, 0.98)])
+	if beacons_on:
+		lamps.append(["beacon", RixofUI.COL_ACCENT])
+	if has_ice_engine and oil_pressure_low:
+		lamps.append(["oil", Color(0.98, 0.18, 0.16, 0.98 if blink_on else 0.45)])
+	if has_ice_engine and (engine_seized or _display_temp >= 116.0):
+		lamps.append(["seize", Color(1.0, 0.26, 0.16, 0.98 if (engine_seized or blink_on) else 0.45)])
+
+	if not lamps.is_empty():
+		var sp_x := 18.0
+		var sx := cap.get_center().x - sp_x * 0.5 * float(lamps.size() - 1)
+		for i in range(lamps.size()):
+			var lp := Vector2(sx + float(i) * sp_x, strip_y)
+			draw_circle(lp, 7.5, RixofUI.graphite(0.88))
+			_draw_lamp_icon(lp, 5.8, str(lamps[i][0]), lamps[i][1] as Color)
+
+	if parking_brake:
+		var pb_x := cap.end.x - (56.0 if (signal_mode == 2 or signal_mode == 3) else 32.0)
+		draw_string(mono, Vector2(pb_x - 10.0, strip_y + 4.5), "(P)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RixofUI.COL_RED)
+
+
 func _draw() -> void:
 	if size.x < 16.0 or size.y < 16.0:
+		return
+	if minimal_mode and not _is_cabin_dash:
+		_draw_minimal()
 		return
 	_rebuild_static_cache()
 
