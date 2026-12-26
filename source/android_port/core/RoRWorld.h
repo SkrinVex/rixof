@@ -15,6 +15,7 @@
 #include "RoRActor.h"
 #include "RoRDummy.h"
 #include "LicensePlate.h"
+#include "Snowmen.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -455,6 +456,10 @@ public:
     void RemoveLoosePlate(ActorInstanceID_t owner, int end);
     const LoosePlate* FindLoosePlate(ActorInstanceID_t owner, int end) const;
     const std::vector<LoosePlate>& GetLoosePlates() const { return m_loose_plates; }
+    Snowmen& GetSnowmen() { return m_snowmen; }
+    const Snowmen& GetSnowmen() const { return m_snowmen; }
+    /// How fast snow melts outside the winter: 1 = a summer day.
+    void SetWarmth(float warmth) { m_warmth = warmth; }
     /// Node numbers for the grabber: a corner of a loose plate instead of a node of its vehicle.
     static NodeNum_t PlateNode(int end, int corner) { return static_cast<NodeNum_t>(-100 - end * 4 - corner); }
 
@@ -526,6 +531,10 @@ private:
     std::vector<WorldTether> m_tethers;
     std::vector<CrashDummy> m_dummies;
     std::vector<LoosePlate> m_loose_plates;
+    Snowmen m_snowmen;
+    float m_warmth = 1.f;
+    void StepSnowmen(float dt);
+    void PushBySnow(int actorIdx);          // once per substep
     double m_clock = 0.0;
     LoosePlate* GrabbedPlate();
     int m_next_dummy_id = 1;

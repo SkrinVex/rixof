@@ -180,7 +180,7 @@ func _build_about() -> void:
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
 	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recording of the Kurogane S86, starters", "Запись двигателя Kurogane S86, стартеры"))
-	_credit(_about_vb, "Joseph SARDIN, BigSoundBank.com", Loc.t("Recordings of rain, wind, thunder and wipers", "Записи дождя, ветра, грома и дворников"))
+	_credit(_about_vb, "Joseph SARDIN, BigSoundBank.com", Loc.t("Recordings of rain, wind, thunder, wipers and snow", "Записи дождя, ветра, грома, дворников и снега"))
 
 	_section(_about_vb, Loc.t("SOURCE CODE", "ИСХОДНЫЙ КОД"))
 	_para(_about_vb, Loc.t(

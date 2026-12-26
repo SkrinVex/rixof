@@ -212,6 +212,10 @@ func _connect_ui_signals() -> void:
 			if main.garage_saves.load_save(main.pending_save_id, false):
 				main._set_app_state(Main.AppState.PLAYING)
 			return
+		if main.garage_showing_configs and main.garage_snowmen:
+			if main._garage_ui.use_snowman(false):
+				main._set_app_state(Main.AppState.PLAYING)
+			return
 		if main._replace_active_vehicle(main.pending_vehicle_idx, main.pending_config_idx):
 			main.cam_orbit_yaw = 0.0
 			main.cam_orbit_pitch = 0.22
@@ -220,6 +224,10 @@ func _connect_ui_signals() -> void:
 	main.btn_vehicle_spawn_new.pressed.connect(func():
 		if main.garage_category_filter == "saved":
 			if main.garage_saves.load_save(main.pending_save_id, true):
+				main._set_app_state(Main.AppState.PLAYING)
+			return
+		if main.garage_showing_configs and main.garage_snowmen:
+			if main._garage_ui.use_snowman(true):
 				main._set_app_state(Main.AppState.PLAYING)
 			return
 		var was_fc_spawn: bool = main._pending_spawn_at_freecam

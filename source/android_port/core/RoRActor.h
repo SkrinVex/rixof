@@ -100,6 +100,8 @@ public:
     void SetPhysicsStep(float dt, bool simplified, bool rigidChassis = false);
     bool IsRigidChassisActive() const { return m_lite.active || m_rigid_active; }
     bool IsLitePhysicsActive() const { return m_lite.active; }
+    /// N s from something soft, which leaves no dent
+    void PushLite(const Ogre::Vector3& impulse) { if (m_lite.active) m_lite.vel += impulse * m_lite.invMass; }
     int  GetRigidNodeCount() const { return m_lite.active ? ar_num_nodes : static_cast<int>(m_rigid_nodes.size()); }
     int  GetActiveBeamCount() const { return m_lite.active ? 0 : (m_rigid_active ? static_cast<int>(m_rigid_active_beams.size()) : ar_num_beams); }
     void ResolveLiteInterActorCollision(Actor& other, float dt, InterActorImpactAccum* outImpact = nullptr);

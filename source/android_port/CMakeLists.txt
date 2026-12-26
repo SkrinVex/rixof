@@ -54,6 +54,8 @@ add_library(ror_core STATIC
     core/Engine.cpp
     core/FlexBody.cpp
     core/LicensePlate.cpp
+    core/Snowmen.cpp
+    core/SnowmanShape.cpp
     core/OgreMeshConverter.cpp
     core/PointColDetector.cpp
     core/RoRActor.cpp
@@ -118,6 +120,7 @@ if(ROR_BUILD_GDEXTENSION)
 
     add_library(RoRGDExtension SHARED
         gdextension/RoRSimulationNode.cpp
+        gdextension/SnowmanBindings.cpp
         gdextension/RoRScriptEngine.cpp
         gdextension/register_types.cpp
     )

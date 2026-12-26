@@ -102,6 +102,24 @@ public:
     Transform3D get_dirt_pose_for(int actor_idx) const;
     double get_splash_for(int actor_idx) const;
     void end_replay_view();
+
+    // Snowmen, see SnowmanBindings.cpp
+    void set_snowman_kinds(const Array& kinds);
+    Array get_snowman_surfaces() const;
+    int add_snowman(int kind, const Vector3& at, double yaw, double size, int64_t seed, int tag);
+    bool remove_snowman(int id);
+    void clear_snowmen();
+    PackedInt32Array get_snowman_revisions() const;
+    Dictionary get_snowman(int id) const;
+    PackedFloat32Array pose_snowman(int id, const RID& skeleton, const Vector3& origin) const;
+    Array take_snow_bursts();
+    void knock_snowman(int id, const Vector3& at, const Vector3& impulse);
+    double get_snowman_ground(const Vector3& at) const;
+    bool is_snowman_near(const Vector3& at, double room) const;
+    void set_warmth(double warmth);
+    PackedByteArray save_snowmen() const;
+    bool restore_snowmen(const PackedByteArray& data);
+    double get_snow_push(int actor_idx) const;
     void set_mud(const PackedFloat32Array& zones);
     void set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest, double water);
     int64_t get_mud_revision() const;
@@ -544,6 +562,10 @@ private:
     };
     std::vector<ReplayView> m_replay_views;
     bool m_replay_shown = false;
+    struct SnowmanMoment { std::shared_ptr<const RoR::Snowmen::Picture> left, right; };
+    std::vector<SnowmanMoment> m_replay_snowmen;
+    float m_replay_fraction = 0.f;
+    const SnowmanMoment* snowman_moment(int id, SnowmanMoment& live) const;
     const ReplayView* replay_view(int actor_idx) const;
 
     struct ActorVisualCache

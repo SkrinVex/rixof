@@ -549,6 +549,7 @@ func _render_lights(frame: Dictionary, elapsed: float) -> void:
 		main._update_vehicle_lamp_emission_for(i, main.vehicle_slots[i])
 	main.wipers.update()
 	main.stalks.update()
+	main.snowmen.show_all()
 	main._dirt.update()
 	main._glass.update()
 	main._update_road_headlights()

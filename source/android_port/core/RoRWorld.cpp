@@ -1788,6 +1788,28 @@ void RoRWorld::ClearNodeGrab()
     m_node_grab.nodeIdx = NODENUM_INVALID;
 }
 
+void RoRWorld::StepSnowmen(float dt)
+{
+    Snowmen::Around around;
+    around.ground = m_use_custom_terrain ? static_cast<const TerrainHeightQuery*>(&m_custom_terrain) : static_cast<const TerrainHeightQuery*>(&m_terrain);
+    around.collisions = m_collisions.get();
+    around.gravity = m_gravity;
+    around.melt = m_winter ? 0.f : m_warmth;
+    around.water = m_has_water && !m_winter;
+    around.waterLine = m_water_line;
+    m_snowmen.Step(m_actors, around, dt);
+    for (const Snowmen::Push& p : m_snowmen.Pushes())
+        if (Actor* a = GetActorAt(p.actor); a && a->ar_state == ActorState::LOCAL_SIMULATED) a->PushLite(p.force * dt);
+}
+
+void RoRWorld::PushBySnow(int actorIdx)
+{
+    Actor* a = m_actors[actorIdx].get();
+    if (a->ar_state != ActorState::LOCAL_SIMULATED || a->IsLitePhysicsActive()) return;
+    for (const Snowmen::Push& p : m_snowmen.Pushes())
+        if (p.actor == actorIdx && p.node < a->ar_num_nodes && !a->ar_nodes[p.node].nd_immovable) a->ar_nodes[p.node].Forces += p.force;
+}
+
 void RoRWorld::CalcNodeGrabForceForActors(const int* actorIds, int count)
 {
     if (!m_node_grab.active) return;
@@ -3019,6 +3041,7 @@ void RoRWorld::StepFrame(float frameDeltaSeconds)
         m_last_substep_count = 0;
         m_physics_step_time_ms = 0.0;
         m_substep_time_us = 0.0;
+        if (!m_world_paused) StepSnowmen(Math::Clamp(frameDeltaSeconds, 0.0f, 0.05f));
         return;
     }
 
@@ -3242,6 +3265,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                     m_has_water, m_water_line, waterBaseTime + m_step_dt * static_cast<float>(s));
                 if (hasGrab)
                     CalcNodeGrabForceForActors(compIds[ci], sz);
+                if (!m_snowmen.Pushes().empty()) PushBySnow(compIds[ci][0]);
                 if (hasWorldTether)
                     CalcTethersForActors(compIds[ci], sz);
                 if (!m_hook_locks.empty())
@@ -3280,6 +3304,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                     CalcTethersForActors(compIds[ci], sz);
                 if (m_node_grab.active)
                     CalcNodeGrabForceForActors(compIds[ci], sz);
+                if (!m_snowmen.Pushes().empty())
+                    for (int k = 0; k < sz; ++k) PushBySnow(compIds[ci][k]);
 
                 for (int ki = 0; ki < sz; ++ki)
                 {
@@ -3510,6 +3536,8 @@ void RoRWorld::RunSubsteps(int numSteps)
             p.Step(m_actors, ground, m_collisions.get(), m_gravity, batchTime);
         }
     }
+
+    StepSnowmen(batchTime);
 
     // Mud and snow that stick to the vehicles
     const bool snowing = m_weather.snow > 0.f && m_winter;

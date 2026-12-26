@@ -94,6 +94,22 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_terrain_ground_map", "map_w", "map_h", "map_bytes", "palette"), &RoRSimulationNode::set_terrain_ground_map);
     ClassDB::bind_method(D_METHOD("set_water_level", "enabled", "water_line"), &RoRSimulationNode::set_water_level);
     ClassDB::bind_method(D_METHOD("set_winter_mode", "enabled"), &RoRSimulationNode::set_winter_mode);
+    ClassDB::bind_method(D_METHOD("set_snowman_kinds", "kinds"), &RoRSimulationNode::set_snowman_kinds);
+    ClassDB::bind_method(D_METHOD("get_snowman_surfaces"), &RoRSimulationNode::get_snowman_surfaces);
+    ClassDB::bind_method(D_METHOD("add_snowman", "kind", "at", "yaw", "size", "seed", "tag"), &RoRSimulationNode::add_snowman, DEFVAL(1.0), DEFVAL(0), DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("remove_snowman", "id"), &RoRSimulationNode::remove_snowman);
+    ClassDB::bind_method(D_METHOD("clear_snowmen"), &RoRSimulationNode::clear_snowmen);
+    ClassDB::bind_method(D_METHOD("get_snowman_revisions"), &RoRSimulationNode::get_snowman_revisions);
+    ClassDB::bind_method(D_METHOD("get_snowman", "id"), &RoRSimulationNode::get_snowman);
+    ClassDB::bind_method(D_METHOD("pose_snowman", "id", "skeleton", "origin"), &RoRSimulationNode::pose_snowman);
+    ClassDB::bind_method(D_METHOD("take_snow_bursts"), &RoRSimulationNode::take_snow_bursts);
+    ClassDB::bind_method(D_METHOD("knock_snowman", "id", "at", "impulse"), &RoRSimulationNode::knock_snowman);
+    ClassDB::bind_method(D_METHOD("get_snowman_ground", "at"), &RoRSimulationNode::get_snowman_ground);
+    ClassDB::bind_method(D_METHOD("is_snowman_near", "at", "room"), &RoRSimulationNode::is_snowman_near);
+    ClassDB::bind_method(D_METHOD("set_warmth", "warmth"), &RoRSimulationNode::set_warmth);
+    ClassDB::bind_method(D_METHOD("save_snowmen"), &RoRSimulationNode::save_snowmen);
+    ClassDB::bind_method(D_METHOD("restore_snowmen", "data"), &RoRSimulationNode::restore_snowmen);
+    ClassDB::bind_method(D_METHOD("get_snow_push", "actor_idx"), &RoRSimulationNode::get_snow_push);
     ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
     ClassDB::bind_method(D_METHOD("set_weather", "rain", "snow", "wet", "puddles", "ice", "wind"), &RoRSimulationNode::set_weather);
     ClassDB::bind_method(D_METHOD("set_weather_noise", "image"), &RoRSimulationNode::set_weather_noise);
@@ -2125,6 +2141,7 @@ void RoRSimulationNode::end_replay_view()
 {
     m_replay_shown = false;
     m_replay_views.clear();
+    m_replay_snowmen.clear();
 }
 
 Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, int focus, int cockpit)
@@ -2137,6 +2154,14 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     m_replay_shown = false;             // the getters answer for the vehicles as they stand while these are filled in
     m_replay_views.clear();
     m_replay_views.resize(static_cast<size_t>(m_world.GetActorCount()));
+    m_replay_snowmen.clear();
+    m_replay_fraction = cursor.fraction;
+    for (const auto& s : (cursor.fraction < 1.f ? cursor.left : cursor.right).snowmen)
+    {
+        const auto& next = cursor.right.snowmen;
+        const auto it = std::find_if(next.begin(), next.end(), [&](const auto& n) { return n->id == s->id; });
+        m_replay_snowmen.push_back({ s, it == next.end() ? s : *it });
+    }
     PackedInt32Array indices;
     Array voices;
     std::unordered_map<int, Dictionary> controls;
@@ -4884,6 +4909,7 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
     const int nAct = m_world.GetActorCount();
     const float walkerR = 0.28f;
     const float nodeR = 0.26f;
+    m_world.GetSnowmen().BlockWalker(p, v, fdt);
     for (int ai = 0; ai < nAct; ++ai)
     {
         auto* act = m_world.GetActorAt(ai);

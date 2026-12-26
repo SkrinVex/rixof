@@ -28,6 +28,7 @@ var car_gadgets := preload("res://scripts/main/CarGadgets.gd").new(self)
 var _winter := WINTER_MODE_SCRIPT.new(self)
 var _mud := MUD_FIELD_SCRIPT.new(self)
 var map_places := preload("res://scripts/main/MapPlaces.gd").new(self)
+var snowmen := preload("res://scripts/main/Snowmen.gd").new(self)
 var weather := Weather.new(self)
 var _dirt := preload("res://scripts/main/VehicleDirt.gd").new(self)
 var wipers := preload("res://scripts/main/Wipers.gd").new(self)
@@ -309,6 +310,8 @@ var selected_config_idx: int = 0
 var pending_vehicle_idx: int = 0
 var pending_config_idx: int = 0
 var garage_showing_configs: bool = false
+var garage_snowmen: bool = false     # the configurations on show are snowmen (scripts/main/Snowmen.gd), not those of a vehicle
+var pending_snowman: int = 0
 var garage_category_filter: String = "all" # "all", "vehicle", "trailer", "prop"
 var garage_filter_bar: HBoxContainer = null
 var garage_filter_btns: Dictionary = {}
@@ -983,6 +986,7 @@ func _ready() -> void:
 	terrain_chunks_root = Node3D.new()
 	terrain_chunks_root.name = "TerrainChunksRoot"
 	add_child(terrain_chunks_root)
+	add_child(snowmen)
 	touch_scroll = TOUCH_SCROLL_SCRIPT.new()
 	touch_scroll.name = "TouchScroll"
 	add_child(touch_scroll)
@@ -6278,6 +6282,7 @@ func _process(delta: float) -> void:
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_wk)
+			snowmen.tick(sim_dt_wk)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
@@ -6293,6 +6298,7 @@ func _process(delta: float) -> void:
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_fc)
+			snowmen.tick(sim_dt_fc)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
@@ -6308,6 +6314,7 @@ func _process(delta: float) -> void:
 			_update_all_vehicle_visuals()
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt)
+			snowmen.tick(sim_dt)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)

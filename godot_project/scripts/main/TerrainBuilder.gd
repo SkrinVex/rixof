@@ -259,6 +259,7 @@ func _load_selected_terrain() -> void:
 		_build_obstacles()
 		main._mud.load_map(null, "")
 		main.map_places.load_map({})
+		main.snowmen.load_map({})
 		return
 
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
@@ -313,6 +314,7 @@ func _load_selected_terrain() -> void:
 	var tdir: String = str(t_entry.get("dir", ""))
 	main._mud.load_map(t_entry.get("mud"), tdir)
 	main.map_places.load_map(t_entry)
+	main.snowmen.load_map(t_entry)
 	var mesh_dir := tdir.path_join("meshes")
 	var tex_dir := tdir.path_join("textures")
 

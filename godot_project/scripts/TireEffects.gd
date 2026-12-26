@@ -706,6 +706,20 @@ func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) 
 		_clod_acc[key] = minf(owed - floorf(owed), 1.0)
 
 
+## Snow knocked off something: `count` crumbs out of a place `size` metres wide and a cloud of it.
+func throw_snow(at: Vector3, vel: Vector3, size: float, count: int, cloud: float) -> void:
+	for k in (roundi(count * [0.0, 0.4, 0.7, 1.0, 1.0][smoke_quality]) if _clod_cap() > 0 else 0):
+		var way := Vector3(randf_range(-1.0, 1.0), randf_range(-0.3, 1.2), randf_range(-1.0, 1.0))
+		var big := randf_range(0.14, 0.46) * maxf(size, 0.06) * (1.0 if randf() < 0.8 else 1.6)
+		_add_clod({"pos": at + way * size * 0.6, "vel": vel * randf_range(0.35, 1.05) + way * (0.8 + vel.length() * 0.16), "age": 0.0, "snow": randf_range(2.5, 6.0),
+			"basis": Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, randf() * TAU)).scaled(Vector3(big, big * randf_range(0.6, 1.3), big)),
+			"shade": randf_range(0.86, 1.10)})
+	var room: int = _particles[0].instance_count if not _particles.is_empty() else 0
+	if cloud > 0.12 and smoke_quality > 0:
+		for k in 1 if cloud < 0.5 else 2:
+			_spawn_smoke_puff(at + Vector3.UP * 0.25 * k, vel * (2.2 + 1.2 * k), cloud, room, Color(0.95, 0.97, 1.0))
+
+
 func _clod_cap() -> int:
 	return mini(CLOD_MAX_BY_Q[smoke_quality], _clod_batch.instance_count)
 
@@ -734,11 +748,23 @@ func _update_clods(delta: float, sim_node: Node) -> void:
 		c.vel.y -= 9.8 * delta
 		c.vel *= 1.0 - minf(0.35 * delta, 0.5)
 		c.pos += c.vel * delta
-		if c.age > 2.5 or (c.vel.y < 0.0 and c.pos.y < sim_node.get_mud_height_at(c.pos.x, c.pos.z) - 0.03):
+		if c.has("snow"):       # crumbs lie where they fell for a while
+			var floor_y: float = sim_node.get_surface_height_at(c.pos.x, c.pos.z) if not c.has("lies") else 0.0
+			if c.has("lies") or (c.vel.y < 0.0 and c.pos.y < floor_y + 0.01):
+				c.vel = Vector3.ZERO
+				c.lies = true
+			if c.age > c.snow:
+				continue
+		elif c.age > 2.5 or (c.vel.y < 0.0 and c.pos.y < sim_node.get_mud_height_at(c.pos.x, c.pos.z) - 0.03):
 			continue
 		_clods[n] = c
-		_clod_batch.set_instance_transform(n, Transform3D(c.basis, c.pos))
-		_clod_batch.set_instance_color(n, Color(0.22 * c.shade, 0.15 * c.shade, 0.10 * c.shade))
+		var basis: Basis = c.basis
+		var tone := Color(0.22, 0.15, 0.10)
+		if c.has("snow"):
+			tone = Color(0.80, 0.84, 0.90)
+			basis = basis.scaled(Vector3.ONE * clampf((c.snow - c.age) / 0.8, 0.01, 1.0))
+		_clod_batch.set_instance_transform(n, Transform3D(basis, c.pos))
+		_clod_batch.set_instance_color(n, Color(tone.r * c.shade, tone.g * c.shade, tone.b * c.shade))
 		n += 1
 	_clods.resize(n)
 	_clod_batch.visible_instance_count = n

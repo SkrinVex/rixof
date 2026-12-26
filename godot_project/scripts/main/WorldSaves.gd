@@ -173,7 +173,7 @@ func save_world(title: String, overwrite := "") -> String:
 		"vehicles": vehicles, "traffic": traffic,
 		"camera": {"yaw": main.cam_orbit_yaw, "pitch": main.cam_orbit_pitch, "distance": main.cam_orbit_dist},
 		"winter": main.winter_mode, "snow": main.snow_depth_level, "fall": main.snowfall_level, "weather": main.weather.to_save(),
-		"hour": main.time_hours, "flow": main.time_flow_enabled,
+		"hour": main.time_hours, "flow": main.time_flow_enabled, "snowmen": main.snowmen.capture(),
 		"preview": _preview, "physics": data, "snow_data": snow, "snow_raw": raw.size() if not snow.is_empty() else 0,
 		"mud_data": mud, "mud_raw": ruts.size() if not mud.is_empty() else 0}, overwrite)
 
@@ -422,6 +422,7 @@ func load_world(id: String) -> bool:
 		main._winter.restore_live_snow()
 	if not save.mud_data.is_empty() and main.sim_node.restore_mud(save.mud_data.decompress(int(save.mud_raw), FileAccess.COMPRESSION_ZSTD)):
 		main._mud.restore_live()
+	main.snowmen.restore(save.get("snowmen"))
 	for i in resolved.size():
 		await main._loading_step(0.9 + 0.08 * i / resolved.size(),
 				Loc.t("Vehicle ", "Техника ") + "%d / %d" % [i + 1, resolved.size()])

@@ -112,6 +112,7 @@ public:
         std::vector<Dummy> dummies;
         std::vector<Link> links;
         std::vector<Plate> plates;
+        std::vector<std::shared_ptr<const Snowmen::Picture>> snowmen;      // shared while they lie still
         const Plate* FindPlate(ActorInstanceID_t owner, int end) const {
             for (const auto& p : plates) if (p.owner == owner && p.end == end) return &p;
             return nullptr;
@@ -121,7 +122,7 @@ public:
         size_t Bytes() const {
             return sizeof(Frame) + shared + (snow.capacity() + mud.capacity())*sizeof(SnowField::Change) + actors.capacity()*sizeof(Sample) + data.capacity()*sizeof(uint16_t)
                 + dummies.capacity()*sizeof(Dummy) + plates.capacity()*sizeof(Plate) + links.capacity()*sizeof(Link)
-                + cables.capacity()*sizeof(RoRWorld::RopeCableVisual);
+                + cables.capacity()*sizeof(RoRWorld::RopeCableVisual) + snowmen.capacity()*sizeof(snowmen[0]);
         }
         const Sample* Find(const Actor& a) const {
             for (const auto& s : actors)
@@ -234,6 +235,7 @@ public:
         f.links.clear();
         f.plates.clear();
         for (const auto& p : world.GetLoosePlates()) f.plates.push_back({p.owner, p.end, p.pos});
+        f.snowmen = world.GetSnowmen().Pictures();
         size_t words = 0;
         for (int i = 0; i < world.GetActorCount(); ++i) {
             const auto* a = world.GetActorAt(i);
@@ -245,6 +247,10 @@ public:
         else f.data.resize(words);
         f.actors.reserve(world.GetActorCount());
         f.shared = 0;
+        for (size_t i = 0; i < f.snowmen.size(); ++i) {
+            const auto* last = frames.empty() ? nullptr : &frames.back().snowmen;
+            if (!last || std::find(last->begin(), last->end(), f.snowmen[i]) == last->end()) f.shared += f.snowmen[i]->Bytes();
+        }
         size_t offset = 0;
         for (int i = 0; i < world.GetActorCount(); ++i) {
             const auto* a = world.GetActorAt(i);

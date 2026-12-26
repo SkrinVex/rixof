@@ -308,6 +308,8 @@ func _rebuild_vehicle_grid() -> void:
 			main.garage_filter_bar.visible = true
 		main.vehicle_grid.columns = 2
 		main.garage_visible_vehicle_indices.clear()
+		if main.garage_category_filter == "prop":
+			_add_snowman_card()
 		var mp_block_zip := main._is_mp_local_zip_blocked()
 		var modhub_lookup := main._build_modhub_lookup() if mp_block_zip else {}
 		for i in range(main.VEHICLE_CATALOG.size()):
@@ -340,6 +342,10 @@ func _rebuild_vehicle_grid() -> void:
 			)
 			main.vehicle_grid.add_child(card)
 			main.vehicle_card_panels.append(card)
+		if main.garage_category_filter == "all":
+			_add_snowman_card()
+	elif main.garage_snowmen:
+		_rebuild_snowman_grid()
 	else:
 		# BeamNG Step 2: Select Configuration + Live Specs Inspector
 		main.pending_vehicle_idx = clampi(main.pending_vehicle_idx, 0, main.VEHICLE_CATALOG.size() - 1)
@@ -510,6 +516,9 @@ func _refresh_vehicle_specs_panel() -> void:
 		return
 	if not main.garage_showing_configs:
 		return
+	if main.garage_snowmen:
+		_refresh_snowman_details()
+		return
 
 	var v := main._get_config_entry(main.pending_vehicle_idx, main.pending_config_idx)
 	if v.is_empty():
@@ -600,6 +609,8 @@ func _refresh_selector_highlights() -> void:
 		var sel := false
 		if main.garage_category_filter == "saved":
 			sel = str(card.get_meta("save_id", "")) == main.pending_save_id and not main.pending_save_id.is_empty()
+		elif main.garage_showing_configs and main.garage_snowmen:
+			sel = i == main.pending_snowman
 		elif main.garage_showing_configs:
 			if i < main.garage_config_cards.size():
 				var gc: Dictionary = main.garage_config_cards[i]
@@ -914,6 +925,83 @@ func _rebuild_saved_grid() -> void:
 		main.vehicle_grid.add_child(hint)
 
 
+# ---------------------------------------------------------------- snowmen: a prop that is not a vehicle (scripts/main/Snowmen.gd)
+
+func _snowman_picture(kind: int) -> String:
+	return "res://assets/ui/snowmen/%s.webp" % Snowmen.SHAPES.KINDS[kind].id
+
+
+func _add_snowman_card() -> void:
+	var in_room: bool = main.mp_client != null and main.mp_client.in_room
+	var card := _create_preview_card(Loc.t("Snowman", "Снеговик"),
+		Loc.t("%d kinds  |  FALLS APART, MELTS", "%d видов  |  РАЗВАЛИВАЕТСЯ, ТАЕТ") % Snowmen.SHAPES.KINDS.size(),
+		"res://assets/ui/snowmen/all.webp", Vector2(360, 200), 136, _on_snowman_clicked, in_room, Loc.t("NOT IN MULTIPLAYER", "НЕ В МУЛЬТИПЛЕЕРЕ") if in_room else "")
+	card.name = "SnowmanCard"
+	main.garage_visible_vehicle_indices.append(-1)
+	main.vehicle_grid.add_child(card)
+	main.vehicle_card_panels.append(card)
+
+
+func _on_snowman_clicked() -> void:
+	main.garage_showing_configs = true
+	main.garage_snowmen = true
+	_rebuild_vehicle_grid()
+	if main.using_gamepad_hud: main._focus_menu_entry.call_deferred()
+	_refresh_selector_highlights()
+
+
+func _rebuild_snowman_grid() -> void:
+	var kinds: Array = Snowmen.SHAPES.KINDS
+	main.vehicle_heading.text = Loc.t("SNOWMAN  |  %d KINDS", "СНЕГОВИК  |  %d ВИДОВ") % kinds.size()
+	main.btn_vehicle_back.text = Loc.t("MODELS", "МОДЕЛИ")
+	main.specs_panel.visible = true
+	if main.garage_filter_bar != null:
+		main.garage_filter_bar.visible = false
+	main.vehicle_grid.columns = 2
+	for i in kinds.size():
+		var card := _create_preview_card(Snowmen.SHAPES.title(i), Snowmen.balls_text(i), _snowman_picture(i), Vector2(230, 166), 104, func() -> void:
+			main.pending_snowman = i
+			_refresh_selector_highlights()
+			if main.using_gamepad_hud: main.btn_vehicle_spawn_new.grab_focus())
+		main.vehicle_grid.add_child(card)
+		main.vehicle_card_panels.append(card)
+
+
+func _refresh_snowman_details() -> void:
+	var kind: int = main.pending_snowman
+	var own: int = main.snowmen.own_count()
+	var in_room: bool = main.mp_client != null and main.mp_client.in_room
+	main.btn_vehicle_spawn_new.text = Loc.t("BUILD (%d/%d)", "СЛЕПИТЬ (%d/%d)") % [own, Snowmen.own_limit()]
+	main.btn_vehicle_spawn_new.disabled = in_room
+	main.btn_vehicle_replace.text = Loc.t("REMOVE MINE", "УБРАТЬ СВОИХ")
+	main.btn_vehicle_replace.disabled = own == 0
+	main.specs_title.text = Snowmen.SHAPES.title(kind)
+	main.specs_preview.texture = main._load_texture(_snowman_picture(kind))
+	for c in main.specs_list.get_children():
+		c.queue_free()
+	_add_spec_row(Loc.t("TYPE", "ТИП"), Loc.t("PROP", "ОБЪЕКТ"))
+	_add_spec_row(Loc.t("STRUCTURE", "СТРУКТУРА"), Snowmen.balls_text(kind))
+	_add_spec_row(Loc.t("WEIGHT", "МАССА"), Loc.t("~%d kg", "~%d кг") % Snowmen.weight(kind))
+	_add_spec_row(Loc.t("PHYSICS", "ФИЗИКА"), Loc.t("Falls apart into lumps", "Разваливается на комья"))
+	_add_spec_row(Loc.t("IN WINTER", "ЗИМОЙ"), Loc.t("Stands", "Стоит"))
+	_add_spec_row(Loc.t("IN SUMMER", "ЛЕТОМ"), Loc.t("Melts in about 2 minutes", "Тает примерно за 2 минуты"))
+
+
+## The buttons under the snowmen. True: back to the game.
+func use_snowman(build: bool) -> bool:
+	if not build:
+		main.snowmen.remove_own()
+		main._show_hud_toast(Loc.t("Your snowmen are gone", "Твои снеговики убраны"))
+		return true
+	var here: Variant = main._pending_spawn_pos if main._pending_spawn_at_freecam else null
+	if not main.snowmen.build_here(main.pending_snowman, here):
+		main._show_hud_toast(Loc.t("No room for a snowman here", "Здесь нет места для снеговика"))
+		return false
+	main._pending_spawn_at_freecam = false
+	main._show_hud_toast(Loc.t("The snowman is ready", "Снеговик готов") if main.winter_mode else Loc.t("The snowman is ready. It is melting already!", "Снеговик готов. И уже тает!"))
+	return true
+
+
 func _select_save(sid: String) -> void:
 	main.pending_save_id = sid
 	_refresh_selector_highlights()
@@ -1033,6 +1121,7 @@ func _on_vehicle_model_clicked(v_idx: int) -> void:
 	main.pending_vehicle_idx = v_idx
 	main.pending_config_idx = main.selected_config_idx if (v_idx == main.selected_vehicle_idx) else 0
 	main.garage_showing_configs = true
+	main.garage_snowmen = false
 	_rebuild_vehicle_grid()
 	if main.using_gamepad_hud: main._focus_menu_entry.call_deferred()
 	_refresh_selector_highlights()
