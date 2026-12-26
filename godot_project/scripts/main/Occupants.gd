@@ -395,6 +395,9 @@ func first_person_eye(eye: Vector3, forward: Vector3, up: Vector3, rigs: Diction
 		# Softly and not far while driving, further and at once when a hit throws him into the belt or the car rolls over; a
 		# fallen driver: see Main._place_cockpit_camera.
 		var home: Vector3 = _eye.home
+		if d.distance_to(home) > 1.2:      # he is not where his car is: from the seat, not after him
+			_eye.now = home
+			d = home
 		var off := (d - home).length()
 		var sway := (d - home).limit_length(minf(off, 0.05) + maxf(0.0, off - 0.09) * 0.6)
 		_eye.now = (_eye.now as Vector3).lerp(home + sway, 1.0 - exp(-lerpf(8.0, 24.0, smoothstep(0.08, 0.2, off)) * main.get_process_delta_time()))
@@ -489,7 +492,9 @@ func draw(st: Dictionary, rigs: Dictionary, parent: Node3D, dt: float, live: boo
 	var nodes: PackedVector3Array = st.get("nodes", PackedVector3Array())
 	if nodes.size() >= 12 and not st.get("ejected", false):
 		var far := HIDE_DRIVERS if slot == 0 else HIDE_PASSENGERS
-		if main.camera.global_position.distance_to(nodes[0]) > far:
+		# Never in the car the view is inside of: the view hangs on their heads, and after a reset the car is far away from
+		# where the camera still is.
+		if main.camera.global_position.distance_to(nodes[0]) > far and not (ai == main.view_actor() and main._in_cabin_view()):
 			rig.visible = false
 			return rig
 	rig.cast_shadows = main.shadow_quality >= 1 and main.gfx_preset >= 2
