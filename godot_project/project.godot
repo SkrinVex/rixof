@@ -55,6 +55,22 @@ weather_top={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+viewed_cabin={
+"type": "transform",
+"value": Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+}
+viewed_cabin_lo={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+viewed_cabin_hi={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+viewed_cabin_pane={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 1000)
+}
 
 [rendering]
 

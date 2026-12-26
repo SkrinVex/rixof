@@ -141,6 +141,10 @@ public:
     void wash_vehicle_for(int actor_idx, double seconds);
     bool is_washed_for(int actor_idx) const;
     Dictionary get_cabin_for(int actor_idx) const;
+    // BodyShellBindings.cpp
+    void build_shell_for(int actor_idx, const PackedInt32Array& absent);
+    PackedFloat32Array stop_at_vehicles(const PackedFloat32Array& thrown) const;
+    PackedFloat32Array get_reach_for(int actor_idx, const PackedVector3Array& points, const PackedVector3Array& normals) const;
     bool is_winter_mode() const;
     String get_ground_model_name_at(double x, double z) const;
     void set_terrain_ground_map(
@@ -530,7 +534,8 @@ private:
         Ref<ArrayMesh> reuse_mesh,
         uint64_t surface_flags = 0,
         const std::vector<float>* scrape_alphas = nullptr,
-        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr);
+        const std::vector<Ogre::Vector2>* scrape_dirs = nullptr,
+        const std::vector<uint8_t>* shelter = nullptr);
     static Ref<ArrayMesh> build_multi_surface_mesh(const std::vector<RoR::RawMeshData>& submeshes);
     static void update_dynamic_mesh(
         DynamicMeshSlot& slot,
@@ -542,7 +547,8 @@ private:
         const std::vector<Ogre::Vector2>* uvs2 = nullptr,
         const std::vector<float>* scrape_alphas = nullptr,
         const std::vector<Ogre::Vector2>* scrape_dirs = nullptr,
-        MeshInstance3D* target_mi = nullptr);
+        MeshInstance3D* target_mi = nullptr,
+        const std::vector<uint8_t>* shelter = nullptr);
 
     const RoR::VehicleReplay::Cursor* m_replay_cursor = nullptr;     // while render_replay() draws
     // What the vehicles looked like at the moment the replay shows. The getters of lamps and dirt answer from here until

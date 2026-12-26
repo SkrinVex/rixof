@@ -5,6 +5,10 @@ render_mode skip_vertex_transform, vertex_lighting, diffuse_lambert_wrap, specul
 
 uniform sampler2D atlas : filter_linear_mipmap, repeat_disable;
 uniform float elapsed;
+uniform vec3 drags;         // of sheet, drops and mist, 1/s
+uniform vec3 falls;         // the speed at which each ends up falling, m/s
+#include "res://assets/effects/viewed_cabin.gdshaderinc"
+varying vec3 v_car;
 varying vec4 v_col;
 varying float v_thin;      // from this thickness on the water holds together
 varying float v_soft;
@@ -27,8 +31,9 @@ void vertex() {
 		v_col.a = 0.0;
 	} else {
 		bool mist = kind > 1.5;
-		float drag = mist ? 2.4 : kind > 0.5 ? 0.45 : 1.1;
-		vec3 fall = vec3(0.0, mist ? -0.35 : -9.8 / drag, 0.0);
+		int which = int(kind + 0.5);
+		float drag = drags[which];
+		vec3 fall = vec3(0.0, falls[which], 0.0);
 		float left = exp(-drag * age);
 		vec3 at = from + (speed - fall) * (1.0 - left) / drag + fall * age;
 		vec3 now = (speed - fall) * left + fall;
@@ -49,6 +54,7 @@ void vertex() {
 		}
 		vec2 side = vec2(up.y, -up.x) * (fract(dice * 7.0) > 0.5 ? 1.0 : -1.0);
 		VERTEX = eye + vec3(side * q.x * size + up * q.y * size * stretch, 0.0);
+		v_car = (viewed_cabin * INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		v_over = air ? 1.0 : (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).y - from.y;
 		NORMAL = normalize(mat3(VIEW_MATRIX) * vec3(0.0, 0.8, 0.0) + vec3(q * 0.35, 0.6));
 		v_thin = mist ? 0.04 : mix(kind > 0.5 ? 0.18 : 0.07, 0.80, t * sqrt(t));
@@ -62,7 +68,7 @@ void vertex() {
 void fragment() {
 	vec4 t = texture(atlas, UV);
 	float a = smoothstep(v_thin, v_thin + v_soft, t.r) * v_col.a * smoothstep(-0.02, 0.07, v_over);
-	if (a < 0.004) {
+	if (a < 0.004 || in_viewed_cabin(v_car)) {
 		discard;
 	}
 	ALBEDO = v_col.rgb * (0.50 + 0.95 * t.g);

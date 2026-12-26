@@ -10,6 +10,7 @@
 */
 
 #include "../core/BodyDirt.h"
+#include "BodyShell.h"
 #include "RoRSimulationNode.h"
 #include "../core/OgreMeshConverter.h"
 #include "../core/MechanismProbe.h"
@@ -152,6 +153,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("wash_windscreen_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_windscreen_for);
     ClassDB::bind_method(D_METHOD("wash_vehicle_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_vehicle_for);
     ClassDB::bind_method(D_METHOD("is_washed_for", "actor_idx"), &RoRSimulationNode::is_washed_for);
+    ClassDB::bind_method(D_METHOD("build_shell_for", "actor_idx", "absent"), &RoRSimulationNode::build_shell_for);
+    ClassDB::bind_method(D_METHOD("stop_at_vehicles", "thrown"), &RoRSimulationNode::stop_at_vehicles);
+    ClassDB::bind_method(D_METHOD("get_reach_for", "actor_idx", "points", "normals"), &RoRSimulationNode::get_reach_for);
     ClassDB::bind_method(D_METHOD("get_cabin_for", "actor_idx"), &RoRSimulationNode::get_cabin_for);
     ClassDB::bind_method(D_METHOD("get_snow_window", "origin_x", "origin_z", "n", "base_y", "seconds"), &RoRSimulationNode::get_snow_window, DEFVAL(-1.0));
     ClassDB::bind_method(D_METHOD("get_ground_model_name_at", "x", "z"), &RoRSimulationNode::get_ground_model_name_at);
@@ -1075,6 +1079,7 @@ Dictionary RoRSimulationNode::get_cabin_for(int actor_idx) const
     out["lo"] = Vector3(lo.x, lo.y, lo.z);
     out["hi"] = Vector3(hi.x, hi.y, hi.z);
     out["pane"] = Vector4(n.x, n.y, n.z, d);
+    out["floor"] = a->ar_shell ? a->ar_shell->Floor(lo, hi) : lo.y;
     return out;
 }
 
@@ -2957,7 +2962,8 @@ Ref<ArrayMesh> RoRSimulationNode::build_indexed_mesh(
     Ref<ArrayMesh> reuse_mesh,
     uint64_t surface_flags,
     const std::vector<float>* scrape_alphas,
-    const std::vector<Ogre::Vector2>* scrape_dirs)
+    const std::vector<Ogre::Vector2>* scrape_dirs,
+    const std::vector<uint8_t>* shelter)
 {
     Ref<ArrayMesh> mesh = reuse_mesh.is_valid() ? reuse_mesh : Ref<ArrayMesh>(memnew(ArrayMesh));
     mesh->clear_surfaces();
@@ -3019,6 +3025,15 @@ Ref<ArrayMesh> RoRSimulationNode::build_indexed_mesh(
     if (has_uv2) arrays[Mesh::ARRAY_TEX_UV2] = g_uv2;
     arrays[Mesh::ARRAY_COLOR] = g_col;
     arrays[Mesh::ARRAY_INDEX] = g_idx;
+    if (shelter && shelter->size() == positions.size() * 2)
+    {
+        PackedByteArray custom;             // for VehicleDirt.gd: where no mud gets to
+        custom.resize(vcount * 4);
+        uint8_t* w = custom.ptrw();
+        for (size_t i = 0; i < positions.size(); ++i, w += 4) { w[0] = (*shelter)[2 * i]; w[1] = (*shelter)[2 * i + 1]; w[2] = w[3] = 0; }
+        arrays[Mesh::ARRAY_CUSTOM0] = custom;
+        surface_flags |= static_cast<uint64_t>(Mesh::ARRAY_CUSTOM_RGBA8_UNORM) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT;
+    }
 
     mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(), surface_flags);
     return mesh;
@@ -3094,7 +3109,8 @@ void RoRSimulationNode::update_dynamic_mesh(
     const std::vector<Ogre::Vector2>* uvs2,
     const std::vector<float>* scrape_alphas,
     const std::vector<Ogre::Vector2>* scrape_dirs,
-    MeshInstance3D* target_mi)
+    MeshInstance3D* target_mi,
+    const std::vector<uint8_t>* shelter)
 {
     const int64_t vcount = static_cast<int64_t>(positions.size());
     const int64_t icount = static_cast<int64_t>(indices.size());
@@ -3106,7 +3122,7 @@ void RoRSimulationNode::update_dynamic_mesh(
     {
         slot.mesh = build_indexed_mesh(
             positions, normals, uvs, uvs2, damage_alphas, indices,
-            slot.mesh, Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE, scrape_alphas, scrape_dirs);
+            slot.mesh, Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE, scrape_alphas, scrape_dirs, shelter);
         slot.vertex_count = vcount;
         slot.index_count = icount;
         slot.initialized = false;
@@ -3563,7 +3579,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
                 slot.initialized = false;
             update_dynamic_mesh(
                 slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s(),
-                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs(), mi);
+                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs(), mi, &fb.GetShelter());
             slot.last_revision = rev;
             slot.last_index_revision = idx_rev;
             if (!was_init || idx_changed || mi->get_mesh() != slot.mesh)

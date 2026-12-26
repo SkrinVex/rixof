@@ -65,6 +65,9 @@ var _clod_inst: MultiMeshInstance3D
 var _clods: Array = []
 var _clod_acc := {}       # "actor:wheel" -> fractional clods owed
 const CLOD_MAX_BY_Q: Array = [0, 70, 150, 240, 240]
+const CLOD_DRAG := 0.35    # 1/s
+const CLOD_LIFE := 2.5     # s
+const CLOD_TRIES := 3      # ways to throw each
 var _coolant_batch: MultiMesh
 var _coolant_inst: MultiMeshInstance3D
 var mud_near := false      # the map has soft mud
@@ -113,13 +116,9 @@ func _ready() -> void:
 	_tracks = tr_res["batch"]
 	_tracks_inst = tr_res["inst"]
 	for label in ["smoke", "dust"]:
-		var mat := StandardMaterial3D.new()
-		mat.albedo_texture = load("res://assets/effects/%s.png" % label)
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.vertex_color_use_as_albedo = true
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://assets/effects/puff.gdshader")
+		mat.set_shader_parameter("albedo", load("res://assets/effects/%s.png" % label))
 		var pr_res := _make_batch(label, mat, false)
 		_particles.append(pr_res["batch"])
 		_particle_insts.append(pr_res["inst"])
@@ -163,10 +162,8 @@ func _ready() -> void:
 	_puddle_batch.mesh = pq
 
 	# Mud thrown by the wheels
-	var md_mat := StandardMaterial3D.new()
-	md_mat.vertex_color_use_as_albedo = true
-	md_mat.roughness = 0.6
-	md_mat.metallic_specular = 0.3
+	var md_mat := ShaderMaterial.new()
+	md_mat.shader = preload("res://assets/effects/clod.gdshader")
 	var md_res := _make_batch("MudClods", md_mat, false)
 	_clod_batch = md_res["batch"]
 	_clod_inst = md_res["inst"]
@@ -380,7 +377,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 			var contacts: Array = sim_node.get_wheel_contacts_for(ai)
 			var mud: PackedFloat32Array = sim_node.get_wheel_mud_for(ai) if mud_near else PackedFloat32Array()
 			if not mud.is_empty():
-				_throw_mud(ai, mud, delta, max_smoke)
+				_throw_mud(sim_node, ai, mud, delta, max_smoke)
 			for c in contacts:
 				var wi: int = int(c.get("wheel_idx", 0))
 				if smoke_quality > 0:
@@ -641,7 +638,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 
 	if max_fire_int > 0.02:
 		_note(ReplayEffects.Kind.FIRE, {"int": max_fire_int, "pos": fire_light_pos})
-	_flush_spray()
+	_flush_spray(sim_node)
 	_update_flames(delta, max_fire_int, fire_light_pos)
 	_update_coolant_drops(delta)
 	_update_clods(delta, sim_node)
@@ -672,19 +669,23 @@ func _splash(key: String, c: Dictionary, delta: float) -> void:
 
 
 ## Draws the water born in this frame and writes it down.
-func _flush_spray() -> void:
+func _flush_spray(sim_node: RoRSimulationNode) -> void:
 	spray.show_at(_track_time)
 	if spray.fresh.is_empty():
 		return
-	var pieces := spray.flush()
+	var pieces := spray.flush(sim_node)
 	_note(ReplayEffects.Kind.SPLASH, {"pieces": pieces})
 	spray.put(pieces, _track_time)
 
 
 ## Clods off the tread, eight numbers per wheel from get_wheel_mud_for(); a wheel that spins throws far more than one that rolls.
-func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) -> void:
+func _throw_mud(sim_node: RoRSimulationNode, ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) -> void:
 	if _clod_cap() <= 0:
 		return
+	var clods: Array[Dictionary] = []
+	var thrown := PackedFloat32Array()
+	var middle := sim_node.get_vehicle_position_for(ai)
+	var along := sim_node.get_vehicle_direction_for(ai).normalized()
 	for w in mud.size() / 8:
 		var deep := mud[w * 8]
 		var slip := mud[w * 8 + 1]
@@ -694,16 +695,32 @@ func _throw_mud(ai: int, mud: PackedFloat32Array, delta: float, max_smoke: int) 
 		var key := "%d:%d" % [ai, w]
 		var owed: float = float(_clod_acc.get(key, 0.0)) + delta * clampf(slip * 10.0 + vel.y * 3.5, 0.0, 70.0) * clampf(deep / 0.15, 0.2, 1.0)
 		var at := Vector3(mud[w * 8 + 2], mud[w * 8 + 3], mud[w * 8 + 4])
+		var aside := (at - middle).slide(along)
+		aside.y = 0.0
+		aside = aside.normalized()
 		for k in mini(int(owed), 6):
-			var speed := minf(vel.length(), 13.0) * randf_range(0.35, 0.85)
-			var way := (vel.normalized() + Vector3(randf_range(-0.28, 0.28), randf_range(-0.10, 0.42), randf_range(-0.28, 0.28))).normalized()
 			var size := randf_range(0.018, 0.045) * (1.0 if randf() < 0.85 else 1.9)
-			_add_clod({"pos": at + Vector3(randf_range(-0.09, 0.09), deep * 0.6, randf_range(-0.09, 0.09)), "vel": way * speed, "age": 0.0,
+			clods.append({"age": 0.0,
 				"basis": Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, randf() * TAU)).scaled(Vector3(size, size * randf_range(0.6, 1.5), size)),
 				"shade": randf_range(0.75, 1.15)})
+			for tries in CLOD_TRIES:       # straight off the tread, then more and more off its outer shoulder
+				var from := at + Vector3(randf_range(-0.09, 0.09), deep * 0.6, randf_range(-0.09, 0.09)) + aside * 0.06 * tries
+				var way := (vel.normalized() + Vector3(randf_range(-0.28, 0.28), randf_range(-0.10, 0.42), randf_range(-0.28, 0.28)) + aside * 0.45 * tries).normalized() * minf(vel.length(), 13.0) * randf_range(0.35, 0.85)
+				thrown.append_array([0.0, from.x, from.y, from.z, way.x, way.y, way.z, CLOD_LIFE, CLOD_DRAG, -9.8 / CLOD_DRAG])
 		if owed >= 1.0 and slip > 3.0 and randf() < 0.25 * float(mini(int(owed), 4)):
 			_spawn_smoke_puff(at + Vector3(0.0, deep, 0.0), vel * 0.25, clampf(0.10 + slip * 0.012, 0.1, 0.30), max_smoke, Color(0.27, 0.20, 0.14, 1.0), 1)
 		_clod_acc[key] = minf(owed - floorf(owed), 1.0)
+	# Most of it stays in the wheel arch, see BodyDirt. What is shown is what gets out, or the one that comes furthest.
+	var lives := sim_node.stop_at_vehicles(thrown)
+	for k in clods.size():
+		var best := k * CLOD_TRIES
+		for t in range(best + 1, (k + 1) * CLOD_TRIES):
+			if lives[t] > lives[best]:
+				best = t
+		clods[k].pos = Vector3(thrown[best * 10 + 1], thrown[best * 10 + 2], thrown[best * 10 + 3])
+		clods[k].vel = Vector3(thrown[best * 10 + 4], thrown[best * 10 + 5], thrown[best * 10 + 6])
+		clods[k].life = lives[best]
+		_add_clod(clods[k])
 
 
 ## Snow knocked off something: `count` crumbs out of a place `size` metres wide and a cloud of it.
@@ -746,7 +763,7 @@ func _update_clods(delta: float, sim_node: Node) -> void:
 	for c in _clods:
 		c.age += delta
 		c.vel.y -= 9.8 * delta
-		c.vel *= 1.0 - minf(0.35 * delta, 0.5)
+		c.vel *= 1.0 - minf(CLOD_DRAG * delta, 0.5)
 		c.pos += c.vel * delta
 		if c.has("snow"):       # crumbs lie where they fell for a while
 			var floor_y: float = sim_node.get_surface_height_at(c.pos.x, c.pos.z) if not c.has("lies") else 0.0
@@ -755,7 +772,7 @@ func _update_clods(delta: float, sim_node: Node) -> void:
 				c.lies = true
 			if c.age > c.snow:
 				continue
-		elif c.age > 2.5 or (c.vel.y < 0.0 and c.pos.y < sim_node.get_mud_height_at(c.pos.x, c.pos.z) - 0.03):
+		elif c.age > float(c.get("life", CLOD_LIFE)) or (c.vel.y < 0.0 and c.pos.y < sim_node.get_mud_height_at(c.pos.x, c.pos.z) - 0.03):
 			continue
 		_clods[n] = c
 		var basis: Basis = c.basis

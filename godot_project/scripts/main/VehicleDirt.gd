@@ -48,6 +48,9 @@ varying vec3 v_c;
 #ifdef PANE
 uniform bool split = false;     // the windscreen has its own picture of the mud on it, see GlassRain.gd
 #endif
+#ifndef WHEEL
+varying vec2 v_shut;            // how shut in the surface is, before and behind it: core/BodyShell.h; 0 where nobody knows
+#endif
 varying vec3 v_p;
 varying vec3 v_n;
 varying vec3 v_wn;
@@ -59,6 +62,7 @@ void vertex() {
 	v_n = mat3(to_box) * v_wn;
 #ifndef WHEEL
 	v_n *= box_size;
+	v_shut = CUSTOM0.xy;
 #endif
 #ifdef WINDOW
 	v_c = (to_car * vec4(wp, 1.0)).xyz;
@@ -175,11 +179,18 @@ void fragment() {
 	float skin = smoothstep(-0.55, -0.25, dot(n, from_mid));
 	d *= skin;
 	#endif
+	// A pane has the cabin on one side, the glass of an instrument on both.
+	#ifdef GLASS
+	float open = 1.0 - smoothstep(0.70, 0.90, min(v_shut.x, v_shut.y));
+	#else
+	float open = 1.0 - smoothstep(0.70, 0.90, v_shut.x);
+	#endif
+	d *= open;
 #endif
 	float wet = 0.0;
 #ifdef WATER
 	if (has_wet) {
-		wet = texture(wet_tex, v_p).r;
+		wet = texture(wet_tex, v_p).r * open;
 	#ifndef GLASS
 		wet *= skin;
 	#endif
@@ -480,19 +491,35 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 	return d.lamp
 
 
-## Small things whose name does not tell that they are inside.
+## Parts that are no flexbodies carry no v_shut: is one of them in the cabin as a whole?
 func _in_cabin(mi: MeshInstance3D, slot: Dictionary) -> bool:
-	var box := mi.get_aabb()
-	var cabin: Dictionary = main.sim_node.get_cabin_for(main.vehicle_slots.find(slot)) if box.size.length() < 0.7 else {}
-	if cabin.is_empty():
+	if mi in slot.flex_instances:
 		return false
-	var at: Transform3D = cabin.to_car * mi.global_transform
+	var box := mi.get_aabb()
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
 	for k in 8:
-		var q := at * box.get_endpoint(k)
-		if q.dot(Vector3(cabin.pane.x, cabin.pane.y, cabin.pane.z)) > cabin.pane.w - 0.02 or q.y < cabin.lo.y + 0.5 or q.x < cabin.lo.x \
-				or absf(q.z - 0.5 * (cabin.lo.z + cabin.hi.z)) > 0.5 * (cabin.hi.z - cabin.lo.z) - 0.15:
-			return false
-	return true
+		var p := box.get_endpoint(k)
+		for axis in 3:
+			var n := Vector3.ZERO
+			n[axis] = signf(p[axis] - box.get_center()[axis])
+			points.append(mi.global_transform * p)
+			normals.append(mi.global_basis * n)
+	var reach: PackedFloat32Array = main.sim_node.get_reach_for(main.vehicle_slots.find(slot), points, normals)
+	var open := 0
+	for r in reach:
+		open += int(r > 0.2)
+	return not reach.is_empty() and open * 10 < reach.size()
+
+
+## Works out which places of the car are open to the outside; again when other parts are fitted.
+func survey(actor_idx: int, slot: Dictionary) -> void:
+	var absent := PackedInt32Array()
+	for i in slot.flex_instances.size():
+		var mi: MeshInstance3D = slot.flex_instances[i]
+		if bool(mi.get_meta("configurator_hidden", false)) or mi.material_override != null and bool(mi.material_override.get_meta("ror_invisible", false)):
+			absent.append(i)
+	main.sim_node.build_shell_for(actor_idx, absent)
 
 
 static func tell_cabin(mats: Array, cabin: Dictionary) -> void:

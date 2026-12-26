@@ -11,6 +11,7 @@
 */
 
 #include "BodyDirt.h"
+#include "BodyShell.h"
 #include "Windscreen.h"
 #include "RoRWorld.h"
 #include "DynamicCollisions.h"
@@ -1093,6 +1094,19 @@ void RoRWorld::SetPaused(bool paused)
 void RoRWorld::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers)
 {
     LoadFlexBodyMeshesFor(m_active_actor_idx, meshBuffers);
+}
+
+void RoRWorld::StopAtVehicles(std::vector<Throw>& thrown) const
+{
+    if (thrown.empty()) return;
+    for (const auto& a : m_actors)
+    {
+        BodyDirt::Pose now;
+        if (!a || !a->ar_shell || !BodyDirt::PoseOf(*a, now)) continue;
+        for (Throw& t : thrown)
+            if (now.center.squaredDistance(t.from) < 400.f)
+                t.life = a->ar_shell->Flight(now, t.from, t.speed, t.late, t.life, t.drag, t.fall);
+    }
 }
 
 void RoRWorld::LoadFlexBodyMeshesFor(int actorIdx, const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers)

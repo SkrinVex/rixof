@@ -552,6 +552,7 @@ func _render_lights(frame: Dictionary, elapsed: float) -> void:
 	main.snowmen.show_all()
 	main._dirt.update()
 	main._glass.update()
+	main.weather.fx.follow_cabin()
 	main._update_road_headlights()
 	main._update_other_headlights()
 	main.siren.show_replay(_clip_start + cursor)

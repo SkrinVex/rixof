@@ -25,11 +25,11 @@ func contact(speed: float, extra := {}) -> Dictionary:
 ## Pieces of water a wheel throws in a second.
 func thrown(c: Dictionary) -> int:
 	var fx: Node3D = game.tire_effects
-	fx.spray.flush()
+	fx.spray.flush(sim)
 	fx.spray._owed.clear()
 	for i in 30:
 		fx._splash("t", c, 1.0 / 30.0)
-	return fx.spray.flush().size() / WaterSpray.SIZE
+	return fx.spray.flush(sim).size() / WaterSpray.SIZE
 
 
 func dirt() -> float:
@@ -82,7 +82,7 @@ func _run() -> void:
 	var pieces: PackedFloat32Array = fx.spray.fresh.duplicate()
 	var logged: int = fx.log.events.size()
 	fx.log.now = 1.0
-	fx._flush_spray()
+	fx._flush_spray(sim)
 	check(fx.spray.visible and fx.spray.multimesh.visible_instance_count == pieces.size() / WaterSpray.SIZE, "drawn")
 	var rec := ReplayEffects.new(game)
 	rec.events = [fx.log.events[-1].duplicate()]

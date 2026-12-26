@@ -31,6 +31,7 @@
 
 namespace RoR {
 class BodyDirt;
+class BodyShell;
 class Windscreen;
 
 /// One wiper, from a line ;rixof_wiper of the .truck file.
@@ -779,6 +780,7 @@ public:
     std::vector<uint8_t>       ar_initial_node_no_ground_contact;
     Ogre::Vector3              ar_dirt_axis = Ogre::Vector3(1, 0, 0);   // the way it points in ar_initial_node_positions, level
     std::shared_ptr<BodyDirt>  ar_dirt;                                // mud and snow on it; none until it gets dirty
+    std::shared_ptr<const BodyShell> ar_shell;                         // which places are open to the outside; none for traffic and without meshes
     float                      ar_dirt_wait = 0.f;
     float                      ar_wash = 0.f;                          // s: how long the car wash still sprays it
     WindscreenDef              ar_windscreen_def;

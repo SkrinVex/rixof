@@ -25,20 +25,6 @@ float Hash(uint32_t n)
     return static_cast<float>(n & 0xFFFFFFu) / 16777215.f;
 }
 
-/// Where the vertices of a part were when the vehicle was built
-std::vector<Vector3> RestOf(const Actor& a, const FlexBodyInstance& fb)
-{
-    const auto& rest = a.ar_initial_node_positions;
-    std::vector<Vector3> out;
-    out.reserve(fb.GetLocators().size());
-    for (const FlexLocator& l : fb.GetLocators())
-    {
-        const Vector3 x = rest[l.nx] - rest[l.ref], y = rest[l.ny] - rest[l.ref];
-        out.push_back(rest[l.ref] + x * l.coords.x + y * l.coords.y + x.crossProduct(y).normalisedCopy() * l.coords.z);
-    }
-    return out;
-}
-
 /// From the coordinates of the .truck file to ar_initial_node_positions
 Vector3 FileShift(const Actor& a)
 {
@@ -69,7 +55,7 @@ void CutPieces(const Actor& a, FlexBodyInstance& fb)
     for (const MeshCut& c : a.ar_mesh_cuts)
     {
         if (c.mesh != fb.GetMeshName()) continue;
-        const std::vector<Vector3> p = RestOf(a, fb);
+        const std::vector<Vector3> p = fb.RestPositions(a);
         const std::vector<uint32_t>& idx = fb.GetIndices();
         const std::vector<uint32_t> piece = Pieces(p, idx);
         const Vector3 shift = FileShift(a);
@@ -102,7 +88,7 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     }
     if (part < 0) return nullptr;
     FlexBodyInstance& fb = a.ar_flexbodies[part];
-    std::vector<Vector3> p = RestOf(a, fb);
+    std::vector<Vector3> p = fb.RestPositions(a);
     const std::vector<uint32_t>& idx = fb.GetIndices();
     if (p.size() < 3 || idx.size() < 3) return nullptr;
     for (Vector3& q : p) q = rest.ToLocal(q);

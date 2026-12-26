@@ -8,12 +8,15 @@ enum { SHEET, DROPS, MIST, IN_AIR = 4 }      # IN_AIR + kind: from a nozzle, not
 const SIZE := 16                 # numbers a piece: s after `time`, place, speed, life, size, size at the end, kind, dice, colour
 const MAX_BY_Q := [0, 120, 230, 380, 500]
 const SHARE_BY_Q := [0.0, 0.42, 0.7, 1.0, 1.25]
+const DRAG := Vector3(1.1, 0.45, 2.4)                  # of sheet, drops, mist, 1/s
+const FALL := Vector3(-9.8 / 1.1, -9.8 / 0.45, -0.35)  # where their speed ends, m/s
 const FAR := 110.0               # m from the camera
 const CLEAR_WATER := Color(0.80, 0.84, 0.88)
 const MUDDY_WATER := Color(0.55, 0.465, 0.37)
 
 var quality := 2
 var fresh := PackedFloat32Array()        # born since the last flush()
+var _thrown := PackedFloat32Array()      # the same pieces for stop_at_vehicles()
 var _owed := {}                          # "actor:wheel" -> [pieces owed: sheets, drops, mist; water it stood in]
 var _next := 0
 var _until := -1.0                       # when the last piece is gone
@@ -24,6 +27,8 @@ func _init() -> void:
 	name = "WaterSpray"
 	_mat.shader = preload("res://assets/effects/water_spray.gdshader")
 	_mat.set_shader_parameter("atlas", preload("res://assets/effects/water_spray.png"))
+	_mat.set_shader_parameter("drags", DRAG)
+	_mat.set_shader_parameter("falls", FALL)
 	material_override = _mat
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -48,6 +53,7 @@ func clear() -> void:
 	multimesh.visible_instance_count = 0
 	visible = false
 	fresh.clear()
+	_thrown.clear()
 	_owed.clear()
 	_next = 0
 	_until = -1.0
@@ -79,15 +85,22 @@ func put(pieces: PackedFloat32Array, time: float) -> void:
 	_mat.set_shader_parameter("elapsed", time)
 
 
-## What has been born since the last call.
-func flush() -> PackedFloat32Array:
+## What has been born since the last call. Water that flies against a vehicle ends there: at the floor, the wheel arch, the sill.
+func flush(sim: RoRSimulationNode) -> PackedFloat32Array:
 	var got := fresh
+	var lives := sim.stop_at_vehicles(_thrown)
+	for i in lives.size():
+		if int(got[i * SIZE + 10]) % IN_AIR != MIST:      # that drifts around what is in its way
+			got[i * SIZE + 7] = lives[i]
 	fresh = PackedFloat32Array()
+	_thrown = PackedFloat32Array()
 	return got
 
 
 func add(kind: int, at: Vector3, speed: Vector3, life: float, size: float, size_end: float, col: Color, late := 0.0) -> void:
 	fresh.append_array([late, at.x, at.y, at.z, speed.x, speed.y, speed.z, life, size, size_end, kind, randf(), col.r, col.g, col.b, col.a])
+	var k := kind % IN_AIR
+	_thrown.append_array([late, at.x, at.y, at.z, speed.x, speed.y, speed.z, life, DRAG[k], FALL[k]])
 
 
 ## A wheel that touches the ground (get_wheel_contacts_for). water: 0..1, how much of it stands there; wet: 0..1, how wet the

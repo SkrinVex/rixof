@@ -2256,6 +2256,7 @@ func _update_all_vehicle_visuals() -> void:
 	stalks.update()
 	_dirt.update()
 	_glass.update()
+	weather.fx.follow_cabin()
 	_update_all_dummy_visuals()
 
 func _update_all_dummy_visuals(replay_states: Variant = null) -> void:

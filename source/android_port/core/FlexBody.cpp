@@ -1043,6 +1043,19 @@ void FlexBodyInstance::ComputeLocal(const Actor& actor, const Vector3& origin, c
     UpdateTornTriangles();
 }
 
+std::vector<Vector3> FlexBodyInstance::RestPositions(const Actor& actor) const
+{
+    const auto& rest = actor.ar_initial_node_positions;
+    std::vector<Vector3> out;
+    out.reserve(m_locators.size());
+    for (const FlexLocator& l : m_locators)
+    {
+        const Vector3 x = rest[l.nx] - rest[l.ref], y = rest[l.ny] - rest[l.ref];
+        out.push_back(rest[l.ref] + x * l.coords.x + y * l.coords.y + x.crossProduct(y).normalisedCopy() * l.coords.z);
+    }
+    return out;
+}
+
 void FlexBodyInstance::KeepTriangles(const std::vector<uint8_t>& keep)
 {
     size_t n = 0;

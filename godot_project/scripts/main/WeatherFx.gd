@@ -23,7 +23,6 @@ var _cam := Vector3.INF
 var _cam_speed := Vector3.ZERO
 var _size := 0
 var inside := false             # the camera sits in the cabin
-var _cabin_now := {}
 
 
 func _init(m: Node, w: Weather) -> void:
@@ -32,16 +31,13 @@ func _init(m: Node, w: Weather) -> void:
 
 
 const COMMON := """
+#include "res://assets/effects/viewed_cabin.gdshaderinc"
 uniform sampler2D cover_map : filter_nearest, repeat_enable;
 uniform vec3 moved;
 uniform vec3 speed;                     // of the drops, m/s
 uniform vec3 camera_speed;
 uniform float amount = 0.0;
 uniform vec3 tint = vec3(0.7);
-uniform mat4 cabin;                     // world -> car
-uniform vec3 cabin_lo = vec3(0.0);
-uniform vec3 cabin_hi = vec3(0.0);
-uniform vec4 pane = vec4(1.0, 0.0, 0.0, 1000.0);       // the windscreen: inside is behind it
 uniform int lamps = 0;
 uniform vec4 lamp_pos[4];               // w: reach
 uniform vec4 lamp_dir[4];               // w: cosine of the cone
@@ -53,8 +49,8 @@ float roof_at(vec2 xz) {
 
 bool dry(vec3 w) {
 	if (w.y < roof_at(w.xz) - 0.02) return true;
-	vec3 q = (cabin * vec4(w, 1.0)).xyz;
-	return all(greaterThan(q, cabin_lo)) && all(lessThan(q, cabin_hi)) && dot(q, pane.xyz) < pane.w;
+	vec3 q = (viewed_cabin * vec4(w, 1.0)).xyz;
+	return all(greaterThan(q, viewed_cabin_lo.xyz)) && all(lessThan(q, viewed_cabin_hi.xyz)) && dot(q, viewed_cabin_pane.xyz) < viewed_cabin_pane.w;
 }
 
 // Headlights show what falls through them.
@@ -178,8 +174,8 @@ void vertex() {
 	v_t = t;
 	v_kind = fract(UV2.y * 13.0);
 	POSITION = vec4(2.0, 2.0, 2.0, 1.0);
-	vec3 q = (cabin * vec4(w, 1.0)).xyz;
-	bool under = q.x > cabin_lo.x - 1.6 && q.x < cabin_hi.x + 1.6 && q.z > cabin_lo.z && q.z < cabin_hi.z && q.y > -2.0 && q.y < cabin_hi.y;
+	vec3 q = (viewed_cabin * vec4(w, 1.0)).xyz;
+	bool under = q.x > viewed_cabin_lo.x - 1.6 && q.x < viewed_cabin_hi.x + 1.6 && q.z > viewed_cabin_lo.z && q.z < viewed_cabin_hi.z && q.y > -2.0 && q.y < viewed_cabin_hi.y;
 	if (UV2.x < amount && w.y > -9000.0 && r < REACH && !under) {
 		vec3 right = INV_VIEW_MATRIX[0].xyz;
 		float size = mix(0.030, 0.062, UV2.y);
@@ -288,7 +284,6 @@ func _build() -> void:
 func tick(delta: float, seconds: float) -> void:
 	var rain := weather.rain()
 	var snow := weather.snow()
-	_find_cabin()
 	if main.camera == null or (rain <= 0.0 and snow <= 0.0):
 		if root != null and is_instance_valid(root):
 			for mi: MeshInstance3D in [_rain, _snow, _splash]:
@@ -340,7 +335,10 @@ func _show(mi: MeshInstance3D, strength: float, amount: float, speed: Vector3, w
 	m.set_shader_parameter("moved", way)
 	m.set_shader_parameter("camera_speed", _cam_speed * (1.0 if main.world_rate() > 0.0 else 0.0))
 	m.set_shader_parameter("tint", tint)
-	_cabin(m)
+	# Seen through the glass the drops on it lie over the rain behind it.
+	var order := -10 if inside else 1
+	if m.render_priority != order:
+		m.render_priority = order
 	_lamps(m)
 
 
@@ -360,32 +358,22 @@ func _whose() -> int:
 	return main.replay._focus if main.replay.active else main.sim_node.get_active_vehicle_index()
 
 
-func _find_cabin() -> void:
+## After the vehicles were moved: where the cabin is that nothing from outside gets into (assets/effects/viewed_cabin.gdshaderinc).
+func follow_cabin() -> void:
 	var sim: Node = main.sim_node
-	_cabin_now = sim.get_cabin_for(_whose()) if sim != null and sim.get_vehicle_count() > 0 and main.camera != null else {}
+	var cabin: Dictionary = sim.get_cabin_for(_whose()) if sim != null and sim.get_vehicle_count() > 0 and main.camera != null else {}
 	inside = false
-	if _cabin_now.is_empty():
-		return
-	var q: Vector3 = _cabin_now.to_car * main.camera.global_position
-	var lo: Vector3 = _cabin_now.lo
-	var hi: Vector3 = _cabin_now.hi
-	var pane: Vector4 = _cabin_now.pane
-	inside = q.x > lo.x and q.y > lo.y and q.z > lo.z and q.x < hi.x and q.y < hi.y and q.z < hi.z and q.dot(Vector3(pane.x, pane.y, pane.z)) < pane.w
-
-
-func _cabin(m: ShaderMaterial) -> void:
-	# Seen through the glass the drops on it lie over the rain behind it.
-	var order := -10 if inside else 1
-	if m.render_priority != order:
-		m.render_priority = order
-	if _cabin_now.is_empty():
-		m.set_shader_parameter("cabin_lo", Vector3.ZERO)
-		m.set_shader_parameter("cabin_hi", Vector3.ZERO)
-		return
-	m.set_shader_parameter("cabin", _cabin_now.to_car)
-	m.set_shader_parameter("cabin_lo", _cabin_now.lo)
-	m.set_shader_parameter("cabin_hi", _cabin_now.hi)
-	m.set_shader_parameter("pane", _cabin_now.pane)
+	var lo: Vector3 = cabin.get("lo", Vector3.ZERO)
+	var hi: Vector3 = cabin.get("hi", Vector3.ZERO)
+	var pane: Vector4 = cabin.get("pane", Vector4(1.0, 0.0, 0.0, 1000.0))
+	var to_car: Transform3D = cabin.get("to_car", Transform3D.IDENTITY)
+	if not cabin.is_empty():
+		var q: Vector3 = to_car * main.camera.global_position
+		inside = q.x > lo.x and q.y > lo.y and q.z > lo.z and q.x < hi.x and q.y < hi.y and q.z < hi.z and q.dot(Vector3(pane.x, pane.y, pane.z)) < pane.w
+	RenderingServer.global_shader_parameter_set("viewed_cabin", to_car)
+	RenderingServer.global_shader_parameter_set("viewed_cabin_lo", Vector4(lo.x, lo.y, lo.z, cabin.get("floor", lo.y)))
+	RenderingServer.global_shader_parameter_set("viewed_cabin_hi", Vector4(hi.x, hi.y, hi.z, 0.0))
+	RenderingServer.global_shader_parameter_set("viewed_cabin_pane", pane)
 
 
 func _lamps(m: ShaderMaterial) -> void:

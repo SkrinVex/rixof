@@ -13,6 +13,7 @@
 #include "ApproxMath.h"
 #include "Collisions.h"
 #include "DynamicCollisions.h"
+#include "BodyShell.h"
 #include "Windscreen.h"
 
 #include <algorithm>
@@ -1611,6 +1612,7 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
         }
         kept = {};
     }
+    ar_shell.reset();
 }
 
 void Actor::UpdateFlexBodies(const FlexRenderOptions* options)

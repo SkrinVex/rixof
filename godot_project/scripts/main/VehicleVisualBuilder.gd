@@ -1201,6 +1201,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	_apply_vehicle_material_quality(slot)
 	slot["base_paint_color"] = base_paint_col
 	main.car_parts.apply_to(actor_idx, slot)
+	main._dirt.survey(actor_idx, slot)
 	main.plates.hide_old(slot)
 	if main.tire_effects != null:
 		main.tire_effects.set_actor_paint_color(actor_idx, base_paint_col)
@@ -1258,6 +1259,7 @@ func apply_vehicle_custom_for(actor_idx: int, custom: Dictionary) -> void:
 		var is_cfg_hid: bool = hidden_map.has(mi.name)
 		mi.set_meta("configurator_hidden", is_cfg_hid)
 	main.car_parts.apply_to(actor_idx, slot)
+	main._dirt.survey(actor_idx, slot)
 	main.cabin_items.apply(actor_idx)
 	main.plates.apply(actor_idx)
 	main._update_vehicle_lod_visibility()

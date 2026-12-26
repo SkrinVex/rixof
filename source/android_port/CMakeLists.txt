@@ -46,6 +46,7 @@ target_compile_definitions(ror_angelscript PRIVATE AS_MAX_PORTABILITY)
 # ----------------------------------------------------------------------------
 add_library(ror_core STATIC
     core/BodyDirt.cpp
+    core/BodyShell.cpp
     core/Windscreen.cpp
     core/CmdKeyInertia.cpp
     core/Collisions.cpp
@@ -121,6 +122,7 @@ if(ROR_BUILD_GDEXTENSION)
     add_library(RoRGDExtension SHARED
         gdextension/RoRSimulationNode.cpp
         gdextension/SnowmanBindings.cpp
+        gdextension/BodyShellBindings.cpp
         gdextension/RoRScriptEngine.cpp
         gdextension/register_types.cpp
     )

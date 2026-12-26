@@ -129,6 +129,11 @@ public:
     const std::vector<Ogre::Vector2>& GetUV2s() const { return m_uvs2; }
     /// Leaves out triangles for good: one flag each, 0 = gone. Before the vehicle is used.
     void KeepTriangles(const std::vector<uint8_t>& keep);
+    /// Where the vertices were when the vehicle was built, in the coordinates of ar_initial_node_positions
+    std::vector<Ogre::Vector3> RestPositions(const Actor& actor) const;
+    /// Two per vertex, before and behind it: 0 = open to the outside, 255 = shut in. None = all of it is open. See BodyShell.
+    const std::vector<uint8_t>& GetShelter() const { return m_shelter; }
+    void SetShelter(std::vector<uint8_t> s) { if (s.size() == 2 * m_dst_positions.size()) { m_shelter = std::move(s); ++m_mesh_revision; ++m_index_revision; } }
     void SetUV2s(std::vector<Ogre::Vector2> uv) { if (uv.size() == m_dst_positions.size()) { m_uvs2 = std::move(uv); ++m_mesh_revision; } }
     const std::vector<float>& GetDamageAlphas() const { return m_damage_alphas; }
     const std::vector<float>& GetScrapeAlphas() const { return m_scrape_alphas; }
@@ -213,6 +218,7 @@ private:
     std::vector<FlexLocator> m_locators;
     std::vector<Ogre::Vector3> m_src_normals;
     std::vector<Ogre::Vector2> m_uvs, m_uvs2;
+    std::vector<uint8_t> m_shelter;
     std::vector<uint32_t> m_indices;
     std::vector<uint32_t> m_active_indices;
     std::vector<float> m_tri_rest_max_edge;

@@ -346,6 +346,9 @@ public:
     std::vector<int> PopTrafficWakeEvents();
     bool ApplyRemoteImpact(int actorIdx, const Ogre::Vector3& worldPos, const Ogre::Vector3& impulse, float impactSpeed, float attackerMass);
     void LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
+    /// Drops and clods on their way: `life` ends where one hits a vehicle (BodyShell::Flight).
+    struct Throw { Ogre::Vector3 from, speed; float late = 0.f, life = 0.f, drag = 0.f, fall = 0.f; };
+    void StopAtVehicles(std::vector<Throw>& thrown) const;
     void LoadFlexBodyMeshesFor(int actorIdx, const std::unordered_map<std::string, std::vector<uint8_t>>& meshBuffers);
 
     // Inter-vehicle couplers (5th wheel, pintle hitch, drawbar, road-train chaining)
