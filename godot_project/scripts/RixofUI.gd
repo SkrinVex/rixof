@@ -180,6 +180,21 @@ static func card(alpha: float = 0.98) -> Color:
 static func accent(alpha: float = 1.0) -> Color:
 	return Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, alpha)
 
+static func accent_text(alpha: float = 1.0) -> Color:
+	# Ensures high readability on dark slate/card surfaces (e.g. Cobalt #3B82F6 -> bright sky blue)
+	var c := COL_ACCENT.lightened(0.24) if COL_ACCENT.get_luminance() < 0.36 else COL_ACCENT
+	return Color(c.r, c.g, c.b, alpha)
+
+static func bind_loc(ctrl: Control, en: String, ru: String) -> Control:
+	if ctrl != null:
+		ctrl.set_meta("_loc_en", en)
+		ctrl.set_meta("_loc_ru", ru)
+		if ctrl is Label:
+			(ctrl as Label).text = ru if Loc.is_ru() else en
+		elif ctrl is Button:
+			(ctrl as Button).text = ru if Loc.is_ru() else en
+	return ctrl
+
 static func red(alpha: float = 1.0) -> Color:
 	return Color(COL_RED.r, COL_RED.g, COL_RED.b, alpha)
 
@@ -580,6 +595,226 @@ static func style_slider(sl: HSlider) -> void:
 	sl.add_theme_stylebox_override("slider", box(asphalt(0.95), 4, 0, 0, 4, 4))
 	sl.add_theme_stylebox_override("grabber_area", box(COL_ACCENT, 4, 0, 0, 4, 4))
 	sl.add_theme_stylebox_override("grabber_area_highlight", box(COL_ACCENT_HOVER, 4, 0, 0, 4, 4))
+
+static func make_section_header(title: String, top_margin: int = 12, title_ru: String = "") -> MarginContainer:
+	var mc := MarginContainer.new()
+	mc.set_meta("_rixof_section_header", true)
+	mc.add_theme_constant_override("margin_top", top_margin)
+	mc.add_theme_constant_override("margin_bottom", 2)
+	mc.add_theme_constant_override("margin_left", 2)
+	mc.add_theme_constant_override("margin_right", 2)
+	var hb := HBoxContainer.new()
+	hb.name = "HBox"
+	hb.add_theme_constant_override("separation", 8)
+	hb.alignment = BoxContainer.ALIGNMENT_BEGIN
+	mc.add_child(hb)
+	var pill := PanelContainer.new()
+	pill.name = "AccentBar"
+	pill.custom_minimum_size = Vector2(3, 13)
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", box(COL_ACCENT, 2, 0, 0, 0, 0))
+	hb.add_child(pill)
+	var lbl := Label.new()
+	lbl.name = "Title"
+	if not title_ru.is_empty():
+		bind_loc(lbl, title, title_ru)
+	else:
+		lbl.text = title
+	lbl.add_theme_font_override("font", ui_bold_font())
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", COL_TEXT_MUTED)
+	hb.add_child(lbl)
+	return mc
+
+static func refresh_section_headers(root: Node) -> void:
+	if root == null:
+		return
+	if root is Control and bool(root.get_meta("_rixof_section_header", false)):
+		for c in root.get_children():
+			if c is HBoxContainer:
+				var pill := c.get_node_or_null("AccentBar") as PanelContainer
+				var lbl := c.get_node_or_null("Title") as Label
+				if pill != null:
+					pill.add_theme_stylebox_override("panel", box(COL_ACCENT, 2, 0, 0, 0, 0))
+				if lbl != null:
+					lbl.add_theme_color_override("font_color", COL_TEXT_MUTED)
+				break
+	for ch in root.get_children():
+		refresh_section_headers(ch)
+
+static func _draw_setting_row(ctrl: Control) -> void:
+	if not is_instance_valid(ctrl):
+		return
+	var btn := ctrl.get_parent() as Button
+	if btn == null:
+		return
+	var sz := ctrl.size
+	if sz.x < 40.0 or sz.y < 16.0:
+		return
+	var kind := str(ctrl.get_meta("_row_kind", "cycle"))
+	var raw_text := btn.text.strip_edges()
+	var left_text := raw_text
+	var right_text := ""
+	var colon_idx := raw_text.find(":")
+	if colon_idx > 0:
+		left_text = raw_text.substr(0, colon_idx).strip_edges()
+		right_text = raw_text.substr(colon_idx + 1).strip_edges()
+	var alpha := 0.45 if btn.disabled else 1.0
+	var fg := Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha)
+	var muted := Color(COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, alpha)
+	var font_ui := ui_font()
+	var font_bold := ui_bold_font()
+	var right_reserved := 24.0
+
+	if kind == "toggle":
+		var is_on := bool(ctrl.get_meta("_row_on", false))
+		var sw_w := 44.0
+		var sw_h := 24.0
+		var sw_x := sz.x - 16.0 - sw_w
+		var sw_y := (sz.y - sw_h) * 0.5
+		var track_col := Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, alpha) if is_on else Color(COL_ASPHALT.r, COL_ASPHALT.g, COL_ASPHALT.b, 0.96 * alpha)
+		var track_sb := box(track_col, 12, 0, 0, 0, 0)
+		track_sb.corner_detail = 16
+		ctrl.draw_style_box(track_sb, Rect2(sw_x, sw_y, sw_w, sw_h))
+		var knob_d := 17.0
+		var knob_cx := (sw_x + sw_w - 12.0) if is_on else (sw_x + 12.0)
+		var knob_cy := sw_y + sw_h * 0.5
+		var knob_col := Color(COL_TEXT_DARK.r, COL_TEXT_DARK.g, COL_TEXT_DARK.b, alpha) if is_on else Color(COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, 0.88 * alpha)
+		var knob_sb := box(knob_col, 9, 0, 0, 0, 0)
+		knob_sb.corner_detail = 16
+		ctrl.draw_style_box(knob_sb, Rect2(knob_cx - knob_d * 0.5, knob_cy - knob_d * 0.5, knob_d, knob_d))
+		right_reserved = sw_w + 34.0
+		if btn.get_node_or_null("BetaBadge") != null:
+			right_reserved += 54.0
+	elif kind == "theme":
+		var td := get_theme_def(str(ctrl.get_meta("_theme_id", current_theme_id)))
+		var val_str := right_text if not right_text.is_empty() else get_theme_label(current_theme_id)
+		var val_w := font_bold.get_string_size(val_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var dots_w := 44.0
+		var pill_w := clampf(val_w + dots_w + 36.0, 110.0, sz.x * 0.50)
+		var pill_h := 28.0
+		var pill_x := sz.x - 14.0 - pill_w
+		var pill_y := (sz.y - pill_h) * 0.5
+		ctrl.draw_style_box(box(asphalt(0.96), 10, 0, 0, 0, 0), Rect2(pill_x, pill_y, pill_w, pill_h))
+		var dot_y := pill_y + pill_h * 0.5
+		var c1: Color = td["graphite"]
+		var c2: Color = td["card"]
+		var c3: Color = td["accent"]
+		var rim_col := Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.24)
+		for dot_spec in [[pill_x + 13.0, c1, true], [pill_x + 25.0, c2, true], [pill_x + 37.0, c3, false]]:
+			var dsb := box(dot_spec[1], 6, 0, 0, 0, 0)
+			dsb.corner_detail = 14
+			var dx := float(dot_spec[0])
+			ctrl.draw_style_box(dsb, Rect2(dx - 5.0, dot_y - 5.0, 10.0, 10.0))
+			if bool(dot_spec[2]):
+				ctrl.draw_arc(Vector2(dx, dot_y), 5.0, 0.0, TAU, 24, rim_col, 1.0, true)
+		var tl_val := TextLine.new()
+		tl_val.add_string(val_str, font_bold, 12)
+		tl_val.width = maxf(24.0, pill_w - dots_w - 26.0)
+		tl_val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tl_val.draw(ctrl.get_canvas_item(), Vector2(pill_x + 48.0, pill_y + (pill_h - tl_val.get_size().y) * 0.5), fg)
+		var chev_c := Vector2(pill_x + pill_w - 11.0, dot_y)
+		ctrl.draw_polyline(PackedVector2Array([chev_c + Vector2(-3.0, -4.0), chev_c + Vector2(1.5, 0.0), chev_c + Vector2(-3.0, 4.0)]), muted, 1.8, true)
+		right_reserved = pill_w + 26.0
+	elif kind == "action":
+		var acc_fg := accent_text(alpha)
+		if not right_text.is_empty():
+			var val_w := font_bold.get_string_size(right_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var pill_w := clampf(val_w + 34.0, 64.0, sz.x * 0.48)
+			var pill_h := 26.0
+			var pill_x := sz.x - 14.0 - pill_w
+			var pill_y := (sz.y - pill_h) * 0.5
+			ctrl.draw_style_box(box(asphalt(0.95), 9, 0, 0, 0, 0), Rect2(pill_x, pill_y, pill_w, pill_h))
+			var tl_val := TextLine.new()
+			tl_val.add_string(right_text, font_bold, 12)
+			tl_val.width = maxf(24.0, pill_w - 26.0)
+			tl_val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			tl_val.draw(ctrl.get_canvas_item(), Vector2(pill_x + 10.0, pill_y + (pill_h - tl_val.get_size().y) * 0.5), acc_fg)
+			var chev_c := Vector2(pill_x + pill_w - 10.0, pill_y + pill_h * 0.5)
+			ctrl.draw_polyline(PackedVector2Array([chev_c + Vector2(-3.0, -4.0), chev_c + Vector2(1.5, 0.0), chev_c + Vector2(-3.0, 4.0)]), acc_fg, 1.8, true)
+			right_reserved = pill_w + 26.0
+		else:
+			var chev_c := Vector2(sz.x - 18.0, sz.y * 0.5)
+			ctrl.draw_polyline(PackedVector2Array([chev_c + Vector2(-4.0, -5.5), chev_c + Vector2(2.0, 0.0), chev_c + Vector2(-4.0, 5.5)]), acc_fg, 2.0, true)
+			right_reserved = 36.0
+	else:
+		# "cycle" value pill on the right
+		if not right_text.is_empty():
+			var val_w := font_bold.get_string_size(right_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			var pill_w := clampf(val_w + 34.0, 64.0, sz.x * 0.48)
+			var pill_h := 26.0
+			var pill_x := sz.x - 14.0 - pill_w
+			var pill_y := (sz.y - pill_h) * 0.5
+			ctrl.draw_style_box(box(asphalt(0.95), 9, 0, 0, 0, 0), Rect2(pill_x, pill_y, pill_w, pill_h))
+			var val_col := accent_text(alpha) if bool(ctrl.get_meta("_accent_val", true)) else fg
+			var tl_val := TextLine.new()
+			tl_val.add_string(right_text, font_bold, 12)
+			tl_val.width = maxf(24.0, pill_w - 26.0)
+			tl_val.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			tl_val.draw(ctrl.get_canvas_item(), Vector2(pill_x + 10.0, pill_y + (pill_h - tl_val.get_size().y) * 0.5), val_col)
+			var chev_c := Vector2(pill_x + pill_w - 10.0, pill_y + pill_h * 0.5)
+			ctrl.draw_polyline(PackedVector2Array([chev_c + Vector2(-3.0, -4.0), chev_c + Vector2(1.5, 0.0), chev_c + Vector2(-3.0, 4.0)]), muted, 1.8, true)
+			right_reserved = pill_w + 26.0
+
+	var tl_left := TextLine.new()
+	tl_left.add_string(left_text, font_ui, 13)
+	tl_left.width = maxf(40.0, sz.x - 18.0 - right_reserved)
+	tl_left.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tl_left.draw(ctrl.get_canvas_item(), Vector2(16.0, (sz.y - tl_left.get_size().y) * 0.5), fg)
+
+static func style_setting_row(btn: Button, kind: String = "cycle", is_on: bool = false, theme_id: String = "") -> void:
+	if btn == null:
+		return
+	btn.custom_minimum_size.y = 46
+	btn.clip_text = true
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	style_button(btn, card(0.98), COL_ASPHALT_HOVER, 12, 16, 8, false)
+	# Hide native Button text visually while preserving btn.text 100% for tests & Loc.apply_tree!
+	var inv := Color(0.0, 0.0, 0.0, 0.0)
+	btn.add_theme_color_override("font_color", inv)
+	btn.add_theme_color_override("font_hover_color", inv)
+	btn.add_theme_color_override("font_pressed_color", inv)
+	btn.add_theme_color_override("font_focus_color", inv)
+	btn.add_theme_color_override("font_disabled_color", inv)
+	var vis := btn.get_node_or_null("_RixofRowVisual") as Control
+	if vis == null:
+		vis = Control.new()
+		vis.name = "_RixofRowVisual"
+		vis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vis.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn.add_child(vis)
+		vis.draw.connect(func(): _draw_setting_row(vis))
+	vis.set_meta("_row_kind", kind)
+	vis.set_meta("_row_on", is_on)
+	if not theme_id.is_empty():
+		vis.set_meta("_theme_id", theme_id)
+	# Reposition BetaBadge left of the right-side switch/pill so it never overlaps!
+	var beta := btn.get_node_or_null("BetaBadge") as Control
+	if beta != null:
+		beta.anchor_left = 1.0
+		beta.anchor_right = 1.0
+		beta.anchor_top = 0.5
+		beta.anchor_bottom = 0.5
+		beta.offset_right = -70.0
+		beta.offset_left = -114.0
+		beta.offset_top = -9.0
+		beta.offset_bottom = 9.0
+	vis.queue_redraw()
+
+static func _draw_inline_card(ctrl: Control) -> void:
+	if not is_instance_valid(ctrl):
+		return
+	var r: int = int(ctrl.get_meta("_inline_card_r", 12))
+	ctrl.draw_style_box(box(card(0.98), r, 0, 0, 0, 0), Rect2(Vector2.ZERO, ctrl.size))
+
+static func style_inline_card(ctrl: Control, radius: int = 12) -> void:
+	if ctrl == null:
+		return
+	ctrl.set_meta("_inline_card_r", radius)
+	if not ctrl.has_meta("_inline_card_wired"):
+		ctrl.set_meta("_inline_card_wired", true)
+		ctrl.draw.connect(func(): _draw_inline_card(ctrl))
+	ctrl.queue_redraw()
 
 static func sanitize_tree_no_borders(root: Node, skip_names: Array = ["BootSplashOverlay"]) -> void:
 	if root == null:

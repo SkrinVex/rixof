@@ -4840,7 +4840,10 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 	_style_panel(map_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
 	_style_panel(vehicle_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
 	_style_panel(specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 16, 12, 0)
-	_style_panel(settings_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	if _settings_ui != null:
+		_settings_ui.refresh_theme()
+	else:
+		_style_panel(settings_panel, RixofUI.graphite(0.96), Color.TRANSPARENT, 20, 0, 0, 0)
 	RixofUI.style_panel(pause_panel, RixofUI.COL_GRAPHITE, 20, 24, 22)
 	RixofUI.style_accent_button(pause_panel.get_node("VBox/BtnResume"), 14)
 	status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.90), 16, 12, 14, 6, 6))
@@ -4875,10 +4878,6 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		gauge_cluster.queue_redraw()
 	if damage_diagram != null:
 		damage_diagram.queue_redraw()
-	if btn_ui_theme != null:
-		_style_button(btn_ui_theme, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
-	if btn_hud_gauge_style != null:
-		_style_button(btn_hud_gauge_style, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 	if mod_hub_ui != null:
 		mod_hub_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 20, 20, 16, 16))
 		if mod_hub_ui.has_method("refresh_theme"):
@@ -5000,9 +4999,8 @@ func _set_app_state(new_state: AppState) -> void:
 		if opening_about:
 			about_ui.on_opened()
 	settings_panel.visible = (app_state == AppState.SETTINGS)
-	if app_state == AppState.SETTINGS and settings_panel != null:
-		var bg_a: float = 0.78 if (return_state in [AppState.PLAYING, AppState.PAUSED] and active_settings_tab in [1, 5]) else 0.92
-		_style_panel(settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
+	if app_state == AppState.SETTINGS and settings_panel != null and _settings_ui != null:
+		_settings_ui.refresh_theme()
 	world_saves.refresh_labels()
 	pause_panel.visible = (app_state == AppState.PAUSED)
 	hud_root.visible = (app_state == AppState.PLAYING)

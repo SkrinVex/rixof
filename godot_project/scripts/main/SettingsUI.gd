@@ -7,6 +7,22 @@ extends RefCounted
 var main: Main
 var _smoke_hint: Label
 var _screen_row: HBoxContainer = null
+var _studio_built: bool = false
+var _organized: bool = false
+var _nav_rail: PanelContainer = null
+var _nav_eyebrow: Label = null
+var _nav_heading: Label = null
+var _nav_list: VBoxContainer = null
+var _content_title: Label = null
+var _content_subtitle: Label = null
+var _content_badge: PanelContainer = null
+var _content_badge_lbl: Label = null
+var _slider_cards: Array[PanelContainer] = []
+var _inline_card_rows: Array[Control] = []
+var _keycap_pills: Array[PanelContainer] = []
+var _keycap_labels: Array[Label] = []
+var _control_cards: Array[PanelContainer] = []
+var _sec_headers: Array = [] # Array of [Label, en_str, ru_str]
 
 
 func _init(m: Main) -> void:
@@ -38,13 +54,16 @@ func _build_screen_mode() -> void:
 	_screen_row.add_theme_constant_override("separation", 8)
 	var title := Label.new()
 	title.name = "Title"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 13)
-	title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+	title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	_screen_row.add_child(title)
 	var group := ButtonGroup.new()
 	for full: bool in [false, true]:
 		var button := _choice(group)
 		button.name = "FullScreen" if full else "Windowed"
+		button.size_flags_horizontal = Control.SIZE_FILL
+		button.custom_minimum_size = Vector2(146, 36)
 		button.pressed.connect(func():
 			Main.SCREEN_MODE.set_full(full)
 			refresh_screen_mode()
@@ -335,12 +354,12 @@ func _build_pc_controls_tab() -> void:
 	)
 	vb.add_child(main.btn_kb_steer_mode)
 	var kb_hint := Label.new()
-	kb_hint.text = Loc.t(
+	RixofUI.bind_loc(kb_hint,
 		"FAST: full lock in well under a second at any speed, like the touch controls. CLASSIC: original Rigs of Rods — slower at speed, the wheel pulls back to centre while a key is held. Speed of both: STEERING SENSITIVITY.",
 		"БЫСТРЫЙ: полный поворот меньше чем за секунду на любой скорости, как на телефоне. КЛАССИКА: как в Rigs of Rods — на скорости руль поворачивается медленно и тянется к центру, даже пока держишь клавишу. Скорость обоих — «Чувствительность руля».")
 	kb_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	kb_hint.add_theme_font_size_override("font_size", 12)
-	kb_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+	kb_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	vb.add_child(kb_hint)
 
 	main.btn_pc_touch_hud = Button.new()
@@ -356,62 +375,118 @@ func _build_pc_controls_tab() -> void:
 	)
 	vb.add_child(main.btn_pc_touch_hud)
 
-	var guide_card := PanelContainer.new()
-	main._style_panel(guide_card, Color(0.10, 0.12, 0.17, 0.90), Color(0.22, 0.27, 0.34, 0.55), 10, 14, 12, 1)
-	vb.add_child(guide_card)
-
-	var guide := VBoxContainer.new()
-	guide_card.add_child(guide)
-	_binding_rows(guide, "Driving", [
-		["↑ / ↓ or W / S", "Accelerate / brake"], ["← / → or A / D", "Steer"],
-		["B or Z (Auto)", "Toggle reverse in automatic"],
-		["Shift", "Clutch"], ["X / Z", Loc.t("Shift up / down (semi-auto, manual)", "Передача выше / ниже (полуавтомат, механика)")], ["Q", "Change gearbox mode"],
-		["Space", "Hold parking brake"], ["P", "Toggle parking brake"], ["V", "Ignition / starter"],
-		["N", "Headlights"], ["H", "Horn"], ["K", "Cruise control"],
-		["T", "Tow rope / cargo ties"], ["L", Loc.t("Hooks / ropes or hold for live repair", "Крюки / тросы или удерживать для ремонта")],
-		["O", Loc.t("Ties / slings", "Стяжки / стропы")], ["F", Loc.t("Walk / enter", "Выйти / сесть")],
-		["G", Loc.t("Refuel / vehicle particles", "Заправка / эффекты техники")],
-		[", / .", "Left / right indicator"], ["/", "Hazard lights"]])
-	_binding_rows(guide, "Time and cameras", [
-		["J", "Freeze / resume physics"], ["Alt + ↑ / ↓", "Toggle slow motion"],
-		["Alt + ← / →", "Slower / faster"], ["C", "Orbit / cockpit / vehicle cameras"],
-		["Mouse drag", "Look around / move along camera rail"], ["Mouse Wheel or + / −", "Zoom"], ["Shift + C", "Free camera"]])
-	_binding_rows(guide, "Vehicles and menus", [
-		["R", "Reset vehicle"], ["Tab", "Next vehicle"], ["Ctrl + E", "Open garage"], ["E or M", "Radial menu"],
-		["Esc", "Pause / back"], ["Arrows / Enter", "Navigate / select"], ["F3", "Performance display"],
-		["F11 / Alt + Enter", Loc.t("Full screen / window", "Полный экран / окно")],
-		["Backspace", "Lift / place vehicle"], ["WASD, R / F, Q / E", "Move, raise / lower, rotate"],
-		["L, Enter, Esc", "Level, place, cancel"], ["WASD, E / Q", "Fly free camera"]])
-	_binding_rows(guide, Loc.t("Recording and commands", "Съёмка и команды"), [
-		["F2", Loc.t("Hide / show HUD, keep driving", "Скрыть / вернуть HUD, управление остаётся")],
-		["F4", Loc.t("X-ray view", "Режим рентгена")], ["U", Loc.t("Map", "Карта")], ["Y", Loc.t("Time of day", "Время суток")],
-		["F5", Loc.t("Vehicle commands", "Команды техники")],
-		["1–8 / LB + ↑ ↓ Y A ← → X B", Loc.t("Hold several commands at once", "Несколько команд одновременно")],
-		["9 / 0  ·  RB", Loc.t("Command pages", "Страницы команд")],
-		["F6", Loc.t("Instant replay", "Открыть повтор")],
-		["F8 / F9", Loc.t("Quick save / load world", "Быстро сохранить / загрузить мир")],
-		["Space / Tab / C / V", Loc.t("Play, speed, camera, next vehicle", "Пуск, скорость, камера, смена техники")],
-		["H / LB", Loc.t("Hide replay UI, double tap to restore", "Скрыть панели повтора, двойное касание возвращает их")],
-		["← / →  ·  Shift + ← / →", Loc.t("Seek 1 second / one sample", "На секунду / на один кадр")],
-		["Home / End", Loc.t("Replay start / end", "Начало / конец повтора")]])
+	var guide_holder := VBoxContainer.new()
+	guide_holder.name = "ControlsGuideHolder"
+	guide_holder.add_theme_constant_override("separation", 8)
+	vb.add_child(guide_holder)
+	_binding_rows(guide_holder, "Driving", [
+		[["W / S  ·  ▲ / ▼", "W / S  ·  ▲ / ▼"], ["Accelerate / brake", "Газ / тормоз"]],
+		[["A / D  ·  ◀ / ▶", "A / D  ·  ◀ / ▶"], ["Steer", "Поворот руля"]],
+		[["B or Z (Auto)", "B или Z (Авто)"], ["Toggle reverse in automatic", "Задний ход (Автомат)"]],
+		[["Shift", "Shift"], ["Clutch", "Сцепление"]],
+		[["X / Z", "X / Z"], ["Shift up / down (semi-auto, manual)", "Передача выше / ниже (полуавтомат, механика)"]],
+		[["Q", "Q"], ["Change gearbox mode", "Сменить режим коробки передач"]],
+		[["Space", "Пробел"], ["Hold parking brake", "Ручной тормоз (удерживать)"]],
+		[["P", "P"], ["Toggle parking brake", "Ручной тормоз (переключить)"]],
+		[["V", "V"], ["Ignition / starter", "Зажигание / стартер"]],
+		[["N", "N"], ["Headlights", "Фары"]],
+		[["H", "H"], ["Horn", "Звуковой сигнал"]],
+		[["K", "K"], ["Cruise control", "Круиз-контроль"]],
+		[["T", "T"], ["Tow rope / cargo ties", "Буксирный трос / стяжки"]],
+		[["L", "L"], ["Hooks / ropes or hold for live repair", "Крюки / тросы или удерживать для ремонта"]],
+		[["O", "O"], ["Ties / slings", "Стяжки / стропы"]],
+		[["F", "F"], ["Walk / enter", "Выйти из авто / сесть"]],
+		[["G", "G"], ["Refuel / vehicle particles", "Заправка / эффекты техники"]],
+		[[", / .", ", / ."], ["Left / right indicator", "Левый / правый поворотник"]],
+		[["/", "/"], ["Hazard lights", "Аварийная сигнализация"]]], "Вождение")
+	_binding_rows(guide_holder, "Time and cameras", [
+		[["J", "J"], ["Freeze / resume physics", "Пауза / пуск физики"]],
+		[["Alt + ▲ / ▼", "Alt + ▲ / ▼"], ["Toggle slow motion", "Включить / выключить замедление"]],
+		[["Alt + ◀ / ▶", "Alt + ◀ / ▶"], ["Slower / faster", "Медленнее / быстрее"]],
+		[["C", "C"], ["Orbit / cockpit / vehicle cameras", "Смена камеры (орбита / салон / авто)"]],
+		[["Mouse drag", "Перетаскивание мышью"], ["Look around / move along camera rail", "Осмотр вокруг / смещение камеры"]],
+		[["Mouse Wheel · + / −", "Колесо мыши · + / −"], ["Zoom", "Приблизить / отдалить"]],
+		[["Shift + C", "Shift + C"], ["Free camera", "Свободная камера"]]], "Время и камеры")
+	_binding_rows(guide_holder, "Vehicles and menus", [
+		[["R", "R"], ["Reset vehicle", "Восстановить транспорт"]],
+		[["Tab", "Tab"], ["Next vehicle", "Следующая машина"]],
+		[["Ctrl + E", "Ctrl + E"], ["Open garage", "Открыть гараж"]],
+		[["E or M", "E или M"], ["Radial menu", "Круговое меню"]],
+		[["Esc", "Esc"], ["Pause / back", "Пауза / назад"]],
+		[["Arrows / Enter", "Стрелки / Enter"], ["Navigate / select", "Навигация / выбор"]],
+		[["F3", "F3"], ["Performance display", "Монитор производительности"]],
+		[["F11 / Alt + Enter", "F11 / Alt + Enter"], ["Full screen / window", "Полный экран / окно"]],
+		[["Backspace", "Backspace"], ["Lift / place vehicle", "Поднять / переместить авто"]],
+		[["WASD, R / F, Q / E", "WASD, R / F, Q / E"], ["Move, raise / lower, rotate", "Двигать, выше / ниже, вращать"]],
+		[["L, Enter, Esc", "L, Enter, Esc"], ["Level, place, cancel", "Выровнять, поставить, отмена"]],
+		[["WASD, E / Q", "WASD, E / Q"], ["Fly free camera", "Полёт свободной камеры"]]], "Техника и меню")
+	_binding_rows(guide_holder, "Recording and commands", [
+		[["F2", "F2"], ["Hide / show HUD, keep driving", "Скрыть / вернуть HUD, управление остаётся"]],
+		[["F4", "F4"], ["X-ray view", "Режим рентгена"]],
+		[["U", "U"], ["Map", "Карта"]],
+		[["Y", "Y"], ["Time of day", "Время суток"]],
+		[["F5", "F5"], ["Vehicle commands", "Команды техники"]],
+		[["1–8 / LB + Buttons", "1–8 / LB + кнопки"], ["Hold several commands at once", "Несколько команд одновременно"]],
+		[["9 / 0  ·  RB", "9 / 0  ·  RB"], ["Command pages", "Страницы команд"]],
+		[["F6", "F6"], ["Instant replay", "Открыть повтор"]],
+		[["F8 / F9", "F8 / F9"], ["Quick save / load world", "Быстро сохранить / загрузить мир"]],
+		[["Space / Tab / C / V", "Пробел / Tab / C / V"], ["Play, speed, camera, next vehicle", "Пуск, скорость, камера, смена техники"]],
+		[["H / LB", "H / LB"], ["Hide replay UI, double tap to restore", "Скрыть панели повтора, двойное касание возвращает их"]],
+		[["◀ / ▶ · Shift + ◀ / ▶", "◀ / ▶ · Shift + ◀ / ▶"], ["Seek 1 second / one sample", "На секунду / на один кадр"]],
+		[["Home / End", "Home / End"], ["Replay start / end", "Начало / конец повтора"]]], "Съёмка и команды")
 	_refresh_pc_controls_labels()
 
-func _binding_rows(parent: VBoxContainer, title: String, entries: Array) -> void:
-	var heading := Label.new()
-	heading.text = title.to_upper()
-	heading.add_theme_color_override("font_color", Color(1, 0.57, 0.27))
-	parent.add_child(heading)
-	for entry in entries:
+func _binding_rows(parent: VBoxContainer, title: String, entries: Array, title_ru: String = "") -> void:
+	parent.add_child(RixofUI.make_section_header(title.to_upper(), 10, (title_ru if not title_ru.is_empty() else title).to_upper()))
+	var card := PanelContainer.new()
+	RixofUI.style_panel(card, RixofUI.card(0.98), 14, 14, 10)
+	_control_cards.append(card)
+	parent.add_child(card)
+	var list_vb := VBoxContainer.new()
+	list_vb.add_theme_constant_override("separation", 6)
+	card.add_child(list_vb)
+	for idx in entries.size():
+		var entry: Array = entries[idx]
+		if idx > 0:
+			var sep := HSeparator.new()
+			sep.modulate = Color(1, 1, 1, 0.5)
+			list_vb.add_child(sep)
 		var row := HBoxContainer.new()
-		parent.add_child(row)
-		for col in range(2):
-			var label := Label.new()
-			label.text = entry[col]
-			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			label.size_flags_stretch_ratio = 0.9 if col == 0 else 1.1
-			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			label.add_theme_font_size_override("font_size", 14)
-			row.add_child(label)
+		row.add_theme_constant_override("separation", 12)
+		row.custom_minimum_size.y = 30
+		list_vb.add_child(row)
+		var key_holder := HBoxContainer.new()
+		key_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		key_holder.size_flags_stretch_ratio = 0.42
+		key_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(key_holder)
+		var cap := PanelContainer.new()
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.98), 8, 10, 10, 4, 4))
+		_keycap_pills.append(cap)
+		key_holder.add_child(cap)
+		var key_lbl := Label.new()
+		if entry[0] is Array:
+			RixofUI.bind_loc(key_lbl, str(entry[0][0]), str(entry[0][1]))
+		else:
+			key_lbl.text = str(entry[0])
+		key_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+		key_lbl.add_theme_font_size_override("font_size", 12)
+		key_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+		_keycap_labels.append(key_lbl)
+		cap.add_child(key_lbl)
+		var desc := Label.new()
+		if entry[1] is Array:
+			RixofUI.bind_loc(desc, str(entry[1][0]), str(entry[1][1]))
+		else:
+			desc.text = str(entry[1])
+		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desc.size_flags_stretch_ratio = 0.58
+		desc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 13)
+		desc.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		row.add_child(desc)
 
 func _refresh_pc_controls_labels() -> void:
 	if main.btn_tab_controls != null:
@@ -467,21 +542,435 @@ func _build_profiler_overlay() -> void:
 	main.xray_telemetry_label.text = "X-RAY + TELEMETRY"
 	main.xray_telemetry_panel.add_child(main.xray_telemetry_label)
 
+func _draw_nav_icon(ctrl: Control) -> void:
+	if not is_instance_valid(ctrl):
+		return
+	var btn := ctrl.get_parent() as Button
+	if btn == null:
+		return
+	var is_sel := bool(ctrl.get_meta("_nav_sel", false))
+	var col := RixofUI.COL_TEXT_DARK if is_sel else RixofUI.COL_TEXT_MUTED
+	var kind := str(ctrl.get_meta("_nav_kind", "gameplay"))
+	var c := Vector2(21.0, ctrl.size.y * 0.5)
+	if kind == "gameplay":
+		ctrl.draw_arc(c, 7.5, 0.0, TAU, 24, col, 1.8, true)
+		ctrl.draw_circle(c, 2.0, col)
+		ctrl.draw_line(c + Vector2(-6.5, 0.0), c + Vector2(6.5, 0.0), col, 1.6, true)
+		ctrl.draw_line(c, c + Vector2(0.0, 6.8), col, 1.6, true)
+	elif kind == "camera":
+		ctrl.draw_rect(Rect2(c + Vector2(-8.0, -5.0), Vector2(16.0, 11.0)), col, false, 1.8)
+		ctrl.draw_arc(c + Vector2(0.0, 0.5), 3.2, 0.0, TAU, 18, col, 1.7, true)
+		ctrl.draw_line(c + Vector2(-3.5, -5.0), c + Vector2(-2.0, -7.5), col, 1.7, true)
+		ctrl.draw_line(c + Vector2(-2.0, -7.5), c + Vector2(2.0, -7.5), col, 1.7, true)
+		ctrl.draw_line(c + Vector2(2.0, -7.5), c + Vector2(3.5, -5.0), col, 1.7, true)
+	elif kind == "graphics":
+		ctrl.draw_rect(Rect2(c + Vector2(-8.0, -6.5), Vector2(16.0, 10.5)), col, false, 1.8)
+		ctrl.draw_line(c + Vector2(-4.0, 6.8), c + Vector2(4.0, 6.8), col, 1.8, true)
+		ctrl.draw_line(c + Vector2(0.0, 4.0), c + Vector2(0.0, 6.8), col, 1.8, true)
+	elif kind == "audio":
+		ctrl.draw_polyline(PackedVector2Array([
+			c + Vector2(-7.5, -2.5), c + Vector2(-3.5, -2.5), c + Vector2(0.5, -6.2),
+			c + Vector2(0.5, 6.2), c + Vector2(-3.5, 2.5), c + Vector2(-7.5, 2.5), c + Vector2(-7.5, -2.5)
+		]), col, 1.7, true)
+		ctrl.draw_arc(c + Vector2(1.5, 0.0), 4.0, -0.8, 0.8, 12, col, 1.6, true)
+		ctrl.draw_arc(c + Vector2(1.5, 0.0), 7.0, -0.8, 0.8, 12, col, 1.6, true)
+	elif kind == "gamepad":
+		ctrl.draw_rect(Rect2(c + Vector2(-8.0, -4.5), Vector2(16.0, 9.5)), col, false, 1.8)
+		ctrl.draw_line(c + Vector2(-4.5, -2.0), c + Vector2(-4.5, 2.5), col, 1.6, true)
+		ctrl.draw_line(c + Vector2(-6.7, 0.2), c + Vector2(-2.3, 0.2), col, 1.6, true)
+		ctrl.draw_circle(c + Vector2(4.5, -1.2), 1.3, col)
+		ctrl.draw_circle(c + Vector2(2.6, 1.4), 1.3, col)
+	else:
+		ctrl.draw_rect(Rect2(c + Vector2(-8.5, -5.0), Vector2(17.0, 10.0)), col, false, 1.8)
+		for kx in [-5.0, -1.5, 2.0, 5.5]:
+			ctrl.draw_circle(c + Vector2(kx, -1.5), 1.0, col)
+		ctrl.draw_line(c + Vector2(-4.5, 2.2), c + Vector2(4.5, 2.2), col, 1.6, true)
+
+func _attach_nav_icon(btn: Button, kind: String) -> void:
+	if btn == null:
+		return
+	var ic := btn.get_node_or_null("_RixofNavGlyph") as Control
+	if ic == null:
+		ic = Control.new()
+		ic.name = "_RixofNavGlyph"
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn.add_child(ic)
+		ic.draw.connect(func(): _draw_nav_icon(ic))
+	ic.set_meta("_nav_kind", kind)
+	ic.queue_redraw()
+
+func _style_nav_button(btn: Button, selected: bool) -> void:
+	if btn == null:
+		return
+	btn.custom_minimum_size = Vector2(0, 44)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	btn.add_theme_font_size_override("font_size", 13)
+	if selected:
+		var n := RixofUI.box(RixofUI.COL_ACCENT, 12, 42, 14, 10, 10)
+		var h := RixofUI.box(RixofUI.COL_ACCENT_HOVER, 12, 42, 14, 10, 10)
+		btn.add_theme_stylebox_override("normal", n)
+		btn.add_theme_stylebox_override("hover", h)
+		btn.add_theme_stylebox_override("pressed", h)
+		btn.add_theme_stylebox_override("focus", h)
+		btn.add_theme_font_override("font", RixofUI.ui_bold_font())
+		for c_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(c_name, RixofUI.COL_TEXT_DARK)
+	else:
+		var n := RixofUI.box(Color(0, 0, 0, 0), 12, 42, 14, 10, 10)
+		var h := RixofUI.box(RixofUI.card(0.96), 12, 42, 14, 10, 10)
+		var p := RixofUI.box(RixofUI.COL_ASPHALT_HOVER, 12, 42, 14, 10, 10)
+		btn.add_theme_stylebox_override("normal", n)
+		btn.add_theme_stylebox_override("hover", h)
+		btn.add_theme_stylebox_override("pressed", p)
+		btn.add_theme_stylebox_override("focus", h)
+		btn.add_theme_font_override("font", RixofUI.ui_font())
+		for c_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(c_name, RixofUI.COL_TEXT)
+	var ic := btn.get_node_or_null("_RixofNavGlyph") as Control
+	if ic != null:
+		ic.set_meta("_nav_sel", selected)
+		ic.queue_redraw()
+
+func _style_inline_row_card(row: Control, pad_lr: int = 14) -> void:
+	if row == null:
+		return
+	row.custom_minimum_size.y = maxi(int(row.custom_minimum_size.y), 50)
+	if row is BoxContainer:
+		(row as BoxContainer).add_theme_constant_override("separation", 10)
+	RixofUI.style_inline_card(row, 12)
+	if not _inline_card_rows.has(row):
+		_inline_card_rows.append(row)
+	if row.get_node_or_null("_PadL") == null:
+		var pl := Control.new()
+		pl.name = "_PadL"
+		pl.custom_minimum_size = Vector2(pad_lr, 1)
+		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pl)
+		row.move_child(pl, 0)
+	if row.get_node_or_null("_PadR") == null:
+		var pr := Control.new()
+		pr.name = "_PadR"
+		pr.custom_minimum_size = Vector2(pad_lr, 1)
+		pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pr)
+
+func _style_stepper_row(row: Control, val_lbl: Label) -> void:
+	if row == null:
+		return
+	_style_inline_row_card(row, 14)
+	for ch in row.get_children():
+		if ch is Button:
+			var b := ch as Button
+			b.custom_minimum_size = Vector2(38, 34)
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			b.add_theme_font_override("font", RixofUI.ui_bold_font())
+			b.add_theme_font_size_override("font_size", 16)
+			RixofUI.style_button(b, RixofUI.asphalt(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 8, 4, false)
+		elif ch is Label and ch != val_lbl:
+			var tl := ch as Label
+			tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			tl.add_theme_font_size_override("font_size", 13)
+			tl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if val_lbl != null:
+		val_lbl.custom_minimum_size.x = 112
+		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		val_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		val_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+		val_lbl.add_theme_font_size_override("font_size", 13)
+		val_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+
+func _style_slider_row_inline(row: Control) -> void:
+	if row == null:
+		return
+	_style_inline_row_card(row, 14)
+	for ch in row.get_children():
+		if ch is HSlider:
+			var sl := ch as HSlider
+			sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			RixofUI.style_slider(sl)
+		elif ch is Label:
+			var l := ch as Label
+			l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if l.name == &"Value" or l.name == &"LblVolVal" or l.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+				l.custom_minimum_size.x = 76
+				l.add_theme_font_override("font", RixofUI.mono_bold_font())
+				l.add_theme_font_size_override("font_size", 13)
+				l.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+			else:
+				l.add_theme_font_size_override("font_size", 13)
+				l.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+
+func _make_sec_hdr(en: String, ru: String, top_margin: int = 12) -> MarginContainer:
+	var mc := RixofUI.make_section_header(Loc.t(en, ru), top_margin)
+	for ch in mc.get_children():
+		if ch is HBoxContainer:
+			var lbl := ch.get_node_or_null("Title") as Label
+			if lbl != null:
+				_sec_headers.append([lbl, en, ru])
+			break
+	return mc
+
+func _reorder_children(parent: Control, ordered: Array) -> void:
+	if parent == null:
+		return
+	var idx := 0
+	for item in ordered:
+		if item == null:
+			continue
+		if item is Control:
+			var c := item as Control
+			if c.get_parent() != parent:
+				parent.add_child(c)
+			parent.move_child(c, mini(idx, parent.get_child_count() - 1))
+			idx += 1
+
+func _organize_settings_tabs() -> void:
+	if _organized:
+		return
+	_organized = true
+
+	# --- TAB 0: GAMEPLAY ---
+	if main.tab_gameplay != null:
+		main.tab_gameplay.add_theme_constant_override("separation", 8)
+		# Hide legacy raw HUD header label from line 838 if present
+		for ch in main.tab_gameplay.get_children():
+			if ch is Label and ch.text == "HUD & INDICATORS":
+				ch.visible = false
+		var phys_row := main.tab_gameplay.get_node_or_null("PhysicsDetail") as Control
+		var sens_row := main.tab_gameplay.get_node_or_null("SensRow") as Control
+		var scale_row := main.tab_gameplay.get_node_or_null("UiScaleRow") as Control
+		var edge_row := main.tab_gameplay.get_node_or_null("EdgeMarginRow") as Control
+		var replay_row := main.tab_gameplay.get_node_or_null("ReplayLength") as Control
+		if phys_row != null:
+			_style_inline_row_card(phys_row, 14)
+			for ch in phys_row.get_children():
+				if ch is Label:
+					(ch as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT)
+				elif ch is Button:
+					var pb := ch as Button
+					var has_beta := pb.get_node_or_null("BetaBadge") != null
+					pb.custom_minimum_size = Vector2(168 if has_beta else 138, 36)
+					pb.size_flags_horizontal = Control.SIZE_FILL
+					pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+					if has_beta:
+						pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+						var beta := pb.get_node("BetaBadge") as Control
+						beta.anchor_left = 1.0
+						beta.anchor_right = 1.0
+						beta.anchor_top = 0.5
+						beta.anchor_bottom = 0.5
+						beta.offset_right = -8.0
+						beta.offset_left = -52.0
+						beta.offset_top = -9.0
+						beta.offset_bottom = 9.0
+		if main._physics_mode_hint != null:
+			main._physics_mode_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			main._physics_mode_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		_style_stepper_row(sens_row, main.sens_val_label)
+		_style_stepper_row(scale_row, main.scale_val_label)
+		_style_stepper_row(edge_row, main._edge_margin_lbl)
+		_style_slider_row_inline(replay_row)
+		var gp_order: Array = [
+			_make_sec_hdr("GENERAL", "ОСНОВНЫЕ", 2),
+			main.btn_language,
+			_make_sec_hdr("PHYSICS & SIMULATION", "ФИЗИКА И СИМУЛЯЦИЯ", 14),
+			phys_row,
+			main._physics_mode_hint,
+			main.btn_fire_enabled,
+			main.btn_live_repair,
+			main.btn_node_grab_mesh,
+			_make_sec_hdr("DRIVING & CONTROLS", "ВОЖДЕНИЕ И УПРАВЛЕНИЕ", 14),
+			main.btn_gearbox_mode,
+			main.btn_auto_start,
+			main.btn_brake_reverses,
+			main.btn_steering_mode,
+			main.btn_analog_pedals,
+			sens_row,
+			_make_sec_hdr("CABIN & MECHANISMS", "КАБИНА И МЕХАНИЗМЫ", 14),
+			main.btn_driver_in_cabin,
+			main.btn_first_person,
+			main.btn_mech_auto_open,
+			_make_sec_hdr("HUD & INTERFACE", "ИНТЕРФЕЙС (HUD)", 14),
+			main.btn_hud_gauge_style,
+			main.btn_show_damage_diagram,
+			main.btn_show_fps,
+			main.btn_show_vehicle_name,
+			main.btn_show_damage_counter,
+			scale_row,
+			edge_row,
+			main.btn_gauge_editor,
+			_make_sec_hdr("INSTANT REPLAY", "МГНОВЕННЫЙ ПОВТОР", 14),
+			replay_row,
+		]
+		_reorder_children(main.tab_gameplay, gp_order)
+
+	# --- TAB 5: CAMERA ---
+	if main.tab_camera != null:
+		main.tab_camera.add_theme_constant_override("separation", 8)
+		for ch in main.tab_camera.get_children():
+			if ch is Label:
+				ch.visible = false
+			elif ch is PanelContainer:
+				RixofUI.style_panel(ch as PanelContainer, RixofUI.card(0.98), 14, 16, 12)
+				if not _slider_cards.has(ch):
+					_slider_cards.append(ch as PanelContainer)
+		for sl in [main.slider_fov_ext, main.slider_fov_fpv]:
+			RixofUI.style_slider(sl)
+		for lbl in [main.lbl_fov_ext, main.lbl_fov_fpv]:
+			if lbl != null:
+				lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+				lbl.add_theme_font_size_override("font_size", 13)
+				lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		var cam_ext_card := main.slider_fov_ext.get_parent().get_parent() as Control if main.slider_fov_ext != null else null
+		var cam_fpv_card := main.slider_fov_fpv.get_parent().get_parent() as Control if main.slider_fov_fpv != null else null
+		var btn_reset_fov := main.tab_camera.get_node_or_null("BtnResetFov") as Button
+		_reorder_children(main.tab_camera, [
+			_make_sec_hdr("FIELD OF VIEW (LIVE)", "УГОЛ ОБЗОРА (LIVE)", 2),
+			cam_ext_card,
+			cam_fpv_card,
+			btn_reset_fov,
+			_make_sec_hdr("CAMERA BEHAVIOR & PHOTO", "ПОВЕДЕНИЕ КАМЕРЫ И ФОТО", 14),
+			main.btn_cam_auto_return,
+			main.btn_cam_reverse_look,
+			main.btn_cockpit_gauges,
+			main.btn_photo_watermark,
+		])
+
+	# --- TAB 1: GRAPHICS ---
+	# CONTRACT: ScreenMode MUST remain direct child at index 0; UltraSmokeHint, BtnWinter, BtnWeather, BtnSnowDepth direct children.
+	if main.tab_graphics != null:
+		main.tab_graphics.add_theme_constant_override("separation", 8)
+		for ch in main.tab_graphics.get_children():
+			if ch is Label and ch != _smoke_hint:
+				ch.visible = false
+			elif ch is PanelContainer:
+				RixofUI.style_panel(ch as PanelContainer, RixofUI.card(0.98), 14, 16, 12)
+				if not _slider_cards.has(ch):
+					_slider_cards.append(ch as PanelContainer)
+		_style_inline_row_card(_screen_row, 14)
+		for sl in [main.slider_time_of_day, main.slider_light_exposure]:
+			RixofUI.style_slider(sl)
+		for lbl in [main.lbl_time_of_day, main.lbl_light_exposure]:
+			if lbl != null:
+				lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+				lbl.add_theme_font_size_override("font_size", 13)
+				lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		if _smoke_hint != null:
+			_smoke_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_smoke_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		var tod_card := main.slider_time_of_day.get_parent().get_parent() as Control if main.slider_time_of_day != null else null
+		var exp_card := main.slider_light_exposure.get_parent().get_parent() as Control if main.slider_light_exposure != null else null
+		_reorder_children(main.tab_graphics, [
+			_screen_row, # MUST BE INDEX 0!
+			_make_sec_hdr("APPEARANCE & PERFORMANCE", "ОФОРМЛЕНИЕ И ПРОИЗВОДИТЕЛЬНОСТЬ", 10),
+			main.btn_ui_theme,
+			main.btn_gfx_preset,
+			main.btn_frame_limit,
+			main.btn_render_scale,
+			main.btn_dynamic_resolution,
+			main.btn_anti_aliasing,
+			_make_sec_hdr("QUALITY & VISIBILITY", "КАЧЕСТВО И ДАЛЬНОСТЬ", 14),
+			main.btn_shadows,
+			main.btn_light_shadow_dist,
+			main.btn_view_dist,
+			main.btn_reflections,
+			main.btn_mirrors,
+			_make_sec_hdr("EFFECTS & SURFACE", "ЭФФЕКТЫ И ПОВРЕЖДЕНИЯ", 14),
+			main.btn_tire_smoke,
+			_smoke_hint,
+			main.btn_skidmarks,
+			main.btn_tracks_lifetime,
+			main.btn_gfx_scratches,
+			main.btn_beam_mode,
+			_make_sec_hdr("WEATHER & SEASON", "ПОГОДА И СЕЗОН", 14),
+			main.btn_weather,
+			main.btn_winter,
+			main.btn_snow_depth,
+			_make_sec_hdr("LIGHTING & TIME OF DAY", "ОСВЕЩЕНИЕ И ВРЕМЯ СУТОК", 14),
+			main.btn_time_of_day,
+			tod_card,
+			exp_card,
+			main.btn_light_headlights,
+			main.btn_light_bloom,
+		])
+
+	# --- TAB 2: AUDIO ---
+	if main.tab_audio != null:
+		main.tab_audio.add_theme_constant_override("separation", 8)
+		var vol_row := main.tab_audio.get_node_or_null("VolRow") as Control
+		var mix_rows: Array = []
+		var mix_hint: Control = null
+		for ch in main.tab_audio.get_children():
+			if ch is HBoxContainer:
+				_style_slider_row_inline(ch as Control)
+				if ch != vol_row:
+					mix_rows.append(ch)
+			elif ch is Label:
+				mix_hint = ch as Control
+				(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		var audio_order: Array = [
+			_make_sec_hdr("MASTER & MIXER", "ГРОМКОСТЬ И МИКШЕР", 2),
+			vol_row,
+		]
+		for mr in mix_rows:
+			audio_order.append(mr)
+		audio_order.append(mix_hint)
+		audio_order.append(_make_sec_hdr("ACOUSTICS & RADIO", "АКУСТИКА И РАДИО", 14))
+		audio_order.append(main.btn_audio_acoustics)
+		audio_order.append(main.btn_radio_folder)
+		_reorder_children(main.tab_audio, audio_order)
+
+	# --- TAB 3: GAMEPAD ---
+	if main.tab_gamepad != null:
+		var gp_vb := main.tab_gamepad.get_node_or_null("VBox") as VBoxContainer
+		if gp_vb != null:
+			gp_vb.add_theme_constant_override("separation", 8)
+			var dz_row := gp_vb.get_node_or_null("DeadzoneRow") as Control
+			var lin_row := gp_vb.get_node_or_null("LinRow") as Control
+			_style_stepper_row(dz_row, main.lbl_dz_val)
+			_style_stepper_row(lin_row, main.lbl_lin_val)
+
+	# --- TAB 4: PC CONTROLS ---
+	if main.tab_controls != null:
+		var pc_vb := main.tab_controls.get_child(0) as VBoxContainer if main.tab_controls.get_child_count() > 0 else null
+		if pc_vb != null:
+			pc_vb.add_theme_constant_override("separation", 8)
+			for ch in pc_vb.get_children():
+				if ch is Label and ch.text == "KEYBOARD & MOUSE":
+					ch.visible = false
+			var hdr := RixofUI.make_section_header(Loc.t("KEYBOARD & MOUSE", "КЛАВИАТУРА И МЫШЬ"), 2)
+			pc_vb.add_child(hdr)
+			pc_vb.move_child(hdr, 0)
+
 func _setup_settings_scroll() -> void:
 	if main.settings_panel == null:
 		return
-	# Comfortable centered height that fits cleanly on both 720p PC and narrow mobile displays
-	main.settings_panel.offset_top = -270.0
-	main.settings_panel.offset_bottom = 270.0
-	var vbox := main.settings_panel.get_node_or_null("VBox")
+	var vbox := main.settings_panel.get_node_or_null("VBox") as VBoxContainer
 	if vbox == null:
 		return
+
+	# Full-inset responsive Velora-grade two-pane Studio window
+	main.settings_panel.anchor_left = 0.0
+	main.settings_panel.anchor_top = 0.0
+	main.settings_panel.anchor_right = 1.0
+	main.settings_panel.anchor_bottom = 1.0
+	main.settings_panel.offset_left = 26.0
+	main.settings_panel.offset_top = 21.0
+	main.settings_panel.offset_right = -26.0
+	main.settings_panel.offset_bottom = -21.0
+
 	var wrap_tab := func(tab_ctrl: Control, scroll_name: String) -> ScrollContainer:
 		if tab_ctrl == null:
 			return null
+		if tab_ctrl.get_parent() != null and tab_ctrl.get_parent().get_parent() is ScrollContainer:
+			return tab_ctrl.get_parent().get_parent() as ScrollContainer
 		if tab_ctrl.get_parent() is ScrollContainer:
 			return tab_ctrl.get_parent() as ScrollContainer
-		var idx := tab_ctrl.get_index()
 		var sc := ScrollContainer.new()
 		sc.name = scroll_name
 		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -492,21 +981,341 @@ func _setup_settings_scroll() -> void:
 		var pad := MarginContainer.new()
 		pad.name = "Pad"
 		pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pad.add_theme_constant_override("margin_right", 8)
-		pad.add_theme_constant_override("margin_bottom", 4)
+		pad.add_theme_constant_override("margin_right", 10)
+		pad.add_theme_constant_override("margin_bottom", 16)
 		sc.add_child(pad)
-		vbox.add_child(sc)
-		vbox.move_child(sc, idx)
-		vbox.remove_child(tab_ctrl)
+		if tab_ctrl.get_parent() != null:
+			tab_ctrl.get_parent().remove_child(tab_ctrl)
 		tab_ctrl.visible = true
 		tab_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab_ctrl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		pad.add_child(tab_ctrl)
 		return sc
+
 	main._tab_gameplay_scroll = wrap_tab.call(main.tab_gameplay, "TabGameplayScroll")
 	main._tab_camera_scroll = wrap_tab.call(main.tab_camera, "TabCameraScroll")
 	main._tab_graphics_scroll = wrap_tab.call(main.tab_graphics, "TabGraphicsScroll")
 	main._tab_audio_scroll = wrap_tab.call(main.tab_audio, "TabAudioScroll")
+
+	if not _studio_built:
+		_studio_built = true
+		vbox.add_theme_constant_override("separation", 0)
+		var old_heading := vbox.get_node_or_null("Heading") as Control
+		if old_heading != null:
+			old_heading.visible = false
+		var old_tabs := vbox.get_node_or_null("TabsBar") as Control
+		if old_tabs != null:
+			old_tabs.visible = false
+
+		var split := HBoxContainer.new()
+		split.name = "StudioSplit"
+		split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		split.add_theme_constant_override("separation", 0)
+		vbox.add_child(split)
+
+		# --- LEFT NAVIGATION RAIL ---
+		_nav_rail = PanelContainer.new()
+		_nav_rail.name = "NavRail"
+		_nav_rail.custom_minimum_size = Vector2(226, 0)
+		_nav_rail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		split.add_child(_nav_rail)
+
+		var rail_vb := VBoxContainer.new()
+		rail_vb.add_theme_constant_override("separation", 6)
+		_nav_rail.add_child(rail_vb)
+
+		_nav_eyebrow = Label.new()
+		_nav_eyebrow.text = "RIXOF STUDIO"
+		_nav_eyebrow.add_theme_font_override("font", RixofUI.ui_bold_font())
+		_nav_eyebrow.add_theme_font_size_override("font_size", 10)
+		_nav_eyebrow.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		rail_vb.add_child(_nav_eyebrow)
+
+		_nav_heading = Label.new()
+		_nav_heading.text = "SETTINGS"
+		_nav_heading.add_theme_font_override("font", RixofUI.ui_bold_font())
+		_nav_heading.add_theme_font_size_override("font_size", 22)
+		_nav_heading.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		rail_vb.add_child(_nav_heading)
+
+		var sp_top := Control.new()
+		sp_top.custom_minimum_size = Vector2(0, 10)
+		rail_vb.add_child(sp_top)
+
+		_nav_list = VBoxContainer.new()
+		_nav_list.name = "NavList"
+		_nav_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_nav_list.add_theme_constant_override("separation", 6)
+		rail_vb.add_child(_nav_list)
+
+		var nav_specs := [
+			[main.btn_tab_gameplay, "gameplay"],
+			[main.btn_tab_camera, "camera"],
+			[main.btn_tab_graphics, "graphics"],
+			[main.btn_tab_audio, "audio"],
+			[main.btn_tab_gamepad, "gamepad"],
+			[main.btn_tab_controls, "controls"],
+		]
+		for ns in nav_specs:
+			var tb: Button = ns[0]
+			var kind: String = ns[1]
+			if tb != null:
+				if tb.get_parent() != null:
+					tb.get_parent().remove_child(tb)
+				_nav_list.add_child(tb)
+				_attach_nav_icon(tb, kind)
+
+		var foot_sep := HSeparator.new()
+		rail_vb.add_child(foot_sep)
+		var sp_bot := Control.new()
+		sp_bot.custom_minimum_size = Vector2(0, 4)
+		rail_vb.add_child(sp_bot)
+
+		if main.settings_back_btn != null:
+			if main.settings_back_btn.get_parent() != null:
+				main.settings_back_btn.get_parent().remove_child(main.settings_back_btn)
+			main.settings_back_btn.custom_minimum_size = Vector2(0, 44)
+			main.settings_back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			main.settings_back_btn.add_theme_font_override("font", RixofUI.ui_bold_font())
+			main.settings_back_btn.add_theme_font_size_override("font_size", 13)
+			rail_vb.add_child(main.settings_back_btn)
+
+		# --- RIGHT CONTENT PANE ---
+		var content_mc := MarginContainer.new()
+		content_mc.name = "ContentPane"
+		content_mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content_mc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content_mc.add_theme_constant_override("margin_left", 28)
+		content_mc.add_theme_constant_override("margin_right", 22)
+		content_mc.add_theme_constant_override("margin_top", 22)
+		content_mc.add_theme_constant_override("margin_bottom", 18)
+		split.add_child(content_mc)
+
+		var content_vb := VBoxContainer.new()
+		content_vb.name = "ContentVBox"
+		content_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content_vb.add_theme_constant_override("separation", 12)
+		content_mc.add_child(content_vb)
+
+		var hdr_row := HBoxContainer.new()
+		hdr_row.add_theme_constant_override("separation", 12)
+		content_vb.add_child(hdr_row)
+
+		var title_vb := VBoxContainer.new()
+		title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_vb.add_theme_constant_override("separation", 2)
+		hdr_row.add_child(title_vb)
+
+		_content_title = Label.new()
+		_content_title.add_theme_font_override("font", RixofUI.ui_bold_font())
+		_content_title.add_theme_font_size_override("font_size", 20)
+		_content_title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		title_vb.add_child(_content_title)
+
+		_content_subtitle = Label.new()
+		_content_subtitle.add_theme_font_size_override("font_size", 12)
+		_content_subtitle.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		title_vb.add_child(_content_subtitle)
+
+		_content_badge = PanelContainer.new()
+		_content_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hdr_row.add_child(_content_badge)
+		_content_badge_lbl = Label.new()
+		_content_badge_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+		_content_badge_lbl.add_theme_font_size_override("font_size", 11)
+		_content_badge.add_child(_content_badge_lbl)
+
+		var hdr_sep := HSeparator.new()
+		content_vb.add_child(hdr_sep)
+
+		for sc_item in [main._tab_gameplay_scroll, main._tab_camera_scroll, main._tab_graphics_scroll, main._tab_audio_scroll, main.tab_gamepad, main.tab_controls]:
+			if sc_item != null:
+				if sc_item.get_parent() != null:
+					sc_item.get_parent().remove_child(sc_item)
+				sc_item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				sc_item.size_flags_vertical = Control.SIZE_EXPAND_FILL
+				content_vb.add_child(sc_item)
+
+	_organize_settings_tabs()
+	refresh_theme()
+
+func _update_content_header() -> void:
+	if _content_title == null:
+		return
+	var meta := {
+		0: [Loc.t("Gameplay & Driving", "Геймплей и управление"), Loc.t("Physics simulation, gearbox, HUD & instant replay", "Физика, коробка передач, интерфейс и повтор")],
+		5: [Loc.t("Camera & Field of View", "Камера и обзор"), Loc.t("Live FOV sliders, cockpit behavior & photo watermark", "Угол обзора в реальном времени, камера салона и фото")],
+		1: [Loc.t("Graphics & World", "Графика и мир"), Loc.t("Theme, render quality, effects, weather & time of day", "Тема, качество графики, эффекты, погода и время суток")],
+		2: [Loc.t("Audio & Radio", "Звук и радио"), Loc.t("Master volume, engine/effects/radio mixer & acoustics", "Общая громкость, микшер двигателя/радио и 3D-акустика")],
+		3: [Loc.t("Gamepad & Controller", "Геймпад и контроллер"), Loc.t("Deadzone, linearity & controller bindings", "Мёртвая зона, линейность и раскладка контроллера")],
+		4: [Loc.t("Keyboard & Mouse", "Клавиатура и мышь"), Loc.t("Steering response, touch HUD toggle & key bindings", "Отклик руля, экранные кнопки и горячие клавиши")],
+	}
+	if _nav_heading != null:
+		_nav_heading.text = Loc.t("SETTINGS", "НАСТРОЙКИ")
+	for sh in _sec_headers:
+		var lbl: Label = sh[0]
+		if is_instance_valid(lbl):
+			lbl.text = Loc.t(str(sh[1]), str(sh[2]))
+	var pair: Array = meta.get(main.active_settings_tab, meta[0])
+	_content_title.text = str(pair[0])
+	if _content_subtitle != null:
+		_content_subtitle.text = str(pair[1])
+	if _content_badge != null and _content_badge_lbl != null:
+		var live_preview: bool = (main.return_state in [Main.AppState.PLAYING, Main.AppState.PAUSED] and main.active_settings_tab in [1, 5])
+		if live_preview:
+			_content_badge_lbl.text = Loc.t("LIVE PREVIEW", "LIVE-ПРЕДПРОСМОТР")
+			_content_badge_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+			_content_badge.add_theme_stylebox_override("panel", RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.16), 9, 10, 10, 4, 4))
+		else:
+			_content_badge_lbl.text = RixofUI.get_theme_label(main.ui_theme_id).to_upper()
+			_content_badge_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+			_content_badge.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 9, 10, 10, 4, 4))
+
+func _sync_all_row_visuals() -> void:
+	# Toggles
+	var toggles := [
+		[main.btn_auto_start, main.auto_start_engine],
+		[main.btn_brake_reverses, main.brake_reverses],
+		[main.btn_analog_pedals, main.analog_pedals],
+		[main.btn_driver_in_cabin, main.occupants.driver_enabled],
+		[main.btn_live_repair, main.live_repair_enabled],
+		[main.btn_node_grab_mesh, main.node_grab_mesh_visible],
+		[main.btn_fire_enabled, main.fire_enabled],
+		[main.btn_mech_auto_open, main.mech_panel_auto_open],
+		[main.btn_show_fps, main.show_fps_counter],
+		[main.btn_show_vehicle_name, main.show_vehicle_name],
+		[main.btn_show_damage_counter, main.show_damage_counter],
+		[main.btn_show_damage_diagram, main.show_damage_diagram],
+		[main.btn_cam_auto_return, main.cam_auto_return],
+		[main.btn_cam_reverse_look, main.cam_reverse_look],
+		[main.btn_cockpit_gauges, main.show_cockpit_hud_gauges],
+		[main.btn_photo_watermark, main.photo_watermark_enabled],
+		[main.btn_winter, main.winter_mode],
+		[main.btn_light_headlights, main.light_dynamic_headlights],
+		[main.btn_light_bloom, main.light_bloom_enabled],
+		[main.btn_gfx_scratches, main.scratches_enabled],
+		[main.btn_time_flow, main.time_flow_enabled],
+		[main.btn_audio_acoustics, main.audio_acoustics_enabled],
+		[main.btn_pc_touch_hud, main.pc_show_touch_hud],
+	]
+	for item in toggles:
+		var b: Button = item[0]
+		if b != null:
+			RixofUI.style_setting_row(b, "toggle", bool(item[1]))
+
+	# Cyclers (left title + right matte value chip)
+	var cyclers := [
+		main.btn_language,
+		main.btn_gearbox_mode,
+		main.btn_steering_mode,
+		main.btn_first_person,
+		main.btn_hud_gauge_style,
+		main.btn_gfx_preset,
+		main.btn_frame_limit,
+		main.btn_render_scale,
+		main.btn_dynamic_resolution,
+		main.btn_anti_aliasing,
+		main.btn_shadows,
+		main.btn_light_shadow_dist,
+		main.btn_view_dist,
+		main.btn_reflections,
+		main.btn_mirrors,
+		main.btn_tire_smoke,
+		main.btn_skidmarks,
+		main.btn_tracks_lifetime,
+		main.btn_beam_mode,
+		main.btn_snow_depth,
+		main.btn_time_of_day,
+		main.btn_kb_steer_mode,
+	]
+	for cb in cyclers:
+		if cb != null:
+			RixofUI.style_setting_row(cb as Button, "cycle", false)
+
+	# Theme picker row with live 3-color swatch dots
+	if main.btn_ui_theme != null:
+		RixofUI.style_setting_row(main.btn_ui_theme, "theme", false, main.ui_theme_id)
+
+	# Action rows (modals / pickers / resets)
+	var btn_reset_fov := main.tab_camera.get_node_or_null("BtnResetFov") as Button if main.tab_camera != null else null
+	for ab in [main.btn_gauge_editor, main.btn_weather, main.btn_radio_folder, btn_reset_fov]:
+		if ab != null:
+			RixofUI.style_setting_row(ab as Button, "action", false)
+
+func refresh_theme() -> void:
+	if main.settings_panel == null:
+		return
+	var live_preview: bool = (main.app_state == Main.AppState.SETTINGS and main.return_state in [Main.AppState.PLAYING, Main.AppState.PAUSED] and main.active_settings_tab in [1, 5])
+	var bg_a: float = 0.80 if live_preview else 0.96
+	main.settings_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(bg_a), 20, 0, 0, 0, 0))
+	if _nav_rail != null:
+		var rail_a: float = 0.86 if live_preview else 0.98
+		_nav_rail.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.asphalt(rail_a), 20, 0, 0, 20, 14, 14, 22, 18))
+	if _nav_eyebrow != null:
+		_nav_eyebrow.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	if _nav_heading != null:
+		_nav_heading.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if _content_title != null:
+		_content_title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if _content_subtitle != null:
+		_content_subtitle.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	if main.settings_back_btn != null:
+		RixofUI.style_button(main.settings_back_btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 12, 14, 10, false)
+	for c in _slider_cards:
+		if is_instance_valid(c):
+			RixofUI.style_panel(c, RixofUI.card(0.98), 14, 16, 12)
+	for c in _control_cards:
+		if is_instance_valid(c):
+			RixofUI.style_panel(c, RixofUI.card(0.98), 14, 14, 10)
+	for r in _inline_card_rows:
+		if is_instance_valid(r):
+			r.queue_redraw()
+			for ch in r.get_children():
+				if ch is HSlider:
+					RixofUI.style_slider(ch as HSlider)
+				elif ch is Button and not (ch as Button).toggle_mode:
+					RixofUI.style_button(ch as Button, RixofUI.asphalt(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 8, 4, false)
+	for kp in _keycap_pills:
+		if is_instance_valid(kp):
+			kp.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.98), 8, 10, 10, 4, 4))
+	for kl in _keycap_labels:
+		if is_instance_valid(kl):
+			kl.add_theme_color_override("font_color", RixofUI.accent_text())
+	for val_lbl in [main.sens_val_label, main.scale_val_label, main._edge_margin_lbl, main.vol_val_label, main.lbl_dz_val, main.lbl_lin_val]:
+		if val_lbl != null:
+			val_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	for sl in [main.slider_fov_ext, main.slider_fov_fpv, main.slider_time_of_day, main.slider_light_exposure, main.vol_slider]:
+		if sl != null:
+			RixofUI.style_slider(sl)
+	# Re-style segmented choice buttons (ScreenMode & PhysicsDetail)
+	var seg_btns: Array = []
+	if _screen_row != null:
+		for ch in _screen_row.get_children():
+			if ch is Button:
+				seg_btns.append(ch)
+	for pb in main._physics_mode_buttons:
+		seg_btns.append(pb)
+	for sb in seg_btns:
+		var b := sb as Button
+		if b != null:
+			var has_beta := b.get_node_or_null("BetaBadge") != null
+			var pr := 56 if has_beta else 10
+			var pl := 14 if has_beta else 10
+			RixofUI.style_button(b, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, pl, 6, false)
+			var norm_sb := RixofUI.box(RixofUI.asphalt(0.96), 10, pl, pr, 6, 6)
+			var hov_sb := RixofUI.box(RixofUI.COL_ASPHALT_HOVER, 10, pl, pr, 6, 6)
+			var sel_sb := RixofUI.box(RixofUI.COL_ACCENT, 10, pl, pr, 6, 6)
+			b.add_theme_stylebox_override("normal", norm_sb)
+			b.add_theme_stylebox_override("hover", hov_sb)
+			b.add_theme_stylebox_override("pressed", sel_sb)
+			b.add_theme_stylebox_override("hover_pressed", sel_sb)
+			b.add_theme_color_override("font_pressed_color", RixofUI.COL_TEXT_DARK)
+			b.add_theme_color_override("font_hover_pressed_color", RixofUI.COL_TEXT_DARK)
+	RixofUI.refresh_section_headers(main.settings_panel)
+	_sync_all_row_visuals()
+	_update_content_header()
 
 func _select_settings_tab(tab_idx: int) -> void:
 	if tab_idx == 3 and not main._is_gamepad_connected():
@@ -534,10 +1343,6 @@ func _select_settings_tab(tab_idx: int) -> void:
 	main.tab_gamepad.visible = (main.active_settings_tab == 3)
 	if main.tab_controls != null:
 		main.tab_controls.visible = (main.active_settings_tab == 4)
-	var act_bg := RixofUI.COL_ASPHALT_HOVER
-	var act_h := RixofUI.COL_ASPHALT_HOVER
-	var idle_bg := RixofUI.COL_ASPHALT
-	var idle_h := RixofUI.COL_ASPHALT_HOVER
 	var tab_pairs := [
 		[main.btn_tab_gameplay, 0],
 		[main.btn_tab_camera, 5],
@@ -550,13 +1355,8 @@ func _select_settings_tab(tab_idx: int) -> void:
 		var tb: Button = tp[0]
 		var ti: int = tp[1]
 		if tb != null:
-			var is_sel := (main.active_settings_tab == ti)
-			RixofUI.style_pill_tab(tb, is_sel, 12, 14, 8)
-			RixofUI.set_left_indicator(tb, false)
-	# Slightly translucent settings backdrop when previewing Camera/Graphics live in-game!
-	if main.settings_panel != null and main.app_state == Main.AppState.SETTINGS and main.return_state in [Main.AppState.PLAYING, Main.AppState.PAUSED]:
-		var bg_a: float = 0.78 if main.active_settings_tab in [1, 5] else 0.94
-		main._style_panel(main.settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 20, 24, 20, 0)
+			_style_nav_button(tb, main.active_settings_tab == ti)
+	refresh_theme()
 
 func _gameplay_button(id: String, pressed: Callable) -> Button:
 	var b := Button.new()
@@ -1282,21 +2082,21 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		var vol_row: Control = main.tab_audio.get_node_or_null("VolRow")
 		var at := vol_row.get_index() + 1 if vol_row != null else main.tab_audio.get_child_count()
 		for spec in [
-			["engine", Loc.t("ENGINE", "ДВИГАТЕЛЬ"), "SliderMixEngine"],
-			["effects", Loc.t("EFFECTS (impacts, tyres, horn, wind)", "ЭФФЕКТЫ (удары, шины, гудок, ветер)"), "SliderMixEffects"],
-			["radio", Loc.t("RADIO (in the cabin)", "РАДИО (в салоне)"), "SliderMixRadio"],
-			["radio_out", Loc.t("RADIO (outside the car)", "РАДИО (снаружи машины)"), "SliderMixRadioOut"],
+			["engine", "ENGINE", "ДВИГАТЕЛЬ", "SliderMixEngine"],
+			["effects", "EFFECTS (impacts, tyres, horn, wind)", "ЭФФЕКТЫ (удары, шины, гудок, ветер)", "SliderMixEffects"],
+			["radio", "RADIO (in the cabin)", "РАДИО (в салоне)", "SliderMixRadio"],
+			["radio_out", "RADIO (outside the car)", "РАДИО (снаружи машины)", "SliderMixRadioOut"],
 		]:
 			var key: String = spec[0]
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 8)
 			var lt := Label.new()
-			lt.text = spec[1]
+			RixofUI.bind_loc(lt, str(spec[1]), str(spec[2]))
 			lt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(lt)
 			var sl := HSlider.new()
-			sl.name = spec[2]
+			sl.name = spec[3]
 			sl.custom_minimum_size = Vector2(180, 28)
 			sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			sl.min_value = 0.0
@@ -1318,11 +2118,12 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			at += 1
 			main.mix_sliders[key] = sl
 		var mix_hint := Label.new()
-		mix_hint.text = Loc.t("100% = how the vehicle / mod sounds by default. Turn the engine down or the radio up if a loud mod drowns the music.",
+		RixofUI.bind_loc(mix_hint,
+			"100% = how the vehicle / mod sounds by default. Turn the engine down or the radio up if a loud mod drowns the music.",
 			"100% — как звучит машина / мод по умолчанию. Если громкий мод заглушает музыку — убавьте двигатель или прибавьте радио.")
 		mix_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		mix_hint.add_theme_font_size_override("font_size", 12)
-		mix_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+		mix_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		main.tab_audio.add_child(mix_hint)
 		main.tab_audio.move_child(mix_hint, at)
 
@@ -1484,6 +2285,8 @@ func _refresh_settings_labels() -> void:
 		main._rebuild_commands_panel()
 	if main.settings_panel != null:
 		Loc.apply_tree(main.settings_panel)
+		_sync_all_row_visuals()
+		_update_content_header()
 	if main.hud_root != null:
 		Loc.apply_tree(main.hud_root)
 

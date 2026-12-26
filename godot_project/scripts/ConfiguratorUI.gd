@@ -1,16 +1,16 @@
 extends PanelContainer
 class_name ConfiguratorUI
 
-# BeamNG.drive-style Vehicle Configurator Drawer (Mobile-first + PC-friendly)
+# Pro Matte-Pill Vehicle Configurator Side Studio (Mobile-first + PC-friendly)
 # Live 3D vehicle stays visible & rotatable on the right while editing:
-#   0: CONFIGS (trim / variant hot-swap)
-#   1: PAINT   (presets + custom RGB + strength + Gloss/Metallic/Matte/Chrome)
-#   2: PARTS   (install / remove individual FlexBody parts + Strip / Restore All)
-#   3: TUNING  (Engine Power, Tire Grip, Tyre PSI, Handling, Drivetrain)
-#   7: NUMBER PLATES
-#   4: INTERIOR (dash display, placed from the driver's seat)
-#   5: STYLING  (exchangeable parts of the .truck: bumpers, hoods, wheels, liveries)
+#   0: CONFIGS    (trim / variant hot-swap)
+#   1: PAINT      (live preview + presets + custom RGB + finish + RoR skins)
+#   2: PARTS      (humanized FlexBody panels + search + counter + Strip / Restore All)
+#   3: TUNING     (Engine Power, Tyre Grip, Tyre PSI, Handling, Tyres, Drivetrain)
+#   4: INTERIOR   (digital speedometer & dashcam)
+#   5: STYLING    (exchangeable parts of the .truck: bumpers, hoods, wheels, rim colour)
 #   6: SUSPENSION (SuspensionPage.gd)
+#   7: PLATES     (PlatesPage.gd)
 
 signal config_selected(config_idx: int)
 signal skin_selected(skin_name: String)
@@ -33,36 +33,54 @@ signal dashcam_changed(key: String, value: float)
 signal dashcam_viewed()
 
 const PAINT_PRESETS := [
-	{"name": "Factory",   "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
-	{"name": "Rosso",     "col": Color(0.86, 0.12, 0.14), "strength": 1.0},
-	{"name": "Cobalt",    "col": Color(0.11, 0.36, 0.88), "strength": 1.0},
-	{"name": "Emerald",   "col": Color(0.10, 0.54, 0.30), "strength": 1.0},
-	{"name": "Pearl",     "col": Color(0.95, 0.96, 0.98), "strength": 1.0},
-	{"name": "Obsidian",  "col": Color(0.10, 0.11, 0.13), "strength": 1.0},
-	{"name": "Graphite",  "col": Color(0.36, 0.40, 0.46), "strength": 1.0},
-	{"name": "Sunburst",  "col": Color(0.96, 0.78, 0.10), "strength": 1.0},
-	{"name": "Tangerine", "col": Color(0.96, 0.42, 0.10), "strength": 1.0},
-	{"name": "Amethyst",  "col": Color(0.48, 0.18, 0.76), "strength": 1.0},
-	{"name": "Bronze",    "col": Color(0.56, 0.38, 0.22), "strength": 1.0},
-	{"name": "Mint",      "col": Color(0.14, 0.76, 0.68), "strength": 1.0},
+	{"name": "Factory",   "ru": "Сток",      "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
+	{"name": "Rosso",     "ru": "Алый",      "col": Color(0.86, 0.12, 0.14), "strength": 1.0},
+	{"name": "Cobalt",    "ru": "Кобальт",   "col": Color(0.11, 0.36, 0.88), "strength": 1.0},
+	{"name": "Emerald",   "ru": "Изумруд",   "col": Color(0.10, 0.54, 0.30), "strength": 1.0},
+	{"name": "Pearl",     "ru": "Жемчуг",    "col": Color(0.95, 0.96, 0.98), "strength": 1.0},
+	{"name": "Obsidian",  "ru": "Обсидиан",  "col": Color(0.10, 0.11, 0.13), "strength": 1.0},
+	{"name": "Graphite",  "ru": "Графит",    "col": Color(0.36, 0.40, 0.46), "strength": 1.0},
+	{"name": "Sunburst",  "ru": "Янтарь",    "col": Color(0.96, 0.78, 0.10), "strength": 1.0},
+	{"name": "Tangerine", "ru": "Мандарин",  "col": Color(0.96, 0.42, 0.10), "strength": 1.0},
+	{"name": "Amethyst",  "ru": "Аметист",   "col": Color(0.48, 0.18, 0.76), "strength": 1.0},
+	{"name": "Bronze",    "ru": "Бронза",    "col": Color(0.56, 0.38, 0.22), "strength": 1.0},
+	{"name": "Mint",      "ru": "Мята",      "col": Color(0.14, 0.76, 0.68), "strength": 1.0},
 ]
 
 const FINISH_NAMES := ["GLOSS", "METALLIC", "MATTE", "CHROME"]
+const COL_OK := Color(0.24, 0.84, 0.54, 1.0)
+const COL_OK_BG := Color(0.13, 0.44, 0.28, 0.90)
+const COL_OK_HOV := Color(0.17, 0.54, 0.35, 0.96)
 
 var active_tab: int = 0
 var _supports_paint: bool = true
+var _eyebrow_lbl: Label
 var _title_lbl: Label
 var _subtitle_lbl: Label
+var _close_btn: Button
+var _tabs_capsule: PanelContainer
+var _save_btn: Button
 var _tab_buttons: Array[Button] = []
 var _wide_tabs: HBoxContainer
 var plates := PlatesPage.new()
 var _pages: Array[Control] = []
+var _main_scroll: ScrollContainer = null
+var _themed_cards: Array[PanelContainer] = []
+var _themed_asphalt_cards: Array[PanelContainer] = []
+var _themed_sliders: Array[HSlider] = []
+var _themed_val_lbls: Array[Label] = []
+var _themed_secondary_btns: Array[Button] = []
 
 # Tab 0: Configs
+var _configs_hint: Label
 var _configs_vbox: VBoxContainer
+var _garage_btn: Button
 
 # Tab 1: Paint
+var _paint_preview_card: PanelContainer
 var _paint_preview: ColorRect
+var _paint_hex_lbl: Label
+var _paint_preset_btns: Array[Button] = []
 var _paint_r_slider: HSlider
 var _paint_g_slider: HSlider
 var _paint_b_slider: HSlider
@@ -78,21 +96,24 @@ var _paint_finish: int = 0
 var _suppress_paint_emit: bool = false
 var _paint_mode: String = "material" # material | mask | none
 var _skins_box: VBoxContainer
+var _paint_note_card: PanelContainer
 var _paint_note: Label
 var _paint_controls: VBoxContainer
 var _skin_buttons: Dictionary = {} # lower-case skin name ("" = factory) -> Button
 
 # Tab 2: Parts
 var _parts_search: LineEdit
+var _parts_count_lbl: Label
 var _parts_vbox: VBoxContainer
 var _parts_empty_search_lbl: Label
 var _part_rows: Dictionary = {} # part_name -> Button
 var _part_row_entries: Array[Dictionary] = [] # [{row, part_name, haystack}]
 var _all_parts: Array[String] = []
 var _hidden_parts: Dictionary = {} # part_name -> true
+var _strip_btn: Button
+var _restore_btn: Button
 
 # Tab 3: Tuning
-# Label, minimum, maximum, stock percentage. Shared with the garage importer.
 const HANDLING := {
 	"front_grip": ["Front tyre grip", 70, 130, 100],
 	"rear_grip": ["Rear tyre grip", 70, 130, 100],
@@ -144,40 +165,54 @@ var _tune_psi_val: Label
 var _drivetrain_box: VBoxContainer
 var _tyres_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
+var _last_tyres_info: Dictionary = {}
+var _last_dt_info: Dictionary = {}
 
-func _make_box(bg: Color, radius: int = 12, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
-	var r := 12 if (radius > 0 and radius <= 3) else clampi(radius, 0, 22)
-	return RixofUI.box(bg, r, pad_x, pad_x, pad_y, pad_y)
+func _make_card(parent: Control, pad_x: int = 12, pad_y: int = 12, asphalt: bool = false) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bg := RixofUI.asphalt(0.96) if asphalt else RixofUI.card(0.98)
+	p.add_theme_stylebox_override("panel", RixofUI.box(bg, 14, pad_x, pad_x, pad_y, pad_y))
+	parent.add_child(p)
+	if asphalt:
+		_themed_asphalt_cards.append(p)
+	else:
+		_themed_cards.append(p)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	p.add_child(vb)
+	return vb
 
-func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 12, font_sz: int = 13) -> void:
+func _style_secondary_btn(btn: Button, radius: int = 10, font_sz: int = 12) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
+	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	btn.add_theme_font_size_override("font_size", font_sz)
-	var r := 12 if (radius > 0 and radius <= 3) else clampi(radius, 0, 22)
-	var is_accent := (bg.r > 0.78 and bg.g > 0.30 and bg.b < 0.25 and absf(bg.r - bg.b) > 0.45)
-	var is_neutral := (bg.a > 0.5 and absf(bg.r - bg.g) < 0.08 and absf(bg.b - bg.g) < 0.14 and bg.r < 0.38)
-	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.card(0.96) if is_neutral else bg)
-	var use_hov := RixofUI.COL_ACCENT_HOVER if is_accent else (RixofUI.COL_ASPHALT_HOVER if is_neutral else hov)
-	var dark_fg := is_accent or (not is_neutral and bg.a > 0.6 and bg.get_luminance() > 0.58)
-	RixofUI.style_button(btn, use_bg, use_hov, r, 12, 8, dark_fg)
+	RixofUI.style_button(btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, radius, 12, 8, false)
+	if not _themed_secondary_btns.has(btn):
+		_themed_secondary_btns.append(btn)
 
 func _style_slider(sl: HSlider) -> void:
-	sl.custom_minimum_size = Vector2(0, 30)
+	sl.custom_minimum_size = Vector2(0, 26)
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	RixofUI.style_slider(sl)
+	if not _themed_sliders.has(sl):
+		_themed_sliders.append(sl)
 
 func _ready() -> void:
 	name = "ConfiguratorUI"
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# Left flush industrial side drawer (leaves right 65%+ clear for live 3D car preview & orbit!)
+	# Left flush Studio Side Drawer (rounded right corners only, leaves 68%+ open for live 3D car!)
 	set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	offset_left = 0
 	offset_top = 0
-	offset_right = 376
+	offset_right = 392
 	offset_bottom = 0
 
-	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 16))
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 14))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -185,7 +220,7 @@ func _ready() -> void:
 	root_vb.add_theme_constant_override("separation", 10)
 	add_child(root_vb)
 
-	# Header
+	# --- Studio Header ---
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 8)
 	root_vb.add_child(hdr)
@@ -195,10 +230,17 @@ func _ready() -> void:
 	title_col.add_theme_constant_override("separation", 1)
 	hdr.add_child(title_col)
 
+	_eyebrow_lbl = Label.new()
+	_eyebrow_lbl.text = "RIXOF STUDIO"
+	_eyebrow_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_eyebrow_lbl.add_theme_font_size_override("font_size", 9)
+	_eyebrow_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	title_col.add_child(_eyebrow_lbl)
+
 	_title_lbl = Label.new()
 	_title_lbl.text = Loc.t("CONFIGURATOR", "КОНФИГУРАТОР")
 	_title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
-	_title_lbl.add_theme_font_size_override("font_size", 17)
+	_title_lbl.add_theme_font_size_override("font_size", 18)
 	_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	title_col.add_child(_title_lbl)
 
@@ -209,65 +251,77 @@ func _ready() -> void:
 	_subtitle_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_col.add_child(_subtitle_lbl)
 
-	var close_btn := Button.new()
-	close_btn.text = "✕"
-	close_btn.custom_minimum_size = Vector2(38, 36)
-	RixofUI.style_button(close_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 8, 6)
-	close_btn.pressed.connect(func():
+	_close_btn = Button.new()
+	_close_btn.text = "✕"
+	_close_btn.focus_mode = Control.FOCUS_NONE
+	_close_btn.custom_minimum_size = Vector2(38, 38)
+	_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	RixofUI.style_button(_close_btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 12, 8, 6, false)
+	_close_btn.pressed.connect(func():
 		visible = false
 		closed.emit()
 	)
-	hdr.add_child(close_btn)
+	hdr.add_child(_close_btn)
 
-	# Clean balanced 4x2 pill tab grid (no awkward giant full-width banner button!)
+	# --- Balanced 4x2 Pill Tab Capsule ---
+	_tabs_capsule = PanelContainer.new()
+	_tabs_capsule.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 14, 4, 4, 4, 4))
+	root_vb.add_child(_tabs_capsule)
+
 	var tab_hb := GridContainer.new()
 	tab_hb.columns = 4
-	tab_hb.add_theme_constant_override("h_separation", 5)
-	tab_hb.add_theme_constant_override("v_separation", 5)
-	root_vb.add_child(tab_hb)
-	var tab_names := ["CONFIGS", "PAINT", "PARTS", "TUNING", "INTERIOR", "STYLING"]
-	for i in range(tab_names.size()):
+	tab_hb.add_theme_constant_override("h_separation", 4)
+	tab_hb.add_theme_constant_override("v_separation", 4)
+	_tabs_capsule.add_child(tab_hb)
+
+	var tab_specs := [
+		["CONFIGS", "ВЕРСИИ"],
+		["PAINT", "ПОКРАСКА"],
+		["PARTS", "ДЕТАЛИ"],
+		["TUNING", "ТЮНИНГ"],
+		["INTERIOR", "САЛОН"],
+		["STYLING", "СТАЙЛИНГ"],
+		["SUSPENSION", "ПОДВЕСКА"],
+		["PLATES", "НОМЕРА"],
+	]
+	for i in range(tab_specs.size()):
 		var tb := Button.new()
-		tb.text = tab_names[i]
+		tb.text = Loc.t(tab_specs[i][0], tab_specs[i][1])
+		tb.set_meta("_tab_en", tab_specs[i][0])
+		tb.set_meta("_tab_ru", tab_specs[i][1])
+		tb.focus_mode = Control.FOCUS_NONE
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 36)
+		tb.custom_minimum_size = Vector2(0, 34)
 		tb.clip_text = true
+		tb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var idx := i
 		tb.pressed.connect(func(): select_tab(idx))
 		tab_hb.add_child(tb)
 		_tab_buttons.append(tb)
+	# Keep Styling visually right after Configs (preserves _tab_buttons[5] index contract!)
 	tab_hb.move_child(_tab_buttons[5], 1)
-	var susp_tab := Button.new()
-	susp_tab.text = "SUSPENSION"
-	susp_tab.custom_minimum_size = Vector2(0, 36)
-	susp_tab.clip_text = true
-	susp_tab.pressed.connect(func(): select_tab(6))
-	susp_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_hb.add_child(susp_tab)
-	_tab_buttons.append(susp_tab)
+
 	_wide_tabs = HBoxContainer.new()
 	_wide_tabs.visible = false
 	root_vb.add_child(_wide_tabs)
-	var plates_tab := Button.new()
-	plates_tab.text = "NUMBER PLATES"
-	plates_tab.custom_minimum_size = Vector2(0, 36)
-	plates_tab.clip_text = true
-	plates_tab.pressed.connect(func(): select_tab(7))
-	plates_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_hb.add_child(plates_tab)
-	_tab_buttons.append(plates_tab)
 
-	# Scrollable Content Container
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root_vb.add_child(scroll)
+	# --- Single Scrollable Content Area (required by TouchScroll tests) ---
+	_main_scroll = ScrollContainer.new()
+	_main_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_main_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_main_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(_main_scroll)
+
+	var scroll_pad := MarginContainer.new()
+	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_pad.add_theme_constant_override("margin_right", 6)
+	scroll_pad.add_theme_constant_override("margin_bottom", 8)
+	_main_scroll.add_child(scroll_pad)
 
 	var content_holder := VBoxContainer.new()
 	content_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_holder.add_theme_constant_override("separation", 10)
-	scroll.add_child(content_holder)
+	scroll_pad.add_child(content_holder)
 
 	_build_configs_page(content_holder)
 	_build_paint_page(content_holder)
@@ -281,17 +335,24 @@ func _ready() -> void:
 	_pages.append(plates)
 	visibility_changed.connect(_sync_interior)
 
-	# Save this build (paint, parts, tyres, tuning) to the garage's MY BUILDS.
-	var save_btn := Button.new()
-	save_btn.name = "BtnSaveBuild"
-	save_btn.text = "SAVE TO GARAGE"
-	save_btn.custom_minimum_size = Vector2(0, 44)
-	_style_btn(save_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 8, 14)
-	save_btn.pressed.connect(func(): save_build_requested.emit())
-	root_vb.add_child(save_btn)
+	# --- Footer Primary CTA (with clean hairline separation so scrolled headers never touch CTA) ---
+	var foot_sep := HSeparator.new()
+	root_vb.add_child(foot_sep)
+	_save_btn = Button.new()
+	_save_btn.name = "BtnSaveBuild"
+	_save_btn.text = "SAVE TO GARAGE"
+	_save_btn.focus_mode = Control.FOCUS_NONE
+	_save_btn.custom_minimum_size = Vector2(0, 44)
+	_save_btn.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_accent_button(_save_btn, 12, 16, 10)
+	_save_btn.pressed.connect(func(): save_build_requested.emit())
+	root_vb.add_child(_save_btn)
 
 	select_tab(0)
 
+# ----------------------------------------------------------------------------
+# TAB 0: CONFIGS
+# ----------------------------------------------------------------------------
 func _build_configs_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -299,28 +360,34 @@ func _build_configs_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
-	var hint := Label.new()
-	hint.text = "Select trim / configuration for instant hot-swap:"
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
-	page.add_child(hint)
+	page.add_child(RixofUI.make_section_header("TRIM / CONFIGURATION", 2, "КОМПЛЕКТАЦИЯ"))
+
+	_configs_hint = _note("")
+	RixofUI.bind_loc(_configs_hint, "Select a trim or variant for instant hot-swap:", "Выберите комплектацию для мгновенной замены:")
+	page.add_child(_configs_hint)
 
 	_configs_vbox = VBoxContainer.new()
 	_configs_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_configs_vbox.add_theme_constant_override("separation", 6)
 	page.add_child(_configs_vbox)
 
-	var garage_btn := Button.new()
-	garage_btn.text = "BROWSE ALL VEHICLES"
-	garage_btn.custom_minimum_size = Vector2(0, 42)
-	_style_btn(garage_btn, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 8, 13)
-	garage_btn.pressed.connect(func():
+	page.add_child(HSeparator.new())
+
+	_garage_btn = Button.new()
+	_garage_btn.text = "BROWSE ALL VEHICLES"
+	_garage_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_garage_btn.custom_minimum_size = Vector2(0, 44)
+	_style_secondary_btn(_garage_btn, 12, 13)
+	RixofUI.attach_chevron(_garage_btn, RixofUI.COL_ACCENT, false)
+	_garage_btn.pressed.connect(func():
 		visible = false
 		open_garage_requested.emit()
 	)
-	page.add_child(garage_btn)
+	page.add_child(_garage_btn)
 
+# ----------------------------------------------------------------------------
+# TAB 1: PAINT & SKINS
+# ----------------------------------------------------------------------------
 func _build_paint_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -328,18 +395,23 @@ func _build_paint_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
-	# RoR skins (.skin files of the mod): factory + every skin matching the truck GUID
 	_skins_box = VBoxContainer.new()
 	_skins_box.add_theme_constant_override("separation", 6)
 	_skins_box.visible = false
 	page.add_child(_skins_box)
 
+	_paint_note_card = PanelContainer.new()
+	_paint_note_card.visible = false
+	_paint_note_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 12, 12, 12, 10, 10))
+	_themed_asphalt_cards.append(_paint_note_card)
+	page.add_child(_paint_note_card)
+
 	_paint_note = Label.new()
 	_paint_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_paint_note.add_theme_font_size_override("font_size", 12)
-	_paint_note.add_theme_color_override("font_color", Color(0.86, 0.80, 0.62))
+	_paint_note.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_paint_note.visible = false
-	page.add_child(_paint_note)
+	_paint_note_card.add_child(_paint_note)
 
 	var ctl := VBoxContainer.new()
 	ctl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -347,12 +419,8 @@ func _build_paint_page(parent: Control) -> void:
 	page.add_child(ctl)
 	_paint_controls = ctl
 
-	# Swatch Grid (4 columns x 3 rows)
-	var sw_lbl := Label.new()
-	sw_lbl.text = "QUICK PAINT PRESETS"
-	sw_lbl.add_theme_font_size_override("font_size", 11)
-	sw_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	ctl.add_child(sw_lbl)
+	# Quick Paint Presets (true color swatches — zero heuristic corruption!)
+	ctl.add_child(RixofUI.make_section_header("PAINT PRESETS", 2, "ПАЛИТРА КУЗОВА"))
 
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -361,75 +429,94 @@ func _build_paint_page(parent: Control) -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	ctl.add_child(grid)
 
-	for pr in PAINT_PRESETS:
+	_paint_preset_btns.clear()
+	for i in range(PAINT_PRESETS.size()):
+		var pr: Dictionary = PAINT_PRESETS[i]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(0, 40)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 36)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.text = str(pr["name"])
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.add_theme_font_size_override("font_size", 11)
 		var pcol: Color = pr["col"]
 		var pstr: float = float(pr["strength"])
-		var bg := Color(0.18, 0.21, 0.27, 0.95) if pstr < 0.01 else pcol.darkened(0.08)
-		var hov := bg.lightened(0.14)
-		_style_btn(btn, bg, hov, 8, 11)
-		var luma := pcol.r * 0.299 + pcol.g * 0.587 + pcol.b * 0.114
-		if pstr > 0.01 and luma > 0.62:
-			btn.add_theme_color_override("font_color", Color(0.08, 0.10, 0.14))
-			btn.add_theme_color_override("font_hover_color", Color(0.05, 0.07, 0.10))
 		btn.pressed.connect(func():
 			set_paint_preset(pcol, pstr, _paint_finish)
 		)
 		grid.add_child(btn)
+		_paint_preset_btns.append(btn)
+	_refresh_paint_preset_buttons()
 
-	# Finish Selector
-	var fin_lbl := Label.new()
-	fin_lbl.text = "PAINT FINISH"
-	fin_lbl.add_theme_font_size_override("font_size", 11)
-	fin_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	ctl.add_child(fin_lbl)
+	# Segmented Finish Selector
+	ctl.add_child(RixofUI.make_section_header("PAINT FINISH", 2, "ТИП ПОКРЫТИЯ"))
+	var fin_wrap := PanelContainer.new()
+	fin_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 12, 3, 3, 3, 3))
+	_themed_asphalt_cards.append(fin_wrap)
+	ctl.add_child(fin_wrap)
 
 	var fin_hb := HBoxContainer.new()
-	fin_hb.add_theme_constant_override("separation", 5)
-	ctl.add_child(fin_hb)
+	fin_hb.add_theme_constant_override("separation", 4)
+	fin_wrap.add_child(fin_hb)
 	for fi in range(FINISH_NAMES.size()):
 		var fb := Button.new()
+		fb.focus_mode = Control.FOCUS_NONE
 		fb.text = FINISH_NAMES[fi]
+		fb.clip_text = true
+		fb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		fb.custom_minimum_size = Vector2(0, 36)
+		fb.custom_minimum_size = Vector2(0, 32)
 		var fidx := fi
 		fb.pressed.connect(func():
 			_paint_finish = fidx
-			if _paint_strength < 0.05 and fidx > 0:
-				_paint_strength = 0.0
 			_refresh_finish_buttons()
 			_emit_paint()
 		)
 		fin_hb.add_child(fb)
 		_finish_btns.append(fb)
 
-	# Custom RGB + Strength Sliders
+	# Custom RGB & Blend Studio Card (with rounded live swatch chip!)
+	var rgb_vb := _make_card(ctl, 12, 10, false)
 	var cust_hdr := HBoxContainer.new()
 	cust_hdr.add_theme_constant_override("separation", 8)
-	ctl.add_child(cust_hdr)
+	rgb_vb.add_child(cust_hdr)
 
 	var cust_lbl := Label.new()
-	cust_lbl.text = "CUSTOM COLOR"
+	RixofUI.bind_loc(cust_lbl, "CUSTOM COLOR", "СВОЙ ОТТЕНОК")
 	cust_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cust_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cust_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	cust_lbl.add_theme_font_size_override("font_size", 11)
-	cust_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
+	cust_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	cust_hdr.add_child(cust_lbl)
 
-	_paint_preview = ColorRect.new()
-	_paint_preview.custom_minimum_size = Vector2(44, 20)
-	_paint_preview.color = Color.WHITE
-	cust_hdr.add_child(_paint_preview)
+	_paint_hex_lbl = Label.new()
+	_paint_hex_lbl.text = "STOCK"
+	_paint_hex_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_paint_hex_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_paint_hex_lbl.add_theme_font_size_override("font_size", 11)
+	_paint_hex_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	cust_hdr.add_child(_paint_hex_lbl)
 
-	var r_row := _make_slider_row(ctl, "Red", 0.0, 255.0, 1.0, 255.0)
+	_paint_preview_card = PanelContainer.new()
+	_paint_preview_card.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	_paint_preview_card.custom_minimum_size = Vector2(46, 20)
+	_paint_preview_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_paint_preview_card.add_theme_stylebox_override("panel", RixofUI.box(Color.WHITE, 7, 0, 0, 0, 0))
+	cust_hdr.add_child(_paint_preview_card)
+
+	_paint_preview = ColorRect.new()
+	_paint_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_paint_preview.color = Color.WHITE
+	_paint_preview_card.add_child(_paint_preview)
+
+	var r_row := _make_slider_row(rgb_vb, "Red", 0.0, 255.0, 1.0, 255.0, "Красный")
 	_paint_r_slider = r_row["slider"]; _paint_r_val = r_row["val"]
-	var g_row := _make_slider_row(ctl, "Green", 0.0, 255.0, 1.0, 255.0)
+	var g_row := _make_slider_row(rgb_vb, "Green", 0.0, 255.0, 1.0, 255.0, "Зелёный")
 	_paint_g_slider = g_row["slider"]; _paint_g_val = g_row["val"]
-	var b_row := _make_slider_row(ctl, "Blue", 0.0, 255.0, 1.0, 255.0)
+	var b_row := _make_slider_row(rgb_vb, "Blue", 0.0, 255.0, 1.0, 255.0, "Синий")
 	_paint_b_slider = b_row["slider"]; _paint_b_val = b_row["val"]
-	var s_row := _make_slider_row(ctl, "Blend", 0.0, 100.0, 1.0, 0.0)
+	var s_row := _make_slider_row(rgb_vb, "Intensity", 0.0, 100.0, 1.0, 0.0, "Насыщенность")
 	_paint_s_slider = s_row["slider"]; _paint_s_val = s_row["val"]
 
 	var on_rgb := func(_v: float):
@@ -442,6 +529,7 @@ func _build_paint_page(parent: Control) -> void:
 			_suppress_paint_emit = false
 		_paint_strength = _paint_s_slider.value / 100.0
 		_sync_paint_labels()
+		_refresh_paint_preset_buttons()
 		_emit_paint()
 
 	_paint_r_slider.value_changed.connect(on_rgb)
@@ -452,18 +540,22 @@ func _build_paint_page(parent: Control) -> void:
 			return
 		_paint_strength = _paint_s_slider.value / 100.0
 		_sync_paint_labels()
+		_refresh_paint_preset_buttons()
 		_emit_paint()
 	)
 
 	var reset_btn := Button.new()
 	reset_btn.text = "RESET FACTORY PAINT"
-	reset_btn.custom_minimum_size = Vector2(0, 40)
-	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset_btn.custom_minimum_size = Vector2(0, 38)
+	_style_secondary_btn(reset_btn, 10, 12)
 	reset_btn.pressed.connect(func():
 		set_paint_preset(Color(1.0, 1.0, 1.0), 0.0, 0)
 	)
 	ctl.add_child(reset_btn)
 
+# ----------------------------------------------------------------------------
+# TAB 2: PARTS
+# ----------------------------------------------------------------------------
 func _build_parts_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -471,25 +563,46 @@ func _build_parts_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 8)
+	page.add_child(hdr_hb)
+	var sec := RixofUI.make_section_header("BODY PANELS", 2, "КУЗОВНЫЕ ДЕТАЛИ")
+	sec.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_hb.add_child(sec)
+
+	_parts_count_lbl = Label.new()
+	_parts_count_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_parts_count_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_parts_count_lbl.add_theme_font_size_override("font_size", 11)
+	_parts_count_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	hdr_hb.add_child(_parts_count_lbl)
+
 	var util_hb := HBoxContainer.new()
 	util_hb.add_theme_constant_override("separation", 6)
 	page.add_child(util_hb)
 
-	var strip_btn := Button.new()
-	strip_btn.text = "STRIP PANELS"
-	strip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strip_btn.custom_minimum_size = Vector2(0, 38)
-	RixofUI.style_button(strip_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
-	strip_btn.pressed.connect(_strip_removable_panels)
-	util_hb.add_child(strip_btn)
+	_strip_btn = Button.new()
+	_strip_btn.text = "STRIP PANELS"
+	_strip_btn.focus_mode = Control.FOCUS_NONE
+	_strip_btn.clip_text = true
+	_strip_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_strip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_strip_btn.custom_minimum_size = Vector2(0, 36)
+	_strip_btn.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_strip_btn.add_theme_font_size_override("font_size", 12)
+	RixofUI.style_button(_strip_btn, RixofUI.card(0.98), Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.24), 10, 10, 6, false)
+	_strip_btn.add_theme_color_override("font_color", Color(1.0, 0.46, 0.43, 1.0))
+	_strip_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.56, 0.54, 1.0))
+	_strip_btn.pressed.connect(_strip_removable_panels)
+	util_hb.add_child(_strip_btn)
 
-	var restore_btn := Button.new()
-	restore_btn.text = "RESTORE ALL"
-	restore_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	restore_btn.custom_minimum_size = Vector2(0, 38)
-	RixofUI.style_button(restore_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
-	restore_btn.pressed.connect(restore_all_parts)
-	util_hb.add_child(restore_btn)
+	_restore_btn = Button.new()
+	_restore_btn.text = "RESTORE ALL"
+	_restore_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_restore_btn.custom_minimum_size = Vector2(0, 36)
+	_style_secondary_btn(_restore_btn, 10, 12)
+	_restore_btn.pressed.connect(restore_all_parts)
+	util_hb.add_child(_restore_btn)
 
 	_parts_search = LineEdit.new()
 	_parts_search.name = "PartsSearchInput"
@@ -502,18 +615,18 @@ func _build_parts_page(parent: Control) -> void:
 	_parts_search.text_changed.connect(func(q: String): filter_parts(q))
 	page.add_child(_parts_search)
 
-	_parts_empty_search_lbl = Label.new()
-	_parts_empty_search_lbl.text = "No matching parts."
+	_parts_empty_search_lbl = _note("No matching parts.")
 	_parts_empty_search_lbl.visible = false
-	_parts_empty_search_lbl.add_theme_font_size_override("font_size", 12)
-	_parts_empty_search_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
 	page.add_child(_parts_empty_search_lbl)
 
 	_parts_vbox = VBoxContainer.new()
 	_parts_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_parts_vbox.add_theme_constant_override("separation", 5)
+	_parts_vbox.add_theme_constant_override("separation", 6)
 	page.add_child(_parts_vbox)
 
+# ----------------------------------------------------------------------------
+# TAB 3: TUNING
+# ----------------------------------------------------------------------------
 func _build_tuning_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -521,11 +634,13 @@ func _build_tuning_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
-	var r1 := _make_slider_row(page, "Engine Power", 50.0, 250.0, 5.0, 100.0)
+	page.add_child(RixofUI.make_section_header("POWER & GRIP", 2, "ДВИГАТЕЛЬ И ШИНЫ"))
+	var core_vb := _make_card(page, 12, 10, false)
+	var r1 := _make_slider_row(core_vb, "Engine power", 50.0, 250.0, 5.0, 100.0, "Мощность двигателя")
 	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]
-	var r2 := _make_slider_row(page, "Tire Grip", 60.0, 160.0, 5.0, 100.0)
+	var r2 := _make_slider_row(core_vb, "Tyre grip", 60.0, 160.0, 5.0, 100.0, "Сцепление шин")
 	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
-	var r5 := _make_slider_row(page, "Tyre Pressure", 20.0, 75.0, 5.0, 50.0)
+	var r5 := _make_slider_row(core_vb, "Tyre pressure", 20.0, 75.0, 5.0, 50.0, "Давление в шинах")
 	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]
 
 	var on_tune := func(_v: float):
@@ -537,18 +652,14 @@ func _build_tuning_page(parent: Control) -> void:
 	for sl in [_tune_power_sl, _tune_grip_sl, _tune_psi_sl]:
 		sl.value_changed.connect(on_tune)
 
-	var header := Label.new()
-	header.text = "HANDLING"
-	header.add_theme_font_size_override("font_size", 15)
-	page.add_child(header)
-	var hint := Label.new()
-	hint.text = "Axle grip multiplies tyre grip. A higher final drive shortens every gear."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 12)
-	page.add_child(hint)
+	page.add_child(RixofUI.make_section_header("HANDLING", 4, "УПРАВЛЯЕМОСТЬ"))
+	var hand_vb := _make_card(page, 12, 10, false)
+	var hand_note := _note("")
+	RixofUI.bind_loc(hand_note, "Axle grip multiplies tyre grip. A higher final drive shortens every gear.", "Сцепление по осям умножает общее. Выше главная пара — короче передачи и резче разгон.")
+	hand_vb.add_child(hand_note)
 	for key in HANDLING:
 		var spec: Array = HANDLING[key]
-		var row := _make_slider_row(page, spec[0], spec[1], spec[2], 5.0, spec[3])
+		var row := _make_slider_row(hand_vb, spec[0], spec[1], spec[2], 5.0, spec[3])
 		_handling_rows[key] = row
 		row.slider.value_changed.connect(_change_handling.bind(key))
 
@@ -564,8 +675,8 @@ func _build_tuning_page(parent: Control) -> void:
 
 	var reset_btn := Button.new()
 	reset_btn.text = "RESET TUNING"
-	reset_btn.custom_minimum_size = Vector2(0, 40)
-	_style_btn(reset_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset_btn.custom_minimum_size = Vector2(0, 38)
+	_style_secondary_btn(reset_btn, 10, 12)
 	reset_btn.pressed.connect(func():
 		set_tuning_values(1.0, 1.0, 50.0)
 		_show_handling({})
@@ -573,7 +684,9 @@ func _build_tuning_page(parent: Control) -> void:
 	)
 	page.add_child(reset_btn)
 
-# Tab 5: Styling
+# ----------------------------------------------------------------------------
+# TAB 5: STYLING
+# ----------------------------------------------------------------------------
 const CarParts := preload("res://scripts/main/CarParts.gd")
 const RIM_COLORS := [ # Factory keeps the finish of the wheel
 	Color(1, 1, 1, 0), Color("d9dcdf"), Color("f4f4f2"), Color("17181b"), Color("4b4f55"), Color("7a5433"),
@@ -588,7 +701,7 @@ var _open_slot := ""       # the unfolded category
 func _build_styling_page(parent: Control) -> void:
 	_styling_box = VBoxContainer.new()
 	_styling_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_styling_box.add_theme_constant_override("separation", 5)
+	_styling_box.add_theme_constant_override("separation", 6)
 	parent.add_child(_styling_box)
 	_pages.append(_styling_box)
 
@@ -617,28 +730,41 @@ func _set_rim_color(c: Color) -> void:
 	_rebuild_styling()
 	rim_color_changed.emit([c.r, c.g, c.b, c.a])
 
-## Brings an unfolded category to the top, so that its parts are not below the edge.
 func _scroll_to_slot(slot_id: String) -> void:
 	await get_tree().process_frame
 	var head := _styling_box.get_node_or_null("Slot_" + slot_id) as Control
-	var scroll := _styling_box.get_parent().get_parent() as ScrollContainer
-	if head != null and _open_slot == slot_id:
-		scroll.scroll_vertical = int(head.position.y)
+	if head != null and _open_slot == slot_id and _main_scroll != null:
+		_main_scroll.scroll_vertical = int(head.position.y)
 
 func _rebuild_styling() -> void:
 	for ch in _styling_box.get_children():
 		_styling_box.remove_child(ch)
 		ch.queue_free()
+	if not _part_slots.is_empty():
+		_styling_box.add_child(RixofUI.make_section_header(Loc.t("BODYKIT & WHEELS", "ОБВЕС И КОЛЁСА"), 2))
 	for spec: Dictionary in _part_slots:
 		var fitted := fitted_part(spec)
+		var is_custom := _fitted.has(spec.id) and str(spec.parts[0].id) != str(fitted.id)
 		var head := Button.new()
 		head.name = "Slot_" + spec.id
-		head.custom_minimum_size = Vector2(0, 46)
+		head.focus_mode = Control.FOCUS_NONE
+		head.custom_minimum_size = Vector2(0, 44)
 		head.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		head.clip_text = true
+		head.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		head.add_theme_font_size_override("font_size", 13)
 		var unfolded: bool = _open_slot == spec.id
-		head.text = "%s  %s:  %s" % ["▼" if unfolded else "▶", Loc.t(spec.en, spec.ru), Loc.t(fitted.en, fitted.ru)]
-		_style_btn(head, Color(0.15, 0.19, 0.26, 0.95), Color(0.24, 0.30, 0.40, 1.0), 8, 13)
+		var prefix := "▾  " if unfolded else ("●  " if is_custom else "▸  ")
+		head.text = "%s%s:  %s" % [prefix, Loc.t(spec.en, spec.ru), Loc.t(fitted.en, fitted.ru)]
+		if unfolded:
+			RixofUI.style_button(head, RixofUI.COL_ASPHALT_HOVER, RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
+			head.add_theme_font_override("font", RixofUI.ui_bold_font())
+			head.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+			head.add_theme_color_override("font_hover_color", RixofUI.COL_ACCENT)
+		else:
+			RixofUI.style_button(head, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
+			if is_custom:
+				head.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 		head.pressed.connect(func():
 			_open_slot = "" if unfolded else str(spec.id)
 			_rebuild_styling()
@@ -646,53 +772,67 @@ func _rebuild_styling() -> void:
 		_styling_box.add_child(head)
 		if not unfolded:
 			continue
+		var tray := PanelContainer.new()
+		tray.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.94), 12, 8, 8, 8, 8))
+		_styling_box.add_child(tray)
+		var tray_vb := VBoxContainer.new()
+		tray_vb.add_theme_constant_override("separation", 8)
+		tray.add_child(tray_vb)
+
 		var grid := GridContainer.new()
 		grid.columns = 2
-		grid.add_theme_constant_override("h_separation", 5)
-		grid.add_theme_constant_override("v_separation", 5)
-		_styling_box.add_child(grid)
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		tray_vb.add_child(grid)
 		for p: Dictionary in spec.parts:
 			var b := Button.new()
 			b.name = "Part_%s_%s" % [spec.id, p.id]
+			b.focus_mode = Control.FOCUS_NONE
 			b.text = Loc.t(p.en, p.ru)
-			b.custom_minimum_size = Vector2(0, 52)
+			b.custom_minimum_size = Vector2(0, 48)
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b.add_theme_font_size_override("font_size", 12)
 			if p.id == fitted.id:
-				_style_btn(b, Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 12)
+				RixofUI.style_accent_button(b, 10, 8, 6)
 			else:
-				_style_btn(b, Color(0.13, 0.16, 0.22, 0.92), Color(0.20, 0.25, 0.33, 1.0), 8, 12)
+				RixofUI.style_button(b, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 8, 6, false)
 			b.pressed.connect(fit_part.bind(str(spec.id), str(p.id)))
 			grid.add_child(b)
 		if fitted.wheel != "":
-			_styling_box.add_child(_note(Loc.t("RIM COLOUR", "ЦВЕТ ДИСКОВ")))
+			tray_vb.add_child(RixofUI.make_section_header(Loc.t("RIM COLOUR", "ЦВЕТ ДИСКОВ"), 2))
 			var colors := GridContainer.new()
 			colors.columns = 6
 			colors.add_theme_constant_override("h_separation", 5)
 			colors.add_theme_constant_override("v_separation", 5)
-			_styling_box.add_child(colors)
+			tray_vb.add_child(colors)
 			for c: Color in RIM_COLORS:
 				var b := Button.new()
-				b.custom_minimum_size = Vector2(0, 42)
+				b.focus_mode = Control.FOCUS_NONE
+				b.custom_minimum_size = Vector2(0, 36)
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				var bg := Color(c, 1.0) if c.a > 0.0 else Color("3a3f47")
 				b.text = "✓" if c.is_equal_approx(_rim_color) else ("↺" if c.a == 0.0 else "")
-				RixofUI.style_button(b, bg, bg.lightened(0.2), 2, 4, 4, true)
+				var dark_txt := bg.get_luminance() > 0.52
+				RixofUI.style_button(b, bg, bg.lightened(0.18), 9, 4, 4, dark_txt)
 				b.pressed.connect(_set_rim_color.bind(c))
 				colors.add_child(b)
+
 	var stock := Button.new()
 	stock.name = "BtnStockParts"
 	stock.text = Loc.t("BACK TO STOCK", "ВЕРНУТЬ ЗАВОДСКОЕ")
 	stock.custom_minimum_size = Vector2(0, 40)
-	_style_btn(stock, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	_style_secondary_btn(stock, 10, 12)
 	stock.pressed.connect(func():
 		_fitted.clear()
 		_set_rim_color(Color(1, 1, 1, 0))
 		fitted_parts_changed.emit({}))
 	_styling_box.add_child(stock)
 
-# Tab 4: Interior
-const DISPLAY_SLIDERS := [ # setting, label, shown units per stored unit, step
+# ----------------------------------------------------------------------------
+# TAB 4: INTERIOR (Digital Speedometer + Dashcam)
+# ----------------------------------------------------------------------------
+const DISPLAY_SLIDERS := [
 	["x", "To the side", 100.0, 1.0], ["z", "Back", 100.0, 1.0], ["size", "Display size", 100.0, 5.0], ["lift", "Display height", 100.0, 0.5],
 	["tilt", "Display tilt", 1.0, 1.0], ["turn", "Display turn", 1.0, 1.0],
 ]
@@ -720,33 +860,34 @@ func _build_interior_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
-	var title := Label.new()
-	title.text = "DIGITAL SPEEDOMETER"
-	title.add_theme_font_size_override("font_size", 15)
-	page.add_child(title)
-	page.add_child(_note("Speed, gear and shift lights on the dash."))
+	page.add_child(RixofUI.make_section_header("DIGITAL SPEEDOMETER", 2, "ЦИФРОВОЙ СПИДОМЕТР"))
+	var sp_vb := _make_card(page, 12, 12, false)
+	sp_vb.add_child(_note("Speed, gear and shift lights on the dash."))
 	_display_none = _note("This vehicle has no driver's view to mount it in.")
-	page.add_child(_display_none)
+	sp_vb.add_child(_display_none)
 
 	_display_btn = Button.new()
 	_display_btn.name = "BtnDisplay"
-	_display_btn.custom_minimum_size = Vector2(0, 44)
+	_display_btn.focus_mode = Control.FOCUS_NONE
+	_display_btn.custom_minimum_size = Vector2(0, 42)
 	_display_btn.pressed.connect(func(): display_toggled.emit(not _display_installed))
-	page.add_child(_display_btn)
+	sp_vb.add_child(_display_btn)
 
 	_display_box = VBoxContainer.new()
-	_display_box.add_theme_constant_override("separation", 10)
-	page.add_child(_display_box)
+	_display_box.add_theme_constant_override("separation", 8)
+	sp_vb.add_child(_display_box)
 	_display_box.add_child(_note("Drag the display along the dash or set it with the sliders. Drag elsewhere to look around."))
-	_display_box.add_child(_note("DISPLAY COLOUR"))
+	_display_box.add_child(RixofUI.make_section_header("DISPLAY COLOUR", 2, "ЦВЕТ ПОДСВЕТКИ"))
 	var colors := HBoxContainer.new()
 	colors.add_theme_constant_override("separation", 6)
 	_display_box.add_child(colors)
 	for i in CabinDisplay.COLORS.size():
+		var col: Color = CabinDisplay.COLORS[i]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(0, 42)
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		RixofUI.style_button(b, CabinDisplay.COLORS[i], (CabinDisplay.COLORS[i] as Color).lightened(0.2), 2, 4, 4, true)
+		RixofUI.style_button(b, col, col.lightened(0.18), 10, 4, 4, col.get_luminance() > 0.52)
 		b.pressed.connect(func():
 			_mark_display_color(i)
 			display_changed.emit("color", i)
@@ -764,17 +905,18 @@ func _build_interior_page(parent: Control) -> void:
 		)
 	var reset := Button.new()
 	reset.text = "PUT BACK BY THE WHEEL"
-	reset.custom_minimum_size = Vector2(0, 40)
-	_style_btn(reset, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	reset.custom_minimum_size = Vector2(0, 38)
+	_style_secondary_btn(reset, 10, 12)
 	reset.pressed.connect(func(): display_toggled.emit(true))
 	_display_box.add_child(reset)
 	_build_dashcam(page)
 
 
-const DASHCAM_SLIDERS := [ # setting, label, shown units per stored unit, step
+const DASHCAM_SLIDERS := [
 	["x", "To the side", 100.0, 1.0], ["y", "Up", 100.0, 1.0], ["z", "Back", 100.0, 1.0],
 	["turn", "Camera turn", 1.0, 1.0], ["tilt", "Camera tilt", 1.0, 1.0], ["fov", "Angle of view", 1.0, 1.0],
 ]
+var _dashcam_section: VBoxContainer
 var _dashcam_rows := {}
 var _dashcam_box: VBoxContainer
 var _dashcam_view: Button
@@ -782,31 +924,37 @@ var _dashcam_off: Button
 var _dashcam_places: HBoxContainer
 
 func _build_dashcam(page: Control) -> void:
-	var line := HSeparator.new()
-	page.add_child(line)
-	var title := Label.new()
-	title.text = "DASHCAM"
-	title.add_theme_font_size_override("font_size", 15)
-	page.add_child(title)
-	page.add_child(_note("A camera of your own anywhere in the cabin. It joins the list of cameras and works in replays."))
+	_dashcam_section = VBoxContainer.new()
+	_dashcam_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dashcam_section.add_theme_constant_override("separation", 8)
+	page.add_child(_dashcam_section)
+
+	_dashcam_section.add_child(RixofUI.make_section_header("DASHCAM", 6, "ВИДЕОРЕГИСТРАТОР"))
+	var dc_vb := _make_card(_dashcam_section, 12, 12, false)
+	dc_vb.add_child(_note("A camera of your own anywhere in the cabin. It joins the list of cameras and works in replays."))
 	_dashcam_places = HBoxContainer.new()
-	_dashcam_places.add_theme_constant_override("separation", 6)
-	page.add_child(_dashcam_places)
+	_dashcam_places.add_theme_constant_override("separation", 5)
+	dc_vb.add_child(_dashcam_places)
 	for place: Array in [["road", "ROAD"], ["driver", "DRIVER"], ["behind", "FROM BEHIND"]]:
 		var b := Button.new()
 		b.name = "BtnDashcam_" + place[0]
 		b.text = place[1]
-		b.custom_minimum_size = Vector2(0, 44)
+		b.focus_mode = Control.FOCUS_NONE
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.custom_minimum_size = Vector2(0, 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_style_btn(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+		b.add_theme_font_size_override("font_size", 11)
+		RixofUI.style_button(b, RixofUI.asphalt(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 6, 6, false)
 		b.pressed.connect(func(): dashcam_placed.emit(place[0]))
 		_dashcam_places.add_child(b)
 	_dashcam_box = VBoxContainer.new()
-	_dashcam_box.add_theme_constant_override("separation", 10)
-	page.add_child(_dashcam_box)
+	_dashcam_box.add_theme_constant_override("separation", 8)
+	dc_vb.add_child(_dashcam_box)
 	_dashcam_view = Button.new()
 	_dashcam_view.name = "BtnDashcamView"
-	_dashcam_view.custom_minimum_size = Vector2(0, 44)
+	_dashcam_view.focus_mode = Control.FOCUS_NONE
+	_dashcam_view.custom_minimum_size = Vector2(0, 40)
 	_dashcam_view.pressed.connect(func(): dashcam_viewed.emit())
 	_dashcam_box.add_child(_dashcam_view)
 	_dashcam_box.add_child(_note("Drag the camera with a finger or set it with the sliders."))
@@ -822,8 +970,12 @@ func _build_dashcam(page: Control) -> void:
 	_dashcam_off = Button.new()
 	_dashcam_off.name = "BtnDashcamOff"
 	_dashcam_off.text = "REMOVE"
-	_dashcam_off.custom_minimum_size = Vector2(0, 40)
-	_style_btn(_dashcam_off, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 12)
+	_dashcam_off.focus_mode = Control.FOCUS_NONE
+	_dashcam_off.custom_minimum_size = Vector2(0, 38)
+	_dashcam_off.add_theme_font_size_override("font_size", 12)
+	RixofUI.style_button(_dashcam_off, Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.18), Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.32), 10, 12, 8, false)
+	_dashcam_off.add_theme_color_override("font_color", RixofUI.COL_RED_HOVER)
+	_dashcam_off.add_theme_color_override("font_hover_color", RixofUI.COL_RED_HOVER)
 	_dashcam_off.pressed.connect(func(): dashcam_placed.emit(""))
 	_dashcam_box.add_child(_dashcam_off)
 
@@ -831,10 +983,15 @@ func _label_dashcam(key: String, v: float) -> void:
 	_dashcam_rows[key].val.text = Loc.t("%+d cm", "%+d см") % roundi(v) if key in ["x", "y", "z"] else ("%d°" if key == "fov" else "%+d°") % roundi(v)
 
 func refresh_dashcam(can_mount: bool, cfg: Dictionary, looking: bool) -> void:
+	if _dashcam_section != null:
+		_dashcam_section.visible = can_mount
 	_dashcam_places.visible = can_mount
 	_dashcam_box.visible = can_mount and not cfg.is_empty()
 	_dashcam_view.text = Loc.t("BACK TO THE SEAT", "ВЕРНУТЬСЯ ЗА РУЛЬ") if looking else Loc.t("LOOK THROUGH IT", "СМОТРЕТЬ ЧЕРЕЗ НЕЁ")
-	_style_btn(_dashcam_view, Color(0.16, 0.19, 0.25, 0.95) if looking else Color(0.92, 0.42, 0.14, 0.96), Color(0.25, 0.30, 0.38, 1.0) if looking else Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+	if looking:
+		RixofUI.style_button(_dashcam_view, RixofUI.asphalt(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 12, 8, false)
+	else:
+		RixofUI.style_accent_button(_dashcam_view, 10, 12, 8)
 	if cfg.is_empty():
 		return
 	_suppress_display = true
@@ -847,8 +1004,8 @@ func _note(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", 12)
-	l.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	return l
 
 func _label_display(key: String, v: float) -> void:
@@ -865,7 +1022,9 @@ func refresh_interior(can_mount: bool, cfg: Dictionary) -> void:
 	_display_box.visible = can_mount and _display_installed
 	_display_btn.text = Loc.tr_text("REMOVE" if _display_installed else "INSTALL")
 	if _display_installed:
-		_style_btn(_display_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.25, 0.30, 0.38, 1.0), 8, 13)
+		RixofUI.style_button(_display_btn, Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.18), Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.32), 10, 12, 8, false)
+		_display_btn.add_theme_color_override("font_color", RixofUI.COL_RED_HOVER)
+		_display_btn.add_theme_color_override("font_hover_color", RixofUI.COL_RED_HOVER)
 		_suppress_display = true
 		for spec: Array in DISPLAY_SLIDERS:
 			_display_rows[spec[0]].slider.value = cfg[spec[0]] * spec[2]
@@ -873,9 +1032,9 @@ func refresh_interior(can_mount: bool, cfg: Dictionary) -> void:
 		_suppress_display = false
 		_mark_display_color(int(cfg.color))
 	else:
-		_style_btn(_display_btn, Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+		RixofUI.style_accent_button(_display_btn, 10, 12, 8)
 
-func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: float, step_v: float, def_v: float) -> Dictionary:
+func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: float, step_v: float, def_v: float, label_ru: String = "") -> Dictionary:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 2)
@@ -884,16 +1043,21 @@ func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: f
 	var top := HBoxContainer.new()
 	box.add_child(top)
 	var lbl := Label.new()
-	lbl.text = label_txt
+	if not label_ru.is_empty():
+		RixofUI.bind_loc(lbl, label_txt, label_ru)
+	else:
+		lbl.text = label_txt
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	top.add_child(lbl)
 
 	var val_lbl := Label.new()
 	val_lbl.text = str(int(round(def_v)))
+	val_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
 	val_lbl.add_theme_font_size_override("font_size", 12)
-	val_lbl.add_theme_color_override("font_color", Color(0.96, 0.62, 0.30))
+	val_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	_themed_val_lbls.append(val_lbl)
 	top.add_child(val_lbl)
 
 	var sl := HSlider.new()
@@ -911,23 +1075,56 @@ func select_tab(tab_idx: int) -> void:
 	for i in range(_pages.size()):
 		_pages[i].visible = (i == active_tab)
 	for i in range(_tab_buttons.size()):
-		RixofUI.style_pill_tab(_tab_buttons[i], i == active_tab, 10, 4, 6)
-		_tab_buttons[i].add_theme_font_size_override("font_size", 11)
+		var tb := _tab_buttons[i]
+		tb.text = Loc.t(str(tb.get_meta("_tab_en", tb.text)), str(tb.get_meta("_tab_ru", tb.text)))
+		var sel := (i == active_tab)
+		if sel:
+			RixofUI.style_button(tb, RixofUI.COL_ACCENT, RixofUI.COL_ACCENT_HOVER, 10, 4, 6, true)
+			tb.add_theme_font_override("font", RixofUI.ui_bold_font())
+		else:
+			RixofUI.style_button(tb, Color(0, 0, 0, 0), RixofUI.card(0.96), 10, 4, 6, false)
+			tb.add_theme_font_override("font", RixofUI.ui_font())
+		tb.add_theme_font_size_override("font_size", 11)
+	if _main_scroll != null:
+		_main_scroll.scroll_vertical = 0
 	_sync_interior()
+
+func _refresh_paint_preset_buttons() -> void:
+	for i in range(mini(_paint_preset_btns.size(), PAINT_PRESETS.size())):
+		var pr: Dictionary = PAINT_PRESETS[i]
+		var btn := _paint_preset_btns[i]
+		var pcol: Color = pr["col"]
+		var pstr: float = float(pr["strength"])
+		var is_match := (pstr < 0.01 and _paint_strength < 0.05) or (pstr > 0.5 and _paint_strength > 0.5 and absf(pcol.r - _paint_color.r) < 0.04 and absf(pcol.g - _paint_color.g) < 0.04 and absf(pcol.b - _paint_color.b) < 0.04)
+		var label := str(pr["ru"]) if Loc.is_ru() else str(pr["name"])
+		btn.text = ("✓ " + label) if is_match else label
+		var bg := RixofUI.card(0.98) if pstr < 0.01 else pcol.darkened(0.06)
+		var hov := RixofUI.COL_ASPHALT_HOVER if pstr < 0.01 else bg.lightened(0.14)
+		var dark_txt := pstr > 0.01 and bg.get_luminance() > 0.42
+		RixofUI.style_button(btn, bg, hov, 10, 4, 4, dark_txt)
+		btn.add_theme_font_override("font", RixofUI.ui_bold_font() if is_match else RixofUI.ui_font())
 
 func _refresh_finish_buttons() -> void:
 	for i in range(_finish_btns.size()):
-		if i == _paint_finish:
-			_style_btn(_finish_btns[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 7, 10)
+		var fb := _finish_btns[i]
+		var sel := (i == _paint_finish)
+		if sel:
+			RixofUI.style_button(fb, RixofUI.COL_ACCENT, RixofUI.COL_ACCENT_HOVER, 9, 4, 5, true)
+			fb.add_theme_font_override("font", RixofUI.ui_bold_font())
 		else:
-			_style_btn(_finish_btns[i], Color(0.14, 0.17, 0.23, 0.92), Color(0.22, 0.27, 0.35, 1.0), 7, 10)
+			RixofUI.style_button(fb, Color(0, 0, 0, 0), RixofUI.card(0.96), 9, 4, 5, false)
+			fb.add_theme_font_override("font", RixofUI.ui_font())
+		fb.add_theme_font_size_override("font_size", 10)
 
 func _sync_paint_labels() -> void:
 	_paint_r_val.text = str(int(round(_paint_r_slider.value)))
 	_paint_g_val.text = str(int(round(_paint_g_slider.value)))
 	_paint_b_val.text = str(int(round(_paint_b_slider.value)))
 	_paint_s_val.text = "%d%%" % int(round(_paint_s_slider.value))
-	_paint_preview.color = _paint_color if _paint_strength > 0.01 else Color(0.32, 0.36, 0.42)
+	var active_c := _paint_color if _paint_strength > 0.01 else RixofUI.asphalt(0.96)
+	_paint_preview.color = active_c
+	if _paint_hex_lbl != null:
+		_paint_hex_lbl.text = ("#" + _paint_color.to_html(false).to_upper()) if _paint_strength > 0.01 else Loc.t("FACTORY", "ЗАВОД")
 
 func _emit_paint() -> void:
 	paint_changed.emit([_paint_color.r, _paint_color.g, _paint_color.b, _paint_strength], _paint_finish)
@@ -943,6 +1140,7 @@ func set_paint_preset(col: Color, strength: float, finish_idx: int) -> void:
 	_paint_s_slider.value = round(_paint_strength * 100.0)
 	_suppress_paint_emit = false
 	_refresh_finish_buttons()
+	_refresh_paint_preset_buttons()
 	_sync_paint_labels()
 	_emit_paint()
 
@@ -967,26 +1165,133 @@ func set_tuning_values(power_mul: float, grip_mul: float, tyre_psi: float) -> vo
 	_sync_tuning_labels()
 	_emit_tuning()
 
+static func _humanize_part_name(raw_name: String) -> Dictionary:
+	# Returns {"base": String, "sub": String} — clean human Russian/English name without ugly vehicle mesh IDs!
+	var s := raw_name.trim_prefix("Flex_")
+	var sub_tag := ""
+	var dbl := s.find("__")
+	if dbl != -1:
+		var mat_low := s.substr(dbl + 2).to_lower().strip_edges()
+		s = s.substr(0, dbl)
+		if mat_low.find("glass") != -1 or mat_low.find("window") != -1:
+			sub_tag = Loc.t("glass", "стекло")
+		elif mat_low.find("chrome") != -1:
+			sub_tag = Loc.t("chrome", "хром")
+		elif mat_low.find("trim") != -1 or mat_low.find("plastic") != -1:
+			sub_tag = Loc.t("trim", "отделка")
+		elif mat_low.find("grill") != -1:
+			sub_tag = Loc.t("grille", "решётка")
+		elif mat_low.find("light") != -1 or mat_low.find("lamp") != -1 or mat_low.find("lens") != -1:
+			sub_tag = Loc.t("optics", "оптика")
+		elif mat_low.find("interior") != -1 or mat_low.find("inner") != -1:
+			sub_tag = Loc.t("interior", "внутри")
+		elif mat_low.find("badge") != -1 or mat_low.find("logo") != -1 or mat_low.find("emblem") != -1:
+			sub_tag = Loc.t("badge", "шильдик")
+		elif mat_low.find("mirror") != -1:
+			sub_tag = Loc.t("mirror", "зеркало")
+
+	var tokens := PackedStringArray()
+	for tok in s.replace("-", "_").split("_", false):
+		var t := tok.to_lower().strip_edges()
+		if not t.is_empty():
+			tokens.append(t)
+	var low := " " + " ".join(tokens) + " "
+	var ru := Loc.is_ru()
+
+	var is_left := tokens.has("left") or tokens.has("l") or tokens.has("fl") or tokens.has("rl") or low.find(" l ") != -1
+	var is_right := tokens.has("right") or tokens.has("r") or tokens.has("fr") or tokens.has("rr") or low.find(" r ") != -1
+	var is_front := tokens.has("front") or tokens.has("f") or tokens.has("fl") or tokens.has("fr") or low.find("fbumper") != -1 or low.find("frontbumper") != -1
+	var is_rear := tokens.has("rear") or tokens.has("back") or tokens.has("rl") or tokens.has("rr") or low.find("rbumper") != -1 or low.find("rearbumper") != -1
+
+	var side_str := ""
+	if is_left and not is_right:
+		side_str = "левая" if ru else "Left"
+	elif is_right and not is_left:
+		side_str = "правая" if ru else "Right"
+	var side_m := "левый" if (is_left and not is_right) else ("правый" if (is_right and not is_left) else "")
+	var side_n := "левое" if (is_left and not is_right) else ("правое" if (is_right and not is_left) else "")
+
+	var base := ""
+	if low.find("mirror") != -1 or sub_tag == Loc.t("mirror", "зеркало"):
+		base = (("Зеркало (%s)" % side_n) if not side_n.is_empty() else "Зеркало") if ru else (("%s Mirror" % side_str).strip_edges())
+		sub_tag = ""
+	elif low.find("hood") != -1 or low.find("bonnet") != -1:
+		base = "Капот" if ru else "Hood"
+	elif low.find("bumper") != -1:
+		if is_front and not is_rear:
+			base = "Передний бампер" if ru else "Front Bumper"
+		elif is_rear:
+			base = "Задний бампер" if ru else "Rear Bumper"
+		else:
+			base = "Бампер" if ru else "Bumper"
+	elif low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("boot") != -1 or low.find("hatch") != -1:
+		base = "Крышка багажника" if ru else "Trunk / Tailgate"
+	elif low.find("door") != -1:
+		if ru:
+			var pos_d := ("Передняя " if is_front else ("Задняя " if is_rear else ""))
+			base = (pos_d + (side_str + " " if not side_str.is_empty() else "") + "дверь").strip_edges()
+			base = base[0].to_upper() + base.substr(1)
+		else:
+			base = ("%s %s Door" % ["Front" if is_front else ("Rear" if is_rear else ""), side_str]).strip_edges().replace("  ", " ")
+	elif low.find("fender") != -1 or low.find("wing") != -1:
+		if ru:
+			var pos_f := ("Переднее " if is_front else ("Заднее " if is_rear else ""))
+			base = (pos_f + (side_n + " " if not side_n.is_empty() else "") + "крыло").strip_edges()
+			base = base[0].to_upper() + base.substr(1)
+		else:
+			base = ("%s %s Fender" % ["Front" if is_front else ("Rear" if is_rear else ""), side_str]).strip_edges().replace("  ", " ")
+	elif low.find("spoiler") != -1 or low.find("lip") != -1:
+		base = "Спойлер" if ru else "Spoiler"
+	elif low.find("grille") != -1 or low.find("grill") != -1:
+		base = "Решётка радиатора" if ru else "Grille"
+	elif low.find("headlight") != -1 or low.find("taillight") != -1 or low.find("light") != -1 or low.find("lamp") != -1:
+		if low.find("tail") != -1 or is_rear:
+			base = "Задние фонари" if ru else "Taillights"
+		else:
+			base = "Передние фары" if ru else "Headlights"
+	elif low.find("windshield") != -1 or low.find("glass") != -1 or low.find("window") != -1:
+		base = "Остекление" if ru else "Glass / Windows"
+	elif low.find("exhaust") != -1 or low.find("muffler") != -1:
+		base = "Выхлопная система" if ru else "Exhaust"
+	elif low.find("engine") != -1 or low.find("motor") != -1 or low.find("radiator") != -1:
+		base = "Двигатель / подкапотка" if ru else "Engine Bay"
+	elif low.find("interior") != -1 or low.find("dash") != -1 or low.find("seat") != -1 or low.find("steer") != -1:
+		if low.find("steer") != -1:
+			base = "Рулевое колесо" if ru else "Steering Wheel"
+		elif low.find("seat") != -1:
+			base = "Сиденья" if ru else "Seats"
+		else:
+			base = "Салон" if ru else "Interior"
+	elif low.find("skirt") != -1 or low.find("sill") != -1:
+		base = (("Порог (%s)" % side_m) if not side_m.is_empty() else "Пороги") if ru else (("%s Side Skirt" % side_str).strip_edges())
+	elif low.find("body") != -1 or low.find("chassis") != -1 or low.find("frame") != -1 or low.find("shell") != -1:
+		base = "Кузов (основа)" if ru else "Body Shell"
+	elif low.find("roof") != -1:
+		base = "Крыша" if ru else "Roof"
+	elif low.find("plate") != -1:
+		base = "Рамка номера" if ru else "Plate Frame"
+	else:
+		# Strip leading brand/model noise tokens when falling back
+		var clean_toks: Array[String] = []
+		for t in tokens:
+			if t in ["kurogane", "e36", "s13", "s14", "s15", "r32", "r33", "r34", "bmw", "nissan", "toyota", "lada", "vaz", "gaz", "kamaz", "uaz", "primary", "main", "mesh"]:
+				continue
+			clean_toks.append(t)
+		var fallback := " ".join(clean_toks) if not clean_toks.is_empty() else " ".join(tokens)
+		base = fallback.capitalize() if not fallback.is_empty() else raw_name
+
+	return {"base": base, "sub": sub_tag}
+
 static func _prettify_part_name(raw_name: String) -> String:
-	var s := raw_name.trim_prefix("Flex_").replace("_", " ").replace("-", " ").strip_edges()
-	var low := s.to_lower()
-	if low.find("hood") != -1 or low.find("bonnet") != -1:
-		return "%s  (%s)" % [Loc.rf("Капот") if Loc.is_ru() else "Hood", s]
-	if low.find("fbumper") != -1 or low.find("frontbumper") != -1 or (low.find("bumper") != -1 and low.find("f") != -1 and low.find("rear") == -1):
-		return "%s  (%s)" % [Loc.rf("Передний бампер") if Loc.is_ru() else "Front Bumper", s]
-	if low.find("rbumper") != -1 or low.find("rearbumper") != -1 or low.find("bumper") != -1:
-		return "%s  (%s)" % [Loc.rf("Задний бампер") if Loc.is_ru() else "Rear Bumper", s]
-	if low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("boot") != -1:
-		return "%s  (%s)" % [Loc.rf("Багажник") if Loc.is_ru() else "Trunk / Tailgate", s]
-	if low.find("door") != -1:
-		return "%s  (%s)" % [Loc.rf("Дверь") if Loc.is_ru() else "Door", s]
-	if low.find("fender") != -1 or low.find("wing") != -1:
-		return "%s  (%s)" % [Loc.rf("Крыло") if Loc.is_ru() else "Fender", s]
-	if low.find("spoiler") != -1:
-		return "%s  (%s)" % [Loc.rf("Спойлер") if Loc.is_ru() else "Spoiler", s]
-	if low.find("mirror") != -1:
-		return "%s  (%s)" % [Loc.rf("Зеркало") if Loc.is_ru() else "Mirror", s]
-	return s.capitalize() if not s.is_empty() else raw_name
+	var h := _humanize_part_name(raw_name)
+	return ("%s · %s" % [h["base"], h["sub"]]) if not str(h["sub"]).is_empty() else str(h["base"])
+
+func _update_parts_counter() -> void:
+	if _parts_count_lbl == null:
+		return
+	var total := _all_parts.size()
+	var installed := maxi(0, total - _hidden_parts.size())
+	_parts_count_lbl.text = "%d / %d" % [installed, total]
 
 func filter_parts(query: String) -> int:
 	var q := query.strip_edges().to_lower()
@@ -1011,12 +1316,14 @@ func toggle_part_by_name(part_name: String) -> void:
 	else:
 		_hidden_parts[part_name] = true
 	_refresh_part_row_style(part_name)
+	_update_parts_counter()
 	parts_changed.emit(_hidden_parts.keys())
 
 func restore_all_parts() -> void:
 	_hidden_parts.clear()
 	for pn in _all_parts:
 		_refresh_part_row_style(pn)
+	_update_parts_counter()
 	parts_changed.emit([])
 
 func _strip_removable_panels() -> void:
@@ -1025,6 +1332,7 @@ func _strip_removable_panels() -> void:
 		if low.find("hood") != -1 or low.find("bonnet") != -1 or low.find("bumper") != -1 or low.find("trunk") != -1 or low.find("tailgate") != -1 or low.find("door") != -1 or low.find("spoiler") != -1 or low.find("fender") != -1:
 			_hidden_parts[pn] = true
 			_refresh_part_row_style(pn)
+	_update_parts_counter()
 	parts_changed.emit(_hidden_parts.keys())
 
 func _refresh_part_row_style(part_name: String) -> void:
@@ -1032,31 +1340,84 @@ func _refresh_part_row_style(part_name: String) -> void:
 		return
 	var btn: Button = _part_rows[part_name]
 	var removed := _hidden_parts.has(part_name)
-	btn.text = Loc.tr_text("REMOVED" if removed else "INSTALLED")
+	btn.text = Loc.t("OFF", "СНЯТО") if removed else Loc.t("ON", "ЕСТЬ")
+	btn.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn.add_theme_font_size_override("font_size", 11)
 	if removed:
-		RixofUI.style_button(btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 10, 5)
-		btn.add_theme_color_override("font_color", RixofUI.COL_RED_HOVER)
-		btn.add_theme_color_override("font_hover_color", RixofUI.COL_RED_HOVER)
+		RixofUI.style_button(btn, Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.16), Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.28), 9, 10, 4, false)
+		btn.add_theme_color_override("font_color", Color(1.0, 0.48, 0.46, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.58, 0.56, 1.0))
 	else:
-		RixofUI.style_button(btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 10, 5)
-		btn.add_theme_color_override("font_color", Color(0.28, 0.88, 0.56))
-		btn.add_theme_color_override("font_hover_color", Color(0.38, 0.94, 0.64))
+		RixofUI.style_button(btn, Color(0.13, 0.77, 0.37, 0.16), Color(0.13, 0.77, 0.37, 0.28), 9, 10, 4, false)
+		btn.add_theme_color_override("font_color", Color(0.29, 0.87, 0.50, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(0.42, 0.94, 0.62, 1.0))
 
 func refresh_theme() -> void:
-	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 16))
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 14))
+	if _eyebrow_lbl != null:
+		_eyebrow_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 	if _title_lbl != null:
 		_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	if _subtitle_lbl != null:
 		_subtitle_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	if _close_btn != null:
+		RixofUI.style_button(_close_btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 12, 8, 6, false)
+	if _tabs_capsule != null:
+		_tabs_capsule.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 14, 4, 4, 4, 4))
+	if _save_btn != null:
+		RixofUI.style_accent_button(_save_btn, 12, 16, 10)
+	for c in _themed_cards:
+		if is_instance_valid(c):
+			c.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 14, 12, 12, 10, 10))
+	for ac in _themed_asphalt_cards:
+		if is_instance_valid(ac):
+			ac.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 12, 10, 10, 8, 8))
+	for sl in _themed_sliders:
+		if is_instance_valid(sl):
+			RixofUI.style_slider(sl)
+	for vl in _themed_val_lbls:
+		if is_instance_valid(vl):
+			vl.add_theme_color_override("font_color", RixofUI.accent_text())
+	for sb in _themed_secondary_btns:
+		if is_instance_valid(sb):
+			RixofUI.style_button(sb, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 12, 8, false)
+	if _strip_btn != null:
+		RixofUI.style_button(_strip_btn, RixofUI.card(0.98), Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.24), 10, 10, 6, false)
+		_strip_btn.add_theme_color_override("font_color", Color(1.0, 0.46, 0.43, 1.0))
+		_strip_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.56, 0.54, 1.0))
+	if _garage_btn != null:
+		RixofUI.attach_chevron(_garage_btn, RixofUI.COL_ACCENT, false)
 	if _parts_search != null:
 		RixofUI.style_input(_parts_search)
+	if _parts_count_lbl != null:
+		_parts_count_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	if _paint_hex_lbl != null:
+		_paint_hex_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	_refresh_paint_preset_buttons()
+	_refresh_finish_buttons()
 	select_tab(active_tab)
+	for entry in _part_row_entries:
+		var r: Control = entry["row"]
+		if is_instance_valid(r):
+			r.queue_redraw()
 	for pn in _all_parts:
 		_refresh_part_row_style(pn)
+	if not _part_slots.is_empty():
+		_rebuild_styling()
+	if not _last_tyres_info.is_empty():
+		refresh_tyres(_last_tyres_info)
+	if not _last_dt_info.is_empty():
+		refresh_drivetrain(_last_dt_info)
+	if suspension != null:
+		suspension.refresh_theme()
+	if plates != null:
+		plates.refresh_theme()
+	RixofUI.refresh_section_headers(self)
 
-## The remove / install list.
+## The remove / install list with clean humanized names & duplicate disambiguation.
 func _populate_parts(raw_parts: Array, custom: Dictionary) -> void:
 	for ch in _parts_vbox.get_children():
+		_parts_vbox.remove_child(ch)
 		ch.queue_free()
 	_part_rows.clear()
 	_part_row_entries.clear()
@@ -1073,74 +1434,107 @@ func _populate_parts(raw_parts: Array, custom: Dictionary) -> void:
 	if raw_parts.is_empty():
 		if _parts_search != null:
 			_parts_search.visible = false
-		var empty_lbl := Label.new()
-		empty_lbl.text = "This vehicle has no separate FlexBody panels."
-		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty_lbl.add_theme_font_size_override("font_size", 12)
-		empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
+		var empty_lbl := _note(Loc.t("This vehicle has no separate FlexBody panels.", "У этой машины нет отдельных съёмных панелей кузова."))
 		_parts_vbox.add_child(empty_lbl)
 	else:
 		if _parts_search != null:
 			_parts_search.visible = true
+		# First pass: compute clean labels & count duplicates so identical sub-meshes get crisp numbering
+		var labels: Array[String] = []
+		var counts: Dictionary = {}
 		for pn_v in raw_parts:
-			var pn := str(pn_v)
+			var pretty := _prettify_part_name(str(pn_v))
+			labels.append(pretty)
+			counts[pretty] = int(counts.get(pretty, 0)) + 1
+		var seen: Dictionary = {}
+		for idx in range(raw_parts.size()):
+			var pn := str(raw_parts[idx])
 			_all_parts.append(pn)
+			var pretty := labels[idx]
+			var display_name := pretty
+			if int(counts.get(pretty, 0)) > 1:
+				var n: int = int(seen.get(pretty, 0)) + 1
+				seen[pretty] = n
+				display_name = "%s #%d" % [pretty, n]
+
 			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 6)
+			row.custom_minimum_size = Vector2(0, 42)
+			row.add_theme_constant_override("separation", 8)
+			RixofUI.style_inline_card(row, 10)
 			_parts_vbox.add_child(row)
 
-			var pretty := _prettify_part_name(pn)
+			var pl := Control.new()
+			pl.custom_minimum_size = Vector2(10, 1)
+			pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(pl)
+
 			var plbl := Label.new()
-			plbl.text = pretty
+			plbl.text = display_name
 			plbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			plbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			plbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			plbl.add_theme_font_size_override("font_size", 12)
-			plbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
+			plbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 			row.add_child(plbl)
 
 			var tbtn := Button.new()
-			tbtn.custom_minimum_size = Vector2(96, 36)
+			tbtn.focus_mode = Control.FOCUS_NONE
+			tbtn.custom_minimum_size = Vector2(72, 30)
+			tbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var cap_pn := pn
 			tbtn.pressed.connect(func(): toggle_part_by_name(cap_pn))
 			row.add_child(tbtn)
+
+			var pr := Control.new()
+			pr.custom_minimum_size = Vector2(8, 1)
+			pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(pr)
+
 			_part_rows[pn] = tbtn
 			_part_row_entries.append({
 				"row": row,
 				"part_name": pn,
-				"haystack": (pn + " " + pretty + " " + pn.replace("_", " ").replace("-", " ")).to_lower(),
+				"haystack": (pn + " " + display_name + " " + pn.replace("_", " ").replace("-", " ")).to_lower(),
 			})
 			_refresh_part_row_style(pn)
+	_update_parts_counter()
 
 func open_for_vehicle(info: Dictionary) -> void:
 	var vp := get_viewport_rect().size
 	if vp.x > 100.0:
-		offset_right = minf(364.0, maxf(290.0, vp.x * 0.42))
+		offset_right = minf(392.0, maxf(310.0, vp.x * 0.42))
 
 	_subtitle_lbl.text = str(info.get("vehicle_name", "Vehicle"))
 	_supports_paint = bool(info.get("supports_paint", false))
 	_paint_mode = str(info.get("paint_mode", "material" if _supports_paint else "none"))
-	# The PAINT tab always stays visible: it lists skins and explains when paint is unavailable.
 	if _tab_buttons.size() > 1:
 		_tab_buttons[1].visible = true
-	_refresh_paint_mode(str(info.get("paint_reason", "")))
 	_rebuild_skins(info.get("skins", []), str(info.get("active_skin", "")), str(info.get("skin_dir", "")))
+	_refresh_paint_mode(str(info.get("paint_reason", "")))
 
 	# 1. Populate Configs
 	for ch in _configs_vbox.get_children():
+		_configs_vbox.remove_child(ch)
 		ch.queue_free()
 	var configs: Array = info.get("configs", [])
 	var active_cfg := int(info.get("active_config_idx", 0))
+	if _configs_hint != null:
+		_configs_hint.visible = configs.size() > 1
 	for ci in range(configs.size()):
 		var cfg: Dictionary = configs[ci]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(0, 42)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 44)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.add_theme_font_size_override("font_size", 13)
 		var lbl_txt := str(cfg.get("label", "Config %d" % (ci + 1)))
-		btn.text = ("●  " + lbl_txt) if ci == active_cfg else ("    " + lbl_txt)
+		btn.text = ("✓  " + lbl_txt) if ci == active_cfg else lbl_txt
 		if ci == active_cfg:
-			_style_btn(btn, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 13)
+			RixofUI.style_accent_button(btn, 12, 14, 8)
 		else:
-			_style_btn(btn, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 13)
+			RixofUI.style_button(btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
 		var cap_ci := ci
 		btn.pressed.connect(func(): config_selected.emit(cap_ci))
 		_configs_vbox.add_child(btn)
@@ -1162,6 +1556,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_paint_s_slider.value = round(_paint_strength * 100.0)
 	_suppress_paint_emit = false
 	_refresh_finish_buttons()
+	_refresh_paint_preset_buttons()
 	_sync_paint_labels()
 
 	_show_part_slots(info.get("part_slots", []), custom)
@@ -1183,125 +1578,142 @@ func open_for_vehicle(info: Dictionary) -> void:
 	refresh_tyres(info.get("tyres", {}))
 	refresh_drivetrain(info.get("drivetrain", {}))
 	Loc.apply_tree(self)
+	select_tab(active_tab)
 	visible = true
 
-## TYRES: standard / winter / studded for wheeled vehicles; tracked and wheel-less machines only
-## get a note (compounds do not apply to them). info = RoRSimulationNode.get_tyre_info().
+## TYRES: standard / winter / studded for wheeled vehicles; tracked and wheel-less machines only get a note.
 func refresh_tyres(info: Dictionary) -> void:
+	_last_tyres_info = info.duplicate(true)
 	for ch in _tyres_box.get_children():
+		_tyres_box.remove_child(ch)
 		ch.queue_free()
 	if info.is_empty():
 		return
-	var lbl := Label.new()
-	lbl.text = Loc.t("TYRES", "ШИНЫ")
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	_tyres_box.add_child(lbl)
+	_tyres_box.add_child(RixofUI.make_section_header(Loc.t("TYRE COMPOUND", "ТИП РЕЗИНЫ"), 4))
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 14, 12, 12, 10, 10))
+	_tyres_box.add_child(card)
+	var cvb := VBoxContainer.new()
+	cvb.add_theme_constant_override("separation", 8)
+	card.add_child(cvb)
+
 	var gear := int(info.get("gear", 1))
 	if gear != 1:
-		var note := Label.new()
-		note.text = Loc.t("Tracks: grip set by the tracks themselves", "Гусеницы: сцепление задают сами гусеницы") if gear == 2 \
-			else Loc.t("No wheels: tyres do not apply", "Нет колёс: шины не применяются")
-		note.add_theme_font_size_override("font_size", 12)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_tyres_box.add_child(note)
+		cvb.add_child(_note(Loc.t("Tracks: grip set by the tracks themselves", "Гусеницы: сцепление задают сами гусеницы") if gear == 2 \
+			else Loc.t("No wheels: tyres do not apply", "Нет колёс: шины не применяются")))
 		return
+
+	var seg_wrap := PanelContainer.new()
+	seg_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 11, 3, 3, 3, 3))
+	cvb.add_child(seg_wrap)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	_tyres_box.add_child(row)
+	row.add_theme_constant_override("separation", 4)
+	seg_wrap.add_child(row)
+
 	var kind := int(info.get("kind", 0))
 	var names := [Loc.t("STANDARD", "ОБЫЧНЫЕ"), Loc.t("WINTER", "ЗИМНИЕ"), Loc.t("STUDDED", "ШИПЫ")]
 	for k in 3:
 		var b := Button.new()
 		b.name = "BtnTyre%d" % k
 		b.text = names[k]
+		b.focus_mode = Control.FOCUS_NONE
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 36)
+		b.custom_minimum_size = Vector2(0, 34)
+		b.add_theme_font_size_override("font_size", 11)
 		if k == kind:
-			_style_btn(b, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
+			RixofUI.style_accent_button(b, 9, 6, 5)
 		else:
-			_style_btn(b, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+			RixofUI.style_button(b, Color(0, 0, 0, 0), RixofUI.card(0.96), 9, 6, 5, false)
 		var cap := k
 		b.pressed.connect(func():
 			tyre_kind_selected.emit(cap)
 			refresh_tyres({"kind": cap, "gear": 1})
 		)
 		row.add_child(b)
-	var hint := Label.new()
-	hint.text = [Loc.t("Summer / all-round: best on dry roads", "Летние / всесезонные: лучше всего на сухом"),
+	cvb.add_child(_note([Loc.t("Summer / all-round: best on dry roads", "Летние / всесезонные: лучше всего на сухом"),
 		Loc.t("Winter: +25-35% grip on snow and ice", "Зимние: +25–35% сцепления на снегу и льду"),
-		Loc.t("Studded: ice grip x2.3, a little less on dry tarmac", "Шипы: на льду ×2.3, на сухом асфальте чуть хуже")][kind]
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.58, 0.64, 0.72))
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tyres_box.add_child(hint)
+		Loc.t("Studded: ice grip x2.3, a little less on dry tarmac", "Шипы: на льду ×2.3, на сухом асфальте чуть хуже")][kind]))
 
+
+func _style_dt_button(b: Button, active: bool) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	b.clip_text = true
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 36)
+	b.add_theme_font_size_override("font_size", 11)
+	if active and not b.disabled:
+		RixofUI.style_button(b, Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.22), Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.34), 10, 8, 6, false)
+		b.add_theme_font_override("font", RixofUI.ui_bold_font())
+		b.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		b.add_theme_color_override("font_hover_color", RixofUI.COL_ACCENT)
+	else:
+		RixofUI.style_button(b, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 8, 6, false)
 
 func refresh_drivetrain(dt: Dictionary) -> void:
+	_last_dt_info = dt.duplicate(true)
 	for ch in _drivetrain_box.get_children():
+		_drivetrain_box.remove_child(ch)
 		ch.queue_free()
 	if dt.is_empty():
 		return
-	var lbl := Label.new()
-	lbl.text = "DRIVETRAIN"
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	_drivetrain_box.add_child(lbl)
+	_drivetrain_box.add_child(RixofUI.make_section_header(Loc.t("DRIVETRAIN & ASSISTS", "ПРИВОД И ПОМОЩНИКИ"), 4))
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 14, 10, 10, 10, 10))
+	_drivetrain_box.add_child(card)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	_drivetrain_box.add_child(grid)
+	card.add_child(grid)
 
 	if bool(dt.get("transfer_case", false)):
+		var is_4wd := bool(dt.get("four_wd", false))
 		var b_dm := Button.new()
-		b_dm.text = "DRIVE: %s" % ("4WD" if bool(dt.get("four_wd", false)) else "2WD")
-		b_dm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b_dm.custom_minimum_size = Vector2(0, 36)
+		b_dm.text = "DRIVE: %s" % ("4WD" if is_4wd else "2WD")
 		b_dm.disabled = not bool(dt.get("switch_drive", false))
-		_style_btn(b_dm, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		_style_dt_button(b_dm, is_4wd)
 		b_dm.pressed.connect(func(): drivetrain_action.emit("drive_mode"))
 		grid.add_child(b_dm)
 		if bool(dt.get("has_low_range", false)):
+			var is_low := not is_equal_approx(float(dt.get("ratio", 1.0)), 1.0)
 			var b_rg := Button.new()
-			b_rg.text = "RANGE: %s" % ("HIGH" if is_equal_approx(float(dt.get("ratio", 1.0)), 1.0) else "LOW")
-			b_rg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b_rg.custom_minimum_size = Vector2(0, 36)
+			b_rg.text = "RANGE: %s" % ("LOW" if is_low else "HIGH")
 			b_rg.disabled = not bool(dt.get("switch_range", false))
-			_style_btn(b_rg, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+			_style_dt_button(b_rg, is_low)
 			b_rg.pressed.connect(func(): drivetrain_action.emit("drive_range"))
 			grid.add_child(b_rg)
 
 	var wmodes: PackedStringArray = dt.get("wheel_modes", PackedStringArray())
 	if not wmodes.is_empty():
+		var w0 := str(wmodes[0]).to_upper()
 		var b_wd := Button.new()
-		b_wd.text = "WHEEL DIFF: %s" % str(wmodes[0]).to_upper()
-		b_wd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b_wd.custom_minimum_size = Vector2(0, 36)
+		b_wd.text = "WHEEL DIFF: %s" % w0
 		b_wd.disabled = not bool(dt.get("switch_wheels", false))
-		_style_btn(b_wd, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		_style_dt_button(b_wd, w0 != "OPEN")
 		b_wd.pressed.connect(func(): drivetrain_action.emit("drive_wheels"))
 		grid.add_child(b_wd)
 
 	var amodes: PackedStringArray = dt.get("axle_modes", PackedStringArray())
 	if not amodes.is_empty():
+		var a0 := str(amodes[0]).to_upper()
 		var b_ad := Button.new()
-		b_ad.text = "CENTER DIFF: %s" % str(amodes[0]).to_upper()
-		b_ad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b_ad.custom_minimum_size = Vector2(0, 36)
+		b_ad.text = "CENTER DIFF: %s" % a0
 		b_ad.disabled = not bool(dt.get("switch_axles", false))
-		_style_btn(b_ad, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		_style_dt_button(b_ad, a0 != "OPEN")
 		b_ad.pressed.connect(func(): drivetrain_action.emit("drive_axles"))
 		grid.add_child(b_ad)
+
 	for aid in ["tc", "abs"]:
+		var on := bool(dt.get(aid, false))
 		var b := Button.new()
 		b.name = "BtnAid_" + aid
-		b.text = "%s: %s" % [aid.to_upper(), Loc.t("ON", "ВКЛ") if dt.get(aid, false) else Loc.t("OFF", "ВЫКЛ")]
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 36)
+		b.text = "%s: %s" % [aid.to_upper(), Loc.t("ON", "ВКЛ") if on else Loc.t("OFF", "ВЫКЛ")]
 		b.disabled = not bool(dt.get("switch_" + aid, false))
-		_style_btn(b, Color(0.14, 0.19, 0.26, 0.95), Color(0.22, 0.30, 0.40, 1.0), 8, 11)
+		_style_dt_button(b, on)
 		b.pressed.connect(func(): drivetrain_action.emit("drive_" + aid))
 		grid.add_child(b)
 	Loc.apply_tree(_drivetrain_box)
@@ -1325,56 +1737,59 @@ func _refresh_paint_mode(reason: String) -> void:
 			_paint_note.visible = true
 		_:
 			_paint_note.visible = false
+	if _paint_note_card != null:
+		_paint_note_card.visible = _paint_note.visible
 
 func _rebuild_skins(skins: Array, active: String, skin_dir: String) -> void:
 	for ch in _skins_box.get_children():
+		_skins_box.remove_child(ch)
 		ch.queue_free()
 	_skin_buttons.clear()
 	_skins_box.visible = not skins.is_empty()
 	if skins.is_empty():
-		if _paint_mode == "none":
-			_refresh_paint_mode("no_body_material")
 		return
 	var ru := Loc.is_ru()
-	var hdr := Label.new()
-	hdr.text = "СКИНЫ" if ru else "SKINS"
-	hdr.add_theme_font_size_override("font_size", 11)
-	hdr.add_theme_color_override("font_color", Color(0.65, 0.72, 0.80))
-	_skins_box.add_child(hdr)
+	_skins_box.add_child(RixofUI.make_section_header("СКИНЫ И ЛИВРЕИ" if ru else "SKINS & LIVERIES", 2))
 	var entries: Array = [{"name": "", "label": "Заводской" if ru else "Factory", "preview": "", "description": ""}]
 	for sk in skins:
 		if sk is Dictionary:
 			entries.append({"name": str(sk.get("name", "")), "label": str(sk.get("name", "")), "preview": str(sk.get("preview", "")), "description": str(sk.get("description", ""))})
 	for e in entries:
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
+		row.add_theme_constant_override("separation", 8)
 		_skins_box.add_child(row)
 		var prev_rel := str(e["preview"])
 		if not prev_rel.is_empty() and not skin_dir.is_empty():
 			var img := Image.load_from_file(skin_dir.path_join(prev_rel)) if FileAccess.file_exists(skin_dir.path_join(prev_rel)) else null
 			if img != null:
+				var clip := PanelContainer.new()
+				clip.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+				clip.custom_minimum_size = Vector2(60, 40)
+				clip.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 8, 0, 0, 0, 0))
 				var tr := TextureRect.new()
+				tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 				tr.texture = ImageTexture.create_from_image(img)
-				tr.custom_minimum_size = Vector2(56, 40)
 				tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 				tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				row.add_child(tr)
+				clip.add_child(tr)
+				row.add_child(clip)
 		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 40)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.add_theme_font_size_override("font_size", 12)
 		b.tooltip_text = str(e["description"])
 		var nm := str(e["name"])
 		var is_act := nm.to_lower() == active.to_lower()
-		b.text = ("●  " if is_act else "    ") + str(e["label"])
+		b.text = ("✓  " if is_act else "") + str(e["label"])
 		if is_act:
-			_style_btn(b, Color(0.92, 0.42, 0.14, 0.94), Color(0.98, 0.48, 0.20, 1.0), 8, 12)
+			RixofUI.style_accent_button(b, 10, 12, 6)
 		else:
-			_style_btn(b, Color(0.13, 0.16, 0.22, 0.92), Color(0.21, 0.26, 0.34, 1.0), 8, 12)
+			RixofUI.style_button(b, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
 		b.pressed.connect(func(): skin_selected.emit(nm))
 		row.add_child(b)
 		_skin_buttons[nm.to_lower()] = b
-	if _paint_mode == "none":
-		_refresh_paint_mode("no_body_material")

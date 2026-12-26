@@ -933,30 +933,36 @@ static func apply_tree(node: Node) -> void:
 				ob.set_meta(akey, tr)
 	elif node is Button:
 		var b := node as Button
-		var cur := b.text
-		var src := cur
-		if b.has_meta("_loc_src") and b.has_meta("_loc_applied") and cur == str(b.get_meta("_loc_applied")):
-			src = str(b.get_meta("_loc_src"))
-		elif not cur.is_empty():
-			b.set_meta("_loc_src", cur)
-		if not src.is_empty():
-			var tr := tr_text(src)
-			if tr != cur:
-				b.text = tr
-			b.set_meta("_loc_applied", tr)
+		if b.has_meta("_loc_en") and b.has_meta("_loc_ru"):
+			b.text = str(b.get_meta("_loc_ru")) if is_ru() else str(b.get_meta("_loc_en"))
+		else:
+			var cur := b.text
+			var src := cur
+			if b.has_meta("_loc_src") and b.has_meta("_loc_applied") and cur == str(b.get_meta("_loc_applied")):
+				src = str(b.get_meta("_loc_src"))
+			elif not cur.is_empty():
+				b.set_meta("_loc_src", cur)
+			if not src.is_empty():
+				var tr := tr_text(src)
+				if tr != cur:
+					b.text = tr
+				b.set_meta("_loc_applied", tr)
 	elif node is Label:
 		var l := node as Label
-		var cur := l.text
-		var src := cur
-		if l.has_meta("_loc_src") and l.has_meta("_loc_applied") and cur == str(l.get_meta("_loc_applied")):
-			src = str(l.get_meta("_loc_src"))
-		elif not cur.is_empty():
-			l.set_meta("_loc_src", cur)
-		if not src.is_empty():
-			var tr := tr_text(src)
-			if tr != cur:
-				l.text = tr
-			l.set_meta("_loc_applied", tr)
+		if l.has_meta("_loc_en") and l.has_meta("_loc_ru"):
+			l.text = str(l.get_meta("_loc_ru")) if is_ru() else str(l.get_meta("_loc_en"))
+		else:
+			var cur := l.text
+			var src := cur
+			if l.has_meta("_loc_src") and l.has_meta("_loc_applied") and cur == str(l.get_meta("_loc_applied")):
+				src = str(l.get_meta("_loc_src"))
+			elif not cur.is_empty():
+				l.set_meta("_loc_src", cur)
+			if not src.is_empty():
+				var tr := tr_text(src)
+				if tr != cur:
+					l.text = tr
+				l.set_meta("_loc_applied", tr)
 	elif node is LineEdit:
 		var le := node as LineEdit
 		var cur := le.placeholder_text
