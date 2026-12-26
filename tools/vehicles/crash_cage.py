@@ -143,7 +143,7 @@ def main():
         add("face_f" + k, (x0, .47, z)); add("face_r" + k, (x1, .47, z))
     if a.bumper:                        # without a node in the middle a pole cannot dent a bumper
         for k, pre in (("f", "fb"), ("r", "rb")):
-            q = [pos[N(pre + "_CL")], pos[N(pre + "_CR")]]; add("bump_" + k, tuple((u + v) / 2 for u, v in zip(*q)), "cl 3.5")
+            q = [pos[N(pre + "_CL")], pos[N(pre + "_CR")]]; add("bump_" + k, tuple((u + v) / 2 for u, v in zip(*q)), "cl 2.5" if a.shell else "cl 3.5")
     # the door skins: one node in the middle of every side panel (sill, next sill, next belt, belt)
     sides, doors = {}, {}
     for s_, k in ((0, "L"), (1, "R")) if not hinged else ():
@@ -167,12 +167,12 @@ def main():
         for s_, k in ((0, "L"), (1, "R")):
             z = pos[14 + s_][2]; sg = 1 if s_ == 0 else -1
             # the lower corners of both ends
-            add("cf0_skirt" + k, (pos[F][0] + .05, .44, .72 * sg)); add("cr2_skirt" + k, (pos[T][0] - .10, .46, .76 * sg))
-            for n, i in enumerate((14, 16, 18)): add(f"rock{k}_{n}", (pos[i + s_][0], pos[i + s_][1] + .13, z * .985))
+            add("cf0_skirt" + k, (pos[F][0] + .05, .44, .72 * sg), "l 2.5"); add("cr2_skirt" + k, (pos[T][0] - .10, .46, .76 * sg), "l 2.5")
+            for n, i in enumerate((14, 16, 18)): add(f"rock{k}_{n}", (pos[i + s_][0], pos[i + s_][1] + .13, z * .985), "l 2.5")
             if k in doors:
                 d, mid, _ = doors[k]; y = pos[d["hb"]][1] + .22
                 xf, xr = pos[d["hb"]][0], pos[d["lb"]][0]
-                for n, t in (("lf", .25), ("lm", .5), ("lr", .75)): add(f"dr{k}_{n}", (xf + (xr - xf) * t, y, lerp(pos[d["hb"]], mid, .4)[2]))
+                for n, t in (("lf", .25), ("lm", .5), ("lr", .75)): add(f"dr{k}_{n}", (xf + (xr - xf) * t, y, lerp(pos[d["hb"]], mid, .4)[2]), "l 2.5")
     hg = grid(load_mesh(a.hood))
     i = 1 if a.hood_hinge == "front" else 7            # hinges off one line would bend the hood whenever it opens
     hg[i] = (hg[i][0], (hg[i - 1][1] + hg[i + 1][1]) / 2, hg[i][2])

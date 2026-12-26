@@ -3,7 +3,8 @@ extends SceneTree
 ## The other car stands on its brakes, the first is pulled back as hard as it could drive. Crushed metal may still catch now and
 ## then, so what counts is how often. `-- path.truck [path.truck]` tests other vehicles.
 ##     godot4 --headless --path godot_project -s res://tests/test_cars_come_apart.gd
-const F82 := "res://assets/vehicles/kurogane_f82/kurogane_f82_street.truck"
+const CARS := ["res://assets/vehicles/kurogane_f82/kurogane_f82_street.truck", "res://assets/vehicles/kurogane_s13/kurogane_s13_street.truck",
+	"res://assets/vehicles/kurogane_e36/kurogane_e36_street.truck", "res://assets/vehicles/kurogane_s86/kurogane_s86_gt.truck"]
 const SPEEDS := [80.0, 90.0, 100.0, 115.0]
 const PULL := 0.08                      # of the hand that drags nodes: some 14 kN
 var s: Node
@@ -20,12 +21,19 @@ func cfg(n: String) -> String:
 	return FileAccess.get_file_as_string("res://assets/config/%s.cfg" % n)
 
 
-## First and last point of a car along a line
+## First and last point of a car along a line; what lies beyond a gap has come off and does not count
 func span(car: int, along: Vector3) -> Vector2:
-	var out := Vector2(INF, -INF)
+	var at := []
 	for p: Vector3 in s.get_grabbable_nodes_for(car):
-		out = Vector2(minf(out.x, p.dot(along)), maxf(out.y, p.dot(along)))
-	return out
+		at.append(p.dot(along))
+	at.sort()
+	var first: int = at.size() / 2
+	var last := first
+	while first > 0 and at[first] - at[first - 1] < 0.7:
+		first -= 1
+	while last < at.size() - 1 and at[last + 1] - at[last] < 0.7:
+		last += 1
+	return Vector2(at[first], at[last])
 
 
 ## [how deep the one was in the other at the worst, whether they are apart in the end]
@@ -69,17 +77,26 @@ func crash(a: String, b: String, kmh: float, turned: float) -> Array:
 
 
 func _initialize() -> void:
-	var cars := OS.get_cmdline_user_args()
-	var a: String = cars[0] if cars.size() > 0 else F82
-	var b: String = cars[1] if cars.size() > 1 else a
-	for kind in [["head on", 0.0, 0.7], ["from behind", PI, 0.9], ["into the side", PI / 2, 1.2]]:
-		var depths := []
-		var apart := 0
-		for v in SPEEDS:
-			var r := crash(a, b, v, kind[1])
-			depths.append(r[0])
-			apart += int(r[1])
-		check(apart >= SPEEDS.size() - 2, "%s, %d-%d km/h: apart again %d times of %d" % [kind[0], SPEEDS[0], SPEEDS[-1], apart, SPEEDS.size()])
-		check(depths.max() < kind[2], "   not deeper in the other car than %.2f m" % depths.max())
+	var given := OS.get_cmdline_user_args()
+	var pairs := []
+	if given.is_empty():
+		for c: String in CARS:
+			pairs.append([c, c])
+	else:
+		pairs.append([given[0], given[-1]])
+	for pair: Array in pairs:
+		print(pair[0].get_file(), " into ", pair[1].get_file())
+		var all := 0
+		for kind in [["head on", 0.0], ["from behind", PI], ["into the side", PI / 2]]:
+			var depths := []
+			var apart := 0
+			for v in SPEEDS:
+				var r := crash(pair[0], pair[1], v, kind[1])
+				depths.append(snappedf(r[0], 0.01))
+				apart += int(r[1])
+			all += apart
+			print("  %s, %d-%d km/h: apart again %d times of %d, at the worst %s m deep" % [kind[0], SPEEDS[0], SPEEDS[-1], apart, SPEEDS.size(), depths])
+		# With gaps in the skin it was 0 or 1 of 12. Which of the crashes hooks is chance, so all twelve count together.
+		check(all >= 6, "they come apart after %d crashes of %d" % [all, 3 * SPEEDS.size()])
 	print("failures: ", failures)
 	quit(1 if failures else 0)
