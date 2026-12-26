@@ -382,6 +382,7 @@ const EN_TO_RU := {
 	"PARKING: OFF": "ПАРКТРОНИК: ВЫКЛ",
 	"BELTS: ON": "РЕМНИ: ПРИСТЁГНУТЫ",
 	"BELTS: OFF": "РЕМНИ: ОТСТЁГНУТЫ",
+	"BELTS: SOME": "РЕМНИ: НЕ У ВСЕХ",
 	"SIREN: WAIL": "СИРЕНА: WAIL",
 	"MODE: WAIL": "РЕЖИМ: WAIL",
 	"SIREN: YELP": "СИРЕНА: YELP",

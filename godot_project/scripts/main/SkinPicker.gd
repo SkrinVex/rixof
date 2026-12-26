@@ -38,8 +38,8 @@ func setup(m: Node) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	anchor_left = 1.0
 	anchor_right = 1.0
-	offset_left = -962.0
-	offset_right = -386.0
+	offset_left = -1022.0
+	offset_right = -446.0
 	offset_top = 66.0
 	offset_bottom = 532.0
 	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.94), Color.TRANSPARENT, 12, 12, 10, 1)

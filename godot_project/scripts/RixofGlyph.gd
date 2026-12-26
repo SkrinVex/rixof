@@ -32,6 +32,13 @@ func _draw() -> void:
 		"camera":
 			_line([Vector2(2, 7), Vector2(15, 7), Vector2(15, 18), Vector2(2, 18), Vector2(2, 7)])
 			draw_colored_polygon(PackedVector2Array([Vector2(16, 12.5), Vector2(22, 8), Vector2(22, 17)]), ink)
+		"belt", "belt_off":
+			draw_circle(Vector2(12, 5), 3.2, ink, true, -1, true)
+			_line([Vector2(5, 21), Vector2(5, 13), Vector2(8, 10), Vector2(16, 10), Vector2(19, 13), Vector2(19, 21)])
+			if kind == "belt":
+				draw_line(Vector2(8, 10.5), Vector2(17.5, 20), ink, 3.0, true)
+			else:
+				draw_line(Vector2(2.5, 21.5), Vector2(21.5, 2.5), ink, 2.2, true)
 		"play":
 			draw_colored_polygon(PackedVector2Array([Vector2(6, 3), Vector2(20, 12), Vector2(6, 21)]), ink)
 		"record":

@@ -195,7 +195,8 @@ for a moment; only a very heavy one, from some 75 km/h, knocks them out, and the
 on its side or its roof does not knock anybody out. On a motorcycle there is no belt, and much less is enough. The view from
 the cabin goes along with the head. Nothing has to be written for this.
 
-The player can take the belt off (round menu, DRIVE). Then hard braking still leaves people in the seat, a wall at some
+The player can take the belts off: everybody's in the round menu (DRIVE) and at the top of the dummies panel, one person's
+with the belt button beside the seat in that panel. Without it hard braking still leaves people in the seat, a wall at some
 45 km/h throws them into the wheel and leaves them senseless in the cabin, and a fast one, from some 80 km/h, throws them out
 of the car. This works in every vehicle with a cabin.
 

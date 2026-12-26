@@ -3688,9 +3688,6 @@ func _get_limp_occupants() -> Array:
 func driver_seated_by_game(st: Dictionary) -> bool:
 	return occupants.driver_enabled and not occupants._manual.has(int(st.get("id", -1)))
 
-func _is_vehicle_dummy_stay_in_cabin(actor_idx: int) -> bool:
-	return occupants.stays(actor_idx)
-
 ## The belt button of the people panel: for the car chosen there.
 func _toggle_vehicle_dummy_stay_in_cabin() -> void:
 	if sim_node != null:
@@ -3701,14 +3698,23 @@ func _toggle_vehicle_dummy_stay_in_cabin() -> void:
 func _toggle_seat_belts(ai: int) -> void:
 	if sim_node == null or ai < 0:
 		return
-	var on := occupants.toggle_belts(ai)
+	var on: bool = occupants.toggle_belts(ai)
+	_belts_changed(Loc.t("SEAT BELTS ON", "РЕМНИ ПРИСТЁГНУТЫ") if on else Loc.t("SEAT BELTS OFF", "РЕМНИ ОТСТЁГНУТЫ"))
+
+
+## One person does; `who` is the name of the seat.
+func _toggle_belt_of(ai: int, slot: int, who: String) -> void:
+	if sim_node == null or ai < 0:
+		return
+	var on: bool = occupants.toggle_belt_of(ai, slot)
+	_belts_changed(who.to_upper() + ": " + (Loc.t("BELT ON", "РЕМЕНЬ ПРИСТЁГНУТ") if on else Loc.t("BELT OFF", "РЕМЕНЬ ОТСТЁГНУТ")))
+
+
+func _belts_changed(toast: String) -> void:
 	_update_all_dummy_visuals()
 	if dummies_panel != null and dummies_panel.visible:
 		_refresh_dummies_panel()
-	if language_code == "ru":
-		_show_hud_toast("РЕМНИ ПРИСТЁГНУТЫ" if on else "РЕМНИ ОТСТЁГНУТЫ", 1.8)
-	else:
-		_show_hud_toast("SEAT BELTS ON" if on else "SEAT BELTS OFF", 1.8)
+	_show_hud_toast(toast, 1.8)
 
 func _enter_dummy_camera() -> void:
 	if sim_node == null:
@@ -3722,7 +3728,7 @@ func _enter_dummy_camera() -> void:
 	if _get_dummy_state_by_id(did).is_empty() or int(_get_dummy_state_by_id(did).get("actor_idx", -1)) != ai:
 		did = _find_first_dummy_for_active()
 	if did < 0:
-		did = sim_node.spawn_dummy(ai, 0, _is_vehicle_dummy_stay_in_cabin(ai))
+		did = sim_node.spawn_dummy(ai, 0, occupants.belt_on(ai, 0))
 		_update_all_dummy_visuals()
 	if did < 0:
 		return

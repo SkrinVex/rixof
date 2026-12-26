@@ -891,7 +891,7 @@ func _ensure_dummies_panel() -> void:
 	main.dummies_panel.anchor_right = 1.0
 	main.dummies_panel.anchor_top = 0.0
 	main.dummies_panel.anchor_bottom = 0.0
-	main.dummies_panel.offset_left = -378.0
+	main.dummies_panel.offset_left = -438.0
 	main.dummies_panel.offset_right = -14.0
 	main.dummies_panel.offset_top = 66.0
 	main.dummies_panel.offset_bottom = 532.0
@@ -935,7 +935,7 @@ func _ensure_dummies_panel() -> void:
 	main._dummy_car_box.add_theme_constant_override("separation", 4)
 	vb.add_child(main._dummy_car_box)
 
-	# Seat belts of the people in the car chosen above
+	# Seat belts of everybody in the car chosen above; each person has a switch in the own row
 	main._dummy_mode_btn = Button.new()
 	main._dummy_mode_btn.name = "BtnCrashMode"
 	main._dummy_mode_btn.custom_minimum_size = Vector2(0, 34)
@@ -1088,13 +1088,16 @@ func _refresh_dummies_panel() -> void:
 		else:
 			main._dummy_info_lbl.text = ("Мест в салоне: %d • Активно: %d" if is_ru else "Cabin seats: %d • Active: %d") % [seats.size(), active_ids_for_car.size()]
 
-	var stay_in := main._is_vehicle_dummy_stay_in_cabin(ai)
 	if main._dummy_mode_btn != null:
-		main._dummy_mode_btn.text = ("РЕМНИ: ПРИСТЁГНУТЫ" if stay_in else "РЕМНИ: ОТСТЁГНУТЫ") if is_ru else ("SEAT BELTS: ON" if stay_in else "SEAT BELTS: OFF")
-		if stay_in:
-			main._style_button(main._dummy_mode_btn, Color(0.14, 0.34, 0.22, 0.96), Color(0.18, 0.44, 0.28, 1.0), 8, 8, 4)
+		var worn: int = main.occupants.belt_state(ai)
+		if worn < 0:      # nobody inside: what the next one will do
+			worn = int(main.occupants.belt_on(ai, -1))
+		main._dummy_mode_btn.visible = main.occupants.has_belts(ai)
+		main._dummy_mode_btn.text = Loc.t(["ALL SEAT BELTS: OFF", "ALL SEAT BELTS: ON", "SEAT BELTS: NOT EVERYBODY"][worn], ["РЕМНИ У ВСЕХ: ОТСТЁГНУТЫ", "РЕМНИ У ВСЕХ: ПРИСТЁГНУТЫ", "РЕМНИ: НЕ У ВСЕХ"][worn])
+		if worn == 2:
+			RixofUI.style_button(main._dummy_mode_btn, Color(0.36, 0.29, 0.10, 0.96), Color(0.48, 0.38, 0.14, 1.0), 8, 8, 4)
 		else:
-			main._style_button(main._dummy_mode_btn, Color(0.42, 0.20, 0.12, 0.96), Color(0.56, 0.26, 0.14, 1.0), 8, 8, 4)
+			_style_belt(main._dummy_mode_btn, worn == 1, 8)
 
 	if main._dummy_cam_btn != null:
 		var in_dcam := (main.camera_mode == Main.View.DUMMY)
@@ -1208,6 +1211,17 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		_refresh_dummies_panel())
 	row.add_child(b)
 
+	if present and _has_belt(ai, slot_i):
+		var on: bool = main.occupants.belt_on(ai, slot_i)
+		var bb := Button.new()
+		bb.name = "BtnBelt"
+		bb.custom_minimum_size = Vector2(44, 44)
+		bb.tooltip_text = seat_name + ": " + (Loc.t("belt on", "ремень пристёгнут") if on else Loc.t("belt off", "ремень отстёгнут"))
+		preload("res://scripts/RixofGlyph.gd").attach(bb, "belt" if on else "belt_off", RixofUI.COL_TEXT, 10)
+		_style_belt(bb, on, 4)
+		bb.pressed.connect(func() -> void: main._toggle_belt_of(dummy_car(), slot_i, seat_name))
+		row.add_child(bb)
+
 	if present and ai == main.sim_node.get_active_vehicle_index():
 		var id_here := _person_at(ai, slot_i)
 		var eyes: Dictionary = main.cameras.eyes_of(id_here)
@@ -1242,6 +1256,18 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		main.skin_picker.open(slot_i, seat_name, main.occupants.skin_of(dummy_car(), slot_i)))
 	row.add_child(sb)
 
+## Green on, red off, for the switch of everybody and of each person.
+func _style_belt(b: Button, on: bool, side: int) -> void:
+	if on:
+		RixofUI.style_button(b, Color(0.14, 0.34, 0.22, 0.96), Color(0.18, 0.44, 0.28, 1.0), 8, side, 4)
+	else:
+		RixofUI.style_button(b, Color(0.42, 0.20, 0.12, 0.96), Color(0.56, 0.26, 0.14, 1.0), 8, side, 4)
+
+## Only in a cabin: not on a motorcycle, a roof or a load bed.
+func _has_belt(ai: int, slot_i: int) -> bool:
+	return main.occupants.has_belts(ai) and main._dummy_cached_states.any(func(st: Dictionary) -> bool:
+		return int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", -1)) == slot_i and st.get("has_cabin", false))
+
 func _person_at(ai: int, slot_i: int) -> int:
 	for st in main.sim_node.get_dummy_states():
 		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", -1)) == slot_i:
@@ -1252,7 +1278,7 @@ func _seat_person(ai: int, slot_i: int) -> void:
 	if slot_i == 0:
 		main.occupants.dismiss_driver(ai, false)
 		main.occupants.crew(ai)["sits"] = true
-	var new_id: int = main.sim_node.spawn_dummy(ai, slot_i, main._is_vehicle_dummy_stay_in_cabin(ai))
+	var new_id: int = main.sim_node.spawn_dummy(ai, slot_i, main.occupants.belt_on(ai, slot_i))
 	if new_id >= 0:
 		main._selected_dummy_id = new_id
 		if slot_i == 0:

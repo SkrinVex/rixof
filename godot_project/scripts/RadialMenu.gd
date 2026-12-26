@@ -334,13 +334,13 @@ func set_gadget_state(light: int, sensors: int) -> void:
 		drive_items.append({"id": "parking_sensors", "label": "PARKING: ON" if sensors == 1 else "PARKING: OFF", "accent": Color(0.35, 0.85, 0.45), "enabled": true, "active": sensors == 1})
 	queue_redraw()
 
-## Seat belts of the people in the car (DRIVE): 1 on, 0 off, -1 no seat with a belt (a motorcycle). Call after the pages are rebuilt.
+## Seat belts of the people in the car (DRIVE): 1 on, 0 off, 2 not everybody wears one, -1 no seat with a belt (a motorcycle). Call after the pages are rebuilt.
 func set_belt_state(state: int) -> void:
 	for i in range(drive_items.size() - 1, -1, -1):
 		if str(drive_items[i]["id"]) == "seat_belts":
 			drive_items.remove_at(i)
 	if state >= 0:
-		drive_items.append({"id": "seat_belts", "label": "BELTS: ON" if state == 1 else "BELTS: OFF", "accent": Color(0.95, 0.62, 0.22), "enabled": true, "active": state == 1})
+		drive_items.append({"id": "seat_belts", "label": ["BELTS: OFF", "BELTS: ON", "BELTS: SOME"][state], "accent": Color(0.95, 0.62, 0.22), "enabled": true, "active": state == 1})
 	if menu_page == "cat_drive":
 		items = drive_items
 	queue_redraw()

@@ -15,10 +15,10 @@ const HIDE_DRIVERS := 90.0
 var main: Node
 var driver_enabled := true           # setting "Driver in cabin"
 # Every vehicle has a crew of its own, vehicle_slots[ai].crew: {"skins": {seat slot: skin id}, "sits": the driver is at the
-# wheel although the player is elsewhere, "stay": nobody is thrown out in a crash}. The last crew chosen for a vehicle file is
-# what the next vehicle of that kind starts with.
+# wheel although the player is elsewhere, "stay": seat belts on, "belts": {seat slot: on or off} for those who have a switch
+# setting of their own}. The last crew chosen for a vehicle file is what the next vehicle of that kind starts with.
 var driver_skin := ""                # the last driver chosen anywhere: for vehicles never given one
-var remembered := {}                 # vehicle file -> {"skins": {slot: skin id}, "seated": {slot: Vector3 moved by hand}}
+var remembered := {}                 # vehicle file -> {"skins": {slot: skin id}, "seated": {slot: Vector3 moved by hand}, "belts": "stay", "belt_of": "belts"}
 
 var driver_eyes := false             # setting "First person": the eyes of the driver instead of the cabin camera
 var fixed_dt := -1.0                 # tests step the game without frames
@@ -132,7 +132,7 @@ func crew(ai: int) -> Dictionary:
 		var skins: Dictionary = last.get("skins", {}).duplicate()
 		if not skins.has(0):
 			skins[0] = driver_skin
-		slot["crew"] = {"skins": skins, "sits": false, "stay": bool(last.get("belts", true)), "to_seat": last.get("seated", {}).duplicate()}
+		slot["crew"] = {"skins": skins, "sits": false, "stay": bool(last.get("belts", true)), "belts": last.get("belt_of", {}).duplicate(), "to_seat": last.get("seated", {}).duplicate()}
 	return slot.crew
 
 
@@ -148,7 +148,7 @@ func _get_in(ai: int) -> bool:
 	for slot: int in todo:
 		if slot == 0 or slot < CUSTOM_SLOT and not known.has(slot):
 			continue
-		var id: int = main.sim_node.spawn_dummy(ai, slot, c.stay)
+		var id: int = main.sim_node.spawn_dummy(ai, slot, belt_on(ai, slot))
 		if id >= 0:
 			any = true
 			if todo[slot] != Vector3.ZERO:
@@ -166,34 +166,54 @@ func remember(ai: int) -> void:
 	for st: Dictionary in main.sim_node.get_dummy_states():
 		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) > 0:
 			seated[int(st.seat_slot)] = st.get("manual_offset", Vector3.ZERO)
-	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated, "belts": c.get("stay", true)}
+	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated, "belts": c.get("stay", true), "belt_of": c.get("belts", {}).duplicate()}
 	main._save_persistent_settings()
 
 
-func set_stay(ai: int, stay: bool) -> void:
-	crew(ai)["stay"] = stay
-	main.sim_node.set_vehicle_dummies_stay_in_cabin(ai, stay)
+## Whether whoever sits there wears the belt; a seat without a choice of its own goes along with the switch for everybody.
+func belt_on(ai: int, slot: int) -> bool:
+	var c := crew(ai)
+	return bool(c.get("belts", {}).get(slot, c.get("stay", true)))
 
 
-func stays(ai: int) -> bool:
-	return bool(crew(ai).get("stay", true))
+## A motorcycle has none.
+func has_belts(ai: int) -> bool:
+	return not info(ai).get("seats", []).any(func(seat: Dictionary) -> bool: return seat.get("hold", {}).size() == 2)
 
 
-## The belts of the people in the car, for the round menu: 1 on, 0 off, -1 no seat with one (nobody inside, a motorcycle).
+## The belts of the people in the car: 1 everybody's on, 0 off, 2 some on and some off, -1 no seat with one (nobody inside,
+## a motorcycle).
 func belt_state(ai: int) -> int:
-	for seat: Dictionary in info(ai).get("seats", []):
-		if seat.get("hold", {}).size() == 2:
-			return -1
+	if not has_belts(ai):
+		return -1
+	var state := -1
 	for st: Dictionary in main._dummy_cached_states:
 		if int(st.get("actor_idx", -1)) == ai and st.get("has_cabin", false):
-			return int(stays(ai))
-	return -1
+			var on := int(belt_on(ai, int(st.get("seat_slot", 0))))
+			state = on if state < 0 or state == on else 2
+	return state
 
 
-## Buckles or unbuckles everybody in the car and keeps it for the next time the car is taken.
+## Buckles or unbuckles everybody in the car and keeps it for the next time the car is taken. When only some wear the
+## belt, the others buckle up first.
 func toggle_belts(ai: int) -> bool:
-	var on := not stays(ai)
-	set_stay(ai, on)
+	var c := crew(ai)
+	var state := belt_state(ai)
+	var on: bool = state != 1 if state >= 0 else not c.get("stay", true)
+	c["stay"] = on
+	c["belts"] = {}
+	main.sim_node.set_vehicle_dummies_stay_in_cabin(ai, on)
+	remember(ai)
+	return on
+
+
+## The same for one person.
+func toggle_belt_of(ai: int, slot: int) -> bool:
+	var on := not belt_on(ai, slot)
+	crew(ai).get_or_add("belts", {})[slot] = on
+	for st: Dictionary in main.sim_node.get_dummy_states():
+		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", -1)) == slot:
+			main.sim_node.set_dummy_stay_in_cabin(int(st.id), on)
 	remember(ai)
 	return on
 
@@ -201,7 +221,7 @@ func toggle_belts(ai: int) -> bool:
 ## For a saved world. The people themselves are in the snapshot of the physics.
 func crew_to_save(ai: int) -> Dictionary:
 	var c := crew(ai)
-	return {"skins": c.get("skins", {}).duplicate(), "sits": c.get("sits", false), "stay": c.get("stay", true), "away": main.vehicle_slots[ai].get("driver_away", false)}
+	return {"skins": c.get("skins", {}).duplicate(), "sits": c.get("sits", false), "stay": c.get("stay", true), "belts": c.get("belts", {}).duplicate(), "away": main.vehicle_slots[ai].get("driver_away", false)}
 
 
 func crew_from_save(ai: int, saved: Variant) -> void:
@@ -211,6 +231,11 @@ func crew_from_save(ai: int, saved: Variant) -> void:
 		return
 	c.sits = bool(saved.get("sits", false))
 	c.stay = bool(saved.get("stay", true))
+	c.belts = {}
+	if saved.get("belts") is Dictionary:
+		for k: Variant in saved.belts:
+			if str(k).is_valid_int():
+				c.belts[int(str(k))] = bool(saved.belts[k])
 	main.vehicle_slots[ai]["driver_away"] = bool(saved.get("away", false))
 	if saved.get("skins") is Dictionary:
 		for k: Variant in saved.skins:
@@ -318,7 +343,7 @@ func sync(states: Array) -> bool:
 			changed = true
 	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):
 		if not drivers.has(ai) and _wants_driver(ai, active):
-			changed = sim.spawn_dummy(ai, 0, stays(ai)) >= 0 or changed
+			changed = sim.spawn_dummy(ai, 0, belt_on(ai, 0)) >= 0 or changed
 	_announce(active)
 	return changed
 
