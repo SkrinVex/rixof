@@ -30,6 +30,7 @@ var _own: Array[int] = []       # the player's, oldest first
 var _look := 0.0
 var _voices: Array[AudioStreamPlayer3D] = []
 var _voice := 0
+var _last_thump_msec := 0
 
 
 func _init(m: Node) -> void:
@@ -235,8 +236,18 @@ func tick(delta: float) -> void:
 		main.sim_node.set_warmth(lerpf(1.0, 0.6, night) * (1.0 + 0.8 * w.rain()))
 	show_all()
 	if _known:
+		var best_thump: Dictionary = {}
 		for b: Dictionary in main.sim_node.take_snow_bursts():
-			_burst(b)
+			if int(b.type) == 2:
+				var fx: Node3D = main.tire_effects
+				if int(b.actor) >= 0:
+					fx.throw_snow(b.at, b.velocity * 0.5, 0.12 + 0.2 * b.size, int(4.0 + 14.0 * b.size), 0.35 + 0.6 * b.size)
+				if best_thump.is_empty() or float(b.size) > float(best_thump.size):
+					best_thump = b
+			else:
+				_burst(b)
+		if not best_thump.is_empty():
+			_thump(best_thump.at, float(best_thump.size), int(best_thump.actor) >= 0)
 
 
 ## Whatever the simulation, or the moment of the replay, has to show.
@@ -365,20 +376,30 @@ func _burst(b: Dictionary) -> void:
 func _thump(at: Vector3, loud: float, hit: bool) -> void:
 	if main.vehicle_audio == null or DisplayServer.get_name() == "headless":
 		return
+	var rate: float = float(main.world_rate())
+	if rate <= 0.01:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_thump_msec < 170:
+		return
+	_last_thump_msec = now
 	if _voices.is_empty():
-		for i in 6:
+		for i in 3:
 			var p := AudioStreamPlayer3D.new()
-			p.bus = "WorldEffects" if AudioServer.get_bus_index("WorldEffects") >= 0 else "Master"
-			p.unit_size = 7.0
-			p.max_distance = 140.0
+			p.unit_size = 2.6
+			p.max_distance = 55.0
+			p.max_db = -7.0
 			add_child(p)
 			_voices.append(p)
 	_voice = (_voice + 1) % _voices.size()
 	var v := _voices[_voice]
-	var title := "hit%d" % (1 + randi() % 3) if hit and loud > 0.18 else "fall%d" % (1 + randi() % 2)
+	var veh_bus := AudioServer.get_bus_index("VehEffects") >= 0
+	var world_bus := AudioServer.get_bus_index("WorldEffects") >= 0
+	v.bus = "VehEffects" if (hit and veh_bus) else ("WorldEffects" if world_bus else "Master")
+	var title := "hit%d" % (1 + randi() % 3) if hit and loud > 0.22 else "fall%d" % (1 + randi() % 2)
 	v.stream = main.vehicle_audio._load_wav("res://assets/sounds/snow/%s.ogg" % title, false)
-	v.volume_db = linear_to_db(clampf(0.25 + loud * 1.1, 0.1, 1.2))
-	v.pitch_scale = randf_range(0.9, 1.12) * maxf(0.3, minf(1.0, main.world_rate()))
+	v.volume_db = linear_to_db(clampf(0.08 + loud * 0.36, 0.05, 0.44))
+	v.pitch_scale = randf_range(0.92, 1.08) * maxf(0.35, minf(1.0, rate))
 	v.global_position = at
 	v.play()
 

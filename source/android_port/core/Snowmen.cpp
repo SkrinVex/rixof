@@ -600,9 +600,9 @@ bool Snowmen::Meet(Snowman& s, const Skin& skin, float dt, float ahead, bool act
         p.blow += j;
         for (int k = 0; k < 3; ++k)
             if (node[k] >= 0) m_pushes.push_back({ actor, node[k], j * -share[k] });      // N s for now, see Step()
-        if (snow && s.thud_wait <= 0.f && vn < -0.7f)
+        if (snow && s.thud_wait <= 0.f && vn < -1.3f)
         {
-            s.thud_wait = 0.13f;
+            s.thud_wait = 0.28f;
             if (m_bursts.size() < 256) m_bursts.push_back({ Burst::THUD, at, speed, std::clamp(-vn / 14.f, 0.08f, 1.f) * std::clamp(kind.radius[p.ball] * s.size / 0.35f, 0.4f, 1.f), actor });
         }
         if (snow && s.standing && p.body == 0 && push * dt > 0.5f) s.standing = false;
@@ -796,9 +796,9 @@ void Snowmen::Simulate(std::vector<Snowman*>& awake, const Skin& skin, const Aro
         c.of_a->parts[c.part_a].blow += j;
         if (c.of_b) c.of_b->parts[c.part_b].blow -= j;
         // It lands with a thump.
-        if (c.speed < -2.2f && c.a && c.a->mass > 2.f && !c.of_b && c.of_a->thud_wait <= 0.f && m_bursts.size() < 256)
+        if (c.speed < -2.4f && c.a && c.a->mass > 2.f && !c.of_b && c.of_a->thud_wait <= 0.f && m_bursts.size() < 256)
         {
-            c.of_a->thud_wait = 0.16f;
+            c.of_a->thud_wait = 0.25f;
             m_bursts.push_back({ Burst::THUD, c.a->pos + c.ra, c.a->vel, std::clamp(-c.speed / 12.f, 0.05f, 0.6f) * std::clamp(c.a->mass / 30.f, 0.25f, 1.f), -1 });
         }
     }
