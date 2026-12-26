@@ -6,11 +6,65 @@ extends RefCounted
 
 var main: Main
 var _smoke_hint: Label
+var _screen_row: HBoxContainer = null
 
 
 func _init(m: Main) -> void:
 	main = m
 
+
+
+## One button of a row where exactly one is chosen.
+func _choice(group: ButtonGroup) -> Button:
+	var button := Button.new()
+	button.toggle_mode = true
+	button.button_group = group
+	button.custom_minimum_size.y = 42
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 13)
+	main._style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
+	var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
+	button.add_theme_stylebox_override("pressed", selected)
+	button.add_theme_stylebox_override("hover_pressed", selected)
+	button.add_theme_color_override("font_pressed_color", RixofUI.COL_TEXT_DARK)
+	button.add_theme_color_override("font_hover_pressed_color", RixofUI.COL_TEXT_DARK)
+	return button
+
+
+## In a window or on the whole screen: on a computer only, at the top of the graphics page.
+func _build_screen_mode() -> void:
+	_screen_row = HBoxContainer.new()
+	_screen_row.name = "ScreenMode"
+	_screen_row.add_theme_constant_override("separation", 8)
+	var title := Label.new()
+	title.name = "Title"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+	_screen_row.add_child(title)
+	var group := ButtonGroup.new()
+	for full: bool in [false, true]:
+		var button := _choice(group)
+		button.name = "FullScreen" if full else "Windowed"
+		button.pressed.connect(func():
+			Main.SCREEN_MODE.set_full(full)
+			refresh_screen_mode()
+		)
+		_screen_row.add_child(button)
+	main.tab_graphics.add_child(_screen_row)
+	main.tab_graphics.move_child(_screen_row, 0)
+	refresh_screen_mode()
+
+
+func refresh_screen_mode() -> void:
+	if _screen_row == null:
+		return
+	_screen_row.visible = main._is_desktop_platform()
+	_screen_row.get_node("Title").text = Loc.t("DISPLAY (F11)", "ЭКРАН (F11)")
+	var full: bool = Main.SCREEN_MODE.is_full()
+	for button: Button in [_screen_row.get_node("Windowed"), _screen_row.get_node("FullScreen")]:
+		var on := (button.name == &"FullScreen") == full
+		button.text = Loc.t("FULL SCREEN", "ПОЛНЫЙ ЭКРАН") if button.name == &"FullScreen" else Loc.t("WINDOW", "В ОКНЕ")
+		button.set_pressed_no_signal(on)
 
 
 func _build_display_controls() -> void:
@@ -29,6 +83,7 @@ func _build_display_controls() -> void:
 		_refresh_settings_labels()
 	)
 	main.tab_graphics.add_child(main.btn_frame_limit)
+	_build_screen_mode()
 	main.sim_node.set_physics_detail(main.physics_detail)
 	var row := HBoxContainer.new()
 	row.name = "PhysicsDetail"
@@ -50,21 +105,10 @@ func _build_display_controls() -> void:
 	main._physics_mode_buttons.clear()
 	var group := ButtonGroup.new()
 	for i in Main.PHYSICS_MODES.size():
-		var button := Button.new()
+		var button := _choice(group)
 		button.name = Main.PHYSICS_MODES[i]
 		button.text = Main.PHYSICS_MODES[i].to_upper()
-		button.toggle_mode = true
-		button.button_group = group
 		button.button_pressed = i == main.physics_detail
-		button.custom_minimum_size.y = 42
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 13)
-		main._style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
-		var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
-		button.add_theme_stylebox_override("pressed", selected)
-		button.add_theme_stylebox_override("hover_pressed", selected)
-		button.add_theme_color_override("font_pressed_color", RixofUI.COL_TEXT_DARK)
-		button.add_theme_color_override("font_hover_pressed_color", RixofUI.COL_TEXT_DARK)
 		button.pressed.connect(func():
 			main.set_physics_mode(i)
 		)
@@ -335,6 +379,7 @@ func _build_pc_controls_tab() -> void:
 	_binding_rows(guide, "Vehicles and menus", [
 		["R", "Reset vehicle"], ["Tab", "Next vehicle"], ["Ctrl + E", "Open garage"], ["E or M", "Radial menu"],
 		["Esc", "Pause / back"], ["Arrows / Enter", "Navigate / select"], ["F3", "Performance display"],
+		["F11 / Alt + Enter", Loc.t("Full screen / window", "Полный экран / окно")],
 		["Backspace", "Lift / place vehicle"], ["WASD, R / F, Q / E", "Move, raise / lower, rotate"],
 		["L, Enter, Esc", "Level, place, cancel"], ["WASD, E / Q", "Fly free camera"]])
 	_binding_rows(guide, Loc.t("Recording and commands", "Съёмка и команды"), [
@@ -1357,6 +1402,7 @@ func _refresh_settings_labels() -> void:
 		main.btn_audio_acoustics.text = "3D CABIN & DISTANCE ACOUSTICS: " + ("ON" if main.audio_acoustics_enabled else "OFF")
 	if main.btn_frame_limit != null:
 		main.btn_frame_limit.text = main._frame_limit_label()
+	refresh_screen_mode()
 	if main.btn_kb_steer_mode != null:
 		main.btn_kb_steer_mode.text = Loc.t("KEYBOARD STEERING: ", "РУЛЬ С КЛАВИАТУРЫ: ") + (Loc.t("FAST", "БЫСТРЫЙ") if main.kb_steer_fast else Loc.t("CLASSIC RoR", "КЛАССИКА RoR"))
 	if main.btn_radio_folder != null:

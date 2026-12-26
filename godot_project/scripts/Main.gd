@@ -103,6 +103,7 @@ const LIGHTING := preload("res://scripts/LightingController.gd")
 const CONFIGURATOR_UI_SCRIPT := preload("res://scripts/ConfiguratorUI.gd")
 const HUD_LAYOUT_EDITOR_SCRIPT := preload("res://scripts/HudLayoutEditor.gd")
 const SETTINGS_CFG_PATH := "user://rixof_settings.cfg"
+const SCREEN_MODE := preload("res://scripts/ScreenMode.gd")
 const COMPAT_REPORT_SCRIPT := preload("res://scripts/CompatReport.gd")
 const MECH_LAYOUT_SCRIPT := preload("res://scripts/MechanismLayout.gd")
 
@@ -5128,6 +5129,10 @@ func _menu_input(event: InputEvent) -> bool:
 	return true
 
 func _input(event: InputEvent) -> void:
+	if SCREEN_MODE.handle(event):
+		_settings_ui.refresh_screen_mode()
+		get_viewport().set_input_as_handled()
+		return
 	if world_saves.restoring:
 		return
 	if active_modal:

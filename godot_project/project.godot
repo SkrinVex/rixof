@@ -21,6 +21,10 @@ boot_splash/bg_color=Color(0.055, 0.067, 0.086, 1)
 boot_splash/fullsize=false
 boot_splash/use_filter=true
 
+[autoload]
+
+ScreenModeAtStart="*res://scripts/ScreenMode.gd"
+
 [display]
 
 window/size/viewport_width=1280
