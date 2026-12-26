@@ -128,6 +128,7 @@ func _run() -> void:
 	check(replay.active, "The replay opens")
 	var wrong := {}
 	var late := 0
+	var blinks := 0
 	var phases := {}
 	for look: Dictionary in moments:
 		replay.seek(look.at - replay._clip_start)
@@ -138,6 +139,14 @@ func _run() -> void:
 			late += 1
 			for part: String in ["dirt", "light", "beams", "spots", "emitters"]:
 				shown.erase(part)
+		# So may a blinker that switched since the last sample; but the next sample must have it.
+		elif shown.light.blinker_phase != look.light.blinker_phase:
+			replay.seek(look.at - replay._clip_start + 1.0 / sim.get_replay_info().rate)
+			if _look().light.blinker_phase == look.light.blinker_phase:
+				blinks += 1
+				for part: String in ["light", "dash", "emitters"]:
+					shown.erase(part)
+			replay.seek(look.at - replay._clip_start)
 		for part: String in shown:
 			if not _same(look[part], shown[part]):
 				wrong[part] = [look[part], shown[part]]
@@ -148,7 +157,7 @@ func _run() -> void:
 			wrong["clods"] = [look.clods, view._clods.size()]
 	for part: String in wrong:
 		print("  ", part, " ", str(wrong[part]).left(600))
-	check(wrong.is_empty() and late <= 2, "%d moments look the same in the replay" % moments.size())
+	check(wrong.is_empty() and late <= 2 and blinks <= 1, "%d moments look the same in the replay" % moments.size())
 	check(phases.size() == 2, "Hazards blink in it")
 	print("puffs ", moments.map(func(m: Dictionary) -> int: return m.puffs), " clods ", moments.map(func(m: Dictionary) -> int: return m.clods))
 	check(moments.any(func(m: Dictionary) -> bool: return m.clods > 5), "Mud was thrown up")

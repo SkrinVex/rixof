@@ -94,7 +94,7 @@ func car(title: String) -> void:
 	check(sim.get_broken_beam_count() == 0, "%s stands, %.0f kg, deformed %d" % [title, sim.get_total_mass_kg(), sim.get_deformed_beam_count()])
 	var parts := [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]
 	if title.begins_with("kurogane"):
-		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["hatch", 114, 32, 7, 8]]
+		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["hatch", 114, 12, 7, 8]]          # against the foot of its strut
 	var cabin := CABIN
 	if title.begins_with("kurogane_k250"):
 		cabin = CABIN_K250
