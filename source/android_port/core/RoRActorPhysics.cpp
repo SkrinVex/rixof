@@ -29,6 +29,18 @@
 using namespace Ogre;
 using namespace RoR;
 
+namespace {
+inline bool IsSoftNonAbrasiveGround(const ground_model_t* gm)
+{
+    return gm && (gm->winter_class != 0 || gm->fx_type == Collisions::FX_CLUMPY || gm->fx_type == Collisions::FX_NONE);
+}
+
+inline bool IsSparkingGround(const ground_model_t* gm)
+{
+    return !gm || (gm->fx_type == Collisions::FX_HARD && gm->winter_class == 0);
+}
+} // namespace
+
 
 void Actor::RecalculateNodeMasses()
 {
@@ -738,28 +750,36 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     n.nd_has_ground_contact = (gContact || mContact);
                     if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
                     {
-                        const float vSqC = n.Velocity.squaredLength();
-                        const bool wasDmg = n.nd_damaged;
-                        if (mContact && vSqC > 48.0f)
-                            n.nd_damaged = true;
-                        if (vSqC > 0.14f)
+                        const bool softGroundOnly = (!mContact && IsSoftNonAbrasiveGround(n.nd_last_collision_gm));
+                        if (!softGroundOnly)
                         {
-                            const float spd = approx_sqrt(vSqC);
-                            // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
-                            // heavy grind builds deep gouges & peeled paint!
-                            float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
-                            if (mContact && n.nd_scrape < 0.12f)
-                                scrAdd = std::max(scrAdd, 0.045f);
-                            if (scrAdd > 1e-5f)
+                            const float vSqC = n.Velocity.squaredLength();
+                            const bool wasDmg = n.nd_damaged;
+                            if (mContact && vSqC > 48.0f)
+                                n.nd_damaged = true;
+                            if (vSqC > 0.14f)
                             {
-                                n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
-                            }
-                            if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
-                            {
-                                const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
-                                ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                                const float spd = approx_sqrt(vSqC);
+                                // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
+                                // heavy grind builds deep gouges & peeled paint!
+                                float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
+                                if (mContact && n.nd_scrape < 0.12f)
+                                    scrAdd = std::max(scrAdd, 0.045f);
+                                if (scrAdd > 1e-5f)
+                                {
+                                    n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                                    const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                                    RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
+                                }
+                                const bool canSpark = mContact || IsSparkingGround(n.nd_last_collision_gm);
+                                const bool wantGlass = (!wasDmg && n.nd_damaged);
+                                const bool wantMetal = canSpark && (vSqC > 24.0f);
+                                const bool wantDebris = (mContact && vSqC > 7.5f);
+                                if ((wantMetal || wantDebris || wantGlass) && ar_spark_events.size() < 20)
+                                {
+                                    const uint8_t kind = wantGlass ? 2u : (wantMetal ? 0u : 1u);
+                                    ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                                }
                             }
                         }
                     }
@@ -858,28 +878,36 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     n.nd_has_ground_contact = (gContact || mContact);
                     if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
                     {
-                        const float vSqC = n.Velocity.squaredLength();
-                        const bool wasDmg = n.nd_damaged;
-                        if (mContact && vSqC > 48.0f)
-                            n.nd_damaged = true;
-                        if (vSqC > 0.14f)
+                        const bool softGroundOnly = (!mContact && IsSoftNonAbrasiveGround(n.nd_last_collision_gm));
+                        if (!softGroundOnly)
                         {
-                            const float spd = approx_sqrt(vSqC);
-                            // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
-                            // heavy grind builds deep gouges & peeled paint!
-                            float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
-                            if (mContact && n.nd_scrape < 0.12f)
-                                scrAdd = std::max(scrAdd, 0.045f);
-                            if (scrAdd > 1e-5f)
+                            const float vSqC = n.Velocity.squaredLength();
+                            const bool wasDmg = n.nd_damaged;
+                            if (mContact && vSqC > 48.0f)
+                                n.nd_damaged = true;
+                            if (vSqC > 0.14f)
                             {
-                                n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                                const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
-                                RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
-                            }
-                            if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
-                            {
-                                const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
-                                ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                                const float spd = approx_sqrt(vSqC);
+                                // Gentle wall brush (>= 1.4 km/h) reliably leaves light clearcoat marks right at contact;
+                                // heavy grind builds deep gouges & peeled paint!
+                                float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * m_step_dt, 0.0f, 0.10f);
+                                if (mContact && n.nd_scrape < 0.12f)
+                                    scrAdd = std::max(scrAdd, 0.045f);
+                                if (scrAdd > 1e-5f)
+                                {
+                                    n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                                    const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                                    RecordLocalScrape(static_cast<NodeNum_t>(nid), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
+                                }
+                                const bool canSpark = mContact || IsSparkingGround(n.nd_last_collision_gm);
+                                const bool wantGlass = (!wasDmg && n.nd_damaged);
+                                const bool wantMetal = canSpark && (vSqC > 24.0f);
+                                const bool wantDebris = (mContact && vSqC > 7.5f);
+                                if ((wantMetal || wantDebris || wantGlass) && ar_spark_events.size() < 20)
+                                {
+                                    const uint8_t kind = wantGlass ? 2u : (wantMetal ? 0u : 1u);
+                                    ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                                }
                             }
                         }
                     }
@@ -1018,23 +1046,31 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 n.nd_damaged = true;
             if (__builtin_expect(gContact || mContact, 0) && !n.nd_tyre_node && !n.nd_rim_node && !n.nd_cinecam_node)
             {
-                const float vSqC = n.Velocity.squaredLength();
-                if (vSqC > 0.14f)
+                const bool softGroundOnly = (!mContact && IsSoftNonAbrasiveGround(n.nd_last_collision_gm));
+                if (!softGroundOnly)
                 {
-                    const float spd = approx_sqrt(vSqC);
-                    float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * dt, 0.0f, 0.10f);
-                    if (mContact && n.nd_scrape < 0.12f)
-                        scrAdd = std::max(scrAdd, 0.045f);
-                    if (scrAdd > 1e-5f)
+                    const float vSqC = n.Velocity.squaredLength();
+                    if (vSqC > 0.14f)
                     {
-                        n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
-                        const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
-                        RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
-                    }
-                    if ((vSqC > 24.0f || (mContact && vSqC > 7.5f) || (!wasDmg && n.nd_damaged)) && ar_spark_events.size() < 20)
-                    {
-                        const uint8_t kind = (!wasDmg && n.nd_damaged) ? 2u : ((vSqC > 24.0f) ? 0u : 1u);
-                        ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                        const float spd = approx_sqrt(vSqC);
+                        float scrAdd = Math::Clamp((spd - 0.30f) * (mContact ? 7.2f : 2.6f) * dt, 0.0f, 0.10f);
+                        if (mContact && n.nd_scrape < 0.12f)
+                            scrAdd = std::max(scrAdd, 0.045f);
+                        if (scrAdd > 1e-5f)
+                        {
+                            n.nd_scrape = std::min(1.0f, n.nd_scrape + scrAdd);
+                            const float stampRad = Math::Clamp(0.22f + (spd - 1.0f) * 0.015f, 0.22f, 0.38f);
+                            RecordLocalScrape(static_cast<NodeNum_t>(i), n.AbsPosition, n.Velocity, scrAdd * 1.45f, stampRad);
+                        }
+                        const bool canSpark = mContact || IsSparkingGround(n.nd_last_collision_gm);
+                        const bool wantGlass = (!wasDmg && n.nd_damaged);
+                        const bool wantMetal = canSpark && (vSqC > 24.0f);
+                        const bool wantDebris = (mContact && vSqC > 7.5f);
+                        if ((wantMetal || wantDebris || wantGlass) && ar_spark_events.size() < 20)
+                        {
+                            const uint8_t kind = wantGlass ? 2u : (wantMetal ? 0u : 1u);
+                            ar_spark_events.push_back({n.AbsPosition, n.Velocity, Math::Clamp((spd - 2.4f) * 0.10f, 0.20f, 1.0f), kind});
+                        }
                     }
                 }
             }

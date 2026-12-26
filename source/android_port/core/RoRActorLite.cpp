@@ -1517,9 +1517,10 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
                 // Trigger sparks + minimal damage (hood pop, bumper detach, subtle bounded dent)
                 RecordLiteImpact(lp, wp, normal, impactSpeed);
             }
-            else if (vPt.squaredLength() > 28.0f && ar_spark_events.size() < 16)
+            else if (vPt.squaredLength() > 28.0f && ar_spark_events.size() < 16 &&
+                     (isHorizObstacle || !gm || (gm->fx_type == Collisions::FX_HARD && gm->winter_class == 0)))
             {
-                // High-speed scraping sparks
+                // High-speed scraping sparks (hard surfaces or obstacle walls only)
                 ar_spark_events.push_back({wp, vPt * 0.5f, 0.32f});
             }
         }

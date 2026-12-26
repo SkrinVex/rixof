@@ -324,9 +324,10 @@ static void test_deep_snow_field()
     assert(f.fresh(53.0f, 50.0f) == 0.0f);
     assert(f.left(150.0f, 150.0f) == 1.0f);
 
-    // A node moving through the fresh snow: slowed down, packs a rut, no hard contact yet.
+    // A tyre node moving through the fresh snow: slowed down, packs a rut, reports snow contact.
     node_t n;
     n.mass = 10.0f;
+    n.nd_tyre_node = true;
     n.AbsPosition = Vector3(150.0f, 10.0f + d0 * 0.7f, 150.0f);
     n.Velocity = Vector3(5.0f, 0.0f, 0.0f);
     n.Forces = Vector3::ZERO;
@@ -335,6 +336,18 @@ static void test_deep_snow_field()
     assert(n.Forces.x < 0.0f && std::fabs(n.Forces.y) < 1e-3f);
     assert(f.left(150.0f, 150.0f) < 0.75f && f.revision() != rev);
     assert(n.nd_last_collision_gm == coll.getGroundModelByString("snow"));
+    // A body/hub node moving through fresh snow: still gets drag & ploughing forces and packs a rut,
+    // but does NOT report hard ground contact (so snow never scratches paint or emits sparks).
+    node_t body;
+    body.mass = 10.0f;
+    body.nd_tyre_node = false;
+    body.AbsPosition = Vector3(170.0f, 10.0f + f.fresh(170.0f, 150.0f) * 0.7f, 150.0f);
+    body.Velocity = Vector3(8.0f, 0.0f, 0.0f);
+    body.Forces = Vector3::ZERO;
+    assert(!coll.groundCollisionFast(&body, PHYSICS_DT));
+    assert(body.Forces.x < 0.0f && std::fabs(body.Forces.y) < 1e-3f);
+    assert(f.left(170.0f, 150.0f) < 0.75f);
+    assert(body.nd_last_collision_gm == coll.getGroundModelByString("snow"));
     // Below the packed floor: solid ground pushes it back up.
     n.AbsPosition.y = 10.0f + d0 * SnowField::FLOOR - 0.02f;
     n.Velocity = Vector3::ZERO;

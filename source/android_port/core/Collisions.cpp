@@ -951,7 +951,7 @@ bool Collisions::queryPointCollision(
             hit = true;
             bestPen = pen;
             bestN = m_terrain->getNormalAt(pos.x, h, pos.z);
-            bestGm = resolveTerrainGroundModel(pos.x, pos.z);
+            bestGm = seasonal(resolveTerrainGroundModel(pos.x, pos.z));
         }
     }
 
@@ -1223,7 +1223,7 @@ bool Collisions::groundCollision(node_t* node, float dt)
                     }
                 }
                 node->nd_last_collision_gm = seasonal(resolveTerrainGroundModel(p.x, p.z));
-                soft = true;
+                soft = node->nd_tyre_node;   // the body does not get scratched or spark in loose snow
             }
             v = floorY;   // packed snow under it is solid ground
         }

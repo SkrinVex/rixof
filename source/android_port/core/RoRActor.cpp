@@ -2605,7 +2605,11 @@ void Actor::UpdateSurfaceScratches(float dtUpdate)
             continue;
 
         // 1. Sliding abrasion against asphalt, walls, guardrails, rocks, or another vehicle
-        if (n.nd_has_ground_contact || n.nd_has_mesh_contact)
+        const bool softGroundOnly = (!n.nd_has_mesh_contact && n.nd_last_collision_gm &&
+            (n.nd_last_collision_gm->winter_class != 0 ||
+             n.nd_last_collision_gm->fx_type == Collisions::FX_CLUMPY ||
+             n.nd_last_collision_gm->fx_type == Collisions::FX_NONE));
+        if ((n.nd_has_ground_contact || n.nd_has_mesh_contact) && !softGroundOnly)
         {
             const Vector3& slip = n.nd_last_collision_slip;
             const float slipLen = slip.length();
@@ -3022,10 +3026,27 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
                     needsBeamRefresh = true;
                 }
             }
-            // Rolling fast on a flat/bare rim throws realistic rim-scrape sparks!
+            // Rolling fast on a flat/bare rim throws realistic rim-scrape sparks on hard non-snow surfaces!
             if ((ar_wheel_shredded[wi] || ar_wheel_deflation[wi] > 0.80f) && speedMs > 6.5f && ar_spark_events.size() < 16)
             {
-                if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+                bool onHardSurface = false;
+                for (int k = 0; k < wh.wh_num_nodes && !onHardSurface; ++k)
+                {
+                    const node_t* nd = wh.wh_nodes[k];
+                    if (!nd || !(nd->nd_has_ground_contact || nd->nd_has_mesh_contact)) continue;
+                    const ground_model_t* gm = nd->nd_last_collision_gm;
+                    if (nd->nd_has_mesh_contact || !gm || (gm->fx_type == Collisions::FX_HARD && gm->winter_class == 0))
+                        onHardSurface = true;
+                }
+                for (int k = 0; k < wh.wh_num_rim_nodes && !onHardSurface; ++k)
+                {
+                    const node_t* nd = wh.wh_rim_nodes[k];
+                    if (!nd || !(nd->nd_has_ground_contact || nd->nd_has_mesh_contact)) continue;
+                    const ground_model_t* gm = nd->nd_last_collision_gm;
+                    if (nd->nd_has_mesh_contact || !gm || (gm->fx_type == Collisions::FX_HARD && gm->winter_class == 0))
+                        onHardSurface = true;
+                }
+                if (onHardSurface && wh.wh_axis_node_0 && wh.wh_axis_node_1)
                 {
                     Vector3 rimPos = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
                     rimPos.y -= std::max(0.12f, wh.wh_rim_radius * 0.90f);
