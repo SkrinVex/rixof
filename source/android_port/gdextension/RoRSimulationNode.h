@@ -236,7 +236,7 @@ public:
     void disassemble_vehicle();
     void explode_vehicle();
     double get_terrain_height_at(double x, double z) const;
-    double get_surface_height_at(double x, double z) const;
+    double get_surface_height_at(double x, double z, double max_y = 1000.0) const;
     bool set_vehicle_spawn_point(const Vector3& pos, double yaw_rad);
     bool teleport_active_vehicle(const Vector3& pos, double yaw_rad, bool reset_damage = false);
     bool move_active_vehicle(const Vector3& delta_pos, double delta_yaw_rad, bool level_upright = false);
@@ -348,6 +348,7 @@ public:
     int get_panel_open_mask_for(int actor_idx) const;
     int get_dash_lamps_for(int actor_idx) const;
     double clear_view_distance(const Vector3& from, const Vector3& dir, double max_dist, double radius) const;
+    Vector3 find_vehicle_exit_position(int actor_idx, double preferred_side_offset = 1.85) const;
     Dictionary step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt);
 
     // Inter-vehicle couplers (5th wheel, rear hitch, drawbar, road-train)

@@ -4506,7 +4506,7 @@ func _get_freecam_target() -> Dictionary:
 	for step_i in range(1, 30):
 		var d: float = 4.0 + float(step_i) * 2.5
 		var pt: Vector3 = origin + fwd * d
-		var surf_y: float = float(sim_node.get_surface_height_at(pt.x, pt.z))
+		var surf_y: float = float(sim_node.get_surface_height_at(pt.x, pt.z, pt.y + 0.35))
 		if pt.y <= surf_y + 0.15:
 			# Refine exact intersection with 5 binary-search steps
 			var lo: float = prev_d
@@ -4514,18 +4514,18 @@ func _get_freecam_target() -> Dictionary:
 			for _b in range(5):
 				var mid: float = (lo + hi) * 0.5
 				var mp: Vector3 = origin + fwd * mid
-				var my: float = float(sim_node.get_surface_height_at(mp.x, mp.z))
+				var my: float = float(sim_node.get_surface_height_at(mp.x, mp.z, mp.y + 0.35))
 				if mp.y <= my + 0.15:
 					hi = mid
 				else:
 					lo = mid
 			var hit: Vector3 = origin + fwd * hi
-			var hit_y: float = float(sim_node.get_surface_height_at(hit.x, hit.z))
+			var hit_y: float = float(sim_node.get_surface_height_at(hit.x, hit.z, hit.y + 0.35))
 			return {"pos": Vector3(hit.x, hit_y, hit.z), "yaw": target_yaw}
 		prev_d = d
 	# Fallback when looking horizontally/skyward: 12m ahead snapped onto ground
 	var fb: Vector3 = origin + fwd * 12.0
-	var fb_y: float = float(sim_node.get_surface_height_at(fb.x, fb.z))
+	var fb_y: float = float(sim_node.get_surface_height_at(fb.x, fb.z, origin.y + 0.5))
 	return {"pos": Vector3(fb.x, fb_y, fb.z), "yaw": target_yaw}
 
 func _enter_move_vehicle_mode() -> void:
@@ -4588,7 +4588,7 @@ func _step_freecam(delta: float) -> void:
 	var fwd := -basis.z
 	var right := basis.x
 	freecam_pos += (fwd * move_fwd + right * move_right + Vector3.UP * move_up) * (spd * delta)
-	var ground_y: float = float(sim_node.get_surface_height_at(freecam_pos.x, freecam_pos.z))
+	var ground_y: float = float(sim_node.get_terrain_height_at(freecam_pos.x, freecam_pos.z))
 	if freecam_pos.y < ground_y + 0.35:
 		freecam_pos.y = ground_y + 0.35
 
@@ -7489,18 +7489,10 @@ func enter_walk_mode() -> void:
 
 	var ai: int = sim_node.get_active_vehicle_index()
 	var cpos: Vector3 = sim_node.get_vehicle_position_for(ai)
-	var cfwd: Vector3 = sim_node.get_vehicle_direction().normalized()
-	if cfwd.length_squared() < 0.01:
-		cfwd = Vector3(-1, 0, 0)
-	var cright: Vector3 = cfwd.cross(Vector3.UP).normalized()
-	if cright.length_squared() < 0.01:
-		cright = Vector3(0, 0, -1)
 	var side_offset := 1.65 if (_pre_walk_camera_mode == View.COCKPIT or _pre_walk_camera_mode == View.DUMMY) else 2.05
-	var exit_pt: Vector3 = cpos - cright * side_offset
-	var gy: float = float(sim_node.get_surface_height_at(exit_pt.x, exit_pt.z))
 	_walk_nearest_car_idx = -1
 	_walk_nearest_car_dist = 999.0
-	walk_pos = Vector3(exit_pt.x, gy + 0.02, exit_pt.z)
+	walk_pos = sim_node.find_vehicle_exit_position(ai, side_offset)
 	walk_vel = Vector3.ZERO
 	walk_grounded = true
 	walk_sprint = false

@@ -42,8 +42,8 @@ static func make(skin: Dictionary, parent: Node, camera: Camera3D, sim: Object) 
 	b.skin = skin
 	b.skin_id = skin.id
 	b.view_camera = camera
-	b.ground = func(x: float, z: float) -> float:
-		return NAN if sim.is_step_running() else float(sim.get_surface_height_at(x, z))      # never wait for the physics
+	b.ground = func(x: float, z: float, max_y: float = 1000.0) -> float:
+		return NAN if sim.is_step_running() else float(sim.get_surface_height_at(x, z, max_y))      # never wait for the physics
 	parent.add_child(b)
 	return b
 

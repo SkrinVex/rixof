@@ -217,7 +217,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("disassemble_vehicle"), &RoRSimulationNode::disassemble_vehicle);
     ClassDB::bind_method(D_METHOD("explode_vehicle"), &RoRSimulationNode::explode_vehicle);
     ClassDB::bind_method(D_METHOD("get_terrain_height_at", "x", "z"), &RoRSimulationNode::get_terrain_height_at);
-    ClassDB::bind_method(D_METHOD("get_surface_height_at", "x", "z"), &RoRSimulationNode::get_surface_height_at);
+    ClassDB::bind_method(D_METHOD("get_surface_height_at", "x", "z", "max_y"), &RoRSimulationNode::get_surface_height_at, DEFVAL(1000.0));
     ClassDB::bind_method(D_METHOD("set_vehicle_spawn_point", "pos", "yaw_rad"), &RoRSimulationNode::set_vehicle_spawn_point);
     ClassDB::bind_method(D_METHOD("teleport_active_vehicle", "pos", "yaw_rad", "reset_damage"), &RoRSimulationNode::teleport_active_vehicle, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("move_active_vehicle", "delta_pos", "delta_yaw_rad", "level_upright"), &RoRSimulationNode::move_active_vehicle, DEFVAL(false));
@@ -329,6 +329,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_panel_open_mask_for", "actor_idx", "mask"), &RoRSimulationNode::set_panel_open_mask_for);
     ClassDB::bind_method(D_METHOD("get_panel_open_mask_for", "actor_idx"), &RoRSimulationNode::get_panel_open_mask_for);
     ClassDB::bind_method(D_METHOD("clear_view_distance", "from", "dir", "max_dist", "radius"), &RoRSimulationNode::clear_view_distance);
+    ClassDB::bind_method(D_METHOD("find_vehicle_exit_position", "actor_idx", "preferred_side_offset"), &RoRSimulationNode::find_vehicle_exit_position, DEFVAL(1.85));
     ClassDB::bind_method(D_METHOD("step_walker", "pos", "vel", "move_dir", "jump_req", "dt"), &RoRSimulationNode::step_walker);
     ClassDB::bind_method(D_METHOD("get_coupler_infos"), &RoRSimulationNode::get_coupler_infos);
     ClassDB::bind_method(D_METHOD("get_tie_status_for", "actor_idx"), &RoRSimulationNode::get_tie_status_for);
@@ -2030,10 +2031,10 @@ double RoRSimulationNode::get_terrain_height_at(double x, double z) const
     return m_world.GetTerrainHeightAt(static_cast<float>(x), static_cast<float>(z));
 }
 
-double RoRSimulationNode::get_surface_height_at(double x, double z) const
+double RoRSimulationNode::get_surface_height_at(double x, double z, double max_y) const
 {
     sync_step();
-    return static_cast<double>(m_world.GetSurfaceHeightAt(static_cast<float>(x), static_cast<float>(z)));
+    return static_cast<double>(m_world.GetSurfaceHeightAt(static_cast<float>(x), static_cast<float>(z), static_cast<float>(max_y)));
 }
 
 bool RoRSimulationNode::set_vehicle_spawn_point(const Vector3& pos, double yaw_rad)
@@ -4830,6 +4831,181 @@ double RoRSimulationNode::clear_view_distance(const Vector3& from, const Vector3
         if (t >= end)
             return end;
     }
+}
+
+Vector3 RoRSimulationNode::find_vehicle_exit_position(int actor_idx, double preferred_side_offset) const
+{
+    sync_step();
+    const auto* actor = (actor_idx >= 0) ? m_world.GetActorAt(actor_idx) : m_world.GetActor();
+    if (!actor)
+        return Vector3();
+
+    const Ogre::Vector3 center = actor->GetPosition();
+    Ogre::Vector3 fwd = actor->GetDirection();
+    fwd.y = 0.0f;
+    if (fwd.squaredLength() < 1e-4f)
+        fwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
+    else
+        fwd.normalise();
+    Ogre::Vector3 right = fwd.crossProduct(Ogre::Vector3::UNIT_Y);
+    if (right.squaredLength() < 1e-4f)
+        right = Ogre::Vector3(0.0f, 0.0f, -1.0f);
+    else
+        right.normalise();
+
+    float minY = 1e9f;
+    float minR = 0.0f, maxR = 0.0f, minF = 0.0f, maxF = 0.0f;
+    bool hasNode = false;
+    for (int i = 0; i < actor->ar_num_nodes; ++i)
+    {
+        const auto& n = actor->ar_nodes[i];
+        if (n.nd_cinecam_node)
+            continue;
+        hasNode = true;
+        if (n.AbsPosition.y < minY)
+            minY = n.AbsPosition.y;
+        const Ogre::Vector3 rel = n.AbsPosition - center;
+        const float rProj = rel.x * right.x + rel.z * right.z;
+        const float fProj = rel.x * fwd.x + rel.z * fwd.z;
+        if (rProj < minR) minR = rProj;
+        if (rProj > maxR) maxR = rProj;
+        if (fProj < minF) minF = fProj;
+        if (fProj > maxF) maxF = fProj;
+    }
+
+    const float vehBottomY = hasNode ? minY : (center.y - 0.80f);
+    const float leftExt = std::clamp(-minR, 0.55f, 1.85f);
+    const float rightExt = std::clamp(maxR, 0.55f, 1.85f);
+    const float frontExt = std::clamp(maxF, 1.20f, 4.50f);
+    const float backExt = std::clamp(-minF, 1.20f, 4.50f);
+
+    const float pref = std::clamp(static_cast<float>(preferred_side_offset), 1.10f, 2.80f);
+    const float dLeftTight = leftExt + 0.50f;
+    const float dLeftPref = std::max(dLeftTight, pref);
+    const float dLeftWide = dLeftPref + 0.55f;
+    const float dRightTight = rightExt + 0.50f;
+    const float dRightPref = std::max(dRightTight, pref);
+    const float dRightWide = dRightPref + 0.55f;
+
+    const auto* cols = m_world.GetCollisions();
+    auto resolveGroundY = [&](float x, float z) -> float {
+        float gy = m_world.GetTerrainHeightAt(x, z);
+        if (cols)
+        {
+            // Cast downward from waist/chest level relative to vehicle bottom so canopy/garage roofs overhead are never picked.
+            const float rayStartY = std::max(vehBottomY + 1.45f, gy + 0.45f);
+            float hitDist = 3.5f;
+            Ogre::Vector3 hitN = Ogre::Vector3::UNIT_Y;
+            RoR::ground_model_t* hitGm = nullptr;
+            if (cols->raycastDown(Ogre::Vector3(x, rayStartY, z), Ogre::Vector3(0.0f, -1.0f, 0.0f), 3.5f, hitDist, hitN, hitGm))
+            {
+                const float surfY = rayStartY - hitDist;
+                if (hitN.y > 0.45f && surfY <= vehBottomY + 1.10f && surfY > gy)
+                    gy = surfY;
+            }
+            if (cols->snowField().active())
+            {
+                const float terrY = m_world.GetTerrainHeightAt(x, z);
+                float sg, sFresh, sTop, sFloor;
+                if (gy <= terrY + 0.05f && cols->snowAt(x, z, sg, sFresh, sTop, sFloor))
+                {
+                    const float footY = sg + (sFresh - sg) * 0.45f;
+                    gy = std::max(gy, std::min(footY, sTop));
+                }
+            }
+        }
+        return gy;
+    };
+
+    const int nAct = m_world.GetActorCount();
+    auto isCandidateFree = [&](const Ogre::Vector3& candXZ, float gy) -> bool {
+        if (std::fabs(gy - vehBottomY) > 1.35f)
+            return false;
+        if (cols)
+        {
+            const float probes[3][2] = {{0.55f, 0.34f}, {1.05f, 0.34f}, {1.58f, 0.30f}};
+            for (const auto& pr : probes)
+            {
+                Ogre::Vector3 n;
+                float pen = 0.0f;
+                RoR::ground_model_t* gm = nullptr;
+                if (cols->queryPointCollision(Ogre::Vector3(candXZ.x, gy + pr[0], candXZ.z), pr[1], n, pen, gm))
+                {
+                    if (pen > 0.04f && !(pr[0] < 0.70f && n.y > 0.65f))
+                        return false;
+                }
+            }
+            // Reject spots separated from the vehicle by a solid wall/fence/post.
+            const float fracs[3] = {0.48f, 0.68f, 0.86f};
+            for (float f : fracs)
+            {
+                const float px = center.x + (candXZ.x - center.x) * f;
+                const float pz = center.z + (candXZ.z - center.z) * f;
+                Ogre::Vector3 n;
+                float pen = 0.0f;
+                RoR::ground_model_t* gm = nullptr;
+                if (cols->queryPointCollision(Ogre::Vector3(px, gy + 1.05f, pz), 0.22f, n, pen, gm))
+                {
+                    if (std::fabs(n.y) < 0.60f && pen > 0.05f)
+                        return false;
+                }
+            }
+        }
+        // Reject spots overlapping any vehicle (including own car or adjacent cars).
+        for (int ai = 0; ai < nAct; ++ai)
+        {
+            const auto* act = m_world.GetActorAt(ai);
+            if (!act || act->ar_num_nodes <= 0)
+                continue;
+            const auto& bmin = act->ar_bounding_box.getMinimum();
+            const auto& bmax = act->ar_bounding_box.getMaximum();
+            if (candXZ.x < bmin.x - 0.45f || candXZ.x > bmax.x + 0.45f ||
+                candXZ.z < bmin.z - 0.45f || candXZ.z > bmax.z + 0.45f ||
+                gy + 1.75f < bmin.y || gy + 0.15f > bmax.y)
+                continue;
+            for (int ni = 0; ni < act->ar_num_nodes; ++ni)
+            {
+                const auto& nd = act->ar_nodes[ni];
+                if (nd.nd_cinecam_node)
+                    continue;
+                if (nd.AbsPosition.y < gy + 0.15f || nd.AbsPosition.y > gy + 1.75f)
+                    continue;
+                const float dx = candXZ.x - nd.AbsPosition.x;
+                const float dz = candXZ.z - nd.AbsPosition.z;
+                if (dx * dx + dz * dz < 0.45f * 0.45f)
+                    return false;
+            }
+        }
+        return true;
+    };
+
+    const float candidates[][2] = {
+        {-dLeftPref,  0.0f},
+        {-dLeftTight, 0.0f},
+        {-dLeftPref, -0.80f},
+        {-dLeftPref,  0.80f},
+        {-dLeftWide,  0.0f},
+        { dRightPref,  0.0f},
+        { dRightTight, 0.0f},
+        { dRightPref, -0.80f},
+        { dRightPref,  0.80f},
+        { dRightWide,  0.0f},
+        { 0.0f, -(backExt + 0.85f)},
+        { 0.0f,  (frontExt + 0.85f)}
+    };
+
+    for (const auto& c : candidates)
+    {
+        const Ogre::Vector3 candXZ = center + right * c[0] + fwd * c[1];
+        const float gy = resolveGroundY(candXZ.x, candXZ.z);
+        if (isCandidateFree(candXZ, gy))
+            return Vector3(candXZ.x, gy + 0.02f, candXZ.z);
+    }
+
+    // Fallback: primary driver side grounded relative to vehicle height (never roof above).
+    const Ogre::Vector3 fb = center - right * dLeftPref;
+    const float fbY = resolveGroundY(fb.x, fb.z);
+    return Vector3(fb.x, fbY + 0.02f, fb.z);
 }
 
 Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel, const Vector3& move_dir, bool jump_req, double dt)

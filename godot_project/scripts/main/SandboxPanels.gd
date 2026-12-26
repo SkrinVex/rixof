@@ -122,7 +122,7 @@ func _build_sandbox_overlays() -> void:
 		# Teleport active vehicle directly to current Free Cam position & look heading WITHOUT repairing damage!
 		var fwd_v: Vector3 = -main.camera.global_transform.basis.z
 		var cam_yaw: float = atan2(fwd_v.z, -fwd_v.x)
-		var surf_y: float = float(main.sim_node.get_surface_height_at(main.freecam_pos.x, main.freecam_pos.z))
+		var surf_y: float = float(main.sim_node.get_surface_height_at(main.freecam_pos.x, main.freecam_pos.z, main.freecam_pos.y + 0.5))
 		var drop_y: float = maxf(main.freecam_pos.y - 0.85, surf_y)
 		main.sim_node.teleport_active_vehicle(Vector3(main.freecam_pos.x, drop_y, main.freecam_pos.z), cam_yaw, false)
 		main._update_all_vehicle_visuals()

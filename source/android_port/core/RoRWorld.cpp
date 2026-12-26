@@ -1170,7 +1170,7 @@ bool RoRWorld::SetActiveVehicleSpawnPoint(const Vector3& worldPos, float yawRad)
     auto* a = GetActor();
     if (!a || m_active_actor_idx < 0 || m_active_actor_idx >= static_cast<int>(m_actor_spawn_positions.size()))
         return false;
-    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 4.0f);
+    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 1.5f);
     const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
     const Quaternion q(Radian(yawRad), Vector3::UNIT_Y);
     const Vector3 sp = a->ComputeSpawnPosForTarget(targetGround, q);
@@ -1191,7 +1191,7 @@ bool RoRWorld::TeleportActiveVehicle(const Vector3& worldPos, float yawRad, bool
     ClearHookLocksForActor(m_active_actor_idx, false);
     ClearTethersForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
-    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 4.0f);
+    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 1.5f);
     const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
     a->TeleportTo(targetGround, yawRad, resetDamage);
     ResetDummiesForActor(m_active_actor_idx);

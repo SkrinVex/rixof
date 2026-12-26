@@ -684,7 +684,7 @@ func _place_camera() -> void:
 		main.camera.fov = 60.0
 	var basis := Basis.from_euler(Vector3(_rotation.x, _rotation.y, 0.0))
 	var pos := main.camera.global_position if free else _center + basis.z * _distance
-	pos.y = maxf(pos.y, main.sim_node.get_surface_height_at(pos.x, pos.z) + 0.3)
+	pos.y = maxf(pos.y, main.sim_node.get_terrain_height_at(pos.x, pos.z) + 0.3)
 	main.camera.global_transform = Transform3D(basis, pos)
 
 

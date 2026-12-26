@@ -141,11 +141,11 @@ func _feel_ground(dt: float, pos: Vector3, grounded: bool) -> void:
 		var ahead := Vector3(-sin(_body_yaw), 0.0, -cos(_body_yaw)) * 0.12
 		var ok := grounded and ground.is_valid()
 		if ok:      # on a roof or a bridge the ground below says nothing about the feet
-			var here := float(ground.call(pos.x, pos.z))
+			var here := float(ground.call(pos.x, pos.z, pos.y + 0.75))
 			ok = is_nan(here) or absf(here - pos.y) < 0.25      # nan: cannot be read right now, keep the last one
 		for s: String in ["L", "R"]:
 			var at := pos - side * (1.0 if s == "L" else -1.0) + ahead * 0.5
-			var h := float(ground.call(at.x, at.z)) - pos.y if ok else 0.0
+			var h := float(ground.call(at.x, at.z, pos.y + 0.75)) - pos.y if ok else 0.0
 			if not is_nan(h):
 				_slope_goal[s] = h if absf(h) < 0.35 else 0.0
 	for s: String in ["L", "R"]:
