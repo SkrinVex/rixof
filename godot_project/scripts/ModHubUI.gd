@@ -227,14 +227,15 @@ func _build_ui() -> void:
 	root_vb.add_child(hdr)
 
 	var accent_bar := ColorRect.new()
-	accent_bar.custom_minimum_size = Vector2(5, 32)
-	accent_bar.color = COL_ACCENT
+	accent_bar.custom_minimum_size = Vector2(4, 24)
+	accent_bar.visible = false
 	hdr.add_child(accent_bar)
 
 	var title_lbl := Label.new()
 	title_lbl.text = "MOD HUB"
-	title_lbl.add_theme_font_size_override("font_size", 22)
-	title_lbl.add_theme_color_override("font_color", COL_TEXT)
+	title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 24)
+	title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	hdr.add_child(title_lbl)
 
 	# 4 main section tabs
@@ -447,6 +448,7 @@ func _build_ui() -> void:
 	sort_option = OptionButton.new()
 	sort_option.name = "ModHubSortOption"
 	sort_option.custom_minimum_size = Vector2(180, 42)
+	RixofUI.style_option_button(sort_option, 12)
 	sort_option.add_item(Loc.rf("По популярности"), 0)
 	sort_option.add_item(Loc.rf("Сначала новые"), 1)
 	sort_option.add_item(Loc.rf("По названию"), 2)
@@ -1606,11 +1608,22 @@ static func _fmt_bytes(b: int) -> String:
 	return Loc.rf("%.1f МБ") % (float(b) / 1048576.0)
 
 static func _apply_panel_style(p: PanelContainer, bg: Color, _border: Color, rad: int, px: int, py: int, _bw: int = 0) -> void:
-	p.add_theme_stylebox_override("panel", RixofUI.box(bg, clampi(rad, 0, 2), px, px, py, py))
+	var r := 16 if (rad > 0 and rad <= 3) else clampi(rad, 0, 24)
+	var use_bg := bg
+	if bg.is_equal_approx(COL_BG):
+		use_bg = RixofUI.graphite(0.96)
+	elif bg.is_equal_approx(COL_CARD):
+		use_bg = RixofUI.card(0.98)
+	elif bg.is_equal_approx(COL_CARD_SUB):
+		use_bg = RixofUI.asphalt(0.96)
+	p.add_theme_stylebox_override("panel", RixofUI.box(use_bg, r, px, px, py, py))
 
-static func _style_btn(b: Button, bg: Color, hov: Color, rad: int = 2) -> void:
+static func _style_btn(b: Button, bg: Color, hov: Color, rad: int = 12) -> void:
+	var r := 12 if (rad > 0 and rad <= 3) else clampi(rad, 0, 22)
 	var is_accent := (bg.r > 0.85 and bg.g > 0.45 and bg.b < 0.20)
-	RixofUI.style_button(b, bg, hov, clampi(rad, 0, 2), 12, 6, is_accent)
+	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.card(0.96) if (bg.is_equal_approx(COL_NEUTRAL) or bg.is_equal_approx(COL_CARD)) else bg)
+	var use_hov := RixofUI.COL_ACCENT_HOVER if is_accent else (RixofUI.COL_ASPHALT_HOVER if hov.is_equal_approx(COL_NEUTRAL_H) else hov)
+	RixofUI.style_button(b, use_bg, use_hov, r, 14, 8, is_accent)
 
 func _load_config_thumbnail(target: TextureRect, cfg: Dictionary, mod: Dictionary) -> void:
 	if client == null or not is_instance_valid(target):

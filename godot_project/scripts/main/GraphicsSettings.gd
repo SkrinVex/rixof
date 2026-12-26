@@ -131,6 +131,9 @@ func _load_persistent_settings() -> void:
 		main.hud_minimal_gauges = bool(cfg.get_value("hud", "minimal_gauges", true))
 		if main.gauge_cluster != null:
 			main.gauge_cluster.minimal_mode = main.hud_minimal_gauges
+		main.ui_theme_id = str(cfg.get_value("ui", "theme_id", "graphite"))
+		main.ui_theme_chosen = bool(cfg.get_value("ui", "theme_chosen", false))
+		RixofUI.apply_theme(main.ui_theme_id)
 		main.developer_mode = bool(cfg.get_value("mods", "developer_mode", false))
 		var saved_url := str(cfg.get_value("mods", "api_base_url", "https://repo-rixof.nyxora.top")).strip_edges().trim_suffix("/")
 		if saved_url.is_empty() or saved_url == "https://mods.skrinvex.com":
@@ -217,6 +220,8 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "gauge_zoom", main.gauge_zoom)
 	cfg.set_value("hud", "edge_margin", main.hud_edge_margin)
 	cfg.set_value("hud", "minimal_gauges", main.hud_minimal_gauges)
+	cfg.set_value("ui", "theme_id", main.ui_theme_id)
+	cfg.set_value("ui", "theme_chosen", main.ui_theme_chosen)
 	if cfg.has_section("hud_layout"):
 		cfg.erase_section("hud_layout")
 	for item_id in main.hud_custom_layout.keys():

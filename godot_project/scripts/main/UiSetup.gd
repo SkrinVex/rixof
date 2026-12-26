@@ -149,11 +149,11 @@ func _apply_safe_area_and_theme() -> void:
 	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnSettings"), false)
 	RixofUI.style_sidebar_item(main.get_node("UILayer/MainMenuPanel/VBox/BtnExit"), true)
 
-	RixofUI.style_accent_button(main.btn_map_load, 2)
-	main._style_button(main.btn_map_back, neutral, neutral_h, 2)
-	RixofUI.style_accent_button(main.btn_vehicle_spawn_new, 2)
-	main._style_button(main.btn_vehicle_replace, neutral, neutral_h, 2)
-	main._style_button(main.btn_vehicle_back, neutral, neutral_h, 2)
+	RixofUI.style_accent_button(main.btn_map_load, 14)
+	main._style_button(main.btn_map_back, neutral, neutral_h, 12)
+	RixofUI.style_accent_button(main.btn_vehicle_spawn_new, 14)
+	main._style_button(main.btn_vehicle_replace, neutral, neutral_h, 12)
+	main._style_button(main.btn_vehicle_back, neutral, neutral_h, 12)
 
 	for b in [
 		main.btn_tab_gameplay, main.btn_tab_graphics, main.btn_tab_audio, main.btn_tab_gamepad,
@@ -164,21 +164,25 @@ func _apply_safe_area_and_theme() -> void:
 		main.btn_gp_layout, main.btn_gp_autohide, main.btn_gp_rumble,
 		main.settings_back_btn
 	]:
-		main._style_button(b, neutral, neutral_h, 2)
-	RixofUI.style_accent_button(main.get_node("UILayer/PausePanel/VBox/BtnResume"), 2)
+		main._style_button(b, neutral, neutral_h, 12)
+	RixofUI.style_accent_button(main.get_node("UILayer/PausePanel/VBox/BtnResume"), 14)
 	for b in [
 		main.get_node("UILayer/PausePanel/VBox/BtnPauseReset"),
 		main.get_node("UILayer/PausePanel/VBox/BtnPauseVehicles"),
 		main.get_node("UILayer/PausePanel/VBox/BtnPauseMaps"),
 		main.get_node("UILayer/PausePanel/VBox/BtnPauseSettings"),
 	]:
-		main._style_button(b, neutral, neutral_h, 2)
-	RixofUI.style_danger_button(main.get_node("UILayer/PausePanel/VBox/BtnPauseMenu"), 2)
+		main._style_button(b, neutral, neutral_h, 12)
+	RixofUI.style_danger_button(main.get_node("UILayer/PausePanel/VBox/BtnPauseMenu"), 12)
 
-	# Monolithic right-docked TopBar buttons + thin low-alpha vertical dividers
+	# Minimalist right-docked TopBar capsule: keep ONLY essential quick actions visible!
+	# Secondary tools (Signals/Lights, SlowMo, FM Radio, Traffic, Main Menu) live 1 tap away in Radial Menu / Pause.
 	main._style_topbar_btn(main.radial_btn, false, true)
 	for b in [main.cam_btn, main.switch_car_btn, main.slowmo_btn, main.signals_btn, main.reset_btn, main.pause_btn, main.menu_btn]:
 		main._style_topbar_btn(b, false, false)
+	main.signals_btn.visible = false
+	main.menu_btn.visible = false
+	main.slowmo_btn.visible = (main.physics_frozen or main.time_scale < 0.99)
 	main._rebuild_topbar_separators()
 	for b in [
 		main.get_node("UILayer/HUDRoot/SlowMoDropdown/VBox/Presets/Btn01"),

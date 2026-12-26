@@ -129,8 +129,7 @@ func build_global_ui(ui_layer: CanvasLayer) -> void:
 	drawer_panel.set_anchors_preset(Control.PRESET_CENTER)
 	drawer_panel.offset_left = -360.0; drawer_panel.offset_right = 360.0
 	drawer_panel.offset_top = -230.0; drawer_panel.offset_bottom = 230.0
-	drawer_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.94), 2, 20, 20, 16, 16))
-	RixofUI.add_edge_accent(drawer_panel, "top", RixofUI.COL_ACCENT, 3.0)
+	drawer_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 22, 22, 18, 18))
 	indicator_root.add_child(drawer_panel)
 
 	var vb := VBoxContainer.new()

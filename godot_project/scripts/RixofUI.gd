@@ -1,27 +1,166 @@
 extends RefCounted
 class_name RixofUI
 
-# Centralized Industrial Technical Auto-Sim Design System for Rixof.
-# Strict rules:
-#   - Palette: Deep Graphite (#14161A), Dark Asphalt (#1E2228), Amber-Orange (#FF9500),
-#              Primary Text (#F2F4F8), Secondary Text (#8E96A0), Signal Red (#E53935).
-#   - ZERO perimeter borders on any StyleBoxFlat (border_width_* == 0 everywhere).
-#   - Minimal corner radius strictly in [0, 3] px.
-#   - Monospace / tabular font for all numeric telemetry & HUD counters.
+# Centralized Matte Pill Design System & Theme Engine for Rixof.
+# Rules:
+#   - Matte opaque surfaces (ZERO glass/blur borders; border_width_* == 0 everywhere).
+#   - Clean rounded pills & cards (Manrope UI typography + NotoSansMono telemetry).
+#   - Dynamic runtime UI themes: Graphite (default), OLED Black (Velora), Cobalt, Emerald, Crimson, Rally Sand.
 
-const COL_GRAPHITE := Color(0.0784, 0.0863, 0.1020, 1.0)         # #14161A
-const COL_ASPHALT := Color(0.1176, 0.1333, 0.1569, 1.0)          # #1E2228
-const COL_ASPHALT_HOVER := Color(0.1647, 0.1843, 0.2157, 1.0)    # #2A2F37
-const COL_ASPHALT_PRESSED := Color(0.0980, 0.1098, 0.1294, 1.0)  # #191C21
-const COL_ACCENT := Color(1.0, 0.5843, 0.0, 1.0)                 # #FF9500
-const COL_ACCENT_HOVER := Color(1.0, 0.6667, 0.1804, 1.0)        # #FFAA2E
-const COL_ACCENT_PRESSED := Color(0.8471, 0.4902, 0.0, 1.0)      # #D87D00
-const COL_TEXT := Color(0.9490, 0.9569, 0.9725, 1.0)             # #F2F4F8
-const COL_TEXT_DARK := Color(0.0784, 0.0863, 0.1020, 1.0)        # #14161A (high contrast on amber)
-const COL_TEXT_MUTED := Color(0.5569, 0.5882, 0.6275, 1.0)       # #8E96A0
-const COL_RED := Color(0.8980, 0.2235, 0.2078, 1.0)              # #E53935
-const COL_RED_HOVER := Color(0.9569, 0.2980, 0.2784, 1.0)
-const COL_DIVIDER := Color(0.9490, 0.9569, 0.9725, 0.10)
+static var current_theme_id: String = "graphite"
+
+static var COL_GRAPHITE: Color = Color(0.0784, 0.0863, 0.1020, 1.0)         # #14161A
+static var COL_ASPHALT: Color = Color(0.1176, 0.1333, 0.1569, 1.0)          # #1E2228
+static var COL_CARD: Color = Color(0.1412, 0.1529, 0.1804, 1.0)             # #24272E
+static var COL_ASPHALT_HOVER: Color = Color(0.1647, 0.1843, 0.2157, 1.0)    # #2A2F37
+static var COL_ASPHALT_PRESSED: Color = Color(0.0980, 0.1098, 0.1294, 1.0)  # #191C21
+static var COL_ACCENT: Color = Color(1.0, 0.5843, 0.0, 1.0)                 # #FF9500
+static var COL_ACCENT_HOVER: Color = Color(1.0, 0.6667, 0.1804, 1.0)        # #FFAA2E
+static var COL_ACCENT_PRESSED: Color = Color(0.8471, 0.4902, 0.0, 1.0)      # #D87D00
+static var COL_TEXT: Color = Color(0.9490, 0.9569, 0.9725, 1.0)             # #F2F4F8
+static var COL_TEXT_DARK: Color = Color(0.0784, 0.0863, 0.1020, 1.0)        # #14161A
+static var COL_TEXT_MUTED: Color = Color(0.5569, 0.5882, 0.6275, 1.0)       # #8E96A0
+static var COL_RED: Color = Color(0.8980, 0.2235, 0.2078, 1.0)              # #E53935
+static var COL_RED_HOVER: Color = Color(0.9569, 0.2980, 0.2784, 1.0)
+static var COL_DIVIDER: Color = Color(0.9490, 0.9569, 0.9725, 0.10)
+
+const THEMES: Array = [
+	{
+		"id": "graphite",
+		"name_en": "Graphite",
+		"name_ru": "Графит",
+		"desc_en": "Matte grey & Rixof amber",
+		"desc_ru": "Фирменный серый и янтарь",
+		"graphite": Color(0.0784, 0.0863, 0.1020, 1.0),
+		"asphalt": Color(0.1176, 0.1333, 0.1569, 1.0),
+		"card": Color(0.1412, 0.1529, 0.1804, 1.0),
+		"asphalt_hover": Color(0.1647, 0.1843, 0.2157, 1.0),
+		"asphalt_pressed": Color(0.0980, 0.1098, 0.1294, 1.0),
+		"accent": Color(1.0, 0.5843, 0.0, 1.0),
+		"accent_hover": Color(1.0, 0.6667, 0.1804, 1.0),
+		"accent_pressed": Color(0.8471, 0.4902, 0.0, 1.0),
+		"text": Color(0.9490, 0.9569, 0.9725, 1.0),
+		"text_dark": Color(0.0784, 0.0863, 0.1020, 1.0),
+		"text_muted": Color(0.5569, 0.5882, 0.6275, 1.0),
+	},
+	{
+		"id": "obsidian",
+		"name_en": "OLED Black",
+		"name_ru": "Чёрный OLED",
+		"desc_en": "Pure pitch-black & gold",
+		"desc_ru": "Глубокий чёрный и золото",
+		"graphite": Color(0.0314, 0.0353, 0.0431, 1.0),
+		"asphalt": Color(0.0706, 0.0784, 0.0902, 1.0),
+		"card": Color(0.0941, 0.1020, 0.1176, 1.0),
+		"asphalt_hover": Color(0.1373, 0.1490, 0.1686, 1.0),
+		"asphalt_pressed": Color(0.0471, 0.0510, 0.0627, 1.0),
+		"accent": Color(1.0, 0.6863, 0.2627, 1.0),
+		"accent_hover": Color(1.0, 0.7529, 0.4000, 1.0),
+		"accent_pressed": Color(0.8627, 0.5608, 0.1412, 1.0),
+		"text": Color(0.9569, 0.9608, 0.9725, 1.0),
+		"text_dark": Color(0.0392, 0.0431, 0.0510, 1.0),
+		"text_muted": Color(0.5569, 0.5725, 0.6078, 1.0),
+	},
+	{
+		"id": "cobalt",
+		"name_en": "Cobalt",
+		"name_ru": "Кобальт",
+		"desc_en": "Cool slate & cobalt blue",
+		"desc_ru": "Холодный сланец и синий",
+		"graphite": Color(0.0627, 0.0784, 0.1098, 1.0),
+		"asphalt": Color(0.0980, 0.1255, 0.1765, 1.0),
+		"card": Color(0.1176, 0.1490, 0.2118, 1.0),
+		"asphalt_hover": Color(0.1490, 0.1922, 0.2667, 1.0),
+		"asphalt_pressed": Color(0.0745, 0.0980, 0.1373, 1.0),
+		"accent": Color(0.2314, 0.5098, 0.9647, 1.0),
+		"accent_hover": Color(0.3765, 0.6471, 0.9804, 1.0),
+		"accent_pressed": Color(0.1451, 0.3882, 0.9216, 1.0),
+		"text": Color(0.9451, 0.9608, 0.9804, 1.0),
+		"text_dark": Color(0.0431, 0.0667, 0.1098, 1.0),
+		"text_muted": Color(0.5412, 0.6000, 0.6902, 1.0),
+	},
+	{
+		"id": "emerald",
+		"name_en": "Emerald",
+		"name_ru": "Изумруд",
+		"desc_en": "Deep pine & emerald",
+		"desc_ru": "Тёмная хвоя и изумруд",
+		"graphite": Color(0.0588, 0.0863, 0.0784, 1.0),
+		"asphalt": Color(0.0902, 0.1333, 0.1216, 1.0),
+		"card": Color(0.1098, 0.1608, 0.1451, 1.0),
+		"asphalt_hover": Color(0.1373, 0.2000, 0.1804, 1.0),
+		"asphalt_pressed": Color(0.0706, 0.1059, 0.0941, 1.0),
+		"accent": Color(0.0627, 0.7255, 0.5059, 1.0),
+		"accent_hover": Color(0.2039, 0.8275, 0.6000, 1.0),
+		"accent_pressed": Color(0.0196, 0.5882, 0.4118, 1.0),
+		"text": Color(0.9412, 0.9686, 0.9569, 1.0),
+		"text_dark": Color(0.0314, 0.0863, 0.0667, 1.0),
+		"text_muted": Color(0.5255, 0.6275, 0.5882, 1.0),
+	},
+	{
+		"id": "crimson",
+		"name_en": "Crimson",
+		"name_ru": "Кармин",
+		"desc_en": "Motorsport dark & red",
+		"desc_ru": "Спорт-обсидиан и алый",
+		"graphite": Color(0.0784, 0.0627, 0.0706, 1.0),
+		"asphalt": Color(0.1255, 0.0941, 0.1059, 1.0),
+		"card": Color(0.1529, 0.1137, 0.1294, 1.0),
+		"asphalt_hover": Color(0.1882, 0.1412, 0.1569, 1.0),
+		"asphalt_pressed": Color(0.0941, 0.0706, 0.0784, 1.0),
+		"accent": Color(0.9373, 0.2667, 0.2667, 1.0),
+		"accent_hover": Color(0.9725, 0.4431, 0.4431, 1.0),
+		"accent_pressed": Color(0.8627, 0.1490, 0.1490, 1.0),
+		"text": Color(0.9725, 0.9490, 0.9529, 1.0),
+		"text_dark": Color(0.0980, 0.0431, 0.0510, 1.0),
+		"text_muted": Color(0.6392, 0.5608, 0.5804, 1.0),
+	},
+	{
+		"id": "sand",
+		"name_en": "Rally Sand",
+		"name_ru": "Ралли",
+		"desc_en": "Warm stone & rally gold",
+		"desc_ru": "Тёплый камень и золото",
+		"graphite": Color(0.0902, 0.0824, 0.0706, 1.0),
+		"asphalt": Color(0.1373, 0.1255, 0.1059, 1.0),
+		"card": Color(0.1647, 0.1490, 0.1255, 1.0),
+		"asphalt_hover": Color(0.2000, 0.1843, 0.1569, 1.0),
+		"asphalt_pressed": Color(0.1098, 0.1020, 0.0863, 1.0),
+		"accent": Color(0.9176, 0.7020, 0.0314, 1.0),
+		"accent_hover": Color(0.9804, 0.8000, 0.0824, 1.0),
+		"accent_pressed": Color(0.7922, 0.5412, 0.0157, 1.0),
+		"text": Color(0.9647, 0.9569, 0.9373, 1.0),
+		"text_dark": Color(0.0902, 0.0745, 0.0392, 1.0),
+		"text_muted": Color(0.6314, 0.6078, 0.5647, 1.0),
+	},
+]
+
+static func get_theme_def(theme_id: String) -> Dictionary:
+	for td: Dictionary in THEMES:
+		if str(td.get("id", "")) == theme_id:
+			return td
+	return THEMES[0]
+
+static func get_theme_label(theme_id: String) -> String:
+	var td := get_theme_def(theme_id)
+	return str(td["name_ru"]) if Loc.is_ru() else str(td["name_en"])
+
+static func apply_theme(theme_id: String) -> void:
+	var td := get_theme_def(theme_id)
+	current_theme_id = str(td["id"])
+	COL_GRAPHITE = td["graphite"]
+	COL_ASPHALT = td["asphalt"]
+	COL_CARD = td["card"]
+	COL_ASPHALT_HOVER = td["asphalt_hover"]
+	COL_ASPHALT_PRESSED = td["asphalt_pressed"]
+	COL_ACCENT = td["accent"]
+	COL_ACCENT_HOVER = td["accent_hover"]
+	COL_ACCENT_PRESSED = td["accent_pressed"]
+	COL_TEXT = td["text"]
+	COL_TEXT_DARK = td["text_dark"]
+	COL_TEXT_MUTED = td["text_muted"]
+	COL_DIVIDER = Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.10)
+	_cached_theme = null
 
 static var _mono_regular: Font = null
 static var _mono_bold: Font = null
@@ -34,6 +173,9 @@ static func graphite(alpha: float = 0.90) -> Color:
 
 static func asphalt(alpha: float = 0.94) -> Color:
 	return Color(COL_ASPHALT.r, COL_ASPHALT.g, COL_ASPHALT.b, alpha)
+
+static func card(alpha: float = 0.98) -> Color:
+	return Color(COL_CARD.r, COL_CARD.g, COL_CARD.b, alpha)
 
 static func accent(alpha: float = 1.0) -> Color:
 	return Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, alpha)
@@ -166,20 +308,21 @@ static func focus_frame() -> StyleBoxFlat:
 
 static func style_panel(
 	panel: PanelContainer,
-	bg: Color = Color(0.0784, 0.0863, 0.1020, 0.94),
-	radius: int = 16,
+	bg: Color = Color(-1.0, -1.0, -1.0, -1.0),
+	radius: int = 18,
 	pad_h: int = 18,
 	pad_v: int = 14
 ) -> void:
 	if panel == null:
 		return
-	var r := 16 if radius == 2 else radius
-	panel.add_theme_stylebox_override("panel", box(bg, r, pad_h, pad_h, pad_v, pad_v))
+	var fill := graphite(0.96) if bg.r < 0.0 else bg
+	var r := 18 if (radius == 2 or radius == 3) else clampi(radius, 0, 28)
+	panel.add_theme_stylebox_override("panel", box(fill, r, pad_h, pad_h, pad_v, pad_v))
 
 static func style_button(
 	btn: Button,
-	bg: Color = Color(0.1176, 0.1333, 0.1569, 0.96),
-	hover: Color = Color(0.1647, 0.1843, 0.2157, 0.98),
+	bg: Color = Color(-1.0, -1.0, -1.0, -1.0),
+	hover: Color = Color(-1.0, -1.0, -1.0, -1.0),
 	radius: int = 12,
 	pad_h: int = 14,
 	pad_v: int = 8,
@@ -187,10 +330,12 @@ static func style_button(
 ) -> void:
 	if btn == null:
 		return
+	var fill := asphalt(0.96) if bg.r < 0.0 else bg
+	var hov := COL_ASPHALT_HOVER if hover.r < 0.0 else hover
 	var r := 12 if (radius == 2 or radius == 3) else clampi(radius, 0, 28)
-	var n := box(bg, r, pad_h, pad_h, pad_v, pad_v)
-	var h := box(hover, r, pad_h, pad_h, pad_v, pad_v)
-	var p := box(Color(bg.r * 0.84, bg.g * 0.84, bg.b * 0.84, maxf(bg.a, 0.96)), r, pad_h, pad_h, pad_v, pad_v)
+	var n := box(fill, r, pad_h, pad_h, pad_v, pad_v)
+	var h := box(hov, r, pad_h, pad_h, pad_v, pad_v)
+	var p := box(Color(fill.r * 0.84, fill.g * 0.84, fill.b * 0.84, maxf(fill.a, 0.96)), r, pad_h, pad_h, pad_v, pad_v)
 	var d := box(Color(COL_ASPHALT.r, COL_ASPHALT.g, COL_ASPHALT.b, 0.45), r, pad_h, pad_h, pad_v, pad_v)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
@@ -203,6 +348,37 @@ static func style_button(
 	btn.add_theme_color_override("font_pressed_color", fg)
 	btn.add_theme_color_override("font_focus_color", fg)
 	btn.add_theme_color_override("font_disabled_color", COL_TEXT_MUTED)
+
+static func style_pill_tab(btn: Button, active: bool, radius: int = 12, pad_h: int = 14, pad_v: int = 8) -> void:
+	if btn == null:
+		return
+	if active:
+		style_button(btn, COL_ACCENT, COL_ACCENT_HOVER, radius, pad_h, pad_v, true)
+		btn.add_theme_font_override("font", ui_bold_font())
+	else:
+		style_button(btn, card(0.96), COL_ASPHALT_HOVER, radius, pad_h, pad_v, false)
+		btn.add_theme_font_override("font", ui_font())
+
+static func style_option_button(ob: OptionButton, radius: int = 12) -> void:
+	if ob == null:
+		return
+	style_button(ob, card(0.96), COL_ASPHALT_HOVER, radius, 14, 8, false)
+	var pop := ob.get_popup()
+	if pop != null:
+		pop.add_theme_stylebox_override("panel", box(COL_GRAPHITE, 14, 8, 8, 8, 8))
+		pop.add_theme_stylebox_override("hover", box(COL_ASPHALT_HOVER, 10, 10, 10, 6, 6))
+		pop.add_theme_color_override("font_color", COL_TEXT)
+		pop.add_theme_color_override("font_hover_color", COL_TEXT)
+
+static func style_item_list(il: ItemList, radius: int = 14) -> void:
+	if il == null:
+		return
+	il.add_theme_stylebox_override("panel", box(asphalt(0.96), radius, 8, 8, 8, 8))
+	il.add_theme_stylebox_override("selected", box(COL_ACCENT, 10, 10, 10, 6, 6))
+	il.add_theme_stylebox_override("selected_focus", box(COL_ACCENT, 10, 10, 10, 6, 6))
+	il.add_theme_stylebox_override("hovered", box(COL_ASPHALT_HOVER, 10, 10, 10, 6, 6))
+	il.add_theme_color_override("font_color", COL_TEXT)
+	il.add_theme_color_override("font_selected_color", COL_TEXT_DARK)
 
 static func style_accent_button(btn: Button, radius: int = 14, pad_h: int = 18, pad_v: int = 10) -> void:
 	var r := 14 if radius <= 3 else radius
@@ -263,7 +439,7 @@ static func style_sidebar_item(btn: Button, danger: bool = false) -> void:
 		btn.add_theme_color_override("font_disabled_color", Color(COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, 0.45))
 		return
 
-	var n := box(Color(0.141, 0.153, 0.180, 0.98), 14, 18, 36, 10, 10)
+	var n := box(card(0.98), 14, 18, 36, 10, 10)
 	var h := box(COL_ASPHALT_HOVER, 14, 18, 36, 10, 10)
 	var p := box(COL_ASPHALT_PRESSED, 14, 18, 36, 10, 10)
 	var d := box(asphalt(0.45), 14, 18, 36, 10, 10)
@@ -289,11 +465,18 @@ static func _draw_container_accent(ctrl: Control) -> void:
 	var th: float = float(ctrl.get_meta("_rixof_accent_th", 3.0))
 	var sz := ctrl.size
 	if edge == "top":
-		ctrl.draw_rect(Rect2(0.0, 0.0, sz.x, th), col, true)
+		# Subtle rounded inset pill stripe at top so it never clips rounded panel corners
+		var pad := minf(18.0, sz.x * 0.12)
+		var r_rect := Rect2(pad, 3.0, maxf(12.0, sz.x - pad * 2.0), th)
+		ctrl.draw_style_box(box(col, int(ceilf(th)), 0, 0, 0, 0), r_rect)
 	elif edge == "right":
-		ctrl.draw_rect(Rect2(sz.x - th, 0.0, th, sz.y), col, true)
+		var pad := minf(10.0, sz.y * 0.18)
+		var r_rect := Rect2(sz.x - th - 3.0, pad, th, maxf(10.0, sz.y - pad * 2.0))
+		ctrl.draw_style_box(box(col, int(ceilf(th)), 0, 0, 0, 0), r_rect)
 	else:
-		ctrl.draw_rect(Rect2(0.0, 0.0, th, sz.y), col, true)
+		var pad := minf(10.0, sz.y * 0.18)
+		var r_rect := Rect2(3.0, pad, th, maxf(10.0, sz.y - pad * 2.0))
+		ctrl.draw_style_box(box(col, int(ceilf(th)), 0, 0, 0, 0), r_rect)
 
 static func _wire_container_accent(ctrl: Control) -> void:
 	if not ctrl.has_meta("_rixof_accent_draw_wired"):

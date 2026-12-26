@@ -52,7 +52,7 @@ func _ready() -> void:
 	_apply_safe_area_margins()
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe_area_margins):
 		get_viewport().size_changed.connect(_apply_safe_area_margins)
-	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 2, 22, 22, 16, 16))
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 24, 24, 18, 18))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.add_theme_constant_override("separation", 14)
@@ -62,11 +62,12 @@ func _ready() -> void:
 	hdr.add_theme_constant_override("separation", 10)
 	root_vb.add_child(hdr)
 	var bar := ColorRect.new()
-	bar.custom_minimum_size = Vector2(5, 32)
-	bar.color = RixofUI.COL_ACCENT
+	bar.custom_minimum_size = Vector2(4, 24)
+	bar.visible = false
 	hdr.add_child(bar)
 	_title_lbl = Label.new()
-	_title_lbl.add_theme_font_size_override("font_size", 22)
+	_title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_title_lbl.add_theme_font_size_override("font_size", 24)
 	_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	hdr.add_child(_title_lbl)
 	var tabs := HBoxContainer.new()
@@ -86,7 +87,7 @@ func _ready() -> void:
 	_back_btn.name = "BtnAboutBack"
 	_back_btn.custom_minimum_size = Vector2(120, 42)
 	_back_btn.add_theme_font_size_override("font_size", 14)
-	RixofUI.style_button(_back_btn, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2)
+	RixofUI.style_button(_back_btn, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 	_back_btn.pressed.connect(func(): back_requested.emit())
 	hdr.add_child(_back_btn)
 
@@ -114,10 +115,7 @@ func switch_tab(id: String) -> void:
 	licenses_scroll.visible = (id == "licenses")
 	for k in tab_buttons.keys():
 		var b: Button = tab_buttons[k]
-		if k == id:
-			RixofUI.style_accent_button(b, 2)
-		else:
-			RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2)
+		RixofUI.style_pill_tab(b, k == id, 12, 16, 8)
 	get_active_scroll().scroll_vertical = 0
 
 func refresh_localization() -> void:

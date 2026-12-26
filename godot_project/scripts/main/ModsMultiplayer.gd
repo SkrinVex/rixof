@@ -72,6 +72,10 @@ func _build_multiplayer_ui() -> void:
 	main.ui_layer.add_child(main.mp_ui)
 	main.mp_ui.build_ingame_hud(main.hud_root)
 	_enforce_mp_neutral_borders(main.mp_ui)
+	main.mp_ui.visibility_changed.connect(func():
+		if main.mp_ui.visible:
+			_enforce_mp_neutral_borders(main.mp_ui)
+	)
 	if main.mp_ui.ingame_bar != null:
 		_enforce_mp_neutral_borders(main.mp_ui.ingame_bar)
 	if main.mp_ui.chat_panel != null:
@@ -80,24 +84,25 @@ func _build_multiplayer_ui() -> void:
 		_enforce_mp_neutral_borders(main.mp_ui.players_panel)
 
 func _enforce_mp_neutral_borders(node: Node) -> void:
-	# Unify MultiplayerUI onto the strict zero-border industrial palette (#14161A, #1E2228, #FF9500)
+	# Unify MultiplayerUI onto the borderless rounded matte RixofUI palette
 	if node == null:
 		return
 	if node is PanelContainer:
 		var pc := node as PanelContainer
 		if pc.name == "MultiplayerBetaBadge":
-			pc.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 2, 7, 7, 2, 2))
+			pc.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.accent(0.20), 8, 8, 8, 2, 2))
 			for ch in pc.get_children():
 				if ch is Label:
-					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 					RixofUI.apply_mono(ch as Control, true)
 		else:
 			var sb := pc.get_theme_stylebox("panel")
 			if sb is StyleBoxFlat:
 				var f := sb as StyleBoxFlat
 				var lum := f.bg_color.r * 0.299 + f.bg_color.g * 0.587 + f.bg_color.b * 0.114
-				var use_bg := RixofUI.COL_ASPHALT if lum >= 0.105 else RixofUI.graphite(clampf(f.bg_color.a, 0.88, 0.94))
-				pc.add_theme_stylebox_override("panel", RixofUI.box(use_bg, 2, int(f.content_margin_left), int(f.content_margin_right), int(f.content_margin_top), int(f.content_margin_bottom)))
+				var use_bg := RixofUI.card(0.96) if lum >= 0.105 else RixofUI.graphite(clampf(f.bg_color.a, 0.90, 0.97))
+				var rad := 16 if f.corner_radius_top_left <= 4 else clampi(f.corner_radius_top_left, 8, 22)
+				pc.add_theme_stylebox_override("panel", RixofUI.box(use_bg, rad, int(f.content_margin_left), int(f.content_margin_right), int(f.content_margin_top), int(f.content_margin_bottom)))
 	elif node is LineEdit:
 		RixofUI.style_input(node as LineEdit)
 	elif node is Button:
@@ -105,7 +110,7 @@ func _enforce_mp_neutral_borders(node: Node) -> void:
 		var sb := btn.get_theme_stylebox("normal")
 		if sb is StyleBoxFlat:
 			var bg := (sb as StyleBoxFlat).bg_color
-			main._style_button(btn, bg, RixofUI.COL_ASPHALT_HOVER, 2, int((sb as StyleBoxFlat).content_margin_left), int((sb as StyleBoxFlat).content_margin_top))
+			main._style_button(btn, bg, RixofUI.COL_ASPHALT_HOVER, 12, int((sb as StyleBoxFlat).content_margin_left), int((sb as StyleBoxFlat).content_margin_top))
 	elif node is Label and (node.name.to_lower().find("ping") != -1 or (node as Label).text.find("ms") != -1):
 		RixofUI.apply_mono(node as Control, true)
 	for ch in node.get_children():

@@ -362,8 +362,9 @@ static func _push_disc(
 func _draw_minimal() -> void:
 	var w := size.x
 	var h := size.y
-	if _min_box_style == null:
+	if _min_box_style == null or _min_box_style.get_meta("tid", "") != RixofUI.current_theme_id:
 		_min_box_style = RixofUI.box(RixofUI.graphite(0.92), 20, 0, 0, 0, 0)
+		_min_box_style.set_meta("tid", RixofUI.current_theme_id)
 		_min_gear_style = RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.20), 10, 0, 0, 0, 0)
 
 	# Compact matte capsule centered vertically near bottom of the GaugeCluster box (ZERO glass!)

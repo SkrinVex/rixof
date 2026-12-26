@@ -28,8 +28,7 @@ func setup(parent: Node, title: String, extent: Vector2, symbol := "save") -> vo
 	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	panel = PanelContainer.new()
 	panel.custom_minimum_size = extent
-	RixofUI.style_panel(panel, RixofUI.COL_GRAPHITE, 3, 24, 20)
-	RixofUI.add_edge_accent(panel, "top", RixofUI.COL_ACCENT, 3)
+	RixofUI.style_panel(panel, RixofUI.COL_GRAPHITE, 20, 26, 22)
 	center.add_child(panel)
 	body = VBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)

@@ -145,16 +145,20 @@ var _drivetrain_box: VBoxContainer
 var _tyres_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
 
-func _make_box(bg: Color, radius: int = 2, pad_x: int = 10, pad_y: int = 8) -> StyleBoxFlat:
-	return RixofUI.box(bg, clampi(radius, 0, 3), pad_x, pad_x, pad_y, pad_y)
+func _make_box(bg: Color, radius: int = 12, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
+	var r := 12 if (radius > 0 and radius <= 3) else clampi(radius, 0, 22)
+	return RixofUI.box(bg, r, pad_x, pad_x, pad_y, pad_y)
 
-func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 2, font_sz: int = 13) -> void:
+func _style_btn(btn: Button, bg: Color, hov: Color, radius: int = 12, font_sz: int = 13) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", font_sz)
-	var is_accent := (bg.r > 0.70 and bg.g > 0.30 and bg.b < 0.30)
-	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.COL_ASPHALT if bg.a > 0.5 else bg)
-	var use_hov := RixofUI.COL_ACCENT_HOVER if is_accent else RixofUI.COL_ASPHALT_HOVER
-	RixofUI.style_button(btn, use_bg, use_hov, clampi(radius, 0, 3), 10, 8, is_accent)
+	var r := 12 if (radius > 0 and radius <= 3) else clampi(radius, 0, 22)
+	var is_accent := (bg.r > 0.78 and bg.g > 0.30 and bg.b < 0.25 and absf(bg.r - bg.b) > 0.45)
+	var is_neutral := (bg.a > 0.5 and absf(bg.r - bg.g) < 0.08 and absf(bg.b - bg.g) < 0.14 and bg.r < 0.38)
+	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.card(0.96) if is_neutral else bg)
+	var use_hov := RixofUI.COL_ACCENT_HOVER if is_accent else (RixofUI.COL_ASPHALT_HOVER if is_neutral else hov)
+	var dark_fg := is_accent or (not is_neutral and bg.a > 0.6 and bg.get_luminance() > 0.58)
+	RixofUI.style_button(btn, use_bg, use_hov, r, 12, 8, dark_fg)
 
 func _style_slider(sl: HSlider) -> void:
 	sl.custom_minimum_size = Vector2(0, 30)
@@ -173,7 +177,7 @@ func _ready() -> void:
 	offset_right = 352
 	offset_bottom = 0
 
-	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.92), 0, 14, 14, 14, 14))
+	add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.95), 0, 20, 20, 0, 16, 16, 16, 16))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -19,8 +19,7 @@ func setup(game: Main) -> void:
 	offset_top = 66.0
 	offset_bottom = 66.0
 	custom_minimum_size.x = WIDTH
-	RixofUI.style_panel(self, RixofUI.graphite(0.95), 3, 14, 12)
-	RixofUI.add_edge_accent(self, "top", RixofUI.COL_ACCENT, 3)
+	RixofUI.style_panel(self, RixofUI.graphite(0.95), 18, 16, 14)
 
 
 func open() -> void:

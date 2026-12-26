@@ -594,8 +594,8 @@ func _add_compat_card(v: Dictionary) -> void:
 func _refresh_selector_highlights() -> void:
 	for i in range(main.map_card_panels.size()):
 		var sel := (i == main.pending_terrain_idx)
-		main.map_card_panels[i].add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 2, 10, 10, 8, 8))
-		RixofUI.set_left_indicator(main.map_card_panels[i], sel, RixofUI.COL_ACCENT, 3.0)
+		main.map_card_panels[i].add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 16, 12, 12, 10, 10))
+		RixofUI.set_left_indicator(main.map_card_panels[i], sel, RixofUI.COL_ACCENT, 4.0)
 	if not main.TERRAIN_CATALOG.is_empty():
 		var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
 		main.map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]
@@ -603,7 +603,7 @@ func _refresh_selector_highlights() -> void:
 	for i in range(main.vehicle_card_panels.size()):
 		var card: PanelContainer = main.vehicle_card_panels[i]
 		if bool(card.get_meta("mp_disabled", false)):
-			card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.72), 2, 10, 10, 8, 8))
+			card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.72), 16, 12, 12, 10, 10))
 			RixofUI.set_left_indicator(card, false)
 			continue
 		var sel := false
@@ -621,23 +621,16 @@ func _refresh_selector_highlights() -> void:
 				sel = (i == main.pending_config_idx)
 		elif i < main.garage_visible_vehicle_indices.size():
 			sel = (int(main.garage_visible_vehicle_indices[i]) == main.pending_vehicle_idx)
-		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 2, 10, 10, 8, 8))
-		RixofUI.set_left_indicator(card, sel, RixofUI.COL_ACCENT, 3.0)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 16, 12, 12, 10, 10))
+		RixofUI.set_left_indicator(card, sel, RixofUI.COL_ACCENT, 4.0)
 	_refresh_vehicle_specs_panel()
 
 func _set_garage_category(cat: String) -> void:
 	main.garage_category_filter = cat
 	main.garage_showing_configs = false
-	var accent := Color(0.92, 0.40, 0.12, 0.96)
-	var accent_h := Color(1.0, 0.49, 0.19, 1.0)
-	var neutral := Color(0.15, 0.18, 0.24, 0.92)
-	var neutral_h := Color(0.23, 0.28, 0.36, 0.98)
 	for k in main.garage_filter_btns.keys():
 		var b: Button = main.garage_filter_btns[k]
-		if str(k) == cat:
-			main._style_button(b, accent, accent_h, 8, 12, 5)
-		else:
-			main._style_button(b, neutral, neutral_h, 8, 12, 5)
+		RixofUI.style_pill_tab(b, str(k) == cat, 12, 14, 7)
 	_rebuild_vehicle_grid()
 	_refresh_selector_highlights()
 

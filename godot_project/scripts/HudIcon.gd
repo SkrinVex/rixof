@@ -13,8 +13,17 @@ func _draw() -> void:
 	var sw := stroke_width
 
 	match icon_type:
-		"radial", "car":
-			# Clean Velora-grade car silhouette for vehicle/radial menu
+		"radial":
+			# Crisp 4-segment circular radial menu wheel + center hub dot (unmistakably Radial Menu!)
+			var r := 8.2
+			var gap := 0.24
+			for seg in 4:
+				var a0 := float(seg) * PI * 0.5 - PI * 0.25 + gap
+				var a1 := float(seg + 1) * PI * 0.5 - PI * 0.25 - gap
+				draw_arc(c, r, a0, a1, 10, col, sw + 0.3, true)
+			draw_circle(c, 2.5, col)
+		"car":
+			# Clean Velora-grade car silhouette
 			var body := StyleBoxFlat.new()
 			body.bg_color = col
 			body.set_corner_radius_all(3)

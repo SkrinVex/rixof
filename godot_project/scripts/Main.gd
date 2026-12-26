@@ -658,6 +658,11 @@ var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var show_damage_diagram := true
 var hud_minimal_gauges: bool = true
+var ui_theme_id: String = "graphite"
+var ui_theme_chosen: bool = false
+var theme_picker: Control = null
+var btn_ui_theme: Button = null
+const THEME_PICKER_SCRIPT := preload("res://scripts/ThemePickerOverlay.gd")
 var btn_show_fps: Button = null
 var survey_map_slot: Control = null  # layout placeholder the corner map draws into
 var btn_show_vehicle_name: Button = null
@@ -1044,6 +1049,7 @@ func _ready() -> void:
 	Loc.apply_tree(self)
 	if boot_splash != null and hardware_notice != null:
 		boot_splash.finished.connect(func(): hardware_notice.show_notice(), CONNECT_ONE_SHOT)
+		hardware_notice.finished.connect(_on_startup_notices_finished, CONNECT_ONE_SHOT)
 	_set_app_state(AppState.MENU)
 
 	# On headless test runs, finish startup synchronously so scene tests can query sim_node immediately.
@@ -1187,10 +1193,11 @@ func _apply_safe_area_margins() -> void:
 	var vp_sz := get_viewport().get_visible_rect().size
 	if vp_sz.x < 100.0 or vp_sz.y < 100.0:
 		vp_sz = Vector2(1280.0, 720.0)
-	var left_m := 20.0
-	var right_m := 20.0
-	var top_m := 16.0
-	var bottom_m := 18.0
+	# Comfortable Velora-grade breathing margins from all screen edges right out of the box (PC & Mobile!)
+	var left_m := 26.0
+	var right_m := 26.0
+	var top_m := 21.0
+	var bottom_m := 21.0
 	var safe_right_inset := 0.0
 	var safe_left_inset := 0.0
 	# On a PC the "safe area" is the desktop without the taskbar, in desktop coordinates: nothing to do with the window.
@@ -1199,10 +1206,10 @@ func _apply_safe_area_margins() -> void:
 		var scale_y := vp_sz.y / float(win_sz.y)
 		safe_left_inset = maxf(0.0, float(safe.position.x) * scale_x)
 		safe_right_inset = maxf(0.0, float(win_sz.x - (safe.position.x + safe.size.x)) * scale_x)
-		left_m = maxf(left_m, safe_left_inset + 12.0)
-		right_m = maxf(right_m, safe_right_inset + 12.0)
-		top_m = maxf(top_m, float(safe.position.y) * scale_y + 12.0)
-		bottom_m = maxf(bottom_m, float(win_sz.y - (safe.position.y + safe.size.y)) * scale_y + 14.0)
+		left_m = maxf(left_m, safe_left_inset + 10.0)
+		right_m = maxf(right_m, safe_right_inset + 10.0)
+		top_m = maxf(top_m, float(safe.position.y) * scale_y + 10.0)
+		bottom_m = maxf(bottom_m, float(win_sz.y - (safe.position.y + safe.size.y)) * scale_y + 12.0)
 
 	hud_root.offset_left = left_m + hud_edge_margin
 	hud_root.offset_right = -(right_m + hud_edge_margin)
@@ -2806,7 +2813,9 @@ func _set_time_scale(val: float) -> void:
 	slowmo_btn.text = "%.2fx" % time_scale if time_scale < 0.99 else "1.0x"
 	if physics_frozen:
 		slowmo_btn.text = "PAUSED" if language_code == "en" else "ПАУЗА"
-	_style_topbar_btn(slowmo_btn, physics_frozen or time_scale < 0.99, false)
+	var slowmo_active := physics_frozen or time_scale < 0.99
+	slowmo_btn.visible = slowmo_active
+	_style_topbar_btn(slowmo_btn, slowmo_active, false)
 	if btn_slowmo_pause != null:
 		btn_slowmo_pause.text = ("ПРОДОЛЖИТЬ ФИЗИКУ" if physics_frozen else "ПАУЗА ФИЗИКИ (0x)") if language_code == "ru" else ("RESUME PHYSICS" if physics_frozen else "PAUSE PHYSICS (0x)")
 		if physics_frozen:
@@ -4090,9 +4099,18 @@ func _on_radial_action(action_id: String) -> void:
 		"fc_switch_car":
 			_switch_next_vehicle()
 			_show_hud_toast("ACTIVE CAR %d/%d" % [sim_node.get_active_vehicle_index() + 1, sim_node.get_vehicle_count()])
-		"lights":
+		"lights", "signals_drawer":
 			signals_btn.pressed.emit()
 			if using_gamepad_hud: menu_nav.focus_first(signals_dropdown)
+		"traffic_panel":
+			toggle_traffic_panel()
+		"world_saves":
+			if world_saves != null:
+				world_saves.capture_preview()
+				world_saves.open(true)
+		"instant_replay":
+			if replay != null:
+				replay.open()
 		"fc_slowmo":
 			slowmo_btn.pressed.emit()
 			if using_gamepad_hud: menu_nav.focus_first(slowmo_dropdown)
@@ -4760,6 +4778,92 @@ func apply_language_live() -> void:
 
 func _refresh_settings_labels() -> void:
 	_settings_ui._refresh_settings_labels()
+
+func _on_startup_notices_finished() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if OS.get_environment("RIXOF_TEST_PROFILE") == "1" or OS.has_environment("D"):
+		return
+	if boot_splash != null and boot_splash.has_method("was_skipped_programmatically") and bool(boot_splash.was_skipped_programmatically()):
+		return
+	if hardware_notice != null and hardware_notice.has_method("was_skipped_programmatically") and bool(hardware_notice.was_skipped_programmatically()):
+		return
+	if not ui_theme_chosen and app_state == AppState.MENU:
+		open_theme_picker(true)
+
+func open_theme_picker(first_launch: bool = false) -> void:
+	if theme_picker == null:
+		theme_picker = THEME_PICKER_SCRIPT.new()
+		ui_layer.add_child(theme_picker)
+		theme_picker.theme_previewed.connect(func(tid: String): apply_ui_theme(tid, false))
+		theme_picker.theme_confirmed.connect(func(tid: String):
+			ui_theme_chosen = true
+			apply_ui_theme(tid, true)
+		)
+	theme_picker.open(ui_theme_id)
+
+func apply_ui_theme(theme_id: String, save: bool = true) -> void:
+	RixofUI.apply_theme(theme_id)
+	ui_theme_id = RixofUI.current_theme_id
+	var ui_theme := RixofUI.get_theme()
+	for child in ui_layer.get_children():
+		if child is Control and child.name != "BootSplashOverlay":
+			(child as Control).theme = ui_theme
+	_apply_safe_area_margins()
+	_style_panel(gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 14, 12, 0)
+	_style_panel(map_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	_style_panel(vehicle_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	_style_panel(specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 16, 12, 0)
+	_style_panel(settings_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	RixofUI.style_panel(pause_panel, RixofUI.COL_GRAPHITE, 20, 24, 22)
+	RixofUI.style_accent_button(pause_panel.get_node("VBox/BtnResume"), 14)
+	status_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.90), 16, 12, 14, 6, 6))
+	for drawer in [slowmo_dropdown, signals_dropdown, vehicle_panel, commands_panel]:
+		if drawer != null:
+			drawer.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.95), 18, 16, 16, 14, 14))
+	var play_btn_main := get_node_or_null("UILayer/MainMenuPanel/VBox/BtnPlay") as Button
+	if play_btn_main != null:
+		RixofUI.style_accent_button(play_btn_main, 14, 20, 12)
+		RixofUI.attach_chevron(play_btn_main, RixofUI.COL_TEXT_DARK, true)
+	for b in [btn_menu_garage, btn_menu_mods, btn_menu_multiplayer, btn_menu_about, get_node_or_null("UILayer/MainMenuPanel/VBox/BtnSettings")]:
+		if b != null:
+			RixofUI.style_sidebar_item(b, false)
+	if world_saves != null and world_saves.menu_button != null:
+		RixofUI.style_sidebar_item(world_saves.menu_button, false)
+	var exit_btn := get_node_or_null("UILayer/MainMenuPanel/VBox/BtnExit") as Button
+	if exit_btn != null:
+		RixofUI.style_sidebar_item(exit_btn, true)
+	if _menu_context_car_lbl != null:
+		_menu_context_car_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if _menu_context_cfg_lbl != null:
+		_menu_context_cfg_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	if _menu_context_map_lbl != null:
+		_menu_context_map_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	_style_topbar_btn(radial_btn, false, true)
+	for b in [cam_btn, switch_car_btn, slowmo_btn, signals_btn, reset_btn, pause_btn, menu_btn]:
+		if b != null:
+			_style_topbar_btn(b, false, false)
+	if radial_menu != null:
+		radial_menu.queue_redraw()
+	if gauge_cluster != null:
+		gauge_cluster.queue_redraw()
+	if damage_diagram != null:
+		damage_diagram.queue_redraw()
+	if btn_ui_theme != null:
+		_style_button(btn_ui_theme, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
+	if btn_hud_gauge_style != null:
+		_style_button(btn_hud_gauge_style, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
+	if mod_hub_ui != null:
+		mod_hub_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 20, 20, 16, 16))
+	if configurator_ui != null:
+		configurator_ui.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.95), 0, 20, 20, 0, 16, 16, 16, 16))
+	if mp_ui != null and _mods_mp != null:
+		_mods_mp._enforce_mp_neutral_borders(mp_ui)
+	_select_settings_tab(active_settings_tab)
+	_refresh_selector_highlights()
+	_refresh_settings_labels()
+	if save:
+		_save_persistent_settings()
 
 func _refresh_menu_context() -> void:
 	if _menu_context_car_lbl == null:

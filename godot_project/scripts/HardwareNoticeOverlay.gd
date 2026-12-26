@@ -13,6 +13,7 @@ const FADE_OUT_S := 0.30
 
 var _active: bool = false
 var _done: bool = false
+var _skipped_programmatically: bool = false
 var _elapsed: float = 0.0
 var _bg: ColorRect = null
 var _brand_lbl: Label = null
@@ -238,6 +239,7 @@ func _refresh_text() -> void:
 
 func show_notice() -> void:
 	if DisplayServer.get_name() == "headless":
+		_skipped_programmatically = true
 		_finish_now()
 		return
 	_refresh_text()
@@ -248,7 +250,11 @@ func show_notice() -> void:
 	visible = true
 
 func skip_immediately() -> void:
+	_skipped_programmatically = true
 	_finish_now()
+
+func was_skipped_programmatically() -> bool:
+	return _skipped_programmatically
 
 func _finish_now() -> void:
 	if _done:

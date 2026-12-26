@@ -22,8 +22,8 @@ func _choice(group: ButtonGroup) -> Button:
 	button.custom_minimum_size.y = 42
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 13)
-	main._style_button(button, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 6, 4)
-	var selected := RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 4, 4)
+	main._style_button(button, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
+	var selected := RixofUI.box(RixofUI.COL_ACCENT, 12, 10, 10, 6, 6)
 	button.add_theme_stylebox_override("pressed", selected)
 	button.add_theme_stylebox_override("hover_pressed", selected)
 	button.add_theme_color_override("font_pressed_color", RixofUI.COL_TEXT_DARK)
@@ -551,19 +551,19 @@ func _select_settings_tab(tab_idx: int) -> void:
 		var ti: int = tp[1]
 		if tb != null:
 			var is_sel := (main.active_settings_tab == ti)
-			main._style_button(tb, act_bg if is_sel else idle_bg, act_h if is_sel else idle_h, 2)
-			RixofUI.set_left_indicator(tb, is_sel, RixofUI.COL_ACCENT, 3.0)
+			RixofUI.style_pill_tab(tb, is_sel, 12, 14, 8)
+			RixofUI.set_left_indicator(tb, false)
 	# Slightly translucent settings backdrop when previewing Camera/Graphics live in-game!
 	if main.settings_panel != null and main.app_state == Main.AppState.SETTINGS and main.return_state in [Main.AppState.PLAYING, Main.AppState.PAUSED]:
-		var bg_a: float = 0.78 if main.active_settings_tab in [1, 5] else 0.92
-		main._style_panel(main.settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 2, 24, 20, 0)
+		var bg_a: float = 0.78 if main.active_settings_tab in [1, 5] else 0.94
+		main._style_panel(main.settings_panel, RixofUI.graphite(bg_a), Color.TRANSPARENT, 20, 24, 20, 0)
 
 func _gameplay_button(id: String, pressed: Callable) -> Button:
 	var b := Button.new()
 	b.name = id
 	b.custom_minimum_size = Vector2(0, 44)
 	b.add_theme_font_size_override("font_size", 14)
-	main._style_button(b, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+	main._style_button(b, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 	b.pressed.connect(func():
 		pressed.call()
 		main._save_persistent_settings()
@@ -897,7 +897,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_hud_gauge_style.name = "BtnHudGaugeStyle"
 		main.btn_hud_gauge_style.custom_minimum_size = Vector2(0, 44)
 		main.btn_hud_gauge_style.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_hud_gauge_style, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 12)
+		main._style_button(main.btn_hud_gauge_style, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 		main.btn_hud_gauge_style.pressed.connect(func():
 			main.hud_minimal_gauges = not main.hud_minimal_gauges
 			if main.gauge_cluster != null:
@@ -906,6 +906,14 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_hud_gauge_style)
+
+		main.btn_ui_theme = Button.new()
+		main.btn_ui_theme.name = "BtnUiTheme"
+		main.btn_ui_theme.custom_minimum_size = Vector2(0, 44)
+		main.btn_ui_theme.add_theme_font_size_override("font_size", 14)
+		main._style_button(main.btn_ui_theme, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
+		main.btn_ui_theme.pressed.connect(func(): main.open_theme_picker(false))
+		main.tab_gameplay.add_child(main.btn_ui_theme)
 	if main.btn_cockpit_gauges == null and cam_target != null:
 		main.btn_cockpit_gauges = Button.new()
 		main.btn_cockpit_gauges.name = "BtnCockpitGauges"
@@ -967,8 +975,9 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		var ahb := main.slowmo_btn.get_parent()
 		ahb.add_child(main.quick_slowmo_btn)
 		ahb.move_child(main.quick_slowmo_btn, main.slowmo_btn.get_index())
+		main.quick_slowmo_btn.visible = false
 		main._rebuild_topbar_separators()
-	# Quick radio: one tap opens the compact player (song, seek, |<< > >>|), again closes it.
+	# Quick radio: kept in TopBar container for compatibility, surfaced in Radial -> Electrics.
 	if main.quick_radio_btn == null and main.quick_slowmo_btn != null and main.radio != null:
 		main.quick_radio_btn = Button.new()
 		main.quick_radio_btn.name = "BtnQuickRadio"
@@ -982,6 +991,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		var rhb := main.quick_slowmo_btn.get_parent()
 		rhb.add_child(main.quick_radio_btn)
 		rhb.move_child(main.quick_radio_btn, main.quick_slowmo_btn.get_index())
+		main.quick_radio_btn.visible = false
 		main._rebuild_topbar_separators()
 	# Missions board (only in MISSIONS mode).
 	if main.quick_missions_btn == null and main.quick_radio_btn != null and main.missions != null:
@@ -1002,7 +1012,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		mhb.move_child(main.quick_missions_btn, main.quick_radio_btn.get_index())
 		main.quick_missions_btn.visible = main.missions_mode
 		main._rebuild_topbar_separators()
-	# Traffic (BETA): settings, my routes, route recording.
+	# Traffic (BETA): surfaced in Radial -> World & AI, node kept in TopBar container hidden.
 	if main.quick_traffic_btn == null and main.quick_radio_btn != null and main.traffic != null:
 		main.quick_traffic_btn = Button.new()
 		main.quick_traffic_btn.name = "BtnQuickTraffic"
@@ -1016,6 +1026,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		var thb := main.quick_radio_btn.get_parent()
 		thb.add_child(main.quick_traffic_btn)
 		thb.move_child(main.quick_traffic_btn, main.quick_radio_btn.get_index() + 1)
+		main.quick_traffic_btn.visible = false
 		main._rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
@@ -1366,6 +1377,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_show_damage_counter.text = "DAMAGE COUNTER: " + ("ON" if main.show_damage_counter else "OFF")
 	if main.btn_hud_gauge_style != null:
 		main.btn_hud_gauge_style.text = Loc.t("GAUGES: ", "ПРИБОРЫ: ") + (Loc.t("MINIMAL", "МИНИМАЛИСТИЧНЫЕ") if main.hud_minimal_gauges else Loc.t("DETAILED", "ПОДРОБНЫЕ"))
+	if main.btn_ui_theme != null:
+		main.btn_ui_theme.text = Loc.t("UI THEME: ", "ТЕМА ИНТЕРФЕЙСА: ") + RixofUI.get_theme_label(main.ui_theme_id)
 	if main.btn_show_damage_diagram != null:
 		main.btn_show_damage_diagram.text = Loc.t("DAMAGE DIAGRAM: ", "СХЕМА ПОВРЕЖДЕНИЙ: ") + (Loc.t("ON", "ВКЛ") if main.show_damage_diagram else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_cockpit_gauges != null:
