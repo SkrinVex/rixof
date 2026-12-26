@@ -119,10 +119,11 @@ private:
     std::vector<uint8_t> m_drawn;
 
     std::vector<float> m_water, m_mud, m_snow, m_film;
-    std::vector<float> m_box;                               // the mud of the body where the pane is: MX * MY
+    std::vector<float> m_box, m_box_wet;                    // the mud and the drops of the body where the pane is: MX * MY
     static constexpr int MX = 8, MY = 4;
     uint32_t m_box_rev = 0;
     float m_since_box = 0.f, m_since_fall = 0.f;
+    float m_box_side = 0.f;                                 // the drops of the body beside the other windows
     bool m_box_known = true;                                // false = what the body carries now is on the glass already
     uint32_t m_jumps = 0;                                   // changes a replay can not work out
 

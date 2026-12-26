@@ -283,6 +283,7 @@ func _any_rain(i: int, dt: float) -> bool:
 	var wet: float = _drying.get(id, 0.0)
 	var r: float = main.weather.rain() * main.sim_node.get_open_sky_for(i) if main.weather.rain() > 0.0 else 0.0
 	wet = move_toward(wet, minf(1.0, 0.25 + r), dt * (0.03 + 0.2 * r)) if r > 0.0 else maxf(0.0, wet - dt * 0.02)
+	wet = maxf(wet, main.sim_node.get_splash_for(i))         # of a puddle
 	if wet > 0.0:
 		_drying[id] = wet
 	else:

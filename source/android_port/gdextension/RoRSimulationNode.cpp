@@ -112,7 +112,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("validate_snow", "data"), &RoRSimulationNode::validate_snow);
     ClassDB::bind_method(D_METHOD("restore_snow", "data"), &RoRSimulationNode::restore_snow);
     ClassDB::bind_method(D_METHOD("set_mud", "zones"), &RoRSimulationNode::set_mud);
-    ClassDB::bind_method(D_METHOD("set_mud_map", "origin_x", "origin_z", "cell", "nx", "nz", "depth", "deepest"), &RoRSimulationNode::set_mud_map);
+    ClassDB::bind_method(D_METHOD("set_mud_map", "origin_x", "origin_z", "cell", "nx", "nz", "depth", "deepest", "water"), &RoRSimulationNode::set_mud_map, DEFVAL(-1e9));
     ClassDB::bind_method(D_METHOD("get_mud_revision"), &RoRSimulationNode::get_mud_revision);
     ClassDB::bind_method(D_METHOD("get_mud_info"), &RoRSimulationNode::get_mud_info);
     ClassDB::bind_method(D_METHOD("get_mud_ground", "origin_x", "origin_z", "nx", "nz"), &RoRSimulationNode::get_mud_ground);
@@ -124,6 +124,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_dirt_revision_for", "actor_idx"), &RoRSimulationNode::get_dirt_revision_for);
     ClassDB::bind_method(D_METHOD("get_dirt_for", "actor_idx"), &RoRSimulationNode::get_dirt_for);
     ClassDB::bind_method(D_METHOD("get_dirt_pose_for", "actor_idx"), &RoRSimulationNode::get_dirt_pose_for);
+    ClassDB::bind_method(D_METHOD("get_splash_for", "actor_idx"), &RoRSimulationNode::get_splash_for);
     ClassDB::bind_method(D_METHOD("end_replay_view"), &RoRSimulationNode::end_replay_view);
     ClassDB::bind_method(D_METHOD("get_wheel_mud_for", "actor_idx"), &RoRSimulationNode::get_wheel_mud_for);
     ClassDB::bind_method(D_METHOD("get_windscreen_info_for", "actor_idx"), &RoRSimulationNode::get_windscreen_info_for);
@@ -713,8 +714,8 @@ void RoRSimulationNode::set_mud(const PackedFloat32Array& zones)
     m_world.SetMud(list);
 }
 
-// Mud painted by the map: one byte per point, 255 = deepest. It lies on top of the terrain.
-void RoRSimulationNode::set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest)
+// Mud painted by the map: one byte per point, 255 = deepest. It lies on top of the terrain. water: its height in the hollows.
+void RoRSimulationNode::set_mud_map(double origin_x, double origin_z, double cell, int64_t nx, int64_t nz, const PackedByteArray& depth, double deepest, double water)
 {
     sync_step();
     m_replay.Clear();
@@ -725,7 +726,7 @@ void RoRSimulationNode::set_mud_map(double origin_x, double origin_z, double cel
         const float k = std::clamp(static_cast<float>(deepest), 0.0f, 3.0f) / 255.0f;
         for (int64_t i = 0; i < depth.size(); ++i) d[i] = depth[i] * k;
     }
-    m_world.SetMudDepth(static_cast<float>(origin_x), static_cast<float>(origin_z), static_cast<int>(nx), static_cast<int>(nz), static_cast<float>(cell), d);
+    m_world.SetMudDepth(static_cast<float>(origin_x), static_cast<float>(origin_z), static_cast<int>(nx), static_cast<int>(nz), static_cast<float>(cell), d, static_cast<float>(water));
 }
 
 int64_t RoRSimulationNode::get_mud_revision() const
@@ -835,7 +836,9 @@ static Transform3D dirt_pose(const RoR::Actor& a, const RoR::BodyDirt& d)
 static Dictionary dirt_picture(const RoR::BodyDirt::Picture& p)
 {
     Dictionary out;
-    PackedByteArray cells, wheels;
+    PackedByteArray cells, wheels, wet;
+    wet.resize(p.wet.size());
+    if (!p.wet.empty()) std::memcpy(wet.ptrw(), p.wet.data(), p.wet.size());
     cells.resize(p.cells.size());
     std::memcpy(cells.ptrw(), p.cells.data(), p.cells.size());
     wheels.resize(p.wheels.size());
@@ -843,6 +846,7 @@ static Dictionary dirt_picture(const RoR::BodyDirt::Picture& p)
     out["id"] = int64_t(p.id);
     out["size"] = Vector3i(p.nx, p.ny, p.nz);
     out["cells"] = cells;       // mud, snow per cell
+    out["wet"] = wet;           // drops per cell; empty = dry
     out["wheels"] = wheels;     // mud, snow per wheel
     return out;
 }
@@ -870,6 +874,14 @@ Transform3D RoRSimulationNode::get_dirt_pose_for(int actor_idx) const
     if (const auto* view = replay_view(actor_idx)) return view->dirt_pose;
     const auto* a = m_world.GetActorAt(actor_idx);
     return a && a->ar_dirt ? dirt_pose(*a, *a->ar_dirt) : Transform3D();
+}
+
+// Drops at the height of the windows, for vehicles that name no windscreen: 0..1.
+double RoRSimulationNode::get_splash_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_dirt ? static_cast<double>(a->ar_dirt->WetAbove()) : 0.0;
 }
 
 // --- the windscreen, its wipers and the washer (core/Windscreen.h)

@@ -1906,6 +1906,7 @@ void Collisions::setMud(float x0, float z0, int w, int h, float cell, const std:
 {
     m_mud.reset();
     m_mud_pad = 0.0f;
+    m_mud_water = -1e9f;
     const float deepest = depth.empty() ? 0.0f : *std::max_element(depth.begin(), depth.end());
     if (w < 2 || h < 2 || cell <= 0.0f || depth.size() != static_cast<size_t>(w) * h || deepest < 0.02f)
         return;

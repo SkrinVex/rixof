@@ -323,6 +323,7 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     }
     for (auto* f : { &w->m_water, &w->m_mud, &w->m_snow, &w->m_film }) f->assign(W * H, 0.f);
     w->m_box.assign(MX * MY, 0.f);
+    w->m_box_wet.assign(MX * MY, 0.f);
     return w;
 }
 
@@ -455,6 +456,8 @@ void Windscreen::Clean()
 {
     for (auto* f : { &m_water, &m_mud, &m_snow, &m_film }) std::fill(f->begin(), f->end(), 0.f);
     std::fill(m_box.begin(), m_box.end(), 0.f);
+    std::fill(m_box_wet.begin(), m_box_wet.end(), 0.f);
+    m_box_side = 0.f;
     m_box_rev = 0;
     m_box_known = true;
     m_busy = false;
@@ -470,14 +473,14 @@ void Windscreen::Changed()
     m_revision = ++last;
 }
 
-/// The mud and snow that the body gets land on its windscreen too. Only what comes on counts: what the wipers took stays off.
+/// The mud and the splashes that the body gets land on its glass too. Only what comes on counts: what the wipers took stays off.
 void Windscreen::TakeMud(const Actor& a)
 {
     const BodyDirt* d = a.ar_dirt.get();
     const uint32_t rev = d ? d->Revision() : 0;
     if (rev == m_box_rev) return;
     m_box_rev = rev;
-    float more[MX * MY], keep[MX * MY], most = 0.f, least = 1.f;
+    float more[MX * MY], keep[MX * MY], splash[MX * MY], most = 0.f, least = 1.f, drops = 0.f;
     for (int j = 0; j < MY; ++j)
         for (int i = 0; i < MX; ++i)
         {
@@ -488,11 +491,21 @@ void Windscreen::TakeMud(const Actor& a)
             most = std::max(most, add);
             least = std::min(least, left);
             had = now;
+            const float wet = d && rev ? d->WetAt(at) : 0.f;
+            drops = std::max(drops, splash[j * MX + i] = std::max(0.f, wet - m_box_wet[j * MX + i]));
+            m_box_wet[j * MX + i] = wet;
         }
+    float side = 0.f;
+    if (d && rev)
+        for (float z : { -0.5f, 0.5f })
+            for (float x : { 0.9f, 1.4f }) side = std::max(side, d->WetAt(Vector3(m_center.x - x, m_center.y, m_center.z + z * (m_w + 0.25f))));
+    const float beside = side - m_box_side;
+    m_box_side = side;
     const bool known = m_box_known;
     m_box_known = true;
-    if (!known || (most <= 0.f && least >= 1.f)) return;
-    if (most > 0.02f || least < 0.9f) ++m_jumps;
+    if (known && beside > 0.02f) m_side = std::max(m_side, std::min(1.f, side));
+    if (!known || (most <= 0.f && least >= 1.f && drops <= 0.f)) return;
+    if (most > 0.02f || least < 0.9f || drops > 0.02f) ++m_jumps;
     m_busy = true;
     for (uint16_t q : m_list)
     {
@@ -503,6 +516,8 @@ void Windscreen::TakeMud(const Actor& a)
             return (f[j * MX + i] * (1 - s) + f[j * MX + i + 1] * s) * (1 - t) + (f[(j + 1) * MX + i] * (1 - s) + f[(j + 1) * MX + i + 1] * s) * t;
         };
         m_mud[q] = std::clamp(m_mud[q] * mix(keep) + mix(more), 0.f, 1.f);
+        // It comes in gouts, not as an even rain.
+        if (drops > 0.f) m_water[q] = std::min(1.f, m_water[q] + mix(splash) * (0.45f + 1.1f * Hash((q % W / 5u) * 73u + (q / W / 4u) * 1931u + m_jumps * 977u)));
     }
 }
 

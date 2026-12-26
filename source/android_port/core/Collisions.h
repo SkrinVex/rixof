@@ -273,6 +273,17 @@ public:
         floorY = ground + d0 * m_mud.floor();
         return true;
     }
+    /// Height of the water that stands in the hollows of the mud. setMud() takes it away.
+    void setMudWater(float y) { m_mud_water = y; }
+    bool hasMudWater() const { return m_mud_water > NO_WATER && isMudSoft(); }
+    /// How deep the water is there over the mud, or over `y` if that is higher; 0 = none
+    float poolOver(float x, float z, float y) const
+    {
+        float ground, fresh, top, floorY;
+        if (!hasMudWater() || y >= m_mud_water || !mudAt(x, z, ground, fresh, top, floorY)) return 0.f;
+        return std::max(0.f, m_mud_water - std::max(top, y));
+    }
+    static constexpr float NO_WATER = -1e8f;
     /// It is never the same everywhere: 0.55 where the wheel falls through .. 1.45 on a lump
     static float mudFirmness(float x, float z);
     /// The bottom under the mud
@@ -301,6 +312,7 @@ private:
     bool mudContact(node_t* node, float ground, float dt, float& floorY);
     SnowField m_mud;
     float m_mud_pad = 0.0f;
+    float m_mud_water = -1e9f;
     ground_model_t* m_gm_mud_floor = nullptr;
     SnowField m_snow;
     float m_snow_pad = 0.0f;   // added to the fast "above all terrain" rejection while deep snow is on

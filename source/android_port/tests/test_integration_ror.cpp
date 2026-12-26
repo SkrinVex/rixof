@@ -949,7 +949,11 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 200 && legacy.front() == 6);
+        assert(legacy.size() > 200 && legacy.front() == 7);
+        // Version 6 had no drops after the dirt: one number when it is dry.
+        legacy[0] = 6;
+        legacy.erase(legacy.end() - 32, legacy.end() - 28);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
         // Version 5 had no windscreen after the vehicle: mode, phase and an empty picture. Behind them three empty lists of
         // connections and an empty one of people.
         legacy[0] = 5;

@@ -389,7 +389,7 @@ private:
             l.flares = std::make_shared<const std::vector<uint8_t>>(std::move(out));
         }
         if (a.ar_dirt) l.dirt = a.ar_dirt->Shown();
-        if (l.dirt && !(last && last->looks.dirt == l.dirt)) f.shared += l.dirt->cells.size() + 128;
+        if (l.dirt && !(last && last->looks.dirt == l.dirt)) f.shared += l.dirt->cells.size() + l.dirt->wet.size() + 128;
         if (a.ar_windscreen) {
             l.wipe = a.ar_windscreen->Now();
             l.glassAge = last ? last->looks.glassAge + float(f.time - last->time) : 0.f;

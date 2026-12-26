@@ -9,8 +9,8 @@ namespace RoR {
 
 class Collisions;
 
-/// Mud and snow stuck to a vehicle: two amounts per cell of a coarse box that moves with its body. The renderer samples the box
-/// in 3D, so every mesh gets dirty in the right place, whatever its level of detail and however bent it is.
+/// Mud and snow stuck to a vehicle, and the water it was splashed with: amounts per cell of a coarse box that moves with its body.
+/// The renderer samples the box in 3D, so every mesh gets dirty in the right place, whatever its level of detail and however bent it is.
 class BodyDirt
 {
 public:
@@ -26,6 +26,7 @@ public:
         uint32_t id = 0;                // never the same twice
         int nx = 0, ny = 0, nz = 0;
         std::vector<uint8_t> cells;     // mud, snow; x runs fastest, then y, then z
+        std::vector<uint8_t> wet;       // drops, one per cell; empty = dry
         std::vector<uint8_t> wheels;    // mud, snow per wheel
     };
 
@@ -47,17 +48,25 @@ public:
         float wash = 0.f;                   // 0..1, the lance of a car wash
     };
     void Step(const Actor& a, const Surroundings& around, float dt);
+    /// Between the steps: water that stands on the ground (a puddle, a hollow in the mud, a ford) and the wheels that go through it.
+    void Wade(const Actor& a, const Surroundings& around, float dt);
+    static bool Splashes(const Actor& a, const Surroundings& around);     // does any wheel throw water up now?
     const std::shared_ptr<const Picture>& Shown() const { return m_shown; }
     uint32_t Revision() const { return m_shown ? m_shown->id : 0; }      // 0 = clean
     bool Clean() const { return !m_shown; }
+    bool Pending() const { return m_any; }          // something is on it, whether shown yet or not
     void Restore(const Picture& p);
     /// How much light the lamps of the vehicle still give behind that dirt. None = clean.
     void ShadeLamps(Actor& a, const Picture* p) const;
     float MudAt(const Ogre::Vector3& local) const { return Sample(m_mud, local); }
     float SnowAt(const Ogre::Vector3& local) const { return Sample(m_snow, local); }
+    float WetAt(const Ogre::Vector3& local) const { return Sample(m_wet, local); }
+    /// Drops at the height of the windows, for vehicles that name no windscreen
+    float WetAbove() const;
     /// Mean over all cells, for tests.
     float TotalMud() const;
     float TotalSnow() const;
+    float TotalWet() const;
 
     static constexpr float INTERVAL = 0.1f;         // s between two steps
 private:
@@ -68,10 +77,15 @@ private:
     int m_nx = 0, m_ny = 0, m_nz = 0;
     float m_cell = 0.2f;
     Ogre::Vector3 m_lo;
-    std::vector<float> m_mud, m_snow;
+    std::vector<float> m_mud, m_snow, m_wet;
+    struct Splash { float water = 0.f, silt = 0.f; };
+    /// How much water a wheel throws up now, 0..1, and how much of that is mud.
+    static Splash SplashOf(const Actor& a, int wheel, const Surroundings& around);
+    std::vector<Splash> m_splash;                   // per wheel, since the last step: times seconds
     std::vector<float> m_wheels;                    // mud, snow per wheel
     std::shared_ptr<const Picture> m_shown;         // none = clean
     float m_since_shown = 0.f;
+    bool m_any = false;
 };
 
 } // namespace RoR

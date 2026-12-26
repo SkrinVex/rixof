@@ -1,8 +1,8 @@
 class_name VehicleDirt
 extends RefCounted
-## Mud and snow on vehicles. How much sits where comes from C++ (core/BodyDirt.h): a coarse box of amounts around each dirty
-## vehicle. This lays a second material over its meshes that turns the amounts into clumps, splashes and a film of dirt.
-## A clean vehicle has no such material and costs nothing.
+## Mud and snow on vehicles, and the water of puddles. How much sits where comes from C++ (core/BodyDirt.h): a coarse box of
+## amounts around each dirty vehicle. This lays a second material over its meshes that turns the amounts into clumps, splashes, a
+## film of dirt and drops. The drops on the windows are in GlassRain.gd. A clean, dry vehicle has no such material and costs nothing.
 
 ## The glass over the instruments may be in one mesh with the windows: neither rain nor mud gets there.
 const DASH := """
@@ -29,6 +29,13 @@ uniform vec2 amount;
 #else
 uniform sampler3D dirt_tex : filter_linear, repeat_disable;              // mud, snow
 uniform vec3 box_size;
+#endif
+#if !defined(WHEEL) && (!defined(GLASS) || defined(LAMP))
+#define WATER
+uniform sampler3D wet_tex : filter_linear, repeat_disable;
+uniform bool has_wet = false;
+global uniform vec4 weather_low;        // the sky at the horizon and above, linear
+global uniform vec4 weather_top;
 #endif
 #ifdef GLASS
 #ifndef LAMP
@@ -90,6 +97,52 @@ float drops(vec2 uv, float chance) {
 	return 1.0 - smoothstep(r - 0.03, r + 0.03, length(off));
 }
 
+#ifdef WATER
+vec3 luck(vec2 c) {
+	vec3 h = fract(vec3(c.x, c.y, c.x + c.y) * vec3(0.1031, 0.1030, 0.0973));
+	h += dot(h, h.yzx + 33.33);
+	return fract((h.xxy + h.yzz) * h.zyx);
+}
+
+// Water on paint, one drop per cell: slope of its surface, how much of a drop is here.
+vec3 beads(vec2 m, float cells, float seed, float water, float pixel) {
+	float fade = 1.0 - smoothstep(0.30, 0.75, pixel * cells);
+	if (fade <= 0.0) return vec3(0.0);
+	float turn = 0.45 + seed * 0.7;                          // askew, or the eye finds the grid
+	mat2 askew = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn)));
+	vec2 q = askew * m * cells;
+	q.x += floor(q.y) * 0.381;
+	vec2 c = floor(q);
+	vec3 h = luck(c + seed);
+	float r = (0.10 + 0.34 * h.y * h.y * h.y) * smoothstep(h.z * 1.5, h.z * 1.5 + 0.25, water);        // even soaked, half the cells are bare
+	if (r < 0.03) return vec3(0.0);
+	vec2 off = (q - c - 0.5 - (h.xy - 0.5) * (1.0 - 2.2 * r)) * askew;
+	off += 0.022 * sin(m.yx * cells * 9.0 + h.zx * 20.0);
+	off.y *= off.y > 0.0 ? 0.74 : 1.0;                       // it hangs
+	float soft = clamp(pixel * cells / r * 1.2, 0.06, 0.7);
+	return vec3(off / r, (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, length(off) / r)) * fade);
+}
+
+// On upright panels it runs down: a head and the wet track above it.
+vec3 runs(vec2 m, float water, float pixel) {
+	const float LANES = 17.0;
+	float fade = 1.0 - smoothstep(0.35, 0.8, pixel * LANES * 1.6);
+	if (fade <= 0.0 || water < 0.30) return vec3(0.0);
+	float lane = floor(m.x * LANES);
+	vec3 h = luck(vec2(lane, 11.0));
+	float y = m.y * 2.6 + h.y * 11.0;
+	vec3 k = luck(vec2(lane, floor(y)));
+	if (k.x > (water - 0.25) * 0.8) return vec3(0.0);
+	float u = fract(y);
+	float x = fract(m.x * LANES) - 0.5 - (k.y - 0.5) * 0.5 - sin(m.y * 21.0 + h.z * 9.0) * 0.07 - sin(m.y * 53.0 + h.x * 5.0) * 0.04;
+	float head = length(vec2(x, (u - 0.08) / 2.6 * LANES)) / 0.13;
+	float track = abs(x) / mix(0.09, 0.02, u);
+	float in_track = (1.0 - smoothstep(0.6, 1.0, track)) * step(0.08, u) * (1.0 - smoothstep(0.35, 0.95, u)) * 0.6;
+	float in_head = 1.0 - smoothstep(0.75, 1.0, head);
+	return vec3(in_head > in_track ? vec2(x, (u - 0.08) / 2.6 * LANES) / 0.13 : vec2(x / 0.09, 0.0), max(in_head, in_track) * fade);
+}
+#endif
+
 void fragment() {
 #ifdef WINDOW
 	if (of_dash(v_c)) {
@@ -119,15 +172,25 @@ void fragment() {
 	#else
 	// The inside of the cabin faces its middle.
 	vec3 from_mid = normalize((v_p - vec3(0.5, 0.45, 0.5)) + 0.0001);
-	d *= smoothstep(-0.55, -0.25, dot(n, from_mid));
+	float skin = smoothstep(-0.55, -0.25, dot(n, from_mid));
+	d *= skin;
 	#endif
+#endif
+	float wet = 0.0;
+#ifdef WATER
+	if (has_wet) {
+		wet = texture(wet_tex, v_p).r;
+	#ifndef GLASS
+		wet *= skin;
+	#endif
+	}
 #endif
 #ifndef GLASS
 	if (outside < -0.02) {
 		discard;
 	}
 #endif
-	if (max(d.r, d.g) < 0.01) {
+	if (max(max(d.r, d.g), wet) < 0.01) {
 		discard;
 	}
 	vec3 w = abs(n);
@@ -137,13 +200,18 @@ void fragment() {
 #else
 	w = w.y >= max(w.x, w.z) ? vec3(0.0, 1.0, 0.0) : (w.x > w.z ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0));
 #endif
+	vec2 q = w.y > 0.5 ? p.xz : (w.x > 0.5 ? p.zy : p.xy);
+	vec3 bent = wn * (outside < 0.0 ? -1.0 : 1.0);
+	vec3 paint = vec3(0.0);
+	float a = 0.0, mud_a = 0.0, crust = 0.0;
+	float rough = 0.9;
+	if (max(d.r, d.g) >= 0.01) {
 	vec3 broad = look(mud_detail, p * vec3(1.0, 0.7, 1.0), w, 0.55).rgb;
 	vec3 fine = look(mud_detail, p, w, 2.1).rgb;
 	float rank = clamp((broad.b * 0.55 + fine.b * 0.45 - 0.22) * 1.9, 0.0, 1.0);
 
 	float mud_on = smoothstep(rank - 0.10, rank + 0.10, d.r * 1.22 - 0.10);
 	// Single drops ahead of the clumps.
-	vec2 q = w.y > 0.5 ? p.xz : (w.x > 0.5 ? p.zy : p.xy);
 	vec2 some = d * (1.0 - 0.6 * d);
 	vec2 spots = vec2(drops(q * 9.0, some.r + 0.02), drops(q * 9.0 + 41.0, some.g));
 #ifdef RICH
@@ -158,22 +226,61 @@ void fragment() {
 
 	vec3 mud = look(mud_albedo, p, w, 0.7).rgb * vec3(0.92, 0.75, 0.60);
 	mud = mix(mud * 1.45, mud * (0.55 + 0.75 * fine.b), mud_on);           // a thin film dries light
-	float mud_a = max(film, mud_on * 0.98);
+	mud *= 1.0 - 0.15 * smoothstep(0.0, 0.5, wet);
+	mud_a = max(film, mud_on * 0.98);
 	float snow_a = max(frost, snow_on * 0.98);
-	float a = 1.0 - (1.0 - mud_a) * (1.0 - snow_a);
-	ALBEDO = mix(mud, vec3(0.80, 0.84, 0.90) * (0.86 + 0.2 * fine.b), snow_a / max(a, 0.001));
+	a = 1.0 - (1.0 - mud_a) * (1.0 - snow_a);
+	paint = mix(mud, vec3(0.80, 0.84, 0.90) * (0.86 + 0.2 * fine.b), snow_a / max(a, 0.001));
 #ifdef LAMP
 	a *= 0.74;                      // some of the light always finds its way out
 #endif
-	ALPHA = a;
-	float thick = max(mud_on, snow_on);
-	vec2 b = ((fine.xy - 0.5) * 1.1 + (broad.xy - 0.5) * 0.8) * thick;
+	crust = max(mud_on, snow_on);
+	vec2 b = ((fine.xy - 0.5) * 1.1 + (broad.xy - 0.5) * 0.8) * crust;
 	// The bump lies in the plane of the panel.
 	vec3 t = normalize(abs(wn.y) < 0.9 ? cross(vec3(0.0, 1.0, 0.0), wn) : cross(vec3(1.0, 0.0, 0.0), wn));
-	vec3 bent = normalize(wn * (outside < 0.0 ? -1.0 : 1.0) + t * b.x + cross(wn, t) * b.y);
-	NORMAL = normalize((VIEW_MATRIX * vec4(bent, 0.0)).xyz);
-	ROUGHNESS = mix(0.92, 0.62 + 0.3 * fine.b, mud_on * (1.0 - snow_on));
-	SPECULAR = 0.25;
+	bent += t * b.x + cross(wn, t) * b.y;
+	rough = mix(0.92, 0.62 + 0.3 * fine.b, mud_on * (1.0 - snow_on));
+	}
+	float spec = 0.25;
+#ifdef WATER
+	if (wet >= 0.01) {
+		float pixel = length(fwidth(q)) * 0.7;
+		vec3 drop = beads(q, 41.0, 3.0, wet, pixel);
+		vec3 more = beads(q + 0.37, 97.0, 19.0, wet, pixel);
+		if (more.z > drop.z) drop = more;
+	#ifdef RICH
+		more = beads(q + 0.11, 190.0, 47.0, wet, pixel);
+		if (more.z > drop.z) drop = more;
+	#endif
+		if (w.y < 0.5) {
+			more = runs(q, wet, pixel);
+			if (more.z > drop.z) drop = more;
+		}
+		drop.z *= 1.0 - 0.65 * crust;                       // clods soak it up
+		// A thin film darkens and shines, a drop is a small lens: bright below, dark above.
+		float soaked = smoothstep(0.0, 0.6, wet);
+		float under = 0.13 * soaked * (1.0 - a);
+		float deep = clamp(dot(drop.xy, drop.xy), 0.0, 1.0);
+		float bright = smoothstep(0.20, 0.80, clamp(0.5 - drop.y * 0.75, 0.0, 1.0));
+		vec3 seen = mix(weather_low.rgb * 0.30, mix(weather_low.rgb, weather_top.rgb, 0.2) * 1.05, bright) * mix(1.0, 0.62, deep * deep);
+		seen = mix(seen, seen * vec3(0.72, 0.56, 0.40), smoothstep(0.02, 0.25, d.r));      // brown water
+		float over = drop.z * mix(0.24, 0.56, deep);
+		float all = 1.0 - (1.0 - a) * (1.0 - under) * (1.0 - over);
+		paint *= a * (1.0 - over) / max(all, 0.001);
+		EMISSION = seen * over / max(all, 0.001);
+		a = all;
+		mat3 box = transpose(mat3(to_box));                 // its axes in the world
+		vec3 ax = normalize(w.y > 0.5 || w.x <= 0.5 ? box[0] : box[2]), ay = normalize(w.y > 0.5 ? box[2] : box[1]);
+		bent += (ax * drop.x + ay * drop.y) * 0.6 * drop.z;
+		rough = mix(rough, mix(0.10, 0.34, mud_a), max(soaked, drop.z));
+		spec = 0.5;
+	}
+#endif
+	ALBEDO = paint;
+	ALPHA = a;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(bent), 0.0)).xyz);
+	ROUGHNESS = rough;
+	SPECULAR = spec;
 }
 """
 
@@ -196,10 +303,11 @@ func _init(m: Node) -> void:
 
 ## After the vehicles were moved, once per frame.
 func update() -> void:
-	if not _warm and (main.winter_mode or main._mud.active()):
-		_warm_up()
 	var sim = main.sim_node
 	var slots: Array = main.vehicle_slots
+	var active: int = sim.get_active_vehicle_index()
+	if not _warm and active >= 0 and active < slots.size() and (main.winter_mode or main._mud.active() or sim.has_water() or main.weather.puddles > 0.0 or main.weather.rain() > 0.0):
+		_warm_up(slots[active])
 	for i in mini(slots.size(), sim.get_vehicle_count()):
 		var slot: Dictionary = slots[i]
 		var rev: int = sim.get_dirt_revision_for(i)
@@ -215,20 +323,28 @@ func update() -> void:
 
 
 ## Where a vehicle can get dirty the shaders are compiled at the start and not at the first splash: specks before the
-## camera for a few frames, invisible since there is no dirt on them.
-func _warm_up() -> void:
+## camera for a few frames, too small to be seen, one for every kind of mesh this vehicle has.
+func _warm_up(slot: Dictionary) -> void:
 	_warm = true
 	var specks := Node3D.new()
 	specks.position.z = -0.5
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.0003, 0.0003)
+	quad.size = Vector2(1.5, 1.5)
+	var kinds := {-1: quad}
+	for mi: Variant in slot.get("flex_instances", []) + slot.get("rim_instances", []) + slot.get("tire_instances", []):
+		if is_instance_valid(mi) and mi.mesh is ArrayMesh and mi.mesh.get_surface_count() > 0:
+			kinds[mi.mesh.surface_get_format(0)] = mi.mesh
 	for defines: String in _variants().values():
-		var speck := MeshInstance3D.new()
-		speck.mesh = quad
-		speck.material_override = _material(defines)
+		var mat := _material(defines)
 		if defines.begins_with("WHEEL"):
-			speck.material_override.set_shader_parameter("amount", Vector2.ZERO)
-		specks.add_child(speck)
+			mat.set_shader_parameter("amount", Vector2.ZERO)
+		for mesh: Mesh in kinds.values():
+			var speck := MeshInstance3D.new()
+			speck.mesh = mesh
+			speck.scale = Vector3.ONE * 0.0002
+			speck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			speck.material_override = mat
+			specks.add_child(speck)
 	main.camera.add_child(specks)
 	for k in 4:
 		await main.get_tree().process_frame
@@ -260,19 +376,16 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		clean(slot)
 		return
 	var size: Vector3i = picture.size
-	var cells: PackedByteArray = picture.cells
-	var layers: Array[Image] = []
-	var layer := size.x * size.y * 2
-	for z in size.z:
-		layers.append(Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, cells.slice(z * layer, (z + 1) * layer)))
 	var d: Dictionary = slot.get_or_add("dirt", {"meshes": [], "size": Vector3i.ZERO, "wheels": []})
 	d.id = int(picture.id)
 	if d.size != size:
 		d.size = size
-		d.tex = ImageTexture3D.new()
-		d.tex.create(Image.FORMAT_RG8, size.x, size.y, size.z, false, layers)
-	else:
-		d.tex.update(layers)
+		d.erase("tex")
+		d.erase("wet")
+	_fill(d, "tex", size, picture.cells, 2)
+	var wet: PackedByteArray = picture.get("wet", PackedByteArray())
+	if not wet.is_empty():
+		_fill(d, "wet", size, wet, 1)
 	var rich := _rich()
 	var variants := _variants()
 	if d.get("rich") != rich or not d.has("body"):
@@ -287,12 +400,30 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		d.wheels = []
 	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.lens, d.lamp]:
 		m.set_shader_parameter("dirt_tex", d.tex)
+	for m: ShaderMaterial in [d.body, d.lens, d.lamp]:
+		m.set_shader_parameter("has_wet", not wet.is_empty())
+		if not wet.is_empty():
+			m.set_shader_parameter("wet_tex", d.wet)
 	var wheels: PackedByteArray = picture.wheels
 	while d.wheels.size() < wheels.size() / 2:
 		d.wheels.append(_material(variants.wheel))
 	for w in d.wheels.size():
 		d.wheels[w].set_shader_parameter("amount", Vector2(wheels[2 * w], wheels[2 * w + 1]) / 255.0)
 	_cover(slot, d)
+
+
+## bytes: of that many amounts per cell.
+static func _fill(d: Dictionary, key: String, size: Vector3i, bytes: PackedByteArray, amounts: int) -> void:
+	var format := Image.FORMAT_RG8 if amounts == 2 else Image.FORMAT_R8
+	var layers: Array[Image] = []
+	var layer := size.x * size.y * amounts
+	for z in size.z:
+		layers.append(Image.create_from_data(size.x, size.y, false, format, bytes.slice(z * layer, (z + 1) * layer)))
+	if d.has(key):
+		d[key].update(layers)
+	else:
+		d[key] = ImageTexture3D.new()
+		d[key].create(format, size.x, size.y, size.z, false, layers)
 
 
 ## Which mesh gets which material. Again with every new picture: parts, plates and skins may have changed.

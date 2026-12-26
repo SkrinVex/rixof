@@ -147,7 +147,7 @@ func load_map(source: Variant, map_dir: String) -> void:
 		var size: Array = source.get("size", [0, 0])
 		var origin: Array = source.get("origin", [0, 0])
 		if size.size() == 2 and origin.size() == 2 and bytes.size() == int(size[0]) * int(size[1]):
-			sim.set_mud_map(float(origin[0]), float(origin[1]), float(source.get("cell", 1.0)), int(size[0]), int(size[1]), bytes, float(source.get("max_depth", 0.5)))
+			sim.set_mud_map(float(origin[0]), float(origin[1]), float(source.get("cell", 1.0)), int(size[0]), int(size[1]), bytes, float(source.get("max_depth", 0.5)), water)
 			_build()
 			return
 		push_warning("mud: %s does not have the size terrain.json gives" % source["map"])

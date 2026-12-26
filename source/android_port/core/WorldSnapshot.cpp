@@ -176,6 +176,7 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
         s.fields(dirt.nx, dirt.ny, dirt.nz);
         s.field(dirt.cells, 1 << 20);
         s.field(dirt.wheels, 1 << 10);
+        if (version >= 7) s.field(dirt.wet, 1 << 20);
         if (s.input && s.ok) {
             a.CleanDirt();
             if (!dirt.cells.empty()) a.ar_dirt = BodyDirt::From(a, dirt);       // nothing if the box has another size by now
@@ -277,7 +278,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 6;
+    constexpr int version = 7;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -305,7 +306,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 6) return false;
+    if (version < 1 || version > 7) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

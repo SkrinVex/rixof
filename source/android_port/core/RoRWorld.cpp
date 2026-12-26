@@ -438,12 +438,13 @@ void RoRWorld::SetMud(const std::vector<MudZone>& zones)
     m_collisions->setMud(lx, lz, w, h, CELL, depth);
 }
 
-void RoRWorld::SetMudDepth(float x0, float z0, int nx, int nz, float cell, const std::vector<float>& depth)
+void RoRWorld::SetMudDepth(float x0, float z0, int nx, int nz, float cell, const std::vector<float>& depth, float water)
 {
     if (!m_collisions)
         return;
     WakeParkedActors();
     m_collisions->setMud(x0, z0, nx, nz, cell, depth);
+    m_collisions->setMudWater(water);
 }
 
 float RoRWorld::GetGroundHeightAt(float x, float z) const
@@ -3513,18 +3514,27 @@ void RoRWorld::RunSubsteps(int numSteps)
     // Mud and snow that stick to the vehicles
     const bool snowing = m_weather.snow > 0.f && m_winter;
     const bool dirtyPlace = m_collisions->isMudSoft() || m_collisions->snowField().active() || snowing;
+    const bool pools = !m_winter && (m_collisions->hasMudWater() || m_weather.puddles > 0.f);
     for (auto& a : m_actors)
     {
         if (a && a->ar_wash > 0.f) a->ar_wash = std::max(0.f, a->ar_wash - batchTime);
-        if (!a || a->m_traffic || (!dirtyPlace && !a->ar_dirt)) continue;
+        if (!a || a->m_traffic) continue;
+        const BodyDirt::Surroundings around{ m_collisions.get(), m_has_water, m_winter, m_water_line, m_weather.rain * a->ar_open_sky, snowing ? m_weather.snow * a->ar_open_sky : 0.f,
+                                             m_winter ? 0.f : m_collisions->weather().wet, a->ar_wash > 0.f ? 1.f : 0.f };
+        // At speed a puddle is over sooner than the next look at the dirt.
+        if (pools || (m_has_water && a->ar_in_water))
+        {
+            if (!a->ar_dirt && BodyDirt::Splashes(*a, around)) a->ar_dirt = std::make_shared<BodyDirt>(*a);
+            if (a->ar_dirt) a->ar_dirt->Wade(*a, around, batchTime);
+        }
+        if (!dirtyPlace && !a->ar_dirt) continue;
         a->ar_dirt_wait += batchTime;
         if (a->ar_dirt_wait < BodyDirt::INTERVAL) continue;
         if (!a->ar_dirt) a->ar_dirt = std::make_shared<BodyDirt>(*a);
-        a->ar_dirt->Step(*a, { m_collisions.get(), m_has_water, m_winter, m_water_line, m_weather.rain * a->ar_open_sky, snowing ? m_weather.snow * a->ar_open_sky : 0.f,
-                             m_winter ? 0.f : m_collisions->weather().wet, a->ar_wash > 0.f ? 1.f : 0.f }, a->ar_dirt_wait);
+        a->ar_dirt->Step(*a, around, a->ar_dirt_wait);
         a->ar_dirt_wait = 0.f;
         a->ar_dirt->ShadeLamps(*a, a->ar_dirt->Shown().get());
-        if (!dirtyPlace && a->ar_dirt->Clean()) a->ar_dirt.reset();
+        if (!dirtyPlace && a->ar_dirt->Clean() && !a->ar_dirt->Pending()) a->ar_dirt.reset();
     }
     // Their windscreens and wipers
     for (auto& a : m_actors)

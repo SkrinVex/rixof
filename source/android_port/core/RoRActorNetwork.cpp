@@ -163,9 +163,9 @@ void Actor::BuildNetworkNodeTable()
     {
         Vector3 restCenter = Vector3::ZERO;
         int cnt = 0;
-        if (!ar_orbit_nodes.empty())
+        if (!ar_chassis_center_nodes.empty())       // the centre the sender means, see CalculateAveragePosition()
         {
-            for (NodeNum_t ni : ar_orbit_nodes)
+            for (NodeNum_t ni : ar_chassis_center_nodes)
                 if (ni >= 0 && ni < ar_num_nodes) { restCenter += ar_initial_node_positions[ni]; ++cnt; }
         }
         if (cnt == 0)

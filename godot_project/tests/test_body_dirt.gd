@@ -94,7 +94,7 @@ func _run() -> void:
 	print("mud %.3f before the water, %.3f after 6 s in it" % [was, washed.x])
 	check(washed.x < was * 0.12, "water washes the mud off")
 	drive(s, 5.0, 0.35)
-	check(s.get_dirt_revision_for(0) == 0, "and leaves the car clean")
+	check(amounts(s) == Vector2.ZERO and not s.get_dirt_for(0).get("wet", PackedByteArray()).is_empty(), "and leaves the car clean and wet")
 	s.set_water_level(false, 0.0)
 
 	s.reset_vehicle()
