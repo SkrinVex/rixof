@@ -174,10 +174,10 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	offset_left = 0
 	offset_top = 0
-	offset_right = 352
+	offset_right = 376
 	offset_bottom = 0
 
-	add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.95), 0, 20, 20, 0, 16, 16, 16, 16))
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 16))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -196,31 +196,32 @@ func _ready() -> void:
 	hdr.add_child(title_col)
 
 	_title_lbl = Label.new()
-	_title_lbl.text = "CONFIGURATOR"
-	_title_lbl.add_theme_font_size_override("font_size", 16)
-	_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+	_title_lbl.text = Loc.t("CONFIGURATOR", "КОНФИГУРАТОР")
+	_title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_title_lbl.add_theme_font_size_override("font_size", 17)
+	_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	title_col.add_child(_title_lbl)
 
 	_subtitle_lbl = Label.new()
 	_subtitle_lbl.text = "Vehicle"
 	_subtitle_lbl.add_theme_font_size_override("font_size", 12)
-	_subtitle_lbl.add_theme_color_override("font_color", Color(0.66, 0.72, 0.80))
+	_subtitle_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_subtitle_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_col.add_child(_subtitle_lbl)
 
 	var close_btn := Button.new()
 	close_btn.text = "✕"
-	close_btn.custom_minimum_size = Vector2(40, 36)
-	_style_btn(close_btn, Color(0.16, 0.19, 0.25, 0.95), Color(0.26, 0.30, 0.38, 1.0), 8, 15)
+	close_btn.custom_minimum_size = Vector2(38, 36)
+	RixofUI.style_button(close_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 8, 6)
 	close_btn.pressed.connect(func():
 		visible = false
 		closed.emit()
 	)
 	hdr.add_child(close_btn)
 
-	# Tab bar
+	# Clean balanced 4x2 pill tab grid (no awkward giant full-width banner button!)
 	var tab_hb := GridContainer.new()
-	tab_hb.columns = 3
+	tab_hb.columns = 4
 	tab_hb.add_theme_constant_override("h_separation", 5)
 	tab_hb.add_theme_constant_override("v_separation", 5)
 	root_vb.add_child(tab_hb)
@@ -229,7 +230,8 @@ func _ready() -> void:
 		var tb := Button.new()
 		tb.text = tab_names[i]
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 38)
+		tb.custom_minimum_size = Vector2(0, 36)
+		tb.clip_text = true
 		var idx := i
 		tb.pressed.connect(func(): select_tab(idx))
 		tab_hb.add_child(tb)
@@ -237,20 +239,22 @@ func _ready() -> void:
 	tab_hb.move_child(_tab_buttons[5], 1)
 	var susp_tab := Button.new()
 	susp_tab.text = "SUSPENSION"
-	susp_tab.custom_minimum_size = Vector2(0, 38)
+	susp_tab.custom_minimum_size = Vector2(0, 36)
+	susp_tab.clip_text = true
 	susp_tab.pressed.connect(func(): select_tab(6))
 	susp_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tab_hb.add_child(susp_tab)
 	_tab_buttons.append(susp_tab)
 	_wide_tabs = HBoxContainer.new()
-	_wide_tabs.add_theme_constant_override("separation", 5)
+	_wide_tabs.visible = false
 	root_vb.add_child(_wide_tabs)
 	var plates_tab := Button.new()
 	plates_tab.text = "NUMBER PLATES"
-	plates_tab.custom_minimum_size = Vector2(0, 38)
+	plates_tab.custom_minimum_size = Vector2(0, 36)
+	plates_tab.clip_text = true
 	plates_tab.pressed.connect(func(): select_tab(7))
 	plates_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wide_tabs.add_child(plates_tab)
+	tab_hb.add_child(plates_tab)
 	_tab_buttons.append(plates_tab)
 
 	# Scrollable Content Container
@@ -475,7 +479,7 @@ func _build_parts_page(parent: Control) -> void:
 	strip_btn.text = "STRIP PANELS"
 	strip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strip_btn.custom_minimum_size = Vector2(0, 38)
-	_style_btn(strip_btn, Color(0.22, 0.16, 0.16, 0.95), Color(0.32, 0.22, 0.22, 1.0), 8, 12)
+	RixofUI.style_button(strip_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	strip_btn.pressed.connect(_strip_removable_panels)
 	util_hb.add_child(strip_btn)
 
@@ -483,7 +487,7 @@ func _build_parts_page(parent: Control) -> void:
 	restore_btn.text = "RESTORE ALL"
 	restore_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	restore_btn.custom_minimum_size = Vector2(0, 38)
-	_style_btn(restore_btn, Color(0.14, 0.24, 0.18, 0.95), Color(0.20, 0.34, 0.24, 1.0), 8, 12)
+	RixofUI.style_button(restore_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	restore_btn.pressed.connect(restore_all_parts)
 	util_hb.add_child(restore_btn)
 
@@ -594,12 +598,6 @@ func _show_part_slots(slots: Array, custom: Dictionary) -> void:
 	var c: Variant = custom.get("rim_color", [])
 	_rim_color = Color(c[0], c[1], c[2], c[3]) if c is Array and c.size() == 4 else Color(1, 1, 1, 0)
 	_tab_buttons[5].visible = not slots.is_empty()
-	# Six tabs fill the grid; a seventh joins the wide one below
-	var home: Node = _tab_buttons[0].get_parent() if slots.is_empty() else _wide_tabs
-	if _tab_buttons[6].get_parent() != home:
-		_tab_buttons[6].reparent(home, false)
-		if home == _wide_tabs:
-			home.move_child(_tab_buttons[6], 0)
 	if slots.is_empty() and active_tab == 5:
 		active_tab = 0
 	if not slots.any(func(s: Dictionary) -> bool: return s.id == _open_slot):
@@ -913,10 +911,8 @@ func select_tab(tab_idx: int) -> void:
 	for i in range(_pages.size()):
 		_pages[i].visible = (i == active_tab)
 	for i in range(_tab_buttons.size()):
-		if i == active_tab:
-			_style_btn(_tab_buttons[i], Color(0.92, 0.42, 0.14, 0.96), Color(0.98, 0.48, 0.20, 1.0), 8, 11)
-		else:
-			_style_btn(_tab_buttons[i], Color(0.13, 0.16, 0.22, 0.92), Color(0.20, 0.25, 0.33, 1.0), 8, 11)
+		RixofUI.style_pill_tab(_tab_buttons[i], i == active_tab, 10, 4, 6)
+		_tab_buttons[i].add_theme_font_size_override("font_size", 11)
 	_sync_interior()
 
 func _refresh_finish_buttons() -> void:
@@ -1038,9 +1034,25 @@ func _refresh_part_row_style(part_name: String) -> void:
 	var removed := _hidden_parts.has(part_name)
 	btn.text = Loc.tr_text("REMOVED" if removed else "INSTALLED")
 	if removed:
-		_style_btn(btn, Color(0.28, 0.14, 0.15, 0.95), Color(0.38, 0.18, 0.20, 1.0), 7, 11)
+		RixofUI.style_button(btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 10, 5)
+		btn.add_theme_color_override("font_color", RixofUI.COL_RED_HOVER)
+		btn.add_theme_color_override("font_hover_color", RixofUI.COL_RED_HOVER)
 	else:
-		_style_btn(btn, Color(0.14, 0.26, 0.19, 0.95), Color(0.19, 0.36, 0.26, 1.0), 7, 11)
+		RixofUI.style_button(btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 10, 5)
+		btn.add_theme_color_override("font_color", Color(0.28, 0.88, 0.56))
+		btn.add_theme_color_override("font_hover_color", Color(0.38, 0.94, 0.64))
+
+func refresh_theme() -> void:
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 16))
+	if _title_lbl != null:
+		_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if _subtitle_lbl != null:
+		_subtitle_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	if _parts_search != null:
+		RixofUI.style_input(_parts_search)
+	select_tab(active_tab)
+	for pn in _all_parts:
+		_refresh_part_row_style(pn)
 
 ## The remove / install list.
 func _populate_parts(raw_parts: Array, custom: Dictionary) -> void:

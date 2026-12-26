@@ -56,7 +56,7 @@ func setup(m: Node, t: Node) -> void:
 	offset_top = 66.0
 	offset_bottom = 66.0
 	custom_minimum_size.x = 400.0
-	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.95), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	RixofUI.style_panel(self, RixofUI.graphite(0.95), 18, 16, 14)
 
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -496,17 +496,14 @@ static func _fmt_len(m: float) -> String:
 
 
 func _tint(b: Button, on: bool) -> void:
-	if on:
-		main._style_button(b, COL_ON, COL_ON_HI, 6, 4, 2)
-	else:
-		main._style_button(b, COL_OFF, COL_OFF_HI, 6, 4, 2)
+	RixofUI.style_pill_tab(b, on, 12, 10, 6)
 
 
 func _badge(t: String) -> PanelContainer:
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 2, 6, 6, 1, 1))
+	pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 8, 7, 7, 2, 2))
 	var l := Label.new()
 	l.text = t
 	l.add_theme_font_size_override("font_size", 10)
@@ -517,7 +514,7 @@ func _badge(t: String) -> PanelContainer:
 
 
 func _caption(t: String) -> Label:
-	return _label(t, 12, Color(0.70, 0.76, 0.84))
+	return _label(t, 12, RixofUI.COL_TEXT_MUTED)
 
 
 func _slider(lo: float, hi: float, step: float) -> HSlider:
@@ -527,6 +524,7 @@ func _slider(lo: float, hi: float, step: float) -> HSlider:
 	s.step = step
 	s.custom_minimum_size = Vector2(0, 28)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	RixofUI.style_slider(s)
 	return s
 
 
@@ -543,6 +541,6 @@ func _button(t: String, min_size: Vector2) -> Button:
 	b.text = t
 	b.custom_minimum_size = min_size
 	b.add_theme_font_size_override("font_size", 14)
-	main._style_button(b, COL_OFF, COL_OFF_HI, 6, 4, 2)
+	RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	b.focus_mode = Control.FOCUS_NONE
 	return b

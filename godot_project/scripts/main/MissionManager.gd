@@ -821,7 +821,7 @@ func _build_ui() -> void:
 	hud.name = "MissionHud"
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.custom_minimum_size = Vector2(340, 0)
-	RixofUI.style_panel(hud, Color(0.06, 0.07, 0.09, 0.78), 2, 14, 8)
+	RixofUI.style_panel(hud, RixofUI.graphite(0.88), 16, 16, 10)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -848,7 +848,7 @@ func _build_ui() -> void:
 	_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_arrow.draw.connect(_draw_arrow)
 	row.add_child(_arrow)
-	_lbl_status = _mk_label(13, Color(0.78, 0.84, 0.90))
+	_lbl_status = _mk_label(13, RixofUI.COL_TEXT_MUTED)
 	_lbl_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_lbl_status)
 	hud.visible = false
@@ -858,7 +858,7 @@ func _build_ui() -> void:
 	_msg_panel = PanelContainer.new()
 	_msg_panel.name = "MissionMessage"
 	_msg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	RixofUI.style_panel(_msg_panel, Color(0.06, 0.07, 0.09, 0.72), 2, 22, 10)
+	RixofUI.style_panel(_msg_panel, RixofUI.graphite(0.88), 16, 22, 12)
 	_msg_lbl = _mk_label(24, RixofUI.COL_TEXT)
 	_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_msg_panel.add_child(_msg_lbl)

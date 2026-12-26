@@ -576,7 +576,7 @@ func _refresh_list() -> void:
 		var id: String = info.id
 		var title := str(info.get("title", Loc.t("Damaged save", "Файл повреждён")))
 		var card := PanelContainer.new()
-		RixofUI.style_panel(card, RixofUI.COL_ASPHALT, 2, 12, 12)
+		RixofUI.style_panel(card, RixofUI.card(0.96), 14, 14, 12)
 		rows.add_child(card)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 14)
@@ -592,7 +592,7 @@ func _refresh_list() -> void:
 			empty.text = Loc.t("No preview", "Без превью")
 			empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			empty.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
-			empty.add_theme_stylebox_override("normal", RixofUI.box(RixofUI.COL_GRAPHITE, 2, 0, 0, 0, 0))
+			empty.add_theme_stylebox_override("normal", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
 			empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			thumb.add_child(empty)
 			empty.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -631,9 +631,9 @@ func _refresh_list() -> void:
 			btn.custom_minimum_size.y = 42
 			btn.add_theme_font_size_override("font_size", 15)
 			if btn != load_btn:
-				RixofUI.style_button(btn, RixofUI.COL_ASPHALT_HOVER, Color("393f49"), 2, 12, 7)
+				RixofUI.style_button(btn, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 12, 12, 7)
 		for state in ["font_color", "font_focus_color", "font_hover_color"]:
-			remove.add_theme_color_override(state, Color("ff8179"))
+			remove.add_theme_color_override(state, RixofUI.COL_RED_HOVER)
 	var empty_list := rows.get_child_count() == 0
 	dialog.panel.custom_minimum_size.y = 0 if empty_list else 620
 	if empty_list:
@@ -655,7 +655,7 @@ func _pick_file(id: String) -> void:
 		return
 	var picker := FileDialog.new()
 	picker.theme = RixofUI.get_theme().duplicate()
-	picker.theme.set_stylebox("panel", "FileDialog", RixofUI.box(RixofUI.COL_GRAPHITE, 2, 18, 18, 16, 16))
+	picker.theme.set_stylebox("panel", "FileDialog", RixofUI.box(RixofUI.COL_GRAPHITE, 18, 18, 18, 16, 16))
 	picker.borderless = true
 	RixofUI.style_accent_button(picker.get_ok_button())
 	RixofUI.style_button(picker.get_cancel_button())

@@ -42,7 +42,7 @@ func setup(m: Node) -> void:
 	offset_right = -446.0
 	offset_top = 66.0
 	offset_bottom = 532.0
-	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.94), Color.TRANSPARENT, 12, 12, 10, 1)
+	RixofUI.style_panel(self, RixofUI.graphite(0.95), 18, 16, 14)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	add_child(vb)
@@ -105,7 +105,7 @@ func _button(text: String, pressed: Callable) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 38)
 	b.add_theme_font_size_override("font_size", 12)
-	main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.26, 0.31, 0.40, 1.0), 6, 6, 2)
+	RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	b.pressed.connect(pressed)
 	return b
 
@@ -136,7 +136,10 @@ func _fill() -> void:
 		b.name = "Skin_" + str(s.id).validate_node_name()
 		b.custom_minimum_size = Vector2(96, 118)
 		b.tooltip_text = main.occupants.skin_name(s.id)
-		main._style_button(b, RixofUI.COL_ACCENT if s.id == current else Color(0.13, 0.16, 0.21, 0.94), Color.WHITE, 6, 2, 2)
+		if s.id == current:
+			RixofUI.style_accent_button(b, 12, 4, 4)
+		else:
+			RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 4, 4)
 		var pic := TextureRect.new()
 		pic.texture = main.occupants.preview(s.id)
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

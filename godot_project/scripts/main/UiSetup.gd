@@ -175,12 +175,13 @@ func _apply_safe_area_and_theme() -> void:
 		main._style_button(b, neutral, neutral_h, 12)
 	RixofUI.style_danger_button(main.get_node("UILayer/PausePanel/VBox/BtnPauseMenu"), 12)
 
-	# Minimalist right-docked TopBar capsule: keep ONLY essential quick actions visible!
-	# Secondary tools (Signals/Lights, SlowMo, FM Radio, Traffic, Main Menu) live 1 tap away in Radial Menu / Pause.
+	# Clean mobile-friendly TopBar capsule:
+	# [Radial] [Camera] [SwitchCar?] [Missions?] [SLO] [1.0x?] [Lights/Signals] [Reset] [Pause]
+	# Keeps 1-tap mobile access to Lights/Blinkers/Wipers & Slow-Mo while hiding clutter (FM, Traffic, duplicate Menu).
 	main._style_topbar_btn(main.radial_btn, false, true)
 	for b in [main.cam_btn, main.switch_car_btn, main.slowmo_btn, main.signals_btn, main.reset_btn, main.pause_btn, main.menu_btn]:
 		main._style_topbar_btn(b, false, false)
-	main.signals_btn.visible = false
+	main.signals_btn.visible = true
 	main.menu_btn.visible = false
 	main.slowmo_btn.visible = (main.physics_frozen or main.time_scale < 0.99)
 	main._rebuild_topbar_separators()
@@ -198,8 +199,8 @@ func _apply_safe_area_and_theme() -> void:
 		main.btn_cmd_close,
 		main.btn_cmd_all_close,
 	]:
-		main._style_button(b, neutral, neutral_h, 2, 6, 4)
-	RixofUI.style_accent_button(main.btn_cmd_all_open, 2, 6, 4)
+		main._style_button(b, RixofUI.COL_CARD, neutral_h, 12, 8, 5)
+	RixofUI.style_accent_button(main.btn_cmd_all_open, 12, 8, 5)
 	# Matte rounded mobile touch controls (Velora ergonomics + Rixof graphite/amber palette)
 	main._style_button(main.btn_gear_up, RixofUI.graphite(0.84), RixofUI.accent(0.90), 16, 6, 4)
 	main._style_button(main.btn_gear_down, RixofUI.graphite(0.84), RixofUI.accent(0.90), 16, 6, 4)
@@ -608,9 +609,28 @@ func _connect_ui_signals() -> void:
 		main.btn_slowmo_pause.custom_minimum_size = Vector2(0, 34)
 		main.btn_slowmo_pause.add_theme_font_size_override("font_size", 12)
 		main.btn_slowmo_pause.text = "ПАУЗА ФИЗИКИ (0x)" if main.language_code == "ru" else "PAUSE PHYSICS (0x)"
-		main._style_button(main.btn_slowmo_pause, Color(0.18, 0.22, 0.29, 0.96), Color(0.26, 0.32, 0.42, 1.0), 7, 8, 5)
+		RixofUI.style_button(main.btn_slowmo_pause, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 		main.btn_slowmo_pause.pressed.connect(func(): main._toggle_physics_freeze())
 		sm_vbox.add_child(main.btn_slowmo_pause)
+		var sm_close := Button.new()
+		sm_close.name = "BtnSlowMoClose"
+		sm_close.text = Loc.t("CLOSE", "ЗАКРЫТЬ")
+		sm_close.custom_minimum_size = Vector2(0, 34)
+		sm_close.add_theme_font_size_override("font_size", 12)
+		RixofUI.style_button(sm_close, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 5)
+		sm_close.pressed.connect(func(): main.slowmo_dropdown.visible = false)
+		sm_vbox.add_child(sm_close)
+	if main.signals_dropdown != null:
+		var sig_hb := main.signals_dropdown.get_node_or_null("HBox") as HBoxContainer
+		if sig_hb != null and sig_hb.get_node_or_null("BtnSignalsClose") == null:
+			var sc := Button.new()
+			sc.name = "BtnSignalsClose"
+			sc.text = "✕"
+			sc.custom_minimum_size = Vector2(40, 44)
+			sc.add_theme_font_size_override("font_size", 14)
+			RixofUI.style_button(sc, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 6, 4)
+			sc.pressed.connect(func(): main.signals_dropdown.visible = false)
+			sig_hb.add_child(sc)
 	main.reset_btn.pressed.connect(func():
 		main._reset_active_vehicle()
 	)
@@ -691,7 +711,7 @@ func _build_photo_mode_overlay() -> void:
 	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bar.offset_top = -74.0
 	bar.offset_bottom = -16.0
-	main._style_panel(bar, Color(0.06, 0.08, 0.12, 0.88), Color(0.32, 0.38, 0.48, 0.72), 14, 12, 8, 1)
+	RixofUI.style_panel(bar, RixofUI.graphite(0.94), 18, 14, 10)
 	main.photo_overlay.add_child(bar)
 
 	var hb := HBoxContainer.new()
@@ -704,7 +724,7 @@ func _build_photo_mode_overlay() -> void:
 	main.photo_btn_capture.text = "CAPTURE PHOTO"
 	main.photo_btn_capture.custom_minimum_size = Vector2(160, 42)
 	main.photo_btn_capture.add_theme_font_size_override("font_size", 14)
-	main._style_button(main.photo_btn_capture, Color(0.92, 0.42, 0.12, 0.96), Color(1.0, 0.50, 0.18, 1.0), 9, 10, 5)
+	RixofUI.style_accent_button(main.photo_btn_capture, 12, 14, 6)
 	main.photo_btn_capture.pressed.connect(func(): main.capture_photo())
 	hb.add_child(main.photo_btn_capture)
 
@@ -713,7 +733,7 @@ func _build_photo_mode_overlay() -> void:
 	main.photo_btn_pause.text = "RESUME" if main.physics_frozen else "PAUSE"
 	main.photo_btn_pause.custom_minimum_size = Vector2(118, 42)
 	main.photo_btn_pause.add_theme_font_size_override("font_size", 13)
-	main._style_button(main.photo_btn_pause, Color(0.15, 0.19, 0.26, 0.94), Color(0.24, 0.30, 0.40, 1.0), 9, 8, 5)
+	RixofUI.style_button(main.photo_btn_pause, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 12, 6)
 	main.photo_btn_pause.pressed.connect(func():
 		main._toggle_physics_freeze()
 	)
@@ -724,7 +744,7 @@ func _build_photo_mode_overlay() -> void:
 	main.photo_btn_wm.text = "WATERMARK: " + ("ON" if main.photo_watermark_enabled else "OFF")
 	main.photo_btn_wm.custom_minimum_size = Vector2(168, 42)
 	main.photo_btn_wm.add_theme_font_size_override("font_size", 13)
-	main._style_button(main.photo_btn_wm, Color(0.15, 0.19, 0.26, 0.94), Color(0.24, 0.30, 0.40, 1.0), 9, 8, 5)
+	RixofUI.style_button(main.photo_btn_wm, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 12, 6)
 	main.photo_btn_wm.pressed.connect(func():
 		main.photo_watermark_enabled = not main.photo_watermark_enabled
 		main._save_persistent_settings()
@@ -737,7 +757,7 @@ func _build_photo_mode_overlay() -> void:
 	main.photo_btn_close.text = "EXIT"
 	main.photo_btn_close.custom_minimum_size = Vector2(96, 42)
 	main.photo_btn_close.add_theme_font_size_override("font_size", 13)
-	main._style_button(main.photo_btn_close, Color(0.20, 0.23, 0.30, 0.94), Color(0.32, 0.36, 0.44, 1.0), 9, 8, 5)
+	RixofUI.style_button(main.photo_btn_close, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 12, 6)
 	main.photo_btn_close.pressed.connect(func(): main._exit_photo_mode())
 	hb.add_child(main.photo_btn_close)
 

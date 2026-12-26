@@ -958,7 +958,7 @@ func _refresh_drawer_ui() -> void:
 		if t.is_empty():
 			continue
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT, 2, 14, 14, 10, 10))
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 14, 14, 14, 10, 10))
 
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 6)

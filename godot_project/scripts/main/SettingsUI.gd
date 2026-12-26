@@ -911,9 +911,14 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_ui_theme.name = "BtnUiTheme"
 		main.btn_ui_theme.custom_minimum_size = Vector2(0, 44)
 		main.btn_ui_theme.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_ui_theme, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
+		RixofUI.style_button(main.btn_ui_theme, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 		main.btn_ui_theme.pressed.connect(func(): main.open_theme_picker(false))
-		main.tab_gameplay.add_child(main.btn_ui_theme)
+		if main.tab_graphics != null:
+			main.tab_graphics.add_child(main.btn_ui_theme)
+			var screen_idx := main.tab_graphics.get_node("ScreenMode").get_index() + 1 if main.tab_graphics.has_node("ScreenMode") else 0
+			main.tab_graphics.move_child(main.btn_ui_theme, mini(screen_idx, main.tab_graphics.get_child_count() - 1))
+		else:
+			main.tab_gameplay.add_child(main.btn_ui_theme)
 	if main.btn_cockpit_gauges == null and cam_target != null:
 		main.btn_cockpit_gauges = Button.new()
 		main.btn_cockpit_gauges.name = "BtnCockpitGauges"
@@ -961,21 +966,24 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		main.tab_graphics.add_child(main.btn_tracks_lifetime)
 
-	# Quick 1-tap Slow-Mo toggle right beside SlowMo selector in monolithic TopBar
+	# Quick 1-tap Slow-Mo stopwatch icon button right beside Lights in TopBar
 	if main.quick_slowmo_btn == null and main.slowmo_btn != null and main.slowmo_btn.get_parent() != null:
 		main.quick_slowmo_btn = Button.new()
 		main.quick_slowmo_btn.name = "BtnQuickSlowMo"
-		main.quick_slowmo_btn.text = "SLO"
+		main.quick_slowmo_btn.text = ""
 		main.quick_slowmo_btn.focus_mode = Control.FOCUS_NONE
-		main.quick_slowmo_btn.custom_minimum_size = Vector2(54, 44)
-		main.quick_slowmo_btn.add_theme_font_size_override("font_size", 14)
-		RixofUI.apply_mono(main.quick_slowmo_btn, true)
+		main.quick_slowmo_btn.custom_minimum_size = Vector2(46, 44)
+		var sm_ic := preload("res://scripts/HudIcon.gd").new()
+		sm_ic.name = "Icon"
+		sm_ic.icon_type = "slowmo"
+		sm_ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		main.quick_slowmo_btn.add_child(sm_ic)
 		main._style_topbar_btn(main.quick_slowmo_btn, false, false)
 		main.quick_slowmo_btn.pressed.connect(func(): main.toggle_quick_slowmo())
 		var ahb := main.slowmo_btn.get_parent()
 		ahb.add_child(main.quick_slowmo_btn)
 		ahb.move_child(main.quick_slowmo_btn, main.slowmo_btn.get_index())
-		main.quick_slowmo_btn.visible = false
+		main.quick_slowmo_btn.visible = true
 		main._rebuild_topbar_separators()
 	# Quick radio: kept in TopBar container for compatibility, surfaced in Radial -> Electrics.
 	if main.quick_radio_btn == null and main.quick_slowmo_btn != null and main.radio != null:

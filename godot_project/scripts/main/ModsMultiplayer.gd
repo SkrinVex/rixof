@@ -21,7 +21,7 @@ func _build_multiplayer_ui() -> void:
 		main.btn_menu_multiplayer.custom_minimum_size = Vector2(0, 52)
 		main.btn_menu_multiplayer.add_theme_font_size_override("font_size", 18)
 		RixofUI.style_sidebar_item(main.btn_menu_multiplayer, false)
-		main._attach_beta_badge(main.btn_menu_multiplayer, "BETA")
+		main._attach_beta_badge(main.btn_menu_multiplayer, "BETA", 36.0)
 		main.btn_menu_multiplayer.pressed.connect(func():
 			main.return_state = Main.AppState.MENU
 			main._set_app_state(Main.AppState.MULTIPLAYER)

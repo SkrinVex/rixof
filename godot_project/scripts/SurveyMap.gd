@@ -640,12 +640,11 @@ func _map_point(p: Vector3, view_world: Rect2, dst: Rect2) -> Vector2:
 
 
 func _draw_frame(dst: Rect2) -> void:
-	draw_rect(dst.grow(3.0), Color(0, 0, 0, 0.55), true)
-	draw_rect(dst.grow(1.5), Color(1, 1, 1, 0.18), false, 1.5)
+	draw_style_box(RixofUI.box(RixofUI.graphite(0.94), 16, 0, 0, 0, 0), dst.grow(5.0))
 
 
 func _draw_terrain(view_world: Rect2, dst: Rect2) -> void:
-	draw_rect(dst, Color(0.10, 0.12, 0.14, 0.94), true)
+	draw_style_box(RixofUI.box(RixofUI.COL_GRAPHITE, 12, 0, 0, 0, 0), dst)
 	if map_texture == null:
 		return
 	var clip := view_world.intersection(world_rect)
@@ -728,7 +727,7 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 	if bool(focus["ok"]):
 		var fq := _map_point(focus["pos"], view_world, dst)
 		if dst.has_point(fq):
-			var fc := Color(0.35, 1.0, 0.45) if bool(main_ref.get("is_walking")) else Color(1.0, 0.42, 0.18)
+			var fc := Color(0.35, 1.0, 0.45) if bool(main_ref.get("is_walking")) else RixofUI.COL_ACCENT
 			_draw_arrow(fq, focus["dir"], 9.0 * scale_px, fc)
 
 
@@ -775,26 +774,29 @@ func _draw_arrow(at: Vector2, dir3: Vector3, size: float, col: Color) -> void:
 
 
 func _text(at: Vector2, txt: String, fs: int, col: Color = Color(1, 1, 1, 0.92)) -> void:
-	var font := get_theme_default_font()
+	var font := RixofUI.mono_bold_font()
 	draw_string_outline(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, 0.8))
 	draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw_north(dst: Rect2) -> void:
-	var fs := int(clampf(dst.size.y * 0.075, 11.0, 22.0))
-	_text(dst.position + Vector2(dst.size.x * 0.5 - fs * 0.3, fs + 2), "N", fs)
+	var fs := int(clampf(dst.size.y * 0.075, 11.0, 20.0))
+	var n_txt := Loc.t("N", "С")
+	_text(dst.position + Vector2(dst.size.x * 0.5 - fs * 0.32, fs + 3), n_txt, fs)
 
 
 static func fmt_dist(m: float) -> String:
+	if Loc.is_ru():
+		return ("%.1f км" % (m / 1000.0)) if m >= 1000.0 else ("%d м" % int(round(m)))
 	return ("%.1f km" % (m / 1000.0)) if m >= 1000.0 else ("%d m" % int(round(m)))
 
 
 func _draw_button(r: Rect2, icon: String) -> void:
-	draw_rect(r, Color(0.08, 0.09, 0.11, 0.82), true)
-	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.2)
+	var rad := 10 if mode == Mode.SMALL else 12
+	draw_style_box(RixofUI.box(RixofUI.graphite(0.90), rad, 0, 0, 0, 0), r)
 	var c := r.get_center()
 	var s := r.size.y * 0.22
-	var col := Color(1, 1, 1, 0.95)
+	var col := RixofUI.COL_TEXT
 	var w := maxf(2.0, r.size.y * 0.07)
 	match icon:
 		"+":
@@ -820,8 +822,8 @@ func _draw_button(r: Rect2, icon: String) -> void:
 
 
 func _small_buttons_layout() -> void:
-	var b := roundf(clampf(_small_rect.size.y * 0.2, 26.0, 44.0))
-	var pad := 3.0
+	var b := roundf(clampf(_small_rect.size.y * 0.23, 34.0, 44.0))
+	var pad := 6.0
 	_btn = {
 		"s_zoom_in": Rect2(_small_rect.end.x - b - pad, _small_rect.end.y - b * 2.0 - pad * 2.0, b, b),
 		"s_zoom_out": Rect2(_small_rect.end.x - b - pad, _small_rect.end.y - b - pad, b, b),
@@ -964,20 +966,21 @@ func _draw_popup() -> void:
 		return
 	var u := _ui()
 	var fs := int(clampf(u * 0.36, 12.0, 20.0))
-	var font := get_theme_default_font()
+	var font := RixofUI.ui_bold_font()
 	var at: Vector2 = _popup["at"] if _popup["kind"] != "marker" else big_world_to_screen(_popup["world"])
-	draw_circle(at, 5.0, Color(1, 1, 1, 0.95))
-	draw_circle(at, 5.0, Color(0, 0, 0, 0.9), false, 1.5)
-	draw_rect(box.grow(2), Color(0, 0, 0, 0.5), true)
-	draw_rect(box, Color(0.10, 0.11, 0.14, 0.96), true)
+	draw_circle(at, 5.0, RixofUI.COL_TEXT)
+	draw_circle(at, 5.0, RixofUI.COL_GRAPHITE, false, 1.5)
+	draw_style_box(RixofUI.box(RixofUI.graphite(0.96), 16, 0, 0, 0, 0), box)
 	for it in _popup_items():
 		var id := str(it[0])
 		var r: Rect2 = _popup["buttons"][id]
-		var bg := Color(0.22, 0.26, 0.32, 0.95)
+		var bg := RixofUI.card(0.96)
+		var fg := RixofUI.COL_TEXT
 		if id == "teleport":
-			bg = Color(0.95, 0.50, 0.14, 0.92)
+			bg = RixofUI.COL_ACCENT
+			fg = RixofUI.COL_TEXT_DARK
 		elif id == "delete":
-			bg = Color(0.55, 0.16, 0.14, 0.92)
-		draw_rect(r, bg, true)
+			bg = RixofUI.COL_RED
+		draw_style_box(RixofUI.box(bg, 10, 0, 0, 0, 0), r)
 		var tw := font.get_string_size(str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.get_center().y + fs * 0.35), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1))
+		draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.get_center().y + fs * 0.35), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)

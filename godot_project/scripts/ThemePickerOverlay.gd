@@ -10,11 +10,14 @@ signal theme_previewed(theme_id: String)
 signal theme_confirmed(theme_id: String)
 
 var _selected_id: String = "graphite"
+var _initial_id: String = "graphite"
+var _first_launch: bool = true
 var _scrim: ColorRect = null
 var _card: PanelContainer = null
 var _title_lbl: Label = null
 var _sub_lbl: Label = null
 var _grid: GridContainer = null
+var _cancel_btn: Button = null
 var _confirm_btn: Button = null
 var _theme_cards: Dictionary = {}
 
@@ -25,14 +28,27 @@ func _ready() -> void:
 	visible = false
 	_build_ui()
 
-func open(initial_theme_id: String = "graphite") -> void:
-	_selected_id = initial_theme_id if not initial_theme_id.is_empty() else RixofUI.current_theme_id
+func open(initial_theme_id: String = "graphite", first_launch: bool = true) -> void:
+	_initial_id = initial_theme_id if not initial_theme_id.is_empty() else RixofUI.current_theme_id
+	_selected_id = _initial_id
+	_first_launch = first_launch
 	_refresh_visuals()
 	visible = true
 	move_to_front()
 
 func close_without_saving() -> void:
 	visible = false
+	if _selected_id != _initial_id:
+		_selected_id = _initial_id
+		RixofUI.apply_theme(_initial_id)
+		theme_previewed.emit(_initial_id)
+
+func _input(event: InputEvent) -> void:
+	if not visible or _first_launch:
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+		close_without_saving()
+		get_viewport().set_input_as_handled()
 
 func _build_ui() -> void:
 	_scrim = ColorRect.new()
@@ -92,6 +108,12 @@ func _build_ui() -> void:
 	foot.add_theme_constant_override("separation", 12)
 	vb.add_child(foot)
 
+	_cancel_btn = Button.new()
+	_cancel_btn.custom_minimum_size = Vector2(140, 48)
+	_cancel_btn.add_theme_font_size_override("font_size", 14)
+	_cancel_btn.pressed.connect(close_without_saving)
+	foot.add_child(_cancel_btn)
+
 	_confirm_btn = Button.new()
 	_confirm_btn.custom_minimum_size = Vector2(210, 48)
 	_confirm_btn.add_theme_font_size_override("font_size", 15)
@@ -149,9 +171,11 @@ func _make_theme_card(td: Dictionary) -> PanelContainer:
 	var badge := Label.new()
 	badge.name = "ActiveDot"
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_font_override("font", RixofUI.ui_bold_font())
-	badge.add_theme_font_size_override("font_size", 11)
+	badge.custom_minimum_size = Vector2(26, 26)
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_theme_font_override("font", RixofUI.ui_bold_font())
+	badge.add_theme_font_size_override("font_size", 15)
 	text_row.add_child(badge)
 
 	var hit := Button.new()
@@ -234,7 +258,6 @@ func _refresh_visuals() -> void:
 		var bg := RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.card(0.96)
 		var sb := RixofUI.box(bg, 16, 12, 12, 12, 12)
 		card.add_theme_stylebox_override("panel", sb)
-		RixofUI.set_left_indicator(card, sel, td["accent"], 4.0)
 
 		var name_lbl := card.find_child("NameLbl", true, false) as Label
 		var desc_lbl := card.find_child("DescLbl", true, false) as Label
@@ -248,10 +271,15 @@ func _refresh_visuals() -> void:
 			desc_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		if dot_lbl != null:
 			dot_lbl.text = "✓" if sel else ""
-			dot_lbl.add_theme_color_override("font_color", td["accent"])
+			dot_lbl.add_theme_color_override("font_color", td["text_dark"] if sel else td["accent"])
+			dot_lbl.add_theme_stylebox_override("normal", RixofUI.box(td["accent"], 13, 0, 0, 0, 0) if sel else StyleBoxEmpty.new())
 		if prev != null:
 			prev.queue_redraw()
 
-	_confirm_btn.text = Loc.t("CONTINUE", "ПРОДОЛЖИТЬ")
+	if _cancel_btn != null:
+		_cancel_btn.visible = not _first_launch
+		_cancel_btn.text = Loc.t("CANCEL", "ОТМЕНА")
+		RixofUI.style_button(_cancel_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 14, 18, 10)
+	_confirm_btn.text = Loc.t("CONTINUE", "ПРОДОЛЖИТЬ") if _first_launch else Loc.t("APPLY", "ПРИМЕНИТЬ")
 	RixofUI.style_accent_button(_confirm_btn, 14, 24, 12)
 	RixofUI.attach_chevron(_confirm_btn, RixofUI.COL_TEXT_DARK, true)

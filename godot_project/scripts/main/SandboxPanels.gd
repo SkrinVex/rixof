@@ -16,10 +16,10 @@ func _init(m: Main) -> void:
 
 
 func _build_sandbox_overlays() -> void:
-	var accent := Color(0.92, 0.40, 0.12, 0.96)
-	var accent_h := Color(1.0, 0.49, 0.19, 1.0)
-	var neutral := Color(0.14, 0.17, 0.22, 0.92)
-	var neutral_h := Color(0.24, 0.30, 0.38, 1.0)
+	var accent := RixofUI.COL_ACCENT
+	var accent_h := RixofUI.COL_ACCENT_HOVER
+	var neutral := RixofUI.COL_CARD
+	var neutral_h := RixofUI.COL_ASPHALT_HOVER
 
 	# 1. BeamNG-style Status Feed & Toast Stack (left side directly under DamageDiagram — never overlaps top gauges!)
 	main._status_feed_box = VBoxContainer.new()
@@ -39,14 +39,14 @@ func _build_sandbox_overlays() -> void:
 	main.hud_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main.hud_toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	main.hud_toast_panel.custom_minimum_size = Vector2(180.0, 0.0)
-	main._style_panel(main.hud_toast_panel, Color(0.05, 0.07, 0.10, 0.80), Color(0.0, 0.0, 0.0, 0.0), 8, 12, 6, 0)
+	RixofUI.style_panel(main.hud_toast_panel, RixofUI.graphite(0.90), 14, 14, 8)
 	main.hud_toast_label = Label.new()
 	main.hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	main.hud_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	main.hud_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	main.hud_toast_label.custom_minimum_size = Vector2(220.0, 0.0)
 	main.hud_toast_label.add_theme_font_size_override("font_size", 12)
-	main.hud_toast_label.add_theme_color_override("font_color", Color(0.94, 0.96, 0.99, 0.96))
+	main.hud_toast_label.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	main.hud_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main.hud_toast_panel.add_child(main.hud_toast_label)
 	main._status_feed_box.add_child(main.hud_toast_panel)
@@ -588,13 +588,13 @@ func _make_hold_pad(label_txt: String, min_sz: Vector2, font_sz: int = 13) -> Pa
 	var pc := PanelContainer.new()
 	pc.custom_minimum_size = min_sz
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main._style_pad(pc, 12, Color(0.26, 0.30, 0.36, 0.55))
+	main._style_pad(pc, 18)
 	var lbl := Label.new()
 	lbl.text = label_txt
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", font_sz)
-	lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 0.99, 0.96))
+	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pc.add_child(lbl)
 	return pc
@@ -615,7 +615,7 @@ func _ensure_vehicle_refuel_ui() -> void:
 	main._veh_fuel_lbl = Label.new()
 	main._veh_fuel_lbl.text = "FUEL: 100%"
 	main._veh_fuel_lbl.add_theme_font_size_override("font_size", 12)
-	main._veh_fuel_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
+	main._veh_fuel_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	main._veh_refuel_box.add_child(main._veh_fuel_lbl)
 
 	main._veh_fuel_bar = ProgressBar.new()
@@ -624,14 +624,8 @@ func _ensure_vehicle_refuel_ui() -> void:
 	main._veh_fuel_bar.max_value = 100.0
 	main._veh_fuel_bar.value = 100.0
 	main._veh_fuel_bar.show_percentage = false
-	var fbg := StyleBoxFlat.new()
-	fbg.bg_color = Color(0.13, 0.16, 0.22, 0.96)
-	fbg.set_corner_radius_all(5)
-	var ffill := StyleBoxFlat.new()
-	ffill.bg_color = Color(0.92, 0.40, 0.12, 0.98)
-	ffill.set_corner_radius_all(5)
-	main._veh_fuel_bar.add_theme_stylebox_override("background", fbg)
-	main._veh_fuel_bar.add_theme_stylebox_override("fill", ffill)
+	main._veh_fuel_bar.add_theme_stylebox_override("background", RixofUI.box(RixofUI.asphalt(0.96), 5, 0, 0, 0, 0))
+	main._veh_fuel_bar.add_theme_stylebox_override("fill", RixofUI.box(RixofUI.COL_ACCENT, 5, 0, 0, 0, 0))
 	main._veh_refuel_box.add_child(main._veh_fuel_bar)
 
 	var r_hb := HBoxContainer.new()
@@ -644,12 +638,12 @@ func _ensure_vehicle_refuel_ui() -> void:
 		b.name = "BtnRefuel_" + lbl.replace("%", "").replace("+", "")
 		b.text = lbl
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 32)
+		b.custom_minimum_size = Vector2(0, 34)
 		b.add_theme_font_size_override("font_size", 12)
 		if amt >= 0.99:
-			main._style_button(b, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 6, 3)
+			RixofUI.style_accent_button(b, 12, 8, 4)
 		else:
-			main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 6, 3)
+			RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 8, 4)
 		b.pressed.connect(func():
 			main._refuel_active_vehicle(amt)
 		)

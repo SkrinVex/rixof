@@ -177,11 +177,6 @@ func _draw_rixof_wordmark(center: Vector2, scale_f: float, alpha: float, sweep_t
 		_skew_poly([Vector2(0, 0), Vector2(w_f, 0), Vector2(w_f - 6.0 * scale_f, th), Vector2(0, th)], x, y, sl, c)
 		_skew_poly([Vector2(0, lh * 0.44), Vector2(w_f * 0.80, lh * 0.44), Vector2(w_f * 0.80 - 6.0 * scale_f, lh * 0.44 + th), Vector2(0, lh * 0.44 + th)], x, y, sl, c)
 
-	if sweep_t > 0.0 and sweep_t < 1.0:
-		var sx := lerpf(ox - 120.0 * scale_f, ox + total_w + 120.0 * scale_f, sweep_t)
-		var sheen_a := sin(sweep_t * PI) * 0.22 * alpha
-		_skew_quad(sx, oy - 10.0 * scale_f, 44.0 * scale_f, lh + 20.0 * scale_f, sl * 1.4, Color(1.0, 0.96, 0.92, sheen_a))
-
 func _draw_animated_truss(sz: Vector2, alpha: float) -> void:
 	if alpha <= 0.005:
 		return
@@ -281,4 +276,4 @@ func _draw() -> void:
 	prog = 1.0 - pow(1.0 - prog, 2.2)
 	draw_style_box(RixofUI.box(Color(1.0, 1.0, 1.0, 0.10 * content_alpha), 4, 0, 0, 0, 0), Rect2(bar_x, bar_y, bar_w, bar_h))
 	if prog > 0.01:
-		draw_style_box(RixofUI.box(Color(1.0, 0.5843, 0.0, 0.94 * content_alpha), 4, 0, 0, 0, 0), Rect2(bar_x, bar_y, maxf(bar_h, bar_w * prog), bar_h))
+		draw_style_box(RixofUI.box(Color(0.9412, 0.3608, 0.1020, 0.96 * content_alpha), 4, 0, 0, 0, 0), Rect2(bar_x, bar_y, maxf(bar_h, bar_w * prog), bar_h))

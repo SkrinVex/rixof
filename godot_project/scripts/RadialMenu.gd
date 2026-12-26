@@ -48,7 +48,7 @@ var lights_items: Array = [
 	{"id": "radio",          "label": "RADIO FM",  "enabled": true},
 ]
 
-# Tab 3: WORLD & AI (8 fat wedges)
+# Tab 3: WORLD & AI (7 fat wedges — Slow-Mo lives in Physics + 1-tap HUD)
 var world_items: Array = [
 	{"id": "traffic_panel", "label": "TRAFFIC",    "enabled": true},
 	{"id": "vehicle_ai",    "label": "VEHICLE AI", "enabled": true},
@@ -57,7 +57,6 @@ var world_items: Array = [
 	{"id": "maps",          "label": "MAPS",       "enabled": true},
 	{"id": "survey_map",    "label": "SHOW MAP",   "enabled": true},
 	{"id": "world_saves",   "label": "WORLDS",     "enabled": true},
-	{"id": "fc_slowmo",     "label": "SLOW-MO",    "enabled": true},
 ]
 
 # Tab 4: PEOPLE & CAMERA (8 fat wedges)
@@ -247,15 +246,15 @@ func set_drivetrain_state(state: Dictionary) -> void:
 			it["enabled"] = true
 	drivetrain_items.clear()
 	if state.transfer_case:
-		_add_drive_item("drive_mode", "DRIVE", "4WD" if state.four_wd else "2WD", state.switch_drive,
-			"4WD connects the second axle for more traction.", state.four_wd)
+		_add_drive_item("drive_mode", Loc.t("DRIVE", "ПРИВОД"), "4WD" if state.four_wd else "2WD", state.switch_drive,
+			Loc.t("4WD connects the second axle for more traction.", "4WD подключает вторую ось для лучшего сцепления."), state.four_wd)
 		if state.has_low_range:
 			var is_low := not is_equal_approx(state.ratio, 1.0)
-			var range_text := "HIGH" if not is_low else "LOW ×%s" % str(state.ratio)
-			_add_drive_item("drive_range", "RANGE", range_text, state.switch_range,
-				"Low range gives more wheel torque at lower speed." if state.switch_range else "Select 4WD to use low range.", is_low)
+			var range_text := Loc.t("HIGH", "ВЫС") if not is_low else (Loc.t("LOW", "ПОН") + " ×%s" % str(state.ratio))
+			_add_drive_item("drive_range", Loc.t("RANGE", "РЯД"), range_text, state.switch_range,
+				Loc.t("Low range gives more wheel torque at lower speed.", "Пониженная передача увеличивает тягу на малых скоростях.") if state.switch_range else Loc.t("Select 4WD to use low range.", "Включите 4WD для пониженной передачи."), is_low)
 	else:
-		_add_drive_item("drive_mode", "DRIVE", state.drive, false, "Drive layout defined by this vehicle.", false)
+		_add_drive_item("drive_mode", Loc.t("DRIVE", "ПРИВОД"), state.drive, false, Loc.t("Drive layout defined by this vehicle.", "Тип привода задан конструкцией авто."), false)
 	for between_axles in [false, true]:
 		var modes: PackedStringArray = state.axle_modes if between_axles else state.wheel_modes
 		if modes.is_empty(): continue
@@ -264,15 +263,26 @@ func set_drivetrain_state(state: Dictionary) -> void:
 			if value != mode:
 				mode = "Mixed"
 				break
-		var hint := "Distributes torque between axles." if between_axles else "Distributes torque between left and right wheels."
+		var mode_loc := mode.to_upper()
+		var hint := Loc.t("Distributes torque between axles.", "Распределяет момент между осями.") if between_axles else Loc.t("Distributes torque between left and right wheels.", "Распределяет момент между левым и правым колесом.")
 		var switchable: bool = state.switch_axles if between_axles else state.switch_wheels
 		match mode:
-			"Open": hint = "Allows different speeds when turning."
-			"Viscous": hint = "Resists differences in speed."
-			"Locked": hint = "Keeps both sides turning together."
-			"Split": hint = "Sends equal torque to both sides."
-			"Mixed": hint = " / ".join(modes)
-		_add_drive_item("drive_axles" if between_axles else "drive_wheels", "CENTER DIFF" if between_axles else "WHEEL DIFF", mode.to_upper(), switchable, hint, mode == "Locked")
+			"Open":
+				mode_loc = Loc.t("OPEN", "ОТКР")
+				hint = Loc.t("Allows different speeds when turning.", "Свободный дифференциал для плавных поворотов.")
+			"Viscous":
+				mode_loc = Loc.t("VISCOUS", "ВИСКО")
+				hint = Loc.t("Resists differences in speed.", "Самоблокировка при разнице скоростей.")
+			"Locked":
+				mode_loc = Loc.t("LOCKED", "БЛОК")
+				hint = Loc.t("Keeps both sides turning together.", "Жёсткая блокировка для бездорожья и дрифта.")
+			"Split":
+				mode_loc = Loc.t("SPLIT", "50/50")
+				hint = Loc.t("Sends equal torque to both sides.", "Делит момент поровну между сторонами.")
+			"Mixed":
+				mode_loc = Loc.t("MIXED", "СМЕШ.")
+				hint = " / ".join(modes)
+		_add_drive_item("drive_axles" if between_axles else "drive_wheels", Loc.t("CENTER", "МЕЖОС.") if between_axles else Loc.t("DIFF", "ДИФФ."), mode_loc, switchable, hint, mode == "Locked")
 	_add_drive_item("drive_tc", "TC", Loc.t("ON", "ВКЛ") if state.tc else Loc.t("OFF", "ВЫКЛ"), state.switch_tc,
 		Loc.t("Traction control cuts wheelspin. Switch it off to slide on the gas.", "Антипробуксовка. Выключи, чтобы скользить на газу."), bool(state.tc))
 	_add_drive_item("drive_abs", "ABS", Loc.t("ON", "ВКЛ") if state.abs else Loc.t("OFF", "ВЫКЛ"), state.switch_abs,
@@ -353,7 +363,7 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 					it["label"] = ("CC %d" % int(round(cc_kmh))) if cc_on else "CRUISE"
 					it["active"] = cc_on
 				"tyre_psi":
-					it["label"] = "TYRES %dPSI" % int(round(tyre_psi))
+					it["label"] = Loc.t("TYRES %d PSI", "ШИНЫ %d PSI") % int(round(tyre_psi))
 
 	# Rebuild LIGHTS & CABIN tab cleanly (fitted features only!)
 	lights_items.clear()
@@ -376,7 +386,7 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 
 	for it in world_items:
 		if str(it["id"]) == "time_of_day":
-			it["label"] = "SKY: %s" % tod_label
+			it["label"] = tod_label
 	queue_redraw()
 
 func set_siren_state(has: bool, on: bool, mode: String) -> void:
@@ -414,9 +424,10 @@ func set_belt_state(state: int) -> void:
 			if str(list[i]["id"]) == "seat_belts":
 				list.remove_at(i)
 	if state >= 0:
-		var lbl: String = ["BELTS: OFF", "BELTS: ON", "BELTS: SOME"][state]
-		drive_items.append({"id": "seat_belts", "label": lbl, "enabled": true, "active": state == 1})
-		people_items.insert(2, {"id": "seat_belts", "label": lbl, "enabled": true, "active": state == 1})
+		var lbl_test: String = ["BELTS: OFF", "BELTS: ON", "BELTS: SOME"][state]
+		var lbl_ui: String = [Loc.t("BELTS: OFF", "РЕМНИ: ВЫКЛ"), Loc.t("BELTS: ON", "РЕМНИ: ВКЛ"), Loc.t("BELTS: SOME", "РЕМНИ: ЧАСТЬ")][state]
+		drive_items.append({"id": "seat_belts", "label": lbl_test, "enabled": true, "active": state == 1})
+		people_items.insert(2, {"id": "seat_belts", "label": lbl_ui, "enabled": true, "active": state == 1})
 	if menu_page == "cat_people":
 		items = people_items
 	queue_redraw()
@@ -907,19 +918,28 @@ func _draw() -> void:
 
 		var bg := RixofUI.graphite(0.95)
 		var accent_arc := Color(0, 0, 0, 0)
+		var wedge_r_out := r_out
 		if not enabled:
-			bg = RixofUI.graphite(0.54)
+			# Keep disabled wedge opaque matte (no patchy grass bleed!), dim icon & text only
+			bg = RixofUI.graphite(0.90)
 		elif is_hov:
-			bg = Color(RixofUI.COL_ASPHALT_HOVER.r, RixofUI.COL_ASPHALT_HOVER.g, RixofUI.COL_ASPHALT_HOVER.b, 0.98)
-			accent_arc = RixofUI.COL_ACCENT
+			bg = Color(RixofUI.COL_ASPHALT_HOVER.r, RixofUI.COL_ASPHALT_HOVER.g, RixofUI.COL_ASPHALT_HOVER.b, 0.99)
+			accent_arc = RixofUI.COL_TEXT if not is_active else RixofUI.COL_ACCENT
+			wedge_r_out = r_out + 5.0 * sc
 		elif is_active:
 			bg = Color(RixofUI.COL_CARD.r, RixofUI.COL_CARD.g, RixofUI.COL_CARD.b, 0.97)
-			accent_arc = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.78)
+			accent_arc = Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.85)
 
-		_draw_wedge(c, r_in, r_out, a0, a1, bg, accent_arc)
+		_draw_wedge(c, r_in, wedge_r_out, a0, a1, bg, accent_arc)
 
 		var anchor := c + Vector2(cos(a_mid), sin(a_mid)) * r_anchor
-		var fg := RixofUI.COL_ACCENT if ((is_active or is_hov) and enabled) else (RixofUI.COL_TEXT if enabled else RixofUI.COL_TEXT_MUTED)
+		var fg := Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.36) if not enabled else (
+			RixofUI.COL_ACCENT if is_active else RixofUI.COL_TEXT
+		)
+		# Crisp small status dot at outer edge for active (toggled ON) slices — unmistakably distinct from hover!
+		if is_active and enabled:
+			var dot_p := c + Vector2(cos(a_mid), sin(a_mid)) * (wedge_r_out - 13.0 * sc)
+			draw_circle(dot_p, 3.6 * sc, RixofUI.COL_ACCENT)
 
 		# Velora cohesive icon-above-label lockup (scaled clean vector stroke icon!)
 		var icon_center := anchor + Vector2(0.0, -15.5 * sc)

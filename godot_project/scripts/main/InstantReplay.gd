@@ -155,9 +155,9 @@ func _button(parent: Control, text: String, action: Callable, accent := false) -
 	btn.custom_minimum_size = Vector2(58, 46)
 	btn.add_theme_font_size_override("font_size", 16)
 	if accent:
-		RixofUI.style_accent_button(btn, 4)
+		RixofUI.style_accent_button(btn, 12)
 	else:
-		RixofUI.style_button(btn)
+		RixofUI.style_button(btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12)
 	btn.pressed.connect(action)
 	parent.add_child(btn)
 	return btn
@@ -181,7 +181,7 @@ func _bar(top: bool) -> VBoxContainer:
 	panel.offset_right = -48
 	panel.offset_top = 18 if top else -18
 	panel.offset_bottom = panel.offset_top
-	main._style_panel(panel, RixofUI.graphite(0.94), Color.TRANSPARENT, 4, 15, 8, 0)
+	RixofUI.style_panel(panel, RixofUI.graphite(0.94), 18, 16, 10)
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	return box

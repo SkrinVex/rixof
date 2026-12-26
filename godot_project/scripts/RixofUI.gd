@@ -424,9 +424,9 @@ static func style_sidebar_item(btn: Button, danger: bool = false) -> void:
 	if old_marker != null:
 		old_marker.visible = false
 	if danger:
-		var n := box(Color(0.0, 0.0, 0.0, 0.0), 12, 16, 16, 8, 8)
-		var h := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.16), 12, 16, 16, 8, 8)
-		var p := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.28), 12, 16, 16, 8, 8)
+		var n := box(card(0.45), 14, 18, 18, 10, 10)
+		var h := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.22), 14, 18, 18, 10, 10)
+		var p := box(Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.34), 14, 18, 18, 10, 10)
 		btn.add_theme_stylebox_override("normal", n)
 		btn.add_theme_stylebox_override("hover", h)
 		btn.add_theme_stylebox_override("pressed", p)
@@ -474,8 +474,8 @@ static func _draw_container_accent(ctrl: Control) -> void:
 		var r_rect := Rect2(sz.x - th - 3.0, pad, th, maxf(10.0, sz.y - pad * 2.0))
 		ctrl.draw_style_box(box(col, int(ceilf(th)), 0, 0, 0, 0), r_rect)
 	else:
-		var pad := minf(10.0, sz.y * 0.18)
-		var r_rect := Rect2(3.0, pad, th, maxf(10.0, sz.y - pad * 2.0))
+		var pad := minf(16.0, sz.y * 0.22)
+		var r_rect := Rect2(5.0, pad, th, maxf(10.0, sz.y - pad * 2.0))
 		ctrl.draw_style_box(box(col, int(ceilf(th)), 0, 0, 0, 0), r_rect)
 
 static func _wire_container_accent(ctrl: Control) -> void:
@@ -635,6 +635,16 @@ static func get_theme() -> Theme:
 	# ProgressBar
 	t.set_stylebox("background", "ProgressBar", box(asphalt(0.95), 6, 0, 0, 0, 0))
 	t.set_stylebox("fill", "ProgressBar", box(COL_ACCENT, 6, 0, 0, 0, 0))
+	# Sleek slim matte scrollbars (zero bulky grey stock bars!)
+	var sb_track := box(Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.05), 4, 2, 2, 2, 2)
+	var sb_grab := box(Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.22), 4, 2, 2, 2, 2)
+	var sb_grab_h := box(Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.72), 4, 2, 2, 2, 2)
+	for sb_cls in ["VScrollBar", "HScrollBar"]:
+		t.set_stylebox("scroll", sb_cls, sb_track)
+		t.set_stylebox("scroll_focus", sb_cls, sb_track)
+		t.set_stylebox("grabber", sb_cls, sb_grab)
+		t.set_stylebox("grabber_highlight", sb_cls, sb_grab_h)
+		t.set_stylebox("grabber_pressed", sb_cls, sb_grab_h)
 	# Separators
 	var hline := StyleBoxLine.new()
 	hline.color = COL_DIVIDER

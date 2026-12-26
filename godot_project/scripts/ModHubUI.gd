@@ -462,8 +462,9 @@ func _build_ui() -> void:
 	filter_row.add_child(sort_option)
 
 	var cat_scroll := ScrollContainer.new()
-	cat_scroll.custom_minimum_size = Vector2(0, 42)
+	cat_scroll.custom_minimum_size = Vector2(0, 44)
 	cat_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	catalog_controls_box.add_child(cat_scroll)
 
 	cat_pills_hbox = HBoxContainer.new()
@@ -739,11 +740,11 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 	# Cover image (strictly clipped fixed-height frame — never overflows or overlaps adjacent cards!)
 	var img_box := PanelContainer.new()
 	img_box.name = "CardImageClip"
-	img_box.clip_contents = true
+	img_box.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	img_box.custom_minimum_size = Vector2(0, 146)
 	img_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	img_box.mouse_filter = Control.MOUSE_FILTER_PASS
-	_apply_panel_style(img_box, Color(0.07, 0.09, 0.13, 1.0), Color(0.20, 0.25, 0.34, 0.55), 8, 0, 0, 1)
+	img_box.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
 	vb.add_child(img_box)
 
 	var tex_rect := TextureRect.new()
@@ -787,7 +788,7 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 	meta_lbl.text = "  •  ".join(meta_parts)
 	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meta_lbl.add_theme_font_size_override("font_size", 11)
-	meta_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
+	meta_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
 	vb.add_child(meta_lbl)
 
 	var title_lbl := Label.new()
@@ -821,9 +822,9 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 	var btn_open := Button.new()
 	btn_open.text = Loc.rf("ПОДРОБНЕЕ")
 	btn_open.mouse_filter = Control.MOUSE_FILTER_PASS
-	btn_open.custom_minimum_size = Vector2(96, 36)
+	btn_open.custom_minimum_size = Vector2(104, 36)
 	btn_open.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_open, COL_NEUTRAL, COL_NEUTRAL_H, 8)
+	RixofUI.style_button(btn_open, RixofUI.asphalt(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6)
 	btn_open.pressed.connect(func():
 		if _was_drag():
 			return
@@ -1653,6 +1654,17 @@ func _load_config_thumbnail(target: TextureRect, cfg: Dictionary, mod: Dictionar
 			if is_instance_valid(target):
 				target.texture = tex
 		)
+
+func refresh_theme() -> void:
+	_apply_panel_style(self, COL_BG, COL_BORDER, 20, 20, 16, 0)
+	if sort_option != null:
+		RixofUI.style_option_button(sort_option, 12)
+	if search_input != null:
+		RixofUI.style_input(search_input)
+	_rebuild_category_pills()
+	_update_all_card_states()
+	if visible:
+		switch_tab(current_tab)
 
 func refresh_localization() -> void:
 	Loc.apply_tree(self)

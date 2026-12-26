@@ -146,7 +146,7 @@ const EN_TO_RU := {
 	"GRAPHICS": "ГРАФИКА",
 	"AUDIO": "ЗВУК",
 	"GAMEPAD": "ГЕЙМПАД",
-	"PC CONTROLS": "УПРАВЛЕНИЕ ПК",
+	"PC CONTROLS": "КЛАВИАТУРА",
 	"FIELD OF VIEW (LIVE)": "ПОЛЕ ЗРЕНИЯ (FOV — В РЕАЛЬНОМ ВРЕМЕНИ)",
 	"RESET DEFAULT FOV (65° / 76°)": "СБРОСИТЬ FOV ПО УМОЛЧАНИЮ (65° / 76°)",
 	"CAMERA BEHAVIOR & PHOTO": "ПОВЕДЕНИЕ КАМЕРЫ И ФОТО",
@@ -229,7 +229,7 @@ const EN_TO_RU := {
 	# Radial Menu Slices
 	"RESPAWN": "РЕСПАВН",
 	"VEHICLE": "МАШИНА",
-	"CONFIGURATOR": "ТЮНИНГ",
+	"CONFIGURATOR": "КОНФИГУРАТОР",
 	"DUMMIES": "МАНЕКЕНЫ",
 	"CUSTOMIZE HUD & BUTTONS": "НАСТРОЙКА КНОПОК И HUD",
 	"SCREEN EDGE MARGIN": "ОТСТУП ОТ КРАЁВ ЭКРАНА",

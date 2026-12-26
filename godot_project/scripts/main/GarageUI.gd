@@ -301,7 +301,7 @@ func _rebuild_vehicle_grid() -> void:
 		return
 	if not main.garage_showing_configs:
 		# BeamNG Step 1: Select Vehicle / Trailer / Prop Model (filtered by category tab!)
-		main.vehicle_heading.text = Loc.t("VEHICLES  |  SELECT MODEL", "ТРАНСПОРТ  |  ВЫБОР МОДЕЛИ")
+		main.vehicle_heading.text = Loc.t("VEHICLES  •  SELECT MODEL", "ТРАНСПОРТ  •  ВЫБОР МОДЕЛИ")
 		main.btn_vehicle_back.text = Loc.t("CLOSE", "ЗАКРЫТЬ")
 		main.specs_panel.visible = false
 		if main.garage_filter_bar != null:
@@ -326,9 +326,9 @@ func _rebuild_vehicle_grid() -> void:
 				if not dt.is_empty() and not dts.has(dt):
 					dts.append(dt)
 			var dt_joined := "/".join(dts) if not dts.is_empty() else "2WD"
-			var sub := Loc.rf("Локальный ZIP  |  Недоступно в комнате") if is_blocked else (
-				("%d КОНФИГ.  |  %s" % [cfgs.size(), dt_joined]) if Loc.is_ru()
-				else ("%d CONFIG%s  |  %s" % [cfgs.size(), "S" if cfgs.size() != 1 else "", dt_joined])
+			var sub := Loc.rf("Локальный ZIP  •  Недоступно в комнате") if is_blocked else (
+				("%d КОНФИГ.  •  %s" % [cfgs.size(), dt_joined]) if Loc.is_ru()
+				else ("%d CONFIG%s  •  %s" % [cfgs.size(), "S" if cfgs.size() != 1 else "", dt_joined])
 			)
 			var card := _create_preview_card(
 				str(fam.get("label", "Vehicle")),
@@ -352,7 +352,7 @@ func _rebuild_vehicle_grid() -> void:
 		var fam: Dictionary = main.VEHICLE_CATALOG[main.pending_vehicle_idx]
 		var cfgs: Array = fam.get("configs", [])
 		main.pending_config_idx = clampi(main.pending_config_idx, 0, max(0, cfgs.size() - 1))
-		main.vehicle_heading.text = Loc.t("%s  |  %d CONFIGS", "%s  |  %d КОНФИГ.") % [str(fam.get("label", "VEHICLE")).to_upper(), cfgs.size()]
+		main.vehicle_heading.text = Loc.t("%s  •  %d CONFIGS", "%s  •  %d КОНФИГ.") % [str(fam.get("label", "VEHICLE")).to_upper(), cfgs.size()]
 		main.btn_vehicle_back.text = Loc.t("MODELS", "МОДЕЛИ")
 		main.specs_panel.visible = true
 		if main.garage_filter_bar != null:
@@ -408,9 +408,18 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 	vbox.add_theme_constant_override("separation", 5)
 	card.add_child(vbox)
 
+	var thumb_clip := PanelContainer.new()
+	thumb_clip.custom_minimum_size = Vector2(0, thumb_h)
+	thumb_clip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	thumb_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thumb_clip.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	thumb_clip.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
+	vbox.add_child(thumb_clip)
+
 	var tex_rect := TextureRect.new()
 	tex_rect.custom_minimum_size = Vector2(0, thumb_h)
 	tex_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tex_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -419,7 +428,7 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 		tex_rect.texture = tex
 	else:
 		var ph := ColorRect.new()
-		ph.color = Color(0.13, 0.16, 0.21, 1.0)
+		ph.color = RixofUI.COL_GRAPHITE
 		ph.set_anchors_preset(Control.PRESET_FULL_RECT)
 		ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tex_rect.add_child(ph)
@@ -436,16 +445,16 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 			badge_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var badge_panel := PanelContainer.new()
 			badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			main._style_panel(badge_panel, Color(0.08, 0.09, 0.12, 0.90), Color(0.24, 0.28, 0.35, 0.72), 6, 10, 4, 1)
+			RixofUI.style_panel(badge_panel, RixofUI.graphite(0.92), 10, 10, 4)
 			var badge_lbl := Label.new()
 			badge_lbl.text = disabled_badge
 			badge_lbl.add_theme_font_size_override("font_size", 11)
-			badge_lbl.add_theme_color_override("font_color", Color(0.62, 0.66, 0.72, 0.92))
+			badge_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 			badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			badge_panel.add_child(badge_lbl)
 			badge_wrap.add_child(badge_panel)
 			tex_rect.add_child(badge_wrap)
-	vbox.add_child(tex_rect)
+	thumb_clip.add_child(tex_rect)
 
 	var lbl_title := Label.new()
 	lbl_title.text = title
@@ -796,7 +805,7 @@ func _refresh_mods_ui() -> void:
 	if main.mod_hub_ui != null:
 		main.mod_hub_ui.refresh_installed_view()
 
-func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
+func _attach_beta_badge(btn: Button, badge_text: String = "BETA", right_margin: float = 12.0) -> void:
 	if btn == null:
 		return
 	var pill := PanelContainer.new()
@@ -805,11 +814,11 @@ func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
 	pill.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pill.grow_vertical = Control.GROW_DIRECTION_BOTH
-	pill.offset_right = -36.0
-	pill.offset_left = -80.0
+	pill.offset_right = -right_margin
+	pill.offset_left = -(right_margin + 44.0)
 	pill.offset_top = -10.0
 	pill.offset_bottom = 10.0
-	# Compact rounded amber badge cleanly left of chevron
+	# Compact rounded accent badge cleanly aligned inside button
 	pill.add_theme_stylebox_override("panel", RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.22), 6, 7, 7, 1, 1))
 	var lbl := Label.new()
 	lbl.text = badge_text

@@ -426,7 +426,7 @@ func _build_licenses() -> void:
 
 func _license_card(title: String, holders: Array, covers: String, license_name: String, full_text: String, url: String) -> void:
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.94), 2, 16, 16, 12, 12))
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 14, 16, 16, 12, 12))
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 4)
 	card.add_child(vb)

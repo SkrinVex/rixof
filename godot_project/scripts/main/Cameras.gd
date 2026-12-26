@@ -235,7 +235,7 @@ func pick(by: Control, title: String, rows: Array, parent: Control) -> void:
 	popup = PanelContainer.new()
 	popup.name = "ViewList"
 	popup.theme = RixofUI.get_theme()
-	main._style_panel(popup, RixofUI.graphite(0.95), Color.TRANSPARENT, 4, 10, 10, 0)
+	RixofUI.style_panel(popup, RixofUI.graphite(0.95), 16, 12, 12)
 	popup.z_index = 50
 	parent.add_child(popup)
 	var box := VBoxContainer.new()
@@ -244,7 +244,7 @@ func pick(by: Control, title: String, rows: Array, parent: Control) -> void:
 	var head := Label.new()
 	head.text = title
 	head.add_theme_font_size_override("font_size", 13)
-	head.add_theme_color_override("font_color", Color("b4c3d5"))
+	head.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	box.add_child(head)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -262,10 +262,10 @@ func pick(by: Control, title: String, rows: Array, parent: Control) -> void:
 		b.add_theme_font_size_override("font_size", 15)
 		b.focus_mode = Control.FOCUS_ALL if main.using_gamepad_hud else Control.FOCUS_NONE
 		if row.on:
-			RixofUI.style_accent_button(b, 3, 12, 6)
+			RixofUI.style_accent_button(b, 12, 12, 6)
 			chosen = b
 		else:
-			RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 3, 12, 6)
+			RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 12, 6)
 		b.pressed.connect(func() -> void:
 			close()
 			row.do.call())

@@ -135,9 +135,9 @@ func refresh() -> void:
 		var on: bool = id == at
 		var b: Button = _cards[id]
 		if on:
-			RixofUI.style_accent_button(b, 2, 4, 4)
+			RixofUI.style_accent_button(b, 12, 6, 6)
 		else:
-			RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 4, 4)
+			RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 6, 6)
 		(b.get_node("Text") as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK if on else RixofUI.COL_TEXT)
 		for ch in b.get_children():
 			if ch is Icon:
@@ -158,9 +158,9 @@ func refresh() -> void:
 	_btns.Dry.text = Loc.t("NO ICE", "УБРАТЬ ЛЁД") if main.winter_mode else Loc.t("DRY NOW", "СРАЗУ СУХО")
 	for pair: Array in [["Summer", not main.winter_mode], ["Winter", main.winter_mode], ["Changing", weather.changing], ["Soak", false], ["Dry", false]]:
 		if pair[1]:
-			RixofUI.style_accent_button(_btns[pair[0]], 2, 8, 6)
+			RixofUI.style_accent_button(_btns[pair[0]], 12, 10, 6)
 		else:
-			RixofUI.style_button(_btns[pair[0]], RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 8, 6)
+			RixofUI.style_button(_btns[pair[0]], RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	_syncing = false
 	_show_state()
 

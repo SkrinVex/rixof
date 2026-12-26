@@ -37,7 +37,7 @@ func setup(m: Node, r: Node) -> void:
 	offset_right = -196.0
 	offset_top = 66.0
 	offset_bottom = 66.0   # grows to fit: compact or full
-	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.95), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	RixofUI.style_panel(self, RixofUI.graphite(0.95), 18, 16, 14)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 7)
@@ -132,10 +132,11 @@ func setup(m: Node, r: Node) -> void:
 	_list.size_flags_vertical = Control.SIZE_FILL
 	_list.custom_minimum_size = Vector2(0, 170)
 	_list.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_item_list(_list, 14)
 	_list.item_clicked.connect(func(i: int, _p: Vector2, _b: int): radio.play_index(i))
 	vb.add_child(_list)
 
-	_lbl_hint = _label("", 12, Color(0.75, 0.80, 0.88))
+	_lbl_hint = _label("", 12, RixofUI.COL_TEXT_MUTED)
 	_lbl_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_lbl_hint)
 
@@ -177,7 +178,7 @@ func _button(t: String, min_size: Vector2) -> Button:
 	b.text = t
 	b.custom_minimum_size = min_size
 	b.add_theme_font_size_override("font_size", 14)
-	main._style_button(b, Color(0.16, 0.19, 0.25, 0.95), Color(0.23, 0.28, 0.36, 1.0), 6, 4, 2)
+	RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	b.focus_mode = Control.FOCUS_NONE
 	return b
 

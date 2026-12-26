@@ -83,7 +83,7 @@ func _draw() -> void:
 	var area: Rect2 = _main.hud_root.get_global_rect()
 	var local_area := Rect2(area.position - global_position, area.size)
 	# Tint outer dead-zone margins softly so the player clearly sees Android gesture-safe zone
-	var dead_col := Color(0.95, 0.42, 0.12, 0.14)
+	var dead_col := RixofUI.accent(0.14)
 	if local_area.position.x > 1.0:
 		draw_rect(Rect2(0, 0, local_area.position.x, size.y), dead_col, true)
 	var right_x := local_area.position.x + local_area.size.x
@@ -92,7 +92,7 @@ func _draw() -> void:
 	var bot_y := local_area.position.y + local_area.size.y
 	if bot_y < size.y - 1.0:
 		draw_rect(Rect2(local_area.position.x, bot_y, local_area.size.x, size.y - bot_y), dead_col, true)
-	draw_rect(local_area, Color(0.96, 0.56, 0.16, 0.65), false, 2.0)
+	draw_rect(local_area, RixofUI.accent(0.65), false, 2.0)
 
 func _build_ui() -> void:
 	_toolbar = PanelContainer.new()
@@ -100,7 +100,7 @@ func _build_ui() -> void:
 	_toolbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toolbar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toolbar.position.y = 14.0
-	_toolbar.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.92), 2, 12, 12, 8, 8))
+	_toolbar.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.94), 18, 14, 14, 10, 10))
 	add_child(_toolbar)
 
 	var vb := VBoxContainer.new()
@@ -212,9 +212,9 @@ func _make_btn(txt: String, min_sz: Vector2, accent: bool) -> Button:
 	b.custom_minimum_size = min_sz
 	b.add_theme_font_size_override("font_size", 12)
 	if accent:
-		RixofUI.style_accent_button(b, 2, 10, 6)
+		RixofUI.style_accent_button(b, 12, 12, 6)
 	else:
-		RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 10, 6)
+		RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 12, 6)
 	return b
 
 func _active_item_ids() -> Array[String]:
@@ -288,9 +288,8 @@ func _set_shown(id: String, on: bool) -> void:
 			_main._update_touch_controls_visibility()
 
 func _style_handle(h: Panel, selected: bool) -> void:
-	var col := Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.34) if selected else RixofUI.graphite(0.45)
-	h.add_theme_stylebox_override("panel", RixofUI.box(col, 2, 0, 0, 0, 0))
-	RixofUI.set_left_indicator(h, selected, RixofUI.COL_ACCENT, 3.0)
+	var col := RixofUI.accent(0.36) if selected else RixofUI.graphite(0.55)
+	h.add_theme_stylebox_override("panel", RixofUI.box(col, 14, 0, 0, 0, 0))
 
 func _sync_all_handles() -> void:
 	if _main == null:

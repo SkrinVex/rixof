@@ -42,18 +42,11 @@ func _make_spec_box(parent: Control, top_accent: Color) -> Array:
 	wrap.add_theme_constant_override("separation", 0)
 	parent.add_child(wrap)
 
-	var bar := ColorRect.new()
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.custom_minimum_size = Vector2(0, 3)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.color = top_accent
-	wrap.add_child(bar)
-
 	var box := PanelContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(1.0), 0, 0, 2, 2, 20, 20, 16, 18))
+	RixofUI.style_panel(box, RixofUI.card(0.98), 16, 20, 16)
 	wrap.add_child(box)
 
 	var vb := VBoxContainer.new()
@@ -107,17 +100,10 @@ func _build_ui() -> void:
 	block_row.add_theme_constant_override("separation", 0)
 	center.add_child(block_row)
 
-	var left_accent := ColorRect.new()
-	left_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_accent.custom_minimum_size = Vector2(3, 0)
-	left_accent.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_accent.color = RixofUI.COL_ACCENT
-	block_row.add_child(left_accent)
-
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.COL_ASPHALT, 0, 2, 2, 0, 32, 32, 28, 24))
+	RixofUI.style_panel(panel, RixofUI.COL_ASPHALT, 20, 32, 28)
 	block_row.add_child(panel)
 
 	var content := VBoxContainer.new()

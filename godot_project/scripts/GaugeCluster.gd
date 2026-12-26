@@ -130,7 +130,7 @@ func _process(delta: float) -> void:
 func _rebuild_static_cache() -> void:
 	var h := size.y
 	var w := size.x
-	var key := "%.1f_%.1f_%d_%.0f_%.0f_%.0f" % [w, h, 1 if has_ice_engine else 0, max_rpm, redline_rpm, max_speed]
+	var key := "%.1f_%.1f_%d_%.0f_%.0f_%.0f_%s" % [w, h, 1 if has_ice_engine else 0, max_rpm, redline_rpm, max_speed, RixofUI.current_theme_id]
 	if key == _cache_key:
 		return
 	_cache_key = key
@@ -368,8 +368,8 @@ func _draw_minimal() -> void:
 		_min_gear_style = RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.20), 10, 0, 0, 0, 0)
 
 	# Compact matte capsule centered vertically near bottom of the GaugeCluster box (ZERO glass!)
-	var cap_h := minf(h * 0.74, 86.0)
-	var cap_w := minf(w, 280.0)
+	var cap_h := minf(h * 0.74, 88.0)
+	var cap_w := minf(w, 296.0)
 	var cap := Rect2((w - cap_w) * 0.5, h - cap_h, cap_w, cap_h)
 	draw_style_box(_min_box_style, cap)
 
@@ -407,13 +407,13 @@ func _draw_minimal() -> void:
 				RixofUI.COL_ACCENT if _display_temp >= 108.0 else Color(0.84, 0.90, 0.96, 0.90)
 			)
 		)
-		_draw_lamp_icon(Vector2(bx, fy), 4.6, "fuel", fuel_col)
-		draw_rect(Rect2(bx + 10.0, fy - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
-		draw_rect(Rect2(bx + 10.0, fy - bh * 0.5, maxf(2.0, bw * clampf(_display_fuel, 0.0, 1.0)), bh), fuel_col, true)
+		_draw_lamp_icon(Vector2(bx, fy), 6.2, "fuel", fuel_col)
+		draw_rect(Rect2(bx + 12.0, fy - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
+		draw_rect(Rect2(bx + 12.0, fy - bh * 0.5, maxf(2.0, bw * clampf(_display_fuel, 0.0, 1.0)), bh), fuel_col, true)
 
-		_draw_lamp_icon(Vector2(bx, ty), 4.6, "temp", temp_col)
-		draw_rect(Rect2(bx + 10.0, ty - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
-		draw_rect(Rect2(bx + 10.0, ty - bh * 0.5, maxf(2.0, bw * temp_frac), bh), temp_col, true)
+		_draw_lamp_icon(Vector2(bx, ty), 6.2, "temp", temp_col)
+		draw_rect(Rect2(bx + 12.0, ty - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
+		draw_rect(Rect2(bx + 12.0, ty - bh * 0.5, maxf(2.0, bw * temp_frac), bh), temp_col, true)
 
 	# 3. Center tabular speed + unit
 	var mono := RixofUI.mono_bold_font()
@@ -435,15 +435,7 @@ func _draw_minimal() -> void:
 	var g_col := RixofUI.COL_RED if gear_str == "R" else RixofUI.COL_ACCENT
 	draw_string(g_font, Vector2(gr.get_center().x - gw * 0.5, gr.get_center().y + 5.5), gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, g_col)
 
-	# 5. Compact top telltale row right above the capsule (turn signals, lights, parking brake, oil/overheat)
-	var strip_y := maxf(10.0, cap.position.y - 13.0)
-	if signal_mode == 1 or signal_mode == 3:
-		var lx := cap.position.x + 28.0
-		draw_colored_polygon(PackedVector2Array([Vector2(lx - 7.0, strip_y), Vector2(lx + 3.0, strip_y - 5.5), Vector2(lx + 3.0, strip_y + 5.5)]), Color.SPRING_GREEN)
-	if signal_mode == 2 or signal_mode == 3:
-		var rx := cap.end.x - 28.0
-		draw_colored_polygon(PackedVector2Array([Vector2(rx + 7.0, strip_y), Vector2(rx - 3.0, strip_y - 5.5), Vector2(rx - 3.0, strip_y + 5.5)]), Color.SPRING_GREEN)
-
+	# 5. Compact matte pill telltale strip above capsule (only drawn when signals/lamps/handbrake active — never raw floating triangles!)
 	var lamps: Array = []
 	if headlight_mode >= 1:
 		lamps.append(["low", Color(0.24, 0.92, 0.44, 0.98)])
@@ -458,17 +450,37 @@ func _draw_minimal() -> void:
 	if has_ice_engine and (engine_seized or _display_temp >= 116.0):
 		lamps.append(["seize", Color(1.0, 0.26, 0.16, 0.98 if (engine_seized or blink_on) else 0.45)])
 
-	if not lamps.is_empty():
-		var sp_x := 18.0
-		var sx := cap.get_center().x - sp_x * 0.5 * float(lamps.size() - 1)
-		for i in range(lamps.size()):
-			var lp := Vector2(sx + float(i) * sp_x, strip_y)
-			draw_circle(lp, 7.5, RixofUI.graphite(0.88))
-			_draw_lamp_icon(lp, 5.8, str(lamps[i][0]), lamps[i][1] as Color)
-
+	var has_l_sig := (signal_mode == 1 or signal_mode == 3)
+	var has_r_sig := (signal_mode == 2 or signal_mode == 3)
+	var entries: Array = []
+	if has_l_sig:
+		entries.append(["sig_l", Color(0.28, 0.92, 0.46, 0.98)])
+	for lmp in lamps:
+		entries.append(lmp)
 	if parking_brake:
-		var pb_x := cap.end.x - (56.0 if (signal_mode == 2 or signal_mode == 3) else 32.0)
-		draw_string(mono, Vector2(pb_x - 10.0, strip_y + 4.5), "(P)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, RixofUI.COL_RED)
+		entries.append(["pb", RixofUI.COL_RED])
+	if has_r_sig:
+		entries.append(["sig_r", Color(0.28, 0.92, 0.46, 0.98)])
+
+	if not entries.is_empty():
+		var strip_y := maxf(11.0, cap.position.y - 14.0)
+		var step_x := 22.0
+		var pill_w := clampf(float(entries.size()) * step_x + 16.0, 38.0, cap_w - 20.0)
+		var pill_r := Rect2(cap.get_center().x - pill_w * 0.5, strip_y - 11.0, pill_w, 22.0)
+		draw_style_box(RixofUI.box(RixofUI.graphite(0.90), 11, 0, 0, 0, 0), pill_r)
+		var sx := pill_r.get_center().x - step_x * 0.5 * float(entries.size() - 1)
+		for i in range(entries.size()):
+			var ex := sx + float(i) * step_x
+			var kind := str(entries[i][0])
+			var col: Color = entries[i][1] as Color
+			if kind == "sig_l":
+				draw_colored_polygon(PackedVector2Array([Vector2(ex - 5.0, strip_y), Vector2(ex + 3.0, strip_y - 4.5), Vector2(ex + 3.0, strip_y + 4.5)]), col)
+			elif kind == "sig_r":
+				draw_colored_polygon(PackedVector2Array([Vector2(ex + 5.0, strip_y), Vector2(ex - 3.0, strip_y - 4.5), Vector2(ex - 3.0, strip_y + 4.5)]), col)
+			elif kind == "pb":
+				draw_string(mono, Vector2(ex - 9.0, strip_y + 4.2), "(P)", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+			else:
+				_draw_lamp_icon(Vector2(ex, strip_y), 5.6, kind, col)
 
 
 func _draw() -> void:

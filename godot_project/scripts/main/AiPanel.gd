@@ -30,7 +30,7 @@ func setup(game: Main, ai: Node) -> void:
 	offset_top = 66.0
 	offset_bottom = 66.0
 	custom_minimum_size.x = WIDTH
-	main._style_panel(self, Color(0.07, 0.09, 0.13, 0.95), Color(0.24, 0.30, 0.38, 0.72), 12, 12, 10, 1)
+	RixofUI.style_panel(self, RixofUI.graphite(0.95), 18, 16, 14)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_scroll)
@@ -309,15 +309,15 @@ func _slider(id: String, lo: float, hi: float, step: float, value: float, done: 
 
 
 func _tint(b: Button, on: bool) -> void:
-	main._style_button(b, COL_ON if on else COL_OFF, COL_ON_HI if on else COL_OFF_HI, 6, 4, 2)
+	RixofUI.style_pill_tab(b, on, 12, 10, 6)
 
 
 func _caption(t: String) -> Label:
-	return _label(t, 12, Color(0.70, 0.76, 0.84))
+	return _label(t, 12, RixofUI.COL_TEXT_MUTED)
 
 
 func _hint(t: String) -> Label:
-	var l := _label(t, 12, Color(0.62, 0.68, 0.76))
+	var l := _label(t, 12, RixofUI.COL_TEXT_MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = WIDTH - 40.0
 	return l
@@ -336,6 +336,6 @@ func _button(t: String, min_size: Vector2) -> Button:
 	b.text = t
 	b.custom_minimum_size = min_size
 	b.add_theme_font_size_override("font_size", 14)
-	main._style_button(b, COL_OFF, COL_OFF_HI, 6, 4, 2)
+	RixofUI.style_button(b, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12, 10, 6)
 	b.focus_mode = Control.FOCUS_NONE
 	return b

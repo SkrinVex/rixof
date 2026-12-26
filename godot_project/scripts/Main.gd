@@ -1127,9 +1127,9 @@ func _style_panel(panel: PanelContainer, bg: Color, _border: Color, radius: int 
 	panel.add_theme_stylebox_override("panel", RixofUI.box(use_bg, r, pad_h, pad_h, pad_v, pad_v))
 
 func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 12, pad_h: int = 14, pad_v: int = 8) -> void:
-	var is_accent := (bg.r > 0.72 and bg.g > 0.30 and bg.b < 0.26)
-	var is_danger := (bg.r > 0.55 and bg.g < 0.30 and bg.b < 0.30)
-	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.COL_RED if is_danger else RixofUI.COL_ASPHALT)
+	var is_accent := bg.is_equal_approx(RixofUI.COL_ACCENT) or (bg.r > 0.72 and bg.g > 0.30 and bg.b < 0.26)
+	var is_danger := (not is_accent) and (bg.is_equal_approx(RixofUI.COL_RED) or (bg.r > 0.55 and bg.g < 0.30 and bg.b < 0.30))
+	var use_bg := RixofUI.COL_ACCENT if is_accent else (RixofUI.COL_RED if is_danger else RixofUI.COL_CARD)
 	var use_h := RixofUI.COL_ACCENT_HOVER if is_accent else (RixofUI.COL_RED_HOVER if is_danger else RixofUI.COL_ASPHALT_HOVER)
 	if bg.a <= 0.05:
 		use_bg = Color(0.0, 0.0, 0.0, 0.0)
@@ -2606,8 +2606,8 @@ func _build_garage_filters_and_mods_ui() -> void:
 func _refresh_mods_ui() -> void:
 	_garage_ui._refresh_mods_ui()
 
-func _attach_beta_badge(btn: Button, badge_text: String = "BETA") -> void:
-	_garage_ui._attach_beta_badge(btn, badge_text)
+func _attach_beta_badge(btn: Button, badge_text: String = "BETA", right_margin: float = 12.0) -> void:
+	_garage_ui._attach_beta_badge(btn, badge_text, right_margin)
 
 func _build_about_ui() -> void:
 	_garage_ui._build_about_ui()
@@ -2824,7 +2824,7 @@ func _set_time_scale(val: float) -> void:
 			_style_button(btn_slowmo_pause, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 8, 5)
 	if quick_slowmo_btn != null:
 		var q_active := (not physics_frozen) and (time_scale < 0.99)
-		quick_slowmo_btn.text = "SLO"
+		quick_slowmo_btn.text = ""
 		_style_topbar_btn(quick_slowmo_btn, q_active, false)
 
 func toggle_quick_slowmo() -> void:
@@ -3335,11 +3335,12 @@ func _update_touch_controls_visibility() -> void:
 			if is_instance_valid(hb):
 				hb.visible = false
 	if damage_diagram != null:
+		var cfg_open := (configurator_ui != null and configurator_ui.visible)
 		var dmg_parent := damage_diagram.get_parent()
 		if dmg_parent is Control:
-			(dmg_parent as Control).visible = show_damage_diagram and not in_sandbox_mode
+			(dmg_parent as Control).visible = show_damage_diagram and not in_sandbox_mode and not cfg_open
 		else:
-			damage_diagram.visible = show_damage_diagram and not in_sandbox_mode
+			damage_diagram.visible = show_damage_diagram and not in_sandbox_mode and not cfg_open
 	if status_pill != null:
 		_update_status_pill_display()
 	if action_pill != null:
@@ -3381,7 +3382,7 @@ func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int =
 	if telemetry_label != null:
 		telemetry_label.visible = has_telemetry
 		if has_telemetry:
-			telemetry_label.text = "  |  ".join(parts)
+			telemetry_label.text = "  •  ".join(parts)
 	var integrity: float = float(damage_diagram.overall_integrity) if damage_diagram != null else 1.0
 	var dmg_pct := clampi(int(round((1.0 - integrity) * 100.0)), 0, 100)
 	if (def_b > 0 or brk_b > 0) and dmg_pct == 0:
@@ -3400,8 +3401,23 @@ func _update_status_pill_display(vname: String = "", fps: int = -1, def_b: int =
 			damage_badge.add_theme_color_override("font_color", dmg_col)
 	var accent := status_pill.get_node_or_null("HBox/AccentBar") as ColorRect
 	if accent != null:
-		accent.color = dmg_col if (show_dmg and not has_telemetry) else Color(1.0, 0.44, 0.12, 1.0)
-	status_pill.visible = (not photo_mode_active) and (camera_mode != View.FREE) and (has_telemetry or show_dmg)
+		accent.visible = false
+	var dot := status_pill.get_node_or_null("HBox/StatusDot") as Panel
+	if dot == null:
+		var hb := status_pill.get_node_or_null("HBox") as HBoxContainer
+		if hb != null:
+			dot = Panel.new()
+			dot.name = "StatusDot"
+			dot.custom_minimum_size = Vector2(8, 8)
+			dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hb.add_child(dot)
+			hb.move_child(dot, 0)
+	if dot != null:
+		var dot_col := dmg_col if (show_dmg and not has_telemetry) else RixofUI.COL_ACCENT
+		dot.add_theme_stylebox_override("panel", RixofUI.box(dot_col, 4, 0, 0, 0, 0))
+	var cfg_open := (configurator_ui != null and configurator_ui.visible)
+	status_pill.visible = (not photo_mode_active) and (not cfg_open) and (camera_mode != View.FREE) and (has_telemetry or show_dmg)
 
 func _refresh_gamepad_labels() -> void:
 	lbl_gp_device.text = "CONNECTED: " + _get_gamepad_name()
@@ -3836,14 +3852,14 @@ func _refresh_signals_ui() -> void:
 		return
 	_last_blinker_ui_state = st_key
 
-	var idle_bg := Color(0.14, 0.17, 0.22, 0.90)
-	var idle_h := Color(0.24, 0.30, 0.38, 1.0)
+	var idle_bg := RixofUI.card(0.96)
+	var idle_h := RixofUI.COL_ASPHALT_HOVER
 	var low_on := Color(0.18, 0.62, 0.34, 0.96)
 	var high_on := Color(0.16, 0.44, 0.86, 0.98)
-	var amb_on := Color(0.92, 0.48, 0.08, 0.98)
-	var amb_dim := Color(0.42, 0.24, 0.08, 0.92)
-	var haz_on := Color(0.90, 0.22, 0.14, 0.98)
-	var haz_dim := Color(0.44, 0.14, 0.12, 0.92)
+	var amb_on := RixofUI.COL_ACCENT
+	var amb_dim := Color(RixofUI.COL_ACCENT.r * 0.45, RixofUI.COL_ACCENT.g * 0.45, RixofUI.COL_ACCENT.b * 0.45, 0.92)
+	var haz_on := RixofUI.COL_RED
+	var haz_dim := Color(RixofUI.COL_RED.r * 0.48, RixofUI.COL_RED.g * 0.48, RixofUI.COL_RED.b * 0.48, 0.92)
 
 	if bm != 0:
 		_style_topbar_btn(signals_btn, ph, false)
@@ -3853,31 +3869,36 @@ func _refresh_signals_ui() -> void:
 		_style_topbar_btn(signals_btn, false, false)
 
 	btn_headlights.set_pressed_no_signal(hl_m > 0)
-	btn_headlights.text = "HIGH" if hl_m >= 2 else ("LOW" if hl_m == 1 else "LIGHTS")
-	_style_button(btn_headlights, high_on if hl_m >= 2 else (low_on if hl_m == 1 else idle_bg), idle_h, 6, 6, 3)
+	btn_headlights.text = Loc.t("HIGH", "ДАЛЬН.") if hl_m >= 2 else (Loc.t("LOW", "БЛИЖН.") if hl_m == 1 else Loc.t("LIGHTS", "ФАРЫ"))
+	RixofUI.style_button(btn_headlights, high_on if hl_m >= 2 else (low_on if hl_m == 1 else idle_bg), idle_h, 12, 8, 5, false)
 	if btn_fog_lights != null:
 		btn_fog_lights.visible = has_fog
-		_style_button(btn_fog_lights, amb_on if fog_on else idle_bg, idle_h, 6, 6, 3)
+		RixofUI.style_button(btn_fog_lights, amb_on if fog_on else idle_bg, RixofUI.COL_ACCENT_HOVER if fog_on else idle_h, 12, 8, 5, fog_on)
 	if btn_beacons != null:
 		btn_beacons.visible = has_bcn
-		_style_button(btn_beacons, amb_on if bcn_on else idle_bg, idle_h, 6, 6, 3)
+		RixofUI.style_button(btn_beacons, amb_on if bcn_on else idle_bg, RixofUI.COL_ACCENT_HOVER if bcn_on else idle_h, 12, 8, 5, bcn_on)
 	if btn_siren != null:
 		btn_siren.visible = has_srn
 		btn_siren.text = siren.mode_label(sai) if srn_on else "SRN"
-		_style_button(btn_siren, haz_on if srn_on else idle_bg, idle_h, 6, 6, 3)
+		RixofUI.style_button(btn_siren, haz_on if srn_on else idle_bg, RixofUI.COL_RED_HOVER if srn_on else idle_h, 12, 8, 5, false)
 	if btn_wipers != null:
 		btn_wipers.visible = wipe >= 0
 		btn_wipers.level = maxi(wipe, 0)
-		_style_button(btn_wipers, amb_on if wipe > 0 else idle_bg, idle_h, 6, 6, 3)
+		RixofUI.style_button(btn_wipers, amb_on if wipe > 0 else idle_bg, RixofUI.COL_ACCENT_HOVER if wipe > 0 else idle_h, 12, 8, 5, wipe > 0)
 		btn_washer.visible = washing >= 0
 		btn_washer.level = maxi(washing, 0)
-		_style_button(btn_washer, amb_on if washing > 0 else idle_bg, idle_h, 6, 6, 3)
+		RixofUI.style_button(btn_washer, amb_on if washing > 0 else idle_bg, RixofUI.COL_ACCENT_HOVER if washing > 0 else idle_h, 12, 8, 5, washing > 0)
 	if signals_dropdown != null:
 		var extra_w := (64.0 if has_fog else 0.0) + (64.0 if has_bcn else 0.0) + (64.0 if has_srn else 0.0) + (64.0 if wipe >= 0 else 0.0) + (64.0 if washing >= 0 else 0.0)
-		signals_dropdown.offset_left = -(260.0 + extra_w)
-	_style_button(btn_sig_left, (amb_on if ph else amb_dim) if bm == 1 else idle_bg, amb_on if bm == 1 else idle_h, 6, 6, 3)
-	_style_button(btn_sig_hazard, (haz_on if ph else haz_dim) if bm == 3 else idle_bg, haz_on if bm == 3 else idle_h, 6, 6, 3)
-	_style_button(btn_sig_right, (amb_on if ph else amb_dim) if bm == 2 else idle_bg, amb_on if bm == 2 else idle_h, 6, 6, 3)
+		var w_sig := 304.0 + extra_w
+		var map_pad := 0.0
+		if survey_map_slot != null and survey_map_slot.visible and survey_map != null and survey_map.mode == 1:
+			map_pad = survey_map_slot.size.x * survey_map_slot.scale.x + 14.0
+		signals_dropdown.offset_right = -map_pad
+		signals_dropdown.offset_left = -(map_pad + w_sig)
+	RixofUI.style_button(btn_sig_left, (amb_on if ph else amb_dim) if bm == 1 else idle_bg, RixofUI.COL_ACCENT_HOVER if bm == 1 else idle_h, 12, 8, 5, bm == 1 and ph)
+	RixofUI.style_button(btn_sig_hazard, (haz_on if ph else haz_dim) if bm == 3 else idle_bg, RixofUI.COL_RED_HOVER if bm == 3 else idle_h, 12, 8, 5, false)
+	RixofUI.style_button(btn_sig_right, (amb_on if ph else amb_dim) if bm == 2 else idle_bg, RixofUI.COL_ACCENT_HOVER if bm == 2 else idle_h, 12, 8, 5, bm == 2 and ph)
 
 ## Off -> with pauses -> slow -> fast -> off. mode: set this one.
 func switch_wipers(mode := -1) -> void:
@@ -3957,6 +3978,11 @@ func _toggle_radial_menu(show_menu: bool) -> void:
 	if show_menu:
 		_clear_all_touch_inputs()
 	radial_menu.visible = show_menu
+	if gauge_cluster != null:
+		if show_menu:
+			gauge_cluster.visible = false
+		else:
+			_update_touch_controls_visibility()
 	if show_menu:
 		cameras.close()
 		slowmo_dropdown.visible = false
@@ -4800,7 +4826,7 @@ func open_theme_picker(first_launch: bool = false) -> void:
 			ui_theme_chosen = true
 			apply_ui_theme(tid, true)
 		)
-	theme_picker.open(ui_theme_id)
+	theme_picker.open(ui_theme_id, first_launch)
 
 func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 	RixofUI.apply_theme(theme_id)
@@ -4855,10 +4881,29 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		_style_button(btn_hud_gauge_style, RixofUI.COL_CARD, RixofUI.COL_ASPHALT_HOVER, 12)
 	if mod_hub_ui != null:
 		mod_hub_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 20, 20, 16, 16))
+		if mod_hub_ui.has_method("refresh_theme"):
+			mod_hub_ui.refresh_theme()
 	if configurator_ui != null:
-		configurator_ui.add_theme_stylebox_override("panel", RixofUI.box_corners(RixofUI.graphite(0.95), 0, 20, 20, 0, 16, 16, 16, 16))
+		configurator_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 16, 16, 16, 16))
+		if configurator_ui.has_method("refresh_theme"):
+			configurator_ui.refresh_theme()
 	if mp_ui != null and _mods_mp != null:
 		_mods_mp._enforce_mp_neutral_borders(mp_ui)
+	if survey_map != null:
+		survey_map.queue_redraw()
+	for pad_ctrl in [left_pad, right_pad, btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_handbrake, btn_reverse, btn_clutch]:
+		if pad_ctrl is PanelContainer:
+			_style_pad(pad_ctrl as PanelContainer, 18)
+	# Re-tint all BetaBadge pills cleanly across UILayer
+	for node in ui_layer.find_children("BetaBadge", "PanelContainer", true, false):
+		var bp := node as PanelContainer
+		bp.add_theme_stylebox_override("panel", RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.22), 6, 7, 7, 1, 1))
+		for ch in bp.get_children():
+			if ch is Label:
+				(ch as Label).add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	_last_blinker_ui_state = -1
+	_refresh_signals_ui()
+	_update_status_pill_display()
 	_select_settings_tab(active_settings_tab)
 	_refresh_selector_highlights()
 	_refresh_settings_labels()
@@ -7549,6 +7594,7 @@ func open_configurator() -> void:
 		"tyres": sim_node.get_tyre_info(),
 		"supports_paint": str(paint_info["mode"]) != "none",
 	})
+	_update_touch_controls_visibility()
 
 ## How the tuning menu can colour this vehicle: "material" (dedicated paint material, e.g. Kurogane),
 ## "mask" (automatic body-colour mask on an atlas texture, e.g. ETK) or "none" (+ reason), plus its RoR skins.
@@ -7575,6 +7621,7 @@ func vehicle_paint_info(ai: int) -> Dictionary:
 func close_configurator() -> void:
 	if configurator_ui != null:
 		configurator_ui.visible = false
+	_update_touch_controls_visibility()
 
 var _pre_walk_camera_mode: int = View.ORBIT
 

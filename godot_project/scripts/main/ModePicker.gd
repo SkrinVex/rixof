@@ -61,7 +61,4 @@ func refresh() -> void:
 
 
 func _style(b: Button, active: bool) -> void:
-	if active:
-		RixofUI.style_accent_button(b, 2, 12, 6)
-	else:
-		RixofUI.style_button(b, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2, 12, 6)
+	RixofUI.style_pill_tab(b, active, 12, 14, 7)

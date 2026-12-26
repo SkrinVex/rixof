@@ -392,8 +392,7 @@ func _ready() -> void:
 	add_child(center)
 	_panel = PanelContainer.new()
 	_panel.name = "CompatPanel"
-	_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.97), 2, 20, 20, 16, 16))
-	RixofUI.add_edge_accent(_panel, "top", RixofUI.COL_ACCENT, 3.0)
+	RixofUI.style_panel(_panel, RixofUI.graphite(0.97), 20, 22, 18)
 	center.add_child(_panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
@@ -401,11 +400,7 @@ func _ready() -> void:
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 10)
 	vb.add_child(hdr)
-	var bar := ColorRect.new()
-	bar.custom_minimum_size = Vector2(5, 26)
-	bar.color = RixofUI.COL_ACCENT
-	hdr.add_child(bar)
-	_hdr_lbl = _label("", 16, RixofUI.COL_TEXT)
+	_hdr_lbl = _label("", 17, RixofUI.COL_TEXT)
 	_hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hdr_lbl.clip_text = true
 	_hdr_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -427,7 +422,7 @@ func _ready() -> void:
 	_btn_back.custom_minimum_size = Vector2(0, 46)
 	_btn_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_back.add_theme_font_size_override("font_size", 14)
-	RixofUI.style_button(_btn_back, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 2)
+	RixofUI.style_button(_btn_back, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 12)
 	_btn_back.pressed.connect(func(): show_summary())
 	btns.add_child(_btn_back)
 	_btn_close = Button.new()
@@ -435,7 +430,7 @@ func _ready() -> void:
 	_btn_close.custom_minimum_size = Vector2(0, 46)
 	_btn_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_close.add_theme_font_size_override("font_size", 14)
-	RixofUI.style_accent_button(_btn_close, 2)
+	RixofUI.style_accent_button(_btn_close, 14)
 	_btn_close.pressed.connect(func(): close())
 	btns.add_child(_btn_close)
 	for b in [_btn_back, _btn_close]:
