@@ -25,6 +25,7 @@ var _head_axes := Basis.IDENTITY
 var _hand_world := {}              # where each hand ended up, for smooth hand-overs
 var _curl_bones := {}              # "L"/"R" -> Array of [bone_idx, rest_quat, factor]
 var _last_curl := {"L": NAN, "R": NAN}
+var _last_rag_fwd := Vector3.ZERO
 
 
 func _build_rig() -> void:
@@ -170,8 +171,29 @@ func apply_state(state: Dictionary) -> void:
 	var head_fwd: Vector3 = state.get("head_fwd", Vector3.FORWARD)
 	_head_axes = Basis(head_fwd.cross(head_up), head_up, head_fwd)
 	var up := (pts[1] - pts[0]).normalized()
-	var fwd := ((pts[8] + pts[10]) * 0.5 - pts[0]).slide(up)
-	fwd = fwd.normalized() if fwd.length() > 0.1 else head_fwd
+	var fwd: Vector3
+	if limp:
+		# When airborne or tumbling, legs can straighten or trail behind the pelvis: derive forward
+		# from the left-right hip/elbow width cross spine-up so the torso never flips 180 deg!
+		var left_span := ((pts[8] - pts[10]) + (pts[4] - pts[6]) * 0.6).slide(up)
+		if left_span.length_squared() > 0.008:
+			fwd = left_span.cross(up).normalized()
+		else:
+			var knee_fwd := ((pts[8] + pts[10]) * 0.5 - pts[0]).slide(up)
+			fwd = knee_fwd.normalized() if knee_fwd.length() > 0.08 else head_fwd.slide(up).normalized()
+		if _last_rag_fwd.length_squared() > 0.5:
+			var prev_proj := _last_rag_fwd.slide(up)
+			if prev_proj.length_squared() > 0.04:
+				prev_proj = prev_proj.normalized()
+				if fwd.dot(prev_proj) < -0.2:
+					fwd = prev_proj
+				else:
+					fwd = prev_proj.lerp(fwd, 0.35).normalized()
+		_last_rag_fwd = fwd
+	else:
+		fwd = ((pts[8] + pts[10]) * 0.5 - pts[0]).slide(up)
+		fwd = fwd.normalized() if fwd.length() > 0.1 else head_fwd
+		_last_rag_fwd = fwd
 	var rb := _orient_model_basis(fwd, up)
 	_model_root.global_transform = Transform3D(rb.scaled(Vector3.ONE * body_scale), pts[0] - rb.y * (_hips_rest_y * body_scale))
 	var to_world := _skel.global_transform

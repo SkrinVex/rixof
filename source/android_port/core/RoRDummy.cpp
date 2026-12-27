@@ -899,10 +899,33 @@ void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, 
         exitNudge = f.up * 0.04f;
     }
     dummy.verletDt = 1.0f / 120.0f;
+    // Impart realistic ejection tumble (upper body pitches forward over the dash/windshield
+    // while legs trail slightly, plus slight natural asymmetry & vehicle spin) instead of
+    // launching all 12 nodes with identical linear velocity in a frozen seated pose.
+    const Ogre::Vector3 com = (dummy.pos[CrashDummy::N_PELVIS] + dummy.pos[CrashDummy::N_CHEST]) * 0.5f;
+    const float sideSign = (dummy.id & 1) ? 1.0f : -1.0f;
+    const float pitchRate = hostActor.GetBike().on
+        ? std::clamp(severity * 0.20f, 1.2f, 4.2f)
+        : std::clamp(severity * 0.28f, 2.2f, 5.2f);
+    const float yawRate  = sideSign * std::clamp(severity * 0.08f, 0.5f, 1.8f);
+    const float rollRate = -sideSign * std::clamp(severity * 0.06f, 0.4f, 1.4f);
+    const Ogre::Vector3 omega = f.right * pitchRate + f.up * yawRate + ahead * rollRate
+                              + ClampVecLen(dummy.spin * 0.45f, 4.0f);
     for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
     {
+        Ogre::Vector3 nodeVel = launchVel + omega.crossProduct(dummy.pos[i] - com);
+        if (!hostActor.GetBike().on)
+        {
+            // Shins/knees brush the dash/wheel on exit; arms naturally open out of the sitting posture.
+            if (i == CrashDummy::N_L_FOOT || i == CrashDummy::N_R_FOOT)
+                nodeVel -= ahead * 1.4f + f.up * 0.6f;
+            else if (i == CrashDummy::N_L_HAND || i == CrashDummy::N_L_ELBOW)
+                nodeVel -= f.right * 0.9f - f.up * 0.6f;
+            else if (i == CrashDummy::N_R_HAND || i == CrashDummy::N_R_ELBOW)
+                nodeVel += f.right * 0.9f + f.up * 0.6f;
+        }
         dummy.pos[i] += exitNudge;
-        dummy.prevPos[i] = dummy.pos[i] - launchVel * (1.0f / 120.0f);
+        dummy.prevPos[i] = dummy.pos[i] - nodeVel * (1.0f / 120.0f);
     }
 }
 
@@ -2167,9 +2190,41 @@ void StepCrashDummy(
         }
     }
 
+    // Physically calibrated Coulomb ground/surface friction (120 Hz):
+    // Previous v *= 0.80 per 1/120s step wiped 98% of speed in 0.15s like superglue.
+    // Real asphalt friction (mu ~ 0.60) slows touching nodes proportionally to normal impulse + g*dt,
+    // which naturally induces realistic tumbling, rolling, and sliding to a gradual stop.
+    auto applyGroundContact = [gravity, dt](Ogre::Vector3& p, Ogre::Vector3& prevP, const Ogre::Vector3& nrm, float muSlide) {
+        Ogre::Vector3 v = p - prevP;
+        const float vn = v.dotProduct(nrm);
+        Ogre::Vector3 vt = v - nrm * vn;
+        const float vtLen = vt.length();
+        float vnOut = vn;
+        float normalImpulse = std::fabs(gravity) * dt * dt;
+        if (vn < 0.0f)
+        {
+            const float impactSpeed = -vn / dt;
+            const float restit = (impactSpeed > 2.2f) ? std::min(0.28f, (impactSpeed - 2.2f) * 0.038f) : 0.0f;
+            vnOut = -vn * restit;
+            normalImpulse += (-vn) * (1.0f + restit);
+        }
+        if (vtLen > 1e-6f)
+        {
+            const float frictionDrop = muSlide * normalImpulse;
+            if (vtLen <= frictionDrop)
+                vt = Ogre::Vector3::ZERO;
+            else
+                vt *= (1.0f - frictionDrop / vtLen);
+        }
+        if (vtLen < 0.18f * dt)
+            vt *= 0.88f;
+        prevP = p - (vt + nrm * vnOut);
+    };
+
     for (int rs = 0; rs < ragSteps; ++rs)
     {
-        const float damping = 0.9965f * dt / dummy.verletDt;
+        // Realistic aerodynamic drag (~9%/s) instead of 34%/s syrupy air damping.
+        const float damping = 0.9992f * dt / dummy.verletDt;
         dummy.verletDt = dt;
         const Ogre::Vector3 gravDisp(0.0f, gravity * dt * dt, 0.0f);
         for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
@@ -2183,7 +2238,7 @@ void StepCrashDummy(
             dummy.pos[i] += vel + gravDisp;
         }
 
-        for (int iter = 0; iter < 6; ++iter)
+        for (int iter = 0; iter < 10; ++iter)
             SolveRagdollAnatomicalConstraints(dummy);
 
         const float nodeRad = 0.085f;
@@ -2213,11 +2268,7 @@ void StepCrashDummy(
                 if (p.y < gy)
                 {
                     p.y = gy;
-                    Ogre::Vector3 v = p - dummy.prevPos[i];
-                    v.x *= 0.80f;
-                    v.z *= 0.80f;
-                    if (v.y < 0.0f) v.y = -v.y * 0.16f;
-                    dummy.prevPos[i] = p - v;
+                    applyGroundContact(p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.58f);
                 }
             }
 
@@ -2229,12 +2280,7 @@ void StepCrashDummy(
                 if (collisions->queryPointCollision(p, r, hitNorm, hitPen, gm) && hitPen > 0.0f)
                 {
                     p += hitNorm * hitPen;
-                    Ogre::Vector3 v = p - dummy.prevPos[i];
-                    const float vn = v.dotProduct(hitNorm);
-                    if (vn < 0.0f)
-                        v -= hitNorm * (vn * 1.18f);
-                    v *= 0.78f;
-                    dummy.prevPos[i] = p - v;
+                    applyGroundContact(p, dummy.prevPos[i], hitNorm, 0.58f);
                 }
                 (void)gm;
             }
