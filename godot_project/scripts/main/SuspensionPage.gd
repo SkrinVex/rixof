@@ -47,7 +47,7 @@ class TravelBars extends Control:
 		custom_minimum_size = Vector2(0, 104)
 
 	func _draw() -> void:
-		draw_style_box(RixofUI.box(RixofUI.asphalt(0.96), 12, 0, 0, 0, 0), Rect2(Vector2.ZERO, size))
+		draw_style_box(RixofUI.cached_box(RixofUI.asphalt(0.96), 12, 0, 0, 0, 0), Rect2(Vector2.ZERO, size))
 		var font := RixofUI.mono_bold_font()
 		var n := travel.size() / 4
 		if n == 0:
@@ -64,10 +64,10 @@ class TravelBars extends Control:
 		for i in n:
 			var x := pad_x + cell * (i + 0.5)
 			var z := clampf(travel[i * 4 + 2], -0.15, 0.15)
-			draw_style_box(RixofUI.box(Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.06), 5, 0, 0, 0, 0), Rect2(x - bar_w * 0.5, mid - reach, bar_w, reach * 2.0))
+			draw_style_box(RixofUI.cached_box(Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.06), 5, 0, 0, 0, 0), Rect2(x - bar_w * 0.5, mid - reach, bar_w, reach * 2.0))
 			var y := -z / 0.15 * reach
 			var bar_col := RixofUI.COL_RED if absf(z) > 0.11 else RixofUI.COL_ACCENT
-			draw_style_box(RixofUI.box(bar_col, 4, 0, 0, 0, 0), Rect2(x - bar_w * 0.5, mid + minf(y, 0.0), bar_w, maxf(absf(y), 3.0)))
+			draw_style_box(RixofUI.cached_box(bar_col, 4, 0, 0, 0, 0), Rect2(x - bar_w * 0.5, mid + minf(y, 0.0), bar_w, maxf(absf(y), 3.0)))
 			draw_line(Vector2(x - bar_w * 0.72, mid), Vector2(x + bar_w * 0.72, mid), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.45), 1.2)
 			var side := travel[i * 4 + 1]
 			var where := Loc.t("F", "П") if travel[i * 4] < 0.5 else Loc.t("R", "З")

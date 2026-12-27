@@ -1075,6 +1075,8 @@ public:
     bool                            ar_trailer_reverse_light = false;
     std::vector<FlexBodyInstance>   ar_flexbodies;
     std::vector<FlexWheelVisual>    ar_wheel_visuals;
+    AirbagSensor                    ar_airbag_sensor;
+    AirbagDeployment                ar_airbags;
     OccupantSection                 ar_occupants; // seats and controls from the `occupants` section
     // The driver's hand moves the gear lever: shifterman1, shifterman2, gear number, shifterseq. Used while fresh.
     float                           ar_gear_lever[4] = {-1.f, 0.5f, 0.f, 0.f};

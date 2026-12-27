@@ -69,6 +69,29 @@ struct OccupantSeat
     Ogre::Vector3 pedals[3];
 };
 
+// Module coordinates follow the truck nodes. The cushion expands back towards its seat.
+struct FrontalAirbag
+{
+    std::string seat;
+    Ogre::Vector3 mount, size; // full width, height, reach in metres
+    float tilt = 0.f;         // degrees upwards from the rearward direction
+    int line = 0;
+    bool driver = false;
+};
+
+struct AirbagDeployment
+{
+    int mask = 0;             // bit per module occupied at impact
+    float age = 0.f;          // seconds of simulation, capped once the cloth settles
+    float Pressure() const;
+};
+
+struct AirbagSensor
+{
+    Ogre::Vector3 velocity{0,0,0}, impulse{0,0,0};
+    bool sampled = false;
+};
+
 struct OccupantSection
 {
     struct Issue
@@ -76,6 +99,15 @@ struct OccupantSection
         int line = 0;
         std::string text;
     };
+
+    struct Airbags
+    {
+        bool found = false;
+        int version = 1;
+        float threshold = 6.0f;
+        std::vector<FrontalAirbag> modules;
+        std::vector<Issue> issues;
+    } airbags;
 
     bool found = false;
     int version = 0;               // 0 = not given

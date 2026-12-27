@@ -119,14 +119,34 @@ func _run() -> void:
 		print("INFO %s crash: peak=%.1f km/h crashed=%s broken=%d detached_wheels=%d" % [spec[2], peak_spd, str(crashed), brk_after, det_after])
 		check(crashed and det_after >= 1, "%s: front-corner high-speed barrier crash cleanly detaches >=1 wheel (peak=%.1f km/h, detached=%d)" % [spec[2], peak_spd, det_after])
 
-	# Phase C: Live Animated Suspension rig verification across cars, Bukhanka & Vega 350!
+		game._update_all_vehicle_visuals()
+		var sv: Dictionary = game.vehicle_slots[0].suspension_visuals
+		var telemetry: Array = sim.get_chassis_telemetry_for(0).wheels
+		var hidden := 0
+		for sh in sv.shocks:
+			var u_hid := (sh.get("xf_upper", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() < 1e-9
+			var r_hid := (sh.get("xf_rod", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() < 1e-9
+			var s_hid := int(sh.get("sp_idx", -1)) < 0 or (sh.get("xf_spring", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() < 1e-9
+			if telemetry[sh.wi].detached and u_hid and r_hid and s_hid:
+				hidden += 1
+		check(hidden == det_after, "%s: no stretched strut at a detached wheel" % spec[2])
+		sim.reset_vehicle()
+		sim.step_exact_substeps(300)
+		game._update_all_vehicle_visuals()
+		check(sv.shocks.all(func(sh): return (sh.get("xf_upper", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() > 1e-6 and (sh.get("xf_rod", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() > 1e-6), "%s: reset restores struts" % spec[2])
+
+	# The built-in meshes already carry F82 brakes, Furgon leaf springs and the Vega fork.
 	check(sim.load_custom_terrain(400.0, 1.0, 400.0, Vector3(120.0, 0.3, 200.0), -9.81, g, g, h), "Reload terrain for suspension verification")
 	for sspec in [
-		["kurogane_e36", "street", "E36 Street", 4, 8, 2, 4],
-		["kurogane_f82", "street", "F82 Street", 4, 8, 2, 0],
-		["kurogane_k250", "offroad", "K-250 Offroad", 4, 8, 2, 4],
-		["furgon4x4", "field_3", "Bukhanka Trail 35", 4, 3, 0, 0],
-		["vega350", "", "Vega 350 Moto", 0, 0, 0, 0],
+		["kurogane_e36", "street", "E36 Street", 4, 4],
+		["kurogane_e36", "drift", "E36 Drift", 4, 4],
+		["kurogane_f82", "street", "F82 Street", 4, 0],
+		["kurogane_s86", "gt", "S86 GT", 4, 4],
+		["kurogane_s13", "street", "S13 Street", 4, 4],
+		["kurogane_k250", "offroad", "K-250 Offroad", 4, 4],
+		["sever107", "sever107.truck", "Sever 107", 4, 4],
+		["furgon4x4", "field_3", "Bukhanka Trail 35", 4, 0],
+		["vega350", "", "Vega 350 Moto", 0, 0],
 	]:
 		var sp := _find_car(game, sspec[0], sspec[1])
 		check(sp[0] >= 0, "Suspension: found %s" % sspec[2])
@@ -138,43 +158,27 @@ func _run() -> void:
 		sim.set_paused(false)
 		sim.step_exact_substeps(400)
 		var rig: Dictionary = sim.get_suspension_rig_for(0)
-		var rig_nids: PackedInt32Array = rig.get("node_ids", PackedInt32Array())
-		var rig_bids: PackedInt32Array = rig.get("beam_ids", PackedInt32Array())
-		var shocks: Array = rig.get("shocks", [])
-		var arms: Array = rig.get("arms", [])
-		var wheels_spec: Array = rig.get("wheels", [])
-		var hydro_count := 0
-		for a in arms:
-			if int(a.get("kind", 0)) == 1:
-				hydro_count += 1
-		var cal_count := 0
-		for w in wheels_spec:
-			if bool(w.get("draw_caliper", false)):
-				cal_count += 1
-		check(shocks.size() >= int(sspec[3]), "%s: shocks=%d >= %d" % [sspec[2], shocks.size(), int(sspec[3])])
-		check(arms.size() >= int(sspec[4]), "%s: arms+links=%d >= %d" % [sspec[2], arms.size(), int(sspec[4])])
-		check(hydro_count >= int(sspec[5]) and hydro_count <= 8, "%s: steering hydros=%d in [%d..8] (no hood/door commands2 leak)" % [sspec[2], hydro_count, int(sspec[5])])
-		check(cal_count >= int(sspec[6]), "%s: procedural calipers=%d >= %d" % [sspec[2], cal_count, int(sspec[6])])
-		# Verify live shock travel responds dynamically to suspension compression on a drop!
-		if shocks.size() > 0:
-			var sh0: Dictionary = shocks[0]
-			var ti := int(sh0["top"])
-			var bti := int(sh0["bot"])
-			var live_rest: Dictionary = sim.get_suspension_live_for(0, rig_nids, rig_bids)
-			var pts_rest: PackedVector3Array = live_rest.get("pos", PackedVector3Array())
-			var len_rest := pts_rest[ti].distance_to(pts_rest[bti]) if (ti < pts_rest.size() and bti < pts_rest.size()) else 0.0
-			sim.move_active_vehicle(Vector3(0.0, 0.55, 0.0), 0.0, true)
-			var min_len := len_rest
-			for _t in 14:
-				sim.step_exact_substeps(80)
-				game._update_all_vehicle_visuals()
-				var live_d: Dictionary = sim.get_suspension_live_for(0, rig_nids, rig_bids)
-				var pts_d: PackedVector3Array = live_d.get("pos", PackedVector3Array())
-				if ti < pts_d.size() and bti < pts_d.size():
-					min_len = minf(min_len, pts_d[ti].distance_to(pts_d[bti]))
-			var travel := len_rest - min_len
-			print("INFO %s shock0: rest=%.3fm min=%.3fm travel=%.3fm" % [sspec[2], len_rest, min_len, travel])
-			check(travel >= 0.015, "%s: live shock compresses cleanly on drop (travel=%.3fm >= 0.015m)" % [sspec[2], travel])
+		game._update_all_vehicle_visuals()
+		var visual: Dictionary = game.vehicle_slots[0].suspension_visuals
+		var shocks: Array = visual.get("shocks", [])
+		check(shocks.size() == sspec[3], "%s: %d dampers" % [sspec[2], shocks.size()])
+		check(visual.get("wheels", []).size() == sspec[4], "%s: no duplicate brakes" % sspec[2])
+		check(not rig.has("arms") and not visual.has("arms_mmi"), "%s: no physics links drawn as rods" % sspec[2])
+		if shocks.is_empty():
+			continue
+		var sh: Dictionary = shocks[0]
+		var xf_key := "xf_spring" if int(sh.get("sp_idx", -1)) >= 0 else "xf_rod"
+		var height := (sh.get(xf_key, Transform3D.IDENTITY) as Transform3D).basis.y.length()
+		var min_height := height
+		var intact := height > 1e-4
+		sim.move_active_vehicle(Vector3(0.0, 0.55, 0.0), 0.0, true)
+		for _t in 14:
+			sim.step_exact_substeps(80)
+			game._update_all_vehicle_visuals()
+			var h_now := (sh.get(xf_key, Transform3D.IDENTITY) as Transform3D).basis.y.length()
+			intact = intact and h_now > 1e-4
+			min_height = minf(min_height, h_now)
+		check(intact and height - min_height > 0.008, "%s: visible compression on landing %.3f m" % [sspec[2], height - min_height])
 
 	print("WHEEL_DETACH_TEST_DONE failures=%d" % failures)
 	quit(1 if failures > 0 else 0)

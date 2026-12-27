@@ -24,6 +24,7 @@ The extensions are available in Rixof 1.5.4 and later, those of the windscreen i
 | [`;rixof_gauge_panel`](#instrument-panel) | an instrument panel with working lamps, a gear display and a trip counter |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
 | [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
+| [`airbags`](OCCUPANTS.md#airbags) | driver and front passenger airbags |
 
 ## How to write them
 
@@ -35,7 +36,7 @@ Lines that start with `;rixof_` are comments for Rigs of Rods.
 - One entry is one line; it cannot be continued on the next one.
 - Each `.truck` file needs its own lines. Several versions of a car in one archive do not share them.
 
-The `occupants` section is different: it is written after `end`.
+Write `occupants` and `airbags` after the main `end`. Each section has its own closing `end`.
 
 A short example:
 

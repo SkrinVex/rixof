@@ -644,7 +644,8 @@ func _load_selected_terrain() -> void:
 					low_obj.find("floor") != -1 or low_obj.find("ice") != -1 or
 					low_obj.find("road") != -1 or low_obj.find("grass") != -1 or
 					low_obj.find("scenery") != -1 or low_obj.find("braking") != -1 or
-					low_obj.find("flat") != -1 or low_obj.find("testtrack") != -1
+					low_obj.find("flat") != -1 or low_obj.find("testtrack") != -1 or
+					low_obj.find("hrline") != -1
 				):
 					cast_sh = false
 				elif total_objs > 100:

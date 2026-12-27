@@ -2,7 +2,7 @@ extends SceneTree
 ## Use a fresh profile with RIXOF_TEST_PROFILE=1. Number plates: what may be written, the places on our cars, the menu tab,
 ## what is remembered, and plates that are knocked off, lie about, are picked up and come back with a repair.
 const PlatesScript := preload("res://scripts/main/Plates.gd")
-const CARS := ["kurogane_s86_gt", "kurogane_f82_street", "kurogane_e36_street", "kurogane_s13_street", "kurogane_s13_drift", "kurogane_k250_stock"]
+const CARS := ["kurogane_s86_gt", "kurogane_f82_street", "kurogane_e36_street", "kurogane_s13_street", "kurogane_s13_drift", "kurogane_k250_stock", "sever107", "sever107police", "sever107tow"]
 var failures := 0
 var game: Main
 var sim: RoRSimulationNode
@@ -277,6 +277,29 @@ func world() -> void:
 	check(game.plates.config() == before and game.vehicle_slots[0].plate_nodes.rear.mesh != null, "With the plates it was saved with")
 
 
+func motorcycle() -> void:
+	if not load_car("vega350"):
+		return
+	var slot: Dictionary = game.vehicle_slots[0]
+	check(not game.plates.has_front(slot) and game.plates.is_moto(slot), "vega350: rear-only motorcycle plate spot")
+	game.apply_vehicle_custom_for(0, {"plates": {"style": "ru", "text": "A123BC", "region": "77", "front": false, "rear": true, "rear_square": true}})
+	settle()
+	var nodes: Dictionary = slot.plate_nodes
+	check(not nodes.has("front") and nodes.has("rear") and nodes.rear.mesh != null, "vega350: rear moto plate stands, no front plate")
+	if nodes.has("rear") and nodes.rear.mesh != null:
+		var rnode: MeshInstance3D = nodes.rear
+		var a: Array = rnode.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var wide := v[9].distance_to(v[17])
+		var high := v[4].distance_to(v[22])
+		var bow := v[13].distance_to((v[9] + v[17]) * 0.5)
+		var d := -sim.get_vehicle_direction()
+		d.y = 0.0
+		d = d.normalized()
+		var n: Vector3 = rnode.global_basis * a[Mesh.ARRAY_NORMAL][13]
+		check(n.dot(d) > 0.65 and bow < 0.005 and wide > 0.18 and wide < 0.23 and high > 0.10 and high < 0.16, "vega350: compact moto plate %.0f x %.0f mm faces rear (dot=%.2f)" % [wide * 1000.0, high * 1000.0, n.dot(d)])
+
+
 func _run() -> void:
 	game = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(game)
@@ -293,6 +316,7 @@ func _run() -> void:
 	home = sim.get_vehicle_position()
 	on_cars()
 	square()
+	motorcycle()
 	tab()
 	knocked_off()
 	await world()

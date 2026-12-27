@@ -46,6 +46,17 @@ func _same(a: Variant, b: Variant, slack := 0.03) -> bool:
 	return a == b
 
 
+func _suspension() -> PackedVector3Array:
+	var result := PackedVector3Array()
+	var visuals: Dictionary = game.vehicle_slots[0].suspension_visuals
+	var root_pos: Vector3 = (visuals.root as Node3D).global_position
+	for wheel in visuals.wheels:
+		result.append(root_pos + (wheel.get("xf_caliper", Transform3D.IDENTITY) as Transform3D).origin)
+	for shock in visuals.shocks:
+		result.append(root_pos + (shock.get("xf_upper", Transform3D.IDENTITY) as Transform3D).origin)
+	return result
+
+
 func _drive(seconds: float, moments: Array) -> void:
 	for i in roundi(seconds * 30.0):
 		sim.set_throttle(1.0)
@@ -57,6 +68,7 @@ func _drive(seconds: float, moments: Array) -> void:
 		if i % 24 == 23:
 			var look := _look()
 			look.at = sim.get_replay_info().clock
+			look.suspension = _suspension()
 			look.puffs = game.tire_effects._puffs.size()
 			look.clods = game.tire_effects._clods.size()
 			moments.append(look)
@@ -130,9 +142,13 @@ func _run() -> void:
 	var late := 0
 	var blinks := 0
 	var phases := {}
+	var max_error := 0.0
 	for look: Dictionary in moments:
 		replay.seek(look.at - replay._clip_start)
 		var shown := _look()
+		var suspension := _suspension()
+		for i in suspension.size():
+			max_error = maxf(max_error, suspension[i].distance_to(look.suspension[i]))
 		phases[look.light.blinker_phase] = true
 		# There are twenty samples a second: a picture of the dirt that came with the last step may be shown one sample later.
 		if shown.dirt == look.dirt - 1:
@@ -158,6 +174,7 @@ func _run() -> void:
 	for part: String in wrong:
 		print("  ", part, " ", str(wrong[part]).left(600))
 	check(wrong.is_empty() and late <= 2 and blinks <= 1, "%d moments look the same in the replay" % moments.size())
+	check(not moments[0].suspension.is_empty() and max_error < 0.25, "Replay calipers and shocks follow the recorded car, max error %.3f m" % max_error)
 	check(phases.size() == 2, "Hazards blink in it")
 	print("puffs ", moments.map(func(m: Dictionary) -> int: return m.puffs), " clods ", moments.map(func(m: Dictionary) -> int: return m.clods))
 	check(moments.any(func(m: Dictionary) -> bool: return m.clods > 5), "Mud was thrown up")

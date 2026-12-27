@@ -602,6 +602,29 @@ func open_marker_popup(i: int) -> void:
 
 # ======================================================================== player focus
 
+var _snap_active: int = -1
+var _snap_pos := PackedVector3Array()
+var _snap_dir := PackedVector3Array()
+
+
+## Snapshots live actor positions/directions BEFORE step_simulation_async() so _draw()
+## never stalls the main thread on the physics worker mutex.
+func update_snapshot(sim: Object) -> void:
+	if sim == null or mode == Mode.OFF:
+		_snap_pos.clear()
+		_snap_dir.clear()
+		_snap_active = -1
+		return
+	var n := int(sim.get_vehicle_count())
+	_snap_active = int(sim.get_active_vehicle_index())
+	if _snap_pos.size() != n:
+		_snap_pos.resize(n)
+		_snap_dir.resize(n)
+	for i in range(n):
+		_snap_pos[i] = sim.get_vehicle_position_for(i)
+		_snap_dir[i] = sim.get_vehicle_direction_for(i)
+
+
 func _focus() -> Dictionary:
 	var out := {"pos": Vector3.ZERO, "dir": Vector3(0, 0, -1), "ok": false}
 	if main_ref == null:
@@ -612,6 +635,10 @@ func _focus() -> Dictionary:
 		var cam: Camera3D = main_ref.get_viewport().get_camera_3d() if main_ref.is_inside_tree() else null
 		if cam != null:
 			out["dir"] = -cam.global_transform.basis.z
+		out["ok"] = true
+	elif _snap_active >= 0 and _snap_active < _snap_pos.size():
+		out["pos"] = _snap_pos[_snap_active]
+		out["dir"] = _snap_dir[_snap_active]
 		out["ok"] = true
 	elif sim != null and int(sim.get_vehicle_count()) > 0:
 		var idx := int(sim.get_active_vehicle_index())
@@ -640,11 +667,11 @@ func _map_point(p: Vector3, view_world: Rect2, dst: Rect2) -> Vector2:
 
 
 func _draw_frame(dst: Rect2) -> void:
-	draw_style_box(RixofUI.box(RixofUI.graphite(0.94), 16, 0, 0, 0, 0), dst.grow(5.0))
+	draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.94), 16, 0, 0, 0, 0), dst.grow(5.0))
 
 
 func _draw_terrain(view_world: Rect2, dst: Rect2) -> void:
-	draw_style_box(RixofUI.box(RixofUI.COL_GRAPHITE, 12, 0, 0, 0, 0), dst)
+	draw_style_box(RixofUI.cached_box(RixofUI.COL_GRAPHITE, 12, 0, 0, 0, 0), dst)
 	if map_texture == null:
 		return
 	var clip := view_world.intersection(world_rect)
@@ -695,7 +722,8 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 			elif nxt and edge_markers:
 				_draw_edge_arrow(q, dst, mcol, scale_px)
 	if sim != null:
-		var active := int(sim.get_active_vehicle_index())
+		var use_snap := not _snap_pos.is_empty()
+		var active := _snap_active if use_snap else int(sim.get_active_vehicle_index())
 		var walking := bool(main_ref.get("is_walking"))
 		var trf: Node = main_ref.get("traffic")
 		if trf != null:
@@ -715,15 +743,18 @@ func _draw_markers(view_world: Rect2, dst: Rect2, focus: Dictionary, scale_px: f
 						run.clear()
 				if run.size() >= 2:
 					draw_polyline(run, lc, maxf(1.0, 1.5 * scale_px))
-		for i in range(int(sim.get_vehicle_count())):
+		var vcount := _snap_pos.size() if use_snap else int(sim.get_vehicle_count())
+		for i in range(vcount):
 			if i == active and not walking:
 				continue
-			var q := _map_point(sim.get_vehicle_position_for(i), view_world, dst)
+			var vp: Vector3 = _snap_pos[i] if use_snap else sim.get_vehicle_position_for(i)
+			var q := _map_point(vp, view_world, dst)
 			if not dst.has_point(q):
 				continue
 			var is_trf: bool = trf != null and trf.is_traffic_actor(i)
 			var col := Color(0.45, 0.80, 1.0) if i == active else (Color(0.62, 0.64, 0.68) if is_trf else Color(0.92, 0.92, 0.92))
-			_draw_arrow(q, sim.get_vehicle_direction_for(i), (4.0 if is_trf else 6.0) * scale_px, col)
+			var vd: Vector3 = _snap_dir[i] if use_snap else sim.get_vehicle_direction_for(i)
+			_draw_arrow(q, vd, (4.0 if is_trf else 6.0) * scale_px, col)
 	if bool(focus["ok"]):
 		var fq := _map_point(focus["pos"], view_world, dst)
 		if dst.has_point(fq):
@@ -793,7 +824,7 @@ static func fmt_dist(m: float) -> String:
 
 func _draw_button(r: Rect2, icon: String) -> void:
 	var rad := 10 if mode == Mode.SMALL else 12
-	draw_style_box(RixofUI.box(RixofUI.graphite(0.90), rad, 0, 0, 0, 0), r)
+	draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.90), rad, 0, 0, 0, 0), r)
 	var c := r.get_center()
 	var s := r.size.y * 0.22
 	var col := RixofUI.COL_TEXT
@@ -970,7 +1001,7 @@ func _draw_popup() -> void:
 	var at: Vector2 = _popup["at"] if _popup["kind"] != "marker" else big_world_to_screen(_popup["world"])
 	draw_circle(at, 5.0, RixofUI.COL_TEXT)
 	draw_circle(at, 5.0, RixofUI.COL_GRAPHITE, false, 1.5)
-	draw_style_box(RixofUI.box(RixofUI.graphite(0.96), 16, 0, 0, 0, 0), box)
+	draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.96), 16, 0, 0, 0, 0), box)
 	for it in _popup_items():
 		var id := str(it[0])
 		var r: Rect2 = _popup["buttons"][id]
@@ -981,6 +1012,6 @@ func _draw_popup() -> void:
 			fg = RixofUI.COL_TEXT_DARK
 		elif id == "delete":
 			bg = RixofUI.COL_RED
-		draw_style_box(RixofUI.box(bg, 10, 0, 0, 0, 0), r)
+		draw_style_box(RixofUI.cached_box(bg, 10, 0, 0, 0, 0), r)
 		var tw := font.get_string_size(str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.get_center().y + fs * 0.35), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, fg)

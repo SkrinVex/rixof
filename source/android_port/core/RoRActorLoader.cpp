@@ -776,7 +776,7 @@ bool Actor::LoadFromTruckText(
     };
 
     // ---- Comment/description blocks + section configs (sectionconfig / section / end_section)
-    // The occupants section follows `end`; it is taken out before anything else looks at the lines.
+    // Extract the occupants and airbags extensions before parsing the base vehicle.
     const TruckPreprocessResult pre = PreprocessTruckText(ExtractOccupantSection(truckContent, ar_occupants), sectionConfig);
     ar_section_config = pre.activeConfig;
     ar_compat.configs = pre.configs;
@@ -3721,7 +3721,7 @@ bool Actor::LoadFromTruckText(
         }
 
         // 2. Engine-less trailers: generically discover front Kingpin / Drawbar Hitch + Rear Towbar for road-trains!
-        if (!hasEngine)
+        if (!hasEngine && ar_num_wheels > 0)
         {
             // Front centerline hitch node (kingpin on semi-trailer OR drawbar eye on drawbar trailer)
             NodeNum_t frontPin = NODENUM_INVALID;

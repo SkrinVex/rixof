@@ -1048,7 +1048,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				slot["mat_bindings"].append({"mi": mi, "surf": -1, "mat_name": fb_mat_name})
 			if _uses_dashboard_texture(mi.material_override):
 				slot["has_dashboard"] = true
-			# Prune shadow passes for interior, glass, underbody & tiny trim (-7..10 shadow DC & -18K shadow tris/car!)
+			# Prune shadow passes for interior, glass, underbody, enclosed reflectors & tiny trim (-60..120 shadow DC/car!)
 			var low_m := stem_name.to_lower()
 			if (
 				low_m.find("interior") != -1 or low_m.find("glass") != -1 or low_m.find("windshield") != -1 or
@@ -1058,7 +1058,13 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				low_m.find("light") != -1 or low_m.find("lamp") != -1 or low_m.find("seat") != -1 or
 				low_m.find("dash") != -1 or low_m.find("console") != -1 or low_m.find("engine") != -1 or
 				low_m.find("radiator") != -1 or low_m.find("pedal") != -1 or low_m.find("badge") != -1 or
-				low_m.find("emblem") != -1 or low_m.find("trim") != -1
+				low_m.find("emblem") != -1 or low_m.find("trim") != -1 or
+				low_m.find("_ref") != -1 or low_m.find("reflector") != -1 or low_m.find("blinker") != -1 or
+				low_m.find("highbeam") != -1 or low_m.find("reverse") != -1 or low_m.find("angel") != -1 or
+				low_m.find("__shadow") != -1 or low_m.find("_shadow_0") != -1 or low_m.find("caliper") != -1 or
+				low_m.find("licenseplate") != -1 or low_m.find("grille") != -1 or low_m.find("kidney") != -1 or
+				low_m.find("mouth") != -1 or low_m.find("intercooler") != -1 or low_m.find("leather") != -1 or
+				low_m.find("undercarriage") != -1 or low_m.find("bay__") != -1
 			):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# A mod may combine structural panels and small details in one flexbody.

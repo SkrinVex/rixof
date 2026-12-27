@@ -1018,9 +1018,16 @@ func snap_selected_to_crosshair() -> void:
 	var pivot := _selection_pivot(selected_ids)
 	var min_y := INF
 	for idx in selected_ids:
-		min_y = minf(min_y, main.sim_node.get_vehicle_position_for(idx).y)
-	# Lift group cleanly so lowest center sits comfortably above the aimed surface (+0.32m clears crate/trailer floor)
-	var delta := Vector3(target.x - pivot.x, (target.y + 0.32) - min_y, target.z - pivot.z)
+		# Measure the actual underside of each load, including its current tilt.
+		var path := str(main.vehicle_slots[idx].entry.get("path", ""))
+		if path.ends_with(".load"):
+			for node: Vector3 in main.sim_node.get_grabbable_nodes_for(idx):
+				min_y = minf(min_y, node.y - 0.04)
+		else:
+			min_y = minf(min_y, main.sim_node.get_vehicle_position_for(idx).y - 0.32)
+	if not is_finite(min_y):
+		return
+	var delta := Vector3(target.x - pivot.x, target.y - min_y, target.z - pivot.z)
 	_transform_selected(delta, 0.0, false)
 	main._show_hud_toast(Loc.t("Placed at crosshair", "Перемещено на крестик"))
 
@@ -1529,7 +1536,7 @@ func _draw_canvas() -> void:
 		# Pass 2: Draw all de-overlapped name tag pills cleanly on top of all brackets!
 		for td in tag_draw_queue:
 			var tr: Rect2 = td["rect"]
-			_canvas.draw_style_box(RixofUI.box(RixofUI.graphite(0.90), 6, 0, 0, 0, 0), tr)
+			_canvas.draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.90), 6, 0, 0, 0, 0), tr)
 			_canvas.draw_string(font_b, Vector2(tr.position.x + 7.0, tr.position.y + 13.0), str(td["tag"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, td["col"] as Color)
 
 	# 2. Crisp Center Crosshair (+)
@@ -1548,7 +1555,7 @@ func _draw_canvas() -> void:
 		var f := RixofUI.ui_bold_font()
 		var w := f.get_string_size(_aim_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16.0
 		var rect := Rect2(c.x - w * 0.5, c.y + 20.0, w, 22.0)
-		_canvas.draw_style_box(RixofUI.box(RixofUI.graphite(0.84), 8, 0, 0, 0, 0), rect)
+		_canvas.draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.84), 8, 0, 0, 0, 0), rect)
 		var lcol := RixofUI.accent_text() if _aim_actor_idx >= 0 else RixofUI.COL_TEXT
 		_canvas.draw_string(f, Vector2(rect.position.x + 8.0, rect.position.y + 15.0), _aim_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, lcol)
 

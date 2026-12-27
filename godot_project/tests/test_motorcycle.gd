@@ -86,6 +86,9 @@ func _initialize() -> void:
 	for l in ([true] if only_lite else [false, true]):
 		lite = l
 		run()
+		if truck == TRUCK:
+			riders()
+	sim.free()
 	print("failures: ", failures)
 	quit(1 if failures else 0)
 
@@ -176,3 +179,40 @@ func run() -> void:
 	sim.reset_vehicle()
 	step(1.0)
 	check(absf(lean()) < 4.0, "stands after a reset")
+
+
+## Use the default global belt preference. An open saddle must override it for both seats.
+func riders() -> void:
+	fresh()
+	check(sim.spawn_dummy(0, 0) >= 0 and sim.spawn_dummy(0, 1) >= 0, "two riders seated")
+	ride(5.0, 45, 0.0)
+	sim.set_throttle(0.0)
+	sim.set_brake(1.0)
+	for i in 150:
+		step(0.02)
+	for st: Dictionary in sim.get_dummy_states():
+		check(not st.belted and not st.has_cabin and not st.ejected, "%s stays on under braking" % st.seat_label)
+	fresh()
+	sim.spawn_dummy(0, 0)
+	sim.spawn_dummy(0, 1)
+	var wall := sim.get_vehicle_position() + sim.get_vehicle_direction() * 38.0
+	wall.y = 0.0
+	sim.add_terrain_collision_box(wall, Vector3.ZERO, Vector3(-1.5, -1, -6), Vector3(1.5, 0.72, 6), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+	sim.set_throttle(1.0)
+	var peak := 0.0
+	for i in 480:
+		step(0.02)
+		peak = maxf(peak, sim.get_speed_kmh())
+		if sim.get_dummy_states()[0].ejected:
+			break
+	check(peak > 35.0, "no early ejection (%.0f km/h)" % peak)
+	sim.set_throttle(0.0)
+	for i in 135:
+		step(0.02)
+	for st: Dictionary in sim.get_dummy_states():
+		var pelvis: Vector3 = st.nodes[0]
+		check(st.ejected and not st.ragdoll_in_cabin and pelvis.distance_to(sim.get_vehicle_position()) > 1.0, "%s leaves the saddle" % st.seat_label)
+		check(pelvis.is_finite() and pelvis.y >= 0.10, "%s stays above the ground" % st.seat_label)
+	sim.reset_vehicle()
+	step(0.02)
+	check(sim.get_dummy_states().size() == 2 and sim.get_dummy_states().all(func(st): return not st.ejected), "reset seats both riders again")

@@ -31,6 +31,7 @@ var _look := 0.0
 var _voices: Array[AudioStreamPlayer3D] = []
 var _voice := 0
 var _last_thump_msec := 0
+var _last_thaw := -1.0
 
 
 func _init(m: Node) -> void:
@@ -270,8 +271,10 @@ func show_all() -> void:
 		if not there.has(id):
 			_forget(id)
 	var thaw := 0.0 if main.winter_mode else 1.0
-	_snow.set_shader_parameter("thaw", thaw)
-	_things.set_shader_parameter("thaw", thaw)
+	if not is_equal_approx(thaw, _last_thaw):
+		_last_thaw = thaw
+		_snow.set_shader_parameter("thaw", thaw)
+		_things.set_shader_parameter("thaw", thaw)
 
 
 func _bring(id: int, kind: int) -> Dictionary:

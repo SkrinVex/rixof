@@ -38,6 +38,9 @@ var _own: VBoxContainer
 var _badges: Array[Button] = []
 var _looks: Array[Button] = []
 var _ends := {}             # end -> [select button, on/off button, shape button]
+var _end_rows := {}         # end -> HBoxContainer
+var _has_front := true
+var _default_square := false
 var _rows := {}
 var _quiet := false
 var _keys: GridContainer    # only what may come next; the system keyboard would cover the menu on a phone
@@ -197,6 +200,7 @@ func _ready() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)
 		pos_vb.add_child(row)
+		_end_rows[end] = row
 		var pick := _button("BtnPlateEnd_" + end, 38)
 		pick.pressed.connect(func():
 			_end = end
@@ -340,9 +344,13 @@ func _field() -> Dictionary:
 
 
 ## The vehicle that is being edited now
-func show_vehicle(raw: Variant, nick: String) -> void:
+func show_vehicle(raw: Variant, nick: String, has_front: bool = true, default_square: bool = false) -> void:
 	cfg = PlatesScript.clean(raw)
 	nickname = nick
+	_has_front = has_front
+	_default_square = default_square
+	if not _has_front:
+		_end = "rear"
 	_show()
 
 
@@ -431,6 +439,10 @@ func choose(style: String) -> void:
 	for key: String in cfg:
 		if not key in ["style", "text", "region"]:
 			next[key] = cfg[key]
+	if first and _default_square:
+		next["rear_square"] = true
+		if not _has_front:
+			next["front"] = false
 	cfg = PlatesScript.clean(next)
 	_show()
 	changed.emit(cfg.duplicate())
@@ -521,6 +533,8 @@ func _show() -> void:
 	for i in _looks.size():
 		_looks[i].text = "✓" if i == cfg.look else ""
 	for end: String in ["rear", "front"]:
+		if _end_rows.has(end):
+			_end_rows[end].visible = true if end == "rear" else _has_front
 		_ends[end][0].text = Loc.t("REAR PLATE", "ЗАДНИЙ") if end == "rear" else Loc.t("FRONT PLATE", "ПЕРЕДНИЙ")
 		_paint(_ends[end][0], end == _end, true)
 		var is_on := bool(cfg[end])

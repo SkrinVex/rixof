@@ -443,7 +443,12 @@ def main():
             out.append("detacher_group %d" % g); defaults(W * .3, max(a.bumper, 1) * 1000, k=450000, d=150, plastic=.8)
             hold = [0, 1, 20, 21, 34, 22, 23, 2, 3] + [I(k) for k in ("face_fL", "face_fC", "face_fR", "nose_L", "nose_C", "nose_R", "cf0_skirtL", "cf0_skirtR", "cf1_railL", "cf1_railR", "cf1_beltL", "cf1_beltR", "cf1_skirtL", "cf1_skirtR", "cf1_mid")] if g == 1 else \
                 [12, 13, 32, 33, 38, 30, 31, 10, 11] + [I(k) for k in ("face_rL", "face_rC", "face_rR", "cr2_skirtL", "cr2_skirtR", "cr2_railL", "cr2_railR", "cr2_beltL", "cr2_beltR", "cr1_skirtL", "cr1_skirtR", "cr1_beltL", "cr1_beltR", "cr1_railL", "cr1_railR", "cr2_mid", "tailL", "tailR")]
-            for i in G.values(): beams([(i, j) for j in sorted((j for j in hold if dist(i, j) > .06 and P[i][2] * P[j][2] > -.02), key=lambda j: dist(i, j))[:5]])
+            for i in G.values():
+                cand = sorted((j for j in hold if dist(i, j) > .06 and P[i][2] * P[j][2] > -.02), key=lambda j: dist(i, j))
+                picked = cand[:5]
+                if abs(P[i][2]) < 1e-3 and len(cand) > 5 and abs(dist(i, cand[4]) - dist(i, cand[5])) < 1e-2:
+                    picked = cand[:6]
+                beams([(i, j) for j in picked])
         out.append("detacher_group 0")
     if a.bumper and not grids:
         out.append("; the bumpers go along with the metal behind them")
@@ -469,17 +474,22 @@ def main():
                (d["hb"], d["lt"]), (d["lb"], d["ht"])] + [(d["st"], d[n]) for n in ("hb", "ht", "lb", "lt")])
         defaults(W * a.side * .6, k=500000, d=120, plastic=.8)
         beams([(m, i) for m in (mf, d["mid"], mr) for i in (d["hb"], d["lb"], bf, br)] + [(mf, d["mid"]), (d["mid"], mr)])
-        # what the door leans on when something pushes it in; it opens freely
+        # out-of-plane bracing to door stiffener apex so interior door skin cannot wobble like jelly
+        defaults(W * a.side * .45, k=800000, d=260, plastic=.8)
+        beams([(d["st"], m) for m in (mf, d["mid"], mr)])
+        # what the door leans on when something pushes it in; it opens freely (and releases if door detaches)
+        out.append("detacher_group %d" % (-4 - s_))
         defaults(W * a.side, k=500000, d=120, plastic=.8)
         beams([(m, i) for m, n in ((mf, 4), (d["mid"], 6), (mr, 8)) for i in (n, n + 1)], "is, 60")
         defaults(W * 1.2, k=900000, d=200, plastic=.6)
-        beams([(br, 8 + s_), (br, 6 + s_), (d["hb"], 4 + s_), (d["lb"], 8 + s_), (d["lb"], 6 + s_), (d["lt"], 42 + s_), (d["lt"], 45 + s_)], "is, 60")
+        beams([(br, 8 + s_), (br, 6 + s_), (d["lb"], 8 + s_), (d["lb"], 6 + s_), (d["lt"], 42 + s_), (d["lt"], 45 + s_)], "is, 60")
         # the front corner carries its share when the car drops onto its wheels: a little spare strength
         defaults(W * 2, k=900000, d=200, plastic=.6)
         beams([(bf, 36)], "is, 60")
         defaults(W * 2, k=1200000, d=420, plastic=.5)
         sb, st = I(f"pillar{k}_sb"), I(f"pillar{k}_st")
         beams([(d["lb"], st), (br, sb)], "is, 60")          # the latch: a shut door cannot ride up or down
+        out.append("detacher_group 0")
         beams([(sb, i + s_) for i in (16, 18, 8, 6, 26, 28)] + [(st, i + s_) for i in (26, 28, 16, 18, 8, 42)] + [(sb, st)])
     if a.shell:
         for s_, k in ((0, "L"), (1, "R")):
@@ -497,8 +507,12 @@ def main():
             d = doors[k][0]; bf, br, mf, mr, lf, lm, lr = (I(f"dr{k}_{n}") for n in ("bf", "br", "mf", "mr", "lf", "lm", "lr"))
             defaults(W * a.side * .6, k=500000, d=120, plastic=.8)
             beams([(m, i) for m in (lf, lm, lr) for i in (d["hb"], d["lb"], mf, d["mid"], mr)] + [(lf, lm), (lm, lr), (lf, bf), (lr, br)])
+            defaults(W * a.side * .45, k=800000, d=260, plastic=.8)
+            beams([(d["st"], m) for m in (lf, lm, lr)])
+            out.append("detacher_group %d" % (-4 - s_))
             defaults(W * a.side, k=500000, d=120, plastic=.8)
             beams([(m, i) for m, n in ((lf, 4), (lm, 6), (lr, 8)) for i in (n, n + 1)], "is, 60")
+            out.append("detacher_group 0")
     for k, q in sides.items():
         defaults(W * .25, k=500000, d=120, plastic=.8)
         beams((ids[k], i) for i in q)

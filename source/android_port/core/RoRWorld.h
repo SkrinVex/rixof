@@ -195,6 +195,9 @@ public:
         bool locked = false;
         bool armed = false;
         float restDist = 0.0f;
+        float age = 0.f;
+        float overload = 0.f;
+        bool failed = false;
     };
 
     struct NodeGrabState

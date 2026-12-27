@@ -117,6 +117,13 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
              a.ar_engine_seized, a.ar_thermal_wear, a.ar_engine_flooded, a.ar_intake_water,
              a.ar_hydrolocked, a.ar_fire_intensity, a.ar_fire_risk, a.ar_fuel_tank_heat,
              a.ar_fire_timer, a.ar_fire_burn_rem, a.ar_exploded);
+    if (version >= 8) {
+        auto& fired = a.ar_airbags;
+        s.fields(fired.mask, fired.age);
+        if (!s.ok || fired.mask < 0 || fired.mask > 3 || fired.age < 0.f || fired.age > 1.2f) return false;
+        if (s.input) fired.mask &= (1 << a.ar_occupants.airbags.modules.size()) - 1;
+    } else if (s.input) a.ar_airbags = {};
+    if (s.input) a.ar_airbag_sensor = {};
     int zone = a.ar_fire_zone;
     s.field(zone);
     if (!s.ok || zone < 0 || zone > 3) return false;
@@ -278,7 +285,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 7;
+    constexpr int version = 8;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -306,7 +313,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 7) return false;
+    if (version < 1 || version > 8) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

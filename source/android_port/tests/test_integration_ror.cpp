@@ -815,6 +815,8 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
     tyre.AbsPosition = hub - radial;
     a.ar_beams[0].bm_broken = true;
     tyre.nd_damaged = true;
+    wheel.wh_is_detached = true;
+    a.ar_beams[0].bm_disabled = true;
     replay.Record(world, .05);
     auto live = world.SaveSnapshot(1);
     int first = -1, last = -1;
@@ -822,6 +824,7 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
         first = pose.broken;
         assert((tyre.AbsPosition-old).length() < .001f);
         assert(!tyre.nd_damaged && !a.ar_beams[0].bm_broken);
+        assert(!wheel.wh_is_detached && !a.ar_beams[0].bm_disabled);
     });
     replay.Preview(a, replay.Seek(.025), [&](const auto&) {
         assert((tyre.AbsPosition - wheel.wh_axis_node_0->AbsPosition).length() > .85f * radial.length());
@@ -831,6 +834,7 @@ static void verifyReplay(const std::string& assetsDir, const std::string& gm,
         assert(tyre.nd_damaged && a.ar_beams[0].bm_broken);
     });
     assert(first >= 0 && last == first + 1);
+    assert(wheel.wh_is_detached && a.ar_beams[0].bm_disabled);
     assert(live == world.SaveSnapshot(1));
     replay.Clear();
     assert(!replay.Bytes() && !replay.Count());
@@ -949,7 +953,12 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 200 && legacy.front() == 7);
+        assert(legacy.size() > 276 && legacy.front() == 8);
+        // Version 7 had no airbag mask and elapsed time between explosion and fire zone.
+        legacy[0] = 7;
+        legacy.erase(legacy.begin() + 268, legacy.begin() + 276);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        assert(w.GetActor()->ar_airbags.mask == 0);
         // Version 6 had no drops after the dirt: one number when it is dry.
         legacy[0] = 6;
         legacy.erase(legacy.end() - 32, legacy.end() - 28);
@@ -1448,6 +1457,27 @@ int main()
         assert(fb.ComputeAdaptive(*a, 0.0025f));
         assert(fb.GetMeshRevision() == rev0 + 1);
         std::cout << "  Adaptive FlexBody: rigid motion skipped reskin, 5cm deform triggered rev " << rev0 << " -> " << fb.GetMeshRevision() << "\n";
+
+        // A later scrape or repair must not repaint an earlier replay frame.
+        a->ar_flexbodies.push_back(std::move(fb));
+        auto& panel = a->ar_flexbodies.back();
+        VehicleReplay clip;
+        clip.Record(world, .05);
+        ScrapeStamp hit;
+        hit.worldPos = panel.GetFrameOrigin();
+        hit.radius = 5.f;
+        hit.intensity = 1.f;
+        assert(panel.ApplyLocalizedScrapes(*a, {hit}));
+        clip.Record(world, .05);
+        panel.Reset(*a);
+        clip.Record(world, .05);
+        for (double t : {.05, 0., .1, .05}) {
+            assert(clip.Preview(*a, clip.Seek(t), [&](const auto& pose) {
+                assert(bool(pose.looks.marks) == (t == .05));
+            }));
+            assert(*std::max_element(panel.GetScrapeAlphas().begin(), panel.GetScrapeAlphas().end()) == 0.f);
+        }
+        a->ar_flexbodies.pop_back();
 
         world.SetPhysicsDetail(0);
     }

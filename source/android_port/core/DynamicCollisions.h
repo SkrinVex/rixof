@@ -68,6 +68,7 @@ void ResolveInterActorCollisions(
     InterActorImpactAccum* outImpact = nullptr,
     const std::vector<std::vector<int>>* hitNodeConnections = nullptr,
     collcab_rate_t* interCollcabRate = nullptr,
-    bool contactersOnly = false);
+    bool contactersOnly = false,
+    bool cargo = false);
 
 } // namespace RoR

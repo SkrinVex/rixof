@@ -93,8 +93,6 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 	var column: Variant = null
 	if not bool(_seat.get("hands", "") == "knees"):
 		column = _column(frame, prop, steer)
-	if column != null:
-		wheel.update(angle, dt)
 	if not _gl_try.is_empty() and column != null:
 		# The hand on that side of the wheel works it, if it is within reach.
 		var away: Vector3 = frame.affine_inverse() * (column as Transform3D).origin - (_gl_try.knob as Vector3)
@@ -103,6 +101,10 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			_gl["side"] = "L" if away.dot(_forward.cross(_up)) > 0.0 else "R"
 		_gl_try = {}
 	var shifting := _shift(dt, st)
+	if column != null:
+		# Keep one grip planted while the other hand is on a control or returning.
+		var both: bool = source.L == "wheel" and source.R == "wheel" and _take.L >= 1.0 and _take.R >= 1.0
+		wheel.update(angle, dt, both and not shifting and stalk.is_empty())
 
 	rig.twist = 0.0
 	if _seat.get("hold", {}).size() == 2:      # shoulders follow the handlebar
@@ -134,6 +136,10 @@ func update(dt: float, frame: Transform3D, prop: Dictionary, steer: float, value
 			want = "wheel"
 			target = wheel.grip(s, column)
 			curl = wheel.curl(s)
+		if want != "wheel" and column != null and source[s] == "wheel" and wheel.is_moving("R" if s == "L" else "L"):
+			want = "wheel"
+			target = wheel.grip(s, column)
+			curl = wheel.curl(s)
 		if want != source[s]:
 			_take[s] = 1.0 if _settled or source[s] == "" and want == "" or rig.hand_position(s) == Transform3D.IDENTITY else 0.0
 			# The hand was placed in the vehicle of the last frame, which has driven on since: at 100 km/h by half a metre.
@@ -157,6 +163,7 @@ func settle() -> void:
 	_settled = true
 	_feet_settled = true
 	wheel.settle()
+	_last_angle = INF
 	_gear_at = 99
 	_gear_move = 1.0
 	_gear_rest = INF

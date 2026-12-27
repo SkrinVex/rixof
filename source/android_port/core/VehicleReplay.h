@@ -63,13 +63,19 @@ public:
         bool running, contact, starter, hydraulics, seized, trafficDriving, blinker;
     };
     // What shines, and the mud and snow it carries.
+    // Only vertices carrying paint damage. Consecutive samples share one
+    // immutable list until an impact, repair or reset changes the paint.
+    struct Mark { uint32_t panel, vertex; uint8_t strength, x, y; };
     struct Looks {
+        uint64_t paintRevision = 0;
+        std::shared_ptr<const std::vector<Mark>> marks;
         std::shared_ptr<const std::vector<uint8_t>> flares;     // output of every lamp, 0..255
         std::shared_ptr<const BodyDirt::Picture> dirt;          // none = clean
         float brake = 0.f, beaconTimer = 0.f;
         int headlight = 0, blinker = 0;
         bool headlights = false, fog = false, beacons = false, phase = false, trailerPower = false, trailerReverse = false, washed = false;
         // The windscreen: what moves on it, and every two seconds a picture. In between it is worked out again.
+        AirbagDeployment airbags;
         Windscreen::Moment wipe;
         std::shared_ptr<const Windscreen::Picture> glass;
         float glassAge = 0.f;
@@ -316,7 +322,7 @@ private:
     }
     static size_t Stride(const Actor& a) {
         const size_t wheels = a.ar_wheel_shredded.size();
-        return 3ull * a.ar_num_nodes + wheels + (size_t(a.ar_num_nodes) + a.ar_num_beams + wheels + 15) / 16;
+        return 3ull * a.ar_num_nodes + wheels + (size_t(a.ar_num_nodes) + 2*a.ar_num_beams + 2*wheels + 15) / 16;
     }
     static void Pack(Frame& f, const Actor* a, size_t offset)
     {
@@ -344,10 +350,13 @@ private:
             if (a->ar_nodes[i].nd_damaged) mark(i);
         }
         int broken = 0;
-        for (int i = 0; i < beams; ++i)
+        for (int i = 0; i < beams; ++i) {
             if (a->ar_beams[i].bm_broken) { mark(nodes+i); ++broken; }
+            if (a->ar_beams[i].bm_disabled) mark(nodes+beams+2*wheels+i);
+        }
         for (int i = 0; i < wheels; ++i) {
             if (a->ar_wheel_shredded[i]) mark(nodes+beams+i);
+            if (a->ar_wheels[i].wh_is_detached) mark(nodes+beams+wheels+i);
             const auto& w = a->ar_wheels[i];
             float omega = w.wh_speed / std::max(0.04f, w.wh_radius);
             // Positive spin about the vector from hub 1 to hub 0.
@@ -394,6 +403,28 @@ private:
             f.shared += out.size() + 64;
             l.flares = std::make_shared<const std::vector<uint8_t>>(std::move(out));
         }
+        for (const auto& fb : a.ar_flexbodies) l.paintRevision += fb.ScrapeRevision();
+        if (last && last->looks.paintRevision == l.paintRevision)
+            l.marks = last->looks.marks;
+        else if (l.paintRevision) {
+            std::vector<Mark> marks;
+            auto byte = [](float x) { return uint8_t(std::clamp(x, 0.f, 1.f)*255.f + .5f); };
+            for (size_t i = 0; i < a.ar_flexbodies.size(); ++i) {
+                const auto& fb = a.ar_flexbodies[i];
+                const auto& strength = fb.GetScrapeAlphas();
+                const auto& dir = fb.GetScrapeDirs();
+                for (size_t j = 0; j < strength.size(); ++j) {
+                    if (strength[j] < 0.002f) continue;
+                    marks.push_back({uint32_t(i), uint32_t(j), byte(strength[j]),
+                                     byte(.5f + .5f*dir[j].x), byte(.5f + .5f*dir[j].y)});
+                }
+            }
+            if (!marks.empty()) {
+                f.shared += marks.capacity()*sizeof(Mark) + 64;
+                l.marks = std::make_shared<const std::vector<Mark>>(std::move(marks));
+            }
+        }
+        l.airbags = a.ar_airbags;
         if (a.ar_dirt) l.dirt = a.ar_dirt->Shown();
         if (l.dirt && !(last && last->looks.dirt == l.dirt)) f.shared += l.dirt->cells.size() + l.dirt->wet.size() + 128;
         if (a.ar_windscreen) {
@@ -548,6 +579,15 @@ public:
         auto mix = [u](float x, float y) { return x + u * (y - x); };
         Sample pose = u < 1.f ? left : right;
         pose.center = left.center + u * (right.center - left.center);
+        auto& bags = pose.looks.airbags;
+        if (right.looks.airbags.mask && !left.looks.airbags.mask)
+        {
+            // Recover the inflation between samples, even at 20 fps.
+            const float age = right.looks.airbags.age - (1.f - u) * float(right.time - left.time);
+            if (age >= 0.f) bags = {right.looks.airbags.mask, age};
+        }
+        else if (left.looks.airbags.mask && left.looks.airbags.mask == right.looks.airbags.mask)
+            bags.age = mix(left.looks.airbags.age, right.looks.airbags.age);
         pose.speed = mix(left.speed, right.speed);
         pose.sound.rpm = mix(left.sound.rpm, right.sound.rpm);
         pose.sound.turbo = mix(left.sound.turbo, right.sound.turbo);
@@ -558,7 +598,7 @@ public:
         pose.brake = mix(left.brake, right.brake);
         pose.slip = left.slip + u * std::remainder(right.slip - left.slip, 360.f);
         liveNodes.resize(nodes);
-        liveFlags.resize(beams + wheels);
+        liveFlags.resize(beams + 2*wheels);
         for (int i = 0; i < nodes; ++i) {
             auto& n = a.ar_nodes[i];
             liveNodes[i] = {n.AbsPosition, n.RelPosition, n.nd_damaged};
@@ -575,12 +615,15 @@ public:
         const auto position = a.GetPosition();
         a.CalculateAveragePosition();
         for (int i = 0; i < beams; ++i) {
-            liveFlags[i] = a.ar_beams[i].bm_broken;
+            liveFlags[i] = a.ar_beams[i].bm_broken | (a.ar_beams[i].bm_disabled << 1);
+            a.ar_beams[i].bm_disabled = marked(nodes+beams+2*wheels+i);
             a.ar_beams[i].bm_broken = marked(nodes+i);
         }
         for (int i = 0; i < wheels; ++i) {
             liveFlags[beams+i] = a.ar_wheel_shredded[i];
             a.ar_wheel_shredded[i] = marked(nodes+beams+i);
+            liveFlags[beams+wheels+i] = a.ar_wheels[i].wh_is_detached;
+            a.ar_wheels[i].wh_is_detached = marked(nodes+beams+wheels+i);
         }
         float steer = a.ar_hydro_dir_state;
         a.ar_hydro_dir_state = pose.steer;
@@ -603,8 +646,14 @@ public:
         Swap(a, now, lamps);
         a.PoseAt(position);
         a.ar_hydro_dir_state = steer;
-        for (int i = 0; i < wheels; ++i) a.ar_wheel_shredded[i] = liveFlags[beams+i];
-        for (int i = 0; i < beams; ++i) a.ar_beams[i].bm_broken = liveFlags[i];
+        for (int i = 0; i < wheels; ++i) {
+            a.ar_wheel_shredded[i] = liveFlags[beams+i];
+            a.ar_wheels[i].wh_is_detached = liveFlags[beams+wheels+i];
+        }
+        for (int i = 0; i < beams; ++i) {
+            a.ar_beams[i].bm_broken = liveFlags[i] & 1;
+            a.ar_beams[i].bm_disabled = liveFlags[i] >> 1;
+        }
         for (int i = 0; i < nodes; ++i) {
             auto& n = a.ar_nodes[i];
             n.AbsPosition = liveNodes[i].abs;

@@ -467,7 +467,7 @@ func _draw_minimal() -> void:
 		var step_x := 22.0
 		var pill_w := clampf(float(entries.size()) * step_x + 16.0, 38.0, cap_w - 20.0)
 		var pill_r := Rect2(cap.get_center().x - pill_w * 0.5, strip_y - 11.0, pill_w, 22.0)
-		draw_style_box(RixofUI.box(RixofUI.graphite(0.90), 11, 0, 0, 0, 0), pill_r)
+		draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.90), 11, 0, 0, 0, 0), pill_r)
 		var sx := pill_r.get_center().x - step_x * 0.5 * float(entries.size() - 1)
 		for i in range(entries.size()):
 			var ex := sx + float(i) * step_x

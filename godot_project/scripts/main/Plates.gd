@@ -19,6 +19,7 @@ var _near := -1.0
 var baked := 0              # counted for the tests
 var _store := ConfigFile.new()
 var _spots := {}            # truck path -> {"front": Vector3 or null, "rear": ...}
+var _moto := {}             # truck path -> bool (motorcycle plate proportions & default square rear)
 var _faces := {}            # face -> ImageTexture
 
 
@@ -84,8 +85,36 @@ func config(actor := -1) -> Dictionary:
 func spots(slot: Dictionary) -> Dictionary:
 	var path := _path(slot)
 	if not _spots.has(path):
-		_spots[path] = parse(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else {}
+		var text := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+		_spots[path] = parse(text)
+		var moto := false
+		for raw in text.split("\n"):
+			var w := raw.strip_edges().replace(",", " ").split(" ", false)
+			if w.size() >= 6 and w[0] == ";rixof_plate" and "moto" in w.slice(5):
+				moto = true
+				break
+		_moto[path] = moto
 	return _spots[path]
+
+
+func is_moto(slot: Dictionary) -> bool:
+	spots(slot)
+	return bool(_moto.get(_path(slot), false))
+
+
+func has_front(slot: Dictionary) -> bool:
+	return spots(slot).get("front", Vector3.ZERO) != null
+
+
+static func _is_own_vehicle(slot: Dictionary) -> bool:
+	var entry: Dictionary = slot.get("entry", {})
+	var path := str(entry.get("path", ""))
+	if path.ends_with(".load") or path.ends_with(".trailer"):
+		return false
+	var cat := str(entry.get("category", "")).to_lower()
+	if cat in ["prop", "load", "trailer"]:
+		return false
+	return path.begins_with("res://assets/vehicles/") or path.begins_with("res://assets/official/vehicles/")
 
 
 # --- on the car --------------------------------------------------------------------------------------------------
@@ -97,7 +126,7 @@ static func _is_old(stem: String) -> bool:
 
 ## The plates the car came with. Ours always replace those of our own cars; those of a mod stay until the player picks one.
 func hide_old(slot: Dictionary) -> void:
-	var own := _path(slot).begins_with("res://assets/vehicles/")
+	var own := _is_own_vehicle(slot)
 	if not own and clean(slot.get("custom", {}).get("plates")).is_empty():
 		return
 	for list: String in ["flex_instances", "prop_instances"]:
@@ -133,6 +162,8 @@ func apply(actor: int) -> void:
 		var found := false
 		if not cfg.is_empty() and cfg[end] and spots(slot).get(end, Vector3.ZERO) != null:
 			var mm := PlateFace.measure(cfg.style, cfg[end + "_square"])
+			if is_moto(slot):
+				mm *= 0.72 if cfg[end + "_square"] else 0.56
 			var options := {"width": mm.x * 0.001, "height": mm.y * 0.001, "side": cfg[end + "_side"] * 0.01, "up": cfg[end + "_up"] * 0.01, "tilt": cfg[end + "_tilt"], "skip": skip, "old": old}
 			if spots(slot).has(end):
 				options["at"] = spots(slot)[end]
@@ -236,8 +267,11 @@ func restore(actor: int) -> void:
 	var cfg := {}
 	if _store.has_section_key("cars", path):
 		cfg = clean(_store.get_value("cars", path))
-	elif path.begins_with("res://assets/vehicles/"):
+	elif _is_own_vehicle(slot):
 		cfg = clean(_store.get_value("player", "last", {}))
+		if not cfg.is_empty() and is_moto(slot):
+			cfg["rear_square"] = true
+			cfg["front"] = false
 	if cfg.is_empty():
 		return
 	slot.custom["plates"] = cfg

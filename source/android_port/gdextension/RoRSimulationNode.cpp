@@ -328,6 +328,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("toggle_interactive_part", "actor_idx", "part_id"), &RoRSimulationNode::toggle_interactive_part);
     ClassDB::bind_method(D_METHOD("set_panel_open_mask_for", "actor_idx", "mask"), &RoRSimulationNode::set_panel_open_mask_for);
     ClassDB::bind_method(D_METHOD("get_panel_open_mask_for", "actor_idx"), &RoRSimulationNode::get_panel_open_mask_for);
+    ClassDB::bind_method(D_METHOD("get_door_open_fraction_for", "actor_idx", "include_windows"), &RoRSimulationNode::get_door_open_fraction_for, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("clear_view_distance", "from", "dir", "max_dist", "radius"), &RoRSimulationNode::clear_view_distance);
     ClassDB::bind_method(D_METHOD("find_vehicle_exit_position", "actor_idx", "preferred_side_offset"), &RoRSimulationNode::find_vehicle_exit_position, DEFVAL(1.85));
     ClassDB::bind_method(D_METHOD("step_walker", "pos", "vel", "move_dir", "jump_req", "dt"), &RoRSimulationNode::step_walker);
@@ -452,6 +453,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_dummy_seat_offset", "dummy_id", "local_offset"), &RoRSimulationNode::set_dummy_seat_offset);
     ClassDB::bind_method(D_METHOD("reset_dummies_for", "actor_idx"), &RoRSimulationNode::reset_dummies_for);
     ClassDB::bind_method(D_METHOD("get_dummy_states"), &RoRSimulationNode::get_dummy_states);
+    ClassDB::bind_method(D_METHOD("get_airbag_states"), &RoRSimulationNode::get_airbag_states);
     ClassDB::bind_method(D_METHOD("get_tyre_pressure"), &RoRSimulationNode::get_tyre_pressure);
     ClassDB::bind_method(D_METHOD("toggle_cruise_control"), &RoRSimulationNode::toggle_cruise_control);
     ClassDB::bind_method(D_METHOD("set_cruise_control", "enabled", "target_kmh"), &RoRSimulationNode::set_cruise_control, DEFVAL(-1.0));
@@ -2099,6 +2101,45 @@ static Vector3 gv(const Ogre::Vector3& v) { return Vector3(v.x, v.y, v.z); }
 
 static Transform3D gt(const RoR::OccupantTransform& t) { return Transform3D(Basis(gv(t.x), gv(t.y), gv(t.z)), gv(t.origin)); }
 
+// Local +Z points from the wheel or dashboard towards the occupant.
+static void append_airbags(Array& out, int index, const RoR::Actor& a, const RoR::AirbagDeployment& fired)
+{
+    if (!fired.mask) return;
+    const auto frame = gt(RoR::ComputeOccupantTransform(a));
+    Ogre::Vector3 forward, up;
+    RoR::GetOccupantAxes(a, forward, up);
+    const auto f = gv(forward), y = gv(up);
+    const auto& bags = a.ar_occupants.airbags.modules;
+    for (size_t i = 0; i < bags.size(); ++i)
+    {
+        if (!(fired.mask & (1 << i))) continue;
+        const auto& b = bags[i];
+        const float angle = b.tilt * 0.017453293f;
+        const Basis axes(f.cross(y), y * std::cos(angle) + f * std::sin(angle), y * std::sin(angle) - f * std::cos(angle));
+        Dictionary d;
+        d["actor_idx"] = index;
+        d["seat"] = String::utf8(b.seat.c_str());
+        d["driver"] = b.driver;
+        d["size"] = gv(b.size);
+        d["mount"] = frame * Transform3D(axes, gv(b.mount));
+        d["age"] = fired.age;
+        d["pressure"] = fired.Pressure();
+        out.append(d);
+    }
+}
+
+Array RoRSimulationNode::get_airbag_states() const
+{
+    sync_step();
+    Array out;
+    for (int i = 0; i < m_world.GetActorCount(); ++i)
+    {
+        if (const auto* view = replay_view(i)) out.append_array(view->airbags);
+        else if (const auto* a = m_world.GetActorAt(i)) append_airbags(out, i, *a, a->ar_airbags);
+    }
+    return out;
+}
+
 // What the hands need besides the body: where the cab is, the steering and grips on moving parts.
 static void add_occupant_controls(Dictionary& d, const RoR::Actor& a, int seat_slot)
 {
@@ -2172,6 +2213,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     }
     PackedInt32Array indices;
     Array voices;
+    Dictionary suspension;
     std::unordered_map<int, Dictionary> controls;
     int broken = 0, deformed = 0;
     for (int i = 0; i < m_world.GetActorCount() && i < slots.size(); ++i) {
@@ -2189,11 +2231,18 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
                 if (int(m_flex_options.size()) <= i) m_flex_options.resize(i + 1);
                 m_actor_visuals[i].flex_preskinned = true;
                 m_flex_options[i].skip = false;
+                m_replay_looks = &sample.looks;
                 m_replay_cursor = &cursor;
                 update_flexbody_visuals_for(i, slot["flex_instances"], slot["tire_instances"],
                     slot["rim_instances"], slot["prop_instances"]);
                 m_replay_cursor = nullptr;
+                m_replay_looks = nullptr;
             }
+            // Read the hubs and the shock mounts while Preview still holds the
+            // interpolated node pose and breakage flags, before restoring physics.
+            Dictionary rig = slot.get("suspension_visuals", Dictionary());
+            if (rig.has("node_ids") && rig.has("beam_ids"))
+                suspension[i] = get_suspension_live_for(i, rig["node_ids"], rig["beam_ids"]);
             auto visible = [&](const char* name) -> MeshInstance3D* {
                 Object* obj = slot.get(name, Variant());
                 auto* mi = Object::cast_to<MeshInstance3D>(obj);
@@ -2216,6 +2265,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
             indices.append(i);
             auto& view = m_replay_views[static_cast<size_t>(i)];
             view.shown = true;
+            append_airbags(view.airbags, i, *a, sample.looks.airbags);
             view.light = get_light_state_for(i);
             view.emitters = get_lamp_emitters_for(i);
             view.flares = get_flare_states_for(i);
@@ -2284,6 +2334,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
     }
     m_replay_shown = true;
     info["visible"] = indices;
+    info["suspension"] = suspension;
     info["voices"] = voices;
     info["world_actor_count"] = indices.size();
     info["world_broken_beams"] = broken;
@@ -3208,7 +3259,7 @@ void RoRSimulationNode::update_dynamic_mesh(
             const size_t si = static_cast<size_t>(i);
             const float da = has_dmg ? (*damage_alphas)[si] : 0.0f;
             const float sa = has_scr ? (*scrape_alphas)[si] : 0.0f;
-            if (da != slot.last_damage[si] || std::fabs(sa - slot.last_scrape[si]) > 0.012f)
+            if (da != slot.last_damage[si] || sa != slot.last_scrape[si])
             {
                 slot.last_damage[si] = da;
                 slot.last_scrape[si] = sa;
@@ -3576,13 +3627,40 @@ void RoRSimulationNode::update_flexbody_visuals_for(
         const uint64_t rev = fb.GetMeshRevision();
         const uint64_t idx_rev = fb.GetIndexRevision();
         const bool idx_changed = (slot.last_index_revision != idx_rev);
-        if (!was_init || slot.last_revision != rev || idx_changed)
+        const uint64_t paint = m_replay_looks ? m_replay_looks->paintRevision : fb.ScrapeRevision();
+        if (!was_init || slot.last_revision != rev || idx_changed ||
+            slot.replay_paint != bool(m_replay_looks) || slot.paint_revision != paint)
         {
             if (idx_changed)
                 slot.initialized = false;
+            const auto* strength = &fb.GetScrapeAlphas();
+            const auto* directions = &fb.GetScrapeDirs();
+            std::vector<float> alphas;
+            std::vector<Ogre::Vector2> dirs;
+            if (m_replay_looks) {
+                strength = nullptr;
+                directions = nullptr;
+                if (const auto& marks = m_replay_looks->marks) {
+                    auto m = std::lower_bound(marks->begin(), marks->end(), uint32_t(i),
+                        [](const auto& mark, uint32_t panel) { return mark.panel < panel; });
+                    if (m != marks->end() && m->panel == uint32_t(i)) {
+                        alphas.resize(fb.GetPositions().size());
+                        dirs.resize(alphas.size(), Ogre::Vector2(1.f, 0.f));
+                        for (; m != marks->end() && m->panel == uint32_t(i); ++m) {
+                            if (m->vertex >= alphas.size()) continue;
+                            alphas[m->vertex] = m->strength / 255.f;
+                            dirs[m->vertex] = Ogre::Vector2(m->x / 127.5f - 1.f, m->y / 127.5f - 1.f);
+                        }
+                        strength = &alphas;
+                        directions = &dirs;
+                    }
+                }
+            }
             update_dynamic_mesh(
                 slot, fb.GetPositions(), fb.GetNormals(), fb.GetUVs(), &fb.GetDamageAlphas(), fb.GetIndices(), &fb.GetUV2s(),
-                &fb.GetScrapeAlphas(), &fb.GetScrapeDirs(), mi, &fb.GetShelter());
+                strength, directions, mi, &fb.GetShelter());
+            slot.replay_paint = bool(m_replay_looks);
+            slot.paint_revision = paint;
             slot.last_revision = rev;
             slot.last_index_revision = idx_rev;
             if (!was_init || idx_changed || mi->get_mesh() != slot.mesh)
@@ -4810,6 +4888,27 @@ int RoRSimulationNode::get_panel_open_mask_for(int actor_idx) const
     sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a ? static_cast<int>(a->GetPanelOpenMask()) : 0;
+}
+
+double RoRSimulationNode::get_door_open_fraction_for(int actor_idx, bool include_windows) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a) return 0.0;
+    if (a->GetPanelOpenMask() != 0)
+        return include_windows ? 0.85 : 1.0;
+    float frac = 0.0f;
+    for (const auto& cp : a->ar_command_pairs)
+    {
+        std::string low = cp.description;
+        for (char& ch : low)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        const bool isDoor = (low.find("door") != std::string::npos) || (low.find("\xd0\xb4\xd0\xb2\xd0\xb5\xd1\x80") != std::string::npos);
+        const bool isWin = include_windows && (low.find("window") != std::string::npos);
+        if (isDoor || isWin)
+            frac = std::max(frac, a->ComputeCommandPairProgress(cp));
+    }
+    return static_cast<double>(frac);
 }
 
 // How far a ball gets from a point before it meets the terrain or a building; for a camera behind a person.
@@ -6603,6 +6702,8 @@ int RoRSimulationNode::get_last_substep_count() const
     return m_world.GetLastSubstepCount();
 }
 
+static void DetectVehicleAuxLights(const RoR::Actor* a, bool& outHasFog, bool& outHasBeacons);
+
 Dictionary RoRSimulationNode::get_telemetry_dict() const
 {
     sync_step();
@@ -6671,6 +6772,7 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     {
         const auto* act = m_world.GetActorAt(ai);
         if (!act) continue;
+        if (act->m_traffic && act->ar_state == RoR::ActorState::NETWORKED_OK) continue;
         worldDef += act->GetDeformedBeamCount();
         worldBrk += act->GetBrokenBeamCount();
     }
@@ -6705,11 +6807,7 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     {
         bool hasFog = false, hasBeacons = false;
         if (a)
-        {
-            const Dictionary lst = get_light_state_for(m_world.GetActiveActorIndex());
-            hasFog = static_cast<bool>(lst.get("has_fog_lights", false));
-            hasBeacons = static_cast<bool>(lst.get("has_beacons", false));
-        }
+            DetectVehicleAuxLights(a, hasFog, hasBeacons);
         d["has_fog_lights"] = hasFog;
         d["has_beacons"] = hasBeacons;
         d["headlight_mode"] = (a && a->HasIgnitionContact()) ? (a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0)) : 0;
@@ -7034,11 +7132,14 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     int frontCnt = 0, rearCnt = 0;
     const Ogre::Vector3 ctr = a->GetOrbitCenter();
     const Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
+    const bool intactBody = !a->ar_exploded && a->GetBrokenBeamCount() == 0 && a->GetDeformedBeamCount() == 0;
+    std::vector<float> flareHealth(a->ar_flares.size(), 1.0f);
     for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
         const auto& fl = a->ar_flares[fi];
         if (fl.refNode >= a->ar_num_nodes || fl.xNode >= a->ar_num_nodes || fl.yNode >= a->ar_num_nodes) continue;
-        const float h = ComputeFlareHealth(a, fi);
+        const float h = intactBody ? std::sqrt(a->LampClarity(fi)) : ComputeFlareHealth(a, fi);
+        flareHealth[fi] = h;
         const Ogre::Vector3 pR = a->ar_nodes[fl.refNode].AbsPosition;
         const Ogre::Vector3 fPos = pR + fl.offsetX * (a->ar_nodes[fl.xNode].AbsPosition - pR) + fl.offsetY * (a->ar_nodes[fl.yNode].AbsPosition - pR);
         const bool isFront = (fPos - ctr).dotProduct(fwd) >= 0.0f;
@@ -7049,7 +7150,7 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     {
         if (fidx >= 0 && fidx < static_cast<int>(a->ar_flares.size()))
         {
-            const float h = ComputeFlareHealth(a, static_cast<size_t>(fidx));
+            const float h = flareHealth[static_cast<size_t>(fidx)];
             const String k(ToLowerAscii(mname).c_str());
             if (matHealth.has(k))
                 matHealth[k] = std::max(static_cast<float>(matHealth[k]), h);
@@ -7648,13 +7749,13 @@ bool RoRSimulationNode::is_fire_enabled() const
 Dictionary RoRSimulationNode::get_fire_state_for(int actor_idx) const
 {
     sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    if (!a || (a->ar_fire_intensity <= 0.01f && !a->ar_exploded))
+        return Dictionary();
     Dictionary d;
     d["active"] = false;
     d["intensity"] = 0.0;
     d["exploded"] = false;
-    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
-    if (!a || (a->ar_fire_intensity <= 0.01f && !a->ar_exploded))
-        return d;
     const Ogre::Vector3 engPos = a->GetEngineBayPosition();
     const Ogre::Vector3 tankPos = a->GetFuelTankPosition();
     const Ogre::Vector3 vel = (a->ar_main_camera_node_pos >= 0 && a->ar_main_camera_node_pos < a->ar_num_nodes)
@@ -7716,19 +7817,17 @@ void RoRSimulationNode::ignite_active_vehicle()
 Dictionary RoRSimulationNode::get_radiator_steam_for(int actor_idx) const
 {
     sync_step();
-    Dictionary d;
-    d["active"] = false;
-    d["intensity"] = 0.0;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->HasEngine() || (a->ar_engine && a->ar_engine->isElectric()))
-        return d;
+        return Dictionary();
     const auto& cfg = RoR::Actor::s_thermal_cfg;
     const bool hasCoolant = (a->ar_coolant_level > 0.005f);
     const bool hotLeak = hasCoolant && (a->ar_coolant_leak_flow > 0.02f) && (a->ar_engine_temp_c >= cfg.steam_temp_c);
     const bool heavyRad = hasCoolant && (a->ar_radiator_damage > 0.30f) && (a->ar_engine_temp_c >= 75.0f);
     const bool boiling = hasCoolant && (a->ar_engine_temp_c >= cfg.boil_temp_c);
     if (!hotLeak && !heavyRad && !boiling)
-        return d;
+        return Dictionary();
+    Dictionary d;
     Ogre::Vector3 wp;
     Ogre::Vector3 wdir;
     a->GetRadiatorLeakSource(wp, wdir);
@@ -8641,6 +8740,25 @@ Dictionary RoRSimulationNode::raycast_flexbodies_for(int actor_idx, const Vector
             found = true;
         }
     }
+    // Many .load and .trailer files are rigid props only. Their physical
+    // collision triangles still give the editor an exact deck to aim at.
+    if (!a->HasEngine() && skip.is_empty())
+    {
+        for (int i = 0; i < a->ar_num_collcabs; ++i)
+        {
+            const int k = a->ar_collcabs[i] * 3;
+            auto at = [&](int j) { return gv(a->ar_nodes[a->ar_cabs[k + j]].AbsPosition); };
+            const Vector3 v0 = at(0), e1 = at(1) - v0, e2 = at(2) - v0;
+            const Vector3 h = dir.cross(e2), s = from - v0, q = s.cross(e1);
+            const float det = e1.dot(h);
+            if (std::fabs(det) < 1e-12f) continue;
+            const float u = s.dot(h)/det, v = dir.dot(q)/det, t = e2.dot(q)/det;
+            if (u < 0.f || v < 0.f || u + v > 1.f || t <= 1e-4f || t >= best) continue;
+            best = t;
+            normal = e1.cross(e2).normalized();
+            found = true;
+        }
+    }
     if (!found) return d;
     d["dist"] = best;
     d["pos"] = from + dir * best;
@@ -8844,6 +8962,22 @@ Dictionary RoRSimulationNode::get_occupants_for(int actor_idx) const
         seats.append(d);
     }
     out["seats"] = seats;
+
+    Array modules, errors;
+    for (const auto& m : s.airbags.modules)
+    {
+        Dictionary d;
+        d["seat"] = String::utf8(m.seat.c_str());
+        d["mount"] = gv(m.mount);
+        d["size"] = gv(m.size);
+        d["tilt"] = m.tilt;
+        modules.append(d);
+    }
+    for (const auto& i : s.airbags.issues)
+        errors.append(String::num_int64(i.line) + ": " + String::utf8(i.text.c_str()));
+    out["airbags"] = modules;
+    out["airbag_errors"] = errors;
+    out["airbag_threshold"] = s.airbags.threshold;
 
     Array issues;
     for (const auto& i : s.issues)
@@ -9055,29 +9189,19 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
     if (!a || a->ar_num_nodes < 4 || a->ar_num_wheels <= 0)
         return out;
 
-    // Detect vehicle archetypes cleanly from physics/mesh metadata
-    bool hasCaliperMesh = false;
-    bool isFurgonSolidAxle = false;
+    // The motorcycle has its own articulated fork and swingarm. Other vehicles
+    // without the four wheel mounts below keep their authored meshes as well.
+    const auto& rest = a->ar_initial_node_positions;
+    if (a->ar_num_wheels != 4 || rest.size() < static_cast<size_t>(a->ar_num_nodes)) return out;
+    bool hasCaliperMesh = false, solidAxle = false;
     for (const auto& fb : a->ar_flexbodies)
     {
-        std::string low = fb.GetMeshName();
-        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (low.find("caliper") != std::string::npos)
-            hasCaliperMesh = true;
-        if (low.find("vt_frame") != std::string::npos)
-            isFurgonSolidAxle = true;
+        const auto name = ToLowerAscii(fb.GetMeshName());
+        hasCaliperMesh |= name.find("caliper") != std::string::npos;
+        solidAxle |= name == "vt_frame.mesh";
     }
-    for (const auto& pr : a->ar_prop_defs)
-    {
-        std::string low = pr.meshName;
-        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (low.find("caliper") != std::string::npos)
-            hasCaliperMesh = true;
-        if (low.find("vt_beam") != std::string::npos)
-            isFurgonSolidAxle = true;
-    }
-    const bool isBike = (a->ar_num_wheels == 2);
-    const bool isCar = (a->ar_num_wheels == 4) && !isFurgonSolidAxle;
+    for (const auto& prop : a->ar_prop_defs)
+        hasCaliperMesh |= ToLowerAscii(prop.meshName).find("caliper") != std::string::npos;
 
     // Compact unique node & beam index tables for fast per-frame live transfers
     std::unordered_map<int, int> nodeMap;
@@ -9103,130 +9227,58 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
         return slot;
     };
 
-    // Mark tyre/rim outer nodes so upright lookup never picks a spinning wheel node
-    std::vector<uint8_t> isSpinNode(static_cast<size_t>(a->ar_num_nodes), 0);
-    std::vector<uint8_t> isWheelAxis(static_cast<size_t>(a->ar_num_nodes), 0);
+    // Use the rest pose even if a skin change rebuilds this slot after a rollover.
+    Ogre::Vector3 fwd, up;
+    RoR::GetOccupantAxes(*a, fwd, up);
+    const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
+    Ogre::Vector3 ctr = Ogre::Vector3::ZERO;
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
         const auto& w = a->ar_wheels[wi];
-        if (w.wh_axis_node_0 && w.wh_axis_node_0->pos < a->ar_num_nodes)
-            isWheelAxis[static_cast<size_t>(w.wh_axis_node_0->pos)] = 1;
-        if (w.wh_axis_node_1 && w.wh_axis_node_1->pos < a->ar_num_nodes)
-            isWheelAxis[static_cast<size_t>(w.wh_axis_node_1->pos)] = 1;
-        for (int j = 0; j < w.wh_num_nodes; ++j)
-            if (w.wh_nodes[j] && w.wh_nodes[j]->pos < a->ar_num_nodes)
-                isSpinNode[static_cast<size_t>(w.wh_nodes[j]->pos)] = 1;
-        for (int j = 0; j < w.wh_num_rim_nodes; ++j)
-            if (w.wh_rim_nodes[j] && w.wh_rim_nodes[j]->pos < a->ar_num_nodes)
-                isSpinNode[static_cast<size_t>(w.wh_rim_nodes[j]->pos)] = 1;
+        if (!w.wh_axis_node_0 || !w.wh_axis_node_1) return out;
+        ctr += (rest[w.wh_axis_node_0->pos] + rest[w.wh_axis_node_1->pos]) * 0.125f;
     }
 
-    const Ogre::Vector3 ctr = a->GetOrbitCenter();
-    const Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
-    const Ogre::Vector3 up = a->GetUp().normalisedCopy();
-    const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
-
-    // 1. Load-bearing suspension shocks & coilovers
+    // One damper per corner. Structural braces, steering hydros and anti-roll
+    // links constrain the simulation but have no corresponding visible tubes.
     Array shocksArr;
-    for (int si = 0; si < a->ar_num_shocks; ++si)
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
-        const int bid = a->ar_shocks[si].beamid;
-        if (bid < 0 || bid >= a->ar_num_beams) continue;
-        const auto& b = a->ar_beams[bid];
-        if (!b.p1 || !b.p2 || b.L < 0.14f || b.L > 1.35f) continue;
-        // Skip lid/door struts (k < 1000) and pure dampers (k <= 50)
-        const float effK = std::max(b.k, a->ar_shocks[si].springin);
-        if (effK < 4500.0f) continue;
-        // Skip cross-car anti-roll sway bars (wide lateral span, shallow vertical angle)
-        const Ogre::Vector3 d = b.p2->AbsPosition - b.p1->AbsPosition;
-        const float latSpan = std::fabs(d.dotProduct(right));
-        const float vertSpan = std::fabs(d.dotProduct(up));
-        if (latSpan > 0.70f && vertSpan < latSpan * 0.65f) continue;
-
-        int nTop = b.p1->pos;
-        int nBot = b.p2->pos;
-        if (b.p2->AbsPosition.dotProduct(up) > b.p1->AbsPosition.dotProduct(up))
-            std::swap(nTop, nBot);
-
-        // Bike front fork & rear flexbody twin shocks are already native animated meshes on vega350!
-        const bool isFrontShock = (0.5f * (b.p1->AbsPosition + b.p2->AbsPosition) - ctr).dotProduct(fwd) > 0.0f;
-        if (isBike) continue;
-        const bool hasSpring = !isFurgonSolidAxle;
-
-        Dictionary sd;
-        sd["bi"] = regBeam(bid);
-        sd["top"] = regNode(nTop);
-        sd["bot"] = regNode(nBot);
-        sd["ref_len"] = static_cast<double>(b.L);
-        sd["has_spring"] = hasSpring;
-        sd["is_bike"] = isBike;
-        sd["is_front"] = isFrontShock;
-        sd["radius"] = isBike ? 0.024 : (isFurgonSolidAxle ? 0.028 : 0.044);
-        shocksArr.append(sd);
-    }
-
-    // 2. Structural suspension control arms, steering tie-rods & solid-axle driveshafts
-    Array armsArr;
-    std::unordered_map<uint64_t, bool> seenPairs;
-    auto addArm = [&](int bid, int n1, int n2, int kind) {
-        if (n1 < 0 || n2 < 0 || n1 == n2) return;
-        const uint64_t key = (static_cast<uint64_t>(std::min(n1, n2)) << 32) | static_cast<uint64_t>(std::max(n1, n2));
-        if (seenPairs.count(key)) return;
-        seenPairs[key] = true;
-        Dictionary ad;
-        ad["bi"] = (bid >= 0) ? regBeam(bid) : -1;
-        ad["i1"] = regNode(n1);
-        ad["i2"] = regNode(n2);
-        ad["kind"] = kind; // 0=control arm, 1=tie-rod/hydro, 2=driveshaft
-        armsArr.append(ad);
-    };
-
-    // 2a. Real steering tie-rods ONLY from ar_hydros (NEVER commands2 hood/door/trunk struts!)
-    if (!isBike)
-    {
-        for (const auto& hb : a->ar_hydros)
+        const auto& w = a->ar_wheels[wi];
+        int inner = w.wh_axis_node_0->pos, outer = w.wh_axis_node_1->pos;
+        if (std::abs((rest[inner] - ctr).dotProduct(right)) > std::abs((rest[outer] - ctr).dotProduct(right)))
+            std::swap(inner, outer);
+        const auto hub = (rest[inner] + rest[outer]) * 0.5f;
+        for (int si = 0; si < a->ar_num_shocks; ++si)
         {
-            if (hb.hb_anim_flags != 0) continue;
-            const int bi = hb.hb_beam_index;
-            if (bi < 0 || bi >= a->ar_num_beams) continue;
-            const auto& b = a->ar_beams[bi];
-            if (!b.p1 || !b.p2 || b.bm_type == RoR::BEAM_VIRTUAL) continue;
-            if (b.L < 0.14f || b.L > 1.80f) continue;
-            addArm(bi, b.p1->pos, b.p2->pos, 1);
+            const auto& shock = a->ar_shocks[si];
+            const int bid = shock.beamid;
+            if (bid < 0 || bid >= a->ar_num_beams) continue;
+            const auto& b = a->ar_beams[bid];
+            if (!b.p1 || !b.p2 || std::max(b.k, shock.springin) < 4500.0f) continue;
+            int top = b.p1->pos, bottom = b.p2->pos;
+            if ((rest[top] - rest[bottom]).dotProduct(up) < 0) std::swap(top, bottom);
+            if (bottom != inner && rest[bottom].distance(hub) > 0.04f) continue;
+            const auto d = rest[top] - rest[bottom];
+            if (d.dotProduct(up) < 0.14f || d.dotProduct(up) < d.length() * 0.55f) continue;
+            Dictionary sd;
+            sd["wi"] = wi;
+            sd["bi"] = regBeam(bid);
+            sd["top"] = regNode(top);
+            sd["bot"] = regNode(bottom);
+            sd["inner"] = regNode(inner);
+            sd["outer"] = regNode(outer);
+            sd["ref_len"] = d.length();
+            sd["has_spring"] = !solidAxle;
+            sd["radius"] = solidAxle ? 0.028 : 0.042;
+            shocksArr.append(sd);
+            break;
         }
     }
 
-    // 2b. Structural suspension control arms (detacher_group 11..14)
-    for (int bi = 0; bi < a->ar_num_beams; ++bi)
-    {
-        const auto& b = a->ar_beams[bi];
-        if (!b.p1 || !b.p2 || b.bm_type == RoR::BEAM_VIRTUAL) continue;
-        const int u = b.p1->pos;
-        const int v = b.p2->pos;
-        if (isSpinNode[static_cast<size_t>(u)] || isSpinNode[static_cast<size_t>(v)]) continue;
-        if (b.L < 0.14f || b.L > 1.80f) continue;
-
-        const int dg = b.detacher_group;
-        if (dg >= 11 && dg <= 14 && b.bounded == RoR::NOSHOCK)
-        {
-            // Keep clean horizontal/wishbone arms (skip vertical links already covered by coilover)
-            const Ogre::Vector3 dv = b.p2->AbsPosition - b.p1->AbsPosition;
-            const float vertRatio = std::fabs(dv.dotProduct(up)) / std::max(0.05f, dv.length());
-            if (vertRatio < 0.80f)
-                addArm(bi, u, v, 0);
-        }
-    }
-    // Bukhanka solid-axle extras: steering tie-rod (80-81) + front/rear driveshafts from center transfer case
-    if (isFurgonSolidAxle && a->ar_num_nodes > 91)
-    {
-        addArm(-1, 80, 81, 1); // front steering tie-rod
-        addArm(-1, 54, 82, 2); // front driveshaft (frame center -> front diff pumpkin)
-        addArm(-1, 55, 90, 2); // rear driveshaft (frame center -> rear diff pumpkin)
-    }
-
-    // 3. Brake discs & non-spinning knuckle-mounted brake calipers
+    // Brake discs & non-spinning knuckle-mounted brake calipers
     Array wheelsArr;
-    if (isCar)
+    if (!solidAxle && !hasCaliperMesh && !shocksArr.is_empty())
     {
         for (int wi = 0; wi < a->ar_num_wheels; ++wi)
         {
@@ -9234,15 +9286,15 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
             if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_radius < 0.20f) continue;
             const int n0 = w.wh_axis_node_0->pos;
             const int n1 = w.wh_axis_node_1->pos;
-            const Ogre::Vector3 wCtr = 0.5f * (w.wh_axis_node_0->AbsPosition + w.wh_axis_node_1->AbsPosition);
+            const Ogre::Vector3 wCtr = 0.5f * (rest[n0] + rest[n1]);
             const bool isFront = (wCtr - ctr).dotProduct(fwd) >= 0.0f;
             const bool isRight = (wCtr - ctr).dotProduct(right) >= 0.0f;
 
             // Orient inner -> outer cleanly: nIn is closer to vehicle centerline, nOut is outboard
             int nIn = n0;
             int nOut = n1;
-            const float d0 = std::fabs((w.wh_axis_node_0->AbsPosition - ctr).dotProduct(right));
-            const float d1 = std::fabs((w.wh_axis_node_1->AbsPosition - ctr).dotProduct(right));
+            const float d0 = std::fabs((rest[n0] - ctr).dotProduct(right));
+            const float d1 = std::fabs((rest[n1] - ctr).dotProduct(right));
             if (d0 > d1) std::swap(nIn, nOut);
 
             // Find best non-spinning upright/knuckle reference node connected to nIn or nOut
@@ -9256,9 +9308,9 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
                 if (b.p1->pos == nIn || b.p1->pos == nOut) other = b.p2->pos;
                 else if (b.p2->pos == nIn || b.p2->pos == nOut) other = b.p1->pos;
                 if (other < 0 || other == nIn || other == nOut) continue;
-                if (isSpinNode[static_cast<size_t>(other)]) continue;
+                if (a->ar_nodes[other].nd_rim_node || a->ar_nodes[other].nd_tyre_node) continue;
                 // Prefer internal upright nodes (detacher_group == 0) directly above the hub
-                const Ogre::Vector3 rel = a->ar_nodes[other].AbsPosition - wCtr;
+                const Ogre::Vector3 rel = rest[other] - wCtr;
                 const float dist = rel.length();
                 if (dist < 0.06f || dist > 0.55f) continue;
                 const float dy = rel.dotProduct(up);
@@ -9269,35 +9321,22 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
                     bestUp = other;
                 }
             }
-            if (bestUp < 0 && w.wh_arm_node && !isSpinNode[static_cast<size_t>(w.wh_arm_node->pos)])
-                bestUp = w.wh_arm_node->pos;
-
             Dictionary wd;
             wd["wi"] = wi;
             wd["n_in"] = regNode(nIn);
             wd["n_out"] = regNode(nOut);
             wd["n_up"] = regNode(bestUp);
             wd["radius"] = static_cast<double>(w.wh_radius);
-            wd["width"] = static_cast<double>(w.wh_phys_width > 0.05f ? w.wh_phys_width : w.wh_width);
             wd["is_front"] = isFront;
             wd["is_right"] = isRight;
-            wd["draw_disc"] = !hasCaliperMesh;    // F82 rims already bake vented rotors inside rim mesh
-            wd["draw_caliper"] = !hasCaliperMesh; // F82 already has native flexbody calipers
             wheelsArr.append(wd);
         }
     }
 
-    // 4. Bukhanka leaf springs are animated natively via vt_frame.mesh flexbody forset (74,76,84,85) — zero duplicate boxes!
-    Array leafsArr;
-
     out["node_ids"] = nodeIds;
     out["beam_ids"] = beamIds;
     out["shocks"] = shocksArr;
-    out["arms"] = armsArr;
     out["wheels"] = wheelsArr;
-    out["leaf_springs"] = leafsArr;
-    out["is_bike"] = isBike;
-    out["is_furgon"] = isFurgonSolidAxle;
     return out;
 }
 

@@ -1563,7 +1563,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_sync_paint_labels()
 
 	_show_part_slots(info.get("part_slots", []), custom)
-	plates.show_vehicle(info.get("plates", {}), str(info.get("nickname", "")))
+	plates.show_vehicle(info.get("plates", {}), str(info.get("nickname", "")), bool(info.get("plates_has_front", true)), bool(info.get("plates_moto", false)))
 	select_tab(active_tab)
 	_populate_parts(info.get("parts", []), custom)
 

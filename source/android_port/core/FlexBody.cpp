@@ -1289,6 +1289,7 @@ void FlexBodyInstance::Compute(const Actor& actor)
 
 void FlexBodyInstance::Reset(const Actor& actor)
 {
+    ++m_scrape_revision;
     std::fill(m_damage_alphas.begin(), m_damage_alphas.end(), 0.0f);
     std::fill(m_scrape_alphas.begin(), m_scrape_alphas.end(), 0.0f);
     std::fill(m_scrape_dirs.begin(), m_scrape_dirs.end(), Ogre::Vector2(1.0f, 0.0f));
@@ -1394,8 +1395,7 @@ bool FlexBodyInstance::ApplyLiteImpactDent(
         }
         modified = true;
     }
-    if (modified)
-        ++m_mesh_revision;
+    if (modified) { ++m_mesh_revision; ++m_scrape_revision; }
     return modified;
 }
 
@@ -1479,6 +1479,7 @@ bool FlexBodyInstance::ApplyLocalizedScrapes(const Actor& actor, const std::vect
     {
         m_scrape_dirty = false;
         ++m_mesh_revision;
+        ++m_scrape_revision;
     }
     return modified;
 }
@@ -1498,8 +1499,7 @@ bool FlexBodyInstance::DecayLocalizedScrapes(float delta)
             changed = true;
         }
     }
-    if (changed)
-        ++m_mesh_revision;
+    if (changed) { ++m_mesh_revision; ++m_scrape_revision; }
     return changed;
 }
 

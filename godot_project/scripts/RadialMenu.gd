@@ -892,7 +892,7 @@ func _draw() -> void:
 		var first_r: Rect2 = _tab_rects[0]
 		var last_r: Rect2 = _tab_rects[_tab_rects.size() - 1]
 		var bar_r := Rect2(first_r.position - Vector2(6.0, 5.0), Vector2(last_r.end.x - first_r.position.x + 12.0, first_r.size.y + 10.0))
-		draw_style_box(RixofUI.box(RixofUI.graphite(0.95), 22, 0, 0, 0, 0), bar_r)
+		draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.95), 22, 0, 0, 0, 0), bar_r)
 		var t_fsz := clampi(int(round(13.5 * sc)), 11, 15)
 		for i in TAB_DEFS.size():
 			var td: Dictionary = TAB_DEFS[i]
@@ -900,9 +900,9 @@ func _draw() -> void:
 			var active_tab := (str(td["id"]) == menu_page)
 			var hov_tab := (hovered_tab == i)
 			if active_tab:
-				draw_style_box(RixofUI.box(RixofUI.COL_ACCENT, 16, 0, 0, 0, 0), tr)
+				draw_style_box(RixofUI.cached_box(RixofUI.COL_ACCENT, 16, 0, 0, 0, 0), tr)
 			elif hov_tab:
-				draw_style_box(RixofUI.box(RixofUI.COL_ASPHALT_HOVER, 16, 0, 0, 0, 0), tr)
+				draw_style_box(RixofUI.cached_box(RixofUI.COL_ASPHALT_HOVER, 16, 0, 0, 0, 0), tr)
 			var txt: String = str(td["ru"]) if Loc.is_ru() else str(td["en"])
 			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, t_fsz).x
 			var tc := RixofUI.COL_TEXT_DARK if active_tab else (RixofUI.COL_TEXT if hov_tab else RixofUI.COL_TEXT_MUTED)
@@ -992,7 +992,7 @@ func _draw() -> void:
 		if not hint.is_empty():
 			var width := minf(size.x - 32.0, font_reg.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 34.0)
 			var rect := Rect2(Vector2(c.x - width * 0.5, c.y + r_out + 14.0), Vector2(width, 34.0))
-			draw_style_box(RixofUI.box(RixofUI.graphite(0.96), 16, 0, 0, 0, 0), rect)
+			draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.96), 16, 0, 0, 0, 0), rect)
 			draw_string(font_reg, rect.position + Vector2(0.0, 22.0), hint, HORIZONTAL_ALIGNMENT_CENTER, width, 14, RixofUI.COL_TEXT)
 
 	# 3. Matte Velora Center Hub (generous clean circle + crisp 3px X or Back arrow)

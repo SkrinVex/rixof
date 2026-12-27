@@ -34,6 +34,7 @@ var weather := Weather.new(self)
 var _dirt := preload("res://scripts/main/VehicleDirt.gd").new(self)
 var wipers := preload("res://scripts/main/Wipers.gd").new(self)
 var stalks := preload("res://scripts/main/Stalks.gd").new(self)
+var airbags := preload("res://scripts/main/AirbagVisuals.gd").new()
 var _glass := preload("res://scripts/main/GlassRain.gd").new(self)
 const MUD_FIELD_SCRIPT = preload("res://scripts/main/MudField.gd")
 const WINTER_MODE_SCRIPT = preload("res://scripts/main/WinterMode.gd")
@@ -2242,7 +2243,9 @@ func _update_all_vehicle_visuals() -> void:
 			sim_node.update_flexbody_visuals_for(i, s["flex_instances"], s["tire_instances"], s["rim_instances"], s["prop_instances"])
 		var sv: Dictionary = s.get("suspension_visuals", {})
 		if not sv.is_empty():
-			preload("res://scripts/main/SuspensionVisuals.gd").update_for_slot(sim_node, i, sv)
+			var cull_cam := camera.global_position if (camera != null and i != active_idx) else Vector3.INF
+			var vpos: Vector3 = sim_node.get_vehicle_position_for(i) if cull_cam.is_finite() else Vector3.INF
+			SuspensionVisuals.update_for_slot(sim_node, i, sv, null, cull_cam, vpos)
 		var show_grab_wire := node_grab_mode and node_grab_mesh_visible and (app_state == AppState.PLAYING) and (not photo_mode_active)
 		beam_mi.visible = (overlay_mode != 2 and i == active_idx) or show_grab_wire
 		if beam_mi.visible:
@@ -2260,6 +2263,7 @@ func _update_all_vehicle_visuals() -> void:
 func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 	if sim_node == null:
 		return
+	airbags.update(vehicle_slots, sim_node.get_airbag_states())
 	_dummy_cached_states = sim_node.get_dummy_states() if replay_states == null else replay_states
 	if replay_states == null and occupants.sync(_dummy_cached_states):
 		_dummy_cached_states = sim_node.get_dummy_states()
@@ -6680,28 +6684,12 @@ func _process(delta: float) -> void:
 		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
 		_last_cam_dist = cam_d
-		var open_door_frac := 0.0
-		if in_cabin:
-			var pmask := sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index())
-			if pmask != 0:
-				open_door_frac = 0.85
-			else:
-				for cmd in sim_node.get_vehicle_commands():
-					var clbl := str(cmd.get("label", "")).to_lower()
-					if clbl.find("door") != -1 or clbl.find("window") != -1 or clbl.find("двер") != -1:
-						open_door_frac = maxf(open_door_frac, float(cmd.get("progress", 0.0)))
+		var active_ai := sim_node.get_active_vehicle_index()
+		var open_door_frac := sim_node.get_door_open_fraction_for(active_ai, true) if in_cabin else 0.0
 		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
 		vehicle_audio.update_acoustics(in_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
 		if radio != null and radio.has_tracks():
-			var radio_door := open_door_frac
-			if not in_cabin:
-				if sim_node.get_panel_open_mask_for(sim_node.get_active_vehicle_index()) != 0:
-					radio_door = 1.0
-				else:
-					for cmd in sim_node.get_vehicle_commands():
-						var rl := str(cmd.get("label", "")).to_lower()
-						if rl.find("door") != -1 or rl.find("двер") != -1:
-							radio_door = maxf(radio_door, float(cmd.get("progress", 0.0)))
+			var radio_door := open_door_frac if in_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
 			radio.feed(delta, sim_node.get_vehicle_position(), in_cabin, radio_door)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
@@ -6780,6 +6768,11 @@ func _process(delta: float) -> void:
 						" • AUTO 30" if _gpu_relief else ""
 					]
 		_prof_hud_ms = lerpf(_prof_hud_ms, float(Time.get_ticks_usec() - hud_t0) * 0.001, 0.25)
+
+	# Snapshot minimap actors BEFORE launching async physics worker so SurveyMap._draw()
+	# never calls sync_step() and stalls the main thread mid-frame!
+	if survey_map != null and survey_map.visible:
+		survey_map.update_snapshot(sim_node)
 
 	# Must stay the last simulation call of the frame (any later call would wait for the worker).
 	if _pending_sim_dt >= 0.0:
@@ -7661,6 +7654,8 @@ func open_configurator() -> void:
 		"parts": parts,
 		"part_slots": car_parts.slots_of(ai),
 		"plates": plates.config(ai),
+		"plates_has_front": plates.has_front(vehicle_slots[ai]),
+		"plates_moto": plates.is_moto(vehicle_slots[ai]),
 		"nickname": mp_client.nickname if mp_client != null else "",
 		"custom": custom,
 		"tuning": tune,

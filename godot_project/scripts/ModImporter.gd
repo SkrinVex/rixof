@@ -1080,6 +1080,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var powered_wheels := 0
 	var transfer_layout := ""
 	var dry_mass := 0.0
+	var node_mass := 0.0
+	var wheel_mass := 0.0
 	var load_mass := 0.0
 	var min_rpm := 800.0
 	var max_rpm := 5500.0
@@ -1154,6 +1156,9 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		if sec in ["wheels", "wheels2", "meshwheels", "meshwheels2", "flexbodywheels"]:
 			var wheel := _split_ws(line.replace(",", " ").replace(":", " ").replace("|", " "))
 			var drive_field := 7 if sec == "wheels" else 8
+			var mass_field := drive_field + 2
+			if wheel.size() > mass_field and wheel[0].is_valid_float() and wheel[mass_field].is_valid_float():
+				wheel_mass += maxf(0.0, float(wheel[mass_field]))
 			if wheel.size() >= 12 and wheel[0].is_valid_float() and int(wheel[drive_field]) in [1, 2]:
 				powered_wheels += 1
 		if sec == "globals" and parts.size() >= 2:
@@ -1184,6 +1189,11 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 				idle_rpm = maxf(v7, v8) if (v7 > 0.0 and v8 > 0.0) else v7
 		elif (sec == "nodes" or sec == "nodes2") and parts.size() >= 4:
 			node_count += 1
+			# Props often assign the entire payload via "l <kg>" on each node.
+			if parts.size() >= 5:
+				var options := _split_ws(" ".join(parts.slice(4)))
+				if options.size() >= 2 and "l" in options[0] and options[1].is_valid_float():
+					node_mass += maxf(0.0, float(options[1]))
 			var nx := float(parts[1]); var ny := float(parts[2]); var nz := float(parts[3])
 			min_x = minf(min_x, nx); max_x = maxf(max_x, nx)
 			min_y = minf(min_y, ny); max_y = maxf(max_y, ny)
@@ -1279,6 +1289,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var bbox_len := maxf(max_x - min_x, max_z - min_z) if node_count > 0 else 4.5
 	var bbox_h := (max_y - min_y) if node_count > 0 else 1.6
 	var est_mass := int(round(maxf(150.0, dry_mass + load_mass)))
+	if is_load or is_trailer:
+		est_mass = int(round(maxf(1.0, dry_mass + load_mass + node_mass + wheel_mass)))
 	return {
 		"name": title,
 		"category": category,

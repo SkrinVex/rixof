@@ -90,6 +90,44 @@ func each_his_own() -> void:
 		await crash(90.0, true, false)
 		check(not driver(who).ejected and driver(1 - who).ejected, "A wall at 90 km/h: %s in the belt stays, the other one flies out" % ["the driver", "the passenger"][who])
 
+		if who == 0:
+			await check_resting_arms()
+
+
+## Check the displayed skeleton, since a flipped elbow can leave the wrist target unchanged.
+func arm_pose() -> Array[Transform3D]:
+	var st := driver()
+	var rig: OccupantRig = game._dummy_rigs[st.id]
+	var local := (st.frame as Transform3D).affine_inverse() * rig._skel.global_transform
+	var poses: Array[Transform3D] = []
+	for bone: String in ["forearm.L", "hand.L", "forearm.R", "hand.R"]:
+		poses.append((local * rig._skel.get_bone_global_pose(rig._bone[bone])).orthonormalized())
+	return poses
+
+
+func check_resting_arms() -> void:
+	sim.set_parking_brake(true)
+	await frames(120)
+	check(driver().ragdoll_in_cabin and driver().belted, "driver slumped in the belt")
+	var rest := arm_pose()
+	var drift := 0.0
+	var twist := 0.0
+	for i in 180:
+		await process_frame
+		var now := arm_pose()
+		for j in rest.size():
+			drift = maxf(drift, rest[j].origin.distance_to(now[j].origin))
+			twist = maxf(twist, rest[j].basis.get_rotation_quaternion().angle_to(now[j].basis.get_rotation_quaternion()))
+	check(drift < 0.01 and twist < 0.08, "six seconds at rest, arm drift %.1f mm, rotation %.1f deg" % [drift * 1000, rad_to_deg(twist)])
+	sim.bounce_vehicle(3.0)
+	var moved := 0.0
+	for i in 24:
+		await process_frame
+		var now := arm_pose()
+		for j in rest.size():
+			moved = maxf(moved, rest[j].origin.distance_to(now[j].origin))
+	check(moved > 0.025, "new motion wakes the resting arms")
+
 
 func key(code: Key, down: bool) -> void:
 	var e := InputEventKey.new()

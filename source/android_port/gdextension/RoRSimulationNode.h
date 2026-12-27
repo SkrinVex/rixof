@@ -346,6 +346,7 @@ public:
     bool toggle_interactive_part(int actor_idx, const String& part_id);
     void set_panel_open_mask_for(int actor_idx, int mask);
     int get_panel_open_mask_for(int actor_idx) const;
+    double get_door_open_fraction_for(int actor_idx, bool include_windows = true) const;
     int get_dash_lamps_for(int actor_idx) const;
     double clear_view_distance(const Vector3& from, const Vector3& dir, double max_dist, double radius) const;
     Vector3 find_vehicle_exit_position(int actor_idx, double preferred_side_offset = 1.85) const;
@@ -449,6 +450,7 @@ public:
     bool set_dummy_seat_offset(int dummy_id, const Vector3& local_offset);
     void reset_dummies_for(int actor_idx);
     Array get_dummy_states() const;
+    Array get_airbag_states() const;
 
     // Telemetry getters
     String  get_vehicle_name() const;
@@ -521,6 +523,8 @@ private:
         uint32_t off_n = 0;
         uint32_t off_c = 0;
         uint64_t last_revision = 0;
+        bool replay_paint = false;
+        uint64_t paint_revision = 0;
         uint64_t last_index_revision = 0;
         bool initialized = false;
     };
@@ -553,6 +557,7 @@ private:
         MeshInstance3D* target_mi = nullptr,
         const std::vector<uint8_t>* shelter = nullptr);
 
+    const RoR::VehicleReplay::Looks* m_replay_looks = nullptr;
     const RoR::VehicleReplay::Cursor* m_replay_cursor = nullptr;     // while render_replay() draws
     // What the vehicles looked like at the moment the replay shows. The getters of lamps and dirt answer from here until
     // end_replay_view(), so the game draws both the same way.
@@ -560,7 +565,7 @@ private:
         bool shown = false, washed = false;
         Dictionary light, dirt;
         Dictionary headlights;
-        Array emitters, flares, videocameras;
+        Array emitters, flares, videocameras, airbags;
         Transform3D dirt_pose;
         Dictionary cabin;
         godot::PackedVector3Array wipers, jets;

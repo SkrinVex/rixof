@@ -91,6 +91,36 @@ float Radius(const Tokens& t, size_t i)
     return v;
 }
 
+void AirbagLine(OccupantSection::Airbags& bags, const Tokens& t, int line)
+{
+    const std::string k = Lower(t[0]);
+    if (k == "version" && t.size() == 2)
+    {
+        bags.version = Int(t, 1);
+        return;
+    }
+    if (k == "threshold" && t.size() == 2)
+    {
+        const float v = Num(t, 1);
+        if (v < 3.f || v > 30.f) Fail("threshold must be 3..30 m/s");
+        bags.threshold = v;
+        return;
+    }
+    if (k != "bag" || t.size() != 9) Fail("expected bag seat x y z tilt width height depth");
+    FrontalAirbag m;
+    m.line = line;
+    m.seat = t[1];
+    m.mount = Vec(t, 2);
+    m.tilt = Num(t, 5);
+    m.size = Vec(t, 6);
+    if (std::abs(m.tilt) > 60.f) Fail("tilt must be -60..60 degrees");
+    for (float v : {m.size.x, m.size.y, m.size.z})
+        if (v < 0.1f || v > 1.f) Fail("airbag dimensions must be 0.1..1 m");
+    if (std::any_of(bags.modules.begin(), bags.modules.end(), [&](const auto& b) { return b.seat == m.seat; }))
+        Fail("duplicate airbag for seat " + m.seat);
+    bags.modules.push_back(m);
+}
+
 struct Parser
 {
     OccupantSection& out;
@@ -267,7 +297,10 @@ std::string ExtractOccupantSection(const std::string& truckText, OccupantSection
     out = OccupantSection();
     std::string rest;
     Parser parser{out};
-    bool inside = false, comment = false;
+    enum class Block { None, Seats, Airbags, Skip };
+    Block block = Block::None;
+    bool comment = false;
+    auto& bags = out.airbags;
     int number = 0;
     for (size_t pos = 0; pos < truckText.size();)
     {
@@ -280,29 +313,57 @@ std::string ExtractOccupantSection(const std::string& truckText, OccupantSection
 
         const Tokens t = Split(line);
         const std::string word = t.empty() ? std::string() : Lower(t[0]);
-        if (!inside)
+        if (block == Block::None)
         {
             if (word == "comment" || word == "description") comment = true;
             else if (word == "end_comment" || word == "end_description") comment = false;
-            const bool opens = number > 1 && !comment && t.size() == 1 && word == "occupants";
-            if (!opens)
+            if (number == 1 || comment || t.size() != 1 || (word != "occupants" && word != "airbags"))
             {
-                if (rest.capacity() == 0 && out.found) rest.reserve(truckText.size());
                 rest.append(truckText, start, next - start);
                 continue;
             }
-            if (out.found) out.issues.push_back({number, "a second occupants section, skipped"});
-            inside = true;
+            const bool seats = word == "occupants";
+            bool& found = seats ? out.found : bags.found;
+            block = found ? Block::Skip : (seats ? Block::Seats : Block::Airbags);
+            if (found) (seats ? out.issues : bags.issues).push_back({number, "a second " + word + " section, skipped"});
+            found = true;
         }
-        else if (word == "end") inside = false;
-        else if (!t.empty() && parser.seat != -2)
+        else if (word == "end") block = Block::None;
+        else if (!t.empty() && block != Block::Skip)
         {
-            try { parser.Line(t); }
-            catch (const std::exception& e) { out.issues.push_back({number, e.what()}); }
+            const bool seats = block == Block::Seats;
+            try
+            {
+                if (seats) parser.Line(t);
+                else AirbagLine(bags, t, number);
+            }
+            catch (const std::exception& e) { (seats ? out.issues : bags.issues).push_back({number, e.what()}); }
         }
-        if (out.found && !inside) parser.seat = -2; // the first section is complete, a second one is only skipped
-        out.found = true;
         if (nl != std::string::npos) rest += '\n';
+    }
+    // A module only exists at a named, forward-facing seat. Resolve after both blocks.
+    if (bags.version != 1)
+    {
+        bags.issues.push_back({0, "unsupported airbags version"});
+        bags.modules.clear();
+    }
+    auto& modules = bags.modules;
+    for (auto it = modules.begin(); it != modules.end();)
+    {
+        const auto seat = std::find_if(out.seats.begin(), out.seats.end(), [&](const auto& o) { return o.name == it->seat; });
+        if (seat == out.seats.end() || seat->yaw != 0.f || (seat->driver && out.driverOff))
+            bags.issues.push_back({it->line, "no forward-facing seat " + it->seat});
+        else if (seat->hip.distance(it->mount) > 1.5f)
+            bags.issues.push_back({it->line, "airbag too far from seat " + it->seat});
+        else if (it - modules.begin() >= 2)
+            bags.issues.push_back({it->line, "at most two frontal airbags"});
+        else
+        {
+            it->driver = seat->driver;
+            ++it;
+            continue;
+        }
+        it = modules.erase(it);
     }
     return rest;
 }

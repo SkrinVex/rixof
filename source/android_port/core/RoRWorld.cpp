@@ -1617,7 +1617,7 @@ void RoRWorld::CalcCouplerLocksForActors(const int* actorIds, int count)
     for (auto& lk : m_coupler_locks)
     {
         if (!lk.locked) continue;
-        if (!inComp(lk.actorA) || !inComp(lk.actorB)) continue;
+        if (!inComp(lk.actorA) || !inComp(lk.actorB) || lk.failed) continue;
         auto* a = GetActorAt(lk.actorA);
         auto* b = GetActorAt(lk.actorB);
         if (!a || !b) continue;
@@ -1660,6 +1660,27 @@ void RoRWorld::CalcCouplerLocksForActors(const int* actorIds, int count)
             const float ext = std::max(0.0f, dist - lk.restDist);
             const float vRad = relVel.dotProduct(dir);
             force = dir * (ext * k + vRad * d);
+        }
+
+        // Trailer drawbars can fail under a sustained shock. Ignore the initial
+        // pull-in, remote actors and attachments between powered vehicles.
+        if (aLocal && bLocal && ((!a->HasEngine() && a->ar_num_wheels > 0) ||
+                                 (!b->HasEngine() && b->ar_num_wheels > 0)))
+        {
+            if (lk.restDist > 0.001f) lk.age = 0.f;
+            else if ((lk.age += m_step_dt) > 0.30f)
+            {
+                const float load = std::max(120.f, std::min(a->ar_total_mass, b->ar_total_mass));
+                // Integrate the excess impulse per kg, dissipating brief spikes
+                // from bumps or slack in the joint over roughly 60 ms.
+                const float excess = std::max(0.f, force.length()/load - 45.f);
+                lk.overload += m_step_dt * (excess - lk.overload / 0.060f);
+                if (lk.overload > 2.4f || dist > 0.20f)
+                {
+                    lk.failed = true;
+                    continue;
+                }
+            }
         }
 
         if (aLocal)
@@ -3342,7 +3363,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                         bool directlyCoupled = false;
                         for (const auto& lk : m_coupler_locks)
                         {
-                            if (lk.locked && ((lk.actorA == idA && lk.actorB == idB) || (lk.actorA == idB && lk.actorB == idA)))
+                            if (lk.locked && ((lk.actorA == idA && lk.actorB == idB) || (lk.actorA == idB && lk.actorB == idA)) && !lk.failed)
                             {
                                 directlyCoupled = true;
                                 break;
@@ -3350,8 +3371,13 @@ void RoRWorld::RunSubsteps(int numSteps)
                         }
                         const bool isPropPair = (a.ar_driveable == NOT_DRIVEABLE && a.ar_num_wheels == 0) ||
                                                 (b.ar_driveable == NOT_DRIVEABLE && b.ar_num_wheels == 0);
-                        const float interRangeB = isPropPair ? std::max(b.ar_collision_range, 0.045f) : b.ar_collision_range;
-                        const float interRangeA = isPropPair ? std::max(a.ar_collision_range, 0.045f) : a.ar_collision_range;
+                        const bool cargo = isPropPair && !a.HasEngine() && !b.HasEngine();
+                        auto margin = [cargo, isPropPair](float range) {
+                            if (cargo) return std::clamp(range, 0.022f, 0.032f);
+                            return isPropPair ? std::max(range, 0.045f) : range;
+                        };
+                        const float interRangeB = margin(b.ar_collision_range);
+                        const float interRangeA = margin(a.ar_collision_range);
                         const bool aLocal = (a.ar_state == ActorState::LOCAL_SIMULATED);
                         const bool bLocal = (b.ar_state == ActorState::LOCAL_SIMULATED);
                         const bool aNet = (a.ar_state == ActorState::NETWORKED_OK);
@@ -3400,6 +3426,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                             // Skip counters are per directed pair: B's triangles vs A's nodes, A's vs B's.
                             collcab_rate_t* rateB = m_full_inter_checks ? nullptr : b.InterCollcabRatesFor(a, directlyCoupled);
                             collcab_rate_t* rateA = m_full_inter_checks ? nullptr : a.InterCollcabRatesFor(b, directlyCoupled);
+                            if (cargo) rateA = rateB = nullptr;
                             if (a.ar_num_nodes > 0 && b.ar_num_nodes > 0 &&
                                 a.ar_nodes[0].Velocity.squaredDistance(b.ar_nodes[0].Velocity) > 16.0f)
                             {
@@ -3419,7 +3446,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 &impAB,
                                 &a.ar_node_to_node_connections,
                                 rateB,
-                                directlyCoupled);
+                                directlyCoupled, cargo);
                             ResolveInterActorCollisions(
                                 m_step_dt,
                                 b.ar_nodes, b.ar_num_nodes,
@@ -3430,7 +3457,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 &impBA,
                                 &b.ar_node_to_node_connections,
                                 rateA,
-                                directlyCoupled);
+                                directlyCoupled, cargo);
                             // Stamp EXACT 3D contact scratches & emit paint/glass/spark crash debris onto BOTH vehicles!
                             auto applyCarContacts = [](Actor& hitAct, Actor& otherAct, const InterActorImpactAccum& imp, bool hitSoft, bool otherSoft) {
                                 for (int si = 0; si < imp.scrapeCount; ++si)
@@ -3526,6 +3553,24 @@ void RoRWorld::RunSubsteps(int numSteps)
             }
         }
     });
+    // A worker only marks its own link. Remove it here, after the component
+    // jobs finish. A runaway trailer coasts, with its jack still retracted.
+    for (auto it = m_coupler_locks.begin(); it != m_coupler_locks.end(); )
+    {
+        if (!it->failed) { ++it; continue; }
+        const int a = it->actorA, b = it->actorB;
+        it = m_coupler_locks.erase(it);
+        for (int id : {a, b})
+        {
+            auto* tr = GetActorAt(id);
+            if (!tr || tr->HasEngine() || IsActorCoupled(id)) continue;
+            tr->ar_trailer_has_power = tr->ar_trailer_reverse_light = false;
+            tr->ar_headlights_on = tr->ar_fog_lights_on = tr->ar_blinker_phase = false;
+            tr->ar_blinker_mode = 0;
+            tr->ar_brake = 0.f;
+            tr->SetParkingBrake(false);
+        }
+    }
     // Prune any hooks broken by overload during parallel substeps (thread-safe on main thread)
     for (auto it = m_hook_locks.begin(); it != m_hook_locks.end(); )
     {
@@ -3601,6 +3646,11 @@ void RoRWorld::RunSubsteps(int numSteps)
         if (a->IsNetworked()) a->ar_windscreen->SetMode(fits);
         a->ar_windscreen->Step(*a, air, a->HasIgnitionContact() || a->IsNetworked(), batchTime);
     }
+
+    if (batchTime > 0.f)
+        for (int i = 0; i < GetActorCount(); ++i)
+            if (auto* a = GetActorAt(i); a && !a->ar_occupants.airbags.modules.empty())
+                StepAirbags(*a, i, m_dummies, batchTime);
 
     // Step Crash-Test Dummies ONCE per exact simulation batch (0.000 mm lag while seated, 120 Hz Verlet when crashed/rolled/ejected!)
     if (!m_dummies.empty() && batchTime > 0.0f)

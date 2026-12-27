@@ -161,12 +161,14 @@ static func apply_theme(theme_id: String) -> void:
 	COL_TEXT_MUTED = td["text_muted"]
 	COL_DIVIDER = Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.10)
 	_cached_theme = null
+	_draw_box_cache.clear()
 
 static var _mono_regular: Font = null
 static var _mono_bold: Font = null
 static var _ui_regular: Font = null
 static var _ui_bold: Font = null
 static var _cached_theme: Theme = null
+static var _draw_box_cache: Dictionary = {}
 
 static func graphite(alpha: float = 0.90) -> Color:
 	return Color(COL_GRAPHITE.r, COL_GRAPHITE.g, COL_GRAPHITE.b, alpha)
@@ -276,6 +278,26 @@ static func box(
 	sb.content_margin_right = pad_r
 	sb.content_margin_top = pad_t
 	sb.content_margin_bottom = pad_b
+	return sb
+
+## Shared read-only StyleBoxFlat for hot _draw() paths (zero per-frame allocations).
+## Never mutate the returned StyleBoxFlat; use box() when custom borders/margins are edited.
+static func cached_box(
+	bg: Color,
+	radius: int = 12,
+	pad_l: int = 14,
+	pad_r: int = 14,
+	pad_t: int = 8,
+	pad_b: int = 8
+) -> StyleBoxFlat:
+	var key := "%08x:%d:%d:%d:%d:%d" % [bg.to_rgba32(), clampi(radius, 0, 28), pad_l, pad_r, pad_t, pad_b]
+	var hit: Variant = _draw_box_cache.get(key)
+	if hit != null:
+		return hit as StyleBoxFlat
+	if _draw_box_cache.size() > 256:
+		_draw_box_cache.clear()
+	var sb := box(bg, radius, pad_l, pad_r, pad_t, pad_b)
+	_draw_box_cache[key] = sb
 	return sb
 
 static func box_corners(

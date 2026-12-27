@@ -1996,7 +1996,6 @@ set_beam_defaults 500000, 120, 13879, 25000000, 0.02, tracks/beamblack, 0.80
 set_beam_defaults 900000, 200, 18505, 25000000, 0.02, tracks/beamblack, 0.60
 189, 8, is, 60
 189, 6, is, 60
-102, 4, is, 60
 104, 8, is, 60
 104, 6, is, 60
 105, 42, is, 60
@@ -2067,7 +2066,6 @@ set_beam_defaults 500000, 120, 13879, 25000000, 0.02, tracks/beamblack, 0.80
 set_beam_defaults 900000, 200, 18505, 25000000, 0.02, tracks/beamblack, 0.60
 195, 9, is, 60
 195, 7, is, 60
-107, 5, is, 60
 109, 9, is, 60
 109, 7, is, 60
 110, 43, is, 60
@@ -2430,6 +2428,26 @@ set_beam_defaults 700000, 300, 23131, 130000, 0.02, tracks/beamblack, 0.20
 141, 114, is, 60
 147, 115, is, 60
 set_beam_defaults 150000, 8000, 145000, 220000, 0.02, tracks/beamblack, 0.15
+; --- Rixof 1.6.1 structural skeleton fixes (door stiffeners, symmetry) ---
+detacher_group 0
+set_beam_defaults_scale 1.0, 1.0, 1.0, 1.0
+set_beam_defaults 800000, 260, 5600, 25000000, 0.02, tracks/beamblack, 0.80
+106, 190, i
+106, 134, i
+106, 191, i
+106, 208, i
+106, 209, i
+106, 210, i
+111, 196, i
+111, 135, i
+111, 197, i
+111, 219, i
+111, 220, i
+111, 221, i
+detacher_group 2
+set_beam_defaults 450000, 150, 4200, 12000, 0.02, tracks/beamblack, 0.80
+13, 178, i
+detacher_group 0
 ;crash_cage end
 shocks2
 ; n1, n2, k_in, d_in, p_k_in, p_d_in, k_out, d_out, p_k_out, p_d_out, short, long, precomp, opts
@@ -3209,4 +3227,11 @@ legs 0.640, 0.270, 0.410, 0.640, 0.270, 0.250
 seat rear_right passenger 1.020, 0.520, -0.330, 22, 0, 0.82
 hands knees
 legs 0.640, 0.270, -0.250, 0.640, 0.270, -0.410
+end
+
+airbags
+version 1
+threshold 6.0
+bag driver -0.177, 0.873, 0.371, 20.2, 0.46, 0.46, 0.305
+bag front -0.414, 0.908, -0.371, 10, 0.57, 0.46, 0.505
 end

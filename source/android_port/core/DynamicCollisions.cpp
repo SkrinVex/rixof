@@ -68,53 +68,78 @@ static Vector3 ResolveCollisionForces(
     bool applyToHit = true,
     bool applyToOther = true,
     Vector3* outForceToHit = nullptr,
-    bool isIntraActor = false)
+    bool isIntraActor = false,
+    bool cargo = false)
 {
     const auto velocity = hitnode.Velocity - (na.Velocity * alpha + nb.Velocity * beta + no.Velocity * gamma);
-    // Conservative reduced mass: bound each triangle vertex by m_i / w_i (exact per-vertex acceleration limit)
-    // so heavy fifth-wheel nodes stay 100% rock-solid while tiny-mass mod vertices carrying load never explode.
-    const float wA = std::max(alpha, 1e-3f);
-    const float wB = std::max(beta,  1e-3f);
-    const float wO = std::max(gamma, 1e-3f);
-    const float safeTriMass = std::min(
-        std::max(0.25f, na.mass) / wA,
-        std::min(std::max(0.25f, nb.mass) / wB, std::max(0.25f, no.mass) / wO));
-    const float tr_mass = std::min(na.mass * alpha + nb.mass * beta + no.mass * gamma, safeTriMass);
-    const float denom = hitnode.mass + tr_mass;
-    const float mass = (denom > 1e-6f) ? ((hitnode.mass * tr_mass) / denom) : hitnode.mass;
     const float safePen = std::clamp(penetration_depth, 0.0f, 0.05f);
-
-    const float vNorm = velocity.dotProduct(normal);
-    auto forcevec = primitiveCollision(&hitnode, velocity, mass, normal, dt, &submesh_ground_model, safePen);
-    if (!std::isfinite(forcevec.x) || !std::isfinite(forcevec.y) || !std::isfinite(forcevec.z))
-        forcevec = Vector3::ZERO;
-
-    // Velocity-bounded single-contact impulse guard:
-    // When bumper-to-bumper pushing or a crumpled mod car hits multiple overlapping triangles in one substep,
-    // primitiveCollision()'s unconstrained -Fnormal and 0.2*penetration/dt terms can double-count and inject
-    // 2000G+ kicks per triangle, causing exponential angular spin-up and orbital launches.
-    // Capping per-contact delta-v keeps soft-body crashes & bumper pushing 100% solid while making
-    // runaway energy gain mathematically impossible.
-    if (dt > 1e-6f && mass > 1e-5f)
+    Vector3 forcevec;
+    if (cargo && dt > 1e-6f)
     {
-        const float closing = std::max(0.0f, -vNorm);
-        const float sepRate = isIntraActor ? 20.0f : 38.0f;
-        const float maxNormalDv = std::min(18.0f, closing * 1.18f + safePen * sepRate + (isIntraActor ? 0.4f : 1.2f));
-        const float maxTotalDv = std::min(22.0f, maxNormalDv + velocity.length() * 0.85f + 1.5f);
-        // On top of that the contact may hold the load the node's own beams press it into the panel with: exactly the
-        // force that gives node and panel equal acceleration. Without it a crushed nose creeps through the panel.
-        float hold = 0.0f;
-        if (!isIntraActor)
-        {
-            auto accel = [&normal](const node_t& n) { return n.Forces.dotProduct(normal) / std::max(0.25f, n.mass); };
-            hold = mass * std::max(0.0f, accel(na) * alpha + accel(nb) * beta + accel(no) * gamma - accel(hitnode));
-        }
-        const float maxForce = (mass * maxTotalDv) / dt + hold;
-        const float fSq = forcevec.squaredLength();
-        if (fSq > maxForce * maxForce)
-            forcevec *= (maxForce / std::sqrt(fSq));
+        // Several corners can be resting on the same pair of triangles. Include
+        // earlier contacts and beam forces in the predicted relative velocity so
+        // a seam cannot apply the same stopping impulse twice.
+        const float h = applyToHit ? hitnode.inv_mass : 0.f;
+        const float a = applyToOther ? alpha * na.inv_mass : 0.f;
+        const float b = applyToOther ? beta  * nb.inv_mass : 0.f;
+        const float o = applyToOther ? gamma * no.inv_mass : 0.f;
+        const float inv = h + a*alpha + b*beta + o*gamma;
+        const Vector3 predicted = velocity + dt * (h*hitnode.Forces - a*na.Forces - b*nb.Forces - o*no.Forces);
+        const float vn = predicted.dotProduct(normal);
+        const Vector3 slip = predicted - normal * vn;
+        // Correct a misplaced load gradually, independent of substep size. A
+        // centimetre of overlap is not an impact at several metres per second.
+        const float bias = std::min(0.55f, 20.f * std::max(0.f, safePen - 0.0004f));
+        const float support = std::max(0.f, bias - vn);
+        const float friction = std::clamp(hitnode.friction_coef * submesh_ground_model.mc, 0.25f, 0.9f);
+        const float drag = std::min(1.f, friction * support / std::max(1e-5f, slip.length()));
+        forcevec = (normal * support - slip * drag) * (0.85f / (dt * std::max(1e-5f, inv)));
     }
+    else
+    {
+        // Conservative reduced mass: bound each triangle vertex by m_i / w_i (exact per-vertex acceleration limit)
+        // so heavy fifth-wheel nodes stay 100% rock-solid while tiny-mass mod vertices carrying load never explode.
+        const float wA = std::max(alpha, 1e-3f);
+        const float wB = std::max(beta,  1e-3f);
+        const float wO = std::max(gamma, 1e-3f);
+        const float safeTriMass = std::min(
+            std::max(0.25f, na.mass) / wA,
+            std::min(std::max(0.25f, nb.mass) / wB, std::max(0.25f, no.mass) / wO));
+        const float tr_mass = std::min(na.mass * alpha + nb.mass * beta + no.mass * gamma, safeTriMass);
+        const float denom = hitnode.mass + tr_mass;
+        const float mass = (denom > 1e-6f) ? ((hitnode.mass * tr_mass) / denom) : hitnode.mass;
 
+        const float vNorm = velocity.dotProduct(normal);
+        forcevec = primitiveCollision(&hitnode, velocity, mass, normal, dt, &submesh_ground_model, safePen);
+        if (!std::isfinite(forcevec.x) || !std::isfinite(forcevec.y) || !std::isfinite(forcevec.z))
+            forcevec = Vector3::ZERO;
+
+        // Velocity-bounded single-contact impulse guard:
+        // When bumper-to-bumper pushing or a crumpled mod car hits multiple overlapping triangles in one substep,
+        // primitiveCollision()'s unconstrained -Fnormal and 0.2*penetration/dt terms can double-count and inject
+        // 2000G+ kicks per triangle, causing exponential angular spin-up and orbital launches.
+        // Capping per-contact delta-v keeps soft-body crashes & bumper pushing 100% solid while making
+        // runaway energy gain mathematically impossible.
+        if (dt > 1e-6f && mass > 1e-5f)
+        {
+            const float closing = std::max(0.0f, -vNorm);
+            const float sepRate = isIntraActor ? 20.0f : 38.0f;
+            const float maxNormalDv = std::min(18.0f, closing * 1.18f + safePen * sepRate + (isIntraActor ? 0.4f : 1.2f));
+            const float maxTotalDv = std::min(22.0f, maxNormalDv + velocity.length() * 0.85f + 1.5f);
+            // On top of that the contact may hold the load the node's own beams press it into the panel with: exactly the
+            // force that gives node and panel equal acceleration. Without it a crushed nose creeps through the panel.
+            float hold = 0.0f;
+            if (!isIntraActor)
+            {
+                auto accel = [&normal](const node_t& n) { return n.Forces.dotProduct(normal) / std::max(0.25f, n.mass); };
+                hold = mass * std::max(0.0f, accel(na) * alpha + accel(nb) * beta + accel(no) * gamma - accel(hitnode));
+            }
+            const float maxForce = (mass * maxTotalDv) / dt + hold;
+            const float fSq = forcevec.squaredLength();
+            if (fSq > maxForce * maxForce)
+                forcevec *= (maxForce / std::sqrt(fSq));
+        }
+    }
     if (outForceToHit)
         *outForceToHit = forcevec;
 
@@ -259,7 +284,8 @@ void RoR::ResolveInterActorCollisions(
     InterActorImpactAccum* outImpact,
     const std::vector<std::vector<int>>* hitNodeConnections,
     collcab_rate_t* interCollcabRate,
-    bool contactersOnly)
+    bool contactersOnly,
+    bool cargo)
 {
     if (!hitNodes || !otherNodes || numHitNodes <= 0 || otherNumCollcabs <= 0 || (!applyToHit && !applyToOther))
         return;
@@ -445,7 +471,7 @@ void RoR::ResolveInterActorCollisions(
                     coord.alpha, coord.beta, coord.gamma,
                     normal, dt, submesh_ground_model,
                     applyToHit, applyToOther,
-                    outImpact ? &forceToHit : nullptr);
+                    outImpact ? &forceToHit : nullptr, false, cargo);
                 if (outImpact)
                 {
                     const Vector3 imp = forceToHit * dt;

@@ -136,6 +136,12 @@ struct CrashDummy
     std::array<Ogre::Vector3, NUM_NODES> prevPos;
     std::array<float, NUM_NODES> invMass;
 
+    // Verlet displacements refer to the previous substep, even when frame time changes.
+    float verletDt = 1.0f / 120.0f;
+    float stillTime = 0.0f;
+    std::array<Ogre::Vector3, NUM_NODES> restingLocal;
+    Ogre::Vector3 restingHeadFwd, restingHeadUp;
+
     // Smooth car-local inertial dynamics while seated & upright (zero turn orbit, zero jitter!)
     Ogre::Vector3 prevCarVel{0.0f, 0.0f, 0.0f};
     Ogre::Vector3 smoothedWorldAccel{0.0f, 0.0f, 0.0f};
@@ -218,6 +224,9 @@ void GetOccupantAxes(const Actor& actor, Ogre::Vector3& forward, Ogre::Vector3& 
 
 // Initialize or re-seat a dummy cleanly into its target seat on the actor
 void SeatCrashDummy(CrashDummy& dummy, const Actor& actor);
+
+// Sample once per vehicle, before anyone can be ejected by the same hit.
+void StepAirbags(Actor& actor, int index, const std::vector<CrashDummy>& passengers, float dt);
 
 // Step dummy once per simulation batch (seated -> senseless in the belt after a very heavy crash -> or ejected ragdoll)
 void StepCrashDummy(

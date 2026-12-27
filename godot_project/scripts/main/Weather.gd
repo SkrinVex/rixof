@@ -53,6 +53,7 @@ var _sky: ShaderMaterial
 var _base_sky: ProceduralSkyMaterial
 var _kept := {}                     # the live state while the replay shows another
 var _ambient := 1.0
+var _last_sky_vec := Vector4(NAN, NAN, NAN, NAN)
 var _flash := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -337,7 +338,10 @@ func _show_ground() -> void:
 func _light(delta: float) -> void:
 	var f := flash(clock)
 	_flash = f[0]
-	RenderingServer.global_shader_parameter_set(&"weather_sky", Vector4(drift.x, drift.y, _flash, clouds()))
+	var sky_vec := Vector4(drift.x, drift.y, _flash, clouds())
+	if sky_vec != _last_sky_vec:
+		_last_sky_vec = sky_vec
+		RenderingServer.global_shader_parameter_set(&"weather_sky", sky_vec)
 	var env: Environment = main.world_env.environment if main.world_env != null else null
 	if env == null:
 		return

@@ -72,10 +72,26 @@ func steer(to: float, frames: int, out: Dictionary) -> void:
 		out.angle = maxf(out.get("angle", 0.0), absf(h.angle))
 		out.both = out.get("both", false) or (h.wheel.is_moving("L") and h.wheel.is_moving("R"))
 		out.moves = out.get("moves", 0) + int(h.wheel.is_moving("L") or h.wheel.is_moving("R"))
+		var driver := rig(0)
 		for s: String in ["L", "R"]:
+			if h.source[s] == "wheel":
+				var arm := driver._skel.get_bone_global_pose(driver._bone["forearm." + s])
+				var hand := driver._skel.get_bone_global_pose(driver._bone["hand." + s])
+				out.bend = maxf(out.get("bend", 0.0), rad_to_deg(arm.basis.y.angle_to(hand.basis.y)))
+				if h.wheel.is_moving(s) and h.wheel.curl(s) < 0.4:
+					out[s] = true
 			if off_grip(0, s) > out.get("off", 0.0):
 				out.where = [s, sim.get_dummy_states()[0].steer, rig(0).twist]
 			out.off = maxf(out.get("off", 0.0), off_grip(0, s))
+
+
+func hold_lock(file: String, direction: float, seen: Dictionary) -> void:
+	steer(direction, 65, seen)
+	var w := hands().wheel
+	var resting := {}
+	steer(direction, 20, resting)
+	check(absf(hands().angle) > 200.0 and resting.moves == 0 and absf(w.clock.L - w.home.L) < 0.4 and absf(w.clock.R - w.home.R) < 0.4,
+			"%s: both hands settle during sustained lock at %.0f degrees, %s" % [file, hands().angle, w.clock])
 
 
 func _run() -> void:
@@ -107,13 +123,20 @@ func _run() -> void:
 			check(false, file + ": somebody drives")
 			continue
 		var seen := {}
+		var sustained := file in ["kurogane_f82_street.truck", "kurogane_s86_gt.truck", "kurogane_k250_stock.truck", "kurogane_e36_street.truck"]
 		steer(1.0, 40, seen)
+		if sustained:
+			hold_lock(file, 1.0, seen)
 		steer(-1.0, 70, seen)
+		if sustained:
+			hold_lock(file, -1.0, seen)
 		steer(0.0, 160, seen)
 		if file == "vega350.truck":
 			check(hands().source == {"L": "hold", "R": "hold"} and seen.off < 0.02, file + ": holds the handlebar, off by %.3f %s" % [seen.off, seen.get("where")])
 		else:
 			check(hands().source == {"L": "wheel", "R": "wheel"}, file + ": both hands on the wheel")
+			if sustained:
+				check(seen.get("L", false) and seen.get("R", false) and seen.bend < 40.0, "%s: both hands open to transfer, max wrist bend %.1f degrees" % [file, seen.bend])
 			check(seen.angle > 200.0 and seen.moves > 0 and not seen.both and seen.off < 0.03, "%s: %d degrees, never lets go with both hands, off by %.3f %s" % [file, seen.angle, seen.off, seen.get("where")])
 			check(absf(hands().angle) < 5.0 and absf(hands().wheel.clock.L - 9.25) < 0.1 and absf(hands().wheel.clock.R - 2.75) < 0.1, "%s: hands come home on a straight road, wheel %.1f, %s" % [file, hands().angle, hands().wheel.clock])
 		var eye: Vector3 = occ.first_person_eye(sim.get_first_person_camera(0).pos, -game.sim_node.get_cabin_mount_for(0, Vector3.ZERO).transform.basis.z, Vector3.UP, game._dummy_rigs, 0)

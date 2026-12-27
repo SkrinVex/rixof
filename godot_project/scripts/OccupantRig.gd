@@ -23,6 +23,8 @@ var _blink := {}                   # blend shape name -> index
 var _blink_t := 2.0
 var _head_axes := Basis.IDENTITY
 var _hand_world := {}              # where each hand ended up, for smooth hand-overs
+var _curl_bones := {}              # "L"/"R" -> Array of [bone_idx, rest_quat, factor]
+var _last_curl := {"L": NAN, "R": NAN}
 
 
 func _build_rig() -> void:
@@ -50,6 +52,18 @@ func _build_rig() -> void:
 		return
 	for i in _skel.get_bone_count():
 		_bone[String(_skel.get_bone_name(i)).trim_prefix("DEF-")] = i
+	_curl_bones.clear()
+	_last_curl = {"L": NAN, "R": NAN}
+	for s: String in ["L", "R"]:
+		var arr: Array = []
+		for f: String in ["f_index", "f_middle", "f_ring", "f_pinky", "thumb"]:
+			for j in 3:
+				var bi: int = _bone.get("%s.0%d.%s" % [f, j + 1, s], -1)
+				if bi < 0:
+					continue
+				var fac: float = [0.95, 1.35, 0.9][j] if f != "thumb" else [0.1, 0.35, 0.5][j]
+				arr.append([bi, _skel.get_bone_rest(bi).basis.get_rotation_quaternion(), fac])
+		_curl_bones[s] = arr
 
 
 ## The scene of a character, checked: skeleton with the bones of the crash dummy, meshes Body and Head.
@@ -198,7 +212,23 @@ func apply_state(state: Dictionary) -> void:
 		var free := smoothstep(0.0, 1.0, off.x if s == "L" else off.y) if g != null else 1.0
 		if free > 0.0:
 			var at := p[5 + o]
-			var hanging := p[4 + o] - (p[1] + p[5 + o]) * 0.5
+			var on_belt: bool = limp and state.get("belted", false)
+			if on_belt:
+				at = _clear_thigh(s, at)
+			# Measure elbow bend from the shoulder of this skin. Using the chest
+			# here can put the elbow on the other side of a nearly straight arm.
+			var shoulder := _skel.get_bone_global_pose(_bone["upper_arm." + s]).origin
+			var axis := (at - shoulder).normalized()
+			var hanging := (p[4 + o] - shoulder).slide(axis)
+			var outward := elbow_pole.slide(axis)
+			if outward.length_squared() < 0.01:
+				outward = Vector3(left, 0.0, -0.5).slide(axis)
+			outward = outward.normalized()
+			if on_belt:
+				# A relaxed elbow can swing away from the ribs, never through them.
+				hanging += outward * maxf(0.055 - hanging.dot(outward), 0.0)
+			elif hanging.length_squared() < 0.0004:
+				hanging = outward
 			var grip: Transform3D = inv * (g as Transform3D) if g != null else Transform3D.IDENTITY
 			if g != null:
 				at = grip.origin.lerp(at, free)
@@ -206,7 +236,8 @@ func apply_state(state: Dictionary) -> void:
 			elif not limp and off == Vector2.ZERO:
 				hanging = elbow_pole
 			_two_bone("upper_arm." + s, "forearm." + s, "hand." + s, at, hanging)
-			_aim_bone_y(_bone["hand." + s], p[5 + o] - p[4 + o], 0.5)
+			var forearm := _skel.get_bone_global_pose(_bone["forearm." + s]).basis.y.normalized()
+			_aim_bone_y(_bone["hand." + s], forearm, 0.85)
 			var pose := _skel.get_bone_global_pose(_bone["hand." + s])
 			if g != null and free < 1.0:
 				_set_global(_bone["hand." + s], grip.basis.orthonormalized().slerp(pose.basis.orthonormalized(), free))
@@ -286,13 +317,25 @@ func _set_global(i: int, b: Basis) -> void:
 
 
 func _curl(s: String, amount: float) -> void:
-	for f: String in ["f_index", "f_middle", "f_ring", "f_pinky", "thumb"]:
-		for j in 3:
-			var i: int = _bone.get("%s.0%d.%s" % [f, j + 1, s], -1)
-			if i < 0:
-				continue
-			var a: float = amount * ([0.95, 1.35, 0.9][j] if f != "thumb" else [0.1, 0.35, 0.5][j])
-			_skel.set_bone_pose_rotation(i, _skel.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, a))
+	var prev: float = _last_curl.get(s, NAN)
+	if not is_nan(prev) and absf(amount - prev) < 0.004:
+		return
+	_last_curl[s] = amount
+	for entry: Array in _curl_bones.get(s, []):
+		_skel.set_bone_pose_rotation(int(entry[0]), (entry[1] as Quaternion) * Quaternion(Vector3.RIGHT, amount * float(entry[2])))
+
+
+## Footwell height changes how high the skinned knee sits above its physics node.
+## Let a loose wrist rest on the posed thigh only while it is over the lap.
+func _clear_thigh(s: String, wrist: Vector3) -> Vector3:
+	var hip := _skel.get_bone_global_pose(_bone["thigh." + s]).origin
+	var knee := _skel.get_bone_global_pose(_bone["shin." + s]).origin
+	var along := (knee - hip).normalized()
+	var up := Vector3.UP.slide(along).normalized()
+	var offset := wrist - Geometry3D.get_closest_point_to_segment(wrist, hip, knee)
+	var overlap := 1.0 - smoothstep(0.06, 0.14, offset.slide(up).length())
+	var lift := clampf(0.125 - offset.dot(up), 0.0, 0.11)
+	return wrist + up * lift * overlap
 
 
 ## A free hand: the palm rests on the thigh near the knee. The legs must be posed first.
@@ -310,7 +353,10 @@ static func rim_grip(wheel: Transform3D, radius: float, clock: float, side: Stri
 	var ang := deg_to_rad(90.0 - clock * 30.0)
 	var out := (wheel.basis.x * cos(ang) + wheel.basis.y * sin(ang)).normalized()
 	var axis := wheel.basis.z.normalized()
-	var reach := (-axis * 0.80 + -out * 0.25).normalized()                # where the fingers point
+	# The wrist remains below a high grip. Following the column axis at the
+	# top of the rim would bend the hand down over the top of the forearm.
+	var up := wheel.basis.y.normalized()
+	var reach := (-axis + up * (0.36 + 0.65 * out.dot(up)) - out * 0.23).normalized()
 	var palm := (-out - reach * (-out).dot(reach)).normalized()           # where the palm faces
 	return hand_frame(wheel.origin + out * radius, reach, palm, side)
 

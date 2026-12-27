@@ -509,6 +509,9 @@ func _render(seconds: float, elapsed := 0.0) -> void:
 	_shown = frame.visible
 	for i in main.vehicle_slots.size():
 		main.vehicle_slots[i].root.visible = _shown.has(i)
+	for i: int in frame.suspension:
+		SuspensionVisuals.update_for_slot(main.sim_node, i,
+				main.vehicle_slots[i].suspension_visuals, frame.suspension[i])
 	_people = frame.dummies
 	cockpit = frame.get("cockpit", {})
 	_apply_view()

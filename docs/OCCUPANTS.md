@@ -14,6 +14,7 @@ Available in Rixof 1.5.4 and later.
 - [Quick start](#quick-start)
 - [Reference](#reference)
 - [Order of decisions](#order-of-decisions)
+- [Frontal airbags](#airbags)
 - [Errors](#errors)
 - [Seats and tuning parts](#seats-and-tuning-parts)
 - [Examples](#examples)
@@ -102,11 +103,11 @@ driver, 90 lies flat; about 25 in a car, 60 in a bus. `turn`: degrees from lock 
 ```
 grip L 9.25
 grip R 2.75
-regrip L cw  11.6 7.6
-regrip L ccw 7.0  11.0
-regrip R cw  5.0  1.0
-regrip R ccw 0.4  4.4
-regrip_time 0.22 0.045
+regrip L cw  10.65 8.15
+regrip L ccw 7.95  10.10
+regrip R cw  4.05  1.90
+regrip R ccw 1.35  3.85
+regrip_time 0.19 0.045
 ```
 
 These are the default values; write only what should differ. Places on the rim are hours of a clock as the driver sees
@@ -116,6 +117,10 @@ it: 12 is the top, 3 the right, 9 the left. The left hand lives in 6…12, the r
 - `regrip`: with the wheel turning right (`cw`) or left (`ccw`) a hand rides with the rim to the first place, lets go
   and takes the rim again at the second one. The hands never let go together.
 - `regrip_time`: seconds in the air and metres away from the rim.
+
+At high steering speeds the rim can slip through a palm. During a transfer the fingers open and the hand
+travels outside the rim. After 0.28 s at a steady angle, even at full lock, hands far from their `grip`
+positions return to them one at a time.
 
 ### `lever`, `lever_return`
 
@@ -199,6 +204,30 @@ The player can take the belts off: everybody's in the round menu (DRIVE) and at 
 with the belt button beside the seat in that panel. Without it hard braking still leaves people in the seat, a wall at some
 45 km/h throws them into the wheel and leaves them senseless in the cabin, and a fast one, from some 80 km/h, throws them out
 of the car. This works in every vehicle with a cabin.
+
+## `airbags`
+
+Frontal airbags are optional. Put a separate `airbags` block after the `end` of `occupants`.
+This F82 example refers to the seats named `driver` and `front` in `occupants`.
+
+```
+airbags
+version 1
+threshold 6.0
+bag driver -0.177, 0.873, 0.371, 20.2, 0.46, 0.46, 0.305
+bag front -0.414, 0.908, -0.371, 10, 0.57, 0.46, 0.505
+end
+```
+
+Each `bag` line gives a seat name, mount x, y, z in `nodes` coordinates, tilt above horizontal in degrees
+(−60…60), then deployed width, height and depth in metres (0.1…1 each). Depth runs from the mount towards
+the occupant. Use the wheel hub for the driver and the opening in the dashboard for the passenger. Up to two
+forward-facing seats (zero yaw) can have one module each. Keep the mount within 1.5 m of the hip point.
+
+`threshold` sets the required rapid loss of longitudinal velocity in m/s (3…30, default 6). The sensor checks
+impact direction and accumulates changes in velocity with a 0.105 s decay time. Only occupied seats deploy
+in a frontal impact. Pressure builds over 0.045 s, cushions the head and chest, then falls as the bag vents.
+The fabric remains visible. Resetting the vehicle or fully repairing it restores the modules.
 
 ## Open doors
 

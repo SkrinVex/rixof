@@ -143,6 +143,7 @@ public:
     const Ogre::Vector3& GetFrameOrigin() const { return m_frame_origin; }
     const Ogre::Matrix3& GetFrameBasis() const { return m_frame_basis; }
     const Ogre::Vector3& GetRestUp() const { return m_rest_up; }
+    uint64_t ScrapeRevision() const { return m_scrape_revision; }
     uint64_t GetMeshRevision() const { return m_mesh_revision; }
     uint64_t GetIndexRevision() const { return m_index_revision; }
     bool IsAnchored() const { return m_has_anchor; }
@@ -235,6 +236,7 @@ private:
     Ogre::Vector3 m_local_aabb_min = Ogre::Vector3(1e9f, 1e9f, 1e9f);
     Ogre::Vector3 m_local_aabb_max = Ogre::Vector3(-1e9f, -1e9f, -1e9f);
     bool m_scrape_dirty = false;
+    uint64_t m_scrape_revision = 0;
 
     bool m_has_anchor = false;
     NodeNum_t m_anchor_ref = 0;

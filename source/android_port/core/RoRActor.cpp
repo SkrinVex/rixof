@@ -45,6 +45,8 @@ void Actor::ResetPosition(const Vector3& spawnPos, const Quaternion& spawnRot)
 
 void Actor::SoftReset()
 {
+    ar_airbag_sensor = {};
+    ar_airbags = {};
     ar_ongoing_reset = true;
     m_crush_time = 0.0f;
     m_crush_strain.clear();
@@ -1416,6 +1418,7 @@ Vector3 Actor::ComputeSpawnPosForTarget(const Vector3& targetGroundPos, const Qu
 
 void Actor::TranslateAndRotateInPlace(const Vector3& deltaPos, float deltaYawRad, bool levelUpright)
 {
+    ar_airbag_sensor = {};
     if (ar_num_nodes <= 0 || !ar_nodes)
         return;
 
@@ -1629,13 +1632,15 @@ void Actor::UpdateFlexBodies(const FlexRenderOptions* options)
         ? 0.0040f
         : (ar_simplified_physics ? 0.006f : 0.0025f);
     // Scrape stamps need current local coordinates even on hidden parts.
-    const bool adaptive = options && m_pending_scrapes.empty() && m_panel_open_mask == 0;
+    const bool allowHide = options && m_pending_scrapes.empty();
+    const bool adaptive = allowHide && m_panel_open_mask == 0;
     int reskinned = 0;
     for (size_t i = 0; i < ar_flexbodies.size(); ++i)
     {
         auto& fb = ar_flexbodies[i];
-        const bool panel = adaptive && fb.GetWheelIndex() < 0;
-        if (panel && i < options->hidden.size() && options->hidden[i]) continue;
+        const bool nonWheel = fb.GetWheelIndex() < 0;
+        if (allowHide && nonWheel && i < options->hidden.size() && options->hidden[i]) continue;
+        const bool panel = adaptive && nonWheel;
         const float threshold = panel ? std::max(deformThresh, options->tolerance) : deformThresh;
         if (fb.ComputeAdaptive(*this, threshold))
             ++reskinned;
@@ -3371,6 +3376,8 @@ bool Actor::RepairInPlaceStep(float dtSec)
 
     if (!stillDamaged)
     {
+        ar_airbags = {};
+        ar_airbag_sensor = {};
         RepairTyres();
         CleanDirt();
         m_pending_scrapes.clear();

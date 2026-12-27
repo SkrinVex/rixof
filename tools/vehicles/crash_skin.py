@@ -153,10 +153,19 @@ def main():
         if group: out.append("detacher_group %d" % group)
         defaults(W * sh["skin"]); beams(near)
         defaults(W * sh["skin"] * .6, k=450000, d=160); beams(far)
+        stiff = nodes(side("stiffener", []))
+        if flip and "mirror_stiffener" not in sh: stiff = [twin(i) for i in stiff]
+        if stiff:
+            defaults(W * sh["skin"] * .45, k=800000, d=260)
+            beams([(st, i) for st in stiff for i in fresh])
         if group: out.append("detacher_group 0")
         defaults(W * sh["push"], k=600000, d=200)
         for i in fresh:
-            to = sorted((j for j in back if j != i and dist(i, j) < sh.get("reach", 1.2) and clear(i, j)), key=lambda j: dist(i, j))[:sh.get("legs", 4)]
+            cand = sorted((j for j in back if j != i and dist(i, j) < sh.get("reach", 1.2) and clear(i, j)), key=lambda j: dist(i, j))
+            legs = sh.get("legs", 4)
+            to = cand[:legs]
+            if abs(P[i][2]) < 1e-3 and len(cand) > legs and abs(dist(i, cand[legs - 1]) - dist(i, cand[legs])) < 1e-2:
+                to = cand[:legs + 1]
             beams([(i, j) for j in to], "is, 60" if sh.get("free") else "i")
         if sh.get("brace"):                                # what stands across the cabin still holds when the legs have folded away
             defaults(W * sh["brace_push"], k=450000, d=160)
