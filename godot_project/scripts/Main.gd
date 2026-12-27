@@ -17,6 +17,7 @@ var _gfx_settings := GRAPHICS_SETTINGS_SCRIPT.new(self)
 var replay := preload("res://scripts/main/InstantReplay.gd").new(self)
 var world_editor := preload("res://scripts/main/WorldEditor.gd").new(self)
 const Modal := preload("res://scripts/RixofModal.gd")
+const DummyInjuryPanelScript := preload("res://scripts/DummyInjuryPanel.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
@@ -437,6 +438,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"gauges": Vector2(284, 126),
 	"map": Vector2(176, 176),
 	"damage": Vector2(92, 184),
+	"dummy_injury": Vector2(74, 184),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -659,6 +661,7 @@ var show_fps_counter: bool = false
 var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var show_damage_diagram := true
+var show_dummy_injury_panel := true
 var hud_minimal_gauges: bool = true
 var ui_theme_id: String = "graphite"
 var ui_theme_chosen: bool = false
@@ -670,6 +673,8 @@ var survey_map_slot: Control = null  # layout placeholder the corner map draws i
 var btn_show_vehicle_name: Button = null
 var btn_show_damage_counter: Button = null
 var btn_show_damage_diagram: Button = null
+var btn_show_dummy_injury: Button = null
+var dummy_injury_panel: Control = null
 var btn_hud_gauge_style: Button = null
 var _menu_context_car_lbl: Label = null
 var _menu_context_cfg_lbl: Label = null
@@ -2272,6 +2277,7 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 	_dummy_cached_states = sim_node.get_dummy_states() if replay_states == null else replay_states
 	if replay_states == null and occupants.sync(_dummy_cached_states):
 		_dummy_cached_states = sim_node.get_dummy_states()
+	_sync_dummy_injury_panel()
 	if _dummy_cached_states.is_empty():
 		if not _dummy_rigs.is_empty():
 			for rig in _dummy_rigs.values():
@@ -3147,6 +3153,9 @@ func _get_hud_item_control(id: String) -> Control:
 			_ensure_survey_map()
 			return survey_map_slot
 		"damage": return damage_panel
+		"dummy_injury":
+			_ensure_dummy_injury_panel()
+			return dummy_injury_panel
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
@@ -3177,6 +3186,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"gauges":      return area.position + (area.size - base_sz * factor).max(Vector2.ZERO) * gauge_anchor
 		"map":         return Vector2(br.x - sw, area.position.y + 64.0 * s)  # top-right, under the top bar
 		"damage":      return Vector2(bl.x, area.position.y + 64.0 * s)
+		"dummy_injury": return Vector2(bl.x + (96.0 if show_damage_diagram else 0.0) * s, area.position.y + 64.0 * s)
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:
@@ -3374,6 +3384,7 @@ func _update_touch_controls_visibility() -> void:
 			(dmg_parent as Control).visible = show_damage_diagram and not in_sandbox_mode and not cfg_open
 		else:
 			damage_diagram.visible = show_damage_diagram and not in_sandbox_mode and not cfg_open
+	_update_dummy_injury_visibility(in_sandbox_mode)
 	if status_pill != null:
 		_update_status_pill_display()
 	if action_pill != null:
@@ -3565,6 +3576,8 @@ func _apply_hud_scale_now() -> void:
 			(icon_btn as Button).custom_minimum_size = Vector2(roundf(48.0 * top_s), top_btn_h)
 	if damage_panel != null:
 		_place_hud_item("damage", hud_root.get_global_rect())
+	if dummy_injury_panel != null:
+		_place_hud_item("dummy_injury", hud_root.get_global_rect())
 	for right_panel in [commands_panel, couplers_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if right_panel != null and right_panel is Control:
 			var rp: Control = right_panel as Control
@@ -4938,6 +4951,8 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		gauge_cluster.queue_redraw()
 	if damage_diagram != null:
 		damage_diagram.queue_redraw()
+	if dummy_injury_panel != null:
+		dummy_injury_panel.refresh_theme()
 	if mod_hub_ui != null:
 		mod_hub_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 20, 20, 16, 16))
 		if mod_hub_ui.has_method("refresh_theme"):
@@ -5165,7 +5180,51 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		if fc_btn_return != null and fc_btn_return.get_global_rect().has_point(pos): return true
 	if mp_ui != null and mp_ui.is_point_inside_ingame_ui(pos):
 		return true
+	if dummy_injury_panel != null and dummy_injury_panel.visible and dummy_injury_panel.get_global_rect().has_point(pos):
+		return true
+	if dummy_injury_panel != null and dummy_injury_panel.is_report_open() and dummy_injury_panel._report_panel.get_global_rect().has_point(pos):
+		return true
 	return (status_pill.visible and status_pill.get_global_rect().has_point(pos)) or (action_pill.visible and action_pill.get_global_rect().has_point(pos))
+
+func _ensure_dummy_injury_panel() -> void:
+	if dummy_injury_panel != null and is_instance_valid(dummy_injury_panel):
+		return
+	if hud_root == null:
+		return
+	dummy_injury_panel = DummyInjuryPanelScript.new()
+	dummy_injury_panel.name = "DummyInjuryPanel"
+	dummy_injury_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	dummy_injury_panel.size = HUD_LAYOUT_BASE_SIZES["dummy_injury"]
+	dummy_injury_panel.visible = false
+	hud_root.add_child(dummy_injury_panel)
+	var top_b := hud_root.get_node_or_null("TopBar")
+	if top_b != null:
+		hud_root.move_child(dummy_injury_panel, top_b.get_index())
+	dummy_injury_panel.attach_report_host(hud_root)
+	_place_hud_item("dummy_injury", hud_root.get_global_rect())
+
+func _sync_dummy_injury_panel() -> void:
+	if hud_root == null:
+		return
+	if show_dummy_injury_panel or dummy_injury_panel != null:
+		_ensure_dummy_injury_panel()
+	if dummy_injury_panel == null:
+		return
+	dummy_injury_panel.set_occupants(_dummy_cached_states, view_actor())
+	var in_sb := (camera_mode == View.FREE) or photo_mode_active or is_walking
+	_update_dummy_injury_visibility(in_sb)
+
+func _update_dummy_injury_visibility(in_sandbox_mode: bool) -> void:
+	if dummy_injury_panel == null:
+		return
+	var cfg_open := (configurator_ui != null and configurator_ui.visible)
+	var editing := is_instance_valid(gauge_editor)
+	var should_show: bool = show_dummy_injury_panel and not in_sandbox_mode and not cfg_open and (bool(dummy_injury_panel.has_occupants()) or editing)
+	dummy_injury_panel.visible = should_show
+	if not should_show:
+		dummy_injury_panel.close_report()
+	elif hud_root != null and not hud_custom_layout.has("dummy_injury"):
+		_place_hud_item("dummy_injury", hud_root.get_global_rect())
 
 func _handle_gamepad_ignition_button() -> void:
 	var has_pwr: bool = sim_node.has_ignition_contact()

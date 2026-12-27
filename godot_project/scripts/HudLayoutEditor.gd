@@ -22,6 +22,7 @@ const ITEM_LABELS_RU := {
 	"gauges": "ПРИБОРЫ",
 	"map": "КАРТА",
 	"damage": "ПОВРЕЖДЕНИЯ",
+	"dummy_injury": "МАНЕКЕНЫ",
 }
 
 const ITEM_LABELS_EN := {
@@ -37,6 +38,7 @@ const ITEM_LABELS_EN := {
 	"gauges": "GAUGES",
 	"map": "MAP",
 	"damage": "DAMAGE",
+	"dummy_injury": "DUMMIES",
 }
 
 var _main: Node = null
@@ -55,7 +57,7 @@ var _btn_gear_preview: Button = null
 var _btn_shown: Button = null
 var _done_btn: Button = null
 
-const CAN_HIDE := ["map", "damage"]
+const CAN_HIDE := ["map", "damage", "dummy_injury"]
 
 func setup(main_node: Node) -> void:
 	_main = main_node
@@ -232,6 +234,7 @@ func _active_item_ids() -> Array[String]:
 			ids.append("reverse")
 		ids.append("map")
 		ids.append("damage")
+		ids.append("dummy_injury")
 	return ids
 
 func _rebuild_handles() -> void:
@@ -278,6 +281,7 @@ func _is_shown(id: String) -> bool:
 	match id:
 		"map": return int(_main.survey_map_pref) != 0
 		"damage": return _main.show_damage_diagram
+		"dummy_injury": return _main.show_dummy_injury_panel
 	return true
 
 func _set_shown(id: String, on: bool) -> void:
@@ -285,6 +289,9 @@ func _set_shown(id: String, on: bool) -> void:
 		"map": _main._set_survey_map_mode(1 if on else 0, false)
 		"damage":
 			_main.show_damage_diagram = on
+			_main._update_touch_controls_visibility()
+		"dummy_injury":
+			_main.show_dummy_injury_panel = on
 			_main._update_touch_controls_visibility()
 
 func _style_handle(h: Panel, selected: bool) -> void:

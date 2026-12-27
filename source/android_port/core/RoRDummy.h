@@ -120,6 +120,33 @@ struct CrashDummy
     float ejectGraceTimer = 0.0f;
     float ejectExitTimer = 0.0f;  // brief windshield-exit pass for ejected mode
     float peakImpactG = 0.0f;
+    // Per-zone biomechanical injury state (0.0 = healthy, 0.25 = bruised, 0.55 = fracture, 0.85+ = critical).
+    enum InjuryZone : int
+    {
+        IZ_HEAD   = 0,
+        IZ_NECK   = 1,
+        IZ_CHEST  = 2,
+        IZ_PELVIS = 3,
+        IZ_ARM_L  = 4,
+        IZ_ARM_R  = 5,
+        IZ_LEG_L  = 6,
+        IZ_LEG_R  = 7,
+        NUM_INJURY_ZONES = 8
+    };
+    enum InjuryCauseBits : uint32_t
+    {
+        CAUSE_WHEEL   = 1u << 0,
+        CAUSE_AIRBAG  = 1u << 1,
+        CAUSE_BELT    = 1u << 2,
+        CAUSE_CABIN   = 1u << 3,
+        CAUSE_EJECTED = 1u << 4,
+        CAUSE_GROUND  = 1u << 5
+    };
+    std::array<float, NUM_INJURY_ZONES> injury{};
+    float headPeakG = 0.0f;
+    float chestPeakG = 0.0f;
+    bool airbagCushioned = false;
+    uint32_t injuryCauses = 0;
     // What the last tenths of a second did to the speed of the vehicle, m/s: that is how hard a hit is, not a peak of
     // the acceleration in one step. Then how dazed the person is, 0..1, and how long that still lasts.
     Ogre::Vector3 knock{0.0f, 0.0f, 0.0f};

@@ -877,12 +877,50 @@ float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hol
 }
 
 // Out of the car, up and ahead, as fast as the hit was hard. From here on PATH C of StepCrashDummy.
+inline void AddZoneInjury(CrashDummy& dummy, int zone, float amount)
+{
+    if (zone < 0 || zone >= CrashDummy::NUM_INJURY_ZONES || amount <= 0.002f) return;
+    float& cur = dummy.injury[static_cast<size_t>(zone)];
+    cur = std::min(1.0f, std::max(cur, amount) + std::min(cur, amount) * 0.22f);
+}
+
+inline int InjuryZoneForNode(int nodeIdx)
+{
+    switch (nodeIdx)
+    {
+        case CrashDummy::N_HEAD:    return CrashDummy::IZ_HEAD;
+        case CrashDummy::N_NECK:    return CrashDummy::IZ_NECK;
+        case CrashDummy::N_CHEST:   return CrashDummy::IZ_CHEST;
+        case CrashDummy::N_PELVIS:  return CrashDummy::IZ_PELVIS;
+        case CrashDummy::N_L_ELBOW:
+        case CrashDummy::N_L_HAND:  return CrashDummy::IZ_ARM_L;
+        case CrashDummy::N_R_ELBOW:
+        case CrashDummy::N_R_HAND:  return CrashDummy::IZ_ARM_R;
+        case CrashDummy::N_L_KNEE:
+        case CrashDummy::N_L_FOOT:  return CrashDummy::IZ_LEG_L;
+        case CrashDummy::N_R_KNEE:
+        case CrashDummy::N_R_FOOT:  return CrashDummy::IZ_LEG_R;
+        default: return CrashDummy::IZ_CHEST;
+    }
+}
+
 void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, const Ogre::Vector3& carVel, float severity)
 {
     const bool exploded = hostActor.ar_exploded;
     dummy.ragdollInCabin = false;
     dummy.ejected = true;
     dummy.ejectExitTimer = 0.24f;
+    dummy.injuryCauses |= CrashDummy::CAUSE_EJECTED;
+    const float ejFrac = std::clamp((severity - 8.0f) / 14.0f, 0.18f, 1.0f);
+    const float headFactor = dummy.airbagCushioned ? 0.55f : 1.0f;
+    AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   ejFrac * 0.62f * headFactor);
+    AddZoneInjury(dummy, CrashDummy::IZ_NECK,   ejFrac * 0.48f);
+    AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  ejFrac * 0.52f);
+    AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, ejFrac * 0.30f);
+    AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  ejFrac * 0.36f);
+    AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  ejFrac * 0.36f);
+    dummy.headPeakG = std::max(dummy.headPeakG, severity * 4.4f * headFactor);
+    dummy.chestPeakG = std::max(dummy.chestPeakG, severity * 3.6f);
     const float kickMag = std::clamp(severity * 0.75f, 4.5f, 16.5f);
     const Ogre::Vector3 ahead = ComputeLiveActorFrame(hostActor).fwd; // not where the seat faces
     Ogre::Vector3 ejectDir = exploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
@@ -1100,15 +1138,21 @@ void SwayInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, 
         {
             Ogre::Vector3 p, c, n, h;
             SeatedSpine(dummy, p, c, n, h);
-            auto absorb = [&](float penetration, float& offset, float& speed, float limit)
+            auto absorb = [&](float penetration, float& offset, float& speed, float limit) -> bool
             {
-                if (penetration <= 0.f) return;
+                if (penetration <= 0.f) return false;
                 const float weight = 1.f - std::exp(-sdt * 155.f * cushion.pressure);
                 offset = std::max(limit, offset - penetration * weight);
                 if (speed > 0.f) speed *= 1.f - weight;
+                return true;
             };
-            absorb(cushion.Depth(c, 0.145f), dummy.chestSway.z, dummy.chestSwayVel.z, -0.045f);
-            absorb(cushion.Depth(h, 0.165f), dummy.headSway.z, dummy.headSwayVel.z, -0.11f);
+            const bool cHit = absorb(cushion.Depth(c, 0.145f), dummy.chestSway.z, dummy.chestSwayVel.z, -0.045f);
+            const bool hHit = absorb(cushion.Depth(h, 0.165f), dummy.headSway.z, dummy.headSwayVel.z, -0.11f);
+            if (cHit || hHit)
+            {
+                dummy.airbagCushioned = true;
+                dummy.injuryCauses |= CrashDummy::CAUSE_AIRBAG;
+            }
         }
 
         // The face stops at the steering wheel.
@@ -1123,7 +1167,19 @@ void SwayInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, 
             {
                 dummy.headSway += away * (FACE - d);
                 const float into = dummy.headSwayVel.dotProduct(away);
-                if (into < 0.0f) dummy.headSwayVel -= away * (into * 1.3f);
+                if (into < 0.0f)
+                {
+                    const float strikeSpeed = -into;
+                    if (strikeSpeed > 1.8f && !dummy.airbagCushioned)
+                    {
+                        const float hitSev = std::clamp((strikeSpeed - 1.8f) / 6.5f, 0.0f, 1.0f);
+                        AddZoneInjury(dummy, CrashDummy::IZ_HEAD, hitSev * 0.85f);
+                        AddZoneInjury(dummy, CrashDummy::IZ_NECK, hitSev * 0.48f);
+                        dummy.headPeakG = std::max(dummy.headPeakG, strikeSpeed * 12.5f);
+                        dummy.injuryCauses |= CrashDummy::CAUSE_WHEEL;
+                    }
+                    dummy.headSwayVel -= away * (into * 1.3f);
+                }
             }
         }
 
@@ -1154,6 +1210,46 @@ void SwayInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, 
         stop(dummy.feetSway.z, dummy.feetSwayVel.z, -0.100f, 0.060f);
 
         dummy.armFlailBlend = std::max(0.0f, dummy.armFlailBlend - sdt * 3.0f);
+    }
+
+    // Real biomechanical seated impact load (Euro NCAP style: ignores normal driving bumps < 11G).
+    if (accelG > 11.0f || severity > 5.5f)
+    {
+        const float load = std::max(std::clamp((accelG - 11.0f) / 48.0f, 0.0f, 1.0f),
+                                    std::clamp((severity - 5.5f) / 16.0f, 0.0f, 1.0f));
+        if (load > 0.02f)
+        {
+            const float bagMul = dummy.airbagCushioned ? 0.42f : 1.0f;
+            const float latSign = (localAccel.x >= 0.0f) ? 1.0f : -1.0f;
+            const float latBias = std::clamp(std::fabs(localAccel.x) / std::max(1.0f, localAccel.length()), 0.0f, 1.0f);
+            if (belted)
+            {
+                dummy.injuryCauses |= CrashDummy::CAUSE_BELT;
+                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.56f * (dummy.airbagCushioned ? 0.72f : 1.0f));
+                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.54f * (0.55f + 0.45f * bagMul));
+                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.46f * bagMul);
+                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.34f);
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * (0.20f + (latSign < 0.0f ? 0.28f * latBias : 0.0f)));
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * (0.20f + (latSign > 0.0f ? 0.28f * latBias : 0.0f)));
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.26f);
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.26f);
+                dummy.chestPeakG = std::max(dummy.chestPeakG, accelG * (dummy.airbagCushioned ? 0.68f : 0.85f));
+                dummy.headPeakG  = std::max(dummy.headPeakG,  accelG * (dummy.airbagCushioned ? 0.52f : 0.95f));
+            }
+            else
+            {
+                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.84f * bagMul);
+                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.68f);
+                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.78f * (dummy.airbagCushioned ? 0.65f : 1.0f));
+                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.44f);
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.56f);
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.56f);
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * 0.42f);
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * 0.42f);
+                dummy.chestPeakG = std::max(dummy.chestPeakG, accelG * 1.08f);
+                dummy.headPeakG  = std::max(dummy.headPeakG,  accelG * (dummy.airbagCushioned ? 0.65f : 1.32f));
+            }
+        }
     }
 }
 
@@ -1812,6 +1908,11 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.doorLookTimer = 0.0f;
     dummy.doorOpen[0] = dummy.doorOpen[1] = false;
     dummy.peakImpactG = 0.0f;
+    dummy.injury.fill(0.0f);
+    dummy.headPeakG = 0.0f;
+    dummy.chestPeakG = 0.0f;
+    dummy.airbagCushioned = false;
+    dummy.injuryCauses = 0;
     dummy.knock = Ogre::Vector3::ZERO;
     dummy.daze = 0.0f;
     dummy.hardestHit = 0.0f;
@@ -2133,10 +2234,24 @@ void StepCrashDummy(
                         const float closing = std::min(0.f, (dummy.pos[i] - dummy.prevPos[i] - carVel * dt).dotProduct(normal));
                         dummy.pos[i] += correction;
                         dummy.prevPos[i] += correction + normal * (closing * cushion.pressure);
+                        dummy.airbagCushioned = true;
+                        dummy.injuryCauses |= CrashDummy::CAUSE_AIRBAG;
                     }
                 }
+                const Ogre::Vector3 preV = (dummy.pos[i] - dummy.prevPos[i]) / dt - carVel;
                 ConfineNodeInsideCabin(
                     dummy.pos[i], dummy.prevPos[i], r, f, carVel, nMin, nMax, dt, wayOut ? 0.94f : 0.65f);
+                const Ogre::Vector3 postV = (dummy.pos[i] - dummy.prevPos[i]) / dt - carVel;
+                const float dvCab = (postV - preV).length();
+                if (dvCab > 3.6f)
+                {
+                    const int iz = InjuryZoneForNode(i);
+                    const float bagMul = (dummy.airbagCushioned && (iz == CrashDummy::IZ_HEAD || iz == CrashDummy::IZ_CHEST)) ? 0.48f : 1.0f;
+                    AddZoneInjury(dummy, iz, std::clamp((dvCab - 3.6f) / 11.5f, 0.0f, 1.0f) * bagMul);
+                    dummy.injuryCauses |= CrashDummy::CAUSE_CABIN;
+                    if (iz == CrashDummy::IZ_HEAD) dummy.headPeakG = std::max(dummy.headPeakG, dvCab * 6.5f * bagMul);
+                    else if (iz == CrashDummy::IZ_CHEST) dummy.chestPeakG = std::max(dummy.chestPeakG, dvCab * 5.2f * bagMul);
+                }
             }
         }
 
@@ -2194,7 +2309,7 @@ void StepCrashDummy(
     // Previous v *= 0.80 per 1/120s step wiped 98% of speed in 0.15s like superglue.
     // Real asphalt friction (mu ~ 0.60) slows touching nodes proportionally to normal impulse + g*dt,
     // which naturally induces realistic tumbling, rolling, and sliding to a gradual stop.
-    auto applyGroundContact = [gravity, dt](Ogre::Vector3& p, Ogre::Vector3& prevP, const Ogre::Vector3& nrm, float muSlide) {
+    auto applyGroundContact = [&dummy, gravity, dt](int nodeIdx, Ogre::Vector3& p, Ogre::Vector3& prevP, const Ogre::Vector3& nrm, float muSlide) {
         Ogre::Vector3 v = p - prevP;
         const float vn = v.dotProduct(nrm);
         Ogre::Vector3 vt = v - nrm * vn;
@@ -2204,6 +2319,22 @@ void StepCrashDummy(
         if (vn < 0.0f)
         {
             const float impactSpeed = -vn / dt;
+            if (impactSpeed > 4.2f)
+            {
+                const int iz = InjuryZoneForNode(nodeIdx);
+                const float sev = std::clamp((impactSpeed - 4.2f) / 13.5f, 0.0f, 1.0f);
+                AddZoneInjury(dummy, iz, sev * 0.90f);
+                if (iz == CrashDummy::IZ_HEAD)
+                {
+                    AddZoneInjury(dummy, CrashDummy::IZ_NECK, sev * 0.45f);
+                    dummy.headPeakG = std::max(dummy.headPeakG, impactSpeed * 7.2f);
+                }
+                else if (iz == CrashDummy::IZ_CHEST)
+                {
+                    dummy.chestPeakG = std::max(dummy.chestPeakG, impactSpeed * 5.8f);
+                }
+                dummy.injuryCauses |= CrashDummy::CAUSE_GROUND;
+            }
             const float restit = (impactSpeed > 2.2f) ? std::min(0.28f, (impactSpeed - 2.2f) * 0.038f) : 0.0f;
             vnOut = -vn * restit;
             normalImpulse += (-vn) * (1.0f + restit);
@@ -2268,7 +2399,7 @@ void StepCrashDummy(
                 if (p.y < gy)
                 {
                     p.y = gy;
-                    applyGroundContact(p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.58f);
+                    applyGroundContact(i, p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.58f);
                 }
             }
 
@@ -2280,7 +2411,7 @@ void StepCrashDummy(
                 if (collisions->queryPointCollision(p, r, hitNorm, hitPen, gm) && hitPen > 0.0f)
                 {
                     p += hitNorm * hitPen;
-                    applyGroundContact(p, dummy.prevPos[i], hitNorm, 0.58f);
+                    applyGroundContact(i, p, dummy.prevPos[i], hitNorm, 0.58f);
                 }
                 (void)gm;
             }
