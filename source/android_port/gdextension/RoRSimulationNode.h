@@ -394,6 +394,10 @@ public:
     bool are_custom_particles_active() const;
     bool has_custom_particles() const;
     Dictionary get_radiator_steam_for(int actor_idx) const;
+    Array get_brake_fx_for(int actor_idx) const;
+    bool is_bike_for(int actor_idx) const;
+    double get_engine_temp_c_for(int actor_idx) const;
+    bool is_engine_running_for(int actor_idx) const;
     Array get_fluid_leaks_for(int actor_idx) const;
     double get_engine_damage() const;
     double get_radiator_damage() const;

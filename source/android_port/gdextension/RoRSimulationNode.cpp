@@ -421,6 +421,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("are_custom_particles_active"), &RoRSimulationNode::are_custom_particles_active);
     ClassDB::bind_method(D_METHOD("has_custom_particles"), &RoRSimulationNode::has_custom_particles);
     ClassDB::bind_method(D_METHOD("get_radiator_steam_for", "actor_idx"), &RoRSimulationNode::get_radiator_steam_for);
+    ClassDB::bind_method(D_METHOD("get_brake_fx_for", "actor_idx"), &RoRSimulationNode::get_brake_fx_for);
+    ClassDB::bind_method(D_METHOD("is_bike_for", "actor_idx"), &RoRSimulationNode::is_bike_for);
+    ClassDB::bind_method(D_METHOD("get_engine_temp_c_for", "actor_idx"), &RoRSimulationNode::get_engine_temp_c_for);
+    ClassDB::bind_method(D_METHOD("is_engine_running_for", "actor_idx"), &RoRSimulationNode::is_engine_running_for);
     ClassDB::bind_method(D_METHOD("get_fluid_leaks_for", "actor_idx"), &RoRSimulationNode::get_fluid_leaks_for);
     ClassDB::bind_method(D_METHOD("get_engine_damage"), &RoRSimulationNode::get_engine_damage);
     ClassDB::bind_method(D_METHOD("get_radiator_damage"), &RoRSimulationNode::get_radiator_damage);
@@ -6759,6 +6763,17 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["has_ice_engine"] = (a && a->ar_engine && !a->ar_engine->isElectric());
     d["engine_temp_c"] = a ? static_cast<double>(a->ar_engine_temp_c) : 22.0;
     d["ambient_temp_c"] = static_cast<double>(a ? a->ar_ambient_temp_c : m_world.GetAmbientTempC());
+    d["is_bike"] = (a && a->GetBike().on);
+    d["max_brake_temp_c"] = a ? static_cast<double>(a->GetMaxBrakeTempC()) : 22.0;
+    d["brake_steam"] = a ? static_cast<double>(a->GetMaxBrakeSteam()) : 0.0;
+    double minFade = 1.0;
+    if (a)
+    {
+        for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+            if (!a->ar_wheels[wi].wh_is_detached)
+                minFade = std::min(minFade, static_cast<double>(a->GetBrakeFadeFactor(wi)));
+    }
+    d["brake_fade"] = minFade;
     d["cold_factor"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdFactor()) : 0.0;
     d["crank_cough"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getCrankCough()) : 0.0;
     d["cold_misfire"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdMisfire()) : 0.0;
@@ -8466,6 +8481,9 @@ Array RoRSimulationNode::get_wheel_states() const
         d["punctured"] = (w < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(w)]) : false;
         d["shredded"] = a->IsWheelShredded(w);
         d["deflation"] = (w < static_cast<int>(a->ar_wheel_deflation.size())) ? static_cast<double>(a->ar_wheel_deflation[static_cast<size_t>(w)]) : 0.0;
+        d["brake_temp_c"] = static_cast<double>(wh.wh_brake_temp_c);
+        d["brake_fade"] = static_cast<double>(a->GetBrakeFadeFactor(w));
+        d["brake_steam"] = static_cast<double>(wh.wh_brake_steam);
         out.append(d);
     }
     return out;
@@ -9454,12 +9472,81 @@ Dictionary RoRSimulationNode::get_suspension_live_for(
     PackedByteArray detached;
     detached.resize(a->ar_num_wheels);
     uint8_t* dPtr = detached.ptrw();
+    PackedFloat32Array brakeTemp;
+    brakeTemp.resize(a->ar_num_wheels);
+    float* btPtr = brakeTemp.ptrw();
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
         dPtr[wi] = a->ar_wheels[wi].wh_is_detached ? 1 : 0;
+        btPtr[wi] = a->ar_wheels[wi].wh_brake_temp_c;
+    }
 
     out["pos"] = pos;
     out["broken"] = broken;
     out["detached"] = detached;
+    out["brake_temp"] = brakeTemp;
+    return out;
+}
+
+bool RoRSimulationNode::is_bike_for(int actor_idx) const
+{
+    sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    return a && a->GetBike().on;
+}
+
+double RoRSimulationNode::get_engine_temp_c_for(int actor_idx) const
+{
+    sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    return a ? static_cast<double>(a->ar_engine_temp_c) : static_cast<double>(m_world.GetAmbientTempC());
+}
+
+bool RoRSimulationNode::is_engine_running_for(int actor_idx) const
+{
+    sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    return a && a->ar_engine && a->ar_engine->isRunning();
+}
+
+Array RoRSimulationNode::get_brake_fx_for(int actor_idx) const
+{
+    sync_step();
+    Array out;
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    if (!a || a->ar_num_wheels <= 0)
+        return out;
+    // Fast-path: return empty array when all brakes are cool & not steaming (0 allocations in normal driving!)
+    bool anyActive = false;
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
+        const auto& wh = a->ar_wheels[wi];
+        if (!wh.wh_is_detached && (wh.wh_brake_temp_c >= 260.0f || wh.wh_brake_steam >= 0.05f))
+        {
+            anyActive = true;
+            break;
+        }
+    }
+    if (!anyActive)
+        return out;
+
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
+        const auto& wh = a->ar_wheels[wi];
+        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+            continue;
+        if (wh.wh_brake_temp_c < 260.0f && wh.wh_brake_steam < 0.05f)
+            continue;
+        const Ogre::Vector3 hub = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+        const Ogre::Vector3 vel = 0.5f * (wh.wh_axis_node_0->Velocity + wh.wh_axis_node_1->Velocity);
+        Dictionary d;
+        d["wheel_idx"] = wi;
+        d["pos"] = Vector3(hub.x, hub.y, hub.z);
+        d["vel"] = Vector3(vel.x, vel.y, vel.z);
+        d["temp_c"] = static_cast<double>(wh.wh_brake_temp_c);
+        d["steam"] = static_cast<double>(wh.wh_brake_steam);
+        out.append(d);
+    }
     return out;
 }
 

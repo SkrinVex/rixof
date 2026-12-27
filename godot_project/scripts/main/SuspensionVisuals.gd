@@ -12,9 +12,52 @@ static var _caliper_mesh: ArrayMesh = null
 static var _mat_damper_body: StandardMaterial3D = null
 static var _mat_chrome_rod: StandardMaterial3D = null
 static var _mat_spring_sport: StandardMaterial3D = null
-static var _mat_disc_steel: StandardMaterial3D = null
+static var _mat_disc_steel: Material = null
 static var _mat_caliper_sport: StandardMaterial3D = null
 static var _mat_caliper_util: StandardMaterial3D = null
+
+const _DISC_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+varying float v_heat;
+varying vec2 v_disc_xz;
+void vertex() {
+	v_heat = INSTANCE_CUSTOM.r;
+	v_disc_xz = VERTEX.xz;
+}
+void fragment() {
+	float r = length(v_disc_xz);
+	// Outer friction ring heats hottest; inner hub hat stays cooler like a real cast-iron rotor!
+	float ring = smoothstep(0.32, 0.62, r);
+	float h = clamp(v_heat * mix(0.28, 1.0, ring), 0.0, 1.0);
+	vec3 steel = mix(vec3(0.56, 0.59, 0.64), vec3(0.72, 0.75, 0.79), ring);
+	// Temper tint as rotor gets hot
+	ALBEDO = mix(steel, vec3(0.32, 0.16, 0.12), smoothstep(0.05, 0.55, h));
+	METALLIC = mix(0.88, 0.35, h);
+	ROUGHNESS = mix(0.28, 0.52, h);
+	// Physically inspired blackbody glow: cherry red -> crimson -> orange -> bright incandescent orange-yellow
+	vec3 glow = vec3(0.0);
+	if (h > 0.01) {
+		vec3 c1 = vec3(0.65, 0.05, 0.01);
+		vec3 c2 = vec3(1.85, 0.24, 0.02);
+		vec3 c3 = vec3(3.60, 1.15, 0.12);
+		vec3 c4 = vec3(5.20, 2.85, 0.65);
+		if (h < 0.33) glow = mix(vec3(0.0), c1, h / 0.33);
+		else if (h < 0.66) glow = mix(c1, c2, (h - 0.33) / 0.33);
+		else if (h < 0.88) glow = mix(c2, c3, (h - 0.66) / 0.22);
+		else glow = mix(c3, c4, (h - 0.88) / 0.12);
+	}
+	EMISSION = glow;
+}
+"""
+
+
+static func _make_disc_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = _DISC_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	return m
 
 
 static func _ensure_shared_assets() -> void:
@@ -28,7 +71,7 @@ static func _ensure_shared_assets() -> void:
 	_mat_damper_body = _make_mat(Color(0.11, 0.12, 0.15), 0.72, 0.36)
 	_mat_chrome_rod = _make_mat(Color(0.84, 0.87, 0.90), 0.94, 0.14)
 	_mat_spring_sport = _make_mat(Color(0.37, 0.39, 0.41), 0.35, 0.34)
-	_mat_disc_steel = _make_mat(Color(0.68, 0.71, 0.75), 0.88, 0.28)
+	_mat_disc_steel = _make_disc_mat()
 	_mat_caliper_sport = _make_mat(Color(0.82, 0.12, 0.10), 0.40, 0.30)
 	_mat_caliper_util = _make_mat(Color(0.28, 0.30, 0.34), 0.58, 0.44)
 
@@ -174,7 +217,7 @@ static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dict
 	var mm_upper := _make_mm(susp_root, "SuspUpper", _cyl_mesh, _mat_damper_body, shock_nodes.size())
 	var mm_rod := _make_mm(susp_root, "SuspRod", _cyl_mesh, _mat_chrome_rod, shock_nodes.size())
 	var mm_spring := _make_mm(susp_root, "SuspSpring", _coil_mesh, _mat_spring_sport, spring_count)
-	var mm_disc := _make_mm(susp_root, "SuspDisc", _disc_mesh, _mat_disc_steel, wheel_nodes.size())
+	var mm_disc := _make_mm(susp_root, "SuspDisc", _disc_mesh, _mat_disc_steel, wheel_nodes.size(), true)
 	var mm_caliper := _make_mm(susp_root, "SuspCaliper", _caliper_mesh, _mat_caliper_sport if is_sport else _mat_caliper_util, wheel_nodes.size())
 
 	return {
@@ -195,15 +238,18 @@ const _HIDDEN_XF := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO),
 const _LOCAL_AABB := AABB(Vector3(-3.2, -2.2, -3.2), Vector3(6.4, 4.4, 6.4))
 
 
-static func _make_mm(parent: Node3D, node_name: String, mesh: Mesh, mat: Material, count: int) -> MultiMesh:
+static func _make_mm(parent: Node3D, node_name: String, mesh: Mesh, mat: Material, count: int, use_custom: bool = false) -> MultiMesh:
 	if count <= 0:
 		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = use_custom
 	mm.mesh = mesh
 	mm.instance_count = count
 	for i in range(count):
 		mm.set_instance_transform(i, _HIDDEN_XF)
+		if use_custom:
+			mm.set_instance_custom_data(i, Color(0.0, 0.0, 0.0, 0.0))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = node_name
 	mmi.set_meta("no_proxy", true)
@@ -327,6 +373,7 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 			sh["xf_spring"] = xf_s
 
 	var wheels: Array = sv["wheels"]
+	var brake_temps: PackedFloat32Array = live.get("brake_temp", PackedFloat32Array())
 	for idx in range(wheels.size()):
 		var wn: Dictionary = wheels[idx]
 		var i_in: int = wn["n_in"]
@@ -353,6 +400,10 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 		var tangent := ax_dir.cross(up_vec)
 		var db := Basis(tangent, ax_dir, up_vec)
 		mm_disc.set_instance_transform(idx, Transform3D(db.scaled_local(Vector3(disc_r, 0.14, disc_r)), disc_center - center))
+		var b_temp := brake_temps[wn.wi] if wn.wi >= 0 and wn.wi < brake_temps.size() else 22.0
+		var b_heat := clampf((b_temp - 260.0) / 480.0, 0.0, 1.0)
+		mm_disc.set_instance_custom_data(idx, Color(b_heat, 0.0, 0.0, 0.0))
+		wn["brake_heat"] = b_heat
 		if show_cal:
 			var cal_dir := tangent if wn.is_right == wn.is_front else -tangent
 			var cal_pos := disc_center + (cal_dir * 0.80 + up_vec * 0.15) * disc_r

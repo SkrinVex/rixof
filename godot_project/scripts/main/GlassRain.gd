@@ -18,6 +18,8 @@ uniform float side = 0.0;               // drops on the other windows
 uniform float flow = 0.0;               // m the running drops have gone, + down
 uniform bool rising = false;            // the wind of driving pushes them up
 uniform float light = 1.0;              // how bright it is around
+uniform float frost = 0.0;              // 0..1 winter glass frost cover
+uniform float defrost = 0.0;            // 0..1 heater defrost progress from cabin vents
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;         // normal x, y, height
 #ifdef PANE
 uniform sampler2D pane : filter_linear, repeat_disable;                  // drops, mud, snow, film
@@ -125,7 +127,7 @@ void fragment() {
 		ax = a.y > 0.75 || a.x > a.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
 		d = vec4(side, 0.0, 0.0, 0.0);
 	}
-	if (max(max(d.r, d.g), max(d.b, d.a)) < 0.004) {
+	if (max(max(d.r, d.g), max(d.b, d.a)) < 0.004 && frost < 0.004) {
 		discard;
 	}
 	float pixel = length(fwidth(m)) * 0.7;
@@ -224,6 +226,47 @@ void fragment() {
 		}
 	}
 #endif
+	// Winter freezing frost crystals + organic heater defrost expanding from dashboard vents (0 cost when frost == 0)
+	if (frost > 0.004) {
+		vec3 cr1 = texture(detail, m * 2.6).rgb;
+		vec3 cr2 = texture(detail, m * 9.2 + vec2(0.17, 0.43)).rgb;
+		float grain = clamp(cr1.b * 0.58 + cr2.b * 0.42, 0.0, 1.0);
+		float edge_w = 0.65;
+		float vent_d = 0.55;
+#ifdef PANE
+		if (on_pane) {
+			vec2 u = UV2;
+			// Thicker rime along roof/pillar edges; twin lower-center heater vents clear upward in a natural fan!
+			edge_w = clamp(length((u - vec2(0.5, 0.42)) * vec2(1.25, 1.40)), 0.0, 1.15);
+			float vL = length((u - vec2(0.32, 0.18)) * vec2(1.05, 1.25));
+			float vR = length((u - vec2(0.68, 0.18)) * vec2(1.05, 1.25));
+			vent_d = min(vL, vR);
+		} else
+#endif
+		{
+			// Side & rear windows frost heaviest near edges and thaw from cabin-warm center outward
+			edge_w = clamp(0.45 + 0.45 * abs(fract(m.x * 0.85) - 0.5) * 2.0 + 0.35 * abs(fract(m.y * 1.1) - 0.5) * 2.0, 0.0, 1.1);
+			vent_d = clamp(0.30 + 0.55 * abs(n.y) + 0.30 * grain, 0.0, 1.1);
+		}
+		float melt_r = defrost * 1.18 - 0.18 * (grain - 0.5);
+		float thaw_mask = smoothstep(melt_r - 0.18, melt_r + 0.16, vent_d);
+		float cover = clamp((frost * (0.48 + 0.68 * edge_w) - 0.18 * (1.0 - grain)) * thaw_mask, 0.0, 1.0);
+		// Keep a semi-translucent crystalline look (never an opaque white brick blocking driving visibility!)
+		float ice_a = smoothstep(0.04, 0.68, cover) * mix(0.32, 0.78, smoothstep(0.35, 1.0, edge_w));
+		if (ice_a > 0.005) {
+			vec3 ice_tint = mix(vec3(0.80, 0.89, 0.98), vec3(0.95, 0.98, 1.0), cr2.b);
+			vec3 ice_glow = (weather_low.rgb * 0.46 + vec3(0.05, 0.07, 0.10)) * light * ice_tint;
+#ifdef RICH
+			vec2 f_off = (cr2.xy - 0.5) * 0.014 * ice_a;
+			vec3 refr = textureLod(screen, clamp(SCREEN_UV + f_off, vec2(0.002), vec2(0.998)), 2.2 * ice_a).rgb;
+			ice_glow = mix(refr * ice_tint * 0.92, ice_glow * 1.15, 0.48);
+#endif
+			paint = mix(paint, ice_tint * 0.85, ice_a * 0.55);
+			glow = mix(glow, ice_glow, ice_a / max(ice_a + a, 0.001));
+			a = 1.0 - (1.0 - a) * (1.0 - ice_a);
+			rough = mix(rough, 0.58 + 0.24 * (1.0 - cr2.b), ice_a);
+		}
+	}
 	if (a < 0.004) {
 		discard;
 	}
@@ -242,10 +285,55 @@ var _textures := {}
 var _warm := {}                 # quality, smoothing of edges and layout of a window mesh -> compiled for them
 var _warm_for := []             # the car, quality and smoothing looked at last
 var _drying := {}               # id of the slot root -> drops on the windows of a vehicle that has no ;rixof_windscreen
+var _frost := {}                # id of the slot root -> {"frost": float, "defrost": float}
 
 
 func _init(m: Node) -> void:
 	main = m
+
+
+## Winter glass frost & cabin heater defrost (0 overhead above 0 C).
+func _update_frost(i: int, slot: Dictionary, s: Dictionary, dt: float) -> Vector2:
+	var sim = main.sim_node
+	if sim.is_bike_for(i):
+		return Vector2.ZERO
+	var id: int = slot.root.get_instance_id()
+	var amb_c: float = float(sim.get_ambient_temp_c())
+	var eng_c: float = float(sim.get_engine_temp_c_for(i))
+	var eng_run: bool = bool(sim.is_engine_running_for(i))
+	var snow_amt: float = float(main.weather.snow()) if main.winter_mode else 0.0
+	var open_sky: float = float(sim.get_open_sky_for(i))
+	var st: Dictionary = _frost.get(id, {})
+	if st.is_empty():
+		# Freshly spawned or cooled car in freezing air starts realistically frosted!
+		var init_cold := clampf((-amb_c - 1.5) / 22.0, 0.0, 1.0)
+		var init_def := clampf((eng_c - 34.0) / 46.0, 0.0, 1.0) if eng_run else 0.0
+		var init_f := init_cold * (1.0 - init_def * 0.85) if amb_c <= -2.0 else 0.0
+		st = {"frost": init_f, "defrost": init_def}
+		_frost[id] = st
+	if dt > 0.0 and not main.replay.active:
+		var cold := clampf((-amb_c - 0.5) / 24.0, 0.0, 1.0)
+		var target_frost := cold * (0.68 + 0.32 * clampf(snow_amt * 1.4 + open_sky * 0.45, 0.0, 1.0)) if amb_c < -0.5 else 0.0
+		var heater_pwr := clampf((eng_c - 32.0) / 48.0, 0.0, 1.0) if eng_run else 0.0
+		var wash_boost := clampf(float(s.get("spray", 0.0)) * 0.42, 0.0, 0.42)
+		var target_def := clampf(heater_pwr + wash_boost, 0.0, 1.0) if amb_c < -0.5 else 1.0
+		# Instant frost jump when player clicks "Cool Engine" in freezing air
+		if amb_c <= -2.0 and eng_c <= amb_c + 6.0 and not eng_run and float(st.frost) < target_frost * 0.7:
+			st.frost = maxf(float(st.frost), target_frost * 0.85)
+			st.defrost = minf(float(st.defrost), 0.08)
+		var f_rate := (0.045 + 0.055 * snow_amt) if target_frost > float(st.frost) else 0.14
+		var d_rate := (0.065 + 0.12 * heater_pwr + wash_boost * 0.4) if target_def > float(st.defrost) else 0.025
+		st.frost = move_toward(float(st.frost), target_frost, dt * f_rate)
+		st.defrost = move_toward(float(st.defrost), target_def, dt * d_rate)
+		if float(st.frost) < 0.005 and amb_c >= 0.0:
+			_frost.erase(id)
+			return Vector2.ZERO
+	var f_val := float(st.frost)
+	var d_val := float(st.defrost)
+	# Once completely defrosted (defrost >= 0.99), turn off shader pass cleanly!
+	if f_val < 0.008 or d_val >= 0.995:
+		return Vector2.ZERO
+	return Vector2(f_val, d_val)
 
 
 ## After the dirt was laid over the vehicles, once per frame.
@@ -262,7 +350,8 @@ func update() -> void:
 		var slot: Dictionary = slots[i]
 		var s: Dictionary = main.wipers.state(i)
 		var wet: bool = _any_rain(i, dt) if s.is_empty() else s.side > 0.01 or s.marked
-		if slot.get("traffic_frozen", false) or not wet:
+		var fr: Vector2 = Vector2.ZERO if slot.get("traffic_frozen", false) else _update_frost(i, slot, s, dt)
+		if slot.get("traffic_frozen", false) or (not wet and fr.x < 0.008):
 			_off(slot)
 			continue
 		var at: Vector3 = sim.get_vehicle_position_for(i)
@@ -270,11 +359,11 @@ func update() -> void:
 		if far > NEAR and i != active:
 			_off(slot)
 			continue
-		near.append([far if i != active else -1.0, i, s])
+		near.append([far if i != active else -1.0, i, s, fr])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for k in near.size():
 		if k < (MAX_CARS if main.gfx_preset >= 1 else 1):
-			_on(near[k][1], slots[near[k][1]], near[k][2])
+			_on(near[k][1], slots[near[k][1]], near[k][2], near[k][3])
 		else:
 			_off(slots[near[k][1]])
 
@@ -355,7 +444,7 @@ func _warm_up(slot: Dictionary) -> void:
 		specks.queue_free()
 
 
-func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
+func _on(i: int, slot: Dictionary, s: Dictionary, fr: Vector2 = Vector2.ZERO) -> void:
 	var cabin: Dictionary = main.sim_node.get_cabin_for(i)
 	if cabin.is_empty():
 		return
@@ -392,6 +481,8 @@ func _on(i: int, slot: Dictionary, s: Dictionary) -> void:
 		m.set_shader_parameter("flow", s.get("flow", 0.0))
 		m.set_shader_parameter("rising", g.rising)
 		m.set_shader_parameter("light", light)
+		m.set_shader_parameter("frost", fr.x)
+		m.set_shader_parameter("defrost", fr.y)
 	_cover(slot, g)
 
 

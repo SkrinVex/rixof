@@ -1282,8 +1282,13 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
 
         if (brakeCap > 0.0f)
         {
+            if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels)
+                brakeCap *= GetBrakeFadeFactor(lw.wheelIdx);
             const float stopForce = -(vLong * (m_lite.mass / nWheelsF)) / std::max(dt * 3.0f, 0.025f);
-            fLong += Math::Clamp(stopForce, -brakeCap, brakeCap);
+            const float appliedBrakeF = Math::Clamp(stopForce, -brakeCap, brakeCap);
+            fLong += appliedBrakeF;
+            if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels && std::fabs(vLong) > 0.35f)
+                ar_wheels[lw.wheelIdx].wh_brake_power_acc += std::fabs(appliedBrakeF) * std::fabs(vLong) * dt;
         }
 
         // Authentic road Pacejka tire curve: crisp radial street-tire cornering (peaks ~11 deg slip angle, zero drift bias!)
@@ -1622,6 +1627,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             ar_beacon_timer = 0.0f;
         const float frameDt = dt * static_cast<float>(std::max(1, num_steps));
         UpdateEngineAndRadiatorDamage(frameDt);
+        UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
         UpdateDashboardData(frameDt);
         UpdateFlareRuntime(frameDt);
     }

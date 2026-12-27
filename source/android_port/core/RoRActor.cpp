@@ -48,6 +48,7 @@ void Actor::SoftReset()
     ar_airbag_sensor = {};
     ar_airbags = {};
     ar_ongoing_reset = true;
+    ResetBrakeThermals();
     m_crush_time = 0.0f;
     m_crush_strain.clear();
     WakeParked();
@@ -844,6 +845,7 @@ void Actor::CoolEngineToAmbient()
     ar_engine_temp_c = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
     ar_residual_heat = 0.0f;
     ar_coolant_pressure = 0.0f;
+    ResetBrakeThermals();
     if (ar_engine)
     {
         ar_engine->resetColdStart();
@@ -855,6 +857,157 @@ void Actor::CoolEngineToAmbient()
             ar_engine->setContact(true);
         }
         ar_engine->setThermalState(ar_engine_temp_c, ar_ambient_temp_c);
+    }
+}
+
+void Actor::ResetBrakeThermals()
+{
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        ar_wheels[i].wh_brake_temp_c = ambC;
+        ar_wheels[i].wh_brake_steam = 0.0f;
+        ar_wheels[i].wh_brake_power_acc = 0.0f;
+    }
+}
+
+float Actor::GetBrakeFadeFactor(int wheelIdx) const
+{
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
+        return 1.0f;
+    const float t = ar_wheels[wheelIdx].wh_brake_temp_c;
+    // Below 360 C street/sport pads keep 100% bite; above 360 C pad outgassing fades braking smoothly down to 42%.
+    if (t <= 360.0f)
+        return 1.0f;
+    const float u = Math::Clamp((t - 360.0f) / 420.0f, 0.0f, 1.0f);
+    return 1.0f - 0.58f * u * (0.45f + 0.55f * u);
+}
+
+float Actor::GetMaxBrakeTempC() const
+{
+    float m = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_brake_temp_c > m)
+            m = ar_wheels[i].wh_brake_temp_c;
+    }
+    return m;
+}
+
+float Actor::GetMaxBrakeSteam() const
+{
+    float m = 0.0f;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_brake_steam > m)
+            m = ar_wheels[i].wh_brake_steam;
+    }
+    return m;
+}
+
+void Actor::UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || dtUpdate <= 0.0f)
+        return;
+
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float speedMs = GetSpeedMs();
+    const float massScale = Math::Clamp(ar_total_mass / 1400.0f, 0.35f, 3.2f);
+    const bool hasPools = !ar_winter_mode && collisions && collisions->hasMudWater();
+    const bool hasPuddles = !ar_winter_mode && collisions && collisions->weather().puddles > 0.01f;
+
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        auto& wh = ar_wheels[i];
+        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+        {
+            wh.wh_brake_power_acc = 0.0f;
+            wh.wh_brake_steam = 0.0f;
+            wh.wh_brake_temp_c += (ambC - wh.wh_brake_temp_c) * (1.0f - std::exp(-0.04f * dtUpdate));
+            continue;
+        }
+
+        // Effective rotor + caliper thermal mass (J/K): 1 hard 120->0 stop warms ~170 C;
+        // 2-4 repeated stops or downhill braking glow cherry->orange-red (450-680 C) with smoke & fade.
+        const float baseCap = m_bike.on ? 220.0f : 520.0f;
+        const float cTh = baseCap * massScale * Math::Clamp(wh.wh_brake_scale, 0.55f, 1.45f);
+        const float dT_heat = (wh.wh_brake_power_acc > 0.0f) ? (wh.wh_brake_power_acc / cTh) : 0.0f;
+        wh.wh_brake_power_acc = 0.0f;
+
+        // Per-wheel environmental moisture / quench: water fords, mud pools, rain puddles, snow, and wet road spray.
+        const Vector3 hub = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+        const float r = std::max(wh.wh_radius, 0.14f);
+        const float bottom = hub.y - r;
+        float quench = 0.0f;
+
+        if (hasWater && waterLine > bottom)
+            quench = std::max(quench, Math::Clamp((waterLine - bottom) / std::max(0.14f, r * 0.55f), 0.25f, 1.0f));
+        if (hasPools)
+        {
+            const float deep = collisions->poolOver(hub.x, hub.z, bottom);
+            if (deep > 0.01f)
+                quench = std::max(quench, Math::Clamp(deep / 0.12f, 0.35f, 1.0f));
+        }
+
+        // Inspect surface under wheel (snow / puddles)
+        const ground_model_t* gm = nullptr;
+        if (m_lite.active)
+        {
+            for (const auto& lw : m_lite.wheels)
+            {
+                if (lw.wheelIdx == i)
+                {
+                    if (lw.grounded) gm = lw.contactGm;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            for (int j = 0; j < wh.wh_num_nodes; ++j)
+            {
+                const node_t* n = wh.wh_nodes[j];
+                if (!n || !n->nd_last_collision_gm || !(n->nd_has_ground_contact || n->nd_has_mesh_contact))
+                    continue;
+                if (n->nd_last_collision_gm == &ar_submesh_ground_model)
+                    continue;
+                gm = n->nd_last_collision_gm;
+                if (gm->winter_class != 0 || gm->fx_type == Collisions::FX_HARD)
+                    break;
+            }
+        }
+
+        if (gm)
+        {
+            if (hasPuddles)
+            {
+                const bool soft = (gm->fx_type != Collisions::FX_HARD);
+                const float pWater = collisions->weather().puddle(hub.x, hub.z, soft) * (std::strstr(gm->name, "grass") ? 0.4f : 1.0f);
+                if (pWater > 0.03f)
+                    quench = std::max(quench, pWater * Math::Clamp((speedMs + 1.0f) / 6.0f, 0.35f, 1.0f));
+            }
+            if (gm->winter_class != 0 || std::strstr(gm->name, "snow") != nullptr)
+                quench = std::max(quench, 0.45f * Math::Clamp((speedMs + 1.0f) / 8.0f, 0.30f, 1.0f));
+        }
+        if (ar_weather_wet > 0.05f && speedMs > 1.5f)
+            quench = std::max(quench, ar_weather_wet * 0.24f * Math::Clamp(speedMs / 16.0f, 0.15f, 1.0f));
+        if (ar_weather_rain > 0.10f && ar_open_sky > 0.20f)
+            quench = std::max(quench, ar_weather_rain * 0.10f * ar_open_sky);
+
+        // Air convection (faster at speed & in freezing air) + thermal radiation at glow temps + water/snow quench.
+        const float deltaT = wh.wh_brake_temp_c - ambC;
+        const float radBoost = (wh.wh_brake_temp_c > 300.0f) ? (0.000045f * (wh.wh_brake_temp_c - 300.0f)) : 0.0f;
+        const float airCoolRate = 0.014f + 0.0034f * std::min(speedMs, 45.0f) + radBoost;
+        const float waterCoolRate = quench * 0.58f;
+        const float rate = (deltaT > 0.0f) ? (airCoolRate + waterCoolRate) : 0.05f;
+        const float dT_cool = deltaT * (1.0f - std::exp(-rate * dtUpdate));
+        wh.wh_brake_temp_c = Math::Clamp(wh.wh_brake_temp_c + dT_heat - dT_cool, ambC, 850.0f);
+
+        const float targetSteam = (quench > 0.02f && wh.wh_brake_temp_c > 115.0f)
+            ? Math::Clamp((wh.wh_brake_temp_c - 115.0f) / 260.0f, 0.0f, 1.0f) * Math::Clamp(quench * 1.45f, 0.0f, 1.0f)
+            : 0.0f;
+        const float steamAlpha = Math::Clamp(dtUpdate * (targetSteam > wh.wh_brake_steam ? 10.0f : 3.5f), 0.0f, 1.0f);
+        wh.wh_brake_steam += (targetSteam - wh.wh_brake_steam) * steamAlpha;
     }
 }
 

@@ -1180,7 +1180,16 @@ public:
     // BeamNG-style engine thermodynamics, cooling pressure, residual heat soak, oil pressure, seizure & realistic fire
     float                      ar_engine_temp_c = 82.0f;
     float                      ar_ambient_temp_c = 22.0f;    // live outdoor air temperature synced from RoRWorld::Weather
+    float                      ar_weather_rain = 0.0f;       // 0..1 synced from RoRWorld::Weather
+    float                      ar_weather_wet = 0.0f;        // 0..1 wet road moisture
+    float                      ar_weather_snow = 0.0f;       // 0..1 snowfall intensity
+    bool                       ar_winter_mode = false;       // synced from RoRWorld::IsWinterMode()
     void                       CoolEngineToAmbient();
+    void                       ResetBrakeThermals();
+    void                       UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
+    float                      GetBrakeFadeFactor(int wheelIdx) const;
+    float                      GetMaxBrakeTempC() const;
+    float                      GetMaxBrakeSteam() const;
     float                      ar_residual_heat = 0.0f;      // 0..1 stored block heat released after engine off
     float                      ar_coolant_pressure = 0.0f;   // 0..1.5 water pump + thermal pressure (decays smoothly on stop)
     float                      ar_coolant_leak_flow = 0.0f;  // 0..1 actual physical outflow driving level drain & visual jet

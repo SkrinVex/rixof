@@ -261,7 +261,7 @@ void StepCrashDummy(
     const Actor* hostActor,
     const std::vector<std::unique_ptr<Actor>>& allActors,
     const TerrainHeightQuery* terrain,
-    const Collisions* collisions,
+    Collisions* collisions,
     float gravity,
     float batchDt);
 

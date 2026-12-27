@@ -28,10 +28,12 @@ var _blinker_player: AudioStreamPlayer = null
 var _explosion_player: AudioStreamPlayer = null
 var _seize_player: AudioStreamPlayer = null
 var _fire_loop_player: AudioStreamPlayer = null
+var _brake_steam_player: AudioStreamPlayer = null
 var _puncture_player: AudioStreamPlayer = null
 var _explosion_wav: AudioStreamWAV = null
 var _seize_wav: AudioStream = null
 var _fire_wav: AudioStreamWAV = null
+var _brake_steam_wav: AudioStreamWAV = null
 var _puncture_wav: AudioStreamWAV = null
 
 # Dynamic 3D Acoustics (cab muffling, window/door opening, camera distance rolloff)
@@ -225,6 +227,25 @@ func _build_procedural_fx_wavs() -> void:
 		var hiss_env := exp(-t * 4.2) * clampf(t / 0.008, 0.0, 1.0)
 		pn_s[i] = clampf(pop + hp_p * hiss_env * 0.75, -0.98, 0.98)
 	_puncture_wav = _make_pcm16_wav(pn_s, sr, false)
+	# 4. Hot-brake water quench hiss loop (~1.3s high-passed sizzling steam)
+	var bs_n := int(sr * 1.3)
+	var bs_s := PackedFloat32Array()
+	bs_s.resize(bs_n)
+	var b_hp := 0.0
+	var b_prev := 0.0
+	var b_lp := 0.0
+	for i in range(bs_n):
+		var t := float(i) / float(sr)
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		b_hp = 0.78 * (b_hp + raw_n - b_prev)
+		b_prev = raw_n
+		b_lp += (b_hp - b_lp) * 0.42
+		var mod := 0.72 + 0.28 * sin(TAU * t * 3.07) * cos(TAU * t * 1.54)
+		var xf := 1.0
+		if i < 640: xf = float(i) / 640.0
+		elif i > bs_n - 640: xf = float(bs_n - i) / 640.0
+		bs_s[i] = clampf(b_lp * mod * xf * 0.58, -0.95, 0.95)
+	_brake_steam_wav = _make_pcm16_wav(bs_s, sr, true)
 
 func _ensure_fx_players() -> void:
 	if _explosion_wav != null and (_explosion_player == null or not is_instance_valid(_explosion_player)):
@@ -233,6 +254,8 @@ func _ensure_fx_players() -> void:
 		_seize_player = _make_player(_seize_wav, -2.5)
 	if _fire_wav != null and (_fire_loop_player == null or not is_instance_valid(_fire_loop_player)):
 		_fire_loop_player = _make_player(_fire_wav, -80.0)
+	if _brake_steam_wav != null and (_brake_steam_player == null or not is_instance_valid(_brake_steam_player)):
+		_brake_steam_player = _make_player(_brake_steam_wav, -80.0)
 	if _puncture_wav != null and (_puncture_player == null or not is_instance_valid(_puncture_player)):
 		_puncture_player = _make_player(_puncture_wav, -2.0)
 
@@ -271,6 +294,13 @@ func update_fire_audio(intensity: float) -> void:
 	_ensure_fx_players()
 	var gain := clampf(intensity * 0.42, 0.0, 0.45) if intensity > 0.02 else 0.0
 	_set_loop_player(_fire_loop_player, gain, 0.95 + intensity * 0.14)
+
+func update_brake_steam_audio(intensity: float) -> void:
+	if intensity <= 0.05 and _brake_steam_player == null:
+		return
+	_ensure_fx_players()
+	var gain := clampf(intensity * 0.36, 0.0, 0.38) if intensity > 0.05 else 0.0
+	_set_loop_player(_brake_steam_player, gain, (0.94 + intensity * 0.24) * _rate)
 
 func set_master_volume(vol: float) -> void:
 	master_volume = clampf(vol, 0.0, 1.0)
@@ -374,6 +404,7 @@ func clear_sounds() -> void:
 	_explosion_player = null
 	_seize_player = null
 	_fire_loop_player = null
+	_brake_steam_player = null
 	_puncture_player = null
 	_horn_active = false
 	_last_brake_val = 0.0
@@ -655,7 +686,7 @@ func set_paused(paused: bool) -> void:
 		_stop_engine_players()
 		if is_instance_valid(_starter_player) and _starter_player.playing:
 			_starter_player.stop()
-		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player,
+		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player, _brake_steam_player,
 				_shift_player, _break_player, _blinker_player, _explosion_player, _seize_player, _puncture_player, _airbrake_player]:
 			if is_instance_valid(lp) and (lp as AudioStreamPlayer).playing:
 				(lp as AudioStreamPlayer).stop()

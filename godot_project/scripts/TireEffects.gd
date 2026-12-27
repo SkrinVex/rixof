@@ -43,6 +43,7 @@ var _puffs: Array = []
 var _smoke_spawn_acc := 0.0
 var _exhaust_acc := 0.0
 var _steam_acc := 0.0
+var _brake_fx_acc := 0.0
 var _cparticle_acc := {} # "actor:emitter" -> fractional puffs owed
 var _spark_batch: MultiMesh
 var _spark_inst: MultiMeshInstance3D
@@ -545,6 +546,29 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var destroyed: bool = bool(st.get("engine_destroyed", false))
 					var steam_col := Color(0.36, 0.37, 0.40, 1.0) if destroyed else Color(0.90, 0.93, 0.96, 1.0)
 					_spawn_steam_puff(s_pos, s_vel * 0.30 + Vector3(0.0, 1.85, 0.0), clampf(0.18 + s_int * 0.26, 0.18, 0.44), max_smoke, steam_col)
+
+		# Overheated brake pad smoke & water/puddle/snow quench steam (0 extra draw calls — reuses pooled smoke batch!)
+		_brake_fx_acc = minf(_brake_fx_acc + delta * (5.0 + float(_aux_quality) * 2.2), 2.5)
+		if _brake_fx_acc >= 1.0 and sim_node.has_method("get_brake_fx_for"):
+			_brake_fx_acc -= 1.0
+			for ai in range(n_actors):
+				var bfx: Array = sim_node.get_brake_fx_for(ai)
+				for bf in bfx:
+					var bp: Vector3 = bf.get("pos", Vector3.ZERO) + Vector3(0.0, 0.08, 0.0)
+					var bv: Vector3 = bf.get("vel", Vector3.ZERO)
+					var btemp: float = float(bf.get("temp_c", 22.0))
+					var bstm: float = float(bf.get("steam", 0.0))
+					if bstm >= 0.06:
+						# Hot brakes quenched by puddle, river, rain spray, or deep snow -> dense white steam cloud!
+						var s_int := clampf(0.18 + bstm * 0.42, 0.18, 0.58)
+						_spawn_steam_puff(bp, bv * 0.25 + Vector3(0.0, 1.65 + bstm * 0.9, 0.0), s_int, max_smoke, Color(0.92, 0.95, 1.0, 1.0))
+					elif btemp >= 310.0:
+						# Overheated brake pads -> wispy bluish-grey acrid smoke (most prominent as car slows/stops!)
+						var heat_t := clampf((btemp - 310.0) / 360.0, 0.0, 1.0)
+						var slow_boost := clampf(1.25 - bv.length() * 0.045, 0.45, 1.25)
+						if heat_t * slow_boost > 0.12:
+							var p_int := clampf((0.12 + heat_t * 0.30) * slow_boost, 0.12, 0.46)
+							_spawn_steam_puff(bp, bv * 0.22 + Vector3(0.0, 0.95 + heat_t * 0.6, 0.0), p_int, max_smoke, Color(0.54, 0.57, 0.63, 1.0))
 
 	# Ground-vehicle fluid puddles & pressurized radiator coolant leak stream (Oil / Coolant / Fuel)
 	# Runs for BOTH local and multiplayer NETWORKED_OK vehicles (1 pooled GPU MultiMesh each, distance-culled!)

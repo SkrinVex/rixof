@@ -1777,6 +1777,12 @@ func _in_cabin_view() -> bool:
 		return false
 	return camera_mode in [View.COCKPIT, View.ITEM]
 
+
+func _is_open_cockpit_actor(ai: int) -> bool:
+	if sim_node == null or ai < 0:
+		return false
+	return sim_node.is_bike_for(ai)
+
 func _update_vehicle_lod_visibility() -> void:
 	if sim_node == null:
 		return
@@ -6338,24 +6344,28 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	if right_vec.length_squared() < 0.01: right_vec = car_right
 
 	# Auto-detect LHD vs RHD driver side purely from cinecam seat position relative to vehicle center!
+	var is_open_cockpit := _is_open_cockpit_actor(view_actor())
 	var seat_lateral := (eye_pos - pos).dot(car_right)
 	var driver_is_left := (seat_lateral <= 0.0)
 	var min_yaw := -2.18 if driver_is_left else -3.05
 	var max_yaw := 3.05 if driver_is_left else 2.18
+	if is_open_cockpit:
+		min_yaw = -2.85
+		max_yaw = 2.85
 	cam_orbit_yaw = clampf(cam_orbit_yaw, min_yaw, max_yaw)
 	var look_yaw := cam_orbit_yaw
 	var look_pitch := clampf(cam_orbit_pitch, -0.85, 0.95)
 
-	# BeamNG-style lean out driver side window ONLY when turning far back past ~85 deg toward the window!
+	# BeamNG-style lean out driver side window ONLY on closed-cabin vehicles (never on open motorcycles!)
 	var window_yaw := look_yaw if driver_is_left else -look_yaw
 	var lean_t := 0.0
-	if cockpit_index == 0 and window_yaw > 1.50:
+	if (not is_open_cockpit) and cockpit_index == 0 and window_yaw > 1.50:
 		lean_t = smoothstep(1.50, 2.35, window_yaw)
 		var out_dir := -car_right if driver_is_left else car_right
 		eye_pos += out_dir * (0.44 * lean_t) + head_up * (0.04 * lean_t) - fwd * (0.06 * lean_t)
 	# Authentic closed-cabin acoustics: turning your head inside the closed cabin NEVER un-muffles audio!
-	# Exterior sound opens ONLY when actually leaning out the window (or when doors/glass open/break via door_open_frac).
-	_last_fpv_window_open = smoothstep(0.45, 0.95, lean_t)
+	# Open-cockpit motorcycles are ALWAYS open-air regardless of look angle.
+	_last_fpv_window_open = 1.0 if is_open_cockpit else smoothstep(0.45, 0.95, lean_t)
 	_last_cam_dist = 1.6
 
 	var look_dir := base_fwd.rotated(head_up, look_yaw)
@@ -6763,23 +6773,25 @@ func _process(delta: float) -> void:
 		_update_flood_hud(t, flood_ev, delta)
 		var fire_int := float(t.get("fire_intensity", 0.0))
 		vehicle_audio.update_fire_audio(fire_int)
+		vehicle_audio.update_brake_steam_audio(float(t.get("brake_steam", 0.0)))
 		if _photo_flash_timer > 0.0 and photo_flash_rect != null:
 			_photo_flash_timer = maxf(0.0, _photo_flash_timer - delta)
 			photo_flash_rect.color.a = clampf(_photo_flash_timer / 0.28, 0.0, 1.0) * 0.85
 			photo_flash_rect.visible = _photo_flash_timer > 0.005
 		_sync_lod_to_view()
 		var in_cabin := _in_cabin_view()
-		vehicle_audio.update_from_telemetry(t, time_scale, delta, in_cabin)
-		# Dynamic 3D Acoustics: cabin muffling, turning toward driver window, open doors & exterior camera distance rolloff!
+		var active_ai := sim_node.get_active_vehicle_index()
+		var closed_cabin := in_cabin and not _is_open_cockpit_actor(active_ai)
+		vehicle_audio.update_from_telemetry(t, time_scale, delta, closed_cabin)
+		# Dynamic 3D Acoustics: closed-cabin muffling only for enclosed cars; open motorcycles stay full-range in all look angles!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
 		_last_cam_dist = cam_d
-		var active_ai := sim_node.get_active_vehicle_index()
-		var open_door_frac := sim_node.get_door_open_fraction_for(active_ai, true) if in_cabin else 0.0
+		var open_door_frac := sim_node.get_door_open_fraction_for(active_ai, true) if closed_cabin else 0.0
 		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
-		vehicle_audio.update_acoustics(in_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
+		vehicle_audio.update_acoustics(closed_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
 		if radio != null and radio.has_tracks():
-			var radio_door := open_door_frac if in_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
-			radio.feed(delta, sim_node.get_vehicle_position(), in_cabin, radio_door)
+			var radio_door := open_door_frac if closed_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
+			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:

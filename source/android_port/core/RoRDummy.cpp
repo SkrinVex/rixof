@@ -2005,7 +2005,7 @@ void StepCrashDummy(
     const Actor* hostActor,
     const std::vector<std::unique_ptr<Actor>>& allActors,
     const TerrainHeightQuery* terrain,
-    const Collisions* collisions,
+    Collisions* collisions,
     float gravity,
     float batchDt)
 {
@@ -2309,7 +2309,7 @@ void StepCrashDummy(
     // Previous v *= 0.80 per 1/120s step wiped 98% of speed in 0.15s like superglue.
     // Real asphalt friction (mu ~ 0.60) slows touching nodes proportionally to normal impulse + g*dt,
     // which naturally induces realistic tumbling, rolling, and sliding to a gradual stop.
-    auto applyGroundContact = [&dummy, gravity, dt](int nodeIdx, Ogre::Vector3& p, Ogre::Vector3& prevP, const Ogre::Vector3& nrm, float muSlide) {
+    auto applyGroundContact = [&dummy, gravity, dt](int nodeIdx, Ogre::Vector3& p, Ogre::Vector3& prevP, const Ogre::Vector3& nrm, float muSlide, float cushion = 1.0f) {
         Ogre::Vector3 v = p - prevP;
         const float vn = v.dotProduct(nrm);
         Ogre::Vector3 vt = v - nrm * vn;
@@ -2319,23 +2319,24 @@ void StepCrashDummy(
         if (vn < 0.0f)
         {
             const float impactSpeed = -vn / dt;
-            if (impactSpeed > 4.2f)
+            const float effImpact = impactSpeed * cushion;
+            if (effImpact > 4.2f)
             {
                 const int iz = InjuryZoneForNode(nodeIdx);
-                const float sev = std::clamp((impactSpeed - 4.2f) / 13.5f, 0.0f, 1.0f);
+                const float sev = std::clamp((effImpact - 4.2f) / 13.5f, 0.0f, 1.0f);
                 AddZoneInjury(dummy, iz, sev * 0.90f);
                 if (iz == CrashDummy::IZ_HEAD)
                 {
                     AddZoneInjury(dummy, CrashDummy::IZ_NECK, sev * 0.45f);
-                    dummy.headPeakG = std::max(dummy.headPeakG, impactSpeed * 7.2f);
+                    dummy.headPeakG = std::max(dummy.headPeakG, effImpact * 7.2f);
                 }
                 else if (iz == CrashDummy::IZ_CHEST)
                 {
-                    dummy.chestPeakG = std::max(dummy.chestPeakG, impactSpeed * 5.8f);
+                    dummy.chestPeakG = std::max(dummy.chestPeakG, effImpact * 5.8f);
                 }
                 dummy.injuryCauses |= CrashDummy::CAUSE_GROUND;
             }
-            const float restit = (impactSpeed > 2.2f) ? std::min(0.28f, (impactSpeed - 2.2f) * 0.038f) : 0.0f;
+            const float restit = (impactSpeed > 2.2f) ? std::min(0.28f, (impactSpeed - 2.2f) * 0.038f) * cushion * cushion : 0.0f;
             vnOut = -vn * restit;
             normalImpulse += (-vn) * (1.0f + restit);
         }
@@ -2395,11 +2396,67 @@ void StepCrashDummy(
 
             if (terrain != nullptr)
             {
-                const float gy = terrain->getHeightAt(p.x, p.z) + r;
-                if (p.y < gy)
+                const float baseY = terrain->getHeightAt(p.x, p.z);
+                bool handledSnow = false;
+                if (collisions != nullptr && collisions->snowField().active())
                 {
-                    p.y = gy;
-                    applyGroundContact(i, p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.58f);
+                    SnowField& snow = collisions->snowField();
+                    const float d0 = snow.fresh(p.x, p.z);
+                    if (d0 > 0.025f)
+                    {
+                        handledSnow = true;
+                        const float curLeft = snow.left(p.x, p.z);
+                        const float snowTopY = baseY + d0 * curLeft;
+                        const float snowFloorY = baseY + d0 * SnowField::FLOOR;
+                        const float nodeBottom = p.y - r;
+                        if (nodeBottom < snowTopY)
+                        {
+                            // Carve a visible human-width dent/furrow into the live SnowField!
+                            const float pressFrac = std::clamp((nodeBottom - baseY) / d0, SnowField::FLOOR, 1.0f);
+                            if (pressFrac + 0.015f < curLeft)
+                            {
+                                snow.press(p.x, p.z, pressFrac);
+                                const float sRad = std::max(r, SnowField::FINE * 0.9f);
+                                const float rimFrac = std::min(1.0f, pressFrac + 0.12f);
+                                snow.press(p.x + sRad, p.z, rimFrac);
+                                snow.press(p.x - sRad, p.z, rimFrac);
+                                snow.press(p.x, p.z + sRad, rimFrac);
+                                snow.press(p.x, p.z - sRad, rimFrac);
+                            }
+
+                            // Soft snowdrift cushion: progressive upward support + plowing resistance
+                            const float softSpan = std::max(0.06f, d0 * (1.0f - SnowField::FLOOR));
+                            const float sinkFrac = std::clamp((snowTopY - nodeBottom) / softSpan, 0.0f, 1.0f);
+                            Ogre::Vector3 v = p - dummy.prevPos[i];
+                            // Upward compacted-snow support decelerates fall smoothly (gentle falls rest in the drift!)
+                            const float supportDisp = std::fabs(gravity) * (0.42f + 1.48f * sinkFrac) * dt * dt;
+                            v.y += supportDisp;
+                            if (v.y < 0.0f)
+                                v.y *= (1.0f - (0.08f + 0.16f * sinkFrac));
+                            const float plowDrag = 1.0f - (0.025f + 0.055f * sinkFrac);
+                            v.x *= plowDrag;
+                            v.z *= plowDrag;
+                            dummy.prevPos[i] = p - v;
+
+                            // Never sink below packed snow floor -> dummy lies visibly inside its carved snow hollow!
+                            const float floorNodeY = snowFloorY + r;
+                            if (p.y < floorNodeY)
+                            {
+                                p.y = floorNodeY;
+                                const float snowCushion = std::clamp(1.0f - d0 * 1.15f, 0.30f, 0.92f);
+                                applyGroundContact(i, p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.80f, snowCushion);
+                            }
+                        }
+                    }
+                }
+                if (!handledSnow)
+                {
+                    const float gy = baseY + r;
+                    if (p.y < gy)
+                    {
+                        p.y = gy;
+                        applyGroundContact(i, p, dummy.prevPos[i], Ogre::Vector3::UNIT_Y, 0.58f, 1.0f);
+                    }
                 }
             }
 

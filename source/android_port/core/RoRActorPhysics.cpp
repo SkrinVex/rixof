@@ -664,6 +664,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         UpdatePhysicsOrigin();
         const float frameDt = m_step_dt * static_cast<float>(std::max(1, num_steps));
         UpdateEngineAndRadiatorDamage(frameDt);
+        UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
         UpdateSurfaceScratches(frameDt);
         UpdateTyrePressureAndPunctures(frameDt);
 
@@ -1901,7 +1902,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                     m_antilockbrake = true;
                 }
 
-                totalBrakeCap = adbrake + hbrake;
+                const float brakeFade = GetBrakeFadeFactor(i);
+                totalBrakeCap = (adbrake + hbrake) * brakeFade;
                 // Avoid opposite-sign wh_speed vs wh_avg_speed canceling brake torque to zero after a crash kick!
                 const float effBrakeSpd = (ar_wheels[i].wh_speed * ar_wheels[i].wh_avg_speed >= 0.0f)
                     ? ar_wheels[i].wh_avg_speed
@@ -1910,10 +1912,16 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 const float safeRetorque = Math::Clamp(ar_wheels[i].wh_last_retorque, -maxRetorque, maxRetorque);
                 float force = -effBrakeSpd * ar_wheels[i].wh_radius * ar_wheels[i].wh_mass / m_step_dt;
                 force -= safeRetorque;
-                if (ar_wheels[i].wh_speed > 0.0f)
-                    ar_wheels[i].wh_torque += Math::Clamp(force, -totalBrakeCap, 0.0f);
-                else
-                    ar_wheels[i].wh_torque += Math::Clamp(force, 0.0f, +totalBrakeCap);
+                const float appliedBrakeTorque = (ar_wheels[i].wh_speed > 0.0f)
+                    ? Math::Clamp(force, -totalBrakeCap, 0.0f)
+                    : Math::Clamp(force, 0.0f, +totalBrakeCap);
+                ar_wheels[i].wh_torque += appliedBrakeTorque;
+                const float absWhSpd = std::fabs(ar_wheels[i].wh_speed);
+                if (absWhSpd > 0.35f)
+                {
+                    const float omega = absWhSpd / std::max(0.12f, ar_wheels[i].wh_radius);
+                    ar_wheels[i].wh_brake_power_acc += std::fabs(appliedBrakeTorque) * omega * m_step_dt;
+                }
             }
             else
             {
