@@ -17,15 +17,18 @@ var _hint: Label
 func setup(m: Node) -> void:
 	main = m
 	name = "SeasonRow"
-	add_theme_constant_override("separation", 8)
+	add_theme_constant_override("separation", 10)
 	_lbl = Label.new()
+	_lbl.custom_minimum_size = Vector2(76, 0)
+	_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	_lbl.add_theme_font_size_override("font_size", 13)
-	_lbl.add_theme_color_override("font_color", Color(0.72, 0.78, 0.85))
+	_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_lbl)
 	_btn_summer = _make_button("BtnSeasonSummer", func(): _pick(false))
+	_btn_summer.custom_minimum_size = Vector2(124, 46)
 	_btn_winter = _make_button("BtnSeasonWinter", func(): _pick(true))
-	_btn_winter.custom_minimum_size.x = 150
+	_btn_winter.custom_minimum_size = Vector2(170, 46)
 	_btn_winter.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	main._attach_beta_badge(_btn_winter, "BETA")
 	add_child(RixofUI.make_vsep())
@@ -38,8 +41,8 @@ func setup(m: Node) -> void:
 		refresh()
 	)
 	_hint = Label.new()
-	_hint.add_theme_font_size_override("font_size", 11)
-	_hint.add_theme_color_override("font_color", Color(0.55, 0.61, 0.68))
+	_hint.add_theme_font_size_override("font_size", 12)
+	_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -50,8 +53,9 @@ func setup(m: Node) -> void:
 func _make_button(n: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.name = n
-	b.custom_minimum_size = Vector2(96, 38)
-	b.add_theme_font_size_override("font_size", 13)
+	b.custom_minimum_size = Vector2(120, 46)
+	b.add_theme_font_override("font", RixofUI.ui_bold_font())
+	b.add_theme_font_size_override("font_size", 14)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	add_child(b)
@@ -72,19 +76,21 @@ func _pick(w: bool) -> void:
 
 func refresh() -> void:
 	_lbl.text = Loc.t("SEASON", "СЕЗОН")
+	_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_btn_summer.text = Loc.t("SUMMER", "ЛЕТО")
 	_btn_winter.text = Loc.t("WINTER", "ЗИМА")
 	_style(_btn_summer, not winter)
 	_style(_btn_winter, winter)
 	_btn_weather.text = main.weather_label()
-	_btn_weather.custom_minimum_size.x = 190
+	_btn_weather.custom_minimum_size = Vector2(210, 46)
 	_btn_depth.text = main.snow_depth_label(depth_level)
 	_btn_depth.visible = winter
-	_btn_depth.custom_minimum_size.x = 170
+	_btn_depth.custom_minimum_size = Vector2(186, 46)
 	_style(_btn_depth, false)
-	_hint.text = Loc.t("Procedural snow on any map; costs some GPU", "Процедурный снег на любой карте; нагружает видеокарту") if winter else ""
+	_hint.text = Loc.t("Procedural snow on any map", "Процедурный снег на любой карте") if winter else ""
+	_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	_style(_btn_weather, false)
 
 
 func _style(b: Button, active: bool) -> void:
-	RixofUI.style_pill_tab(b, active, 12, 14, 7)
+	RixofUI.style_pill_tab(b, active, 14, 16, 8)

@@ -1026,10 +1026,8 @@ func _setup_settings_scroll() -> void:
 		_nav_rail.add_child(rail_vb)
 
 		_nav_eyebrow = Label.new()
-		_nav_eyebrow.text = "RIXOF STUDIO"
-		_nav_eyebrow.add_theme_font_override("font", RixofUI.ui_bold_font())
-		_nav_eyebrow.add_theme_font_size_override("font_size", 10)
-		_nav_eyebrow.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		_nav_eyebrow.text = ""
+		_nav_eyebrow.visible = false
 		rail_vb.add_child(_nav_eyebrow)
 
 		_nav_heading = Label.new()

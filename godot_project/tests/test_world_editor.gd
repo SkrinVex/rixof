@@ -38,6 +38,10 @@ func _run() -> void:
 	root.add_child(game)
 	while not game._startup_ready:
 		await process_frame
+	if game.boot_splash != null:
+		game.boot_splash.skip_immediately()
+	if game.hardware_notice != null:
+		game.hardware_notice.skip_immediately()
 	for _i in range(6):
 		await process_frame
 
@@ -143,11 +147,42 @@ func _run() -> void:
 	assert_true(pos_reloaded_2.distance_to(pos_saved_2) < 0.15,
 		"Reloaded crate matches saved position (drift=%.3fm)" % pos_reloaded_2.distance_to(pos_saved_2))
 
-	# 10. Reopen Editor, test Mobile controls toggle & clean exit
+	# 10. Reopen Editor, test Mobile controls toggle, REAL TouchJoystick drag & safe margins!
 	ed.open()
 	game.pc_show_touch_hud = true
+	ed._outliner_panel.visible = false
 	ed._refresh_all_ui()
+	await process_frame
 	assert_true(ed._mobile_layer.visible and not ed._pc_hint_panel.visible, "Mobile mode shows TouchJoystick & pads and hides PC hint bar")
+	assert_true(ed._joystick.offset_left >= 55.0, "Mobile TouchJoystick has generous margin from left screen edge (%.1fpx)" % ed._joystick.offset_left)
+
+	# Simulate real phone finger touching & dragging the joystick upward in CAMERA mode
+	var jrect: Rect2 = ed._joystick.get_global_rect()
+	var jcenter: Vector2 = jrect.get_center()
+	var cam_before: Vector3 = ed._cam_pos
+	var td := InputEventScreenTouch.new()
+	td.index = 0; td.position = jcenter; td.pressed = true
+	assert_true(ed.handle_input(td), "Mobile TouchJoystick accepts InputEventScreenTouch press")
+	var dr := InputEventScreenDrag.new()
+	dr.index = 0; dr.position = jcenter + Vector2(0.0, -52.0); dr.relative = Vector2(0.0, -52.0)
+	assert_true(ed.handle_input(dr), "Mobile TouchJoystick accepts InputEventScreenDrag")
+	assert_true(ed._joystick.stick_vec.y > 0.5, "TouchJoystick stick_vec updates on drag (y=%.2f)" % ed._joystick.stick_vec.y)
+	ed.tick(0.1)
+	assert_true(ed._cam_pos.distance_to(cam_before) > 0.3, "Dragging TouchJoystick actually flies camera in CAMERA mode (moved=%.2fm)" % ed._cam_pos.distance_to(cam_before))
+
+	# Switch to MOVE mode while dragging joystick -> moves selected object!
+	ed.set_transform_mode(true)
+	var obj_before: Vector3 = game.sim_node.get_vehicle_position_for(ed.selected_ids[0])
+	ed.tick(0.1)
+	var obj_after: Vector3 = game.sim_node.get_vehicle_position_for(ed.selected_ids[0])
+	assert_true(obj_after.distance_to(obj_before) > 0.1, "Dragging TouchJoystick moves selected object in MOVE mode (moved=%.2fm)" % obj_after.distance_to(obj_before))
+
+	# Release joystick touch -> returns cleanly to zero
+	var tu := InputEventScreenTouch.new()
+	tu.index = 0; tu.position = dr.position; tu.pressed = false
+	ed.handle_input(tu)
+	assert_true(ed._joystick.stick_vec == Vector2.ZERO, "Releasing TouchJoystick zeros stick_vec cleanly")
+
 	game.pc_show_touch_hud = false
 	ed._refresh_all_ui()
 	assert_true(not ed._mobile_layer.visible and ed._pc_hint_panel.visible, "PC mode shows bottom hotkey bar and hides mobile pads")
@@ -156,6 +191,38 @@ func _run() -> void:
 	assert_true(not ed.active, "WorldEditor closes cleanly")
 	assert_true(game.hud_root.visible, "Main driving HUD restores after closing WorldEditor")
 	assert_true(not game.physics_frozen, "Physics resumes after closing WorldEditor")
+
+	# 11. Verify PC HUD focus bug is fixed: arrow keys + Space NEVER focus or trigger HUD panel buttons while driving!
+	game.signals_dropdown.visible = true
+	await process_frame
+	var sig_btns := game.signals_dropdown.find_children("*", "Button", true, false)
+	if not sig_btns.is_empty():
+		var sb := sig_btns[0] as Button
+		var pressed_count := [0]
+		var spy := func(): pressed_count[0] += 1
+		sb.pressed.connect(spy)
+		# First: arrow key while panel is open must NOT steal focus into the HUD panel!
+		var down_key := InputEventKey.new()
+		down_key.keycode = KEY_DOWN; down_key.pressed = true
+		game.get_viewport().push_input(down_key)
+		await process_frame
+		var fo_after_arrow := game.get_viewport().gui_get_focus_owner()
+		assert_true(fo_after_arrow == null or not game.signals_dropdown.is_ancestor_of(fo_after_arrow),
+			"Arrow keys while HUD drawer is open NEVER steal focus into HUD panel")
+		# Second: even if a HUD button somehow had focus, pressing Space triggers handbrake ONLY, NOT the HUD button!
+		sb.grab_focus()
+		var sp_key := InputEventKey.new()
+		sp_key.keycode = KEY_SPACE; sp_key.pressed = true
+		game.get_viewport().push_input(sp_key)
+		await process_frame
+		var sp_up := InputEventKey.new()
+		sp_up.keycode = KEY_SPACE; sp_up.pressed = false
+		game.get_viewport().push_input(sp_up)
+		await process_frame
+		sb.pressed.disconnect(spy)
+		assert_true(pressed_count[0] == 0, "Pressing Space while HUD panel button had focus NEVER triggers the HUD button (hits=%d)" % pressed_count[0])
+		assert_true(game.get_viewport().gui_get_focus_owner() != sb, "Pressing driving key releases sticky HUD button focus")
+	game.signals_dropdown.visible = false
 
 	print("==============================================")
 	print("WORLD EDITOR TEST COMPLETE: checks=%d failures=%d" % [checks, failures])

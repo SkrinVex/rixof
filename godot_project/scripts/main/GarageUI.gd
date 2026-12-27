@@ -244,48 +244,194 @@ func _terrain_display_desc(t: Dictionary) -> String:
 	return str(t.get("description", ""))
 
 func _build_selector_cards() -> void:
+	# Style Map Selector header, grid & footer cleanly for both Mobile and PC!
+	var map_hdr := main.map_selector_panel.get_node_or_null("VBox/Header/Heading") as Label
+	if map_hdr != null:
+		map_hdr.text = Loc.t("SELECT MAP", "ВЫБОР КАРТЫ")
+		map_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
+		map_hdr.add_theme_font_size_override("font_size", 24)
+		map_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	if main.btn_map_back != null:
+		main.btn_map_back.custom_minimum_size = Vector2(124, 44)
+		main.btn_map_back.add_theme_font_override("font", RixofUI.ui_bold_font())
+		main.btn_map_back.add_theme_font_size_override("font_size", 14)
+		RixofUI.style_button(main.btn_map_back, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 12, 18, 10, false)
+	if main.btn_map_load != null:
+		main.btn_map_load.custom_minimum_size = Vector2(248, 52)
+		main.btn_map_load.add_theme_font_override("font", RixofUI.ui_bold_font())
+		main.btn_map_load.add_theme_font_size_override("font_size", 16)
+		RixofUI.style_accent_button(main.btn_map_load, 14, 24, 12)
+	if main.map_grid != null:
+		main.map_grid.columns = 2
+		main.map_grid.add_theme_constant_override("h_separation", 16)
+		main.map_grid.add_theme_constant_override("v_separation", 16)
 	if main.map_selected_info != null:
-		main.map_selected_info.custom_minimum_size = Vector2(120, 40)
+		main.map_selected_info.custom_minimum_size = Vector2(160, 48)
 		main.map_selected_info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		main.map_selected_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		main.map_selected_info.clip_text = false
 		main.map_selected_info.max_lines_visible = 2
 		main.map_selected_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		main.map_selected_info.add_theme_font_size_override("font_size", 15)
+		main.map_selected_info.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 
 	for c in main.map_grid.get_children():
+		main.map_grid.remove_child(c)
 		c.queue_free()
 	main.map_card_panels.clear()
 
 	for i in range(main.TERRAIN_CATALOG.size()):
 		var t: Dictionary = main.TERRAIN_CATALOG[i]
-		var ws_arr: Array = t.get("world_size", [512, 1, 512])
-		var map_sub := ""
-		var author_lbl := str(t.get("author", "Rixof"))
-		if Loc.is_ru() and author_lbl == "Rixof Team":
-			author_lbl = "Команда Rixof"
-		if str(t.get("type", "")) == "proving_ground":
-			map_sub = Loc.t(
-				"%s  |  %dx%dm  |  Test Track & Barrier",
-				"%s  |  %dx%d м  |  Полигон и краш-тест"
-			) % [author_lbl, int(ws_arr[0]), int(ws_arr[2])]
-		else:
-			map_sub = Loc.t(
-				"%s  |  %dx%dm  |  %d objects",
-				"%s  |  %dx%d м  |  %d объектов"
-			) % [author_lbl, int(ws_arr[0]), int(ws_arr[2]), (t.get("objects", []) as Array).size()]
-		var card := _create_preview_card(
-			_terrain_display_name(t),
-			map_sub,
-			str(t.get("preview", "")),
-			Vector2(360, 190),
-			124,
-			func(): _on_map_card_selected(i)
-		)
+		var card := _create_map_hero_card(i, t)
 		main.map_grid.add_child(card)
 		main.map_card_panels.append(card)
 
 	_rebuild_vehicle_grid()
 	_refresh_selector_highlights()
+
+
+func _create_map_hero_card(idx: int, t: Dictionary) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(0, 266)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
+
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.pressed.connect(func(): _on_map_card_selected(idx))
+	card.add_child(btn)
+
+	var vb := VBoxContainer.new()
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_theme_constant_override("separation", 10)
+	card.add_child(vb)
+
+	# Large 16:9-feel rounded hero preview frame with floating badges
+	var img_wrap := PanelContainer.new()
+	img_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	img_wrap.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	img_wrap.custom_minimum_size = Vector2(0, 174)
+	img_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	img_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 14, 0, 0, 0, 0))
+	vb.add_child(img_wrap)
+
+	var tex_rect := TextureRect.new()
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var prev_path := str(t.get("preview", ""))
+	if not prev_path.is_empty():
+		var tex: Texture2D = main._load_texture(prev_path)
+		if tex != null:
+			tex_rect.texture = tex
+	img_wrap.add_child(tex_rect)
+
+	# Floating top badges inside preview
+	var overlay := MarginContainer.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_theme_constant_override("margin_left", 10)
+	overlay.add_theme_constant_override("margin_right", 10)
+	overlay.add_theme_constant_override("margin_top", 10)
+	overlay.add_theme_constant_override("margin_bottom", 10)
+	img_wrap.add_child(overlay)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	badge_row.add_theme_constant_override("separation", 8)
+	overlay.add_child(badge_row)
+
+	# Map size badge (top-left)
+	var ws_arr: Array = t.get("world_size", [512, 1, 512])
+	var sz_pill := PanelContainer.new()
+	sz_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sz_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.86), 9, 10, 10, 4, 4))
+	var sz_lbl := Label.new()
+	sz_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sz_lbl.text = "%d×%d %s" % [int(ws_arr[0]), int(ws_arr[2]), Loc.t("m", "м")]
+	sz_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	sz_lbl.add_theme_font_size_override("font_size", 12)
+	sz_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	sz_pill.add_child(sz_lbl)
+	badge_row.add_child(sz_pill)
+
+	if bool(t.get("is_user_mod", false)):
+		var mod_pill := PanelContainer.new()
+		mod_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mod_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.86), 9, 10, 10, 4, 4))
+		var mod_lbl := Label.new()
+		mod_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mod_lbl.text = Loc.t("MOD", "МОД")
+		mod_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+		mod_lbl.add_theme_font_size_override("font_size", 11)
+		mod_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+		mod_pill.add_child(mod_lbl)
+		badge_row.add_child(mod_pill)
+
+	var sp := Control.new()
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_row.add_child(sp)
+
+	# Selected checkmark badge (top-right, toggled in _refresh_selector_highlights)
+	var sel_pill := PanelContainer.new()
+	sel_pill.name = "SelectedBadge"
+	sel_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sel_pill.visible = false
+	sel_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
+	var sel_lbl := Label.new()
+	sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sel_lbl.text = Loc.t("✓ SELECTED", "✓ ВЫБРАНО")
+	sel_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	sel_lbl.add_theme_font_size_override("font_size", 11)
+	sel_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+	sel_pill.add_child(sel_lbl)
+	badge_row.add_child(sel_pill)
+	card.set_meta("selected_badge", sel_pill)
+
+	# Large, unmistakable map title + crisp metadata row
+	var text_vb := VBoxContainer.new()
+	text_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_vb.add_theme_constant_override("separation", 3)
+	vb.add_child(text_vb)
+
+	var title_lbl := Label.new()
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_lbl.text = _terrain_display_name(t)
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 19)
+	title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	text_vb.add_child(title_lbl)
+
+	var author_lbl := str(t.get("author", "Rixof"))
+	if Loc.is_ru() and author_lbl == "Rixof Team":
+		author_lbl = "Команда Rixof"
+	var tags: PackedStringArray = PackedStringArray([author_lbl])
+	if str(t.get("type", "")) == "proving_ground":
+		tags.append(Loc.t("Test Track & Crash Barrier", "Полигон и краш-тест"))
+	else:
+		var obj_n := (t.get("objects", []) as Array).size()
+		if obj_n > 0:
+			tags.append(Loc.t("%d objects", "%d объектов") % obj_n)
+		if t.get("mud", null) != null:
+			tags.append(Loc.t("Mud & Off-road", "Грязь и бездорожье"))
+		elif bool(t.get("has_water", false)):
+			tags.append(Loc.t("Water", "Водоёмы"))
+
+	var sub_lbl := Label.new()
+	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_lbl.text = "  ·  ".join(tags)
+	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub_lbl.add_theme_font_size_override("font_size", 13)
+	sub_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	text_vb.add_child(sub_lbl)
+
+	return card
 
 func _rebuild_vehicle_grid() -> void:
 	for c in main.vehicle_grid.get_children():
@@ -603,8 +749,12 @@ func _add_compat_card(v: Dictionary) -> void:
 func _refresh_selector_highlights() -> void:
 	for i in range(main.map_card_panels.size()):
 		var sel := (i == main.pending_terrain_idx)
-		main.map_card_panels[i].add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 16, 12, 12, 10, 10))
-		RixofUI.set_left_indicator(main.map_card_panels[i], sel, RixofUI.COL_ACCENT, 4.0)
+		var mcard: PanelContainer = main.map_card_panels[i]
+		mcard.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
+		var sbadge: PanelContainer = mcard.get_meta("selected_badge", null)
+		if sbadge != null:
+			sbadge.visible = sel
+			sbadge.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
 	if not main.TERRAIN_CATALOG.is_empty():
 		var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
 		main.map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]

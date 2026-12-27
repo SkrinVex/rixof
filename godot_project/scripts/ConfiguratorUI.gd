@@ -231,10 +231,8 @@ func _ready() -> void:
 	hdr.add_child(title_col)
 
 	_eyebrow_lbl = Label.new()
-	_eyebrow_lbl.text = "RIXOF STUDIO"
-	_eyebrow_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
-	_eyebrow_lbl.add_theme_font_size_override("font_size", 9)
-	_eyebrow_lbl.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+	_eyebrow_lbl.text = ""
+	_eyebrow_lbl.visible = false
 	title_col.add_child(_eyebrow_lbl)
 
 	_title_lbl = Label.new()

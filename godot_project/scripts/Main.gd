@@ -1226,6 +1226,14 @@ func _apply_safe_area_margins() -> void:
 	for right_drawer in [slowmo_dropdown, signals_dropdown, vehicle_panel, commands_panel, couplers_panel]:
 		if right_drawer != null and right_drawer is Control:
 			(right_drawer as Control).offset_right = 0.0
+	# MapSelectorPanel: Full-viewport Velora workspace (spacious & comfortable on both Mobile and PC!)
+	if map_selector_panel != null:
+		map_selector_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		map_selector_panel.offset_left = left_m
+		map_selector_panel.offset_right = -right_m
+		map_selector_panel.offset_top = top_m
+		map_selector_panel.offset_bottom = -bottom_m
+		map_selector_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 22, 24, 24, 20, 20))
 	# MainMenuPanel flush to LEFT edge (solid matte graphite, Velora-grade generous padding)
 	if main_menu_panel != null:
 		var m_pad_l := int(round(32.0 + safe_left_inset))
@@ -3028,6 +3036,13 @@ func _prepare_vehicle_change() -> void:
 	_clear_all_touch_inputs()
 	_live_repair_auto_timer = 0.0
 
+
+func _release_hud_focus_if_non_text() -> void:
+	if app_state != AppState.PLAYING or using_gamepad_hud or radial_menu.visible or active_modal != null:
+		return
+	var fo := get_viewport().gui_get_focus_owner()
+	if fo != null and hud_root != null and hud_root.is_ancestor_of(fo) and not (fo is LineEdit or fo is TextEdit):
+		fo.release_focus()
 
 func _clear_all_touch_inputs() -> void:
 	if replay.active:
@@ -4848,7 +4863,15 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 			(child as Control).theme = ui_theme
 	_apply_safe_area_margins()
 	_style_panel(gp_guide_card, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 14, 12, 0)
-	_style_panel(map_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
+	map_selector_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 22, 24, 24, 20, 20))
+	if btn_map_load != null:
+		RixofUI.style_accent_button(btn_map_load, 14, 24, 12)
+	if btn_map_back != null:
+		RixofUI.style_button(btn_map_back, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 12, 18, 10, false)
+	if season_picker != null:
+		season_picker.refresh()
+	if mode_picker != null:
+		mode_picker.refresh()
 	_style_panel(vehicle_selector_panel, RixofUI.graphite(0.95), Color.TRANSPARENT, 20, 24, 20, 0)
 	_style_panel(specs_panel, RixofUI.COL_ASPHALT, Color.TRANSPARENT, 14, 16, 12, 0)
 	if _settings_ui != null:
@@ -4906,13 +4929,11 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 	for pad_ctrl in [left_pad, right_pad, btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_handbrake, btn_reverse, btn_clutch]:
 		if pad_ctrl is PanelContainer:
 			_style_pad(pad_ctrl as PanelContainer, 18)
-	# Re-tint all BetaBadge pills cleanly across UILayer
+	# Re-tint all BetaBadge pills cleanly across UILayer (respecting active accent buttons!)
 	for node in ui_layer.find_children("BetaBadge", "PanelContainer", true, false):
 		var bp := node as PanelContainer
-		bp.add_theme_stylebox_override("panel", RixofUI.box(Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, 0.22), 6, 7, 7, 1, 1))
-		for ch in bp.get_children():
-			if ch is Label:
-				(ch as Label).add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		var on_acc := bp.get_parent() != null and bool(bp.get_parent().get_meta("_pill_active", false))
+		RixofUI.style_beta_badge(bp, on_acc)
 	_last_blinker_ui_state = -1
 	_refresh_signals_ui()
 	_update_status_pill_display()
@@ -5270,7 +5291,10 @@ func _menu_input(event: InputEvent) -> bool:
 		if event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
 			_menu_back(scope)
 			return true
-		if event.pressed and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_TAB, KEY_ENTER]:
+		# Never steal keyboard arrows / Tab / Enter focus into floating HUD panels while driving on PC!
+		# (Gamepad D-pad / stick still navigates them cleanly below.)
+		var is_driving_hud_drawer := (app_state == AppState.PLAYING and active_modal == null and hud_root != null and hud_root.is_ancestor_of(scope))
+		if not is_driving_hud_drawer and event.pressed and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_TAB, KEY_ENTER]:
 			var owner := get_viewport().gui_get_focus_owner()
 			if owner == null or not scope.is_ancestor_of(owner):
 				_focus_menu_entry()
@@ -5327,6 +5351,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.pressed:
 		if event.keycode == KEY_SPACE and keyboard_handbrake:
 			_release_handbrake()
+			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_H:
 			_release_horn()
@@ -5535,6 +5560,21 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	# Prevent PC mouse clicks on HUD panels (Commands, Lights/Signals, Engine, etc.) from leaving sticky
+	# keyboard focus on HUD buttons — otherwise pressing Space (handbrake) or Arrow keys triggers the
+	# focused HUD button (e.g. wiper washer) or bounces focus across panel buttons while driving!
+	if app_state == AppState.PLAYING and not radial_menu.visible and not using_gamepad_hud:
+		if (event is InputEventMouseButton and not (event as InputEventMouseButton).pressed) or (event is InputEventScreenTouch and not (event as InputEventScreenTouch).pressed):
+			_release_hud_focus_if_non_text.call_deferred()
+		elif event is InputEventKey:
+			var fo_k := get_viewport().gui_get_focus_owner()
+			if fo_k != null and hud_root != null and hud_root.is_ancestor_of(fo_k) and not (fo_k is LineEdit or fo_k is TextEdit):
+				fo_k.release_focus()
+				# Consume Space / Arrows / Enter / Tab when driving so Godot GUI never fires ui_accept or ui_focus_*!
+				var kc_k := (event as InputEventKey).keycode
+				if kc_k in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER]:
+					get_viewport().set_input_as_handled()
+
 	# Gear buttons are driven by InputEventScreenTouch below. Godot also synthesizes a mouse event from every touch
 	# (input_devices/pointing/emulate_mouse_from_touch), which would reach BtnGearUp/BtnGearDown and fire `pressed`
 	# a second time -> N to 2, 2 to 4. Swallow those emulated mouse clicks; real desktop mouse clicks still work.
@@ -5697,6 +5737,7 @@ func _input(event: InputEvent) -> void:
 				_on_radial_action("garage")
 			elif ke.keycode == KEY_TAB:
 				_switch_next_vehicle()
+				get_viewport().set_input_as_handled()
 			elif ke.keycode == KEY_F and not move_vehicle_mode and camera_mode != View.FREE:
 				if is_walking:
 					exit_walk_mode()
@@ -5712,10 +5753,12 @@ func _input(event: InputEvent) -> void:
 				_toggle_radial_menu(true)
 			elif ke.keycode == KEY_SPACE and is_walking:
 				_walk_jump_queued = true
+				get_viewport().set_input_as_handled()
 			elif ke.keycode == KEY_SPACE and camera_mode != View.FREE:
 				saved_parking_brake = sim_node.is_parking_brake_on()
 				keyboard_handbrake = true
 				sim_node.set_parking_brake(true)
+				get_viewport().set_input_as_handled()
 			elif ke.keycode == KEY_P:
 				sim_node.toggle_parking_brake()
 			elif ke.keycode == KEY_N:

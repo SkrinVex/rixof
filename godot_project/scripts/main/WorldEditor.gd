@@ -240,8 +240,8 @@ func _clear_inputs() -> void:
 	_hold_rot_l = false
 	_hold_rot_r = false
 	_hold_touches.clear()
-	if _joystick != null and _joystick.has_method("release_touch"):
-		_joystick.release_touch()
+	if _joystick != null and _joystick.has_method("release"):
+		_joystick.release()
 
 
 func _ensure_3d_marker() -> void:
@@ -639,17 +639,14 @@ func _build_mobile_controls(parent: Control) -> void:
 	_mobile_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(_mobile_layer)
 
-	# Bottom-Left Virtual Stick
+	# Bottom-Left Virtual Stick (generous Velora + Android safe-area inset so thumbs never hit screen edges!)
 	_joystick = TOUCH_WHEEL_JOY.new()
 	_joystick.name = "EditorTouchJoystick"
 	_joystick.anchor_left = 0.0
 	_joystick.anchor_top = 1.0
 	_joystick.anchor_right = 0.0
 	_joystick.anchor_bottom = 1.0
-	_joystick.offset_left = 28.0
-	_joystick.offset_top = -236.0
-	_joystick.offset_right = 178.0
-	_joystick.offset_bottom = -86.0
+	_joystick.custom_minimum_size = Vector2(176, 176)
 	_joystick.label_text = "ПОЛЁТ"
 	_mobile_layer.add_child(_joystick)
 
@@ -660,13 +657,10 @@ func _build_mobile_controls(parent: Control) -> void:
 	_mobile_right_pad.anchor_top = 1.0
 	_mobile_right_pad.anchor_right = 1.0
 	_mobile_right_pad.anchor_bottom = 1.0
-	_mobile_right_pad.offset_left = -194.0
-	_mobile_right_pad.offset_top = -226.0
-	_mobile_right_pad.offset_right = -28.0
-	_mobile_right_pad.offset_bottom = -86.0
 	_mobile_right_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mobile_right_pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 16, 8, 8, 8, 8))
 	_mobile_layer.add_child(_mobile_right_pad)
+	_apply_mobile_safe_insets()
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -681,6 +675,37 @@ func _build_mobile_controls(parent: Control) -> void:
 	_btn_mob_down = _make_hold_pad("▼", "DOWN", "НИЖЕ")
 	for pad_item in [_btn_mob_rot_l, _btn_mob_rot_r, _btn_mob_up, _btn_mob_down]:
 		grid.add_child(pad_item)
+
+
+func _apply_mobile_safe_insets() -> void:
+	var safe_l := 0.0
+	var safe_r := 0.0
+	var safe_b := 0.0
+	if OS.get_name() in ["Android", "iOS"]:
+		var safe := DisplayServer.get_display_safe_area()
+		var win_sz := DisplayServer.window_get_size()
+		var vp_sz := main.get_viewport().get_visible_rect().size
+		if win_sz.x > 0 and win_sz.y > 0 and safe.size.x > 0 and safe.size.y > 0 and vp_sz.x > 100.0 and vp_sz.y > 100.0:
+			var sx := vp_sz.x / float(win_sz.x)
+			var sy := vp_sz.y / float(win_sz.y)
+			safe_l = maxf(0.0, float(safe.position.x) * sx)
+			safe_r = maxf(0.0, float(win_sz.x - (safe.position.x + safe.size.x)) * sx)
+			safe_b = maxf(0.0, float(win_sz.y - (safe.position.y + safe.size.y)) * sy)
+	var edge_m := 62.0 + float(main.hud_edge_margin)
+	var bot_m := 96.0 + safe_b + float(main.hud_edge_margin) * 0.5
+	if _joystick != null:
+		var jsz := 176.0
+		_joystick.offset_left = edge_m + safe_l
+		_joystick.offset_right = edge_m + safe_l + jsz
+		_joystick.offset_bottom = -bot_m
+		_joystick.offset_top = -(bot_m + jsz)
+	if _mobile_right_pad != null:
+		var pw := 184.0
+		var ph := 148.0
+		_mobile_right_pad.offset_right = -(edge_m + safe_r)
+		_mobile_right_pad.offset_left = -(edge_m + safe_r + pw)
+		_mobile_right_pad.offset_bottom = -bot_m
+		_mobile_right_pad.offset_top = -(bot_m + ph)
 
 
 func _make_hold_pad(glyph: String, sub_en: String, sub_ru: String) -> PanelContainer:
@@ -1356,9 +1381,9 @@ func handle_input(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
-			if _use_mobile_controls() and _joystick != null and _joystick.visible and _joystick.get_global_rect().grow(18.0).has_point(st.position):
+			if _use_mobile_controls() and _joystick != null and _joystick.visible and _joystick.get_global_rect().grow(22.0).has_point(st.position):
 				_joy_touch_id = st.index
-				_joystick.begin_touch(st.index, st.position)
+				_joystick.update_from_global_pos(st.position)
 				return true
 			var hold := _hit_mobile_pad(st.position)
 			if not hold.is_empty():
@@ -1375,7 +1400,7 @@ func handle_input(event: InputEvent) -> bool:
 			if st.index == _joy_touch_id:
 				_joy_touch_id = -999
 				if _joystick != null:
-					_joystick.release_touch()
+					_joystick.release()
 				return true
 			if _hold_touches.has(st.index):
 				_hold_touches.erase(st.index)
@@ -1389,7 +1414,7 @@ func handle_input(event: InputEvent) -> bool:
 	if event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		if sd.index == _joy_touch_id and _joystick != null:
-			_joystick.update_touch(sd.index, sd.position)
+			_joystick.update_from_global_pos(sd.position)
 			return true
 		if sd.index == _look_touch_id:
 			_look_drag_accum += sd.relative.length()
@@ -1534,6 +1559,7 @@ func _draw_canvas() -> void:
 func _refresh_all_ui() -> void:
 	_prune_selection()
 	var mob := _use_mobile_controls()
+	_apply_mobile_safe_insets()
 	if _mobile_layer != null:
 		_mobile_layer.visible = mob
 		if _joystick != null:

@@ -38,7 +38,7 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := minf(size.x, size.y) * 0.46
 	var bg := RixofUI.graphite(0.62 if is_pressed else 0.34)
-	draw_circle(c, r, bg)
+	draw_circle(c, r, bg, true, -1.0, true)
 
 	# Subtle directional tick marks
 	var tick_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.30)
@@ -52,7 +52,7 @@ func _draw() -> void:
 	var nub_pos := c + nub_offset
 	var nub_r := r * 0.34
 	var nub_col := RixofUI.accent(0.86) if is_pressed else RixofUI.asphalt(0.72)
-	draw_circle(nub_pos, nub_r, nub_col)
+	draw_circle(nub_pos, nub_r, nub_col, true, -1.0, true)
 
 	if not is_pressed and not label_text.is_empty():
 		var font := RixofUI.mono_bold_font()

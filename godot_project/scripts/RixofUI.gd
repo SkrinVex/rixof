@@ -367,12 +367,26 @@ static func style_button(
 static func style_pill_tab(btn: Button, active: bool, radius: int = 12, pad_h: int = 14, pad_v: int = 8) -> void:
 	if btn == null:
 		return
+	btn.set_meta("_pill_active", active)
 	if active:
 		style_button(btn, COL_ACCENT, COL_ACCENT_HOVER, radius, pad_h, pad_v, true)
 		btn.add_theme_font_override("font", ui_bold_font())
 	else:
 		style_button(btn, card(0.96), COL_ASPHALT_HOVER, radius, pad_h, pad_v, false)
 		btn.add_theme_font_override("font", ui_font())
+	var badge := btn.get_node_or_null("BetaBadge") as PanelContainer
+	if badge != null:
+		style_beta_badge(badge, active)
+
+static func style_beta_badge(badge: PanelContainer, on_accent: bool) -> void:
+	if badge == null:
+		return
+	var bg := Color(COL_TEXT_DARK.r, COL_TEXT_DARK.g, COL_TEXT_DARK.b, 0.22) if on_accent else Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.22)
+	var fg := COL_TEXT_DARK if on_accent else accent_text()
+	badge.add_theme_stylebox_override("panel", box(bg, 6, 7, 7, 1, 1))
+	for ch in badge.get_children():
+		if ch is Label:
+			(ch as Label).add_theme_color_override("font_color", fg)
 
 static func style_option_button(ob: OptionButton, radius: int = 12) -> void:
 	if ob == null:
