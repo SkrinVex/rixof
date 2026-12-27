@@ -128,7 +128,7 @@ private:
     uint32_t m_jumps = 0;                                   // changes a replay can not work out
 
     uint8_t m_mode = 0;
-    float m_phase = 0.f, m_wait = 0.f, m_spray = 0.f, m_spray_left = 0.f, m_scrape = 0.f, m_flow = 0.f, m_side = 0.f;
+    float m_phase = 0.f, m_wait = 0.f, m_spray = 0.f, m_spray_left = 0.f, m_wash_wet = 0.f, m_scrape = 0.f, m_flow = 0.f, m_side = 0.f;
     int m_strokes = 0;                                      // still to do after the washer
     bool m_moving = false, m_busy = false;
     Air m_air;

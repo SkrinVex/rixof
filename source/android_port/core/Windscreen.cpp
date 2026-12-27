@@ -448,6 +448,7 @@ void Windscreen::Clean()
     m_box_known = true;
     m_busy = false;
     m_side = 0.f;
+    m_wash_wet = 0.f;
     ++m_jumps;
     Changed();
 }
@@ -531,7 +532,8 @@ void Windscreen::Fall(const Air& air, float dt)
     const float melts = (0.0015f + (air.snow > 0.f ? 0.f : 0.004f)) * dt;
     const float rinse = air.rain * 0.012f * dt;
     const float gone = 1.3f * dt;
-    bool any = false;
+    m_wash_wet = std::max(0.f, m_wash_wet - 0.22f * dt);
+    bool any = m_wash_wet > 0.005f;
     for (uint16_t q : m_list)
     {
         float& w = m_water[q];
@@ -566,24 +568,44 @@ void Windscreen::Swing(float dt)
 void Windscreen::Sweep(float from, float to, float dt)
 {
     const float lo = std::min(from, to), hi = std::max(from, to);
+    const bool hasWasher = HasWasher();
     float wet = 0.f;
     int n = 0;
     for (const Wiper& w : m_wipers)
     {
         const float half = 0.004f / std::max(0.1f, w.def.arm) / std::fabs(w.def.sweep * RAD);
         auto it = std::lower_bound(w.reach.begin(), w.reach.end(), lo - half, [](const Reach& r, float v) { return r.at < v; });
+        float bladeMud = 0.f;
         for (; it != w.reach.end() && it->at <= hi + half; ++it)
         {
             const uint16_t q = it->cell;
-            const float moist = std::min(1.f, m_water[q] * 1.4f + m_film[q] * 0.7f);
-            wet += moist; ++n;
+            // Real liquid water (washer fluid, rain, or heavy splash) — NEVER count dry smeared m_film as water!
+            const float washFluid = std::min(1.f, m_water[q] * 1.15f + m_wash_wet * 0.95f + (m_air.rain > 0.06f ? m_air.rain * 1.25f : 0.f));
+            const float moist = std::min(1.f, std::max(washFluid, m_water[q] * 1.4f + m_film[q] * 0.25f));
+            wet += washFluid; ++n;
             // Old rubber leaves the same fine lines every time.
             const float line = Hash(static_cast<uint32_t>(it->along * 90.f) + static_cast<uint32_t>(w.def.arm * 1000.f) * 131u);
             const float leaves = line > 0.93f ? 0.16f : 0.f;
-            // Wet mud comes off in a stroke or two; dry it only smears.
-            const float stays = moist > 0.12f ? 0.10f + 0.25f * line : 0.62f + 0.33f * line;
-            m_film[q] = std::max(m_film[q] * 0.5f, std::min(0.85f, moist * 0.75f + m_mud[q] * 0.25f));
-            m_mud[q] = m_mud[q] < 0.02f ? 0.f : m_mud[q] * stays;
+            // Wetting from washer fluid or rain washes mud clean; dry wipers only smear mud into streaks!
+            const bool wetWash = (!hasWasher) || (m_wash_wet > 0.08f) || (m_air.rain > 0.08f) || (m_water[q] > 0.32f);
+            if (wetWash)
+            {
+                const float washPow = std::clamp(washFluid * 1.35f, 0.30f, 1.0f);
+                const float stays = (0.05f + 0.18f * line) * (1.25f - 0.85f * washPow);
+                m_film[q] = std::max(m_film[q] * 0.45f, std::min(0.75f, washFluid * 0.55f));
+                m_mud[q] = m_mud[q] < 0.02f ? 0.f : m_mud[q] * stays;
+                bladeMud *= 0.2f;
+            }
+            else
+            {
+                // Dry wiper over mud: barely removes anything, smears dirt along the arc and leaves hazy streaks!
+                const float prevMud = m_mud[q];
+                bladeMud = std::max(bladeMud * 0.88f, prevMud * 0.42f);
+                const float stays = 0.93f + 0.06f * line;
+                const float smeared = std::max(prevMud * stays, bladeMud * (0.28f + 0.22f * line));
+                m_mud[q] = smeared < 0.015f ? 0.f : std::min(1.f, smeared);
+                m_film[q] = std::max(m_film[q] * 0.65f, std::min(0.85f, m_mud[q] * (0.42f + 0.40f * line) + moist * 0.25f));
+            }
             m_snow[q] *= m_snow[q] > 0.75f ? 0.25f : 0.04f;
             m_water[q] = std::min(m_water[q], leaves);
         }
@@ -614,6 +636,7 @@ void Windscreen::Sweep(float from, float to, float dt)
 void Windscreen::Squirt(float dt)
 {
     if (m_spray <= 0.02f) return;
+    m_wash_wet = std::min(1.f, m_wash_wet + 2.6f * m_spray * dt);
     const float press = std::clamp(1.f - m_air.speed / 60.f, 0.45f, 1.f) * (0.35f + 0.65f * m_spray);
     for (size_t k = 0; k < m_hits.size(); ++k)
     {

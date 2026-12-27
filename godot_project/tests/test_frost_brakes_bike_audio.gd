@@ -117,6 +117,56 @@ func _run() -> void:
 		"Warm +22 C completely clears frost and disables glass pass (0 overhead)")
 
 	# ------------------------------------------------------------------
+	# 2b. WINDSCREEN MUD: DRY WIPERS SMEAR, WASHER FLUID CLEANS!
+	# ------------------------------------------------------------------
+	var ahead := sim.get_vehicle_position() + sim.get_vehicle_direction().normalized() * 6.0
+	sim.set_mud(PackedFloat32Array([ahead.x, ahead.z, 26, 26, 0.20, 0.20]))
+	sim.set_paused(false)
+	sim.set_gearbox_mode(0)
+	sim.set_ignition_contact(true)
+	sim.set_engine_running(true)
+	sim.set_parking_brake(false)
+	for _s in 70:
+		sim.set_throttle(0.85)
+		sim.step_exact_substeps(66)
+	sim.set_throttle(0.0)
+	sim.set_brake(1.0)
+	for _s in 45:
+		sim.step_exact_substeps(66)
+	sim.set_brake(0.0)
+	sim.set_mud(PackedFloat32Array())
+	var mask: PackedByteArray = sim.get_windscreen_info_for(0).get("mask", PackedByteArray())
+	var mud_mean := func() -> float:
+		var img: Image = sim.get_windscreen_image_for(0)
+		if img == null or mask.is_empty(): return 0.0
+		var b: PackedByteArray = img.get_data()
+		var sum := 0.0; var cnt := 0
+		for q in mask.size():
+			if mask[q] == 2:
+				sum += float(b[q * 4 + 1]) / 255.0
+				cnt += 1
+		return sum / float(maxi(cnt, 1))
+	var mud_dirty: float = mud_mean.call()
+	if mud_dirty > 0.02:
+		# Run dry wipers fast for 3.5s (4+ full strokes) -> dry mud must smear, NOT vanish!
+		sim.set_wipers_for(0, 3)
+		for _s in 105:
+			sim.step_exact_substeps(66)
+		var mud_after_dry: float = mud_mean.call()
+		sim.set_wipers_for(0, 0)
+		check(mud_after_dry >= mud_dirty * 0.60,
+			"Dry wipers smear mud instead of washing it clean (dirty=%.3f -> dry=%.3f)" % [mud_dirty, mud_after_dry])
+		# Now spray the washer! Washer + automatic wiper strokes wash mud clean!
+		sim.wash_windscreen_for(0, 1.4)
+		for _s in 160:
+			sim.step_exact_substeps(66)
+		var mud_after_wash: float = mud_mean.call()
+		check(mud_after_wash < mud_after_dry * 0.30,
+			"Washer fluid lets wipers wash mud clean (dry=%.3f -> washed=%.3f)" % [mud_after_dry, mud_after_wash])
+	else:
+		print("INFO skipped mud smear assertion (mud=%.3f)" % mud_dirty)
+
+	# ------------------------------------------------------------------
 	# 3. BRAKE HEATING, FADE, DISC GLOW & WATER QUENCH STEAM
 	# ------------------------------------------------------------------
 	sim.set_paused(false)
