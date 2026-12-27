@@ -2240,6 +2240,9 @@ func _update_all_vehicle_visuals() -> void:
 		var beam_mi: MeshInstance3D = s["beam_mesh_inst"]
 		if sim_node.has_flexbodies_for(i):
 			sim_node.update_flexbody_visuals_for(i, s["flex_instances"], s["tire_instances"], s["rim_instances"], s["prop_instances"])
+		var sv: Dictionary = s.get("suspension_visuals", {})
+		if not sv.is_empty():
+			preload("res://scripts/main/SuspensionVisuals.gd").update_for_slot(sim_node, i, sv)
 		var show_grab_wire := node_grab_mode and node_grab_mesh_visible and (app_state == AppState.PLAYING) and (not photo_mode_active)
 		beam_mi.visible = (overlay_mode != 2 and i == active_idx) or show_grab_wire
 		if beam_mi.visible:

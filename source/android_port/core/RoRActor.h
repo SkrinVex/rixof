@@ -1284,6 +1284,9 @@ private:
     void CalcTruckEngine(bool doUpdate);
     float m_step_dt = PHYSICS_DT;
     bool  m_step_limits_dirty = true; // recompute per-node beam stability limits on next SetPhysicsStep()
+    bool  m_wheel_connectivity_dirty = false; // BFS check wheel<->chassis reachability when a beam breaks
+    void  UpdateWheelConnectivity();
+    void  CutVirtualBeamsForWheel(int wheelIdx);
     bool ar_rigid_chassis = false;
     bool m_rigid_active = false;
     bool m_rigid_partition_built = false;

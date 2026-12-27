@@ -45,6 +45,7 @@ inline bool IsSparkingGround(const ground_model_t* gm)
 void Actor::RecalculateNodeMasses()
 {
     m_step_limits_dirty = true;
+    m_wheel_connectivity_dirty = false;
     ar_masscount = 0;
     for (int i = 0; i < ar_num_nodes; i++)
     {
@@ -1599,6 +1600,108 @@ void Actor::CalcMudWheels(Collisions* collisions)
     }
 }
 
+void Actor::CutVirtualBeamsForWheel(int wheelIdx)
+{
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels || ar_num_nodes <= 0)
+        return;
+    const wheel_t& w = ar_wheels[wheelIdx];
+    std::vector<uint8_t> inWheel(static_cast<size_t>(ar_num_nodes), 0);
+    if (w.wh_axis_node_0 && w.wh_axis_node_0->pos >= 0 && w.wh_axis_node_0->pos < ar_num_nodes)
+        inWheel[static_cast<size_t>(w.wh_axis_node_0->pos)] = 1;
+    if (w.wh_axis_node_1 && w.wh_axis_node_1->pos >= 0 && w.wh_axis_node_1->pos < ar_num_nodes)
+        inWheel[static_cast<size_t>(w.wh_axis_node_1->pos)] = 1;
+    for (int j = 0; j < w.wh_num_nodes; ++j)
+    {
+        if (w.wh_nodes[j] && w.wh_nodes[j]->pos >= 0 && w.wh_nodes[j]->pos < ar_num_nodes)
+            inWheel[static_cast<size_t>(w.wh_nodes[j]->pos)] = 1;
+    }
+    for (int j = 0; j < w.wh_num_rim_nodes; ++j)
+    {
+        if (w.wh_rim_nodes[j] && w.wh_rim_nodes[j]->pos >= 0 && w.wh_rim_nodes[j]->pos < ar_num_nodes)
+            inWheel[static_cast<size_t>(w.wh_rim_nodes[j]->pos)] = 1;
+    }
+    for (int bi = 0; bi < ar_num_beams; ++bi)
+    {
+        beam_t& b = ar_beams[bi];
+        if (b.bm_disabled || b.bm_type != BEAM_VIRTUAL || !b.p1 || !b.p2)
+            continue;
+        const int i1 = b.p1->pos;
+        const int i2 = b.p2->pos;
+        if (i1 < 0 || i1 >= ar_num_nodes || i2 < 0 || i2 >= ar_num_nodes)
+            continue;
+        if (inWheel[static_cast<size_t>(i1)] != inWheel[static_cast<size_t>(i2)])
+        {
+            b.bm_broken = true;
+            b.bm_disabled = true;
+        }
+    }
+}
+
+void Actor::UpdateWheelConnectivity()
+{
+    m_wheel_connectivity_dirty = false;
+    if (ar_num_wheels <= 0 || ar_num_nodes < 4 || ar_num_beams <= 0)
+        return;
+
+    // Pick a solid chassis root node (camera ref node, fallback 0)
+    int root = (ar_main_camera_node_pos >= 0 && ar_main_camera_node_pos < ar_num_nodes)
+        ? ar_main_camera_node_pos : 0;
+
+    // Build lightweight adjacency over active non-virtual beams and BFS from chassis root.
+    // Runs ONLY on the rare physics tick a beam breaks (zero steady-state overhead).
+    std::vector<std::vector<int>> adj(static_cast<size_t>(ar_num_nodes));
+    for (int bi = 0; bi < ar_num_beams; ++bi)
+    {
+        const beam_t& b = ar_beams[bi];
+        if (b.bm_disabled || b.bm_broken || b.bm_type == BEAM_VIRTUAL || !b.p1 || !b.p2)
+            continue;
+        const int u = b.p1->pos;
+        const int v = b.p2->pos;
+        if (u >= 0 && u < ar_num_nodes && v >= 0 && v < ar_num_nodes && u != v)
+        {
+            adj[static_cast<size_t>(u)].push_back(v);
+            adj[static_cast<size_t>(v)].push_back(u);
+        }
+    }
+    // If the chosen camera node is isolated (e.g. snapped roof camera), fall back to node 0
+    if (adj[static_cast<size_t>(root)].empty() && root != 0 && !adj[0].empty())
+        root = 0;
+
+    std::vector<uint8_t> visited(static_cast<size_t>(ar_num_nodes), 0);
+    std::vector<int> queue;
+    queue.reserve(static_cast<size_t>(ar_num_nodes));
+    visited[static_cast<size_t>(root)] = 1;
+    queue.push_back(root);
+    for (size_t head = 0; head < queue.size(); ++head)
+    {
+        const int cur = queue[head];
+        for (int nxt : adj[static_cast<size_t>(cur)])
+        {
+            if (!visited[static_cast<size_t>(nxt)])
+            {
+                visited[static_cast<size_t>(nxt)] = 1;
+                queue.push_back(nxt);
+            }
+        }
+    }
+
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        wheel_t& w = ar_wheels[i];
+        if (w.wh_is_detached || !w.wh_axis_node_0 || !w.wh_axis_node_1)
+            continue;
+        const int n0 = w.wh_axis_node_0->pos;
+        const int n1 = w.wh_axis_node_1->pos;
+        if (n0 < 0 || n0 >= ar_num_nodes || n1 < 0 || n1 >= ar_num_nodes)
+            continue;
+        if (!visited[static_cast<size_t>(n0)] && !visited[static_cast<size_t>(n1)])
+        {
+            w.wh_is_detached = true;
+            CutVirtualBeamsForWheel(i);
+        }
+    }
+}
+
 void Actor::CalcWheels(bool doUpdate, int num_steps)
 {
     tc_timer += m_step_dt;
@@ -1632,6 +1735,9 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         Vector3 axisRaw = ar_wheels[i].wh_axis_node_1->RelPosition - ar_wheels[i].wh_axis_node_0->RelPosition;
         float axisLen = axisRaw.length();
 
+        if (m_wheel_connectivity_dirty)
+            UpdateWheelConnectivity();
+
         // Detect physically sheared hub / torn axle half-shaft (mod vehicles without explicit detacher_group):
         // Compare live axis length against TRUE physical hub width (wh_phys_width, NOT normalized wh_width=1.0!)
         // so narrow flexbodywheels/wheels2 (< 0.42m wide) NEVER falsely detach!
@@ -1642,23 +1748,23 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         {
             hubSheared = true;
         }
-        if (!hubSheared && !ar_wheels[i].wh_is_detached &&
-            GetNumActiveConnectedBeams(ar_wheels[i].wh_axis_node_0->pos) <= 2 &&
-            GetNumActiveConnectedBeams(ar_wheels[i].wh_axis_node_1->pos) <= 2)
+        if (hubSheared && !ar_wheels[i].wh_is_detached)
         {
-            hubSheared = true;
-        }
-        if (hubSheared)
             ar_wheels[i].wh_is_detached = true;
+            CutVirtualBeamsForWheel(i);
+        }
 
         if (ar_wheels[i].wh_is_detached || axisLen < 0.04f)
         {
-            // Detached or sheared-hub wheel: cut engine torque & smoothly spin down rim nodes (Newton's 3rd Law)
+            // Detached or sheared-hub wheel: cut engine torque & let cleanly detached wheels roll freely!
             ar_wheels[i].wh_torque = 0.0f;
             ar_wheels[i].wh_last_torque = 0.0f;
             ar_wheels[i].wh_last_retorque = 0.0f;
-            ar_wheels[i].wh_speed *= 0.988f;
-            ar_wheels[i].wh_avg_speed *= 0.988f;
+            const bool crushedHub = ar_exploded || (axisLen < 0.04f) || (refHubWidth > 0.06f && axisLen < refHubWidth * 0.42f);
+            const float spinDamp = crushedHub ? 3.2f : 0.22f;
+            const float speedDecay = crushedHub ? 0.988f : 0.9992f;
+            ar_wheels[i].wh_speed *= speedDecay;
+            ar_wheels[i].wh_avg_speed *= speedDecay;
             if (axisLen >= 0.01f)
             {
                 const Vector3 dAxis = axisRaw / axisLen;
@@ -1672,7 +1778,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                     {
                         Vector3 dDir = dAxis.crossProduct(rad) * (1.0f / rl);
                         float vTan = (outer_node->Velocity - inner_node->Velocity).dotProduct(dDir);
-                        const Vector3 dampVec = dDir * (outer_node->mass * vTan * (3.2f / (1.0f + 3.2f * m_step_dt)));
+                        const Vector3 dampVec = dDir * (outer_node->mass * vTan * (spinDamp / (1.0f + spinDamp * m_step_dt)));
                         outer_node->Forces -= dampVec;
                         inner_node->Forces += dampVec;
                     }
@@ -2805,6 +2911,7 @@ void Actor::CalcBeams(bool trigger_hooks)
                         {
                             b.bm_broken = true;
                             b.bm_disabled = true;
+                            m_wheel_connectivity_dirty = true;
                         }
                     }
                 }
@@ -2954,6 +3061,7 @@ void Actor::CalcBeams(bool trigger_hooks)
                     slen = 0.0f;
                     b.bm_broken = true;
                     b.bm_disabled = true;
+                    m_wheel_connectivity_dirty = true;
                     p1->nd_damaged = true;
                     p2->nd_damaged = true;
 
@@ -2970,7 +3078,10 @@ void Actor::CalcBeams(bool trigger_hooks)
                         for (const wheeldetacher_t& wd : ar_wheeldetachers)
                         {
                             if (wd.wd_detacher_group == b.detacher_group)
+                            {
                                 ar_wheels[wd.wd_wheel_id].wh_is_detached = true;
+                                CutVirtualBeamsForWheel(wd.wd_wheel_id);
+                            }
                         }
                     }
                 }

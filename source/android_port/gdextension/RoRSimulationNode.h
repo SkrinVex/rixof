@@ -498,6 +498,8 @@ public:
     int     get_last_substep_count() const;
     Dictionary get_telemetry_dict() const;
     Dictionary get_chassis_telemetry_for(int actor_idx) const;
+    Dictionary get_suspension_rig_for(int actor_idx) const;
+    Dictionary get_suspension_live_for(int actor_idx, const PackedInt32Array& node_ids, const PackedInt32Array& beam_ids);
     Dictionary get_damage_zones() const;
 
 private:

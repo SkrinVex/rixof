@@ -1200,6 +1200,7 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				break
 	_apply_vehicle_material_quality(slot)
 	slot["base_paint_color"] = base_paint_col
+	slot["suspension_visuals"] = preload("res://scripts/main/SuspensionVisuals.gd").build_for_slot(main.sim_node, actor_idx, root_n, entry)
 	main.car_parts.apply_to(actor_idx, slot)
 	main._dirt.survey(actor_idx, slot)
 	main.plates.hide_old(slot)
