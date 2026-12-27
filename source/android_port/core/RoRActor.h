@@ -187,7 +187,8 @@ public:
         int front = 0, rear = 1;                    // wheel indices
         float maxLean = 0.785f, wheelbase = 1.3f, axleSign = 1.0f;
         float topple = 40.0f;                       // how fast it tips over: height of the mass / radius of gyration^2
-        float steerMax = 0.5f;                      // angle of the front wheel at full lock, rad
+        float steerMax = 0.60f;                     // angle of the front wheel at full lock, rad
+        float baseSteerMax = 0.60f;                 // initial steerMax for clean SoftReset
         float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f, slowYaw = 0.0f;
         float hold = 0.785f;                        // the lean the ground has carried lately
         bool lite = false;                          // LITE body: the push of the ground does not roll it, only the rider does
@@ -1066,6 +1067,10 @@ public:
     int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
     bool                            ar_fog_lights_on = false;
     bool                            ar_beacons_on = false;
+    mutable bool                    ar_light_caps_cached = false;
+    mutable bool                    ar_has_fog_lights_cached = false;
+    mutable bool                    ar_has_beacons_cached = false;
+    mutable bool                    ar_has_main_f_cached = false;
     float                           ar_beacon_timer = 0.0f;
     int                             ar_blinker_mode = 0; // 0=OFF, 1=LEFT, 2=RIGHT, 3=HAZARDS
     float                           ar_blinker_timer = 0.0f;
@@ -1174,6 +1179,8 @@ public:
 
     // BeamNG-style engine thermodynamics, cooling pressure, residual heat soak, oil pressure, seizure & realistic fire
     float                      ar_engine_temp_c = 82.0f;
+    float                      ar_ambient_temp_c = 22.0f;    // live outdoor air temperature synced from RoRWorld::Weather
+    void                       CoolEngineToAmbient();
     float                      ar_residual_heat = 0.0f;      // 0..1 stored block heat released after engine off
     float                      ar_coolant_pressure = 0.0f;   // 0..1.5 water pump + thermal pressure (decays smoothly on stop)
     float                      ar_coolant_leak_flow = 0.0f;  // 0..1 actual physical outflow driving level drain & visual jet

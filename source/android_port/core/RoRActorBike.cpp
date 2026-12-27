@@ -24,7 +24,7 @@ using namespace RoR;
 namespace
 {
 constexpr float DEG = 0.01745329f;
-constexpr float RIDER = 45.0f;          // the most a moving rider can do, rad/s^2
+constexpr float RIDER = 52.0f;          // the most a moving rider can do, rad/s^2
 constexpr float FEET = 34.0f;           // on two feet at walking pace
 constexpr float FALLEN = 68.0f * DEG;   // past this lean nobody holds a bike
 }
@@ -61,6 +61,8 @@ void Actor::SetupBike(float maxLeanDeg, int headLow, int headHigh)
         low = std::min(low, hub(w).y - ar_wheels[w].wh_radius);
     m_bike.topple = (cm.y - low) / std::max(inertia / std::max(mass, 1.0f), 0.02f);
     m_bike.hold = m_bike.maxLean;
+    m_bike.steerMax = 0.60f;
+    m_bike.baseSteerMax = 0.60f;
     m_bike.on = true;
 
     if (headLow < 0 || headHigh < 0 || headLow == headHigh || headLow >= ar_num_nodes || headHigh >= ar_num_nodes) return;
@@ -167,53 +169,59 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
         // Slow: the lean belongs to the turn the front wheel makes. Fast: the front wheel belongs to the lean.
         const float turn = std::atan(v * v * std::tan(b.steerMax) / (b.wheelbase * g));
         // The rider feels the rear tyre begin to slide and leans no deeper than this ground can carry.
-        over = v > 5.0f ? std::fabs(slide) / std::max(3.0f * DEG, 1.0f / v) : 0.0f;
-        if (over > 1.0f) b.hold = std::max(20.0f * DEG, b.hold - std::min(over, 4.0f) * 45.0f * DEG * dt);
-        else b.hold = std::min(b.maxLean, b.hold + 15.0f * DEG * dt);
-        b.hold = std::min(b.hold, b.maxLean * (b.lite ? 0.62f : 1.0f) * (1.0f - 0.15f * Math::Clamp((v - 14.0f) / 5.0f, 0.0f, 1.0f)));
+        over = v > 5.0f ? std::fabs(slide) / std::max(7.0f * DEG, 1.4f / v) : 0.0f;
+        if (over > 1.0f) b.hold = std::max(33.0f * DEG, b.hold - std::min(over, 2.5f) * 20.0f * DEG * dt);
+        else b.hold = std::min(b.maxLean, b.hold + 18.0f * DEG * dt);
+        const float cruiseCap = std::min(b.maxLean, 46.0f * DEG);
+        b.hold = std::min(b.hold, cruiseCap * (b.lite ? 0.82f : 1.0f) * (1.0f - 0.10f * Math::Clamp((v - 20.0f) / 16.0f, 0.0f, 1.0f)));
         want = input * std::min(b.hold, turn);
     }
-    // The faster the wheels spin, the slower the bike goes over.
-    const float rate = (b.lifting ? 70.0f : 170.0f - 100.0f * Math::Clamp((v - 10.0f) / 14.0f, 0.0f, 1.0f)) * DEG * dt;
+    // Smooth, confident lean rate across the whole speed range (crisp lane changes even at 120+ km/h).
+    const float rate = (b.lifting ? 75.0f : 165.0f - 55.0f * Math::Clamp((v - 10.0f) / 22.0f, 0.0f, 1.0f)) * DEG * dt;
     b.target += Math::Clamp(want - b.target, -rate, rate);
 
-    // To lean, the front wheel first turns the other way, so that the ground pushes the wheels out from under the
-    // bike. In a steady turn the push of the ground holds the lean; `trim` slowly makes up for the slip of the tyres.
-    // Hardly any quick answer to the yaw rate: fork and tyres give, the bike yaws a moment after the bars, and bars that
-    // chase it begin to swing by themselves. The LITE body is stiff and can have it.
+    // At speed the front wheel tracks the kinematic equilibrium angle for the bike's actual lean, so the
+    // rider's roll couple initiates turns monotonically in the commanded direction with zero wrong-way
+    // countersteer lock or trim windup even at 120-150 km/h.
     const float sinLean = std::sin(lean), cosLean = std::max(0.35f, std::cos(lean));
     // A wide tyre rolls onto its edge in the lean and rights the bike a little: `deeper` makes up for it.
     const float miss = b.target - lean;
     if (v < 3.0f || !grounded || b.lifting || b.lite) b.deeper = 0.0f;
-    else if (over < 1.0f || b.deeper * miss < 0.0f) b.deeper = Math::Clamp(b.deeper + 6.0f * miss * dt, -14.0f, 14.0f);
-    const float wantAccel = Math::Clamp(19.6f * miss - 4.9f * leanRate + b.deeper, -22.0f, 22.0f);
+    else if (b.deeper * miss < 0.0f) b.deeper += (0.0f - b.deeper) * std::min(1.0f, 10.0f * dt);
+    else if (over < 1.0f) b.deeper = Math::Clamp(b.deeper + 4.0f * miss * dt, -8.0f, 8.0f);
     const float fast = b.lifting ? 0.0f : Math::Clamp((v - 1.5f) / 2.5f, 0.0f, 1.0f);
     float steer = input * b.steerMax * (1.0f - fast);
     if (fast > 0.0f && speed > 0.0f)
     {
-        const float byWheel = b.lite ? 0.0f : 0.8f * wantAccel * Math::Clamp((v - 3.0f) / 6.0f, 0.0f, 1.0f);
-        const float turnRate = Math::Clamp((g * sinLean - byWheel / b.topple) / (v * cosLean), -2.5f, 2.5f);
+        // Equilibrium turn rate for the bike's current lean angle (never turns opposite to the commanded lean).
+        const float steerLean = lean + Math::Clamp(miss, -10.0f * DEG, 10.0f * DEG) * 0.18f;
+        const float turnRate = Math::Clamp((g * std::sin(steerLean)) / (v * std::max(0.35f, std::cos(steerLean))), -2.5f, 2.5f);
         const float gain = b.wheelbase / v;
-        if (grounded) b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * (b.lite ? 0.8f : 0.06f) * dt, -0.12f, 0.12f);
-        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * (b.lite ? 3.0f : 0.1f) * (0.3f * gain + 0.02f) + b.trim) * fast;
+        // Speed-scaled trim cap (inversely proportional to v^2, matching kinematic steer scaling) + clean decay on straight/reversal.
+        const float maxTrim = std::min(0.08f, 2.2f * b.wheelbase / std::max(v * v, 16.0f));
+        if (!grounded || std::fabs(input) < 0.05f || b.trim * b.target < 0.0f)
+            b.trim += (0.0f - b.trim) * std::min(1.0f, 6.0f * dt);
+        else if (std::fabs(miss) < 8.0f * DEG)
+            b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * (b.lite ? 0.5f : 0.08f) * dt, -maxTrim, maxTrim);
+        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * (b.lite ? 2.2f : 0.14f) * (0.3f * gain + 0.015f) + b.trim) * fast;
     }
     else
         b.trim = 0.0f;
     steer = Math::Clamp(steer / b.steerMax, -1.0f, 1.0f);
-    const float steerStep = 6.0f * dt;
+    const float steerStep = 7.0f * dt;
     b.steer += Math::Clamp(steer - b.steer, -steerStep, steerStep);
 
     // The rider's weight; the feet when the bike stands.
     const float feet = 1.0f - Math::Clamp((v - 1.0f) / 3.0f, 0.0f, 1.0f);
-    // At speed the couple is small next to the push of the ground.
-    float limit = RIDER * (1.0f - 0.6f * Math::Clamp((v - 13.0f) / 8.0f, 0.0f, 1.0f));
+    // Keep strong, predictable roll authority up through highway speeds.
+    float limit = RIDER * (1.0f - 0.15f * Math::Clamp((v - 18.0f) / 22.0f, 0.0f, 1.0f));
     limit += (FEET - limit) * feet;
     if (b.lifting) limit = 75.0f;
     else if (b.lite) limit = 60.0f;
     // The tail may twitch, the rider does not answer to every twitch.
     b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * (b.lite ? 6.0f : 15.0f));
     const float fall = grounded ? b.topple * (g * sinLean - speed * b.slowYaw * cosLean) : 0.0f;
-    leanAccel = Math::Clamp((b.lite ? 75.0f : 110.0f) * (b.target - lean) - (b.lite ? 15.0f : 19.0f) * leanRate - fall, -limit, limit);
+    leanAccel = Math::Clamp((b.lite ? 80.0f : 115.0f) * (b.target - lean) - (b.lite ? 18.0f : 30.0f) * leanRate - fall + b.deeper, -limit, limit);
 }
 
 void Actor::UpdateBike()
@@ -258,7 +266,7 @@ void Actor::UpdateBike()
     }
     for (const auto* w : {&wf, &wr})
         for (int j = 0; j < w->wh_num_nodes && !grounded; ++j)
-            grounded = w->wh_nodes[j]->nd_has_ground_contact;
+            grounded = w->wh_nodes[j]->nd_has_ground_contact || w->wh_nodes[j]->nd_has_mesh_contact;
     b.air = grounded ? 0.0f : b.air + m_step_dt;
     b.leanRate = spin / std::max(inertia, 0.01f);
     // The axle shakes in its bushes, the whole bike does not: its roll rate, held to the axle in the long run.
@@ -271,23 +279,24 @@ void Actor::UpdateBike()
     b.yawRate += (yaw - b.yawRate) * std::min(1.0f, m_step_dt * 7.0f);
     const float slide = std::fabs(speed) > 3.0f ? std::atan((vel(wr).dotProduct(right) - b.leanRate * wr.wh_radius * up.y) / std::fabs(speed)) : 0.0f;
 
-    // How far the front wheel really turns, learnt from the bike itself.
-    if (std::fabs(b.steer) > 0.08f && std::fabs(b.lean) < 0.7f)
+    // How far the front wheel really turns, learnt cleanly at low speed where steering angles are large.
+    if (std::fabs(b.steer) > 0.18f && std::fabs(b.lean) < 0.55f && std::fabs(speed) < 12.0f)
     {
         const Vector3 axle = (wf.wh_axis_node_1->RelPosition - wf.wh_axis_node_0->RelPosition).normalisedCopy();
         const float angle = std::fabs(std::asin(Math::Clamp(axle.dotProduct(f), -1.0f, 1.0f))) / std::fabs(b.steer);
-        if (angle > 0.15f && angle < 1.0f) b.steerMax += (angle - b.steerMax) * std::min(1.0f, m_step_dt * 2.0f);
+        if (angle > 0.25f && angle < 0.95f) b.steerMax += (angle - b.steerMax) * std::min(1.0f, m_step_dt * 2.0f);
     }
 
     float accel = 0.0f;
     b.lite = false;
     BikeRider(b.lean, b.leanRate, speed, b.yawRate, slide, b.air < 0.05f, accel);
-    // The rider pushes the bike round with the hips and does not wait until the lean has built up: without it the first 20
-    // degrees of a turn took a second. Straight on the same push keeps the bike on its line when it hits a kerb.
+    // Match yaw rate to actual lean (+ gentle capped lead toward target) so turn-in is crisp
+    // without generating premature outward centrifugal roll torque that fights the lean.
     if (b.air < 0.05f && speed > 3.0f && !b.fallen && !b.lifting)
     {
-        const float wanted = Math::Clamp(9.81f * std::tan(b.target) / speed, -2.5f, 2.5f);
-        const float turn = Math::Clamp(14.0f * (wanted - b.yawRate), -25.0f, 25.0f) * std::min(1.0f, (speed - 3.0f) / 3.0f);
+        const float leadLean = b.lean + Math::Clamp(b.target - b.lean, -12.0f * DEG, 12.0f * DEG) * 0.28f;
+        const float wanted = Math::Clamp(9.81f * std::tan(leadLean) / speed, -2.5f, 2.5f);
+        const float turn = Math::Clamp(14.0f * (wanted - b.yawRate), -22.0f, 22.0f) * std::min(1.0f, (speed - 3.0f) / 3.0f);
         for (int i = 0; i < ar_num_nodes; ++i)
             ar_nodes[i].Forces -= Vector3::UNIT_Y.crossProduct(ar_nodes[i].RelPosition - cm) * (ar_nodes[i].mass * turn);
     }

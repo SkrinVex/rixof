@@ -70,7 +70,9 @@ void vertex() {
 	// Towards the eye by a hair: the same place on the screen, but safely on top of the panel.
 	vec3 eye = CAMERA_POSITION_WORLD - wp;
 	float far = length(eye);
-	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp + eye / max(far, 0.01) * min(0.0015 + 0.00025 * far, 0.3 * far), 1.0)).xyz;
+	vec3 w_off = eye / max(far, 0.01) * min(0.0015 + 0.00025 * far, 0.3 * far);
+	mat3 mb = mat3(MODEL_MATRIX);
+	VERTEX += vec3(dot(mb[0], w_off) / max(dot(mb[0], mb[0]), 1e-6), dot(mb[1], w_off) / max(dot(mb[1], mb[1]), 1e-6), dot(mb[2], w_off) / max(dot(mb[2], mb[2]), 1e-6));
 }
 
 vec4 look(sampler2D tex, vec3 p, vec3 w, float scale) {
@@ -221,23 +223,27 @@ void fragment() {
 	vec3 fine = look(mud_detail, p, w, 2.1).rgb;
 	float rank = clamp((broad.b * 0.55 + fine.b * 0.45 - 0.22) * 1.9, 0.0, 1.0);
 
-	float mud_on = smoothstep(rank - 0.10, rank + 0.10, d.r * 1.22 - 0.10);
-	// Single drops ahead of the clumps.
+	float mud_on = (d.r > 0.005) ? smoothstep(rank - 0.10, rank + 0.10, d.r * 1.22 - 0.10) : 0.0;
+	// Single drops ahead of the clumps (gated per-channel so snow-only never hashes mud & vice versa!).
 	vec2 some = d * (1.0 - 0.6 * d);
-	vec2 spots = vec2(drops(q * 9.0, some.r + 0.02), drops(q * 9.0 + 41.0, some.g));
+	float spot_r = (d.r > 0.005) ? drops(q * 9.0, some.r + 0.02) : 0.0;
+	float spot_g = (d.g > 0.005) ? drops(q * 9.0 + 41.0, some.g) : 0.0;
 #ifdef RICH
-	spots = max(spots, vec2(drops(q * 21.0 + 17.0, some.r * 1.5), drops(q * 21.0 + 73.0, some.g)));
+	if (d.r > 0.005) spot_r = max(spot_r, drops(q * 21.0 + 17.0, some.r * 1.5));
+	if (d.g > 0.005) spot_g = max(spot_g, drops(q * 21.0 + 73.0, some.g));
 #endif
-	mud_on = max(mud_on, spots.r * smoothstep(0.02, 0.10, d.r));
+	mud_on = max(mud_on, spot_r * smoothstep(0.02, 0.10, d.r));
 	float film = 0.62 * smoothstep(0.0, 0.7, d.r) * (0.75 + 0.5 * fine.b);
 	float up = clamp(wn.y, 0.0, 1.0);
-	float snow_on = smoothstep(rank - 0.14, rank + 0.14, d.g * (1.15 + 0.35 * up) - 0.12);
-	snow_on = max(snow_on, spots.g);
+	float snow_on = (d.g > 0.005) ? max(smoothstep(rank - 0.14, rank + 0.14, d.g * (1.15 + 0.35 * up) - 0.12), spot_g) : 0.0;
 	float frost = 0.40 * smoothstep(0.0, 0.8, d.g);
 
-	vec3 mud = look(mud_albedo, p, w, 0.7).rgb * vec3(0.92, 0.75, 0.60);
-	mud = mix(mud * 1.45, mud * (0.55 + 0.75 * fine.b), mud_on);           // a thin film dries light
-	mud *= 1.0 - 0.15 * smoothstep(0.0, 0.5, wet);
+	vec3 mud = vec3(0.0);
+	if (d.r > 0.005) {
+		mud = look(mud_albedo, p, w, 0.7).rgb * vec3(0.92, 0.75, 0.60);
+		mud = mix(mud * 1.45, mud * (0.55 + 0.75 * fine.b), mud_on);           // a thin film dries light
+		mud *= 1.0 - 0.15 * smoothstep(0.0, 0.5, wet);
+	}
 	mud_a = max(film, mud_on * 0.98);
 	float snow_a = max(frost, snow_on * 0.98);
 	a = 1.0 - (1.0 - mud_a) * (1.0 - snow_a);

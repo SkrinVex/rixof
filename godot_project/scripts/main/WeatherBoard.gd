@@ -16,6 +16,8 @@ var _btns := {}
 var _compass: Compass
 var _hour: HSlider
 var _hour_text: Label
+var _temp: HSlider
+var _temp_text: Label
 var _state: Label
 var _syncing := false
 
@@ -87,6 +89,23 @@ func setup(game: Main, two_columns: bool) -> void:
 	_compass.tooltip_text = Loc.t("Where the wind blows, seen from the camera. Drag the arrow.", "Куда дует ветер, если смотреть от камеры. Поверните стрелку.")
 	wind.add_child(_compass)
 
+	# Air temperature (-35 .. +35 C): drives realistic winter cold starts & exhaust condensation
+	var temp_row := HBoxContainer.new()
+	temp_row.name = "Row_temp"
+	temp_row.add_theme_constant_override("separation", 10)
+	temp_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(temp_row)
+	temp_row.add_child(_caption(Loc.t("AIR TEMP", "ВОЗДУХ")))
+	_temp = _bar(Weather.MIN_TEMP_C, Weather.MAX_TEMP_C, 1.0)
+	_temp.name = "AirTemp"
+	_temp.value_changed.connect(func(v: float) -> void:
+		if not _syncing:
+			weather.set_temp_c(v)
+			_update_temp_label(v))
+	temp_row.add_child(_temp)
+	_temp_text = _value()
+	temp_row.add_child(_temp_text)
+
 	var time := HBoxContainer.new()
 	time.add_theme_constant_override("separation", 10)
 	left.add_child(time)
@@ -151,6 +170,9 @@ func refresh() -> void:
 	_compass.queue_redraw()
 	_hour.value = main.time_hours
 	_hour_text.text = main.LIGHTING.format_clock(main.time_hours)
+	if _temp != null:
+		_temp.value = weather.temp_c
+		_update_temp_label(weather.temp_c)
 	_btns.Summer.text = Loc.t("SUMMER", "ЛЕТО")
 	_btns.Winter.text = Loc.t("WINTER", "ЗИМА")
 	_btns.Changing.text = Loc.t("CHANGES BY ITSELF", "МЕНЯЕТСЯ САМА")
@@ -177,6 +199,15 @@ func _reading(key: String) -> String:
 	return "%d%%" % roundi(v * 100.0) if v > 0.0 else Loc.t("no", "нет")
 
 
+func _update_temp_label(v: float) -> void:
+	if _temp_text == null:
+		return
+	var iv := roundi(v)
+	_temp_text.text = ("%+d°C" % iv) if iv != 0 else "0°C"
+	var col := Color(0.56, 0.84, 1.0) if iv <= -5 else (Color(0.74, 0.90, 1.0) if iv <= 0 else (Color(1.0, 0.72, 0.42) if iv >= 25 else RixofUI.COL_TEXT_MUTED))
+	_temp_text.add_theme_color_override("font_color", col)
+
+
 ## What the road is like now and what to expect of it.
 func _show_state() -> void:
 	var t := ""
@@ -192,6 +223,11 @@ func _show_state() -> void:
 			t += " " + Loc.t("The rain washes the mud off the cars.", "Дождь смывает грязь с машин.")
 	else:
 		t = Loc.t("The road is dry.", "Дорога сухая.")
+	var tc := roundi(weather.now_temp_c)
+	if tc <= -15:
+		t += " " + Loc.t("Severe frost (%d°C): heavy cold start.", "Сильный мороз (%d°C): тяжёлый холодный запуск.") % tc
+	elif tc <= 0:
+		t += " " + Loc.t("Freezing (%d°C): cold start takes longer.", "Мороз (%d°C): холодный запуск дольше обычного.") % tc
 	if _state.text != t:
 		_state.text = t
 

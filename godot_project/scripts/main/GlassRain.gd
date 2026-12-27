@@ -38,7 +38,9 @@ void vertex() {
 	v_n = mat3(to_car) * normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 eye = CAMERA_POSITION_WORLD - wp;
 	float far = length(eye);
-	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp + eye / max(far, 0.01) * min(0.0011 + 0.0002 * far, 0.3 * far), 1.0)).xyz;
+	vec3 w_off = eye / max(far, 0.01) * min(0.0011 + 0.0002 * far, 0.3 * far);
+	mat3 mb = mat3(MODEL_MATRIX);
+	VERTEX += vec3(dot(mb[0], w_off) / max(dot(mb[0], mb[0]), 1e-6), dot(mb[1], w_off) / max(dot(mb[1], mb[1]), 1e-6), dot(mb[2], w_off) / max(dot(mb[2], mb[2]), 1e-6));
 }
 
 vec3 luck(vec2 c) {
@@ -179,15 +181,19 @@ void fragment() {
 	float rough = 0.06;
 
 #ifdef PANE
-	if (on_pane) {
+	if (on_pane && (d.a > 0.01 || d.g > 0.01 || d.b > 0.01)) {
 		vec3 rub = texture(detail, m * 2.1).rgb;
-		vec3 broad = texture(detail, m * vec2(0.55, 0.38)).rgb;
-		// Strokes of the blade
+		vec3 broad = (d.g > 0.01 || d.b > 0.01) ? texture(detail, m * vec2(0.55, 0.38)).rgb : vec3(0.5);
+		// Strokes of the blade (only needed when film or mud is present)
 		float stroke = 0.5;
-		for (int i = 0; i < 4; i++) {
-			vec2 q = m - wiper[i].xy;
-			float r = length(q);
-			if (wiper[i].w > 0.0 && r > wiper[i].z && r < wiper[i].w) stroke = texture(detail, vec2(r * 9.0, 0.37 + float(i) * 0.21 + atan(q.y, q.x) * 0.03)).b;
+		if (d.a > 0.01 || d.g > 0.01) {
+			for (int i = 0; i < 4; i++) {
+				if (wiper[i].w > 0.0) {
+					vec2 q = m - wiper[i].xy;
+					float r2 = dot(q, q);
+					if (r2 > wiper[i].z * wiper[i].z && r2 < wiper[i].w * wiper[i].w) stroke = texture(detail, vec2(sqrt(r2) * 9.0, 0.37 + float(i) * 0.21 + atan(q.y, q.x) * 0.03)).b;
+				}
+			}
 		}
 		if (d.a > 0.01) {
 			float film = d.a * (0.05 + 0.24 * smoothstep(0.35, 0.8, stroke)) + 0.34 * smoothstep(0.75, 1.0, d.a) * smoothstep(0.35, 0.75, rub.b);

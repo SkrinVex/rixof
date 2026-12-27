@@ -498,6 +498,30 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var rpm_r: float = float(em.get("rpm_ratio", 0.2))
 					var thr: float = float(em.get("throttle", 0.0))
 					var is_diesel: bool = bool(em.get("is_diesel", false))
+					var eng_t: float = float(em.get("engine_temp_c", 82.0))
+					var amb_t: float = float(em.get("ambient_temp_c", 22.0))
+					var cranking: bool = bool(em.get("cranking", false))
+					var cough: float = float(em.get("cough", 0.0))
+					var misfire: float = float(em.get("misfire", 0.0))
+					if cranking:
+						# Cold cranking: puff raw white-gray unburnt fuel vapor on compression coughs!
+						if cough < 0.14 and randf() > 0.28:
+							continue
+						var c_col := Color(0.70, 0.74, 0.80, 1.0) if not is_diesel else Color(0.50, 0.53, 0.58, 1.0)
+						var c_alpha := clampf(0.18 + cough * 0.42, 0.18, 0.56)
+						_spawn_exhaust_puff(e_pos, e_dir * (1.2 + cough * 2.2) + Vector3(0.0, 0.35, 0.0), c_alpha, max_smoke, c_col, false)
+						continue
+					# Cold-air white condensation steam plumes (heaviest below 0 C and while block is warming up!)
+					var cold_air := clampf((8.0 - amb_t) / 28.0, 0.0, 1.0)
+					var cold_block := clampf((65.0 - eng_t) / 80.0, 0.0, 1.0)
+					var cond_strength := cold_air * (0.42 + 0.58 * cold_block)
+					if cond_strength > 0.15:
+						var vapor_col := Color(0.92, 0.95, 0.99, 1.0)
+						if is_diesel and thr > 0.55:
+							vapor_col = vapor_col.lerp(Color(0.32, 0.34, 0.38, 1.0), 0.45)
+						var v_alpha := clampf(0.18 + cond_strength * 0.34 + thr * 0.16 + misfire * 0.18, 0.18, 0.62)
+						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + thr * 2.8 + rpm_r * 1.4) + Vector3(0.0, 0.45 + cond_strength * 0.45, 0.0), v_alpha, max_smoke, vapor_col, false)
+						continue
 					if not is_diesel and thr < 0.25 and randf() > 0.35:
 						continue
 					var soot_col := Color(0.16, 0.16, 0.17, 1.0) if is_diesel else Color(0.76, 0.78, 0.82, 1.0)

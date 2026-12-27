@@ -110,6 +110,23 @@ func run() -> void:
 			check(deepest > (8.0 if steer == 0.5 else 15.0) and r.worst < 60.0 and r.turned * steer > 3.0, label)
 			r = ride(2.5, v, 0.0)
 			check(absf(r.last) < 25.0 and r.worst < 60.0, "   comes back up (%.0f deg)" % r.last)
+	# High-speed (110 km/h) turning on BOTH terrain and mesh road slab, plus rapid L->R chicane:
+	# pressing LEFT must always lean & turn LEFT (never invert to RIGHT).
+	for on_mesh: bool in [false, true]:
+		for steer: float in [-1.0, 1.0]:
+			fresh()
+			if on_mesh:
+				sim.add_terrain_collision_box(Vector3(START.x, 0.0, START.z), Vector3.ZERO, Vector3(-1500, -1.0, -1500), Vector3(1500, 0.08, 1500), Vector3.ZERO, false, false, Vector3.ONE, "asphalt")
+			for i in 120:
+				if sim.get_speed_kmh() >= 108.0:
+					break
+				ride(0.2, 115.0, 0.0)
+			r = ride(2.5, 110.0, steer)
+			var hs_deepest: float = r.last * signf(steer)
+			var surf := "mesh" if on_mesh else "terrain"
+			check(hs_deepest > (20.0 if lite else 28.0) and r.worst < 60.0 and r.turned * steer > 18.0, "110 km/h (%s), steer %.1f: leans %.0f deg, turned %.0f" % [surf, steer, hs_deepest, r.turned])
+			var r_rev := ride(2.0, 110.0, -steer)
+			check(r_rev.last * signf(-steer) > (18.0 if lite else 24.0) and r_rev.turned * (-steer) > (4.5 if lite else 10.0), "   110 km/h (%s) chicane reversal: leans %.0f deg, turned %.0f" % [surf, r_rev.last * signf(-steer), r_rev.turned])
 	reach(50.0)
 	r = ride(2.0, 50, 1.0)
 	check(r.worst > (25.0 if lite else 35.0), "deep lean at 50 km/h (%.0f deg)" % r.worst)

@@ -60,16 +60,16 @@ float snow_mask(vec3 wn, vec3 wp, float road, float foliage, out float fine) {
 	float up = smoothstep(0.42, 0.80, wn.y + (big - 0.5) * 0.36 + (fine - 0.5) * 0.12);
 	// Leaves / needles are mostly crossed vertical cards: their normals say nothing about "top",
 	// so they get small clumps of snow everywhere, a little more on the upward-facing ones.
-	// The clump pattern is 3D (three projections averaged): a 2D one smeared into long diagonal
-	// streaks on the vertical cards. Far away, where it would shimmer, it evens out to a light
-	// dusting.
-	vec3 cp = wp * 0.32;
-	float clump = (texture(snow_noise, cp.xz).r + texture(snow_noise, cp.xy + vec2(0.31, 0.17)).r
-		+ texture(snow_noise, cp.zy + vec2(0.63, 0.41)).r) * (1.0 / 3.0);
-	float clump_cov = smoothstep(0.50, 0.58, clump + abs(wn.y) * 0.08);
-	float far_f = smoothstep(0.12, 0.45, length(fwidth(cp)));
-	clump_cov = mix(clump_cov, 0.38, far_f);
-	up = mix(up, max(up * 0.8, clump_cov), foliage);
+	// Skip all 3 triplanar fetches + fwidth on non-foliage (terrain, roads, buildings, cars)!
+	if (foliage > 0.001) {
+		vec3 cp = wp * 0.32;
+		float clump = (texture(snow_noise, cp.xz).r + texture(snow_noise, cp.xy + vec2(0.31, 0.17)).r
+			+ texture(snow_noise, cp.zy + vec2(0.63, 0.41)).r) * (1.0 / 3.0);
+		float clump_cov = smoothstep(0.50, 0.58, clump + abs(wn.y) * 0.08);
+		float far_f = smoothstep(0.12, 0.45, length(fwidth(cp)));
+		clump_cov = mix(clump_cov, 0.38, far_f);
+		up = mix(up, max(up * 0.8, clump_cov), foliage);
+	}
 	// Roads: rolled, dirty crust with the asphalt showing through in patches (wheel-worn), not a
 	// clean white sheet.
 	float worn = smoothstep(0.35, 0.70, big * 0.65 + fine * 0.55);
@@ -148,8 +148,13 @@ vec2 wet_rings(vec2 xz, float rain) {
 }
 
 vec3 wet_sky(vec3 n, vec3 eye, float rough) {
+	if (weather_low.w <= 0.001) {
+		return vec3(0.0);
+	}
 	vec3 to = reflect(-eye, n);
-	float f = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 5.0);
+	float om = 1.0 - clamp(dot(n, eye), 0.0, 1.0);
+	float om2 = om * om;
+	float f = 0.02 + 0.98 * (om2 * om2 * om);
 	return mix(weather_low.rgb, weather_top.rgb, sqrt(clamp(to.y, 0.0, 1.0))) * f * (1.0 - 0.7 * rough) * weather_low.w;
 }
 
@@ -170,12 +175,18 @@ float wet_ruts(vec2 xz, float amount, vec3 kind) {
 // hard: 1 = asphalt, concrete, stone. They shine and hold puddles; soil and grass only get darker.
 // murk: the colour of the brown water on a dirt road, and how much of it stands here; -1 = not such a road.
 void wet_look(vec3 cam, vec3 wp, float hard, vec4 murk, inout vec3 n, inout vec3 albedo, inout float rough, inout float spec, out vec3 glow) {
+	if (weather_ground.x <= 0.001 && weather_ground.y <= 0.001 && murk.a <= 0.0) {
+		glow = vec3(0.0);
+		return;
+	}
 	float up = smoothstep(0.15, 0.75, n.y);
 	float wet = weather_ground.x * mix(0.45, 1.0, up);
 	float flat_f = smoothstep(0.90, 0.97, n.y);
-	float pool = max(wet_patch(wp.xz, weather_ground.y) * mix(0.12, 1.0, hard) * step(murk.a, -0.5), murk.a) * flat_f;
-	float dist = length(cam - wp);
-	vec3 eye = (cam - wp) / max(dist, 0.001);
+	float p_in = (murk.a < -0.5 && weather_ground.y > 0.001 && flat_f > 0.001) ? wet_patch(wp.xz, weather_ground.y) * mix(0.12, 1.0, hard) : 0.0;
+	float pool = max(p_in, murk.a) * flat_f;
+	vec3 to_cam = cam - wp;
+	float dist = length(to_cam);
+	vec3 eye = to_cam / max(dist, 0.001);
 	albedo *= mix(1.0, mix(0.68, 0.64, hard), wet);
 	rough = mix(rough, mix(0.80, 0.34, hard), wet);
 	spec = mix(spec, mix(0.20, 0.50, hard), wet);
@@ -187,13 +198,22 @@ void wet_look(vec3 cam, vec3 wp, float hard, vec4 murk, inout vec3 n, inout vec3
 		vec2 s = wet_rings(wp.xz, weather_ground.w) * pool * (1.0 - smoothstep(3.0, 14.0, dist)) * 0.16;
 		n = normalize(n + vec3(s.x, 0.0, s.y));
 	}
-	glow = wet_sky(n, eye, rough) * max(pool, wet * hard * 0.45);
+	float sky_w = max(pool, wet * hard * 0.45);
+	glow = (sky_w > 0.001) ? wet_sky(n, eye, rough) * sky_w : vec3(0.0);
 }
 
 // Rain that froze: a clear dark sheet over the road, a shining crust on the snow beside it.
 void ice_look(vec3 cam, vec3 wp, float road, vec3 bare, inout vec3 n, inout vec3 albedo, inout float rough, inout float spec, out vec3 glow) {
-	vec3 eye = normalize(cam - wp);
+	if (weather_ground.z <= 0.001) {
+		glow = vec3(0.0);
+		return;
+	}
 	float ice = wet_patch(wp.xz, weather_ground.z) * max(smoothstep(0.90, 0.97, n.y), 0.35 * step(0.5, n.y));
+	if (ice <= 0.001) {
+		glow = vec3(0.0);
+		return;
+	}
+	vec3 eye = normalize(cam - wp);
 	float fine = texture(snow_noise, wp.xz * 0.21 + vec2(0.11, 0.53)).r;
 	float veins = smoothstep(0.035, 0.0, abs(texture(snow_noise, wp.xz * 0.09).r - 0.5)) * 0.35;
 	vec3 sheet = mix(bare * 0.55 + vec3(0.035, 0.055, 0.075), vec3(0.42, 0.50, 0.58), 0.20 + 0.35 * fine * fine + veins);

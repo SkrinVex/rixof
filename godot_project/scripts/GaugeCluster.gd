@@ -85,7 +85,7 @@ func set_indicators(brake_on: bool, signals: int, hl_mode: int = 0, fog_on: bool
 		_dirty = true
 
 func set_engine_vitals(temp_c: float, fuel: float, oil_low: bool, seized: bool, is_ice: bool = true) -> void:
-	var nt := clampf(temp_c, 20.0, 150.0)
+	var nt := clampf(temp_c, -40.0, 150.0)
 	var nf := clampf(fuel, 0.0, 1.0)
 	if absf(nt - engine_temp_c) > 0.15 or absf(nf - fuel_level) > 0.002 or oil_pressure_low != oil_low or engine_seized != seized or has_ice_engine != is_ice:
 		engine_temp_c = nt

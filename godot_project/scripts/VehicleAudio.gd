@@ -63,6 +63,7 @@ var _rate := 1.0             # slow motion drags every sound
 var _starter_mute_timer: float = 0.0
 var _engine_fade_in: float = 1.0
 var _pending_starter: bool = false
+var _cold_crank_phase: float = 0.0
 
 func _ready() -> void:
 	_setup_acoustics_bus()
@@ -752,6 +753,9 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	var gear := int(t.get("gear", 1))
 	var def_b := int(t.get("deformed_beams", 0))
 	var brk_b := int(t.get("broken_beams", 0))
+	var cold_factor := clampf(float(t.get("cold_factor", 0.0)), 0.0, 1.0)
+	var crank_cough := clampf(float(t.get("crank_cough", 0.0)), 0.0, 1.0)
+	var cold_misfire := clampf(float(t.get("cold_misfire", 0.0)), 0.0, 1.0)
 
 	# 0. Authentic RoR Turn Signal Relay Click (works whenever Battery Power is ON — even with engine OFF! Louder in cockpit FPV!)
 	if has_contact and blk_mode != 0:
@@ -768,15 +772,36 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 
 	# 1. Multi-layer RoR Engine audio (muted when engine is OFF or while starter is cranking!)
 	if not eng_running or starter_act or rpm < 120.0:
-		_stop_engine_players()
+		if starter_act and _starter_player != null and is_instance_valid(_starter_player):
+			_cold_crank_phase += delta * lerpf(15.0, 6.2, cold_factor) * ts
+			var chug := 1.0 + 0.11 * cold_factor * sin(_cold_crank_phase)
+			var spitch := clampf(lerpf(1.0, 0.56, pow(cold_factor, 1.1)) * chug * ts, 0.35, 1.25)
+			_starter_player.pitch_scale = spitch
+			if not _starter_player.playing:
+				_starter_player.play(0.0)
+		elif not starter_act and _starter_player != null and is_instance_valid(_starter_player) and _starter_player.playing and _starter_mute_timer <= 0.0:
+			_starter_player.stop()
+		# Cold-start compression coughs: brief low-RPM sputter burst on lowest engine layer!
+		if starter_act and crank_cough > 0.14 and not _engine_groups.is_empty():
+			var grp0: Dictionary = _engine_groups[0]
+			var ent0: Array = grp0.get("entries", [])
+			if not ent0.is_empty():
+				var ep0: Dictionary = ent0[0]
+				if not bool(ep0.get("is_silence", false)):
+					var p0: AudioStreamPlayer = ep0["player"]
+					_set_loop_player(p0, clampf(crank_cough * 0.42, 0.0, 0.45), clampf((0.46 + crank_cough * 0.24) * ts, 0.32, 0.95))
+		else:
+			_stop_engine_players()
 		_engine_fade_in = 0.0
-		if starter_act and _starter_player != null and is_instance_valid(_starter_player) and not _starter_player.playing:
-			_starter_player.play(0.0)
 	elif _starter_mute_timer > 0.0:
 		_starter_mute_timer = maxf(0.0, _starter_mute_timer - delta)
 		_stop_engine_players()
 	else:
+		if _starter_player != null and is_instance_valid(_starter_player) and _starter_player.playing:
+			_starter_player.stop()
 		_engine_fade_in = minf(1.0, _engine_fade_in + delta * 3.8)
+		var misfire_gain := 1.0 - 0.34 * cold_misfire
+		var misfire_pitch := 1.0 - 0.09 * cold_misfire
 		var group_scale: float = 1.0 if _engine_groups.size() <= 1 else (0.72 / sqrt(float(_engine_groups.size())))
 		for grp in _engine_groups:
 			var sc_cfg: Dictionary = grp["cfg"]
@@ -792,7 +817,7 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 			var g_base: float = float(gf[0]) if gf.size() >= 1 else 0.20
 			var g_thr: float = float(gf[1]) if gf.size() >= 2 else 0.25
 			var raw_gain: float = clampf(g_base + g_thr * throttle, 0.0, 1.2)
-			var eng_gain: float = clampf(raw_gain * 1.15 * group_scale, 0.0, 0.80) * _engine_fade_in
+			var eng_gain: float = clampf(raw_gain * 1.15 * group_scale, 0.0, 0.80) * _engine_fade_in * misfire_gain
 
 			for i in range(n_ent):
 				var ep: Dictionary = entries[i]
@@ -808,7 +833,7 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 						weight = clampf((rpm - prev_p) / maxf(80.0, ref_p - prev_p), 0.0, 1.0)
 					elif i + 1 < n_ent and rpm > ref_p:
 						weight = clampf((next_p - rpm) / maxf(80.0, next_p - ref_p), 0.0, 1.0)
-				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts
+				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts * misfire_pitch
 				if in_step:
 					together.append([p, eng_gain * weight, pitch])
 				else:

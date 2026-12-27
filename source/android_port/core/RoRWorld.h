@@ -147,8 +147,11 @@ public:
     struct Weather {
         float rain = 0.f, snow = 0.f, wet = 0.f, puddles = 0.f, ice = 0.f;  // 0..1
         Ogre::Vector3 wind = Ogre::Vector3::ZERO;                           // m/s
+        float ambient_temp_c = 22.0f;                                       // deg C (-40..+45)
     };
     void  SetWeather(const Weather& w);
+    void  SetAmbientTempC(float tempC);
+    float GetAmbientTempC() const { return m_weather.ambient_temp_c; }
     const Weather& GetWeather() const { return m_weather; }
     /// GroundWeather::NOISE squared bytes: the noise the ground shaders use, so puddles and ice are where they are drawn
     void  SetWeatherNoise(std::vector<uint8_t> texels);

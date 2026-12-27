@@ -81,6 +81,10 @@ public:
         const PackedByteArray& raw16_bytes);
     void set_winter_mode(bool enabled);
     void set_weather(double rain, double snow, double wet, double puddles, double ice, const godot::Vector3& wind);
+    void set_ambient_temp_c(double temp_c);
+    double get_ambient_temp_c() const;
+    void cool_engine_to_ambient();
+    int pop_cold_start_event();
     void set_weather_noise(const godot::Ref<godot::Image>& image);
     double get_weather_patch(double x, double z, double amount);
     double get_open_sky_for(int actor_idx);

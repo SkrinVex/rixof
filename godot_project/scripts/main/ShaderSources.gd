@@ -239,8 +239,10 @@ void fragment() {
 			vec3 wn_l = normalize(v_world_norm);
 			for (int li = 0; li < lamp_count; li++) {
 				float rad = lamp_pos_rad[li].w;
-				float d = distance(v_world_pos, lamp_pos_rad[li].xyz);
-				if (d < rad) {
+				vec3 ldv = v_world_pos - lamp_pos_rad[li].xyz;
+				float d2 = dot(ldv, ldv);
+				if (d2 < rad * rad) {
+					float d = sqrt(d2);
 					vec3 ldir = lamp_dir[li].xyz;
 					float dir_w = length(ldir) > 0.5 ? smoothstep(0.05, 0.45, dot(wn_l, ldir)) : 1.0;
 					if (dir_w <= 0.01) continue;
@@ -462,16 +464,18 @@ void fragment() {
 	// Distance-filtered multi-octave analytical wave normal (zero far-horizon moire, crisp close-up RoR ripples!)
 	float dx = 0.0;
 	float dz = 0.0;
-	float ph1 = p.x * 0.21 + p.y * 0.13 + t * 1.25;
-	dx += cos(ph1) * 0.024 * mid_fade; dz += cos(ph1) * 0.015 * mid_fade;
-	float ph2 = p.x * -0.17 + p.y * 0.29 - t * 1.05;
-	dx += cos(ph2) * -0.020 * mid_fade; dz += cos(ph2) * 0.026 * mid_fade;
+	float c1 = cos(p.x * 0.21 + p.y * 0.13 + t * 1.25) * mid_fade;
+	dx += c1 * 0.024; dz += c1 * 0.015;
+	float c2 = cos(p.x * -0.17 + p.y * 0.29 - t * 1.05) * mid_fade;
+	dx += c2 * -0.020; dz += c2 * 0.026;
 #ifndef WATER_LOW
 	// Close-up ripples (the low presets keep only the two broad swells).
-	float ph3 = p.x * 0.67 - p.y * 0.51 + t * 1.85;
-	dx += cos(ph3) * 0.022 * detail_fade; dz += cos(ph3) * -0.017 * detail_fade;
-	float ph4 = p.x * 1.38 + p.y * 1.19 - t * 2.40;
-	dx += cos(ph4) * 0.014 * detail_fade; dz += cos(ph4) * 0.012 * detail_fade;
+	if (detail_fade > 0.001) {
+		float c3 = cos(p.x * 0.67 - p.y * 0.51 + t * 1.85) * detail_fade;
+		dx += c3 * 0.022; dz += c3 * -0.017;
+		float c4 = cos(p.x * 1.38 + p.y * 1.19 - t * 2.40) * detail_fade;
+		dx += c4 * 0.014; dz += c4 * 0.012;
+	}
 #endif
 
 	vec3 wn = normalize(vec3(-dx, 1.0, -dz));
@@ -480,7 +484,8 @@ void fragment() {
 	vec3 w_view = normalize(CAMERA_POSITION_WORLD - v_world_pos);
 	float ndv = clamp(abs(dot(wn, w_view)), 0.0, 1.0);
 	float om = 1.0 - ndv;
-	float fresnel = 0.04 + 0.96 * (om * om * om * om);
+	float om2 = om * om;
+	float fresnel = 0.04 + 0.96 * (om2 * om2);
 
 	// Reflected sky gradient matching map sky atmosphere
 	vec3 refl_dir = reflect(-w_view, wn);
@@ -492,9 +497,15 @@ void fragment() {
 	vec3 water_body = mix(deep_color, shallow_color, clamp(ndv * 0.55 + wave_crest * 0.18, 0.0, 1.0));
 	vec3 col = mix(water_body, sky_refl, clamp(fresnel * 0.78, 0.08, 0.84));
 
-	// Subtle crisp sunlit specular glints across ripples
+	// Subtle crisp sunlit specular glints across ripples (exact 160th power via 7 squarings + guard!)
 	vec3 h_vec = normalize(normalize(sun_dir) + w_view);
-	float sun_spec = pow(max(dot(wn, h_vec), 0.0), 160.0) * (0.45 + 0.55 * detail_fade);
+	float ndh = max(dot(wn, h_vec), 0.0);
+	float sun_spec = 0.0;
+	if (ndh > 0.80) {
+		float s2 = ndh * ndh; float s4 = s2 * s2; float s8 = s4 * s4; float s16 = s8 * s8;
+		float s32 = s16 * s16; float s64 = s32 * s32; float s128 = s64 * s64;
+		sun_spec = (s128 * s32) * (0.45 + 0.55 * detail_fade);
+	}
 
 	ALBEDO = col;
 	EMISSION = vec3(1.0, 0.96, 0.88) * sun_spec * 0.50;
@@ -580,35 +591,32 @@ void fragment() {
 	if (e7 > CUT) { acc += textureLod(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5), base_lod + layer_lod_1.w).rgb * e7; wsum += e7; }
 	vec3 col = acc / max(wsum, 0.0001);
 #else
-	vec3 col = texture(layer_0, v_world_xz / max(tile_sizes_0.x, 0.5)).rgb;
-
-	if (has_mask_0 && layer_count > 1) {
-		vec4 m0 = texture(mask_0, UV);
-		if (m0.r > cut) {
-			col = mix(col, textureGrad(layer_1, v_world_xz / max(tile_sizes_0.y, 0.5), gdx / max(tile_sizes_0.y, 0.5), gdy / max(tile_sizes_0.y, 0.5)).rgb, m0.r);
-		}
-		if (layer_count > 2 && m0.g > cut) {
-			col = mix(col, textureGrad(layer_2, v_world_xz / max(tile_sizes_0.z, 0.5), gdx / max(tile_sizes_0.z, 0.5), gdy / max(tile_sizes_0.z, 0.5)).rgb, m0.g);
-		}
-		if (layer_count > 3 && m0.b > cut) {
-			col = mix(col, textureGrad(layer_3, v_world_xz / max(tile_sizes_0.w, 0.5), gdx / max(tile_sizes_0.w, 0.5), gdy / max(tile_sizes_0.w, 0.5)).rgb, m0.b);
-		}
-		if (layer_count > 4 && m0.a > cut) {
-			col = mix(col, textureGrad(layer_4, v_world_xz / max(tile_sizes_1.x, 0.5), gdx / max(tile_sizes_1.x, 0.5), gdy / max(tile_sizes_1.x, 0.5)).rgb, m0.a);
-		}
-	}
-	if (has_mask_1 && layer_count > 5) {
-		vec4 m1 = texture(mask_1, UV);
-		if (m1.r > cut) {
-			col = mix(col, textureGrad(layer_5, v_world_xz / max(tile_sizes_1.y, 0.5), gdx / max(tile_sizes_1.y, 0.5), gdy / max(tile_sizes_1.y, 0.5)).rgb, m1.r);
-		}
-		if (layer_count > 6 && m1.g > cut) {
-			col = mix(col, textureGrad(layer_6, v_world_xz / max(tile_sizes_1.z, 0.5), gdx / max(tile_sizes_1.z, 0.5), gdy / max(tile_sizes_1.z, 0.5)).rgb, m1.g);
-		}
-		if (layer_count > 7 && m1.b > cut) {
-			col = mix(col, textureGrad(layer_7, v_world_xz / max(tile_sizes_1.w, 0.5), gdx / max(tile_sizes_1.w, 0.5), gdy / max(tile_sizes_1.w, 0.5)).rgb, m1.b);
-		}
-	}
+	// Exact algebra of sequential mix() rewritten as visible weights e0..e7 so fully occluded layers
+	// are never fetched (zero visual change, cuts 4-7 anisotropic texture fetches/pixel on roads/cliffs!).
+	vec4 m0 = (has_mask_0 && layer_count > 1) ? texture(mask_0, UV) : vec4(0.0);
+	vec4 m1 = (has_mask_1 && layer_count > 5) ? texture(mask_1, UV) : vec4(0.0);
+	m0 *= vec4(step(1.5, float(layer_count)), step(2.5, float(layer_count)), step(3.5, float(layer_count)), step(4.5, float(layer_count)));
+	m1 *= vec4(step(5.5, float(layer_count)), step(6.5, float(layer_count)), step(7.5, float(layer_count)), 0.0);
+	float k = 1.0;
+	float e7 = m1.b; k *= 1.0 - m1.b;
+	float e6 = m1.g * k; k *= 1.0 - m1.g;
+	float e5 = m1.r * k; k *= 1.0 - m1.r;
+	float e4 = m0.a * k; k *= 1.0 - m0.a;
+	float e3 = m0.b * k; k *= 1.0 - m0.b;
+	float e2 = m0.g * k; k *= 1.0 - m0.g;
+	float e1 = m0.r * k; k *= 1.0 - m0.r;
+	float e0 = k;
+	vec3 acc = vec3(0.0);
+	float wsum = 0.0;
+	if (e0 > cut) { float iv = 1.0 / max(tile_sizes_0.x, 0.5); acc += textureGrad(layer_0, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e0; wsum += e0; }
+	if (e1 > cut) { float iv = 1.0 / max(tile_sizes_0.y, 0.5); acc += textureGrad(layer_1, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e1; wsum += e1; }
+	if (e2 > cut) { float iv = 1.0 / max(tile_sizes_0.z, 0.5); acc += textureGrad(layer_2, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e2; wsum += e2; }
+	if (e3 > cut) { float iv = 1.0 / max(tile_sizes_0.w, 0.5); acc += textureGrad(layer_3, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e3; wsum += e3; }
+	if (e4 > cut) { float iv = 1.0 / max(tile_sizes_1.x, 0.5); acc += textureGrad(layer_4, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e4; wsum += e4; }
+	if (e5 > cut) { float iv = 1.0 / max(tile_sizes_1.y, 0.5); acc += textureGrad(layer_5, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e5; wsum += e5; }
+	if (e6 > cut) { float iv = 1.0 / max(tile_sizes_1.z, 0.5); acc += textureGrad(layer_6, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e6; wsum += e6; }
+	if (e7 > cut) { float iv = 1.0 / max(tile_sizes_1.w, 0.5); acc += textureGrad(layer_7, v_world_xz * iv, gdx * iv, gdy * iv).rgb * e7; wsum += e7; }
+	vec3 col = acc / max(wsum, 0.0001);
 #endif
 
 	if (has_macro && use_macro) {
@@ -649,8 +657,11 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 tc = texture(grass_tex, UV);
 	float dist_fade = 1.0 - smoothstep(fade_dist * 0.68, fade_dist, v_cam_d);
+	if (dist_fade < 0.38) {
+		discard;
+	}
+	vec4 tc = texture(grass_tex, UV);
 	if (tc.a * dist_fade < 0.38) {
 		discard;
 	}

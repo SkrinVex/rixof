@@ -827,7 +827,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 if (__builtin_expect(ar_exploded && n.nd_tyre_node && n.nd_has_ground_contact, 0))
                     n.Forces -= n.Velocity * (n.mass * 3.8f);
 
-                if (hasWater)
+                if (hasWater && ap.y < waterLine + 0.055f)
                 {
                     const float waveY = waterLine + 0.05f * std::sin(ap.x * 0.16f + waterTime * 1.4f) * std::cos(ap.z * 0.14f + waterTime * 1.1f);
                     if (ap.y < waveY)
@@ -1152,7 +1152,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             n.Forces += gust;
 
         // Authentic upstream Rigs of Rods water buoyancy & hydrodynamic drag (ActorForcesEuler.cpp:1675-1691)
-        if (hasWater)
+        if (hasWater && ap.y < waterLine + 0.055f)
         {
             const float waveY = waterLine + 0.05f * std::sin(ap.x * 0.16f + waterTime * 1.4f) * std::cos(ap.z * 0.14f + waterTime * 1.1f);
             if (ap.y < waveY)
@@ -1794,7 +1794,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
         // High-speed steering-knuckle yaw shimmy damper (pure Newton's 3rd Law force couple on wheel axis nodes):
         // Eliminates violent FWD / high-speed wheel hop & steering wobble during 60+ km/h turns without slowing steering!
-        if (curspeed > 4.5f && m_step_dt > 1e-6f && ar_num_nodes > 2)
+        // Skip on two-wheelers: their dedicated steering damper shocks + BikeRider handle fork damping cleanly without phase lag.
+        if (!m_bike.on && curspeed > 4.5f && m_step_dt > 1e-6f && ar_num_nodes > 2)
         {
             const Vector3 upVec = GetUp();
             Vector3 yawDir = upVec.crossProduct(axis);
@@ -2252,20 +2253,23 @@ void Actor::CalcHydros()
                     const float vRel = (b.p2->Velocity - b.p1->Velocity).dotProduct(uDir);
                     const float vCmd = (newL - prevL) / m_step_dt;
                     const float vErr = vRel - vCmd;
-                    const float m1 = std::max(0.5f, b.p1->mass);
-                    const float m2 = std::max(0.5f, b.p2->mass);
-                    const float mEff = (m1 * m2) / (m1 + m2);
-                    const float dCrit = 2.0f * std::sqrt(std::max(1.0f, b.k * mEff));
-                    const float dSafeCap = 0.24f * mEff / m_step_dt;
-                    const float dTarget = std::min(0.45f * dCrit, dSafeCap);
-                    const float extraD = std::max(0.0f, dTarget - b.d);
-                    if (extraD > 1.0f && std::fabs(vErr) > 1e-4f)
+                    if (std::fabs(vErr) > 1e-4f)
                     {
-                        const float maxF = 0.28f * mEff * std::fabs(vErr) / m_step_dt;
-                        const float fDamp = Math::Clamp(extraD * vErr, -maxF, maxF);
-                        const Vector3 fVec = uDir * fDamp;
-                        b.p1->Forces += fVec;
-                        b.p2->Forces -= fVec;
+                        const float m1 = std::max(0.5f, b.p1->mass);
+                        const float m2 = std::max(0.5f, b.p2->mass);
+                        const float mEff = (m1 * m2) / (m1 + m2);
+                        const float dCrit = 2.0f * std::sqrt(std::max(1.0f, b.k * mEff));
+                        const float dSafeCap = 0.24f * mEff / m_step_dt;
+                        const float dTarget = std::min(0.45f * dCrit, dSafeCap);
+                        const float extraD = std::max(0.0f, dTarget - b.d);
+                        if (extraD > 1.0f)
+                        {
+                            const float maxF = 0.28f * mEff * std::fabs(vErr) / m_step_dt;
+                            const float fDamp = Math::Clamp(extraD * vErr, -maxF, maxF);
+                            const Vector3 fVec = uDir * fDamp;
+                            b.p1->Forces += fVec;
+                            b.p2->Forces -= fVec;
+                        }
                     }
                 }
             }
@@ -2967,12 +2971,12 @@ void Actor::CalcBeams(bool trigger_hooks)
         float dEff = d;
         if (invMu > 1e-6f)
         {
-            const float kCflMax = 0.85f / (invMu * m_step_dt * m_step_dt);
-            if (__builtin_expect(k > kCflMax, 0))
-                k = kCflMax;
-            const float dCrit = 1.0f / (m_step_dt * invMu);
-            if (__builtin_expect(dEff > dCrit, 0))
-                dEff = dCrit;
+            const float invMuDt = invMu * m_step_dt;
+            const float invMuDt2 = invMuDt * m_step_dt;
+            if (__builtin_expect(k * invMuDt2 > 0.85f, 0))
+                k = 0.85f / invMuDt2;
+            if (__builtin_expect(dEff * invMuDt > 1.0f, 0))
+                dEff = 1.0f / invMuDt;
         }
         if (__builtin_expect(crushStrain != nullptr, 0) && b.bm_type == BEAM_NORMAL && b.bounded == NOSHOCK &&
             !p1->nd_tyre_node && !p2->nd_tyre_node)

@@ -15,6 +15,10 @@ const Sounds := preload("res://scripts/main/WeatherSounds.gd")
 const KEYS: Array[String] = ["rain", "snow", "fog", "clouds", "wind", "heading", "thunder"]
 const CLEAR := {"rain": 0.0, "snow": 0.0, "fog": 0.0, "clouds": 0.0, "wind": 0.0, "heading": 0.6, "thunder": 0.0}
 const MAX_WIND := 25.0          # m/s at 1.0
+const MIN_TEMP_C := -35.0
+const MAX_TEMP_C := 35.0
+const SUMMER_TEMPS := {"clear": 22.0, "cloudy": 18.0, "overcast": 15.0, "fog": 11.0, "drizzle": 13.0, "rain": 12.0, "downpour": 11.0, "storm": 16.0}
+const WINTER_TEMPS := {"clear": -14.0, "cloudy": -10.0, "overcast": -7.0, "fog": -5.0, "drizzle": -2.0, "rain": -1.0, "downpour": -1.0, "storm": -3.0, "snowfall": -12.0, "blizzard": -24.0}
 ## winter: the season it needs; null = any
 const PRESETS: Array[Dictionary] = [
 	{"id": "clear", "en": "CLEAR", "ru": "ЯСНО", "winter": null, "v": {}},
@@ -38,6 +42,9 @@ var changing := false               # picks another preset every few minutes
 var wet := 0.0
 var puddles := 0.0
 var ice := 0.0
+var temp_c := 22.0                  # goal outdoor air temperature (deg C)
+var now_temp_c := 22.0              # live outdoor air temperature (deg C)
+var _temp_custom := false           # true when the player manually adjusted air temperature
 var strikes: Array[Array] = []      # lightning: [time on its clock, azimuth, seed, km away]
 var clock := 0.0                    # s this weather has been running; stands with the world
 var drift := Vector2.ZERO           # how far the clouds have moved
@@ -76,7 +83,22 @@ func preset(id: String) -> void:
 			goal.heading = heading
 			if p.winter == true and not main.winter_mode:
 				main.set_winter_mode(true)
+			_temp_custom = false
+			temp_c = _default_temp_for(id, main.winter_mode)
 	asked()
+
+func _default_temp_for(id: String, is_winter: bool) -> float:
+	if is_winter:
+		return float(WINTER_TEMPS.get(id, -12.0))
+	return float(SUMMER_TEMPS.get(id, 20.0))
+
+func set_temp_c(v: float) -> void:
+	temp_c = clampf(v, MIN_TEMP_C, MAX_TEMP_C)
+	now_temp_c = temp_c
+	_temp_custom = true
+	_send()
+	main._save_persistent_settings()
+	changed.emit()
 
 
 ## Which preset this is, "" = the player's own mixture.
@@ -137,6 +159,7 @@ func soak(on: bool) -> void:
 ## No fading: a map or a save was just loaded, or a test asks.
 func arrive() -> void:
 	now = goal.duplicate()
+	now_temp_c = temp_c
 	_season()
 	_lit.clear()
 	_prepare_ground()
@@ -149,6 +172,14 @@ func arrive() -> void:
 ## Main.set_winter_mode: the other season is on already.
 func season_changed() -> void:
 	_season()
+	if main.winter_mode and temp_c > 2.0:
+		temp_c = _default_temp_for(preset_id(), true)
+		now_temp_c = temp_c
+		_temp_custom = false
+	elif not main.winter_mode and temp_c < 2.0:
+		temp_c = _default_temp_for(preset_id(), false)
+		now_temp_c = temp_c
+		_temp_custom = false
 	_prepare_ground()
 	_send()
 	changed.emit()
@@ -185,7 +216,7 @@ func on_map_loaded() -> void:
 
 
 func to_save() -> Dictionary:
-	return {"goal": goal.duplicate(), "changing": changing, "wet": wet, "puddles": puddles, "ice": ice}
+	return {"goal": goal.duplicate(), "changing": changing, "wet": wet, "puddles": puddles, "ice": ice, "temp_c": temp_c, "temp_custom": _temp_custom}
 
 
 func from_save(d: Variant) -> void:
@@ -194,6 +225,8 @@ func from_save(d: Variant) -> void:
 	wet = 0.0
 	puddles = 0.0
 	ice = 0.0
+	_temp_custom = false
+	temp_c = -12.0 if main.winter_mode else 22.0
 	if d is Dictionary:
 		var g: Variant = d.get("goal", {})
 		if g is Dictionary:
@@ -204,6 +237,12 @@ func from_save(d: Variant) -> void:
 		wet = clampf(float(d.get("wet", 0.0)), 0.0, 1.0)
 		puddles = clampf(float(d.get("puddles", 0.0)), 0.0, 1.0)
 		ice = clampf(float(d.get("ice", 0.0)), 0.0, 1.0)
+		if d.has("temp_c"):
+			var tv := float(d.get("temp_c", temp_c))
+			if is_finite(tv):
+				temp_c = clampf(tv, MIN_TEMP_C, MAX_TEMP_C)
+			_temp_custom = bool(d.get("temp_custom", false))
+	now_temp_c = temp_c
 
 
 # --------------------------------------------------------------------------------------------------- how it goes on
@@ -249,6 +288,7 @@ func tick(delta: float) -> void:
 			else:
 				# A shower comes in some ten seconds, fog and clouds take a little longer.
 				now[k] = move_toward(now[k], goal[k], dt * (0.09 if k in ["rain", "snow", "wind"] else 0.06))
+		now_temp_c = move_toward(now_temp_c, temp_c, dt * 1.5)
 		_run_ground(dt)
 		_run_thunder(dt)
 		var flow := wind()
@@ -319,12 +359,14 @@ func flash(at: float) -> Array:
 
 func _send() -> void:
 	var w := wind()
-	var state := PackedFloat32Array([now.rain, snow(), wet, puddles, ice, w.x, w.z])
+	var state := PackedFloat32Array([now.rain, snow(), wet, puddles, ice, w.x, w.z, now_temp_c])
 	if state == _sent:
 		return
 	_sent = state
 	if main.sim_node != null:
 		main.sim_node.set_weather(now.rain, snow(), wet, puddles, ice, w)
+		if main.sim_node.has_method("set_ambient_temp_c"):
+			main.sim_node.set_ambient_temp_c(now_temp_c)
 	_show_ground()
 
 
@@ -499,11 +541,16 @@ void sky() {
 			col = mix(col, clouds, thick * mix(0.80, 1.0, cover));
 		}
 		if (LIGHT0_ENABLED) {
-			float s = acos(clamp(dot(LIGHT0_DIRECTION, EYEDIR), -1.0, 1.0));
-			vec3 sun = LIGHT0_COLOR * LIGHT0_ENERGY;
-			float disk = 1.0 - smoothstep(LIGHT0_SIZE * 0.9, LIGHT0_SIZE * 1.1, s);
-			float halo = pow(clamp(1.0 - s / 0.52, 0.0, 1.0), 6.0);
-			col += sun * (disk * open * open * 2.0 + halo * (0.12 * open + 0.10 * (1.0 - night)));
+			float cd = dot(LIGHT0_DIRECTION, EYEDIR);
+			if (cd > 0.8678) {
+				float s = acos(min(cd, 1.0));
+				vec3 sun = LIGHT0_COLOR * LIGHT0_ENERGY;
+				float disk = 1.0 - smoothstep(LIGHT0_SIZE * 0.9, LIGHT0_SIZE * 1.1, s);
+				float h = clamp(1.0 - s * 1.923077, 0.0, 1.0);
+				float h2 = h * h;
+				float halo = h2 * h2 * h2;
+				col += sun * (disk * open * open * 2.0 + halo * (0.12 * open + 0.10 * (1.0 - night)));
+			}
 		}
 		if (weather_sky.z > 0.0) {
 			// Sheet lightning in the cloud, and the channel itself

@@ -253,8 +253,33 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
     if (m_engine_is_running && m_contact && m_cur_engine_rpm < (m_engine_max_rpm * 1.25f))
     {
-        m_cur_engine_torque = getEnginePower() * acc * m_damage_power_scale;
+        float coldPowerMul = 1.0f;
+        if (!m_engine_is_electric && m_block_temp_c < 45.0f)
+        {
+            const float chill = Math::Clamp((45.0f - m_block_temp_c) / 80.0f, 0.0f, 1.0f);
+            coldPowerMul = 1.0f - 0.16f * chill;
+        }
+        // Subtle post-start cold rough idle / cylinder misfire flutter (decays cleanly over ~10s)
+        if (!m_engine_is_electric && m_cold_roughness > 0.01f)
+        {
+            const float decay = (0.075f + 0.12f * m_cur_acc + 0.08f * Math::Clamp((m_block_temp_c + 10.0f) / 40.0f, 0.0f, 1.0f));
+            m_cold_roughness = std::max(0.0f, m_cold_roughness - dt * decay);
+            m_misfire_phase += dt * (11.0f + 7.0f * m_cold_roughness);
+            const float wave = std::sin(m_misfire_phase) * std::sin(m_misfire_phase * 2.37f + 0.8f);
+            const float lowLoad = Math::Clamp(1.0f - m_cur_acc * 1.4f, 0.15f, 1.0f);
+            m_cold_misfire = (wave > 0.42f) ? Math::Clamp((wave - 0.42f) * 1.8f * m_cold_roughness * lowLoad, 0.0f, 0.75f) : 0.0f;
+            coldPowerMul *= (1.0f - 0.45f * m_cold_misfire);
+        }
+        else
+        {
+            m_cold_misfire = 0.0f;
+        }
+        m_cur_engine_torque = getEnginePower() * acc * m_damage_power_scale * coldPowerMul;
         totaltorque += m_cur_engine_torque;
+    }
+    else
+    {
+        m_cold_misfire = 0.0f;
     }
 
     if (!m_engine_is_electric && m_engine_is_running && m_cur_engine_rpm < m_engine_stall_rpm)
@@ -277,17 +302,94 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         if (m_engine_is_electric)
         {
             if (m_starter) m_engine_is_running = true;
+            m_crank_cough = 0.0f;
         }
         else
         {
             if (m_ignition_blocked)
             {
                 // Flooded: the starter spins the engine at cranking speed, it never fires
+                m_crank_cough = 0.0f;
                 if (m_starter && m_cur_engine_rpm < 0.55f * m_engine_idle_rpm)
                     totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
             }
+            else if (m_cold_factor > 0.02f)
+            {
+                // Realistic cold start: thick oil + cold battery slow cranking, compression-stroke chugging,
+                // sporadic cylinder coughs, and multi-second catch time (light throttle helps!).
+                const float cold = m_cold_factor;
+                m_crank_cough = std::max(0.0f, m_crank_cough - dt * 4.2f);
+                m_cough_cooldown = std::max(0.0f, m_cough_cooldown - dt);
+                if (m_starter)
+                {
+                    if (m_crank_timer <= 1e-4f && cold > 0.16f)
+                        m_cold_start_event = 1; // cold cranking started
+                    m_crank_timer += dt;
+                    // Viscous cold oil + weaker cold battery caps cranking speed (180..420 RPM) with rhythmic compression pulses
+                    const float coldPow = std::pow(cold, 1.15f);
+                    const float crankCap = m_engine_idle_rpm * (0.58f - 0.36f * coldPow);
+                    m_crank_phase += dt * std::max(70.0f, m_cur_engine_rpm) * (6.2831853f / 60.0f) * 2.0f;
+                    const float compPulse = 1.0f + 0.30f * cold * std::sin(m_crank_phase);
+                    const float starterScale = (1.0f - 0.62f * coldPow) * compPulse;
+                    const float coldViscDrag = -m_braking_torque * (0.55f * cold);
+                    if (m_cur_engine_rpm < crankCap)
+                    {
+                        totaltorque += (m_engine_torque * starterScale * std::exp(-2.1f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque) - coldViscDrag;
+                    }
+                    else
+                    {
+                        // Hold steady chugging cranking RPM near crankCap
+                        totaltorque -= (m_cur_engine_rpm - crankCap) * 0.008f * m_engine_torque;
+                    }
+
+                    // Build catch progress (0°C ~1.4s, -15°C ~3.3s, -25°C ~4.8s, -35°C ~6.5s / 2nd attempt)
+                    float throttleAssist = 1.0f;
+                    if (m_cur_acc >= 0.08f && m_cur_acc <= 0.60f)
+                        throttleAssist = 1.35f; // gentle throttle helps atomize / clear cold mix
+                    else if (m_cur_acc > 0.85f && m_engine_type != 't')
+                        throttleAssist = 0.82f; // flooring cold petrol slightly over-riches plugs
+                    const float needSec = 0.85f + 5.65f * std::pow(cold, 1.45f);
+                    const float rpmReady = Math::Clamp(m_cur_engine_rpm / std::max(80.0f, crankCap * 0.72f), 0.35f, 1.15f);
+                    m_cold_catch_progress += (dt * throttleAssist * rpmReady) / needSec;
+
+                    // Sputtering cylinder coughs as combustion begins catching
+                    if (m_cold_catch_progress > 0.34f && m_cough_cooldown <= 0.0f && std::sin(m_crank_phase) > 0.82f)
+                    {
+                        const float cStr = Math::Clamp((m_cold_catch_progress - 0.25f) * 1.25f, 0.30f, 1.0f);
+                        m_crank_cough = cStr;
+                        m_cough_cooldown = 0.26f + 0.28f * (1.0f - std::min(1.0f, m_cold_catch_progress));
+                        totaltorque += m_engine_torque * (0.45f * cStr);
+                    }
+
+                    if (m_cold_catch_progress >= 1.0f)
+                    {
+                        m_engine_is_running = true;
+                        m_starter = 0;
+                        m_crank_timer = 0.0f;
+                        m_cold_catch_progress = 0.0f;
+                        m_crank_cough = 0.0f;
+                        m_cur_engine_rpm = std::max(m_cur_engine_rpm, getEffectiveIdleRPM() * 0.90f);
+                        m_cold_roughness = Math::Clamp(0.28f + 0.72f * cold, 0.0f, 1.0f);
+                        if (cold > 0.16f) m_cold_start_event = 3; // caught cold & warming up
+                    }
+                    else if (m_crank_timer >= 5.2f)
+                    {
+                        // Starter thermal/battery duty pause — retains 62% progress so 2nd attempt fires up!
+                        m_starter = 0;
+                        m_crank_timer = 0.0f;
+                        m_cold_catch_progress *= 0.62f;
+                        m_cold_start_event = 2; // failed catch
+                    }
+                }
+                else
+                {
+                    m_crank_timer = 0.0f;
+                    m_cold_catch_progress = std::max(0.0f, m_cold_catch_progress - dt / 18.0f);
+                }
+            }
             else if (m_cur_engine_rpm < m_engine_idle_rpm)
             {
+                m_crank_cough = 0.0f;
                 if (m_starter)
                     totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
             }
@@ -295,12 +397,15 @@ void Engine::UpdateEngine(float dt, int doUpdate)
             {
                 m_engine_is_running = true;
                 m_starter = 0;
+                m_crank_cough = 0.0f;
             }
         }
     }
     else if (m_engine_is_running && m_starter)
     {
         m_starter = 0;
+        m_crank_timer = 0.0f;
+        m_crank_cough = 0.0f;
     }
 
     if (m_cur_gear != 0 && std::abs(m_gear_ratios[m_cur_gear + 1]) > 1e-6f)
@@ -730,9 +835,48 @@ void Engine::setContact(bool on)
 void Engine::setStarter(bool on)
 {
     if (on && m_contact && !m_engine_is_running && !m_engine_destroyed)
+    {
         m_starter = 1;
+    }
     else
+    {
         m_starter = 0;
+        m_crank_timer = 0.0f;
+    }
+}
+
+void Engine::setThermalState(float blockTempC, float ambientC)
+{
+    m_block_temp_c = blockTempC;
+    m_ambient_temp_c = ambientC;
+    if (m_engine_is_electric)
+    {
+        m_cold_factor = 0.0f;
+        return;
+    }
+    float c = Math::Clamp((10.0f - blockTempC) / 45.0f, 0.0f, 1.0f);
+    if (m_engine_type == 't')
+        c = std::min(1.0f, c * 1.15f); // diesels are slightly harder to light in deep frost
+    m_cold_factor = c;
+}
+
+void Engine::resetColdStart()
+{
+    m_cold_catch_progress = 0.0f;
+    m_crank_timer = 0.0f;
+    m_crank_cough = 0.0f;
+    m_cough_cooldown = 0.0f;
+    m_cold_roughness = 0.0f;
+    m_cold_misfire = 0.0f;
+    m_cold_start_event = 0;
+}
+
+float Engine::getEffectiveIdleRPM() const
+{
+    if (m_engine_is_electric || m_block_temp_c >= 55.0f)
+        return m_engine_idle_rpm;
+    const float warmNeed = Math::Clamp((55.0f - m_block_temp_c) / 75.0f, 0.0f, 1.0f);
+    return m_engine_idle_rpm * (1.0f + 0.38f * warmNeed);
 }
 
 void Engine::setUseManualClutch(bool enabled)
@@ -930,8 +1074,14 @@ float Engine::getEnginePower(float rpm)
 
 float Engine::getIdleMixture()
 {
-    if (m_cur_engine_rpm <= m_engine_idle_rpm)
-        return m_max_idle_mixture;
+    const float targetIdle = getEffectiveIdleRPM();
+    if (m_cur_engine_rpm <= targetIdle)
+    {
+        const float coldBoost = (!m_engine_is_electric && m_block_temp_c < 45.0f)
+            ? (1.0f + 0.35f * Math::Clamp((45.0f - m_block_temp_c) / 65.0f, 0.0f, 1.0f))
+            : 1.0f;
+        return std::min(0.45f, m_max_idle_mixture * coldBoost);
+    }
     return m_min_idle_mixture;
 }
 

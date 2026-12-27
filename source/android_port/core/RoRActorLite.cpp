@@ -158,11 +158,11 @@ void Actor::BuildLitePhysics()
     // 4. Clean box-based diagonal inertia tensor in (fwd, up, right) space (stable & crisp roll/pitch/yaw)
     const float len = std::max(1.2f, bmax.x - bmin.x);
     const float hgt = std::max(0.7f, bmax.y - bmin.y);
-    const float wid = std::max(0.9f, bmax.z - bmin.z);
+    const float wid = std::max(m_bike.on ? 0.35f : 0.9f, bmax.z - bmin.z);
     // Roll (around X=fwd), Yaw (around Y=up), Pitch (around Z=right)
-    const float Iroll  = std::max(120.0f, m_lite.mass * (hgt * hgt + wid * wid) / 10.0f);
-    const float Iyaw   = std::max(220.0f, m_lite.mass * (len * len + wid * wid) / 10.5f);
-    const float Ipitch = std::max(220.0f, m_lite.mass * (len * len + hgt * hgt) / 10.5f);
+    const float Iroll  = std::max(m_bike.on ? 90.0f : 120.0f, m_lite.mass * (hgt * hgt + wid * wid) / 10.0f);
+    const float Iyaw   = std::max(m_bike.on ? 110.0f : 220.0f, m_lite.mass * (len * len + wid * wid) / 10.5f);
+    const float Ipitch = std::max(m_bike.on ? 110.0f : 220.0f, m_lite.mass * (len * len + hgt * hgt) / 10.5f);
     m_lite.inertiaLocal = Vector3(Iroll, Iyaw, Ipitch);
     m_lite.invInertiaLocal = Vector3(1.0f / Iroll, 1.0f / Iyaw, 1.0f / Ipitch);
 
@@ -1105,7 +1105,8 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         lw.prevCompression = lw.compression;
         lw.steerAngle = lw.isSteered ? targetSteerRad : 0.0f;
         const Vector3 rayStartCenter = m_lite.pos + R * (lw.restHubLocal + Vector3(0.0f, lw.suspRestLen, 0.0f));
-        const Vector3 rayDir = -up;
+        const bool bikeVertRay = m_bike.on && up.y > 0.35f;
+        const Vector3 rayDir = bikeVertRay ? (-Vector3::UNIT_Y) : (-up);
         const float distMax = lw.suspRestLen + lw.compEq / m_susp.tuning.spring[lw.isFront ? 0 : 1] + lw.radius + m_susp.tuning.height[lw.isFront ? 0 : 1];
         const float cs0 = std::cos(lw.steerAngle), sn0 = std::sin(lw.steerAngle);
         const Vector3 whFwd = fwd * cs0 + right * sn0;
@@ -1620,6 +1621,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         else
             ar_beacon_timer = 0.0f;
         const float frameDt = dt * static_cast<float>(std::max(1, num_steps));
+        UpdateEngineAndRadiatorDamage(frameDt);
         UpdateDashboardData(frameDt);
         UpdateFlareRuntime(frameDt);
     }

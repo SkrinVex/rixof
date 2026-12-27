@@ -113,6 +113,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_snow_push", "actor_idx"), &RoRSimulationNode::get_snow_push);
     ClassDB::bind_method(D_METHOD("is_winter_mode"), &RoRSimulationNode::is_winter_mode);
     ClassDB::bind_method(D_METHOD("set_weather", "rain", "snow", "wet", "puddles", "ice", "wind"), &RoRSimulationNode::set_weather);
+    ClassDB::bind_method(D_METHOD("set_ambient_temp_c", "temp_c"), &RoRSimulationNode::set_ambient_temp_c);
+    ClassDB::bind_method(D_METHOD("get_ambient_temp_c"), &RoRSimulationNode::get_ambient_temp_c);
+    ClassDB::bind_method(D_METHOD("cool_engine_to_ambient"), &RoRSimulationNode::cool_engine_to_ambient);
+    ClassDB::bind_method(D_METHOD("pop_cold_start_event"), &RoRSimulationNode::pop_cold_start_event);
     ClassDB::bind_method(D_METHOD("set_weather_noise", "image"), &RoRSimulationNode::set_weather_noise);
     ClassDB::bind_method(D_METHOD("get_weather_patch", "x", "z", "amount"), &RoRSimulationNode::get_weather_patch);
     ClassDB::bind_method(D_METHOD("get_open_sky_for", "actor_idx"), &RoRSimulationNode::get_open_sky_for);
@@ -585,11 +589,38 @@ void RoRSimulationNode::set_winter_mode(bool enabled)
 void RoRSimulationNode::set_weather(double rain, double snow, double wet, double puddles, double ice, const Vector3& wind)
 {
     sync_step();
-    RoR::RoRWorld::Weather w;
+    RoR::RoRWorld::Weather w = m_world.GetWeather();
     w.rain = static_cast<float>(rain); w.snow = static_cast<float>(snow); w.wet = static_cast<float>(wet);
     w.puddles = static_cast<float>(puddles); w.ice = static_cast<float>(ice);
     w.wind = Ogre::Vector3(wind.x, 0.f, wind.z);
     m_world.SetWeather(w);
+}
+
+void RoRSimulationNode::set_ambient_temp_c(double temp_c)
+{
+    sync_step();
+    m_world.SetAmbientTempC(static_cast<float>(temp_c));
+}
+
+double RoRSimulationNode::get_ambient_temp_c() const
+{
+    sync_step();
+    return static_cast<double>(m_world.GetAmbientTempC());
+}
+
+void RoRSimulationNode::cool_engine_to_ambient()
+{
+    sync_step();
+    if (auto* a = m_world.GetActor())
+        a->CoolEngineToAmbient();
+}
+
+int RoRSimulationNode::pop_cold_start_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || !a->ar_engine) return 0;
+    return a->ar_engine->popColdStartEvent();
 }
 
 void RoRSimulationNode::set_weather_noise(const Ref<Image>& image)
@@ -3681,7 +3712,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     const size_t nWheels = a->ar_wheel_visuals.size();
     if (cache.tire_meshes.size() != nWheels) cache.tire_meshes.resize(nWheels);
     const bool isActive = actor_idx == m_world.GetActiveActorIndex();
-    const bool wheelMoving = m_world.IsPaused() || isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f);
+    const bool wheelMoving = (!m_world.IsPaused()) && (isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f));
     for (size_t i = 0; i < nWheels; ++i)
     {
         const auto& wv = a->ar_wheel_visuals[i];
@@ -6727,6 +6758,11 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["starter_active"] = is_starter_active();
     d["has_ice_engine"] = (a && a->ar_engine && !a->ar_engine->isElectric());
     d["engine_temp_c"] = a ? static_cast<double>(a->ar_engine_temp_c) : 22.0;
+    d["ambient_temp_c"] = static_cast<double>(a ? a->ar_ambient_temp_c : m_world.GetAmbientTempC());
+    d["cold_factor"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdFactor()) : 0.0;
+    d["crank_cough"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getCrankCough()) : 0.0;
+    d["cold_misfire"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdMisfire()) : 0.0;
+    d["cold_catch_progress"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdCatchProgress()) : 0.0;
     d["fuel_level"] = a ? static_cast<double>(a->ar_fuel_level) : 1.0;
     d["oil_level"] = a ? static_cast<double>(a->ar_oil_level) : 1.0;
     d["coolant_level"] = a ? static_cast<double>(a->ar_coolant_level) : 1.0;
@@ -7107,9 +7143,18 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     Dictionary d;
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a) return d;
-    bool hasFog = false, hasBeacons = false;
-    DetectVehicleAuxLights(a, hasFog, hasBeacons);
-    const bool hasMainF = ActorHasFrontHeadlightFlares(a);
+    if (!a->ar_light_caps_cached)
+    {
+        bool hasFog = false, hasBeacons = false;
+        DetectVehicleAuxLights(a, hasFog, hasBeacons);
+        a->ar_has_fog_lights_cached = hasFog;
+        a->ar_has_beacons_cached = hasBeacons;
+        a->ar_has_main_f_cached = ActorHasFrontHeadlightFlares(a);
+        a->ar_light_caps_cached = true;
+    }
+    const bool hasFog = a->ar_has_fog_lights_cached;
+    const bool hasBeacons = a->ar_has_beacons_cached;
+    const bool hasMainF = a->ar_has_main_f_cached;
     const bool hasPwr = a->HasEngine() ? a->HasIgnitionContact() : a->ar_trailer_has_power;
     const bool reversing = a->HasEngine() ? (a->ar_engine->getGear() < 0) : a->ar_trailer_reverse_light;
     d["has_power"] = hasPwr;
@@ -8206,12 +8251,20 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
-    if (!a || !a->ar_engine || !a->ar_engine->isRunning() || a->ar_num_nodes <= 0) return out;
+    if (!a || !a->ar_engine || a->ar_num_nodes <= 0) return out;
+    const bool running = a->ar_engine->isRunning();
+    const bool coldCrank = !running && a->ar_engine->isStarterActive() &&
+        (a->ar_engine->getColdFactor() > 0.12f || a->ar_engine->getCrankCough() > 0.08f);
+    if (!running && !coldCrank) return out;
 
     const double rpm = static_cast<double>(a->ar_engine->getRPM());
     const double maxRpm = std::max(1000.0, static_cast<double>(a->ar_engine->getShiftUpRPM()));
     const double throttle = static_cast<double>(a->ar_engine->getAcc());
     const bool isDiesel = (a->ar_total_mass > 3500.0f) || (maxRpm < 3600.0);
+    const double engTempC = static_cast<double>(a->ar_engine_temp_c);
+    const double ambTempC = static_cast<double>(a->ar_ambient_temp_c);
+    const double cough = static_cast<double>(a->ar_engine->getCrankCough());
+    const double misfire = static_cast<double>(a->ar_engine->getColdMisfire());
 
     // Authentic upstream RoR (GfxActor.cpp:2058-2075): emit exhaust smoke strictly from
     // vehicle-defined `exhausts` section entries and legacy `nodes` 'x'/'y' exhaust flags.
@@ -8223,6 +8276,11 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
         d["rpm_ratio"] = std::clamp(rpm / maxRpm, 0.0, 1.0);
         d["throttle"] = throttle;
         d["is_diesel"] = isDiesel;
+        d["engine_temp_c"] = engTempC;
+        d["ambient_temp_c"] = ambTempC;
+        d["cranking"] = coldCrank;
+        d["cough"] = cough;
+        d["misfire"] = misfire;
         out.append(d);
     };
     if (!a->ar_exhaust_points.empty())

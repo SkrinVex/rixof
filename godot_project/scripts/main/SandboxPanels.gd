@@ -631,6 +631,32 @@ func _ensure_vehicle_refuel_ui() -> void:
 	main._veh_fuel_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	main._veh_refuel_box.add_child(main._veh_fuel_lbl)
 
+	# Block & Air temperature readout + 1-tap Cold Soak button for instant frost cold-start testing
+	var t_hb := HBoxContainer.new()
+	t_hb.add_theme_constant_override("separation", 6)
+	main._veh_refuel_box.add_child(t_hb)
+	main._veh_temp_lbl = Label.new()
+	main._veh_temp_lbl.text = "BLOCK: 82°C  •  AIR: +22°C"
+	main._veh_temp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main._veh_temp_lbl.add_theme_font_size_override("font_size", 11)
+	main._veh_temp_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	t_hb.add_child(main._veh_temp_lbl)
+	main._veh_cool_btn = Button.new()
+	main._veh_cool_btn.name = "BtnCoolEngine"
+	main._veh_cool_btn.text = Loc.t("COOL ENGINE", "ОСТУДИТЬ")
+	main._veh_cool_btn.custom_minimum_size = Vector2(96, 30)
+	main._veh_cool_btn.add_theme_font_size_override("font_size", 11)
+	RixofUI.style_button(main._veh_cool_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 8, 3)
+	main._veh_cool_btn.pressed.connect(func():
+		if main.sim_node != null and main.sim_node.has_method("cool_engine_to_ambient"):
+			main.sim_node.cool_engine_to_ambient()
+			main.vehicle_audio.stop_engine_audio()
+			var amb := roundi(main.sim_node.get_ambient_temp_c())
+			main._show_hud_toast(Loc.t("ENGINE COOLED TO %+d°C" % amb, "ДВИГАТЕЛЬ ОСТУЖЕН ДО %+d°C" % amb), 2.2)
+			main._refresh_vehicle_panel()
+	)
+	t_hb.add_child(main._veh_cool_btn)
+
 	main._veh_fuel_bar = ProgressBar.new()
 	main._veh_fuel_bar.custom_minimum_size = Vector2(0, 10)
 	main._veh_fuel_bar.min_value = 0.0

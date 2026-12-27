@@ -123,6 +123,15 @@ public:
     /// Water in the intake/cylinders: the starter still cranks but the engine does not catch.
     void setIgnitionBlocked(bool b) { m_ignition_blocked = b; }
     bool isIgnitionBlocked() const { return m_ignition_blocked; }
+    /// Cold-start thermodynamics (block & ambient temp in deg C; electric motors ignore).
+    void setThermalState(float blockTempC, float ambientC);
+    void resetColdStart();
+    float getColdFactor() const { return m_cold_factor; }
+    float getCrankCough() const { return m_crank_cough; }
+    float getColdMisfire() const { return m_cold_misfire; }
+    float getColdCatchProgress() const { return m_cold_catch_progress; }
+    float getEffectiveIdleRPM() const;
+    int   popColdStartEvent() { const int e = m_cold_start_event; m_cold_start_event = 0; return e; }
 
     void toggleAutoMode();
     void autoShiftDown();
@@ -210,6 +219,18 @@ private:
 
     bool  m_contact = false;
     int   m_starter = 0;
+    float m_block_temp_c = 82.0f;
+    float m_ambient_temp_c = 22.0f;
+    float m_cold_factor = 0.0f;
+    float m_cold_catch_progress = 0.0f;
+    float m_crank_timer = 0.0f;
+    float m_crank_phase = 0.0f;
+    float m_crank_cough = 0.0f;
+    float m_cough_cooldown = 0.0f;
+    float m_cold_roughness = 0.0f;
+    float m_cold_misfire = 0.0f;
+    float m_misfire_phase = 0.0f;
+    int   m_cold_start_event = 0;
 
     float m_post_shift_time = 0.2f;
     float m_post_shift_clock = 0.0f;

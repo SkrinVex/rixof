@@ -320,6 +320,10 @@ func _connect_ui_signals() -> void:
 		if main.sim_node.is_engine_running():
 			main.sim_node.stop_engine_keep_power()
 			main.vehicle_audio.stop_engine_audio()
+		elif main.sim_node.is_starter_active():
+			# Allow interrupting a long freezing cold crank cleanly on mobile & PC
+			main.sim_node.set_starter(false)
+			main.vehicle_audio.stop_engine_audio()
 		else:
 			# Authentic RoR 2-stage starter crank (spins real m_starter torque until RPM catches idle!)
 			main.sim_node.set_starter(true)

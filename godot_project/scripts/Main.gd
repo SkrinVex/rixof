@@ -759,6 +759,8 @@ var btn_slowmo_pause: Button = null
 # VehiclePanel Refuel UI + Floating TyresPanel + Map Gas Stations
 var _veh_fuel_lbl: Label = null
 var _veh_fuel_bar: ProgressBar = null
+var _veh_temp_lbl: Label = null
+var _veh_cool_btn: Button = null
 var _veh_refuel_box: VBoxContainer = null
 var tyres_panel: PanelContainer = null
 var tyres_scroll: ScrollContainer = null
@@ -1851,6 +1853,9 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 		vehicle_audio.stop_engine_audio()
 	elif not auto_start_engine and not restored:
 		sim_node.set_ignition_contact(false)
+		if sim_node.has_method("cool_engine_to_ambient") and weather.now_temp_c < 10.0:
+			sim_node.cool_engine_to_ambient()
+			sim_node.set_ignition_contact(false)
 		vehicle_audio.load_vehicle_sounds(entry, false)
 		vehicle_audio.stop_engine_audio()
 	else:
@@ -3834,9 +3839,9 @@ func _refresh_vehicle_panel() -> void:
 	elif cranking and not eng_on:
 		lbl_engine_status.text = "ENGINE: CRANKING..."
 		lbl_engine_status.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
-		btn_engine_toggle.text = "CRANKING..."
-		btn_engine_toggle.disabled = true
-		_style_button(btn_engine_toggle, Color(0.22, 0.26, 0.33, 0.92), Color(0.22, 0.26, 0.33, 0.92), 6, 8, 4)
+		btn_engine_toggle.text = Loc.t("STOP CRANK", "СТОП СТАРТЕР")
+		btn_engine_toggle.disabled = false
+		_style_button(btn_engine_toggle, Color(0.32, 0.20, 0.16, 0.96), Color(0.44, 0.26, 0.20, 1.0), 6, 8, 4)
 	elif eng_on:
 		lbl_engine_status.text = "ENGINE: RUNNING"
 		lbl_engine_status.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24))
@@ -3857,6 +3862,17 @@ func _refresh_vehicle_panel() -> void:
 		_veh_fuel_lbl.text = ("%s: %d%%%s" % ["ТОПЛИВО / ЗАПРАВИТЬ" if language_code == "ru" else "FUEL / REFUEL", int(round(fpct)), station_tag])
 		_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24) if (_at_gas_station or fpct < 18.0) else Color(0.88, 0.92, 0.98))
 		_veh_fuel_bar.value = fpct
+		if _veh_temp_lbl != null:
+			var bt := roundi(float(td.get("engine_temp_c", 82.0)))
+			var at := roundi(float(td.get("ambient_temp_c", weather.now_temp_c)))
+			var is_ice := bool(td.get("has_ice_engine", true))
+			_veh_temp_lbl.visible = is_ice
+			if _veh_cool_btn != null:
+				_veh_cool_btn.visible = is_ice
+				_veh_cool_btn.text = Loc.t("COOL ENGINE", "ОСТУДИТЬ")
+			if is_ice:
+				_veh_temp_lbl.text = (Loc.t("BLOCK: %+d°C  •  AIR: %+d°C", "БЛОК: %+d°C  •  ВОЗДУХ: %+d°C")) % [bt, at]
+				_veh_temp_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0) if bt <= 0 else RixofUI.COL_TEXT_MUTED)
 	if vehicle_panel != null:
 		Loc.apply_tree(vehicle_panel)
 
@@ -3971,6 +3987,9 @@ func _reset_active_vehicle() -> void:
 	if not sim_node.has_engine() or not auto_start_engine:
 		if sim_node.has_engine():
 			sim_node.set_ignition_contact(false)
+			if sim_node.has_method("cool_engine_to_ambient") and weather.now_temp_c < 10.0:
+				sim_node.cool_engine_to_ambient()
+				sim_node.set_ignition_contact(false)
 		vehicle_audio.stop_engine_audio()
 	else:
 		vehicle_audio.play_starter()
@@ -6667,6 +6686,17 @@ func _process(delta: float) -> void:
 			_spawn_explosion_fx(epos, true)
 			vehicle_audio.play_explosion(1.0)
 		var flood_ev: int = sim_node.pop_flood_event() if sim_node.has_method("pop_flood_event") else 0
+		var cold_ev: int = sim_node.pop_cold_start_event() if sim_node.has_method("pop_cold_start_event") else 0
+		if cold_ev != 0:
+			var blk_t := roundi(float(t.get("engine_temp_c", 22.0)))
+			if cold_ev == 1:
+				_show_hud_toast(Loc.t("COLD START (%+d°C)..." % blk_t, "ХОЛОДНЫЙ ЗАПУСК (%+d°C)..." % blk_t), 2.2)
+			elif cold_ev == 2:
+				_show_hud_toast(Loc.t("FAILED TO CATCH — TRY AGAIN (LIGHT THROTTLE HELPS)", "НЕ ЗАВЕЛАСЬ — ПОПРОБУЙТЕ СНОВА (ЧУТЬ ГАЗА)"), 2.8)
+				_refresh_vehicle_panel()
+			elif cold_ev == 3:
+				_show_hud_toast(Loc.t("ENGINE CAUGHT • WARMING UP (%+d°C)" % blk_t, "ДВИГАТЕЛЬ ЗАВЁЛСЯ • ПРОГРЕВ (%+d°C)" % blk_t), 2.4)
+				_refresh_vehicle_panel()
 		if sim_node.pop_engine_seize_event():
 			vehicle_audio.play_engine_seize()
 			if flood_ev != 2:

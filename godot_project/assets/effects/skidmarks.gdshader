@@ -41,6 +41,9 @@ void fragment() {
 	ROUGHNESS = 0.96;
 	METALLIC = 0.0;
 	SPECULAR = 0.04;
-	float coverage = is_loose_tread ? mix(mark.a, 1.0 - pow(1.0 - mark.a, 8.0), sand) : mark.a;
+	float om = 1.0 - mark.a;
+	float om2 = om * om;
+	float om4 = om2 * om2;
+	float coverage = is_loose_tread ? mix(mark.a, 1.0 - om4 * om4, sand) : mark.a;
 	ALPHA = coverage * opacity * (is_loose_tread ? 0.78 : 0.90);
 }

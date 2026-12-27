@@ -55,6 +55,7 @@ void Actor::SoftReset()
     m_bike.fallen = m_bike.lifting = false;
     m_bike.lean = m_bike.leanRate = m_bike.target = m_bike.yawRate = m_bike.steer = m_bike.wait = m_bike.air = m_bike.trim = m_bike.deeper = m_bike.input = m_bike.slowYaw = 0.0f;
     m_bike.hold = m_bike.maxLean;
+    m_bike.steerMax = m_bike.baseSteerMax;
     for (int i = 0; i < ar_num_nodes; i++)
     {
         ar_nodes[i].AbsPosition = m_spawn_position + (m_spawn_rotation * ar_initial_node_positions[i]);
@@ -111,6 +112,11 @@ void Actor::SoftReset()
     ar_coolant_level = 1.0f;
     ar_fuel_level = 1.0f;
     ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+    if (ar_engine)
+    {
+        ar_engine->resetColdStart();
+        ar_engine->setThermalState(ar_engine_temp_c, ar_ambient_temp_c);
+    }
     ar_residual_heat = 0.0f;
     ar_coolant_pressure = 0.0f;
     ar_coolant_leak_flow = 0.0f;
@@ -305,6 +311,11 @@ void Actor::InitEngineBayDamageZones()
     ar_coolant_level = 1.0f;
     ar_fuel_level = 1.0f;
     ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+    if (ar_engine)
+    {
+        ar_engine->resetColdStart();
+        ar_engine->setThermalState(ar_engine_temp_c, ar_ambient_temp_c);
+    }
     ar_residual_heat = 0.0f;
     ar_coolant_pressure = 0.0f;
     ar_coolant_leak_flow = 0.0f;
@@ -828,6 +839,25 @@ void Actor::TriggerFuelExplosion()
     ar_explosion_events.push_back(ExplosionEvent{blastOrigin, 6.0f});
 }
 
+void Actor::CoolEngineToAmbient()
+{
+    ar_engine_temp_c = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    ar_residual_heat = 0.0f;
+    ar_coolant_pressure = 0.0f;
+    if (ar_engine)
+    {
+        ar_engine->resetColdStart();
+        if (!ar_engine->isElectric())
+        {
+            ar_engine->stopEngine();
+            ar_engine->setStarter(false);
+            ar_engine->setRPM(0.0f);
+            ar_engine->setContact(true);
+        }
+        ar_engine->setThermalState(ar_engine_temp_c, ar_ambient_temp_c);
+    }
+}
+
 void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
 {
     // Strictly simulate on authoritative local actor only; remote MP peers receive state via "DM" trailer.
@@ -1025,16 +1055,22 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         : 0.0f;
     const float baseAirflow = (isHeavyTruck ? std::max(cfg.airflow_base, 0.90f) : cfg.airflow_base) + fanBoost;
     const float airflow = baseAirflow + cfg.airflow_speed_gain * Math::Clamp(speedMs / cfg.airflow_ref_speed_ms, 0.0f, 1.35f);
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
     const float thermSpan = std::max(2.0f, cfg.thermostat_full_c - cfg.thermostat_open_c);
-    const float thermostat = Math::Clamp((ar_engine_temp_c - cfg.thermostat_open_c) / thermSpan, 0.12f, 1.0f);
+    const float thermostat = Math::Clamp((ar_engine_temp_c - cfg.thermostat_open_c) / thermSpan, 0.06f, 1.0f);
     const float pumpCirc = engRunning ? 1.0f : cfg.rad_cool_engine_off_factor;
-    const float deltaAmb = std::max(0.0f, ar_engine_temp_c - cfg.ambient_temp_c);
+    const float deltaAmb = std::max(0.0f, ar_engine_temp_c - ambC);
     const float radCoeff = cfg.rad_cool_coeff * (isHeavyTruck ? 1.35f : 1.0f);
     const float radCool = deltaAmb * (radCoeff * coolEff * airflow * thermostat * pumpCirc);
     const float passiveCool = deltaAmb * (engRunning ? cfg.passive_cool_running : cfg.passive_cool_off);
+    // Cold block below 50 C warms up noticeably faster while thermostat is closed so players feel the warm-up!
+    const float coldWarmBoost = (engRunning && ar_engine_temp_c < 50.0f)
+        ? (1.0f + 0.85f * Math::Clamp((50.0f - ar_engine_temp_c) / 70.0f, 0.0f, 1.0f))
+        : 1.0f;
     // Heavy truck blocks have higher thermal capacity so temperatures evolve smoothly instead of spiking
     const float thermalInertia = isHeavyTruck ? 0.70f : 1.0f;
-    ar_engine_temp_c = Math::Clamp(ar_engine_temp_c + (heatIn - radCool - passiveCool) * thermalInertia * dtUpdate, cfg.ambient_temp_c, cfg.max_temp_c);
+    ar_engine_temp_c = Math::Clamp(ar_engine_temp_c + (heatIn * coldWarmBoost - radCool - passiveCool) * thermalInertia * dtUpdate, ambC, cfg.max_temp_c);
+    ar_engine->setThermalState(ar_engine_temp_c, ambC);
 
     // Boiling coolant evaporates when above boil_temp_c
     if (ar_engine_temp_c > cfg.boil_temp_c && ar_coolant_level > 0.0f)

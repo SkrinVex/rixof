@@ -329,6 +329,10 @@ void RoRWorld::SetWinterMode(bool on)
 
 void RoRWorld::SetWeather(const Weather& w)
 {
+    const float keepTemp = m_weather.ambient_temp_c;
+    m_weather = w;
+    if (std::isnan(m_weather.ambient_temp_c))
+        m_weather.ambient_temp_c = keepTemp;
     if (!m_collisions) return;
     GroundWeather& g = m_collisions->weather();
     // Parked cars sleep on dry and on wet ground alike: they stood still on it.
@@ -336,7 +340,18 @@ void RoRWorld::SetWeather(const Weather& w)
     g.puddles = Math::Clamp(w.puddles, 0.f, 1.f);
     g.ice = Math::Clamp(w.ice, 0.f, 1.f);
     if (g.noise.size() != m_weather_noise.size()) g.noise = m_weather_noise;
-    m_weather = w;
+}
+
+void RoRWorld::SetAmbientTempC(float tempC)
+{
+    m_weather.ambient_temp_c = Math::Clamp(tempC, -40.0f, 45.0f);
+    for (auto& a : m_actors)
+    {
+        if (!a) continue;
+        a->ar_ambient_temp_c = m_weather.ambient_temp_c;
+        if (a->ar_engine)
+            a->ar_engine->setThermalState(a->ar_engine_temp_c, a->ar_ambient_temp_c);
+    }
 }
 
 void RoRWorld::SetWeatherNoise(std::vector<uint8_t> texels)
@@ -764,6 +779,9 @@ std::unique_ptr<Actor> RoRWorld::CreateGroundedActor(
         actor->ResetPosition(spawnPos, Quaternion::IDENTITY);
     }
     actor->ar_physics_paused = m_world_paused;
+    actor->ar_ambient_temp_c = m_weather.ambient_temp_c;
+    if (actor->ar_engine)
+        actor->ar_engine->setThermalState(actor->ar_engine_temp_c, actor->ar_ambient_temp_c);
     outSpawnPos = spawnPos;
     return actor;
 }
