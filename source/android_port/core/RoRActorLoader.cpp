@@ -3946,16 +3946,68 @@ bool Actor::LoadFromTruckText(
         }
     }
 
-    // Precompute a fixed set of stable chassis nodes for CalculateAveragePosition() so long heavy
-    // vehicles (graders, dozers, semis) NEVER jitter forward/backward when nodes flex across a fixed radius!
+    // Precompute a fixed set of stable permanent chassis nodes for CalculateAveragePosition() & ar_orbit_nodes:
+    // Exclude wheels (rim/tyre/hub axis), cinecams, and detachable panels/doors/bumpers/hoods (reachable only
+    // via detacher_group != 0 beams) so a detached door/wheel/panel left behind after a crash NEVER drags the
+    // vehicle center or seated driver out of the cabin!
     ar_chassis_center_nodes.clear();
     if (ar_main_camera_node_pos >= 0 && ar_main_camera_node_pos < ar_num_nodes)
     {
+        std::vector<uint8_t> wheelNode(static_cast<size_t>(ar_num_nodes), 0);
+        for (int wi = 0; wi < ar_num_wheels; ++wi)
+        {
+            const wheel_t& w = ar_wheels[wi];
+            if (w.wh_axis_node_0 && w.wh_axis_node_0->pos < ar_num_nodes) wheelNode[w.wh_axis_node_0->pos] = 1;
+            if (w.wh_axis_node_1 && w.wh_axis_node_1->pos < ar_num_nodes) wheelNode[w.wh_axis_node_1->pos] = 1;
+            for (int k = 0; k < w.wh_num_nodes; ++k)
+                if (w.wh_nodes[k] && w.wh_nodes[k]->pos < ar_num_nodes) wheelNode[w.wh_nodes[k]->pos] = 1;
+        }
+        // BFS from main camera anchor over permanent (detacher_group == 0) non-virtual structural beams.
+        std::vector<std::vector<int>> permAdj(static_cast<size_t>(ar_num_nodes));
+        for (int bi = 0; bi < ar_num_beams; ++bi)
+        {
+            const beam_t& b = ar_beams[bi];
+            if (b.bm_broken || b.bm_disabled || b.bm_type == BEAM_VIRTUAL || b.detacher_group != 0) continue;
+            if (!b.p1 || !b.p2) continue;
+            const int i1 = b.p1->pos, i2 = b.p2->pos;
+            if (i1 < 0 || i2 < 0 || i1 >= ar_num_nodes || i2 >= ar_num_nodes) continue;
+            if (wheelNode[i1] || wheelNode[i2]) continue;
+            permAdj[i1].push_back(i2);
+            permAdj[i2].push_back(i1);
+        }
+        std::vector<uint8_t> coreChassis(static_cast<size_t>(ar_num_nodes), 0);
+        std::vector<int> bfsQ;
+        bfsQ.reserve(static_cast<size_t>(ar_num_nodes));
+        auto seedCore = [&](int seed) {
+            if (seed >= 0 && seed < ar_num_nodes && !wheelNode[seed] && !coreChassis[seed]) {
+                coreChassis[seed] = 1;
+                bfsQ.push_back(seed);
+            }
+        };
+        seedCore(ar_main_camera_node_pos);
+        seedCore(ar_main_camera_node_dir);
+        seedCore(ar_main_camera_node_roll);
+        for (size_t qi = 0; qi < bfsQ.size(); ++qi)
+        {
+            for (int nb : permAdj[bfsQ[qi]])
+            {
+                if (!coreChassis[nb]) { coreChassis[nb] = 1; bfsQ.push_back(nb); }
+            }
+        }
+        int coreEligible = 0;
+        for (int n = 0; n < ar_num_nodes; ++n)
+        {
+            if (coreChassis[n] && !ar_nodes[n].nd_no_ground_contact && !ar_nodes[n].nd_tyre_node && !ar_nodes[n].nd_rim_node && !ar_nodes[n].nd_cinecam_node && !wheelNode[n])
+                ++coreEligible;
+        }
+        const bool useCoreFilter = (coreEligible >= 4);
+
         const Vector3 camRef = ar_nodes[ar_main_camera_node_pos].AbsPosition;
         float maxSpanSq = 0.0f;
         for (int n = 0; n < ar_num_nodes; ++n)
         {
-            if (ar_nodes[n].nd_no_ground_contact || ar_nodes[n].nd_tyre_node) continue;
+            if (ar_nodes[n].nd_no_ground_contact || ar_nodes[n].nd_tyre_node || ar_nodes[n].nd_rim_node || ar_nodes[n].nd_cinecam_node || wheelNode[n]) continue;
+            if (useCoreFilter && !coreChassis[n]) continue;
             float d2 = ar_nodes[n].AbsPosition.squaredDistance(camRef);
             if (d2 > maxSpanSq) maxSpanSq = d2;
         }
@@ -3963,7 +4015,8 @@ bool Actor::LoadFromTruckText(
         const float radiusSq = radius * radius;
         for (int n = 0; n < ar_num_nodes; ++n)
         {
-            if (ar_nodes[n].nd_no_ground_contact || ar_nodes[n].nd_tyre_node) continue;
+            if (ar_nodes[n].nd_no_ground_contact || ar_nodes[n].nd_tyre_node || ar_nodes[n].nd_rim_node || ar_nodes[n].nd_cinecam_node || wheelNode[n]) continue;
+            if (useCoreFilter && !coreChassis[n]) continue;
             if (ar_nodes[n].AbsPosition.squaredDistance(camRef) <= radiusSq)
                 ar_chassis_center_nodes.push_back(static_cast<NodeNum_t>(n));
         }

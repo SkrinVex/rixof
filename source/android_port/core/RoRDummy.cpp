@@ -29,33 +29,36 @@ struct LiveActorFrame
     Ogre::Vector3 right{0.0f, 0.0f, -1.0f};
 };
 
+inline Ogre::Vector3 ToLocal(const LiveActorFrame& f, const Ogre::Vector3& worldPt)
+{
+    const Ogre::Vector3 rel = worldPt - f.origin;
+    return Ogre::Vector3(rel.dotProduct(f.right), rel.dotProduct(f.up), rel.dotProduct(f.fwd));
+}
+
+inline Ogre::Vector3 ToLocalDir(const LiveActorFrame& f, const Ogre::Vector3& worldVec)
+{
+    return Ogre::Vector3(worldVec.dotProduct(f.right), worldVec.dotProduct(f.up), worldVec.dotProduct(f.fwd));
+}
+
+inline Ogre::Vector3 ToWorld(const LiveActorFrame& f, const Ogre::Vector3& localPt)
+{
+    return f.origin + f.right * localPt.x + f.up * localPt.y + f.fwd * localPt.z;
+}
+
+inline Ogre::Vector3 ToWorldDir(const LiveActorFrame& f, const Ogre::Vector3& localDir)
+{
+    return f.right * localDir.x + f.up * localDir.y + f.fwd * localDir.z;
+}
+
+LiveActorFrame ComputeCanonicalInitFrame(const Actor& actor);
+
 // Strictly SO(3) rotation-invariant & translation-invariant rigid chassis frame!
+// Rejects any detached/torn-off orbit node against the coordinate-wise median (GetOrbitCenter) and
+// reconstructs the exact unshifted canonical origin using each intact node's rest offset so
+// reversing away from a detached door/wheel/panel NEVER drags seated occupants out of the cabin!
 LiveActorFrame ComputeLiveActorFrame(const Actor& actor)
 {
     LiveActorFrame f;
-    if (actor.ar_num_nodes > 0 && actor.ar_nodes)
-    {
-        if (!actor.ar_orbit_nodes.empty())
-        {
-            Ogre::Vector3 sum = Ogre::Vector3::ZERO;
-            int cnt = 0;
-            for (NodeNum_t ni : actor.ar_orbit_nodes)
-            {
-                if (ni < actor.ar_num_nodes)
-                {
-                    sum += actor.ar_nodes[ni].AbsPosition;
-                    ++cnt;
-                }
-            }
-            if (cnt > 0) f.origin = sum / static_cast<float>(cnt);
-            else f.origin = actor.GetPosition();
-        }
-        else
-        {
-            f.origin = actor.GetPosition();
-        }
-    }
-
     f.fwd = actor.GetDirection();
     if (f.fwd.squaredLength() < 1e-5f) f.fwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
     else f.fwd.normalise();
@@ -69,6 +72,48 @@ LiveActorFrame ComputeLiveActorFrame(const Actor& actor)
     else f.right.normalise();
 
     f.up = f.right.crossProduct(f.fwd).normalisedCopy();
+
+    if (actor.ar_num_nodes > 0 && actor.ar_nodes)
+    {
+        if (!actor.ar_orbit_nodes.empty())
+        {
+            const Ogre::Vector3 med = actor.GetOrbitCenter();
+            const bool hasInit = actor.ar_initial_node_positions.size() >= static_cast<size_t>(actor.ar_num_nodes);
+            LiveActorFrame initF;
+            if (hasInit)
+                initF = ComputeCanonicalInitFrame(actor);
+
+            Ogre::Vector3 sum = Ogre::Vector3::ZERO;
+            int cnt = 0;
+            for (NodeNum_t ni : actor.ar_orbit_nodes)
+            {
+                if (ni >= actor.ar_num_nodes) continue;
+                const Ogre::Vector3& liveP = actor.ar_nodes[ni].AbsPosition;
+                if (hasInit)
+                {
+                    const Ogre::Vector3 restLoc = ToLocal(initF, actor.ar_initial_node_positions[ni]);
+                    const float maxDist = std::max(2.4f, restLoc.length() + 1.25f);
+                    if (liveP.squaredDistance(med) > maxDist * maxDist)
+                        continue; // Torn-off / detached node left behind at crash site!
+                    sum += liveP - ToWorldDir(f, restLoc);
+                }
+                else
+                {
+                    if (liveP.squaredDistance(med) > 3.5f * 3.5f)
+                        continue;
+                    sum += liveP;
+                }
+                ++cnt;
+            }
+            if (cnt > 0) f.origin = sum / static_cast<float>(cnt);
+            else f.origin = med;
+        }
+        else
+        {
+            f.origin = actor.GetPosition();
+        }
+    }
+
     return f;
 }
 
@@ -78,15 +123,16 @@ Ogre::Vector3 ComputeActorVelocity(const Actor& actor)
         return Ogre::Vector3::ZERO;
     if (!actor.ar_orbit_nodes.empty())
     {
+        const Ogre::Vector3 med = actor.GetOrbitCenter();
         Ogre::Vector3 sum = Ogre::Vector3::ZERO;
         int cnt = 0;
         for (NodeNum_t ni : actor.ar_orbit_nodes)
         {
-            if (ni < actor.ar_num_nodes)
-            {
-                sum += actor.ar_nodes[ni].Velocity;
-                ++cnt;
-            }
+            if (ni >= actor.ar_num_nodes) continue;
+            if (actor.ar_nodes[ni].AbsPosition.squaredDistance(med) > 3.5f * 3.5f)
+                continue;
+            sum += actor.ar_nodes[ni].Velocity;
+            ++cnt;
         }
         if (cnt > 0) return sum / static_cast<float>(cnt);
     }
@@ -150,27 +196,6 @@ LiveActorFrame ComputeCanonicalInitFrame(const Actor& actor)
     else f.right.normalise();
     f.up = f.right.crossProduct(f.fwd).normalisedCopy();
     return f;
-}
-
-inline Ogre::Vector3 ToLocal(const LiveActorFrame& f, const Ogre::Vector3& worldPt)
-{
-    const Ogre::Vector3 rel = worldPt - f.origin;
-    return Ogre::Vector3(rel.dotProduct(f.right), rel.dotProduct(f.up), rel.dotProduct(f.fwd));
-}
-
-inline Ogre::Vector3 ToLocalDir(const LiveActorFrame& f, const Ogre::Vector3& worldVec)
-{
-    return Ogre::Vector3(worldVec.dotProduct(f.right), worldVec.dotProduct(f.up), worldVec.dotProduct(f.fwd));
-}
-
-inline Ogre::Vector3 ToWorld(const LiveActorFrame& f, const Ogre::Vector3& localPt)
-{
-    return f.origin + f.right * localPt.x + f.up * localPt.y + f.fwd * localPt.z;
-}
-
-inline Ogre::Vector3 ToWorldDir(const LiveActorFrame& f, const Ogre::Vector3& localDir)
-{
-    return f.right * localDir.x + f.up * localDir.y + f.fwd * localDir.z;
 }
 
 inline Ogre::Vector3 ClampVecLen(const Ogre::Vector3& v, float maxLen)
