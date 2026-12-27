@@ -388,6 +388,8 @@ func load_world(id: String) -> bool:
 	restoring = true
 	if is_open():
 		dialog.hide()
+	if main.world_editor != null and main.world_editor.active:
+		main.world_editor.close()
 	main._begin_loading(terrain)
 	main.sim_node.set_paused(true)
 

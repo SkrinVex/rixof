@@ -154,7 +154,7 @@ func _build_sandbox_overlays() -> void:
 	main.mv_action_bar = PanelContainer.new()
 	main.mv_action_bar.name = "MoveActionBar"
 	main.mv_action_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	main.mv_action_bar.offset_left = -336.0; main.mv_action_bar.offset_right = 336.0
+	main.mv_action_bar.offset_left = -410.0; main.mv_action_bar.offset_right = 410.0
 	main.mv_action_bar.offset_top = 60.0; main.mv_action_bar.offset_bottom = 122.0
 	main._style_panel(main.mv_action_bar, Color(0.07, 0.09, 0.13, 0.92), Color(0.24, 0.29, 0.36, 0.65), 12, 10, 7, 1)
 	main.move_car_overlay.add_child(main.mv_action_bar)
@@ -162,6 +162,19 @@ func _build_sandbox_overlays() -> void:
 	var mv_hb := HBoxContainer.new()
 	mv_hb.add_theme_constant_override("separation", 8)
 	main.mv_action_bar.add_child(mv_hb)
+
+	var btn_mv_editor := Button.new()
+	btn_mv_editor.text = Loc.t("EDITOR", "РЕДАКТОР")
+	btn_mv_editor.custom_minimum_size = Vector2(0, 48)
+	btn_mv_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_mv_editor.add_theme_font_size_override("font_size", 14)
+	main._style_button(btn_mv_editor, accent, accent_h, 8, 10, 6)
+	btn_mv_editor.pressed.connect(func():
+		main._exit_move_vehicle_mode(false)
+		if main.world_editor != null:
+			main.world_editor.open()
+	)
+	mv_hb.add_child(btn_mv_editor)
 
 	var btn_mv_level := Button.new()
 	btn_mv_level.text = "UPRIGHT"

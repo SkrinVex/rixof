@@ -182,7 +182,7 @@ static func accent(alpha: float = 1.0) -> Color:
 
 static func accent_text(alpha: float = 1.0) -> Color:
 	# Ensures high readability on dark slate/card surfaces (e.g. Cobalt #3B82F6 -> bright sky blue)
-	var c := COL_ACCENT.lightened(0.24) if COL_ACCENT.get_luminance() < 0.36 else COL_ACCENT
+	var c := COL_ACCENT.lightened(0.36) if COL_ACCENT.get_luminance() < 0.42 else COL_ACCENT
 	return Color(c.r, c.g, c.b, alpha)
 
 static func bind_loc(ctrl: Control, en: String, ru: String) -> Control:

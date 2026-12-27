@@ -15,6 +15,7 @@ var _mods_mp := MODS_MULTIPLAYER_SCRIPT.new(self)
 const GRAPHICS_SETTINGS_SCRIPT := preload("res://scripts/main/GraphicsSettings.gd")
 var _gfx_settings := GRAPHICS_SETTINGS_SCRIPT.new(self)
 var replay := preload("res://scripts/main/InstantReplay.gd").new(self)
+var world_editor := preload("res://scripts/main/WorldEditor.gd").new(self)
 const Modal := preload("res://scripts/RixofModal.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
@@ -1998,7 +1999,7 @@ func _load_initial_vehicle() -> void:
 	_update_all_vehicle_visuals()
 	_refresh_menu_context()
 
-func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0) -> bool:
+func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0, settle: bool = true) -> bool:
 	if mp_client != null and mp_client.in_room:
 		_show_hud_toast(Loc.rf("В мультиплеере используйте ЗАМЕНИТЬ для смены машины"))
 		return false
@@ -2031,7 +2032,8 @@ func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 	selected_config_idx = cidx
 	vehicle_slots.append(_build_visual_slot(new_actor_idx, entry))
 	_sync_active_vehicle_settings(true)
-	sim_node.step_exact_substeps(500)
+	if settle:
+		sim_node.step_exact_substeps(500)
 	_last_puncture_events = int(sim_node.get_telemetry_dict().get("puncture_event_count", 0))
 	_update_all_vehicle_visuals()
 	_refresh_menu_context()
@@ -3030,6 +3032,8 @@ func _prepare_vehicle_change() -> void:
 func _clear_all_touch_inputs() -> void:
 	if replay.active:
 		replay.reset_input()
+	if world_editor != null and world_editor.active:
+		world_editor._clear_inputs()
 	_release_handbrake()
 	_release_horn()
 	_live_repair_holding = false
@@ -3064,6 +3068,8 @@ func _notification(what: int) -> void:
 			active_modal.dismiss()
 		elif replay.active:
 			replay.back()
+		elif world_editor != null and world_editor.active:
+			world_editor.back()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_clear_all_touch_inputs()
 	if what == NOTIFICATION_APPLICATION_PAUSED and _startup_ready:
@@ -4134,6 +4140,9 @@ func _on_radial_action(action_id: String) -> void:
 			if world_saves != null:
 				world_saves.capture_preview()
 				world_saves.open(true)
+		"world_editor":
+			if world_editor != null:
+				world_editor.open()
 		"instant_replay":
 			if replay != null:
 				replay.open()
@@ -4801,6 +4810,8 @@ func apply_language_live() -> void:
 		about_ui.refresh_localization()
 	if configurator_ui != null:
 		Loc.apply_tree(configurator_ui)
+	if world_editor != null:
+		world_editor.refresh_theme()
 
 func _refresh_settings_labels() -> void:
 	_settings_ui._refresh_settings_labels()
@@ -4890,6 +4901,8 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		_mods_mp._enforce_mp_neutral_borders(mp_ui)
 	if survey_map != null:
 		survey_map.queue_redraw()
+	if world_editor != null:
+		world_editor.refresh_theme()
 	for pad_ctrl in [left_pad, right_pad, btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_handbrake, btn_reverse, btn_clutch]:
 		if pad_ctrl is PanelContainer:
 			_style_pad(pad_ctrl as PanelContainer, 18)
@@ -4949,6 +4962,8 @@ func _set_app_state(new_state: AppState) -> void:
 		_set_clean_hud(false)
 	if replay.active:
 		replay.close()
+	if world_editor != null and world_editor.active and new_state != AppState.PLAYING:
+		world_editor.close()
 	app_state = new_state
 	if dynamic_target_fps > 0 and app_state != AppState.PLAYING:
 		_reset_dynamic_resolution()
@@ -5326,14 +5341,25 @@ func _input(event: InputEvent) -> void:
 		if replay.handle_input(event):
 			get_viewport().set_input_as_handled()
 		return
+	if world_editor != null and world_editor.active:
+		if touch_scroll != null and (touch_scroll.is_replaying() or touch_scroll.handle_input(event)):
+			if not touch_scroll.is_replaying():
+				get_viewport().set_input_as_handled()
+			return
+		if world_editor.handle_input(event):
+			get_viewport().set_input_as_handled()
+		return
 	if (boot_splash != null and boot_splash.visible) or (hardware_notice != null and hardware_notice.visible):
 		return
 	if app_state == AppState.PLAYING and not photo_mode_active and not is_instance_valid(gauge_editor):
 		if event is InputEventKey and event.pressed and get_viewport().gui_get_focus_owner() is LineEdit and event.keycode not in [KEY_ESCAPE, KEY_TAB]:
 			return
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F8, KEY_F9] and not move_vehicle_mode and not radial_menu.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_F7, KEY_F8, KEY_F9] and not move_vehicle_mode and not radial_menu.visible:
 			get_viewport().set_input_as_handled()
-			if event.keycode == KEY_F8:
+			if event.keycode == KEY_F7:
+				if world_editor != null:
+					world_editor.open()
+			elif event.keycode == KEY_F8:
 				world_saves.quick_save()
 			else:
 				world_saves.quick_load()
@@ -6378,6 +6404,10 @@ func _process(delta: float) -> void:
 	if replay.active:
 		on_foot.hide()
 		replay.tick(delta)
+		return
+	if world_editor != null and world_editor.active:
+		on_foot.hide()
+		world_editor.tick(delta)
 		return
 	if world_saves.restoring:
 		return

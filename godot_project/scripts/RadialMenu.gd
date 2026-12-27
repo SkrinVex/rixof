@@ -48,8 +48,9 @@ var lights_items: Array = [
 	{"id": "radio",          "label": "RADIO FM",  "enabled": true},
 ]
 
-# Tab 3: WORLD & AI (7 fat wedges — Slow-Mo lives in Physics + 1-tap HUD)
+# Tab 3: WORLD & AI (8 fat wedges — Slow-Mo lives in Physics + 1-tap HUD)
 var world_items: Array = [
+	{"id": "world_editor",  "label": "EDITOR",     "enabled": true},
 	{"id": "traffic_panel", "label": "TRAFFIC",    "enabled": true},
 	{"id": "vehicle_ai",    "label": "VEHICLE AI", "enabled": true},
 	{"id": "weather",       "label": "WEATHER",    "enabled": true},
@@ -462,7 +463,7 @@ func has_icon_for(id: String) -> bool:
 		"live_repair", "disassemble", "explode",
 		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
 		"fc_teleport_car", "fc_set_spawn", "fc_spawn_here", "fc_lift_car", "fc_switch_car", "fc_return_car",
-		"traffic_panel", "world_saves", "instant_replay", "signals_drawer",
+		"traffic_panel", "world_saves", "world_editor", "instant_replay", "signals_drawer",
 	]
 
 func _ready() -> void:
@@ -860,6 +861,17 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 				Vector2(p.x - 9, p.y - 6)
 			])
 			draw_polyline(pts, col, sw, true)
+		"world_editor":
+			# Isometric 3D builder cube + small placement plus badge
+			var hex := PackedVector2Array([
+				Vector2(p.x, p.y - 9.5), Vector2(p.x + 8.5, p.y - 4.8), Vector2(p.x + 8.5, p.y + 4.8),
+				Vector2(p.x, p.y + 9.5), Vector2(p.x - 8.5, p.y + 4.8), Vector2(p.x - 8.5, p.y - 4.8),
+				Vector2(p.x, p.y - 9.5),
+			])
+			draw_polyline(hex, col, sw, true)
+			draw_line(Vector2(p.x - 8.5, p.y - 4.8), Vector2(p.x, p.y), col, sw, true)
+			draw_line(Vector2(p.x + 8.5, p.y - 4.8), Vector2(p.x, p.y), col, sw, true)
+			draw_line(Vector2(p.x, p.y), Vector2(p.x, p.y + 9.5), col, sw, true)
 
 func _draw() -> void:
 	# Velora-grade soft dark backdrop scrim (42% alpha)

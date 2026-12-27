@@ -123,6 +123,7 @@ const EN_TO_RU := {
 	"PAUSED": "ПАУЗА",
 	"MY WORLDS": "МОИ МИРЫ",
 	"WORLDS": "МИРЫ",
+	"EDITOR": "РЕДАКТОР",
 	"TRAFFIC": "ТРАФИК",
 	"VEHICLE AI": "ИИ МАШИН",
 	"SIGNALS": "ПОВОРОТЫ",

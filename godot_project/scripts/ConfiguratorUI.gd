@@ -312,11 +312,16 @@ func _ready() -> void:
 	_main_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root_vb.add_child(_main_scroll)
 
+	var scroll_vb := VBoxContainer.new()
+	scroll_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_vb.add_theme_constant_override("separation", 0)
+	_main_scroll.add_child(scroll_vb)
+
 	var scroll_pad := MarginContainer.new()
 	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_pad.add_theme_constant_override("margin_right", 6)
 	scroll_pad.add_theme_constant_override("margin_bottom", 8)
-	_main_scroll.add_child(scroll_pad)
+	scroll_vb.add_child(scroll_pad)
 
 	var content_holder := VBoxContainer.new()
 	content_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
