@@ -665,6 +665,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         const float frameDt = m_step_dt * static_cast<float>(std::max(1, num_steps));
         UpdateEngineAndRadiatorDamage(frameDt);
         UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
         UpdateSurfaceScratches(frameDt);
         UpdateTyrePressureAndPunctures(frameDt);
 
@@ -2019,12 +2020,18 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
         if (contact_counter > 0.0f && !force.isZeroLength() && num_steps > 0)
         {
-            slip /= force.length();
+            const float totalForceMag = force.length();
+            slip /= totalForceMag;
             slip /= contact_counter;
             force /= contact_counter;
             Vector3 normal = force.normalisedCopy();
             Vector3 v = ar_wheels[i].wh_axis_node_0->Velocity.midPoint(ar_wheels[i].wh_axis_node_1->Velocity);
             Vector3 vel = v - v.dotProduct(normal) * normal;
+            const float avgWhSpd = ar_wheels[i].wh_speed / static_cast<Real>(std::max(1, ar_wheels[i].wh_num_nodes));
+            const float longSlip = std::fabs(std::fabs(avgWhSpd) - vel.length());
+            const float slipSpd = std::max(slip.length(), longSlip);
+            if (slipSpd > 0.75f)
+                ar_wheels[i].wh_tyre_slip_acc += (slipSpd - 0.50f) * std::min(totalForceMag, 16000.0f) * m_step_dt;
             ar_wheels[i].debug_vel += vel / static_cast<float>(num_steps);
             ar_wheels[i].debug_slip += slip / static_cast<float>(num_steps);
             ar_wheels[i].debug_force += force / static_cast<float>(num_steps);

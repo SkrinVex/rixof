@@ -471,6 +471,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("shred_wheel", "wheel_idx"), &RoRSimulationNode::shred_wheel, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("repair_tyres"), &RoRSimulationNode::repair_tyres);
     ClassDB::bind_method(D_METHOD("get_wheel_states"), &RoRSimulationNode::get_wheel_states);
+    ClassDB::bind_method(D_METHOD("get_wheel_states_for", "actor_idx"), &RoRSimulationNode::get_wheel_states_for);
     ClassDB::bind_method(D_METHOD("refuel_vehicle", "amount_frac"), &RoRSimulationNode::refuel_vehicle, DEFVAL(1.0));
     ClassDB::bind_method(D_METHOD("set_trailer_legs", "actor_idx", "extended"), &RoRSimulationNode::set_trailer_legs);
     ClassDB::bind_method(D_METHOD("toggle_trailer_legs", "actor_idx"), &RoRSimulationNode::toggle_trailer_legs);
@@ -6765,7 +6766,12 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["ambient_temp_c"] = static_cast<double>(a ? a->ar_ambient_temp_c : m_world.GetAmbientTempC());
     d["is_bike"] = (a && a->GetBike().on);
     d["max_brake_temp_c"] = a ? static_cast<double>(a->GetMaxBrakeTempC()) : 22.0;
+    d["max_tyre_temp_c"] = a ? static_cast<double>(a->GetMaxTyreTempC()) : 28.0;
     d["brake_steam"] = a ? static_cast<double>(a->GetMaxBrakeSteam()) : 0.0;
+    const Ogre::Vector3 gLocal = a ? a->GetGForces() : Ogre::Vector3::ZERO;
+    d["g_long"] = static_cast<double>(gLocal.x / 9.81f);
+    d["g_lat"] = static_cast<double>(gLocal.y / 9.81f);
+    d["g_vert"] = static_cast<double>(gLocal.z / 9.81f);
     double minFade = 1.0;
     if (a)
     {
@@ -8453,37 +8459,58 @@ void RoRSimulationNode::repair_tyres()
 
 Array RoRSimulationNode::get_wheel_states() const
 {
+    return get_wheel_states_for(m_world.GetActiveActorIndex());
+}
+
+Array RoRSimulationNode::get_wheel_states_for(int actor_idx) const
+{
     sync_step();
     Array out;
-    const auto* a = m_world.GetActor();
+    const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_wheels <= 0) return out;
     const Ogre::Vector3 ctr = a->GetOrbitCenter();
     const Ogre::Vector3 fwd = a->GetDirection();
     const Ogre::Vector3 right = fwd.crossProduct(a->GetUp()).normalisedCopy();
+    const float ambC = Ogre::Math::Clamp(a->ar_ambient_temp_c, -40.0f, 45.0f);
     for (int w = 0; w < a->ar_num_wheels; ++w)
     {
         const auto& wh = a->ar_wheels[w];
         String lbl = String("W") + String::num_int64(w + 1);
+        bool isFront = (w < 2);
+        bool isRight = (w % 2 == 1);
         if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
         {
             Ogre::Vector3 wp = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - ctr;
-            bool isFront = wp.dotProduct(fwd) >= 0.0f;
-            bool isRight = wp.dotProduct(right) >= 0.0f;
-            if (a->ar_num_wheels == 4)
+            isFront = wp.dotProduct(fwd) >= 0.0f;
+            isRight = wp.dotProduct(right) >= 0.0f;
+            if (a->ar_num_wheels == 2)
+                lbl = String(isFront ? "F" : "R");
+            else if (a->ar_num_wheels == 4)
                 lbl = String(isFront ? "F" : "R") + String(isRight ? "R" : "L");
             else
                 lbl = String(isFront ? "F" : "R") + String(isRight ? "R" : "L") + String::num_int64(w + 1);
         }
+        const float basePsi = (w < static_cast<int>(a->ar_wheel_pressure.size())) ? a->ar_wheel_pressure[static_cast<size_t>(w)] : a->GetTyrePressure();
+        const bool punc = (w < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(w)]) : false;
+        const float defl = (w < static_cast<int>(a->ar_wheel_deflation.size())) ? a->ar_wheel_deflation[static_cast<size_t>(w)] : 0.0f;
+        // Ideal gas law thermal pressure rise (~+0.11 PSI per +1 C above ambient when intact)
+        const float thermalPsi = punc ? (basePsi * (1.0f - defl)) : std::max(8.0f, basePsi + (wh.wh_tyre_temp_c - ambC) * 0.11f);
         Dictionary d;
         d["index"] = w;
         d["label"] = lbl;
-        d["pressure"] = (w < static_cast<int>(a->ar_wheel_pressure.size())) ? static_cast<double>(a->ar_wheel_pressure[static_cast<size_t>(w)]) : static_cast<double>(a->GetTyrePressure());
-        d["punctured"] = (w < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(w)]) : false;
+        d["is_front"] = isFront;
+        d["is_right"] = isRight;
+        d["detached"] = wh.wh_is_detached;
+        d["pressure"] = static_cast<double>(thermalPsi);
+        d["punctured"] = punc;
         d["shredded"] = a->IsWheelShredded(w);
-        d["deflation"] = (w < static_cast<int>(a->ar_wheel_deflation.size())) ? static_cast<double>(a->ar_wheel_deflation[static_cast<size_t>(w)]) : 0.0;
+        d["deflation"] = static_cast<double>(defl);
         d["brake_temp_c"] = static_cast<double>(wh.wh_brake_temp_c);
         d["brake_fade"] = static_cast<double>(a->GetBrakeFadeFactor(w));
         d["brake_steam"] = static_cast<double>(wh.wh_brake_steam);
+        d["tyre_temp_c"] = static_cast<double>(wh.wh_tyre_temp_c);
+        d["tyre_grip"] = static_cast<double>(a->GetTyreTempGripFactor(w));
+        d["tyre_wear"] = static_cast<double>(wh.wh_tyre_wear);
         out.append(d);
     }
     return out;
@@ -9279,10 +9306,11 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
     if (!a || a->ar_num_nodes < 4 || a->ar_num_wheels <= 0)
         return out;
 
-    // The motorcycle has its own articulated fork and swingarm. Other vehicles
-    // without the four wheel mounts below keep their authored meshes as well.
     const auto& rest = a->ar_initial_node_positions;
-    if (a->ar_num_wheels != 4 || rest.size() < static_cast<size_t>(a->ar_num_nodes)) return out;
+    if (rest.size() < static_cast<size_t>(a->ar_num_nodes)) return out;
+    const bool isBike = a->GetBike().on;
+    const bool hasExplicitBrakes = !a->ar_brake_disc_defs.empty();
+    if (a->ar_num_wheels != 4 && !isBike && !hasExplicitBrakes) return out;
     bool hasCaliperMesh = false, solidAxle = false;
     for (const auto& fb : a->ar_flexbodies)
     {
@@ -9322,70 +9350,139 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
     RoR::GetOccupantAxes(*a, fwd, up);
     const Ogre::Vector3 right = fwd.crossProduct(up).normalisedCopy();
     Ogre::Vector3 ctr = Ogre::Vector3::ZERO;
+    int validWheels = 0;
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
         const auto& w = a->ar_wheels[wi];
-        if (!w.wh_axis_node_0 || !w.wh_axis_node_1) return out;
-        ctr += (rest[w.wh_axis_node_0->pos] + rest[w.wh_axis_node_1->pos]) * 0.125f;
+        if (!w.wh_axis_node_0 || !w.wh_axis_node_1) continue;
+        ctr += (rest[w.wh_axis_node_0->pos] + rest[w.wh_axis_node_1->pos]) * 0.5f;
+        ++validWheels;
     }
+    if (validWheels <= 0) return out;
+    ctr /= static_cast<float>(validWheels);
 
-    // One damper per corner. Structural braces, steering hydros and anti-roll
-    // links constrain the simulation but have no corresponding visible tubes.
+    // One damper per corner on 4-wheel vehicles.
     Array shocksArr;
-    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
-    {
-        const auto& w = a->ar_wheels[wi];
-        int inner = w.wh_axis_node_0->pos, outer = w.wh_axis_node_1->pos;
-        if (std::abs((rest[inner] - ctr).dotProduct(right)) > std::abs((rest[outer] - ctr).dotProduct(right)))
-            std::swap(inner, outer);
-        const auto hub = (rest[inner] + rest[outer]) * 0.5f;
-        for (int si = 0; si < a->ar_num_shocks; ++si)
-        {
-            const auto& shock = a->ar_shocks[si];
-            const int bid = shock.beamid;
-            if (bid < 0 || bid >= a->ar_num_beams) continue;
-            const auto& b = a->ar_beams[bid];
-            if (!b.p1 || !b.p2 || std::max(b.k, shock.springin) < 4500.0f) continue;
-            int top = b.p1->pos, bottom = b.p2->pos;
-            if ((rest[top] - rest[bottom]).dotProduct(up) < 0) std::swap(top, bottom);
-            if (bottom != inner && rest[bottom].distance(hub) > 0.04f) continue;
-            const auto d = rest[top] - rest[bottom];
-            if (d.dotProduct(up) < 0.14f || d.dotProduct(up) < d.length() * 0.55f) continue;
-            Dictionary sd;
-            sd["wi"] = wi;
-            sd["bi"] = regBeam(bid);
-            sd["top"] = regNode(top);
-            sd["bot"] = regNode(bottom);
-            sd["inner"] = regNode(inner);
-            sd["outer"] = regNode(outer);
-            sd["ref_len"] = d.length();
-            sd["has_spring"] = !solidAxle;
-            sd["radius"] = solidAxle ? 0.028 : 0.042;
-            shocksArr.append(sd);
-            break;
-        }
-    }
-
-    // Brake discs & non-spinning knuckle-mounted brake calipers
-    Array wheelsArr;
-    if (!solidAxle && !hasCaliperMesh && !shocksArr.is_empty())
+    if (a->ar_num_wheels == 4 && !isBike)
     {
         for (int wi = 0; wi < a->ar_num_wheels; ++wi)
         {
             const auto& w = a->ar_wheels[wi];
-            if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_radius < 0.20f) continue;
+            if (!w.wh_axis_node_0 || !w.wh_axis_node_1) continue;
+            int inner = w.wh_axis_node_0->pos, outer = w.wh_axis_node_1->pos;
+            if (std::abs((rest[inner] - ctr).dotProduct(right)) > std::abs((rest[outer] - ctr).dotProduct(right)))
+                std::swap(inner, outer);
+            const auto hub = (rest[inner] + rest[outer]) * 0.5f;
+            for (int si = 0; si < a->ar_num_shocks; ++si)
+            {
+                const auto& shock = a->ar_shocks[si];
+                const int bid = shock.beamid;
+                if (bid < 0 || bid >= a->ar_num_beams) continue;
+                const auto& b = a->ar_beams[bid];
+                if (!b.p1 || !b.p2 || std::max(b.k, shock.springin) < 4500.0f) continue;
+                int top = b.p1->pos, bottom = b.p2->pos;
+                if ((rest[top] - rest[bottom]).dotProduct(up) < 0) std::swap(top, bottom);
+                if (bottom != inner && rest[bottom].distance(hub) > 0.04f) continue;
+                const auto d = rest[top] - rest[bottom];
+                if (d.dotProduct(up) < 0.14f || d.dotProduct(up) < d.length() * 0.55f) continue;
+                Dictionary sd;
+                sd["wi"] = wi;
+                sd["bi"] = regBeam(bid);
+                sd["top"] = regNode(top);
+                sd["bot"] = regNode(bottom);
+                sd["inner"] = regNode(inner);
+                sd["outer"] = regNode(outer);
+                sd["ref_len"] = d.length();
+                sd["has_spring"] = !solidAxle;
+                sd["radius"] = solidAxle ? 0.028 : 0.042;
+                shocksArr.append(sd);
+                break;
+            }
+        }
+    }
+
+    // Glowing brake discs & optional knuckle-mounted calipers for ALL official cars, motorcycles, and ;rixof_brakes mods!
+    Array wheelsArr;
+    const bool allowAutoDiscs = isBike || (!shocksArr.is_empty());
+    if (hasExplicitBrakes || allowAutoDiscs)
+    {
+        for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+        {
+            const auto& w = a->ar_wheels[wi];
+            if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_radius < 0.14f) continue;
+            if (!hasExplicitBrakes && w.wh_braking == RoR::WheelBraking::NONE) continue;
             const int n0 = w.wh_axis_node_0->pos;
             const int n1 = w.wh_axis_node_1->pos;
             const Ogre::Vector3 wCtr = 0.5f * (rest[n0] + rest[n1]);
             const bool isFront = (wCtr - ctr).dotProduct(fwd) >= 0.0f;
             const bool isRight = (wCtr - ctr).dotProduct(right) >= 0.0f;
 
+            // Default brake visual spec based on vehicle architecture
+            int kind = solidAxle ? 2 : 1; // 1=disc, 2=drum
+            float discR = 0.0f;
+            float discOff = 0.42f;
+            float discThick = 0.14f; // normalized height scale in SuspDisc mesh (0.14 * 0.14 = ~2.0 cm)
+            bool showCal = (!solidAxle && !hasCaliperMesh);
+            if (isBike)
+            {
+                // Motorcycle rotor sits outboard beside the spoked hub with a compact caliper
+                discR = Ogre::Math::Clamp(w.wh_radius * 0.46f, 0.12f, 0.165f);
+                discOff = 0.72f;
+                discThick = 0.09f;
+                showCal = true;
+            }
+            else if (hasCaliperMesh)
+            {
+                // Authored calipers (e.g. Kurogane F82 M4): align large vented rotor cleanly inside the gold caliper!
+                discR = Ogre::Math::Clamp(w.wh_radius * 0.57f, 0.16f, 0.206f);
+                discOff = 0.48f;
+                discThick = 0.24f;
+                showCal = false;
+            }
+            else if (solidAxle)
+            {
+                // Solid-axle van/truck drum brakes (e.g. Bukhanka): compact inner drum glowing behind hub slots
+                discR = Ogre::Math::Clamp(w.wh_radius * 0.39f, 0.12f, 0.165f);
+                discOff = 0.36f;
+                discThick = 0.34f;
+                showCal = false;
+            }
+
+            // Apply explicit ;rixof_brakes overrides (in order, so e.g. `all disc` followed by `rear none` works!)
+            if (hasExplicitBrakes)
+            {
+                bool matched = false;
+                for (const auto& bd : a->ar_brake_disc_defs)
+                {
+                    const bool hit = (bd.target == -1) || (bd.target == -2 && isFront) || (bd.target == -3 && !isFront) || (bd.target == wi);
+                    if (!hit) continue;
+                    matched = true;
+                    kind = bd.kind;
+                    if (bd.radius > 0.01f) discR = bd.radius;
+                    discOff = bd.offset;
+                    if (bd.thickness > 0.004f) discThick = bd.thickness / 0.14f;
+                    if (bd.caliper == 0) showCal = false;
+                    else if (bd.caliper == 1) showCal = true;
+                    else showCal = (kind == 1 && !hasCaliperMesh);
+                }
+                if (!matched || kind == 0) continue;
+            }
+
             // Orient inner -> outer cleanly: nIn is closer to vehicle centerline, nOut is outboard
             int nIn = n0;
             int nOut = n1;
             const float d0 = std::fabs((rest[n0] - ctr).dotProduct(right));
             const float d1 = std::fabs((rest[n1] - ctr).dotProduct(right));
-            if (d0 > d1) std::swap(nIn, nOut);
+            if (isBike)
+            {
+                // Motorcycle wheels are centered on centerline: keep left->right consistent so offset=0.72 sits right side
+                if ((rest[n0] - ctr).dotProduct(right) > (rest[n1] - ctr).dotProduct(right))
+                    std::swap(nIn, nOut);
+            }
+            else if (d0 > d1)
+            {
+                std::swap(nIn, nOut);
+            }
 
             // Find best non-spinning upright/knuckle reference node connected to nIn or nOut
             int bestUp = -1;
@@ -9399,10 +9496,9 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
                 else if (b.p2->pos == nIn || b.p2->pos == nOut) other = b.p1->pos;
                 if (other < 0 || other == nIn || other == nOut) continue;
                 if (a->ar_nodes[other].nd_rim_node || a->ar_nodes[other].nd_tyre_node) continue;
-                // Prefer internal upright nodes (detacher_group == 0) directly above the hub
                 const Ogre::Vector3 rel = rest[other] - wCtr;
                 const float dist = rel.length();
-                if (dist < 0.06f || dist > 0.55f) continue;
+                if (dist < 0.06f || dist > 0.70f) continue;
                 const float dy = rel.dotProduct(up);
                 float score = dy * 4.0f - dist + (b.detacher_group == 0 ? 1.5f : 0.0f);
                 if (score > bestUpScore)
@@ -9417,6 +9513,10 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
             wd["n_out"] = regNode(nOut);
             wd["n_up"] = regNode(bestUp);
             wd["radius"] = static_cast<double>(w.wh_radius);
+            wd["disc_radius"] = static_cast<double>(discR);
+            wd["disc_offset"] = static_cast<double>(discOff);
+            wd["disc_thick"] = static_cast<double>(discThick);
+            wd["show_caliper"] = showCal;
             wd["is_front"] = isFront;
             wd["is_right"] = isRight;
             wheelsArr.append(wd);
@@ -9427,6 +9527,7 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
     out["beam_ids"] = beamIds;
     out["shocks"] = shocksArr;
     out["wheels"] = wheelsArr;
+    out["explicit_brakes"] = hasExplicitBrakes;
     return out;
 }
 

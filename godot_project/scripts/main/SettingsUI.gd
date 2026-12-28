@@ -181,11 +181,11 @@ func _build_display_controls() -> void:
 
 	var edit := Button.new()
 	edit.name = "BtnAdjustGauges"
-	edit.text = "CUSTOMIZE HUD & BUTTONS"
+	edit.text = "HUD & WIDGET DESIGNER"
 	edit.custom_minimum_size = Vector2(0, 44)
 	edit.add_theme_font_size_override("font_size", 14)
 	main._style_button(edit, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-	edit.pressed.connect(main._open_gauge_editor)
+	edit.pressed.connect(func(): main._open_gauge_editor(true))
 	main.tab_gameplay.add_child(edit)
 	main.btn_gauge_editor = edit
 	_build_replay_length()
@@ -2205,6 +2205,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_show_damage_diagram.text = Loc.t("DAMAGE DIAGRAM: ", "СХЕМА ПОВРЕЖДЕНИЙ: ") + (Loc.t("ON", "ВКЛ") if main.show_damage_diagram else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_show_dummy_injury != null:
 		main.btn_show_dummy_injury.text = Loc.t("DUMMY INJURY PANEL: ", "ПАНЕЛЬ МАНЕКЕНОВ: ") + (Loc.t("ON", "ВКЛ") if main.show_dummy_injury_panel else Loc.t("OFF", "ВЫКЛ"))
+	if main.btn_gauge_editor != null:
+		main.btn_gauge_editor.text = Loc.t("HUD & WIDGET DESIGNER", "КОНСТРУКТОР HUD И ВИДЖЕТОВ")
 	if main.btn_cockpit_gauges != null:
 		main.btn_cockpit_gauges.text = "COCKPIT HUD GAUGES: " + ("ON" if main.show_cockpit_hud_gauges else "OFF")
 	if main.btn_photo_watermark != null:

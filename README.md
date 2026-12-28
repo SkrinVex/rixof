@@ -32,7 +32,7 @@ Soft-body vehicle simulator powered by the [Rigs of Rods](https://www.rigsofrods
 
 ## Modding
 
-- [Extensions of the `.truck` format](docs/TRUCK_EXTENSIONS.md) ([по-русски](docs/TRUCK_EXTENSIONS.ru.md)): cabin light, parking sensors, traction control limit, windscreen wipers and washer, body zones, exchangeable parts
+- [Extensions of the `.truck` format](docs/TRUCK_EXTENSIONS.md) ([по-русски](docs/TRUCK_EXTENSIONS.ru.md)): cabin light, parking sensors, traction control limit, windscreen wipers and washer, glowing brake discs, body zones, exchangeable parts
 - [People in vehicles](docs/OCCUPANTS.md) ([по-русски](docs/OCCUPANTS.ru.md)): seats, driver, steering wheel, levers, pedals, character skins
 - [Snowmen on a map](docs/SNOWMEN.md) ([по-русски](docs/SNOWMEN.ru.md))
 - [Missions](docs/MISSIONS.md): AngelScript missions

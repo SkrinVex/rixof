@@ -410,6 +410,7 @@ bool Actor::LoadFromTruckText(
     ar_smooth_body = -1.0f;
     ar_windscreen_def = WindscreenDef();
     ar_mesh_cuts.clear();
+    ar_brake_disc_defs.clear();
     ar_windscreen.reset();
     ar_prop_defs.clear();
     ar_prop_anims.clear();
@@ -882,6 +883,46 @@ bool Actor::LoadFromTruckText(
             args >> lean >> bikeHead[0] >> bikeHead[1];
             if (!args) bikeHead[0] = bikeHead[1] = -1;
             bikeLean = ParseFloat(lean, 45.0f);
+            continue;
+        }
+        // Rixof extension: explicit glowing brake discs/drums on any wheel, motorcycle, or mod.
+        //   ;rixof_brakes <all|front|rear|wheel_idx> <disc|drum|none> [radius_m] [offset_0_1] [caliper|nocaliper] [thickness_m]
+        static const std::string BRAKES_EXT = ";rixof_brakes ";
+        if (rawLine.compare(0, BRAKES_EXT.size(), BRAKES_EXT) == 0)
+        {
+            const auto args = SplitArgs(rawLine.substr(BRAKES_EXT.size()));
+            if (args.size() >= 2)
+            {
+                BrakeDiscDef bd;
+                std::string tgt = args[0];
+                std::transform(tgt.begin(), tgt.end(), tgt.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (tgt == "all") bd.target = -1;
+                else if (tgt == "front") bd.target = -2;
+                else if (tgt == "rear") bd.target = -3;
+                else bd.target = std::max(0, static_cast<int>(std::lround(ParseFloat(tgt, 0.f))));
+
+                std::string knd = args[1];
+                std::transform(knd.begin(), knd.end(), knd.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (knd == "none" || knd == "off") bd.kind = 0;
+                else if (knd == "drum") bd.kind = 2;
+                else bd.kind = 1;
+
+                int numPos = 0;
+                for (size_t i = 2; i < args.size(); ++i)
+                {
+                    std::string tok = args[i];
+                    std::transform(tok.begin(), tok.end(), tok.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (tok == "caliper") { bd.caliper = 1; continue; }
+                    if (tok == "nocaliper" || tok == "nocalliper" || tok == "no_caliper") { bd.caliper = 0; continue; }
+                    const float val = ParseFloat(tok, -1.f);
+                    if (val < 0.f) continue;
+                    if (numPos == 0) bd.radius = Math::Clamp(val, 0.0f, 0.45f);
+                    else if (numPos == 1) bd.offset = Math::Clamp(val, 0.02f, 0.98f);
+                    else if (numPos == 2) bd.thickness = Math::Clamp(val, 0.006f, 0.16f);
+                    ++numPos;
+                }
+                ar_brake_disc_defs.push_back(bd);
+            }
             continue;
         }
         // Rixof extension: which body part a mesh belongs to, when its name does not say so.

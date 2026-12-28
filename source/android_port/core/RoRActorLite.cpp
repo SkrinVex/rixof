@@ -1250,6 +1250,8 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
 
         const bool isHandbraked = ar_parking_brake && !lw.isFront;
         muSurf *= lw.isFront ? m_handling.frontGrip : m_handling.rearGrip;
+        if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels)
+            muSurf *= GetTyreTempGripFactor(lw.wheelIdx);
         const float muLong = muSurf * 1.18f * m_tune_grip_mul;
         // Normal planted road tire grip (crisp radial turn-in, planted rear; only slides on handbrake or loose dirt/sand!)
         const float muLat = muSurf * m_tune_grip_mul * (isHandbraked ? 0.58f : (lw.isFront ? 1.34f : 1.12f));
@@ -1319,6 +1321,13 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             const float invN = 1.0f / nLen;
             fLong *= invN;
             fLat *= invN;
+        }
+
+        if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels)
+        {
+            const float slipSpd = std::hypot(vLat, wheelSpinExcess * std::max(0.15f, lw.radius) + (isHandbraked ? std::fabs(vLong) : 0.0f));
+            if (slipSpd > 0.55f)
+                ar_wheels[lw.wheelIdx].wh_tyre_slip_acc += slipSpd * std::min(fSusp, 14000.0f) * dt;
         }
 
         // Apply tire force at realistic anti-dive/anti-squat roll center height
@@ -1628,6 +1637,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         const float frameDt = dt * static_cast<float>(std::max(1, num_steps));
         UpdateEngineAndRadiatorDamage(frameDt);
         UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
         UpdateDashboardData(frameDt);
         UpdateFlareRuntime(frameDt);
     }

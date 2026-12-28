@@ -49,6 +49,7 @@ void Actor::SoftReset()
     ar_airbags = {};
     ar_ongoing_reset = true;
     ResetBrakeThermals();
+    ResetTyreThermals();
     m_crush_time = 0.0f;
     m_crush_strain.clear();
     WakeParked();
@@ -846,6 +847,7 @@ void Actor::CoolEngineToAmbient()
     ar_residual_heat = 0.0f;
     ar_coolant_pressure = 0.0f;
     ResetBrakeThermals();
+    ResetTyreThermals(true);
     if (ar_engine)
     {
         ar_engine->resetColdStart();
@@ -1008,6 +1010,147 @@ void Actor::UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool has
             : 0.0f;
         const float steamAlpha = Math::Clamp(dtUpdate * (targetSteam > wh.wh_brake_steam ? 10.0f : 3.5f), 0.0f, 1.0f);
         wh.wh_brake_steam += (targetSteam - wh.wh_brake_steam) * steamAlpha;
+    }
+}
+
+void Actor::ResetTyreThermals(bool exactAmbient)
+{
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float startC = exactAmbient ? ambC : Math::Clamp(ambC + 6.0f, -35.0f, 48.0f);
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        auto& wh = ar_wheels[i];
+        wh.wh_tyre_temp_c = startC;
+        wh.wh_tyre_wear = 0.0f;
+        wh.wh_tyre_slip_acc = 0.0f;
+        if (wh.wh_base_axle_grip > 0.0f)
+        {
+            for (int k = 0; k < wh.wh_num_nodes; ++k)
+                if (wh.wh_nodes[k] && wh.wh_nodes[k]->nd_tyre_node)
+                    wh.wh_nodes[k]->nd_axle_grip = wh.wh_base_axle_grip;
+        }
+    }
+}
+
+float Actor::GetTyreTempGripFactor(int wheelIdx) const
+{
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
+        return 1.0f;
+    const float t = ar_wheels[wheelIdx].wh_tyre_temp_c;
+    const bool isWinterTyre = (m_tyre_kind == TYRE_WINTER || m_tyre_kind == TYRE_STUDDED);
+    // Cold rubber (< 30 C): summer tyres are stiffer (0.88..0.99); winter compounds stay supple in freezing cold (0.95..1.00).
+    if (t < 30.0f)
+    {
+        const float u = Math::Clamp((30.0f - t) / 50.0f, 0.0f, 1.0f);
+        return 1.0f - u * (isWinterTyre ? 0.05f : 0.12f);
+    }
+    // Optimal operating window (30..95 C): warm sticky rubber peaks at +6% grip around 70 C!
+    if (t <= 95.0f)
+    {
+        const float u = 1.0f - std::fabs(t - 68.0f) / 38.0f;
+        return 1.0f + 0.06f * Math::Clamp(u, 0.0f, 1.0f);
+    }
+    // Overheating (> 95..165 C): greasy blistering tread smoothly loses grip down to 0.70.
+    const float over = Math::Clamp((t - 95.0f) / 70.0f, 0.0f, 1.0f);
+    return 1.0f - 0.30f * over * (0.45f + 0.55f * over);
+}
+
+float Actor::GetMaxTyreTempC() const
+{
+    float m = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_tyre_temp_c > m)
+            m = ar_wheels[i].wh_tyre_temp_c;
+    }
+    return m;
+}
+
+void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || dtUpdate <= 0.0f)
+        return;
+
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float speedMs = GetSpeedMs();
+    const float massScale = Math::Clamp(ar_total_mass / 1400.0f, 0.35f, 2.8f);
+    const bool hasPools = !ar_winter_mode && collisions && collisions->hasMudWater();
+    const bool hasPuddles = !ar_winter_mode && collisions && collisions->weather().puddles > 0.01f;
+
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        auto& wh = ar_wheels[i];
+        if (wh.wh_base_axle_grip < 0.0f)
+        {
+            wh.wh_base_axle_grip = 1.0f;
+            for (int k = 0; k < wh.wh_num_nodes; ++k)
+            {
+                if (wh.wh_nodes[k] && wh.wh_nodes[k]->nd_tyre_node)
+                {
+                    wh.wh_base_axle_grip = wh.wh_nodes[k]->nd_axle_grip;
+                    break;
+                }
+            }
+        }
+        if (wh.wh_is_detached || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+        {
+            wh.wh_tyre_slip_acc = 0.0f;
+            wh.wh_tyre_temp_c += (ambC - wh.wh_tyre_temp_c) * (1.0f - std::exp(-0.03f * dtUpdate));
+            continue;
+        }
+
+        // Tyre tread thermal capacity (J/K): normal driving warms to 50-75 C; sustained smoky burnouts/drift heat to 110-175 C & pop!
+        const float tyreCap = (m_bike.on ? 380.0f : 720.0f) * massScale;
+        float dT_heat = (wh.wh_tyre_slip_acc > 0.0f) ? (wh.wh_tyre_slip_acc / tyreCap) : 0.0f;
+        wh.wh_tyre_slip_acc = 0.0f;
+
+        // Gentle rolling hysteresis warms cold tyres smoothly into the optimal window (~55-65 C) at road speed.
+        if (speedMs > 2.0f && wh.wh_tyre_temp_c < 64.0f)
+            dT_heat += 0.042f * std::min(speedMs, 42.0f) * Math::Clamp((64.0f - wh.wh_tyre_temp_c) / 38.0f, 0.0f, 1.0f) * dtUpdate;
+
+        // Radiant heat soak from glowing brake rotors into the tyre bead/carcass.
+        if (wh.wh_brake_temp_c > 320.0f && wh.wh_tyre_temp_c < 145.0f)
+            dT_heat += (wh.wh_brake_temp_c - 320.0f) * 0.009f * dtUpdate;
+
+        // Environmental cooling (air convection + water/puddle/snow/rain quench)
+        const Vector3 hub = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+        const float r = std::max(wh.wh_radius, 0.14f);
+        const float bottom = hub.y - r;
+        float wetCool = 0.0f;
+        if (hasWater && waterLine > bottom)
+            wetCool = std::max(wetCool, Math::Clamp((waterLine - bottom) / std::max(0.14f, r * 0.5f), 0.30f, 1.0f));
+        if (hasPools && collisions->poolOver(hub.x, hub.z, bottom) > 0.01f)
+            wetCool = std::max(wetCool, 0.85f);
+        if (hasPuddles && collisions->weather().puddle(hub.x, hub.z, false) > 0.04f)
+            wetCool = std::max(wetCool, 0.55f);
+        if (ar_winter_mode && collisions && collisions->snowField().active() && collisions->snowField().fresh(hub.x, hub.z) > 0.03f)
+            wetCool = std::max(wetCool, 0.45f);
+        if (ar_weather_wet > 0.05f && speedMs > 1.5f)
+            wetCool = std::max(wetCool, ar_weather_wet * 0.25f);
+
+        const float deltaT = wh.wh_tyre_temp_c - ambC;
+        const float coolRate = 0.014f + 0.0019f * std::min(speedMs, 45.0f) + wetCool * 0.36f;
+        const float dT_cool = deltaT * (1.0f - std::exp(-coolRate * dtUpdate));
+        wh.wh_tyre_temp_c = Math::Clamp(wh.wh_tyre_temp_c + dT_heat - dT_cool, ambC, 210.0f);
+
+        // Severe overheat carcass wear (> 150 C sustained): prolonged smoky burnouts eventually pop the tyre!
+        const bool isFlat = (static_cast<size_t>(i) < ar_wheel_punctured.size()) && ar_wheel_punctured[static_cast<size_t>(i)];
+        if (!isFlat && wh.wh_tyre_temp_c > 150.0f)
+        {
+            const float over = (wh.wh_tyre_temp_c - 150.0f) / 36.0f;
+            wh.wh_tyre_wear = std::min(1.0f, wh.wh_tyre_wear + over * over * 0.14f * dtUpdate);
+            if (wh.wh_tyre_wear >= 1.0f)
+                ShredWheel(i);
+        }
+
+        // Apply thermal grip scaling to FULL-mode tyre nodes (zero overhead inside 2 kHz loop!)
+        const float gripMul = GetTyreTempGripFactor(i);
+        const float targetGrip = wh.wh_base_axle_grip * gripMul;
+        for (int k = 0; k < wh.wh_num_nodes; ++k)
+        {
+            if (wh.wh_nodes[k] && wh.wh_nodes[k]->nd_tyre_node)
+                wh.wh_nodes[k]->nd_axle_grip = targetGrip;
+        }
     }
 }
 
@@ -3063,6 +3206,7 @@ void Actor::RepairTyres()
     ar_wheel_flat_run_timer.assign(static_cast<size_t>(std::max(0, ar_num_wheels)), 0.0f);
     ar_puncture_event_count = 0;
     ar_last_punctured_wheel = -1;
+    ResetTyreThermals();
     // Restore original rubber grip, re-enable tyre node ground contact & repair broken tyre beams
     for (int w = 0; w < ar_num_wheels; ++w)
     {

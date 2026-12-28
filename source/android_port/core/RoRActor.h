@@ -58,6 +58,15 @@ struct MeshCut {
     std::string mesh;
     Ogre::Vector3 lo, hi;               // as the nodes of the .truck file
 };
+/// ;rixof_brakes: explicit procedural glowing brake discs/drums (or hiding them) on any wheel, car, motorcycle, or mod.
+struct BrakeDiscDef {
+    int   target = -1;                  // -1 = all, -2 = front, -3 = rear, >= 0 explicit wheel index
+    int   kind = 1;                     // 0 = none, 1 = disc, 2 = drum
+    float radius = 0.0f;                // metres (0 = auto from wheel radius)
+    float offset = 0.42f;               // 0..1 along hub axis (inner -> outer)
+    float thickness = 0.0f;             // metres (0 = auto)
+    int   caliper = -1;                 // -1 = auto, 0 = none, 1 = show caliper
+};
 
 
 class Collisions;
@@ -786,6 +795,7 @@ public:
     float                      ar_wash = 0.f;                          // s: how long the car wash still sprays it
     WindscreenDef              ar_windscreen_def;
     std::vector<MeshCut>       ar_mesh_cuts;
+    std::vector<BrakeDiscDef>  ar_brake_disc_defs;
     struct { int mode = 0; float phase = 0.f; std::vector<uint8_t> cells; } ar_windscreen_kept;     // of a saved world, until the meshes are there
     std::shared_ptr<Windscreen> ar_windscreen;                         // drops, dirt and wipers on it; none without the line in the .truck file
     bool                       ar_windy = false;                       // wind blows and it stands or drives in it
@@ -1190,6 +1200,10 @@ public:
     float                      GetBrakeFadeFactor(int wheelIdx) const;
     float                      GetMaxBrakeTempC() const;
     float                      GetMaxBrakeSteam() const;
+    void                       ResetTyreThermals(bool exactAmbient = false);
+    void                       UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
+    float                      GetTyreTempGripFactor(int wheelIdx) const;
+    float                      GetMaxTyreTempC() const;
     float                      ar_residual_heat = 0.0f;      // 0..1 stored block heat released after engine off
     float                      ar_coolant_pressure = 0.0f;   // 0..1.5 water pump + thermal pressure (decays smoothly on stop)
     float                      ar_coolant_leak_flow = 0.0f;  // 0..1 actual physical outflow driving level drain & visual jet

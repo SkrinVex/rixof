@@ -429,6 +429,7 @@ public:
     bool shred_wheel(int wheel_idx = -1);
     void repair_tyres();
     Array get_wheel_states() const;
+    Array get_wheel_states_for(int actor_idx) const;
     void refuel_vehicle(double amount_frac = 1.0);
     bool set_trailer_legs(int actor_idx, bool extended);
     bool toggle_trailer_legs(int actor_idx);

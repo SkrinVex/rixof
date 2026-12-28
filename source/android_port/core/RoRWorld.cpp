@@ -798,6 +798,7 @@ std::unique_ptr<Actor> RoRWorld::CreateGroundedActor(
     actor->ar_weather_snow = Math::Clamp(m_weather.snow, 0.f, 1.f);
     actor->ar_winter_mode = m_winter;
     actor->ResetBrakeThermals();
+    actor->ResetTyreThermals();
     if (actor->ar_engine)
         actor->ar_engine->setThermalState(actor->ar_engine_temp_c, actor->ar_ambient_temp_c);
     outSpawnPos = spawnPos;

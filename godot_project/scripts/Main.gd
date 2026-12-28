@@ -18,6 +18,7 @@ var replay := preload("res://scripts/main/InstantReplay.gd").new(self)
 var world_editor := preload("res://scripts/main/WorldEditor.gd").new(self)
 const Modal := preload("res://scripts/RixofModal.gd")
 const DummyInjuryPanelScript := preload("res://scripts/DummyInjuryPanel.gd")
+const HudWidgetsScript := preload("res://scripts/HudWidgets.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
@@ -439,6 +440,10 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"map": Vector2(176, 176),
 	"damage": Vector2(92, 184),
 	"dummy_injury": Vector2(74, 184),
+	"brake_temp": Vector2(114, 128),
+	"tire_temp": Vector2(118, 134),
+	"g_meter": Vector2(118, 132),
+	"perf_timer": Vector2(152, 108),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -662,6 +667,11 @@ var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var show_damage_diagram := true
 var show_dummy_injury_panel := true
+var show_brake_temp_widget := true
+var show_tire_temp_widget := false
+var show_g_meter_widget := false
+var show_perf_timer_widget := false
+var _hud_editor_from_settings := true
 var hud_minimal_gauges: bool = true
 var ui_theme_id: String = "graphite"
 var ui_theme_chosen: bool = false
@@ -675,6 +685,10 @@ var btn_show_damage_counter: Button = null
 var btn_show_damage_diagram: Button = null
 var btn_show_dummy_injury: Button = null
 var dummy_injury_panel: Control = null
+var brake_temp_widget: Control = null
+var tire_temp_widget: Control = null
+var g_meter_widget: Control = null
+var perf_timer_widget: Control = null
 var btn_hud_gauge_style: Button = null
 var _menu_context_car_lbl: Label = null
 var _menu_context_cfg_lbl: Label = null
@@ -3162,6 +3176,18 @@ func _get_hud_item_control(id: String) -> Control:
 		"dummy_injury":
 			_ensure_dummy_injury_panel()
 			return dummy_injury_panel
+		"brake_temp":
+			_ensure_hud_widget("brake_temp")
+			return brake_temp_widget
+		"tire_temp":
+			_ensure_hud_widget("tire_temp")
+			return tire_temp_widget
+		"g_meter":
+			_ensure_hud_widget("g_meter")
+			return g_meter_widget
+		"perf_timer":
+			_ensure_hud_widget("perf_timer")
+			return perf_timer_widget
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
@@ -3191,8 +3217,12 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"gears":       return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gauges":      return area.position + (area.size - base_sz * factor).max(Vector2.ZERO) * gauge_anchor
 		"map":         return Vector2(br.x - sw, area.position.y + 64.0 * s)  # top-right, under the top bar
-		"damage":      return Vector2(bl.x, area.position.y + 64.0 * s)
+		"damage":       return Vector2(bl.x, area.position.y + 64.0 * s)
 		"dummy_injury": return Vector2(bl.x + (96.0 if show_damage_diagram else 0.0) * s, area.position.y + 64.0 * s)
+		"brake_temp":   return Vector2(bl.x, area.position.y + 258.0 * s)
+		"tire_temp":    return Vector2(bl.x + (122.0 if show_brake_temp_widget else 0.0) * s, area.position.y + 258.0 * s)
+		"g_meter":      return Vector2(br.x - sw, area.position.y + 250.0 * s)
+		"perf_timer":   return Vector2(br.x - sw - (186.0 if int(survey_map_pref) != 0 else 0.0) * s, area.position.y + 64.0 * s)
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:
@@ -3275,14 +3305,16 @@ func _place_gauges(cluster: Control, area: Rect2) -> void:
 	cluster.scale = Vector2.ONE * factor
 	cluster.global_position = area.position + (area.size - cluster.size * factor) * gauge_anchor
 
-func _open_gauge_editor() -> void:
+func _open_gauge_editor(from_settings: bool = true) -> void:
 	if is_instance_valid(gauge_editor):
 		return
+	_hud_editor_from_settings = from_settings
 	_clear_all_touch_inputs()
 	var editor: Control = HUD_LAYOUT_EDITOR_SCRIPT.new()
 	editor.setup(self)
 	gauge_editor = editor
-	settings_panel.hide()
+	if from_settings:
+		settings_panel.hide()
 	hud_root.show()
 	var top_bar := hud_root.get_node_or_null("TopBar") as Control
 	if top_bar != null:
@@ -3303,8 +3335,11 @@ func _close_hud_layout_editor() -> void:
 	var top_bar := hud_root.get_node_or_null("TopBar") as Control
 	if top_bar != null:
 		top_bar.show()
-	settings_panel.show()
-	hud_root.hide()
+	if _hud_editor_from_settings:
+		settings_panel.show()
+		hud_root.hide()
+	else:
+		hud_root.show()
 	_update_touch_controls_visibility()
 	_refresh_settings_labels()
 
@@ -3391,6 +3426,7 @@ func _update_touch_controls_visibility() -> void:
 		else:
 			damage_diagram.visible = show_damage_diagram and not in_sandbox_mode and not cfg_open
 	_update_dummy_injury_visibility(in_sandbox_mode)
+	_update_extra_hud_widgets_visibility(in_sandbox_mode)
 	if status_pill != null:
 		_update_status_pill_display()
 	if action_pill != null:
@@ -3584,6 +3620,9 @@ func _apply_hud_scale_now() -> void:
 		_place_hud_item("damage", hud_root.get_global_rect())
 	if dummy_injury_panel != null:
 		_place_hud_item("dummy_injury", hud_root.get_global_rect())
+	for wid in ["brake_temp", "tire_temp", "g_meter", "perf_timer"]:
+		if _get_hud_item_control(wid) != null:
+			_place_hud_item(wid, hud_root.get_global_rect())
 	for right_panel in [commands_panel, couplers_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if right_panel != null and right_panel is Control:
 			var rp: Control = right_panel as Control
@@ -4959,6 +4998,9 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		damage_diagram.queue_redraw()
 	if dummy_injury_panel != null:
 		dummy_injury_panel.refresh_theme()
+	for wctrl in [brake_temp_widget, tire_temp_widget, g_meter_widget, perf_timer_widget]:
+		if wctrl != null:
+			wctrl.queue_redraw()
 	if mod_hub_ui != null:
 		mod_hub_ui.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.96), 20, 20, 20, 16, 16))
 		if mod_hub_ui.has_method("refresh_theme"):
@@ -5190,6 +5232,10 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 		return true
 	if dummy_injury_panel != null and dummy_injury_panel.is_report_open() and dummy_injury_panel._report_panel.get_global_rect().has_point(pos):
 		return true
+	if g_meter_widget != null and g_meter_widget.visible and g_meter_widget.get_global_rect().has_point(pos):
+		return true
+	if perf_timer_widget != null and perf_timer_widget.visible and perf_timer_widget.get_global_rect().has_point(pos):
+		return true
 	return (status_pill.visible and status_pill.get_global_rect().has_point(pos)) or (action_pill.visible and action_pill.get_global_rect().has_point(pos))
 
 func _ensure_dummy_injury_panel() -> void:
@@ -5231,6 +5277,75 @@ func _update_dummy_injury_visibility(in_sandbox_mode: bool) -> void:
 		dummy_injury_panel.close_report()
 	elif hud_root != null and not hud_custom_layout.has("dummy_injury"):
 		_place_hud_item("dummy_injury", hud_root.get_global_rect())
+
+func _ensure_hud_widget(id: String) -> void:
+	if hud_root == null:
+		return
+	var ctrl: Control = null
+	match id:
+		"brake_temp":
+			if brake_temp_widget != null and is_instance_valid(brake_temp_widget): return
+			brake_temp_widget = HudWidgetsScript.BrakeTempWidget.new()
+			brake_temp_widget.name = "BrakeTempWidget"
+			ctrl = brake_temp_widget
+		"tire_temp":
+			if tire_temp_widget != null and is_instance_valid(tire_temp_widget): return
+			tire_temp_widget = HudWidgetsScript.TyreTempWidget.new()
+			tire_temp_widget.name = "TyreTempWidget"
+			ctrl = tire_temp_widget
+		"g_meter":
+			if g_meter_widget != null and is_instance_valid(g_meter_widget): return
+			g_meter_widget = HudWidgetsScript.GMeterWidget.new()
+			g_meter_widget.name = "GMeterWidget"
+			ctrl = g_meter_widget
+		"perf_timer":
+			if perf_timer_widget != null and is_instance_valid(perf_timer_widget): return
+			perf_timer_widget = HudWidgetsScript.PerfTimerWidget.new()
+			perf_timer_widget.name = "PerfTimerWidget"
+			ctrl = perf_timer_widget
+	if ctrl == null:
+		return
+	ctrl.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	ctrl.size = HUD_LAYOUT_BASE_SIZES.get(id, Vector2(118, 128))
+	ctrl.visible = false
+	hud_root.add_child(ctrl)
+	var top_b := hud_root.get_node_or_null("TopBar")
+	if top_b != null:
+		hud_root.move_child(ctrl, top_b.get_index())
+	_place_hud_item(id, hud_root.get_global_rect())
+
+func _update_extra_hud_widgets_visibility(in_sandbox_mode: bool) -> void:
+	var cfg_open := (configurator_ui != null and configurator_ui.visible)
+	var can_show := (not in_sandbox_mode) and (not cfg_open)
+	var specs := [
+		["brake_temp", show_brake_temp_widget],
+		["tire_temp", show_tire_temp_widget],
+		["g_meter", show_g_meter_widget],
+		["perf_timer", show_perf_timer_widget],
+	]
+	for sp in specs:
+		var wid: String = sp[0]
+		var on: bool = sp[1]
+		if on:
+			_ensure_hud_widget(wid)
+		var ctrl := _get_hud_item_control(wid) if on else (brake_temp_widget if wid == "brake_temp" else (tire_temp_widget if wid == "tire_temp" else (g_meter_widget if wid == "g_meter" else perf_timer_widget)))
+		if ctrl != null and is_instance_valid(ctrl):
+			ctrl.visible = on and can_show
+			if ctrl.visible and hud_root != null and not hud_custom_layout.has(wid):
+				_place_hud_item(wid, hud_root.get_global_rect())
+
+func _update_extra_hud_widgets(t: Dictionary, delta: float) -> void:
+	var need_wheels := (brake_temp_widget != null and brake_temp_widget.visible) or (tire_temp_widget != null and tire_temp_widget.visible)
+	if need_wheels and sim_node != null and (_hud_frame_counter % 3 == 0):
+		var ws: Array = sim_node.get_wheel_states_for(view_actor())
+		if brake_temp_widget != null and brake_temp_widget.visible:
+			brake_temp_widget.update_wheels(ws)
+		if tire_temp_widget != null and tire_temp_widget.visible:
+			tire_temp_widget.update_wheels(ws)
+	if g_meter_widget != null and g_meter_widget.visible:
+		g_meter_widget.update_g(float(t.get("g_lat", 0.0)), float(t.get("g_long", 0.0)), delta)
+	if perf_timer_widget != null and perf_timer_widget.visible:
+		perf_timer_widget.update_perf(float(t.get("speed_kmh", 0.0)), float(t.get("brake", 0.0)), delta)
 
 func _handle_gamepad_ignition_button() -> void:
 	var has_pwr: bool = sim_node.has_ignition_contact()
@@ -6774,6 +6889,7 @@ func _process(delta: float) -> void:
 		var fire_int := float(t.get("fire_intensity", 0.0))
 		vehicle_audio.update_fire_audio(fire_int)
 		vehicle_audio.update_brake_steam_audio(float(t.get("brake_steam", 0.0)))
+		_update_extra_hud_widgets(t, delta)
 		if _photo_flash_timer > 0.0 and photo_flash_rect != null:
 			_photo_flash_timer = maxf(0.0, _photo_flash_timer - delta)
 			photo_flash_rect.color.a = clampf(_photo_flash_timer / 0.28, 0.0, 1.0) * 0.85

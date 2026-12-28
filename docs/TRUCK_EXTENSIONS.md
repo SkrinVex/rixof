@@ -5,7 +5,7 @@
 Rixof reads the usual Rigs of Rods vehicle files and adds a few things of its own. All of them are optional: a vehicle
 without them works as before, and a vehicle with them still loads in Rigs of Rods, which does not see them.
 
-The extensions are available in Rixof 1.5.4 and later, those of the windscreen in Rixof 1.6 and later.
+The extensions are available in Rixof 1.5.4 and later, those of the windscreen in Rixof 1.6 and later, and `;rixof_brakes` in Rixof 1.7 and later.
 
 | Extension | What it does |
 |---|---|
@@ -21,6 +21,7 @@ The extensions are available in Rixof 1.5.4 and later, those of the windscreen i
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
+| [`;rixof_brakes`](#glowing-brake-discs) | glowing brake discs or drums and optional calipers on any wheel |
 | [`;rixof_gauge_panel`](#instrument-panel) | an instrument panel with working lamps, a gear display and a trip counter |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
 | [`occupants`](OCCUPANTS.md) | seats, driver, steering wheel, levers and pedals; described in a [separate document](OCCUPANTS.md) |
@@ -540,3 +541,39 @@ colour chosen by the player, transparent areas keep their own.
 
 ;rixof_fitted spoiler=wing, wheels=mesh
 ```
+
+## Glowing brake discs
+
+*Available in Rixof 1.7 and later.*
+
+```
+;rixof_brakes <all|front|rear|wheel_index> <disc|drum|none> [radius] [offset] [caliper|nocaliper] [thickness]
+```
+
+Places glowing brake discs or drums (and optional calipers) inside the wheels of any vehicle — cars, motorcycles,
+six-wheel trucks or trailers. As the brakes heat up under hard braking, the outer friction ring glows from dull cherry
+red to bright orange and cools again in air, rain, puddles, snow or water.
+
+Without this line, brake heat, fade, smoke and steam still work on every braked wheel; built-in vehicles receive discs
+automatically, while mod vehicles keep their own wheel meshes unless they ask for discs with `;rixof_brakes`.
+
+| Value | Meaning |
+|---|---|
+| `all`, `front`, `rear`, or `0`, `1`, ... | which wheels the line applies to (zero-based wheel index) |
+| `disc`, `drum`, `none` | vented brake disc, inner drum, or hide the disc on those wheels |
+| `radius` | disc radius in metres (`0` chooses automatically from the wheel radius) |
+| `offset` | position along the wheel hub from inner (`0.0`) to outer (`1.0`), default `0.42` |
+| `caliper`, `nocaliper` | draw or hide the brake caliper (use `nocaliper` when the vehicle already models its own calipers) |
+| `thickness` | disc thickness in metres (optional) |
+
+Several lines may be combined; later lines override earlier ones for matching wheels:
+
+```
+;rixof_brakes all disc 0.19 0.46 nocaliper
+;rixof_brakes rear drum 0.15 0.38
+```
+
+- When a vehicle already has its own caliper meshes (with `caliper` in the mesh name), leaving out `caliper`/`nocaliper`
+  automatically hides the generated caliper so only the glowing disc is drawn.
+- On a motorcycle with `;rixof_bike`, an offset around `0.70` places the rotor neatly beside the spoked hub.
+- The discs follow the wheel hub and also glow in instant replays.

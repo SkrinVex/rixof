@@ -160,13 +160,14 @@ static func _make_caliper_mesh() -> ArrayMesh:
 
 
 static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dictionary) -> Dictionary:
-	var path := str(entry.get("path", ""))
-	if not (path.begins_with("res://assets/vehicles/") or path.begins_with("res://assets/official/vehicles/")):
-		return {}
 	if sim_node == null or not sim_node.has_method("get_suspension_rig_for"):
 		return {}
 	var rig: Dictionary = sim_node.get_suspension_rig_for(actor_idx)
 	if rig.is_empty():
+		return {}
+	var path := str(entry.get("path", ""))
+	var is_official := path.begins_with("res://assets/vehicles/") or path.begins_with("res://assets/official/vehicles/")
+	if not is_official and not bool(rig.get("explicit_brakes", false)):
 		return {}
 	var node_ids: PackedInt32Array = rig.get("node_ids", PackedInt32Array())
 	var beam_ids: PackedInt32Array = rig.get("beam_ids", PackedInt32Array())
@@ -203,13 +204,24 @@ static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dict
 		})
 
 	var wheel_nodes: Array = []
+	var cal_count := 0
 	for wd in rig.get("wheels", []):
+		var show_cal := bool(wd.get("show_caliper", true))
+		var cal_idx := -1
+		if show_cal:
+			cal_idx = cal_count
+			cal_count += 1
 		wheel_nodes.append({
 			"wi": int(wd.get("wi", 0)),
 			"n_in": int(wd.get("n_in", -1)),
 			"n_out": int(wd.get("n_out", -1)),
 			"n_up": int(wd.get("n_up", -1)),
 			"radius": float(wd.get("radius", 0.32)),
+			"disc_radius": float(wd.get("disc_radius", 0.0)),
+			"disc_offset": float(wd.get("disc_offset", 0.42)),
+			"disc_thick": float(wd.get("disc_thick", 0.14)),
+			"show_caliper": show_cal,
+			"cal_idx": cal_idx,
 			"is_front": bool(wd.get("is_front", true)),
 			"is_right": bool(wd.get("is_right", false)),
 		})
@@ -218,7 +230,7 @@ static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dict
 	var mm_rod := _make_mm(susp_root, "SuspRod", _cyl_mesh, _mat_chrome_rod, shock_nodes.size())
 	var mm_spring := _make_mm(susp_root, "SuspSpring", _coil_mesh, _mat_spring_sport, spring_count)
 	var mm_disc := _make_mm(susp_root, "SuspDisc", _disc_mesh, _mat_disc_steel, wheel_nodes.size(), true)
-	var mm_caliper := _make_mm(susp_root, "SuspCaliper", _caliper_mesh, _mat_caliper_sport if is_sport else _mat_caliper_util, wheel_nodes.size())
+	var mm_caliper := _make_mm(susp_root, "SuspCaliper", _caliper_mesh, _mat_caliper_sport if is_sport else _mat_caliper_util, cal_count)
 
 	return {
 		"root": susp_root,
@@ -295,7 +307,7 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 	var pos: PackedVector3Array = live["pos"]
 	var broken: PackedByteArray = live["broken"]
 	var detached: PackedByteArray = live["detached"]
-	if detached.size() != 4 or pos.is_empty():
+	if detached.is_empty() or pos.is_empty():
 		return
 
 	var center := Vector3.ZERO
@@ -376,41 +388,50 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 	var brake_temps: PackedFloat32Array = live.get("brake_temp", PackedFloat32Array())
 	for idx in range(wheels.size()):
 		var wn: Dictionary = wheels[idx]
+		var wi: int = int(wn.wi)
+		var cal_idx: int = int(wn.get("cal_idx", -1))
 		var i_in: int = wn["n_in"]
 		var i_out: int = wn["n_out"]
 		var i_up: int = wn["n_up"]
 		var p_in := pos[i_in]
 		var p_out := pos[i_out]
 		var axis := p_out - p_in
-		var intact := detached[wn.wi] == 0 and axis.length() > 0.04
+		var is_det := (wi < 0 or wi >= detached.size() or detached[wi] != 0)
+		var intact := (not is_det) and axis.length() > 0.04
 		if not intact:
-			mm_disc.set_instance_transform(idx, _HIDDEN_XF)
-			mm_caliper.set_instance_transform(idx, _HIDDEN_XF)
+			if mm_disc != null:
+				mm_disc.set_instance_transform(idx, _HIDDEN_XF)
+			if cal_idx >= 0 and mm_caliper != null:
+				mm_caliper.set_instance_transform(cal_idx, _HIDDEN_XF)
 			wn["xf_caliper"] = _HIDDEN_XF
 			continue
 		var ax_dir := axis.normalized()
-		var disc_center := p_in.lerp(p_out, 0.42)
-		var disc_r := clampf(float(wn.radius) * 0.44, 0.12, 0.18)
+		var off_f: float = float(wn.get("disc_offset", 0.42))
+		var disc_center := p_in.lerp(p_out, off_f)
+		var explicit_r: float = float(wn.get("disc_radius", 0.0))
+		var disc_r := explicit_r if explicit_r > 0.02 else clampf(float(wn.radius) * 0.44, 0.12, 0.18)
+		var disc_th: float = float(wn.get("disc_thick", 0.14))
 		var upright := pos[i_up] - disc_center if i_up >= 0 else Vector3.ZERO
 		var up_vec := upright.slide(ax_dir).normalized()
-		var show_cal := true
+		var show_cal := cal_idx >= 0 and mm_caliper != null
 		if up_vec.length_squared() < 0.5:
 			up_vec = _basis_from_y(ax_dir).x
 			show_cal = false
 		var tangent := ax_dir.cross(up_vec)
 		var db := Basis(tangent, ax_dir, up_vec)
-		mm_disc.set_instance_transform(idx, Transform3D(db.scaled_local(Vector3(disc_r, 0.14, disc_r)), disc_center - center))
-		var b_temp := brake_temps[wn.wi] if wn.wi >= 0 and wn.wi < brake_temps.size() else 22.0
-		var b_heat := clampf((b_temp - 260.0) / 480.0, 0.0, 1.0)
-		mm_disc.set_instance_custom_data(idx, Color(b_heat, 0.0, 0.0, 0.0))
-		wn["brake_heat"] = b_heat
+		if mm_disc != null:
+			mm_disc.set_instance_transform(idx, Transform3D(db.scaled_local(Vector3(disc_r, disc_th, disc_r)), disc_center - center))
+			var b_temp := brake_temps[wi] if wi >= 0 and wi < brake_temps.size() else 22.0
+			var b_heat := clampf((b_temp - 260.0) / 480.0, 0.0, 1.0)
+			mm_disc.set_instance_custom_data(idx, Color(b_heat, 0.0, 0.0, 0.0))
+			wn["brake_heat"] = b_heat
 		if show_cal:
 			var cal_dir := tangent if wn.is_right == wn.is_front else -tangent
 			var cal_pos := disc_center + (cal_dir * 0.80 + up_vec * 0.15) * disc_r
 			var cb := Basis(cal_dir, up_vec, cal_dir.cross(up_vec))
 			var xf_c := Transform3D(cb.scaled(Vector3.ONE * disc_r * 0.72), cal_pos - center)
-			mm_caliper.set_instance_transform(idx, xf_c)
+			mm_caliper.set_instance_transform(cal_idx, xf_c)
 			wn["xf_caliper"] = xf_c
-		else:
-			mm_caliper.set_instance_transform(idx, _HIDDEN_XF)
+		elif cal_idx >= 0 and mm_caliper != null:
+			mm_caliper.set_instance_transform(cal_idx, _HIDDEN_XF)
 			wn["xf_caliper"] = _HIDDEN_XF
