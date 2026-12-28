@@ -21,9 +21,11 @@ signal recording_changed
 signal recording_interrupted
 
 const LocalJson := preload("res://scripts/main/LocalJson.gd")
+const TrafficSimplify := preload("res://scripts/main/TrafficSimplify.gd")
 
 const ROUTES_DIR := "user://traffic"
 const MAX_CARS := 12
+const MAX_CARS_SIMPLIFIED := 24
 const SRC_MINE := 0
 const SRC_AUTO := 1
 const SRC_BOTH := 2
@@ -40,6 +42,7 @@ var speed_kmh := 60.0
 var include_tracks := false
 var use_mods := false
 var headlights := true   # cars switch headlights on at dusk / night
+var simplified := false  # exterior-only stripped models + tinted glass + LOD proxy + up to 24 highway cars
 
 var main: Node
 var sim: Node
@@ -100,10 +103,15 @@ func setup(m: Node) -> void:
 
 # ------------------------------------------------------------------------------- settings
 
+func max_cars() -> int:
+	return MAX_CARS_SIMPLIFIED if simplified else MAX_CARS
+
+
 func load_cfg(cfg: ConfigFile) -> void:
 	enabled = bool(cfg.get_value("traffic", "enabled", false))
 	source = clampi(int(cfg.get_value("traffic", "source", SRC_BOTH)), 0, 2)
-	density = clampi(int(cfg.get_value("traffic", "density", 6)), 1, MAX_CARS)
+	simplified = bool(cfg.get_value("traffic", "simplified", false))
+	density = clampi(int(cfg.get_value("traffic", "density", 6)), 1, max_cars())
 	collisions = clampi(int(cfg.get_value("traffic", "collisions", COL_NEAR)), 0, 1)
 	zone_radius = clampf(float(cfg.get_value("traffic", "zone_radius", 60.0)), 20.0, 200.0)
 	speed_kmh = clampf(float(cfg.get_value("traffic", "speed_kmh", 60.0)), 20.0, 130.0)
@@ -115,6 +123,7 @@ func load_cfg(cfg: ConfigFile) -> void:
 func save_cfg(cfg: ConfigFile) -> void:
 	cfg.set_value("traffic", "enabled", enabled)
 	cfg.set_value("traffic", "source", source)
+	cfg.set_value("traffic", "simplified", simplified)
 	cfg.set_value("traffic", "density", density)
 	cfg.set_value("traffic", "collisions", collisions)
 	cfg.set_value("traffic", "zone_radius", zone_radius)
@@ -153,13 +162,28 @@ func set_source(v: int) -> void:
 
 
 func set_density(v: int) -> void:
-	density = clampi(v, 1, MAX_CARS)
+	density = clampi(v, 1, max_cars())
 	save_settings()
 	if enabled:
 		var want := _target_count()
 		if _cars.size() > want:
 			_trim_cars(want)
 		_pending_spawns = maxi(0, want - _cars.size())
+
+
+func set_simplified(on: bool) -> void:
+	if on == simplified:
+		return
+	simplified = on
+	if not simplified and density > MAX_CARS:
+		density = MAX_CARS
+	save_settings()
+	if enabled:
+		clear_cars()
+		_pending_spawns = _target_count()
+	routes_changed.emit()
+	if main != null and main.has_method("_refresh_settings_labels"):
+		main._refresh_settings_labels()
 
 
 func set_collisions(v: int) -> void:
@@ -377,7 +401,7 @@ func tick(delta: float) -> void:
 	if _lights_t <= 0.0:
 		_lights_t = 0.5
 		_update_headlights()
-	_update_visual_lod(cam)
+	_update_visual_lod(cam, dt)
 	audio.update(_cars, delta, float(main.time_scale))
 	_spawn_tick(delta)
 
@@ -406,10 +430,11 @@ func end_replay() -> void:
 ## Far / unseen kinematic cars skip mesh skinning: their slot root is moved rigidly instead and,
 ## once the merged model of their config is built, they show that (few draw calls, LODs).
 ## Close cars in view and wrecks keep the full model, so crashes look and deform as before.
-func _update_visual_lod(cam: Camera3D) -> void:
+func _update_visual_lod(cam: Camera3D, dt: float = 0.0) -> void:
 	var low := int(main.gfx_preset) <= 1
 	var detail_d := 35.0 if low else 60.0
-	var shadow_d := 45.0 if low else 90.0
+	var shadow_d_full := 45.0 if low else 90.0
+	var shadow_d_simp := 36.0 if low else 65.0
 	var draw_d := 380.0
 	var cam_p := cam.global_position
 	_proxy.poll()
@@ -422,10 +447,12 @@ func _update_visual_lod(cam: Camera3D) -> void:
 		var root: Node3D = slot.get("root", null)
 		if not is_instance_valid(root):
 			continue
+		var is_simp := bool(c.get("simplified", false))
+		var shadow_d := shadow_d_simp if is_simp else shadow_d_full
 		var pos := Vector3(float(c["x"]), float(c["y"]), float(c["z"]))
 		var d := cam_p.distance_to(pos)
 		root.visible = d < draw_d
-		var detailed := int(c["state"]) == STATE_WRECK or (d < detail_d and _in_view(cam, pos, d))
+		var detailed := int(c["state"]) == STATE_WRECK or (not is_simp and d < detail_d and _in_view(cam, pos, d))
 		if not c.has("xf") or not _skinned_once(c, slot):
 			detailed = true
 		elif debug_force_proxy and int(c["state"]) != STATE_WRECK:
@@ -445,14 +472,46 @@ func _update_visual_lod(cam: Camera3D) -> void:
 				var key := str(c.get("proxy_key", ""))
 				if not bool(c.get("proxy", false)):
 					if not _proxy.is_ready(key):
-						_proxy.request(key, slot, ref.affine_inverse())
-					elif _proxy.attach(key, slot, ref, d < shadow_d):
+						_proxy.request(key, slot, ref.affine_inverse(), is_simp)
+					elif _proxy.attach(key, slot, ref, d < shadow_d, is_simp):
 						c["proxy"] = true
+						if is_simp:
+							_capture_rim_refs(slot)
 				else:
 					_proxy.set_shadow(slot, d < shadow_d)
+					if is_simp and d < 60.0 and dt > 0.0:
+						_spin_simplified_rims(c, slot, ref, dt)
 			# Lamp lenses of rigidly moved cars: state changes only, a few cars per frame.
 			if (_lamp_frame + ai) % 6 == 0:
 				main._update_vehicle_lamp_emission_for(ai, slot, true)
+
+
+func _capture_rim_refs(slot: Dictionary) -> void:
+	if slot.has("simp_rim_refs"):
+		return
+	var refs: Array = []
+	for rmi in slot.get("rim_instances", []):
+		if is_instance_valid(rmi):
+			refs.append((rmi as MeshInstance3D).transform)
+		else:
+			refs.append(Transform3D.IDENTITY)
+	slot["simp_rim_refs"] = refs
+
+
+func _spin_simplified_rims(c: Dictionary, slot: Dictionary, ref: Transform3D, dt: float) -> void:
+	var rims: Array = slot.get("rim_instances", [])
+	var refs: Array = slot.get("simp_rim_refs", [])
+	if rims.is_empty() or refs.size() != rims.size():
+		return
+	var ang := fmod(float(c.get("wheel_spin", 0.0)) + (float(c["v"]) / 0.33) * dt, TAU)
+	c["wheel_spin"] = ang
+	var axle := ref.basis.x.normalized()
+	var spin_b := Basis(axle, ang)
+	for i in rims.size():
+		var rmi := rims[i] as MeshInstance3D
+		if is_instance_valid(rmi):
+			var base_xf: Transform3D = refs[i]
+			rmi.transform = Transform3D(spin_b * base_xf.basis, base_xf.origin)
 
 
 ## A new car's skinned parts get their meshes over its first visual updates; it is not frozen
@@ -463,12 +522,16 @@ func _skinned_once(c: Dictionary, slot: Dictionary) -> bool:
 	var n := int(c.get("skin_frames", 0)) + 1
 	c["skin_frames"] = n
 	var ok := n > 2
-	if ok and n < 40:
-		for arr in [slot.get("flex_instances", []), slot.get("tire_instances", [])]:
-			for mi in arr:
-				if is_instance_valid(mi) and (mi as MeshInstance3D).mesh == null:
+	var any_mesh := false
+	for arr in [slot.get("flex_instances", []), slot.get("tire_instances", [])]:
+		for mi in arr:
+			if is_instance_valid(mi):
+				if (mi as MeshInstance3D).mesh != null:
+					any_mesh = true
+				elif n < 40:
 					ok = false
-					break
+	if not any_mesh:
+		ok = false
 	if ok:
 		c["skinned"] = true
 	return ok
@@ -484,6 +547,13 @@ func _set_frozen(c: Dictionary, slot: Dictionary, on: bool) -> void:
 	if not on and bool(c.get("proxy", false)):
 		_proxy.detach(slot)
 		c["proxy"] = false
+		if slot.has("simp_rim_refs"):
+			var rims: Array = slot.get("rim_instances", [])
+			var refs: Array = slot["simp_rim_refs"]
+			for i in mini(rims.size(), refs.size()):
+				if is_instance_valid(rims[i]):
+					(rims[i] as MeshInstance3D).transform = refs[i]
+			slot.erase("simp_rim_refs")
 
 
 ## Dusk and night: each car switches its headlights on at its own sun height, like real drivers.
@@ -520,8 +590,9 @@ func _in_mp() -> bool:
 
 
 func _target_count() -> int:
-	var room := 22 - (int(sim.get_vehicle_count()) - _cars.size())
-	return clampi(mini(density, room), 0, MAX_CARS)
+	var cap := 34 if simplified else 22
+	var room := cap - (int(sim.get_vehicle_count()) - _cars.size())
+	return clampi(mini(density, room), 0, max_cars())
 
 
 # ------------------------------------------------------------------------------- driving
@@ -1121,7 +1192,7 @@ func _spawn_one(anywhere: bool) -> bool:
 	if entries.is_empty():
 		_status = Loc.t("No suitable cars for traffic.", "Нет подходящих машин для трафика.")
 		return false
-	if int(sim.get_vehicle_count()) >= 22:
+	if int(sim.get_vehicle_count()) >= (34 if simplified else 22):
 		return false
 	var spot := _pick_spot(anywhere)
 	if spot.is_empty():
@@ -1130,6 +1201,9 @@ func _spawn_one(anywhere: bool) -> bool:
 	var truck_text: String = main._read_asset_text(entry["path"])
 	if truck_text.is_empty():
 		return false
+	var is_simp := simplified
+	if is_simp:
+		truck_text = TrafficSimplify.simplify_truck_text(truck_text)
 	var c := _new_car(spot)
 	_place(c)
 	var cfg_name: String = main._apply_pending_section_config(entry)
@@ -1140,7 +1214,9 @@ func _spawn_one(anywhere: bool) -> bool:
 		_remove_actor(ai)
 		return false
 	main._vehicle_visuals.building_traffic = true
+	main._vehicle_visuals.building_traffic_simplified = is_simp
 	var slot: Dictionary = main._build_visual_slot(ai, entry)
+	main._vehicle_visuals.building_traffic_simplified = false
 	main._vehicle_visuals.building_traffic = false
 	if main.vehicle_slots.size() == ai:
 		main.vehicle_slots.append(slot)
@@ -1150,7 +1226,9 @@ func _spawn_one(anywhere: bool) -> bool:
 	var info: Dictionary = sim.traffic_shape_info(ai)
 	c["actor"] = ai
 	c["entry"] = entry
-	c["proxy_key"] = "%s|%s" % [str(entry.get("path", "")), cfg_name]
+	c["simplified"] = is_simp
+	c["wheel_spin"] = 0.0
+	c["proxy_key"] = "%s|%s%s" % [str(entry.get("path", "")), cfg_name, "|simp" if is_simp else ""]
 	c["lights_at"] = _rng.randf_range(3.0, 11.0)
 	c["wb"] = clampf(float(info.get("wheelbase", 2.6)), 1.5, 7.0)
 	c["front"] = clampf(float(info.get("front", 2.2)), 0.8, 8.0)
@@ -1242,6 +1320,7 @@ func _recycle(c: Dictionary, repair: bool) -> void:
 		return
 	var ai := int(c["actor"])
 	var keep := {"actor": ai, "entry": c.get("entry", {}), "wb": c["wb"], "front": c["front"], "rear": c["rear"], "half_w": c["half_w"], "ghost": c["ghost"], "frozen": c["frozen"],
+		"simplified": c.get("simplified", false), "wheel_spin": 0.0,
 		"proxy": c.get("proxy", false), "proxy_key": c.get("proxy_key", ""), "skinned": c.get("skinned", false), "lights_at": c.get("lights_at", 7.0)}
 	var fresh := _new_car(spot)
 	for k in keep.keys():

@@ -31,6 +31,8 @@ func update(slots: Array, states: Array) -> void:
 		if i < 0 or i >= slots.size():
 			continue
 		var slot: Dictionary = slots[i]
+		if slot.get("traffic_simplified", false):
+			continue
 		var parent: Node3D = slot.get("root")
 		if not is_instance_valid(parent):
 			continue

@@ -133,7 +133,7 @@ func update() -> void:
 	var active: int = sim.get_active_vehicle_index()
 	for i in mini(slots.size(), sim.get_vehicle_count()):
 		var slot: Dictionary = slots[i]
-		if slot.get("traffic_frozen", false):
+		if slot.get("traffic_frozen", false) or slot.get("traffic_simplified", false):
 			continue
 		var w: Dictionary = slot.get("wipers", {})
 		if w.is_empty() or w.root != slot.get("root"):

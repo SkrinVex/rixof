@@ -7,11 +7,46 @@ extends RefCounted
 var main: Main
 var _skin_tex_remap: Dictionary = {} # active while a skinned vehicle's materials are built: old texture stem -> new file
 const SHADER_SRC := preload("res://scripts/main/ShaderSources.gd")
+const TrafficSimplify := preload("res://scripts/main/TrafficSimplify.gd")
 
 
 ## TrafficManager sets this around _build_visual_slot: no instance shader parameters.
 var building_traffic := false
+## TrafficManager sets this in Simplified Traffic mode: opaque dark-tinted glass, no suspension/dirt/plates/interior meshes.
+var building_traffic_simplified := false
+var _traffic_tint_glass_mat: StandardMaterial3D = null
 var _compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func _get_traffic_tint_glass_mat() -> StandardMaterial3D:
+	if _traffic_tint_glass_mat == null:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.025, 0.032, 0.046, 1.0)
+		m.metallic = 0.24
+		m.roughness = 0.07
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		_traffic_tint_glass_mat = m
+	return _traffic_tint_glass_mat
+
+
+static func _is_window_glass_name(low_mesh: String, low_mat: String) -> bool:
+	var is_lamp := (
+		low_mesh.find("lamp") != -1 or low_mesh.find("headlight") != -1 or low_mesh.find("taillight") != -1 or
+		low_mesh.find("brakelight") != -1 or low_mesh.find("blinker") != -1 or low_mesh.find("reverse") != -1 or
+		low_mesh.find("fog") != -1 or low_mesh.find("lens") != -1 or low_mesh.find("glass_red") != -1 or
+		low_mesh.find("glass_amber") != -1 or
+		low_mat.find("lamp") != -1 or low_mat.find("light") != -1 or low_mat.find("lens") != -1 or
+		low_mat.find("blinker") != -1 or low_mat.find("brake") != -1 or low_mat.find("reverse") != -1
+	)
+	if is_lamp:
+		return false
+	return (
+		low_mesh.find("window") != -1 or low_mesh.find("windshield") != -1 or low_mesh.find("cab_glass") != -1 or
+		low_mesh.find("door_left_glass") != -1 or low_mesh.find("door_right_glass") != -1 or
+		low_mesh.find("trunk_glass") != -1 or low_mesh == "vt_wind" or low_mesh == "svwindows" or
+		low_mat.find("window") != -1 or low_mat.find("windshield") != -1 or low_mat.find("glass") != -1
+	)
 
 
 func _init(m: Main) -> void:
@@ -939,12 +974,15 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 		"custom": {"paint": [1.0, 1.0, 1.0, 0.0], "finish": 0, "hidden_parts": [], "panel_mask": 0},
 	}
 
+	slot["traffic_simplified"] = building_traffic_simplified
 	var mesh_dir: String = str(entry.get("mesh_dir", ""))
 	var tex_dir: String = str(entry.get("tex_dir", ""))
 	var mesh_list: Array = entry.get("meshes", [])
 	if not mesh_list.is_empty():
 		var buffers: Dictionary = {}
 		for mname in mesh_list:
+			if building_traffic_simplified and (TrafficSimplify.should_strip_flexbody(str(mname)) or TrafficSimplify.should_strip_prop(str(mname))):
+				continue
 			var stem := str(mname).get_basename()
 			var bin_path := mesh_dir.path_join(stem + ".rormesh") if not mesh_dir.is_empty() else ""
 			if not bin_path.is_empty() and FileAccess.file_exists(bin_path):
@@ -1022,10 +1060,13 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			# Another two metres kept wheels behind the cockpit camera in the draw list.
 			mi.ignore_occlusion_culling = true
 			var fb_mat_name := str(fb_info.get("material", ""))
-			mi.material_override = _resolve_material(mats, fb_mat_name)
-			var fb_widx: int = int(fb_info.get("wheel_index", -1))
 			var low_m_pre := stem_name.to_lower()
 			var low_mat_pre := fb_mat_name.to_lower()
+			if building_traffic_simplified and _is_window_glass_name(low_m_pre, low_mat_pre):
+				mi.material_override = _get_traffic_tint_glass_mat()
+			else:
+				mi.material_override = _resolve_material(mats, fb_mat_name)
+			var fb_widx: int = int(fb_info.get("wheel_index", -1))
 			var is_rim_name := (low_m_pre.find("rim") != -1 and low_m_pre.find("primary") == -1 and low_m_pre.find("trim") == -1)
 			var is_rim_mat := (low_mat_pre.find("rim") != -1 and low_mat_pre.find("primary") == -1 and low_mat_pre.find("trim") == -1)
 			var disable_mesh_scratches: bool = (
@@ -1206,10 +1247,13 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				break
 	_apply_vehicle_material_quality(slot)
 	slot["base_paint_color"] = base_paint_col
-	slot["suspension_visuals"] = preload("res://scripts/main/SuspensionVisuals.gd").build_for_slot(main.sim_node, actor_idx, root_n, entry)
-	main.car_parts.apply_to(actor_idx, slot)
-	main._dirt.survey(actor_idx, slot)
-	main.plates.hide_old(slot)
+	if building_traffic_simplified:
+		slot["suspension_visuals"] = {}
+	else:
+		slot["suspension_visuals"] = preload("res://scripts/main/SuspensionVisuals.gd").build_for_slot(main.sim_node, actor_idx, root_n, entry)
+		main.car_parts.apply_to(actor_idx, slot)
+		main._dirt.survey(actor_idx, slot)
+		main.plates.hide_old(slot)
 	if main.tire_effects != null:
 		main.tire_effects.set_actor_paint_color(actor_idx, base_paint_col)
 	return slot

@@ -348,6 +348,8 @@ func update() -> void:
 	var near := []
 	for i in count:
 		var slot: Dictionary = slots[i]
+		if slot.get("traffic_simplified", false):
+			continue
 		var s: Dictionary = main.wipers.state(i)
 		var wet: bool = _any_rain(i, dt) if s.is_empty() else s.side > 0.01 or s.marked
 		var fr: Vector2 = Vector2.ZERO if slot.get("traffic_frozen", false) else _update_frost(i, slot, s, dt)

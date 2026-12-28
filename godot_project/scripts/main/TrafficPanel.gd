@@ -18,6 +18,7 @@ var _sl_zone: HSlider
 var _lbl_zone: Label
 var _zone_row: Control
 var _btn_tracks: Button
+var _btn_simplified: Button
 var _btn_mods: Button
 var _btn_lights: Button
 var _routes_box: VBoxContainer
@@ -118,7 +119,7 @@ func setup(m: Node, t: Node) -> void:
 
 	_lbl_density = _caption("")
 	vb.add_child(_lbl_density)
-	_sl_density = _slider(1, traffic.MAX_CARS, 1)
+	_sl_density = _slider(1, traffic.max_cars(), 1)
 	_sl_density.name = "TrafficDensity"
 	_sl_density.value_changed.connect(func(v: float): _lbl_density.text = _density_text(int(v)))
 	_sl_density.drag_ended.connect(func(_c: bool): traffic.set_density(int(_sl_density.value)))
@@ -164,6 +165,18 @@ func setup(m: Node, t: Node) -> void:
 	col_hint.custom_minimum_size.x = 360
 	zb.add_child(col_hint)
 
+	_btn_simplified = _button("", Vector2(0, 36))
+	_btn_simplified.name = "TrafficSimplified"
+	_btn_simplified.pressed.connect(func():
+		traffic.set_simplified(not traffic.simplified)
+		refresh())
+	vb.add_child(_btn_simplified)
+	var simp_hint := _label(Loc.t(
+		"Strips interiors, tints windows, uses lightweight highway LODs and unlocks up to 24 cars. Full crash damage stays intact.",
+		"Убирает салон, тонирует стёкла, включает лёгкие LOD-модели и открывает до 24 машин на трассе. Физика повреждений сохраняется."), 11, Color(0.62, 0.68, 0.76))
+	simp_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	simp_hint.custom_minimum_size.x = 360
+	vb.add_child(simp_hint)
 	_btn_mods = _button("", Vector2(0, 32))
 	_btn_mods.name = "TrafficMods"
 	_btn_mods.pressed.connect(func():
@@ -239,10 +252,14 @@ func refresh() -> void:
 	_btn_tracks.visible = traffic.source != traffic.SRC_MINE
 	_btn_tracks.text = Loc.t("AUTO: DIRT ROADS TOO: ", "АВТО: ГРУНТОВКИ ТОЖЕ: ") + (Loc.t("YES", "ДА") if traffic.include_tracks else Loc.t("NO", "НЕТ"))
 	_tint(_btn_tracks, traffic.include_tracks)
+	if _btn_simplified != null:
+		_btn_simplified.text = Loc.t("SIMPLIFIED TRAFFIC: ", "УПРОЩЁННЫЙ ТРАФИК: ") + (Loc.t("ON", "ВКЛ") if traffic.simplified else Loc.t("OFF", "ВЫКЛ"))
+		_tint(_btn_simplified, traffic.simplified)
 	_btn_mods.text = Loc.t("CARS FROM MODS: ", "МАШИНЫ ИЗ МОДОВ: ") + (Loc.t("YES", "ДА") if traffic.use_mods else Loc.t("NO", "НЕТ"))
 	_tint(_btn_mods, traffic.use_mods)
 	_btn_lights.text = Loc.t("HEADLIGHTS AT NIGHT: ", "ФАРЫ В ТЕМНОТЕ: ") + (Loc.t("ON", "ВКЛ") if traffic.headlights else Loc.t("OFF", "ВЫКЛ"))
 	_tint(_btn_lights, traffic.headlights)
+	_sl_density.max_value = traffic.max_cars()
 	_sl_density.set_value_no_signal(traffic.density)
 	_lbl_density.text = _density_text(traffic.density)
 	_sl_speed.set_value_no_signal(traffic.speed_kmh)

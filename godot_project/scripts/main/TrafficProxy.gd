@@ -11,7 +11,8 @@ var _cache := {}   # key -> {"state": 0 building / 1 ready / -1 failed, "task", 
 
 
 ## The car's parts in a fixed order, so two cars of one config map surfaces the same way.
-static func _parts(slot: Dictionary) -> Array:
+## When exclude_rims is true (Simplified Traffic mode), wheel rims stay separate so they can spin cheaply on the highway!
+static func _parts(slot: Dictionary, exclude_rims: bool = false) -> Array:
 	var out: Array = []
 	var root: Node3D = slot.get("root", null)
 	if not is_instance_valid(root):
@@ -20,6 +21,8 @@ static func _parts(slot: Dictionary) -> Array:
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.name == "TrafficProxy" or mi.has_meta("no_proxy") or skip.has(mi) or mi.mesh == null or not mi.is_visible_in_tree():
+			continue
+		if exclude_rims and mi.name.begins_with("Rim_"):
 			continue
 		if mi.mesh.get_surface_count() == 0:
 			continue
@@ -40,12 +43,11 @@ func has_failed(key: String) -> bool:
 
 
 ## Starts building the merged mesh from this car's current pose. car_inv maps world to the car frame.
-func request(key: String, slot: Dictionary, car_inv: Transform3D) -> void:
+func request(key: String, slot: Dictionary, car_inv: Transform3D, exclude_rims: bool = false) -> void:
 	if _cache.has(key):
 		return
-	var parts := _parts(slot)
+	var parts := _parts(slot, exclude_rims)
 	if parts.size() < MIN_PARTS:
-		_cache[key] = {"state": -1}
 		return
 	# Snapshot on the main thread (mesh data reads go through the RenderingServer).
 	var src: Array = []   # [part index, surface index, format, arrays, xf]
@@ -216,11 +218,11 @@ func poll() -> void:
 
 
 ## Shows the merged model on this car (car_local: car frame in slot-root space). False if not ready.
-func attach(key: String, slot: Dictionary, car_local: Transform3D, cast_shadow: bool) -> bool:
+func attach(key: String, slot: Dictionary, car_local: Transform3D, cast_shadow: bool, exclude_rims: bool = false) -> bool:
 	if not is_ready(key):
 		return false
 	var e: Dictionary = _cache[key]
-	var parts := _parts(slot) if not slot.has("proxy_parts") else (slot["proxy_parts"] as Array)
+	var parts := _parts(slot, exclude_rims) if not slot.has("proxy_parts") else (slot["proxy_parts"] as Array)
 	var sig: Array = e["sig"]
 	if parts.size() != sig.size():
 		return false

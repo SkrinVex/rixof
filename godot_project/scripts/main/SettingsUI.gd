@@ -781,6 +781,8 @@ func _organize_settings_tabs() -> void:
 			_make_sec_hdr("PHYSICS & SIMULATION", "ФИЗИКА И СИМУЛЯЦИЯ", 14),
 			phys_row,
 			main._physics_mode_hint,
+			main.btn_simplified_traffic,
+			main._simplified_traffic_hint,
 			main.btn_fire_enabled,
 			main.btn_live_repair,
 			main.btn_node_grab_mesh,
@@ -1181,6 +1183,7 @@ func _sync_all_row_visuals() -> void:
 		[main.btn_live_repair, main.live_repair_enabled],
 		[main.btn_node_grab_mesh, main.node_grab_mesh_visible],
 		[main.btn_fire_enabled, main.fire_enabled],
+		[main.btn_simplified_traffic, main.traffic != null and main.traffic.simplified],
 		[main.btn_mech_auto_open, main.mech_panel_auto_open],
 		[main.btn_show_fps, main.show_fps_counter],
 		[main.btn_show_vehicle_name, main.show_vehicle_name],
@@ -1620,6 +1623,24 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_fire_enabled)
+	if main.btn_simplified_traffic == null and main.tab_gameplay != null:
+		main.btn_simplified_traffic = Button.new()
+		main.btn_simplified_traffic.name = "BtnSimplifiedTraffic"
+		main.btn_simplified_traffic.custom_minimum_size = Vector2(0, 44)
+		main.btn_simplified_traffic.add_theme_font_size_override("font_size", 14)
+		main._style_button(main.btn_simplified_traffic, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
+		main.btn_simplified_traffic.pressed.connect(func():
+			if main.traffic != null:
+				main.traffic.set_simplified(not main.traffic.simplified)
+			_refresh_settings_labels()
+		)
+		main.tab_gameplay.add_child(main.btn_simplified_traffic)
+		main._simplified_traffic_hint = Label.new()
+		main._simplified_traffic_hint.name = "LblSimplifiedTrafficHint"
+		main._simplified_traffic_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		main._simplified_traffic_hint.add_theme_font_size_override("font_size", 12)
+		main._simplified_traffic_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		main.tab_gameplay.add_child(main._simplified_traffic_hint)
 	if main.btn_mech_auto_open == null and main.tab_gameplay != null:
 		main.btn_mech_auto_open = Button.new()
 		main.btn_mech_auto_open.name = "BtnMechAutoOpen"
@@ -2174,6 +2195,13 @@ func _refresh_settings_labels() -> void:
 		main.btn_steering_mode.text = "STEERING: " + Main.STEERING_MODE_LABELS[clampi(main.steering_mode, 0, Main.STEERING_MODE_LABELS.size() - 1)]
 	if main.btn_fire_enabled != null:
 		main.btn_fire_enabled.text = "VEHICLE FIRE & EXPLOSIONS: " + ("ON" if main.fire_enabled else "OFF")
+	if main.btn_simplified_traffic != null and main.traffic != null:
+		main.btn_simplified_traffic.text = Loc.t("SIMPLIFIED TRAFFIC: ", "УПРОЩЁННЫЙ ТРАФИК: ") + (Loc.t("ON", "ВКЛ") if main.traffic.simplified else Loc.t("OFF", "ВЫКЛ"))
+	if main._simplified_traffic_hint != null:
+		main._simplified_traffic_hint.text = Loc.t(
+			"Strips interiors & cabin props from traffic cars, adds tinted glass & highway LODs, unlocks up to 24 cars. Crash damage physics stay full.",
+			"Убирает салон и лишние детали у машин трафика, включает тонировку и лёгкие LOD-модели, открывает до 24 машин на трассе. Физика повреждений полная."
+		)
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_show_fps != null:
