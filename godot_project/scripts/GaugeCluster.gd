@@ -28,6 +28,7 @@ var _display_speed: float = 0.0
 var _display_rpm: float = 800.0
 var _display_temp: float = 82.0
 var _display_fuel: float = 1.0
+var _display_battery: float = 1.0
 var _blink_t: float = 0.0
 var _last_blink_on: bool = true
 var _dirty: bool = true
@@ -42,6 +43,9 @@ var beacons_on := false
 var has_ice_engine := true
 var engine_temp_c := 82.0
 var fuel_level := 1.0
+var battery_charge := 1.0
+var battery_voltage := 12.6
+var battery_dead := false
 var oil_pressure_low := false
 var engine_seized := false
 
@@ -84,12 +88,26 @@ func set_indicators(brake_on: bool, signals: int, hl_mode: int = 0, fog_on: bool
 		beacons_on = beacon_on
 		_dirty = true
 
-func set_engine_vitals(temp_c: float, fuel: float, oil_low: bool, seized: bool, is_ice: bool = true) -> void:
+func set_engine_vitals(
+	temp_c: float,
+	fuel: float,
+	oil_low: bool,
+	seized: bool,
+	is_ice: bool = true,
+	batt_charge: float = 1.0,
+	batt_voltage: float = 12.6,
+	batt_dead: bool = false
+) -> void:
 	var nt := clampf(temp_c, -40.0, 150.0)
 	var nf := clampf(fuel, 0.0, 1.0)
-	if absf(nt - engine_temp_c) > 0.15 or absf(nf - fuel_level) > 0.002 or oil_pressure_low != oil_low or engine_seized != seized or has_ice_engine != is_ice:
+	var nb := 0.0 if batt_dead else clampf(batt_charge, 0.0, 1.0)
+	var nv := clampf(batt_voltage, 0.0, 16.0)
+	if absf(nt - engine_temp_c) > 0.15 or absf(nf - fuel_level) > 0.002 or absf(nb - battery_charge) > 0.002 or absf(nv - battery_voltage) > 0.05 or battery_dead != batt_dead or oil_pressure_low != oil_low or engine_seized != seized or has_ice_engine != is_ice:
 		engine_temp_c = nt
 		fuel_level = nf
+		battery_charge = nb
+		battery_voltage = nv
+		battery_dead = batt_dead
 		oil_pressure_low = oil_low
 		engine_seized = seized
 		has_ice_engine = is_ice
@@ -107,13 +125,15 @@ func _process(delta: float) -> void:
 	var old_rpm := _display_rpm
 	var old_tmp := _display_temp
 	var old_fl := _display_fuel
+	var old_bt := _display_battery
 
 	_display_speed = lerpf(_display_speed, speed_kmh, a)
 	_display_rpm = lerpf(_display_rpm, rpm, a)
 	_display_temp = lerpf(_display_temp, engine_temp_c, clampf(delta * 6.0, 0.0, 1.0))
 	_display_fuel = lerpf(_display_fuel, fuel_level, clampf(delta * 6.0, 0.0, 1.0))
+	_display_battery = lerpf(_display_battery, battery_charge, clampf(delta * 6.0, 0.0, 1.0))
 
-	var need_blink := has_ice_engine and (_display_temp >= 114.0 or _display_fuel < 0.09 or oil_pressure_low)
+	var need_blink := has_ice_engine and (_display_temp >= 114.0 or _display_fuel < 0.09 or oil_pressure_low or battery_dead or _display_battery < 0.16)
 	if need_blink:
 		_blink_t += delta
 		var blink_now := fmod(_blink_t, 0.70) < 0.42
@@ -123,7 +143,7 @@ func _process(delta: float) -> void:
 	else:
 		_last_blink_on = true
 
-	if _dirty or absf(_display_speed - old_spd) > 0.12 or absf(_display_rpm - old_rpm) > 8.0 or absf(_display_temp - old_tmp) > 0.15 or absf(_display_fuel - old_fl) > 0.003:
+	if _dirty or absf(_display_speed - old_spd) > 0.12 or absf(_display_rpm - old_rpm) > 8.0 or absf(_display_temp - old_tmp) > 0.15 or absf(_display_fuel - old_fl) > 0.003 or absf(_display_battery - old_bt) > 0.003:
 		_dirty = false
 		queue_redraw()
 
@@ -286,6 +306,26 @@ func _draw_lamp_icon(center: Vector2, s: float, kind: String, col: Color) -> voi
 		draw_rect(Rect2(center.x + s * 0.28, center.y - s * 0.25, s * 0.30, lw * 0.85), col, true)
 		draw_rect(Rect2(center.x + s * 0.50, center.y - s * 0.25, lw * 0.85, s * 0.65), col, true)
 		return
+	if kind == "batt":
+		var bx := center.x - s * 0.66
+		var by := center.y - s * 0.34
+		var bw := s * 1.32
+		var bh := s * 0.86
+		var post_w := maxf(1.4, s * 0.24)
+		var post_h := maxf(1.2, s * 0.22)
+		# Top positive/negative posts
+		draw_rect(Rect2(bx + bw * 0.16, by - post_h, post_w, post_h), col, true)
+		draw_rect(Rect2(bx + bw * 0.84 - post_w, by - post_h, post_w, post_h), col, true)
+		# Battery body outline
+		draw_rect(Rect2(bx, by, bw, bh), col, false, maxf(1.1, lw * 0.85))
+		# Minus on left, Plus on right
+		var sym_y := by + bh * 0.52
+		var bar_l := maxf(1.6, s * 0.28)
+		var sw := maxf(1.0, lw * 0.72)
+		draw_line(Vector2(center.x - s * 0.36 - bar_l * 0.5, sym_y), Vector2(center.x - s * 0.36 + bar_l * 0.5, sym_y), col, sw, false)
+		draw_line(Vector2(center.x + s * 0.32 - bar_l * 0.5, sym_y), Vector2(center.x + s * 0.32 + bar_l * 0.5, sym_y), col, sw, false)
+		draw_line(Vector2(center.x + s * 0.32, sym_y - bar_l * 0.5), Vector2(center.x + s * 0.32, sym_y + bar_l * 0.5), col, sw, false)
+		return
 	if kind == "seize":
 		var pts := PackedVector2Array([
 			center + Vector2(0.0, -s * 0.72),
@@ -389,14 +429,15 @@ func _draw_minimal() -> void:
 		var bar_col := RixofUI.COL_RED if rpm_frac >= red_frac else RixofUI.COL_ACCENT
 		draw_arc(arc_c, arc_r, a_start, a_cur, maxi(6, int(28.0 * rpm_frac)), bar_col, 4.0, true)
 
-	# 2. Left compact Fuel & Coolant Temp bars (Variant C telemetry info preserved!)
+	# 2. Left compact Fuel, Coolant Temp & Battery Charge bars (clean 3-row telemetry stack)
 	var blink_on := _last_blink_on
 	if has_ice_engine:
 		var bx := cap.position.x + 18.0
 		var bw := 38.0
-		var bh := 4.5
-		var fy := cap.position.y + cap_h * 0.42
-		var ty := cap.position.y + cap_h * 0.68
+		var bh := 4.0
+		var fy := cap.position.y + cap_h * 0.34
+		var ty := cap.position.y + cap_h * 0.56
+		var by := cap.position.y + cap_h * 0.78
 		var low_fuel := _display_fuel < 0.16
 		var fuel_col := Color(0.96, 0.24, 0.18, 0.98 if blink_on else 0.42) if _display_fuel < 0.09 else (
 			RixofUI.COL_ACCENT if low_fuel else RixofUI.COL_TEXT
@@ -407,13 +448,22 @@ func _draw_minimal() -> void:
 				RixofUI.COL_ACCENT if _display_temp >= 108.0 else Color(0.84, 0.90, 0.96, 0.90)
 			)
 		)
-		_draw_lamp_icon(Vector2(bx, fy), 6.2, "fuel", fuel_col)
+		var batt_frac := 0.0 if battery_dead else clampf(_display_battery, 0.0, 1.0)
+		var batt_col := Color(0.96, 0.22, 0.18, 0.98 if (battery_dead or blink_on) else 0.42) if (battery_dead or batt_frac < 0.16) else (
+			RixofUI.COL_ACCENT if batt_frac < 0.36 else Color(0.84, 0.90, 0.96, 0.90)
+		)
+		_draw_lamp_icon(Vector2(bx, fy), 5.6, "fuel", fuel_col)
 		draw_rect(Rect2(bx + 12.0, fy - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
 		draw_rect(Rect2(bx + 12.0, fy - bh * 0.5, maxf(2.0, bw * clampf(_display_fuel, 0.0, 1.0)), bh), fuel_col, true)
 
-		_draw_lamp_icon(Vector2(bx, ty), 6.2, "temp", temp_col)
+		_draw_lamp_icon(Vector2(bx, ty), 5.6, "temp", temp_col)
 		draw_rect(Rect2(bx + 12.0, ty - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
 		draw_rect(Rect2(bx + 12.0, ty - bh * 0.5, maxf(2.0, bw * temp_frac), bh), temp_col, true)
+
+		_draw_lamp_icon(Vector2(bx, by), 5.6, "batt", batt_col)
+		draw_rect(Rect2(bx + 12.0, by - bh * 0.5, bw, bh), Color(1.0, 1.0, 1.0, 0.13), true)
+		if batt_frac > 0.01:
+			draw_rect(Rect2(bx + 12.0, by - bh * 0.5, maxf(2.0, bw * batt_frac), bh), batt_col, true)
 
 	# 3. Center tabular speed + unit
 	var mono := RixofUI.mono_bold_font()
@@ -447,6 +497,8 @@ func _draw_minimal() -> void:
 		lamps.append(["beacon", RixofUI.COL_ACCENT])
 	if has_ice_engine and oil_pressure_low:
 		lamps.append(["oil", Color(0.98, 0.18, 0.16, 0.98 if blink_on else 0.45)])
+	if has_ice_engine and (battery_dead or _display_battery < 0.22):
+		lamps.append(["batt", Color(0.98, 0.20, 0.16, 0.98 if (battery_dead or blink_on) else 0.45)])
 	if has_ice_engine and (engine_seized or _display_temp >= 116.0):
 		lamps.append(["seize", Color(1.0, 0.26, 0.16, 0.98 if (engine_seized or blink_on) else 0.45)])
 
@@ -535,12 +587,18 @@ func _draw() -> void:
 
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), n_idxs, n_verts, n_cols)
 
-	# 3. Mini-bars + temp/fuel icons (ALL draw_rect -> 1 single GPU quad batch!)
+	# 3. Bottom vitals row: Temp | Battery | Fuel (3 balanced matte mini-pills — HUD detailed & cabin DashViewport!)
 	var bar_y := minf(h - 12.0, _cy + _tacho_r + 4.0)
-	var bar_w := clampf(_tacho_r * 1.25, 48.0, 74.0)
 	var bar_h := 5.5
-	var t_pos := Vector2(_tacho_c.x - bar_w * 0.46, bar_y)
-	var f_pos := Vector2(_speedo_c.x - bar_w * 0.46, bar_y)
+	var slot_gap := 6.0
+	var row_margin := 6.0
+	var pill_w := maxf(68.0, (w - row_margin * 2.0 - slot_gap * 2.0) / 3.0)
+	var t_pill := Rect2(row_margin, bar_y - 4.0, pill_w, bar_h + 8.0)
+	var b_pill := Rect2(row_margin + pill_w + slot_gap, bar_y - 4.0, pill_w, bar_h + 8.0)
+	var f_pill := Rect2(row_margin + (pill_w + slot_gap) * 2.0, bar_y - 4.0, pill_w, bar_h + 8.0)
+	var track_off_x := 17.0
+	var readout_w := 26.0
+	var track_w := maxf(20.0, pill_w - track_off_x - readout_w - 4.0)
 	if has_ice_engine:
 		var blink_on := _last_blink_on
 		var temp_frac := clampf((_display_temp - 45.0) / 85.0, 0.0, 1.0)
@@ -550,29 +608,38 @@ func _draw() -> void:
 				Color(1.0, 0.62, 0.16, 0.96) if hot else Color(0.84, 0.90, 0.96, 0.92)
 			)
 		)
+		var batt_frac := 0.0 if battery_dead else clampf(_display_battery, 0.0, 1.0)
+		var batt_col := Color(0.96, 0.22, 0.18, 0.98 if (battery_dead or blink_on) else 0.42) if (battery_dead or batt_frac < 0.16) else (
+			Color(1.0, 0.68, 0.16, 0.96) if batt_frac < 0.36 else Color(0.86, 0.91, 0.96, 0.92)
+		)
 		var low_fuel := _display_fuel < 0.16
 		var fuel_col := Color(0.96, 0.24, 0.18, 0.98 if blink_on else 0.42) if _display_fuel < 0.09 else (
 			Color(1.0, 0.68, 0.16, 0.96) if low_fuel else Color(0.88, 0.92, 0.96, 0.92)
 		)
 
-		var pad_x := 14.0
-		var t_pill := Rect2(t_pos.x - pad_x, t_pos.y - 4.0, bar_w + pad_x * 2.0, bar_h + 8.0)
-		var t_track := Rect2(t_pos.x + 2.0, t_pos.y, bar_w - 4.0, bar_h)
-		var f_pill := Rect2(f_pos.x - pad_x, f_pos.y - 4.0, bar_w + pad_x * 2.0, bar_h + 8.0)
-		var f_track := Rect2(f_pos.x + 2.0, f_pos.y, bar_w - 4.0, bar_h)
+		var t_track := Rect2(t_pill.position.x + track_off_x, bar_y, track_w, bar_h)
+		var b_track := Rect2(b_pill.position.x + track_off_x, bar_y, track_w, bar_h)
+		var f_track := Rect2(f_pill.position.x + track_off_x, bar_y, track_w, bar_h)
 		draw_rect(t_pill, Color(0.05, 0.06, 0.08, 0.82), true)
 		draw_rect(t_track, Color(0.16, 0.19, 0.24, 0.92), true)
-		draw_rect(Rect2(t_track.position, Vector2(maxf(1.5, t_track.size.x * temp_frac), bar_h)), temp_col, true)
+		draw_rect(Rect2(t_track.position, Vector2(maxf(1.5, track_w * temp_frac), bar_h)), temp_col, true)
+		draw_rect(b_pill, Color(0.05, 0.06, 0.08, 0.82), true)
+		draw_rect(b_track, Color(0.16, 0.19, 0.24, 0.92), true)
+		if batt_frac > 0.01:
+			draw_rect(Rect2(b_track.position, Vector2(maxf(1.5, track_w * batt_frac), bar_h)), batt_col, true)
 		draw_rect(f_pill, Color(0.05, 0.06, 0.08, 0.82), true)
 		draw_rect(f_track, Color(0.16, 0.19, 0.24, 0.92), true)
-		draw_rect(Rect2(f_track.position, Vector2(maxf(1.5, f_track.size.x * clampf(_display_fuel, 0.0, 1.0)), bar_h)), fuel_col, true)
-		_draw_lamp_icon(Vector2(t_pos.x - 7.5, t_pos.y + bar_h * 0.5), 4.6, "temp", temp_col)
-		_draw_lamp_icon(Vector2(f_pos.x - 7.5, f_pos.y + bar_h * 0.5), 4.6, "fuel", fuel_col)
+		draw_rect(Rect2(f_track.position, Vector2(maxf(1.5, track_w * clampf(_display_fuel, 0.0, 1.0)), bar_h)), fuel_col, true)
+		_draw_lamp_icon(Vector2(t_pill.position.x + 8.5, bar_y + bar_h * 0.5), 4.5, "temp", temp_col)
+		_draw_lamp_icon(Vector2(b_pill.position.x + 8.5, bar_y + bar_h * 0.5), 4.5, "batt", batt_col)
+		_draw_lamp_icon(Vector2(f_pill.position.x + 8.5, bar_y + bar_h * 0.5), 4.5, "fuel", fuel_col)
 
 		# Warning lamps (only when active)
 		var warn_lamps: Array = []
 		if oil_pressure_low:
 			warn_lamps.append(["oil", Color(0.98, 0.18, 0.16, 0.98 if blink_on else 0.45)])
+		if battery_dead or _display_battery < 0.22:
+			warn_lamps.append(["batt", Color(0.98, 0.20, 0.16, 0.98 if (battery_dead or blink_on) else 0.45)])
 		if engine_seized or _display_temp >= 116.0:
 			warn_lamps.append(["seize", Color(1.0, 0.26, 0.16, 0.98 if (engine_seized or blink_on) else 0.45)])
 		if not warn_lamps.is_empty():
@@ -625,5 +692,8 @@ func _draw() -> void:
 
 	if has_ice_engine:
 		var txt_col := RixofUI.COL_TEXT_MUTED
-		draw_string(font, Vector2(t_pos.x + bar_w + 2.5, t_pos.y + bar_h + 1.0), "%d°" % int(round(_display_temp)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, txt_col)
-		draw_string(font, Vector2(f_pos.x + bar_w + 2.5, f_pos.y + bar_h + 1.0), "%d%%" % int(round(_display_fuel * 100.0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, txt_col)
+		var batt_txt_col := RixofUI.COL_RED if (battery_dead or _display_battery < 0.16) else (RixofUI.COL_ACCENT if _display_battery < 0.36 else txt_col)
+		var batt_pct := 0 if battery_dead else int(round(_display_battery * 100.0))
+		draw_string(font, Vector2(t_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d°" % int(round(_display_temp)), HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, txt_col)
+		draw_string(font, Vector2(b_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d%%" % batt_pct, HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, batt_txt_col)
+		draw_string(font, Vector2(f_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d%%" % int(round(_display_fuel * 100.0)), HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, txt_col)

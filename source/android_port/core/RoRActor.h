@@ -1050,6 +1050,7 @@ public:
     // Non-upstream tread pressure limit on tyre contact force. Off by default
     // so RoR mods handle as upstream; kept across SoftReset.
     bool                            ar_tyre_load_sensitivity = false;
+    float                           m_drift_steer_grace = 0.0f; // Keeps Smart Drift-TC unlocked briefly after active steering, never on unsteered straightaways
     uint32_t                        m_mud_tick = 0;
     bool                            ar_ror_tyres = true;  // tyre friction of upstream Rigs of Rods
     float                           ar_speedo_max_kph = 140.0f;

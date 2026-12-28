@@ -53,6 +53,7 @@ void Actor::SoftReset()
     ResetBrakeHydraulics();
     ResetClutchThermals();
     ResetBattery();
+    m_drift_steer_grace = 0.0f;
     m_crush_time = 0.0f;
     m_crush_strain.clear();
     WakeParked();

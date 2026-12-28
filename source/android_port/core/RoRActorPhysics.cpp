@@ -1756,6 +1756,126 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
     Vector3 dirVec = GetDirection();
 
+    // Track recent intentional steering so Smart Drift-TC stays open during smooth drift transitions
+    // without ever turning TC off on an unsteered straightaway due to minor high-speed wobble.
+    const float steerAbsGlobal = std::max(std::fabs(ar_hydro_dir_state), std::fabs(ar_hydro_dir_command));
+    if (steerAbsGlobal > 0.12f)
+        m_drift_steer_grace = 0.65f;
+    else if (m_drift_steer_grace > 0.0f)
+        m_drift_steer_grace = std::max(0.0f, m_drift_steer_grace - m_step_dt);
+
+    // Axle-symmetric traction control pre-pass:
+    // Evaluating TC independently per wheel can slash torque on one rear wheel while leaving the opposite
+    // wheel at 100%, injecting a strong yaw kick on high-torque RWD cars (like F82). Compute per-wheel slip
+    // first, then synchronize engine-cut TC across paired driven axle wheels so left/right stay balanced.
+    float wheelTcScale[MAX_WHEELS];
+    for (int i = 0; i < ar_num_wheels; ++i)
+        wheelTcScale[i] = 1.0f;
+
+    if (tc_mode && ar_num_wheels > 0 && ar_num_nodes > 0)
+    {
+        const float relSpdG = ar_nodes[0].Velocity.dotProduct(dirVec);
+        const float curSpdG = std::fabs(relSpdG);
+        const float bodySpdG = std::max(curSpdG, std::hypot(ar_nodes[0].Velocity.x, ar_nodes[0].Velocity.z));
+
+        // On soft-body meshwheels, loaded tread squash + centrifugal carcass expansion makes a free-rolling wheel's
+        // average tread speed exceed chassis velocity by ~3-7% at highway speed. Compare driven wheels against
+        // intact undriven wheels (like real ABS/TC wheel-speed sensors) so TC never false-triggers & chatters
+        // on straightaways at 90-250 km/h without weakening genuine wheelspin control on low-grip surfaces.
+        float undrivenSum = 0.0f;
+        int undrivenCnt = 0;
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            if (ar_wheels[i].wh_propulsed == WheelPropulsion::NONE && !ar_wheels[i].wh_is_detached)
+            {
+                undrivenSum += std::fabs(ar_wheels[i].wh_speed);
+                ++undrivenCnt;
+            }
+        }
+        float tcSpeedG = bodySpdG;
+        if (undrivenCnt > 0 && bodySpdG > 3.0f)
+        {
+            const float undrivenAvg = undrivenSum / static_cast<float>(undrivenCnt);
+            tcSpeedG = Math::Clamp(undrivenAvg, bodySpdG, bodySpdG * 1.10f);
+        }
+
+        float effSlipConst = tc_wheelslip_constant;
+        float effTcRatio = tc_ratio;
+        float tcMinScale = 0.0f;
+        if (ar_tyre_load_sensitivity && IsSportDriftTyre())
+        {
+            const float betaAbs = std::fabs(GetSlipAngleDeg());
+            // Require intentional steering input OR a real mid-drift angle following recent steering;
+            // stay planted on pure unsteered straightaways and catch impending >58 deg spinouts!
+            const float steerIntent = Math::Clamp((steerAbsGlobal - 0.16f) / 0.28f, 0.0f, 1.0f);
+            const float angleIntent = (m_drift_steer_grace > 0.0f)
+                ? Math::Clamp((betaAbs - 12.0f) / 14.0f, 0.0f, 1.0f)
+                : 0.0f;
+            const float spinGuard = 1.0f - Math::Clamp((betaAbs - 55.0f) / 20.0f, 0.0f, 0.85f);
+            const float driftIntent = std::max(steerIntent, angleIntent) * spinGuard;
+            const float launchRatio = std::max(tc_ratio, 16.0f);
+            const float launchSlip = std::min(tc_wheelslip_constant, 0.05f);
+            effSlipConst = launchSlip + driftIntent * 1.20f;
+            effTcRatio = launchRatio * (1.0f - driftIntent) + 0.70f * driftIntent;
+            // Heavy drift trucks (>1700 kg, e.g. K-250) carry ~50% more vertical rear load than lightweight
+            // coupes, so a 15% TC floor starves their straight-line launch; scale the straight-line modulation
+            // floor smoothly with vehicle mass while dropping to 0 whenever yaw slip develops.
+            const float heavyFactor = Math::Clamp((ar_total_mass - 1650.0f) / 550.0f, 0.0f, 1.0f);
+            const float straightCalm = 1.0f - Math::Clamp((betaAbs - 1.5f) / 2.5f, 0.0f, 1.0f);
+            tcMinScale = 0.44f * heavyFactor * straightCalm * (1.0f - driftIntent);
+        }
+
+        // Compute axle-averaged effective wheel speed for paired driven wheels so engine-cut TC is
+        // 100% left/right symmetric (zero asymmetric yaw kick) and filters out single-wheel tread-polygon noise.
+        float evalWhSpd[MAX_WHEELS];
+        for (int i = 0; i < ar_num_wheels; ++i)
+            evalWhSpd[i] = std::fabs(ar_wheels[i].wh_speed);
+        for (int d = 0; d < m_num_wheel_diffs; ++d)
+        {
+            const int w0 = m_wheel_diffs[d]->di_idx_1;
+            const int w1 = m_wheel_diffs[d]->di_idx_2;
+            if (w0 >= 0 && w0 < ar_num_wheels && w1 >= 0 && w1 < ar_num_wheels &&
+                !ar_wheels[w0].wh_is_detached && !ar_wheels[w1].wh_is_detached)
+            {
+                const float avgSpd = 0.5f * (evalWhSpd[w0] + evalWhSpd[w1]);
+                evalWhSpd[w0] = avgSpd;
+                evalWhSpd[w1] = avgSpd;
+            }
+        }
+
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            const float whSpd = evalWhSpd[i];
+            if (!ar_wheels[i].wh_is_detached && std::fabs(ar_wheels[i].wh_torque) > 0.0f && whSpd > tcSpeedG)
+            {
+                const float wSlip = std::fabs(whSpd - tcSpeedG) / std::max(1.0f, tcSpeedG);
+                const bool slipTriggered = (tc_slip_floor > 0.0f)
+                    ? (whSpd - tcSpeedG > effSlipConst * (tcSpeedG + tc_slip_floor))
+                    : (wSlip > effSlipConst);
+                if (slipTriggered)
+                {
+                    if (tc_pulse_state)
+                        ar_wheels[i].wh_tc_coef = std::pow((tcSpeedG + tc_slip_floor) / std::max(0.01f, whSpd + tc_slip_floor), effTcRatio);
+                    wheelTcScale[i] = std::max(tcMinScale, std::pow(ar_wheels[i].wh_tc_coef, std::min(whSpd / 5.0f, 1.0f)));
+                    m_tractioncontrol = true;
+                }
+                else
+                {
+                    ar_wheels[i].wh_tc_coef = 1.0f;
+                }
+            }
+            else
+            {
+                ar_wheels[i].wh_tc_coef = 1.0f;
+            }
+        }
+    }
+    else
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+            ar_wheels[i].wh_tc_coef = 1.0f;
+    }
+
     for (int i = 0; i < ar_num_wheels; i++)
     {
         if (doUpdate)
@@ -1900,48 +2020,9 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 ar_wheels[i].wh_torque = 0.0f;
         }
 
-        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > tcSpeed)
+        if (tc_mode && wheelTcScale[i] < 1.0f && std::fabs(ar_wheels[i].wh_torque) > 0.0f)
         {
-            // Smart Drift TC (ESC Sport/Drift mode) on sport/drift cars:
-            // - Straight-line launch stays planted without spinning out on digital 100% phone throttle.
-            // - Turning into a corner or actively drifting dynamically opens the slip threshold (up to ~160% slip)
-            //   and softens torque intervention so you can kick out and sustain smoky drifts effortlessly!
-            float effSlipConst = tc_wheelslip_constant;
-            float effTcRatio = tc_ratio;
-            if (ar_tyre_load_sensitivity && IsSportDriftTyre())
-            {
-                const float betaAbs = std::fabs(GetSlipAngleDeg());
-                const float steerAbs = std::max(std::fabs(ar_hydro_dir_state), std::fabs(ar_hydro_dir_command));
-                // Require intentional steering input OR a real mid-drift angle (12..58 deg) to open wheelspin;
-                // stay planted on straightaways (< 12 deg with no steer) and catch impending >58 deg spinouts!
-                const float steerIntent = Math::Clamp((steerAbs - 0.16f) / 0.28f, 0.0f, 1.0f);
-                const float angleIntent = Math::Clamp((betaAbs - 12.0f) / 14.0f, 0.0f, 1.0f);
-                const float spinGuard = 1.0f - Math::Clamp((betaAbs - 55.0f) / 20.0f, 0.0f, 0.85f);
-                const float driftIntent = std::max(steerIntent, angleIntent) * spinGuard;
-                const float launchRatio = std::max(tc_ratio, 16.0f);
-                const float launchSlip = std::min(tc_wheelslip_constant, 0.05f);
-                effSlipConst = launchSlip + driftIntent * 1.20f;
-                effTcRatio = launchRatio * (1.0f - driftIntent) + 0.70f * driftIntent;
-            }
-            const bool slipTriggered = (tc_slip_floor > 0.0f)
-                ? (std::fabs(ar_wheels[i].wh_speed) - tcSpeed > effSlipConst * (tcSpeed + tc_slip_floor))
-                : (wheel_slip > effSlipConst);
-            if (slipTriggered)
-            {
-                if (tc_pulse_state)
-                    ar_wheels[i].wh_tc_coef = std::pow((tcSpeed + tc_slip_floor) / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed) + tc_slip_floor), effTcRatio);
-                float tc_coef = std::pow(ar_wheels[i].wh_tc_coef, std::min(std::abs(ar_wheels[i].wh_speed) / 5.0f, 1.0f));
-                ar_wheels[i].wh_torque *= tc_coef;
-                m_tractioncontrol = true;
-            }
-            else
-            {
-                ar_wheels[i].wh_tc_coef = 1.0f;
-            }
-        }
-        else
-        {
-            ar_wheels[i].wh_tc_coef = 1.0f;
+            ar_wheels[i].wh_torque *= wheelTcScale[i];
         }
 
         bool brakeApplied = false;

@@ -102,6 +102,9 @@ void Actor::BuildLitePhysics()
     double cx = 0.0, cy = 0.0, cz = 0.0;
     for (int i = 0; i < ar_num_nodes; ++i)
     {
+        // Exclude cockpit cinecam nodes (20 kg off-center driver camera) so they never shift Lite CoM sideways.
+        if (ar_nodes[i].nd_cinecam_node)
+            continue;
         const double m = std::max(0.5, static_cast<double>(ar_nodes[i].mass));
         const Vector3& p = ar_initial_node_positions[i];
         totalM += m;
