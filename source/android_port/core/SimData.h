@@ -114,6 +114,7 @@ struct node_t
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
     float           nd_axle_grip = 1.0f;
+    float           nd_lat_grip_cap = 0.0f; // pneumatic lateral friction_coef ceiling (0 = uncapped upstream RoR)
     float           nd_hub_speed = 0.f; // speed of the wheel over the ground (m/s)
     bool            nd_ror_tyre = false; // friction exactly as in Rigs of Rods (see Actor::ar_ror_tyres)
     uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
@@ -241,6 +242,7 @@ struct wheel_t
     float       wh_tyre_temp_c = 28.0f;      // Tyre tread/carcass temperature (°C)
     float       wh_tyre_wear = 0.0f;         // 0..1 cumulative thermal carcass wear (1.0 -> blowout)
     float       wh_tyre_slip_acc = 0.0f;     // Accumulated tyre friction slip work (J) since last thermal step
+    float       wh_prev_crush = 0.0f;        // Previous frame sidewall crush ratio (for true shock-rate pinch detection)
     float       wh_base_axle_grip = -1.0f;   // Cached base nd_axle_grip before thermal scaling (<0 = uncaptured)
     bool        wh_is_detached = false;
     int         wh_base_node_idx = -1;

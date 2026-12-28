@@ -598,18 +598,50 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         }
     }
 
-    // A tyre node represents a strip of the tread. Estimate its area from
-    // the circumference and physical hub width (wh_width can be normalized).
-    // Project hub velocity onto the axle to exclude spin and forward braking.
+    // Sample per-wheel lateral speed, realistic nominal contact-node load, and pneumatic lateral grip cap.
     // Sample all hubs before integration so node order cannot affect grip.
-    constexpr float pascalsPerPsi = 6894.757f;
+    const bool applyCarTyrePhysics = ar_tyre_load_sensitivity && !m_bike.on && ar_num_wheels >= 4 && !ar_exploded;
+    const bool isDriftSpec = applyCarTyrePhysics && IsSportDriftTyre();
+    const bool isTallHeavy = applyCarTyrePhysics && (IsHeavyOffroadTyre() || ar_total_mass >= 1750.0f);
+    const float staticCornerLoad = (ar_total_mass * 9.81f) / static_cast<float>(std::max(4, ar_num_wheels));
+    const Vector3 chassisFwd = GetCameraDir();
+    Vector3 wheelAvgPos = Vector3::ZERO;
+    int wheelPosCount = 0;
+    if (applyCarTyrePhysics)
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            const auto& w = ar_wheels[i];
+            if (w.wh_axis_node_0 && w.wh_axis_node_1)
+            {
+                wheelAvgPos += 0.5f * (w.wh_axis_node_0->RelPosition + w.wh_axis_node_1->RelPosition);
+                ++wheelPosCount;
+            }
+        }
+        if (wheelPosCount > 0) wheelAvgPos /= static_cast<float>(wheelPosCount);
+    }
     for (int i = 0; i < ar_num_wheels; ++i)
     {
         const auto& w = ar_wheels[i];
         if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_num_nodes <= 0) continue;
         const float psi = static_cast<size_t>(i) < ar_wheel_pressure.size() ? ar_wheel_pressure[i] : ar_tyre_pressure;
-        const float area = 6.2831853f * w.wh_radius * w.wh_phys_width / w.wh_num_nodes;
-        const float treadLoad = !ar_tyre_load_sensitivity || w.wh_is_detached || ar_exploded ? 0.f : area * psi * pascalsPerPsi;
+        // Nominal vertical load per contacting tread node (~2 contact nodes share corner weight)
+        const float psiScale = Math::Clamp(psi / 34.0f, 0.72f, 1.32f);
+        const float treadLoad = (!applyCarTyrePhysics || w.wh_is_detached) ? 0.f : (staticCornerLoad * 0.44f * psiScale);
+        // Lateral grip ceiling keeps cornering lateral G safely below vehicle SSF (~1.33 G on coupes) so cars
+        // break into smooth progressive slides instead of bicycling onto 2 wheels and rolling over on flat asphalt!
+        float latGripCap = 0.0f;
+        if (applyCarTyrePhysics && !w.wh_is_detached)
+        {
+            const Vector3 wMid = 0.5f * (w.wh_axis_node_0->RelPosition + w.wh_axis_node_1->RelPosition);
+            const bool isFront = (wheelPosCount >= 2) ? ((wMid - wheelAvgPos).dotProduct(chassisFwd) >= 0.0f) : (i < 2);
+            if (isDriftSpec)
+                latGripCap = isFront ? 0.98f : 1.02f;
+            else if (isTallHeavy)
+                latGripCap = isFront ? 0.90f : 0.94f;
+            else
+                latGripCap = isFront ? 0.96f : 1.04f;
+        }
         const Vector3 axle = (w.wh_axis_node_1->RelPosition - w.wh_axis_node_0->RelPosition).normalisedCopy();
         const Vector3 hub = w.wh_axis_node_0->Velocity.midPoint(w.wh_axis_node_1->Velocity);
         const float lateral = std::fabs(hub.dotProduct(axle));
@@ -618,6 +650,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         {
             w.wh_nodes[j]->nd_tread_load = treadLoad;
             w.wh_nodes[j]->nd_lateral_speed = lateral;
+            w.wh_nodes[j]->nd_lat_grip_cap = latGripCap;
             w.wh_nodes[j]->nd_hub_speed = pace;
             w.wh_nodes[j]->nd_ror_tyre = ar_ror_tyres;
         }
@@ -1276,7 +1309,7 @@ void Actor::ToggleTractionControl()
 {
     if (!CanToggleTractionControl()) return;
     tc_mode = !tc_mode;
-    if (tc_mode && tc_ratio <= 1.0f) // no usable 'TractionControl' line in the truck file
+    if (tc_mode && tc_ratio <= 0.01f) // no usable 'TractionControl' line in the truck file
     {
         tc_ratio = 2.5f;
         tc_pulse_time = 1.0f / 1800.0f;
@@ -1794,7 +1827,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         const Vector3 axis = axisRaw / axisLen;
         float relspeed = ar_nodes[0].Velocity.dotProduct(dirVec);
         float curspeed = std::fabs(relspeed);
-        float wheel_slip = std::fabs(ar_wheels[i].wh_speed - relspeed) / std::max(1.0f, curspeed);
+        const float tcSpeed = std::max(curspeed, std::hypot(ar_nodes[0].Velocity.x, ar_nodes[0].Velocity.z));
+        float wheel_slip = std::fabs(std::fabs(ar_wheels[i].wh_speed) - tcSpeed) / std::max(1.0f, tcSpeed);
 
         // High-speed steering-knuckle yaw shimmy damper (pure Newton's 3rd Law force couple on wheel axis nodes):
         // Eliminates violent FWD / high-speed wheel hop & steering wobble during 60+ km/h turns without slowing steering!
@@ -1865,14 +1899,44 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 ar_wheels[i].wh_torque = 0.0f;
         }
 
-        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > curspeed &&
-            (tc_slip_floor > 0.0f ? std::fabs(ar_wheels[i].wh_speed) - curspeed > tc_wheelslip_constant * (curspeed + tc_slip_floor) : wheel_slip > tc_wheelslip_constant))
+        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > tcSpeed)
         {
-            if (tc_pulse_state)
-                ar_wheels[i].wh_tc_coef = std::pow((curspeed + tc_slip_floor) / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed) + tc_slip_floor), tc_ratio);
-            float tc_coef = std::pow(ar_wheels[i].wh_tc_coef, std::min(std::abs(ar_wheels[i].wh_speed) / 5.0f, 1.0f));
-            ar_wheels[i].wh_torque *= tc_coef;
-            m_tractioncontrol = true;
+            // Smart Drift TC (ESC Sport/Drift mode) on sport/drift cars:
+            // - Straight-line launch stays planted without spinning out on digital 100% phone throttle.
+            // - Turning into a corner or actively drifting dynamically opens the slip threshold (up to ~160% slip)
+            //   and softens torque intervention so you can kick out and sustain smoky drifts effortlessly!
+            float effSlipConst = tc_wheelslip_constant;
+            float effTcRatio = tc_ratio;
+            if (ar_tyre_load_sensitivity && IsSportDriftTyre())
+            {
+                const float betaAbs = std::fabs(GetSlipAngleDeg());
+                const float steerAbs = std::max(std::fabs(ar_hydro_dir_state), std::fabs(ar_hydro_dir_command));
+                // Require intentional steering input OR a real mid-drift angle (12..58 deg) to open wheelspin;
+                // stay planted on straightaways (< 12 deg with no steer) and catch impending >58 deg spinouts!
+                const float steerIntent = Math::Clamp((steerAbs - 0.16f) / 0.28f, 0.0f, 1.0f);
+                const float angleIntent = Math::Clamp((betaAbs - 12.0f) / 14.0f, 0.0f, 1.0f);
+                const float spinGuard = 1.0f - Math::Clamp((betaAbs - 55.0f) / 20.0f, 0.0f, 0.85f);
+                const float driftIntent = std::max(steerIntent, angleIntent) * spinGuard;
+                const float launchRatio = std::max(tc_ratio, 16.0f);
+                const float launchSlip = std::min(tc_wheelslip_constant, 0.05f);
+                effSlipConst = launchSlip + driftIntent * 1.20f;
+                effTcRatio = launchRatio * (1.0f - driftIntent) + 0.70f * driftIntent;
+            }
+            const bool slipTriggered = (tc_slip_floor > 0.0f)
+                ? (std::fabs(ar_wheels[i].wh_speed) - tcSpeed > effSlipConst * (tcSpeed + tc_slip_floor))
+                : (wheel_slip > effSlipConst);
+            if (slipTriggered)
+            {
+                if (tc_pulse_state)
+                    ar_wheels[i].wh_tc_coef = std::pow((tcSpeed + tc_slip_floor) / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed) + tc_slip_floor), effTcRatio);
+                float tc_coef = std::pow(ar_wheels[i].wh_tc_coef, std::min(std::abs(ar_wheels[i].wh_speed) / 5.0f, 1.0f));
+                ar_wheels[i].wh_torque *= tc_coef;
+                m_tractioncontrol = true;
+            }
+            else
+            {
+                ar_wheels[i].wh_tc_coef = 1.0f;
+            }
         }
         else
         {
@@ -2148,32 +2212,61 @@ float Actor::GetSlipAngleDeg() const
     return std::isfinite(betaDeg) ? betaDeg : 0.0f;
 }
 
-// Same input response in both solvers. Only button steering depends on wheel speed.
+// Same input response in both solvers. Button steering couples to actual ground speed (not rear wheelspin!)
+// and applies realistic front caster self-alignment + speed-sensitive turn-in lock while preserving 100% full countersteer lock.
 void Actor::UpdateSteering()
 {
     const float target = ar_hydro_dir_command;
     const float state = ar_hydro_dir_state;
-    if (state == target)
-        return;
 
     const float sensitivity = Math::Clamp(ar_steering_sensitivity, 0.5f, 2.0f);
     const float returnRate = (target == 0.f) ? m_handling.steeringReturn : 1.f;
+    const float planarSpd = (ar_num_wheels > 0 && ar_num_nodes > 0)
+        ? std::hypot(ar_nodes[0].Velocity.x, ar_nodes[0].Velocity.z)
+        : 0.0f;
+    const float fwdSpd = (ar_num_wheels > 0 && ar_num_nodes > 0) ? ar_nodes[0].Velocity.dotProduct(GetCameraDir()) : 0.0f;
+    const float betaDeg = (ar_tyre_load_sensitivity && !m_bike.on && fwdSpd > 5.0f) ? GetSlipAngleDeg() : 0.0f;
+    const bool inDrift = (ar_tyre_load_sensitivity && !m_bike.on && fwdSpd > 5.0f && std::fabs(betaDeg) > 10.0f);
+    // Exact verified sign: RIGHT steer is negative (-1), tail swinging LEFT gives betaDeg < 0 -> countersteer LEFT (+)!
+    const float counterTarget = inDrift ? Math::Clamp(-betaDeg / 38.0f, -0.82f, 0.82f) : 0.0f;
+
     if (ar_steer_input == SteerInput::Touch)
     {
-        // Mobile screen zones: drive toward a held target without centering,
-        // and self-center once released.
+        // Mobile screen buttons & PC fast keyboard:
+        // - Turning INTO a high-speed corner caps digital lock smoothly with ground speed (prevents 43 deg snap-rollover at 120 km/h!).
+        // - COUNTERSTEERING an active drift unlocks 100% full rack travel + fast countersteer speed!
+        // - Releasing buttons during an active drift (>10 deg slip) relaxes along natural front caster trail instead of snapping to 0 deg!
         float next = state;
         if (target != 0.0f)
         {
-            const float speed = std::abs(ar_wheel_speed);
-            const float rate = ar_hydro_speed_coupling_enabled ? std::max(1.35f, 3.4f / (1.0f + speed * 0.045f)) : 3.4f;
+            const bool isCounterSteer = inDrift && (target * counterTarget > 0.0f);
+            float effTarget = target;
+            float rate = 3.4f;
+            if (isCounterSteer)
+            {
+                rate = 4.6f;
+            }
+            else if (ar_hydro_speed_coupling_enabled)
+            {
+                rate = std::max(1.85f, 3.4f / (1.0f + planarSpd * 0.032f));
+                if (ar_tyre_load_sensitivity && !m_bike.on && planarSpd > 11.0f)
+                {
+                    const float hiSpdT = Math::Clamp((planarSpd - 11.0f) / 26.0f, 0.0f, 1.0f);
+                    const float minTurnInLock = IsSportDriftTyre() ? 0.38f : 0.48f;
+                    const float maxLock = 1.0f - hiSpdT * (1.0f - minTurnInLock);
+                    effTarget = Math::Clamp(target, -maxLock, maxLock);
+                }
+            }
             const float step = m_step_dt * rate * sensitivity;
-            next = target > state ? std::min(state + step, target) : std::max(state - step, target);
+            next = effTarget > state ? std::min(state + step, effTarget) : std::max(state - step, effTarget);
         }
         else
         {
-            const float step = m_step_dt * 2.4f * sensitivity * returnRate;
-            next = std::abs(state) <= step ? 0.0f : state - std::copysign(step, state);
+            const float restTarget = inDrift ? (counterTarget * (IsSportDriftTyre() ? 0.78f : 0.58f)) : 0.0f;
+            const float restRate = inDrift ? 3.8f : (2.4f * returnRate);
+            const float step = m_step_dt * restRate * sensitivity;
+            const float diff = restTarget - state;
+            next = std::abs(diff) <= step ? restTarget : state + std::copysign(step, diff);
         }
         ar_hydro_dir_state = Math::Clamp(next, -1.0f, 1.0f);
         return;
@@ -2181,12 +2274,19 @@ void Actor::UpdateSteering()
 
     if (ar_steer_input == SteerInput::Analog)
     {
-        // RoR limits the analog response to protect the steering hydros.
-        const float diff = target - state;
+        // RoR limits the analog response to protect the steering hydros; when wheel/stick is released mid-drift,
+        // subtle caster self-alignment helps hold the slide naturally while keeping instant 100% direct manual control.
+        const float effTarget = (target == 0.0f && inDrift) ? (counterTarget * (IsSportDriftTyre() ? 0.55f : 0.35f)) : target;
+        if (state == effTarget)
+            return;
+        const float diff = effTarget - state;
         const float gain = 10.0f * m_step_dt * returnRate * std::exp(-std::min(std::abs(diff), 1.0f) / sensitivity);
         ar_hydro_dir_state += std::min(gain, 1.0f) * diff;
         return;
     }
+
+    if (state == target)
+        return;
 
     // RoR applies self-centering even with a key held. Scale both terms
     // together so low sensitivity still permits steering at high speed.
@@ -2194,7 +2294,7 @@ void Actor::UpdateSteering()
     float next = state;
     if (target != 0.0f)
     {
-        const float speed = ar_hydro_speed_coupling_enabled ? std::abs(ar_wheel_speed) : 0.0f;
+        const float speed = ar_hydro_speed_coupling_enabled ? planarSpd : 0.0f;
         const float rate = std::max(1.2f, 30.0f / (10.0f + speed * 0.5f));
         next += std::copysign(step * rate, target - state);
     }

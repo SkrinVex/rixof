@@ -1022,6 +1022,7 @@ func _discover_catalogs() -> void:
 	_garage_ui._discover_catalogs()
 
 func _ready() -> void:
+	get_tree().quit_on_go_back = false
 	terrain_chunks_root = Node3D.new()
 	terrain_chunks_root.name = "TerrainChunksRoot"
 	add_child(terrain_chunks_root)
@@ -3120,14 +3121,89 @@ func _clear_all_touch_inputs() -> void:
 	if _grab_active:
 		_end_node_grab()
 
+var _last_menu_back_ms: int = -10000
+
+func _handle_android_go_back() -> void:
+	if (boot_splash != null and boot_splash.visible) or (hardware_notice != null and hardware_notice.visible):
+		return
+	if active_modal:
+		active_modal.dismiss()
+		return
+	if replay.active:
+		replay.back()
+		return
+	if world_editor != null and world_editor.active:
+		world_editor.back()
+		return
+	if is_instance_valid(gauge_editor):
+		_close_hud_layout_editor()
+		return
+	if compat_overlay != null and is_instance_valid(compat_overlay) and compat_overlay.visible:
+		compat_overlay.go_back()
+		return
+	if mod_download_manager and mod_download_manager.drawer_panel and mod_download_manager.drawer_panel.is_visible_in_tree():
+		mod_download_manager.toggle_drawer()
+		return
+	if app_state == AppState.MODS and mod_hub_ui != null:
+		if mod_hub_ui.is_dev_popup_open():
+			mod_hub_ui._close_dev_popup()
+			return
+		if mod_hub_ui._confirm_backdrop != null and mod_hub_ui._confirm_backdrop.visible:
+			mod_hub_ui._confirm_backdrop.hide()
+			return
+		if mod_hub_ui.detail_view_root != null and mod_hub_ui.detail_view_root.visible:
+			mod_hub_ui._show_list_view()
+			return
+		_set_app_state(return_state)
+		return
+	if app_state == AppState.PLAYING:
+		if photo_mode_active:
+			_exit_photo_mode()
+			return
+		if move_vehicle_mode:
+			_exit_move_vehicle_mode(false)
+			return
+		if camera_mode == View.FREE:
+			_exit_freecam()
+			return
+		if configurator_ui != null and configurator_ui.visible:
+			configurator_ui.visible = false
+			_update_touch_controls_visibility()
+			return
+		if radial_menu != null and radial_menu.visible:
+			radial_menu.back()
+			return
+		if dummy_injury_panel != null and dummy_injury_panel.is_report_open():
+			dummy_injury_panel.close_report()
+			return
+		if survey_map != null and survey_map.visible and survey_map.mode == SurveyMap.Mode.BIG:
+			_set_survey_map_mode(SurveyMap.Mode.SMALL, false)
+			return
+		var hud_sc := _menu_scope()
+		if hud_sc != null:
+			_menu_back(hud_sc)
+			return
+		_set_app_state(AppState.PAUSED)
+		return
+	if app_state == AppState.MENU:
+		if theme_picker != null and theme_picker.visible:
+			if ui_theme_chosen:
+				theme_picker.hide()
+			return
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - _last_menu_back_ms < 2200:
+			get_tree().quit()
+		else:
+			_last_menu_back_ms = now_ms
+			_show_hud_toast(Loc.t("Press Back again to exit", "Нажмите «Назад» ещё раз для выхода"), 2.0)
+		return
+	var sc := _menu_scope()
+	if sc != null:
+		_menu_back(sc)
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if active_modal:
-			active_modal.dismiss()
-		elif replay.active:
-			replay.back()
-		elif world_editor != null and world_editor.active:
-			world_editor.back()
+		_handle_android_go_back()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_clear_all_touch_inputs()
 	if what == NOTIFICATION_APPLICATION_PAUSED and _startup_ready:
@@ -5502,6 +5578,8 @@ func _menu_scope() -> Control:
 		AppState.SETTINGS: return settings_panel
 		AppState.ABOUT: return about_ui
 		AppState.MODS:
+			if mod_hub_ui.is_dev_popup_open():
+				return mod_hub_ui.dev_popup
 			if mod_hub_ui._confirm_backdrop and mod_hub_ui._confirm_backdrop.visible:
 				return mod_hub_ui._confirm_backdrop
 			return mods_panel
@@ -5528,7 +5606,8 @@ func _menu_back(scope: Control) -> void:
 	elif mod_download_manager and scope == mod_download_manager.drawer_panel:
 		mod_download_manager.toggle_drawer()
 	elif app_state == AppState.MODS:
-		if scope == mod_hub_ui._confirm_backdrop: scope.hide()
+		if mod_hub_ui.is_dev_popup_open(): mod_hub_ui._close_dev_popup()
+		elif scope == mod_hub_ui._confirm_backdrop: scope.hide()
 		elif mod_hub_ui.detail_view_root.visible: mod_hub_ui._show_list_view()
 		else: _set_app_state(return_state)
 	elif app_state == AppState.MULTIPLAYER:
@@ -5551,7 +5630,7 @@ func _menu_input(event: InputEvent) -> bool:
 	if not scope:
 		return false
 	if event is InputEventKey:
-		if event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
+		if (event.keycode == KEY_ESCAPE or event.keycode == KEY_BACK) and event.pressed and not event.echo:
 			_menu_back(scope)
 			return true
 		# Never steal keyboard arrows / Tab / Enter focus into floating HUD panels while driving on PC!

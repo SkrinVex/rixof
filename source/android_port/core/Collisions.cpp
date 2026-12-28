@@ -1662,13 +1662,38 @@ Vector3 RoR::primitiveCollision(node_t* node, Vector3 velocity, float mass, Vect
             // The explicit form below is only stable at the full 2 kHz rate.
             if (node->nd_ror_tyre && node->nd_tyre_node && Greaction > 0.0f && dt <= PHYSICS_DT * 1.01f)
             {
-                // Upstream Rigs of Rods: static friction with a little smoothing, then the Stribeck curve.
-                if (slipv < gm->va && slipf.squaredLength() <= msGreaction * msGreaction)
-                    force += Freaction * normal - msGreaction * (1.0f - approx_exp(-slipv / gm->va)) * slip - slipf;
+                // Pneumatic lateral grip ceiling + Pacejka tyre load sensitivity on paved roads:
+                // Longitudinal launch/braking preserves full authored friction_coef, while sideways cornering/drifting
+                // caps unrealistic >1.2G lateral bite and tapers mu under heavy outside-wheel load transfer,
+                // eliminating 2-wheel flat-asphalt rollovers and violent highside snap-hooks!
+                float effGreaction = Greaction;
+                if (gm->fx_type == Collisions::FX_HARD && node->nd_lateral_speed > 0.45f)
+                {
+                    const float latBlend = Math::Clamp((node->nd_lateral_speed - 0.45f) / 1.85f, 0.0f, 1.0f);
+                    const float latSmooth = latBlend * latBlend * (3.0f - 2.0f * latBlend);
+                    const float latShare = Math::Clamp(node->nd_lateral_speed / std::max(slipv, 0.50f), 0.0f, 1.0f);
+                    if (node->nd_lat_grip_cap > 0.0f && node->friction_coef > node->nd_lat_grip_cap)
+                    {
+                        const float capRatio = node->nd_lat_grip_cap / node->friction_coef;
+                        effGreaction *= (1.0f - latSmooth * latShare * (1.0f - capRatio));
+                    }
+                    if (node->nd_tread_load > 0.0f && Freaction > node->nd_tread_load)
+                    {
+                        constexpr float loadSensitivity = 0.42f;
+                        const float excessFrac = (Freaction - node->nd_tread_load) / Freaction;
+                        effGreaction *= (1.0f - loadSensitivity * latSmooth * excessFrac);
+                    }
+                }
+                const float effMsGreaction = gm->ms * effGreaction;
+
+                // Upstream Rigs of Rods static + Stribeck curve (skip violent static snap-hook while already sliding sideways!)
+                if (slipv < gm->va && node->nd_lateral_speed < 1.35f && slipf.squaredLength() <= effMsGreaction * effMsGreaction)
+                    force += Freaction * normal - effMsGreaction * (1.0f - approx_exp(-slipv / gm->va)) * slip - slipf;
                 else
                 {
                     const float g = gm->mc + (gm->ms - gm->mc) * approx_exp(-approx_pow(slipv / std::max(1e-6f, gm->vs), gm->alpha));
-                    force += Freaction * normal - (g + std::min(gm->t2 * slipv, 5.0f)) * Greaction * slip;
+                    const float hydroCap = (gm->fx_type == Collisions::FX_HARD) ? 0.12f : 5.0f;
+                    force += Freaction * normal - (g + std::min(gm->t2 * slipv, hydroCap)) * effGreaction * slip;
                 }
             }
             else if (dt > 1e-6f && Greaction > 0.0f)

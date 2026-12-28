@@ -154,16 +154,31 @@ func refresh_installed_view() -> void:
 	if detail_view_root != null and detail_view_root.visible and not active_detail_mod.is_empty():
 		_refresh_detail_action_state()
 
+func is_dev_popup_open() -> bool:
+	return dev_popup != null and dev_popup.visible
+
 func _close_dev_popup() -> void:
 	if dev_popup != null:
 		dev_popup.visible = false
 	if _dev_backdrop != null:
 		_dev_backdrop.visible = false
 
+func _layout_dev_popup() -> void:
+	if dev_popup == null:
+		return
+	var vp_w := size.x if size.x > 100.0 else float(DisplayServer.window_get_size().x)
+	var pw := minf(520.0, maxf(280.0, vp_w - 32.0))
+	dev_popup.offset_left = -pw - 16.0
+	dev_popup.offset_right = -16.0
+	dev_popup.offset_top = 66.0
+	dev_popup.offset_bottom = 0.0
+
 func _toggle_dev_popup() -> void:
 	if dev_popup == null:
 		return
 	var show_it := not dev_popup.visible
+	if show_it:
+		_layout_dev_popup()
 	dev_popup.visible = show_it
 	if _dev_backdrop != null:
 		_dev_backdrop.visible = show_it
@@ -693,7 +708,7 @@ func _build_dev_popup_overlay() -> void:
 	_dev_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dev_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dev_backdrop.gui_input.connect(func(ev: InputEvent):
-		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+		if (ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed) or (ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed):
 			_close_dev_popup()
 	)
 	add_child(_dev_backdrop)
@@ -705,16 +720,38 @@ func _build_dev_popup_overlay() -> void:
 	dev_popup.anchor_right = 1.0
 	dev_popup.anchor_top = 0.0
 	dev_popup.anchor_bottom = 0.0
-	dev_popup.offset_left = -560.0
-	dev_popup.offset_right = -22.0
-	dev_popup.offset_top = 70.0
-	dev_popup.offset_bottom = 264.0
-	dev_popup.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.99), 16, 18, 18, 16, 16))
+	dev_popup.grow_vertical = Control.GROW_DIRECTION_END
+	dev_popup.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.99), 16, 18, 18, 14, 16))
 	add_child(dev_popup)
+	_layout_dev_popup()
 
 	var popup_vb := VBoxContainer.new()
 	popup_vb.add_theme_constant_override("separation", 12)
 	dev_popup.add_child(popup_vb)
+
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 10)
+	popup_vb.add_child(hdr_hb)
+
+	var hdr_lbl := Label.new()
+	hdr_lbl.text = Loc.t("MOD HUB SETTINGS", "НАСТРОЙКИ МОДОВ")
+	hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	hdr_lbl.add_theme_font_size_override("font_size", 13)
+	hdr_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	hdr_hb.add_child(hdr_lbl)
+
+	var close_btn := Button.new()
+	close_btn.name = "BtnCloseModsDevPopup"
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(36, 32)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(close_btn, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 10, 8, 4, false)
+	close_btn.pressed.connect(_close_dev_popup)
+	hdr_hb.add_child(close_btn)
+
+	popup_vb.add_child(HSeparator.new())
 
 	var srv_hb := HBoxContainer.new()
 	srv_hb.add_theme_constant_override("separation", 14)
@@ -785,6 +822,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		if grid_container != null:
 			grid_container.columns = _compute_columns()
+		_layout_dev_popup()
 		_update_cat_scroll_buttons.call_deferred()
 
 func _update_cat_scroll_buttons() -> void:

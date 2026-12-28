@@ -3743,6 +3743,8 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
             }
         }
         const float effSidewallCrush = top2Crush;
+        const float crushDelta = effSidewallCrush - ar_wheels[w].wh_prev_crush;
+        ar_wheels[w].wh_prev_crush = effSidewallCrush;
 
         if (!ar_wheel_punctured[wi])
         {
@@ -3767,7 +3769,11 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
             }
 
             const bool structuralRip = (brokenBeams[wi] >= 3);
-            const bool severePinch = (speedMs > minBurstSpeedMs && effSidewallCrush > crushThresh);
+            // Require a genuine curb/impact shock (rapid crush spike, sharp hub vertical hit, or extreme rim bottom-out)
+            // so smooth flat-asphalt cornering weight transfer NEVER causes phantom punctures!
+            const Vector3 hubVel = 0.5f * (wh.wh_axis_node_0->Velocity + wh.wh_axis_node_1->Velocity);
+            const bool shockImpulse = (crushDelta > 0.22f) || (std::fabs(hubVel.y) > 2.8f) || (effSidewallCrush > crushThresh + 0.24f);
+            const bool severePinch = (speedMs > minBurstSpeedMs && effSidewallCrush > crushThresh && shockImpulse);
             bool fireBlew = false;
             if (ar_fire_intensity > 0.50f)
             {

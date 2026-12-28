@@ -156,7 +156,7 @@ func _run() -> void:
 			cold_psi = maxf(cold_psi, float(w.get("pressure", 0.0)))
 
 	# Hard full-throttle drift/doughnut spin on RWD F82 (TC off) heats rear tyres rapidly!
-	if bool(sim.get_telemetry_dict().get("tc_mode", false)):
+	if bool(sim.get_drivetrain_state().get("tc", false)):
 		sim.toggle_traction_control()
 	sim.set_steering(0.95)
 	sim.set_throttle(1.0)
@@ -224,7 +224,7 @@ func _run() -> void:
 		sim.reset_vehicle()
 		sim.set_gearbox_mode(0)
 		sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
-		if bool(sim.get_telemetry_dict().get("tc_mode", false)):
+		if bool(sim.get_drivetrain_state().get("tc", false)):
 			sim.toggle_traction_control()
 		sim.set_steering(0.95); sim.set_throttle(1.0)
 		for _s in 180:

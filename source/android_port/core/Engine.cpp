@@ -587,8 +587,15 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
         if (!m_engine_is_electric && m_auto_mode == SimGearboxMode::AUTO && (m_autoselect == DRIVE || m_autoselect == TWO) && m_cur_gear > 0)
         {
-            if ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||
-                m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] > m_engine_max_rpm - 100.0f)
+            // Hold 2nd/3rd gear during an active drift (>14 deg slip angle) so AUTO doesn't prematurely upshift
+            // into 4th/5th mid-slide and kill torque; never interfere with straight-line acceleration!
+            const float driftBeta = std::fabs(m_actor->GetSlipAngleDeg());
+            const float gndSpd = m_actor->GetSpeedMs();
+            const bool wheelspinDrift = (m_cur_gear >= 2 && m_cur_gear <= 3 && gndSpd > 5.0f && driftBeta > 14.0f);
+            const bool groundNeedsUpshift = (m_ref_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] > m_engine_max_rpm * 0.94f);
+            if ((!wheelspinDrift || groundNeedsUpshift) &&
+                ((m_cur_engine_rpm > m_engine_max_rpm - 100.0f && m_cur_gear > 1) ||
+                 m_cur_wheel_revolutions * m_gear_ratios[m_cur_gear + 1] > m_engine_max_rpm - 100.0f))
             {
                 if ((m_autoselect == DRIVE && m_cur_gear < m_num_gears && m_cur_clutch > 0.99f) ||
                     (m_autoselect == TWO && m_cur_gear < std::min(2, m_num_gears)))
