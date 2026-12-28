@@ -9543,11 +9543,15 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
                     bestUp = other;
                 }
             }
+            int spinNode = -1;
+            if (w.wh_num_nodes > 0 && w.wh_nodes[0])
+                spinNode = w.wh_nodes[0]->pos;
             Dictionary wd;
             wd["wi"] = wi;
             wd["n_in"] = regNode(nIn);
             wd["n_out"] = regNode(nOut);
             wd["n_up"] = regNode(bestUp);
+            wd["n_spin"] = regNode(spinNode);
             wd["radius"] = static_cast<double>(w.wh_radius);
             wd["disc_radius"] = static_cast<double>(discR);
             wd["disc_offset"] = static_cast<double>(discOff);

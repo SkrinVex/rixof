@@ -576,4 +576,5 @@ Several lines may be combined; later lines override earlier ones for matching wh
 - When a vehicle already has its own caliper meshes (with `caliper` in the mesh name), leaving out `caliper`/`nocaliper`
   automatically hides the generated caliper so only the glowing disc is drawn.
 - On a motorcycle with `;rixof_bike`, an offset around `0.70` places the rotor neatly beside the spoked hub.
+- When rotor temperatures climb past 560 °C, heat soak into the caliper boils the brake fluid (temporary vapour lock) until the brakes cool down.
 - The discs follow the wheel hub and also glow in instant replays.

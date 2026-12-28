@@ -27,27 +27,57 @@ void vertex() {
 }
 void fragment() {
 	float r = length(v_disc_xz);
-	// Outer friction ring heats hottest; inner hub hat stays cooler like a real cast-iron rotor!
-	float ring = smoothstep(0.32, 0.62, r);
-	float h = clamp(v_heat * mix(0.28, 1.0, ring), 0.0, 1.0);
-	vec3 steel = mix(vec3(0.56, 0.59, 0.64), vec3(0.72, 0.75, 0.79), ring);
-	// Temper tint as rotor gets hot
-	ALBEDO = mix(steel, vec3(0.32, 0.16, 0.12), smoothstep(0.05, 0.55, h));
-	METALLIC = mix(0.88, 0.35, h);
-	ROUGHNESS = mix(0.28, 0.52, h);
-	// Physically inspired blackbody glow: cherry red -> crimson -> orange -> bright incandescent orange-yellow
+	float ang = atan(v_disc_xz.y, v_disc_xz.x);
+
+	// Distinct dark steel center hat (r < 0.45 never glows) and cooler air-swept outer rim edge.
+	float hat = smoothstep(0.42, 0.48, r);
+	float edge = 1.0 - 0.34 * smoothstep(0.88, 1.0, r);
+	float band = hat * edge;
+
+	// Fine concentric pad-wear lathe grooves on the friction surface (fwidth-antialiased, fades cleanly at distance).
+	float fw = max(max(fwidth(r), length(fwidth(v_disc_xz))), 0.002);
+	float detail_fade = 1.0 - smoothstep(0.020, 0.058, fw);
+	float grooves = mix(1.0, 0.90 + 0.10 * sin(r * 195.0), detail_fade);
+
+	// Procedural cross-drilled holes (12 spiral columns x 3 radii) + 6 curved cooling slots (AA via fwidth, zero moire!).
+	float vent = 1.0;
+	if (detail_fade > 0.01 && r > 0.48 && r < 0.94) {
+		float sw = ang + r * 0.65;
+		float sec = fract(sw * (12.0 / 6.2831853)) - 0.5;
+		float a_arc = sec * (6.2831853 / 12.0) * r;
+		float r_ring = (fract((r - 0.49) / 0.14) - 0.5) * 0.14;
+		float hole_d = length(vec2(a_arc, r_ring));
+		float holes = smoothstep(max(0.004, 0.024 - fw * 1.1), 0.024 + fw * 1.4, hole_d);
+
+		float sl_sec = fract((ang + r * 1.15 + 0.26) * (6.0 / 6.2831853)) - 0.5;
+		float sl_d = abs(sl_sec) * (6.2831853 / 6.0) * r;
+		float sl_r = smoothstep(0.51, 0.54, r) * (1.0 - smoothstep(0.89, 0.92, r));
+		float slots = mix(1.0, smoothstep(max(0.002, 0.012 - fw), 0.012 + fw * 1.3, sl_d), sl_r);
+		vent = mix(1.0, min(holes, slots), detail_fade);
+	}
+
+	// Friction track peaks brightest mid-band; holes, slots & center hub stay dark.
+	float h = clamp(v_heat * band * (0.86 + 0.14 * grooves) * vent, 0.0, 1.0);
+	vec3 hat_steel = vec3(0.22, 0.24, 0.27);
+	vec3 track_steel = vec3(0.66, 0.69, 0.74) * grooves;
+	vec3 base_metal = mix(hat_steel, track_steel, hat) * mix(0.14, 1.0, vent);
+	ALBEDO = mix(base_metal, vec3(0.24, 0.07, 0.05), smoothstep(0.05, 0.55, h));
+	METALLIC = mix(0.88, 0.28, h) * mix(0.2, 1.0, vent);
+	ROUGHNESS = mix(0.34, 0.24, hat) + 0.28 * h + 0.45 * (1.0 - vent);
+
+	// Moderate ACES-calibrated incandescent ramp: deep cherry -> saturated crimson -> molten orange (no pastel peach!).
 	vec3 glow = vec3(0.0);
 	if (h > 0.01) {
-		vec3 c1 = vec3(0.65, 0.05, 0.01);
-		vec3 c2 = vec3(1.85, 0.24, 0.02);
-		vec3 c3 = vec3(3.60, 1.15, 0.12);
-		vec3 c4 = vec3(5.20, 2.85, 0.65);
-		if (h < 0.33) glow = mix(vec3(0.0), c1, h / 0.33);
-		else if (h < 0.66) glow = mix(c1, c2, (h - 0.33) / 0.33);
-		else if (h < 0.88) glow = mix(c2, c3, (h - 0.66) / 0.22);
-		else glow = mix(c3, c4, (h - 0.88) / 0.12);
+		vec3 c1 = vec3(0.55, 0.012, 0.002);
+		vec3 c2 = vec3(1.35, 0.055, 0.004);
+		vec3 c3 = vec3(2.25, 0.28, 0.010);
+		vec3 c4 = vec3(3.15, 0.88, 0.04);
+		if (h < 0.35) glow = mix(vec3(0.0), c1, h / 0.35);
+		else if (h < 0.68) glow = mix(c1, c2, (h - 0.35) / 0.33);
+		else if (h < 0.90) glow = mix(c2, c3, (h - 0.68) / 0.22);
+		else glow = mix(c3, c4, (h - 0.90) / 0.10);
 	}
-	EMISSION = glow;
+	EMISSION = glow * vent;
 }
 """
 
@@ -216,6 +246,7 @@ static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dict
 			"n_in": int(wd.get("n_in", -1)),
 			"n_out": int(wd.get("n_out", -1)),
 			"n_up": int(wd.get("n_up", -1)),
+			"n_spin": int(wd.get("n_spin", -1)),
 			"radius": float(wd.get("radius", 0.32)),
 			"disc_radius": float(wd.get("disc_radius", 0.0)),
 			"disc_offset": float(wd.get("disc_offset", 0.42)),
@@ -393,6 +424,7 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 		var i_in: int = wn["n_in"]
 		var i_out: int = wn["n_out"]
 		var i_up: int = wn["n_up"]
+		var i_spin: int = int(wn.get("n_spin", -1))
 		var p_in := pos[i_in]
 		var p_out := pos[i_out]
 		var axis := p_out - p_in
@@ -418,8 +450,14 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 			up_vec = _basis_from_y(ax_dir).x
 			show_cal = false
 		var tangent := ax_dir.cross(up_vec)
-		var db := Basis(tangent, ax_dir, up_vec)
 		if mm_disc != null:
+			# Spin disc basis 1:1 with a live rim node so holes & slots rotate smoothly with the wheel spokes!
+			var spin_v := up_vec
+			if i_spin >= 0 and i_spin < pos.size():
+				var sv_raw := (pos[i_spin] - disc_center).slide(ax_dir)
+				if sv_raw.length_squared() > 0.0025:
+					spin_v = sv_raw.normalized()
+			var db := Basis(ax_dir.cross(spin_v), ax_dir, spin_v)
 			mm_disc.set_instance_transform(idx, Transform3D(db.scaled_local(Vector3(disc_r, disc_th, disc_r)), disc_center - center))
 			var b_temp := brake_temps[wi] if wi >= 0 and wi < brake_temps.size() else 22.0
 			var b_heat := clampf((b_temp - 260.0) / 480.0, 0.0, 1.0)

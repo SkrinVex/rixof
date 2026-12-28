@@ -228,7 +228,7 @@ class TyreTempWidget extends WidgetBase:
 		var mono_b := RixofUI.mono_bold_font()
 		draw_card_bg(self, size, 0.90)
 
-		draw_string(ui_f, Vector2(11, 18), Loc.t("Tyres", "Шины"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
+		draw_string(ui_f, Vector2(11, 18), Loc.t("Tyres", "Шины"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 68, 10, RixofUI.COL_TEXT_MUTED)
 
 		var any_flat := false
 		var avg_grip := 0.0
@@ -241,10 +241,11 @@ class TyreTempWidget extends WidgetBase:
 				cnt += 1
 		avg_grip = avg_grip / float(cnt) if cnt > 0 else 1.0
 		if any_flat:
-			draw_string(ui_f, Vector2(size.x - 54, 18), Loc.t("Flat", "Прокол"), HORIZONTAL_ALIGNMENT_RIGHT, 43, 10, RixofUI.COL_RED)
+			draw_string(ui_f, Vector2(size.x - 58, 18), Loc.t("Flat", "Прокол"), HORIZONTAL_ALIGNMENT_RIGHT, 47, 10, RixofUI.COL_RED)
 		else:
 			var g_col := RixofUI.COL_TEXT_MUTED if avg_grip >= 0.94 else (RixofUI.COL_ACCENT if avg_grip >= 0.82 else RixofUI.COL_RED)
-			draw_string(mono_b, Vector2(size.x - 48, 18), "%d%%" % roundi(avg_grip * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, g_col)
+			draw_string(ui_f, Vector2(size.x - 84, 18), Loc.t("Grip", "Держ."), HORIZONTAL_ALIGNMENT_RIGHT, 44, 9, Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.78))
+			draw_string(mono_b, Vector2(size.x - 42, 18), "%d%%" % roundi(avg_grip * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 31, 9, g_col)
 
 		var ordered := sort_wheels(_wheels)
 		if ordered.is_empty():
@@ -276,15 +277,16 @@ class TyreTempWidget extends WidgetBase:
 
 		var f_y := top_y + 21.0
 		var r_y := bot_y - 27.0
-		draw_line(Vector2(cx - 22, f_y), Vector2(cx + 22, f_y), track, 2.0, true)
-		draw_line(Vector2(cx - 22, r_y), Vector2(cx + 22, r_y), track, 2.0, true)
+		draw_line(Vector2(cx - 24, f_y), Vector2(cx + 24, f_y), track, 2.0, true)
+		draw_line(Vector2(cx - 24, r_y), Vector2(cx + 24, r_y), track, 2.0, true)
 		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), track, 2.0, true)
+		draw_string(ui_f, Vector2(cx - 14.0, (f_y + r_y) * 0.5 + 3.0), "PSI", HORIZONTAL_ALIGNMENT_CENTER, 28, 7, Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.58))
 
 		var pos4 := [
-			Vector2(cx - 30.0, f_y),
-			Vector2(cx + 30.0, f_y),
-			Vector2(cx - 30.0, r_y),
-			Vector2(cx + 30.0, r_y),
+			Vector2(cx - 32.0, f_y),
+			Vector2(cx + 32.0, f_y),
+			Vector2(cx - 32.0, r_y),
+			Vector2(cx + 32.0, r_y),
 		]
 		for i in mini(4, ordered.size()):
 			var w: Dictionary = ordered[i]

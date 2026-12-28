@@ -441,7 +441,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"damage": Vector2(92, 184),
 	"dummy_injury": Vector2(114, 152),
 	"brake_temp": Vector2(114, 128),
-	"tire_temp": Vector2(118, 134),
+	"tire_temp": Vector2(128, 134),
 	"g_meter": Vector2(118, 132),
 	"perf_timer": Vector2(152, 108),
 	"drivetrain": Vector2(154, 110),

@@ -933,10 +933,10 @@ void Actor::UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool has
             continue;
         }
 
-        // Effective rotor + caliper thermal mass (J/K): 1 hard 120->0 stop warms ~170 C;
-        // 2-4 repeated stops or downhill braking glow cherry->orange-red (450-680 C) with smoke & fade.
+        // Effective rotor + caliper thermal mass (J/K): front rotors are slightly heavier (~1.06x) but absorb ~64%
+        // of straight-line stopping energy, so front brakes heat hotter and faster than rears under normal braking.
         const float baseCap = m_bike.on ? 220.0f : 520.0f;
-        const float cTh = baseCap * massScale * Math::Clamp(wh.wh_brake_scale, 0.55f, 1.45f);
+        const float cTh = baseCap * massScale * Math::Clamp(0.84f + 0.18f * wh.wh_brake_scale, 0.84f, 1.12f);
         const float dT_heat = (wh.wh_brake_power_acc > 0.0f) ? (wh.wh_brake_power_acc / cTh) : 0.0f;
         wh.wh_brake_power_acc = 0.0f;
 
