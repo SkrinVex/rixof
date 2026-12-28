@@ -147,14 +147,75 @@ func _run() -> void:
 	assert_true(pos_reloaded_2.distance_to(pos_saved_2) < 0.15,
 		"Reloaded crate matches saved position (drift=%.3fm)" % pos_reloaded_2.distance_to(pos_saved_2))
 
-	# 10. Reopen Editor, test Mobile controls toggle, REAL TouchJoystick drag & safe margins!
-	ed.open()
+	# 10. Reopen Editor in Mobile mode -> verify outliner starts collapsed, BOTH left joystick & right rotate/lift pad
+	#     are immediately visible, rotate works in BOTH Camera & Move modes, ±90°/±15° step buttons work, and
+	#     toggling Outliner / Spawn Palette cleanly toggles mobile pads + Android Back closes drawers first!
 	game.pc_show_touch_hud = true
-	ed._outliner_panel.visible = false
-	ed._refresh_all_ui()
+	ed.open()
 	await process_frame
+	assert_true(not ed._outliner_panel.visible, "Mobile open collapses Outliner so right rotate/lift pad is immediately visible")
 	assert_true(ed._mobile_layer.visible and not ed._pc_hint_panel.visible, "Mobile mode shows TouchJoystick & pads and hides PC hint bar")
+	assert_true(ed._joystick.visible and ed._mobile_right_pad.visible, "Mobile open shows BOTH left joystick and right rotate/lift pad")
 	assert_true(ed._joystick.offset_left >= 55.0, "Mobile TouchJoystick has generous margin from left screen edge (%.1fpx)" % ed._joystick.offset_left)
+	assert_true(not ed._action_dock_panel.get_global_rect().intersects(ed._joystick.get_global_rect()), "Bottom action dock does not overlap mobile joystick")
+	assert_true(not ed._action_dock_panel.get_global_rect().intersects(ed._mobile_right_pad.get_global_rect()), "Bottom action dock does not overlap mobile rotate/lift pad")
+
+	# Opening & closing Outliner on mobile MUST hide/restore _mobile_right_pad cleanly!
+	ed.toggle_outliner()
+	await process_frame
+	assert_true(ed._outliner_panel.visible and not ed._mobile_right_pad.visible, "Opening Outliner on mobile hides right pad cleanly")
+	# Pressing Back on mobile closes Outliner first and restores right pad without closing WorldEditor!
+	ed.back()
+	await process_frame
+	assert_true(ed.active and not ed._outliner_panel.visible and ed._mobile_right_pad.visible, "Mobile Back closes Outliner first and restores right rotate/lift pad")
+
+	# Test mobile continuous rotation pad (↺ ВЛЕВО) in DEFAULT CAMERA mode (transform_mode == false)!
+	assert_true(not ed.transform_mode, "WorldEditor starts in CAMERA mode")
+	var rot_idx := ed.selected_ids[0]
+	var dir_before_rot := game.sim_node.get_vehicle_direction_for(rot_idx)
+	var rot_l_pos := ed._btn_mob_rot_l.get_global_rect().get_center()
+	var rt_down := InputEventScreenTouch.new()
+	rt_down.index = 2; rt_down.position = rot_l_pos; rt_down.pressed = true
+	assert_true(ed.handle_input(rt_down), "Mobile rotate-left pad accepts ScreenTouch press")
+	assert_true(ed._hold_rot_l, "Mobile rotate-left hold flag activates")
+	for _k in range(5):
+		ed.tick(0.05)
+	var dir_after_rot := game.sim_node.get_vehicle_direction_for(rot_idx)
+	var yaw_delta_cam := absf(dir_before_rot.signed_angle_to(dir_after_rot, Vector3.UP))
+	assert_true(yaw_delta_cam > 0.15, "Mobile rotate-left rotates selected object even in CAMERA mode (dyaw=%.2f rad)" % yaw_delta_cam)
+	var rt_up := InputEventScreenTouch.new()
+	rt_up.index = 2; rt_up.position = rot_l_pos; rt_up.pressed = false
+	ed.handle_input(rt_up)
+	assert_true(not ed._hold_rot_l, "Releasing mobile rotate-left clears hold flag")
+
+	# Test mobile quick ±90° and Fine ±15° step rotation buttons!
+	var dir_before_90 := game.sim_node.get_vehicle_direction_for(rot_idx)
+	ed._btn_mob_step_l.pressed.emit()
+	var dir_after_90 := game.sim_node.get_vehicle_direction_for(rot_idx)
+	var yaw_delta_90 := absf(dir_before_90.signed_angle_to(dir_after_90, Vector3.UP))
+	assert_true(absf(yaw_delta_90 - PI * 0.5) < 0.12, "Mobile ↺ 90° step button rotates selected object by ~90 deg (got %.1f deg)" % rad_to_deg(yaw_delta_90))
+	ed.fine_mode = true
+	ed._refresh_mobile_pad_highlights()
+	assert_true(ed._btn_mob_step_l.text.find("15°") != -1, "Fine mode switches mobile step rotate buttons to 15° (%s)" % ed._btn_mob_step_l.text)
+	var dir_before_15 := game.sim_node.get_vehicle_direction_for(rot_idx)
+	ed._btn_mob_step_r.pressed.emit()
+	var dir_after_15 := game.sim_node.get_vehicle_direction_for(rot_idx)
+	var yaw_delta_15 := absf(dir_before_15.signed_angle_to(dir_after_15, Vector3.UP))
+	assert_true(absf(yaw_delta_15 - deg_to_rad(15.0)) < 0.08, "Mobile 15° ↻ fine step button rotates by ~15 deg (got %.1f deg)" % rad_to_deg(yaw_delta_15))
+	ed.fine_mode = false
+	ed._refresh_mobile_pad_highlights()
+
+	# Test mobile elevation pad (▲ ВЫШЕ) in CAMERA mode raises camera!
+	var cam_y_before := ed._cam_pos.y
+	var up_pos := ed._btn_mob_up.get_global_rect().get_center()
+	var up_down := InputEventScreenTouch.new()
+	up_down.index = 3; up_down.position = up_pos; up_down.pressed = true
+	assert_true(ed.handle_input(up_down), "Mobile UP pad accepts ScreenTouch press")
+	ed.tick(0.15)
+	assert_true(ed._cam_pos.y > cam_y_before + 0.5, "Mobile UP pad lifts camera in CAMERA mode (+%.2fm)" % (ed._cam_pos.y - cam_y_before))
+	var up_up := InputEventScreenTouch.new()
+	up_up.index = 3; up_up.position = up_pos; up_up.pressed = false
+	ed.handle_input(up_up)
 
 	# Simulate real phone finger touching & dragging the joystick upward in CAMERA mode
 	var jrect: Rect2 = ed._joystick.get_global_rect()

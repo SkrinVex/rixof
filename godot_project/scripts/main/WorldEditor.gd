@@ -91,6 +91,8 @@ var _btn_mob_up: PanelContainer = null
 var _btn_mob_down: PanelContainer = null
 var _btn_mob_rot_l: PanelContainer = null
 var _btn_mob_rot_r: PanelContainer = null
+var _btn_mob_step_l: Button = null
+var _btn_mob_step_r: Button = null
 
 # Right Scene Outliner Panel
 var _outliner_panel: PanelContainer = null
@@ -182,7 +184,8 @@ func open() -> void:
 	active = true
 	root_ctrl.visible = true
 	_spawn_panel.visible = false
-	_outliner_panel.visible = true
+	# On mobile, start with Outliner collapsed so BOTH left joystick and right rotate/lift pad are immediately visible!
+	_outliner_panel.visible = not _use_mobile_controls()
 	if _marker_mesh != null:
 		_marker_mesh.visible = true
 	_refresh_all_ui()
@@ -219,8 +222,16 @@ func close() -> void:
 func back() -> void:
 	if not active:
 		return
+	if main.world_saves != null and main.world_saves.is_open():
+		main.world_saves.close()
+		return
 	if _spawn_panel != null and _spawn_panel.visible:
 		_spawn_panel.visible = false
+		_refresh_all_ui()
+		return
+	if _use_mobile_controls() and _outliner_panel != null and _outliner_panel.visible:
+		_outliner_panel.visible = false
+		_refresh_all_ui()
 		return
 	close()
 
@@ -331,6 +342,8 @@ func _ensure_ui() -> void:
 	_btn_fine.pressed.connect(func():
 		fine_mode = not fine_mode
 		_refresh_top_bar()
+		_refresh_mobile_pad_highlights()
+		_rebuild_pc_hints()
 	)
 	tl_hb.add_child(_btn_fine)
 
@@ -374,10 +387,7 @@ func _ensure_ui() -> void:
 	tr_hb.add_child(_btn_save_world)
 
 	_btn_toggle_outliner = _pill_btn("BtnEdOutliner", "OBJECTS", "ОБЪЕКТЫ", 36)
-	_btn_toggle_outliner.pressed.connect(func():
-		_outliner_panel.visible = not _outliner_panel.visible
-		_refresh_top_bar()
-	)
+	_btn_toggle_outliner.pressed.connect(toggle_outliner)
 	tr_hb.add_child(_btn_toggle_outliner)
 
 	_btn_exit = _pill_btn("BtnEdExit", "✕ EXIT", "✕ ВЫХОД", 36)
@@ -498,7 +508,10 @@ func _build_spawn_palette(parent: Control) -> void:
 
 	var btn_close := _pill_btn("BtnEdSpawnClose", "✕", "✕", 28)
 	btn_close.custom_minimum_size = Vector2(30, 28)
-	btn_close.pressed.connect(func(): _spawn_panel.visible = false)
+	btn_close.pressed.connect(func():
+		_spawn_panel.visible = false
+		_refresh_all_ui()
+	)
 	hdr.add_child(btn_close)
 
 	_spawn_search = LineEdit.new()
@@ -581,6 +594,14 @@ func _build_outliner_panel(parent: Control) -> void:
 	_outliner_count_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
 	hdr.add_child(_outliner_count_lbl)
 
+	var out_close := _pill_btn("BtnEdOutlinerClose", "✕", "✕", 28)
+	out_close.custom_minimum_size = Vector2(30, 28)
+	out_close.pressed.connect(func():
+		_outliner_panel.visible = false
+		_refresh_all_ui()
+	)
+	hdr.add_child(out_close)
+
 	# Multi-select toolbar
 	var sel_hb := HBoxContainer.new()
 	sel_hb.add_theme_constant_override("separation", 5)
@@ -647,34 +668,66 @@ func _build_mobile_controls(parent: Control) -> void:
 	_joystick.anchor_right = 0.0
 	_joystick.anchor_bottom = 1.0
 	_joystick.custom_minimum_size = Vector2(176, 176)
-	_joystick.label_text = "ПОЛЁТ"
+	_joystick.label_text = Loc.t("FLY", "ПОЛЁТ")
 	_mobile_layer.add_child(_joystick)
 
-	# Bottom-Right 2x2 Hold Pad (UP / DOWN / ROT L / ROT R)
+	# Bottom-Right Transform Pad (Continuous Rotate L/R + Quick ±90°/±15° Step + Lift Up/Down)
 	_mobile_right_pad = PanelContainer.new()
 	_mobile_right_pad.name = "EditorMobilePad"
 	_mobile_right_pad.anchor_left = 1.0
 	_mobile_right_pad.anchor_top = 1.0
 	_mobile_right_pad.anchor_right = 1.0
 	_mobile_right_pad.anchor_bottom = 1.0
-	_mobile_right_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mobile_right_pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 16, 8, 8, 8, 8))
+	_mobile_right_pad.mouse_filter = Control.MOUSE_FILTER_STOP
+	_mobile_right_pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.86), 16, 8, 8, 8, 8))
 	_mobile_layer.add_child(_mobile_right_pad)
 	_apply_mobile_safe_insets()
 
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	_mobile_right_pad.add_child(grid)
+	var pad_vb := VBoxContainer.new()
+	pad_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad_vb.add_theme_constant_override("separation", 6)
+	_mobile_right_pad.add_child(pad_vb)
+
+	var rot_hb := HBoxContainer.new()
+	rot_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rot_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rot_hb.add_theme_constant_override("separation", 6)
+	pad_vb.add_child(rot_hb)
 
 	_btn_mob_rot_l = _make_hold_pad("↺", "ROT L", "ВЛЕВО")
 	_btn_mob_rot_r = _make_hold_pad("↻", "ROT R", "ВПРАВО")
+	rot_hb.add_child(_btn_mob_rot_l)
+	rot_hb.add_child(_btn_mob_rot_r)
+
+	var step_hb := HBoxContainer.new()
+	step_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	step_hb.add_theme_constant_override("separation", 6)
+	pad_vb.add_child(step_hb)
+
+	_btn_mob_step_l = _pill_btn("BtnEdRotStepL", "↺ 90°", "↺ 90°", 30)
+	_btn_mob_step_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_mob_step_l.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_btn_mob_step_l.add_theme_font_size_override("font_size", 11)
+	_btn_mob_step_l.pressed.connect(func(): rotate_selected_step(1.0))
+	step_hb.add_child(_btn_mob_step_l)
+
+	_btn_mob_step_r = _pill_btn("BtnEdRotStepR", "90° ↻", "90° ↻", 30)
+	_btn_mob_step_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_mob_step_r.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_btn_mob_step_r.add_theme_font_size_override("font_size", 11)
+	_btn_mob_step_r.pressed.connect(func(): rotate_selected_step(-1.0))
+	step_hb.add_child(_btn_mob_step_r)
+
+	var lift_hb := HBoxContainer.new()
+	lift_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lift_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lift_hb.add_theme_constant_override("separation", 6)
+	pad_vb.add_child(lift_hb)
+
 	_btn_mob_up = _make_hold_pad("▲", "UP", "ВЫШЕ")
 	_btn_mob_down = _make_hold_pad("▼", "DOWN", "НИЖЕ")
-	for pad_item in [_btn_mob_rot_l, _btn_mob_rot_r, _btn_mob_up, _btn_mob_down]:
-		grid.add_child(pad_item)
+	lift_hb.add_child(_btn_mob_up)
+	lift_hb.add_child(_btn_mob_down)
 
 
 func _apply_mobile_safe_insets() -> void:
@@ -700,8 +753,8 @@ func _apply_mobile_safe_insets() -> void:
 		_joystick.offset_bottom = -bot_m
 		_joystick.offset_top = -(bot_m + jsz)
 	if _mobile_right_pad != null:
-		var pw := 184.0
-		var ph := 148.0
+		var pw := 192.0
+		var ph := 176.0
 		_mobile_right_pad.offset_right = -(edge_m + safe_r)
 		_mobile_right_pad.offset_left = -(edge_m + safe_r + pw)
 		_mobile_right_pad.offset_bottom = -bot_m
@@ -756,10 +809,12 @@ func _rebuild_pc_hints() -> void:
 		_pc_hint_hb.remove_child(ch)
 		ch.queue_free()
 	var hints: Array = []
+	var step_lbl := "±15°" if fine_mode else "±90°"
 	if transform_mode:
 		hints = [
 			["WASD", Loc.t("Move Obj", "Двигать")],
 			["Q / E", Loc.t("Rotate", "Поворот")],
+			["Z / X", step_lbl],
 			["R / F", Loc.t("Lift", "Выше/Ниже")],
 			["ПКМ", "Осмотр"] if Loc.is_ru() else ["RMB", "Look"],
 			["ЛКМ", "Выбор"] if Loc.is_ru() else ["LMB", "Select"],
@@ -774,6 +829,7 @@ func _rebuild_pc_hints() -> void:
 		hints = [
 			["WASD", Loc.t("Fly", "Полёт")],
 			["Q / E", Loc.t("Up / Down", "Выше/Ниже")],
+			["Z / X", step_lbl],
 			["ПКМ", "Осмотр"] if Loc.is_ru() else ["RMB", "Look"],
 			["ЛКМ", "Выбор"] if Loc.is_ru() else ["LMB", "Select"],
 			["B", Loc.t("Spawn", "Создать")],
@@ -818,6 +874,7 @@ func set_transform_mode(move_on: bool) -> void:
 		_joystick.queue_redraw()
 	_rebuild_pc_hints()
 	_refresh_top_bar()
+	_refresh_mobile_pad_highlights()
 
 
 func toggle_physics_freeze() -> void:
@@ -832,9 +889,29 @@ func toggle_spawn_palette() -> void:
 	if _spawn_panel == null:
 		return
 	_spawn_panel.visible = not _spawn_panel.visible
-	if _spawn_panel.visible:
-		_rebuild_spawn_list()
-		_refresh_spawn_header()
+	if _spawn_panel.visible and _use_mobile_controls() and _outliner_panel != null:
+		_outliner_panel.visible = false
+	_refresh_all_ui()
+
+
+func toggle_outliner() -> void:
+	if _outliner_panel == null:
+		return
+	_outliner_panel.visible = not _outliner_panel.visible
+	if _outliner_panel.visible and _use_mobile_controls() and _spawn_panel != null:
+		_spawn_panel.visible = false
+	_refresh_all_ui()
+
+
+func rotate_selected_step(dir_sign: float) -> void:
+	_prune_selection()
+	if selected_ids.is_empty():
+		main._show_hud_toast(Loc.t("Select an object first", "Сначала выберите объект"))
+		return
+	var use_fine := fine_mode or (not _is_text_focused() and Input.is_key_pressed(KEY_SHIFT))
+	var step_deg := 15.0 if use_fine else 90.0
+	var dyaw := deg_to_rad(step_deg) * signf(dir_sign)
+	_transform_selected(Vector3.ZERO, dyaw, false)
 
 
 func _prune_selection() -> void:
@@ -862,6 +939,7 @@ func select_actor(actor_idx: int, additive: bool = false) -> void:
 	main.sim_node.set_active_vehicle(actor_idx)
 	_refresh_outliner()
 	_refresh_action_dock()
+	_refresh_mobile_pad_highlights()
 
 
 func select_all_actors() -> void:
@@ -871,9 +949,10 @@ func select_all_actors() -> void:
 		selected_ids.append(i)
 	_refresh_outliner()
 	_refresh_action_dock()
+	_refresh_mobile_pad_highlights()
 
 
-func select_aimed_actor(additive: bool = false) -> void:
+func select_aimed_actor(additive: bool = false, silent_miss: bool = false) -> void:
 	_update_aim()
 	if _aim_actor_idx >= 0 and _aim_actor_idx < main.player_vehicle_count():
 		select_actor(_aim_actor_idx, additive)
@@ -896,7 +975,9 @@ func select_aimed_actor(additive: bool = false) -> void:
 					best = i
 		if best >= 0:
 			select_actor(best, additive)
-		else:
+			var bslot: Dictionary = main.vehicle_slots[best]
+			main._show_hud_toast(Loc.t("Selected: %s", "Выбрано: %s") % str(bslot.entry.get("label", "#%d" % (best + 1))))
+		elif not silent_miss:
 			main._show_hud_toast(Loc.t("Aim crosshair at an object to select it", "Наведите крестик на объект для выбора"))
 
 
@@ -1275,6 +1356,10 @@ func tick(delta: float) -> void:
 		var floor_y: float = main.sim_node.get_terrain_height_at(_cam_pos.x, _cam_pos.z) + 0.35
 		if _cam_pos.y < floor_y:
 			_cam_pos.y = floor_y
+		# Allow rotating selected object(s) directly even in CAMERA mode (huge ergonomics win on mobile!)
+		if absf(rot_yaw) > 1e-6 and not selected_ids.is_empty():
+			var rspd := 1.45 * fine_mul
+			_transform_selected(Vector3.ZERO, rot_yaw * rspd * dt, false)
 
 	# 2. Apply Camera Transform
 	if main.camera != null:
@@ -1303,6 +1388,11 @@ func _is_text_focused() -> bool:
 
 func _point_in_ui(pos: Vector2) -> bool:
 	var panels: Array[Control] = [_top_left_pill, _top_mid_pill, _top_right_pill, _action_dock_panel, _outliner_panel, _spawn_panel]
+	if _mobile_layer != null and _mobile_layer.visible:
+		if _mobile_right_pad != null and _mobile_right_pad.visible:
+			panels.append(_mobile_right_pad)
+		if _joystick != null and _joystick.visible:
+			panels.append(_joystick)
 	for p in panels:
 		if p != null and p.visible and p.get_global_rect().has_point(pos):
 			return true
@@ -1311,6 +1401,8 @@ func _point_in_ui(pos: Vector2) -> bool:
 
 func _hit_mobile_pad(pos: Vector2) -> String:
 	if not _use_mobile_controls() or _mobile_layer == null or not _mobile_layer.visible:
+		return ""
+	if _mobile_right_pad == null or not _mobile_right_pad.visible:
 		return ""
 	if _btn_mob_up != null and _btn_mob_up.get_global_rect().has_point(pos): return "up"
 	if _btn_mob_down != null and _btn_mob_down.get_global_rect().has_point(pos): return "down"
@@ -1327,6 +1419,42 @@ func _sync_holds_from_touches() -> void:
 			"down": _hold_down = true
 			"rot_l": _hold_rot_l = true
 			"rot_r": _hold_rot_r = true
+	_refresh_mobile_pad_highlights()
+
+
+func _style_hold_pad(pad: PanelContainer, pressed: bool, dimmed: bool = false) -> void:
+	if pad == null:
+		return
+	var bg := RixofUI.COL_ACCENT if pressed else RixofUI.card(0.98).lightened(0.06)
+	pad.add_theme_stylebox_override("panel", RixofUI.box(bg, 12, 6, 6, 4, 4))
+	pad.modulate.a = 0.45 if (dimmed and not pressed) else 1.0
+	if pad.get_child_count() > 0:
+		var vb := pad.get_child(0)
+		if vb.get_child_count() >= 2:
+			var l1 := vb.get_child(0) as Label
+			var l2 := vb.get_child(1) as Label
+			if l1 != null:
+				l1.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK if pressed else RixofUI.COL_TEXT)
+			if l2 != null:
+				l2.add_theme_color_override("font_color", Color(RixofUI.COL_TEXT_DARK.r, RixofUI.COL_TEXT_DARK.g, RixofUI.COL_TEXT_DARK.b, 0.85) if pressed else RixofUI.COL_TEXT_MUTED)
+
+
+func _refresh_mobile_pad_highlights() -> void:
+	var no_sel := selected_ids.is_empty()
+	_style_hold_pad(_btn_mob_rot_l, _hold_rot_l, no_sel)
+	_style_hold_pad(_btn_mob_rot_r, _hold_rot_r, no_sel)
+	_style_hold_pad(_btn_mob_up, _hold_up, transform_mode and no_sel)
+	_style_hold_pad(_btn_mob_down, _hold_down, transform_mode and no_sel)
+	var deg_s := "15°" if fine_mode else "90°"
+	var step_bg := RixofUI.card(0.98).lightened(0.06)
+	if _btn_mob_step_l != null:
+		_btn_mob_step_l.text = "↺ %s" % deg_s
+		_btn_mob_step_l.disabled = no_sel
+		RixofUI.style_button(_btn_mob_step_l, step_bg, RixofUI.COL_ASPHALT_HOVER, 9, 4, 2, false)
+	if _btn_mob_step_r != null:
+		_btn_mob_step_r.text = "%s ↻" % deg_s
+		_btn_mob_step_r.disabled = no_sel
+		RixofUI.style_button(_btn_mob_step_r, step_bg, RixofUI.COL_ASPHALT_HOVER, 9, 4, 2, false)
 
 
 func handle_input(event: InputEvent) -> bool:
@@ -1375,8 +1503,13 @@ func handle_input(event: InputEvent) -> bool:
 					delete_selected()
 					return true
 				KEY_O:
-					_outliner_panel.visible = not _outliner_panel.visible
-					_refresh_top_bar()
+					toggle_outliner()
+					return true
+				KEY_Z, KEY_BRACKETLEFT:
+					rotate_selected_step(1.0)
+					return true
+				KEY_X, KEY_BRACKETRIGHT:
+					rotate_selected_step(-1.0)
 					return true
 				KEY_F8:
 					if main.world_saves != null:
@@ -1414,7 +1547,10 @@ func handle_input(event: InputEvent) -> bool:
 				_sync_holds_from_touches()
 				return true
 			if st.index == _look_touch_id:
+				var was_tap := _look_drag_accum < 14.0
 				_look_touch_id = -999
+				if was_tap:
+					select_aimed_actor(multi_select_mode, true)
 				return true
 		return false
 
@@ -1570,14 +1706,25 @@ func _refresh_all_ui() -> void:
 	if _mobile_layer != null:
 		_mobile_layer.visible = mob
 		if _joystick != null:
-			_joystick.visible = mob and not (_spawn_panel != null and _spawn_panel.visible)
+			_joystick.label_text = Loc.t("MOVE", "СДВИГ") if transform_mode else Loc.t("FLY", "ПОЛЁТ")
+			_joystick.queue_redraw()
+			var show_joy := mob and not (_spawn_panel != null and _spawn_panel.visible)
+			_joystick.visible = show_joy
+			if not show_joy and _joy_touch_id != -999:
+				_joy_touch_id = -999
+				_joystick.release()
 		if _mobile_right_pad != null:
-			_mobile_right_pad.visible = mob and not (_outliner_panel != null and _outliner_panel.visible)
+			var show_pad := mob and not (_outliner_panel != null and _outliner_panel.visible)
+			_mobile_right_pad.visible = show_pad
+			if not show_pad and not _hold_touches.is_empty():
+				_hold_touches.clear()
+				_sync_holds_from_touches()
 	if _pc_hint_panel != null:
 		_pc_hint_panel.visible = not mob
 	_refresh_top_bar()
 	_refresh_action_dock()
 	_refresh_outliner()
+	_refresh_mobile_pad_highlights()
 	_rebuild_pc_hints()
 	if _spawn_panel != null and _spawn_panel.visible:
 		_rebuild_spawn_list()
@@ -1856,10 +2003,8 @@ func refresh_theme() -> void:
 	if _outliner_count_lbl != null:
 		_outliner_count_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
 	if _mobile_right_pad != null:
-		_mobile_right_pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.84), 16, 8, 8, 8, 8))
-	for mp in [_btn_mob_rot_l, _btn_mob_rot_r, _btn_mob_up, _btn_mob_down]:
-		if mp != null:
-			mp.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 12, 6, 6, 4, 4))
+		_mobile_right_pad.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.86), 16, 8, 8, 8, 8))
+	_refresh_mobile_pad_highlights()
 	_rebuild_pc_hints()
 	if active:
 		_refresh_all_ui()
