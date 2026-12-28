@@ -714,10 +714,12 @@ var quick_radio_btn: Button = null
 ## Missions mode (map selector MODE row): AngelScript missions, board, checkpoints.
 const MISSIONS_SCRIPT := preload("res://scripts/main/MissionManager.gd")
 const TRAFFIC_SCRIPT := preload("res://scripts/main/TrafficManager.gd")
+const BULK_CARGO_SCRIPT := preload("res://scripts/main/BulkCargo.gd")
 const SIREN_SCRIPT := preload("res://scripts/main/SirenBeacons.gd")
 const TRAFFIC_PANEL_SCRIPT := preload("res://scripts/main/TrafficPanel.gd")
 ## AI traffic (BETA) + its panel (top bar "ТРАФИК").
 var traffic: Node = null
+var bulk_cargo: Node = null
 var siren: RefCounted = null
 var btn_siren: Button = null
 var btn_wipers: WiperButton = null
@@ -1057,6 +1059,9 @@ func _ready() -> void:
 	traffic = TRAFFIC_SCRIPT.new()
 	add_child(traffic)
 	traffic.setup(self)
+	bulk_cargo = BULK_CARGO_SCRIPT.new()
+	add_child(bulk_cargo)
+	bulk_cargo.setup(self)
 	vehicle_ai = VEHICLE_AI_SCRIPT.new()
 	add_child(vehicle_ai)
 	vehicle_ai.setup(self)
@@ -1718,6 +1723,8 @@ func _build_terrain_grass_layers(t_entry: Dictionary, world_x: float, world_z: f
 # Multi-Vehicle Visual Slots (1..5 simultaneous vehicles!)
 # ----------------------------------------------------------------------------
 func _clear_all_vehicle_slots() -> void:
+	if bulk_cargo != null:
+		bulk_cargo.clear_all()
 	_clear_active_mirrors()
 	for s in vehicle_slots:
 		var r: Node3D = s.get("root", null)
@@ -4165,6 +4172,8 @@ func _glass_has_power() -> bool:
 func _reset_active_vehicle() -> void:
 	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
+	if bulk_cargo != null:
+		bulk_cargo.refill_actor(sim_node.get_active_vehicle_index())
 	smoothed_cam_target = sim_node.get_orbit_center()
 	orbit_velocity = Vector3.ZERO
 	if camera_mode == View.ORBIT:
@@ -6952,6 +6961,8 @@ func _process(delta: float) -> void:
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_wk)
 			snowmen.tick(sim_dt_wk)
+			if bulk_cargo != null:
+				bulk_cargo.tick(sim_dt_wk)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
@@ -6968,6 +6979,8 @@ func _process(delta: float) -> void:
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt_fc)
 			snowmen.tick(sim_dt_fc)
+			if bulk_cargo != null:
+				bulk_cargo.tick(sim_dt_fc)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)
@@ -6984,6 +6997,8 @@ func _process(delta: float) -> void:
 			var pt2 := Time.get_ticks_usec()
 			tire_effects.update_effects(sim_node, sim_dt)
 			snowmen.tick(sim_dt)
+			if bulk_cargo != null:
+				bulk_cargo.tick(sim_dt)
 			var pt3 := Time.get_ticks_usec()
 			_prof_phys_ms = lerpf(_prof_phys_ms, _phys_step_ms(pt1 - pt0), 0.25)
 			_prof_vis_ms = lerpf(_prof_vis_ms, float(pt2 - pt1) * 0.001, 0.25)

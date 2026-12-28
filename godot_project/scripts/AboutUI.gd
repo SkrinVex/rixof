@@ -11,6 +11,7 @@ const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
 ## Shipped with the van; its author asks for the text to stay with the model.
 const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
 const SEVER_CREDITS := "res://assets/official/vehicles/sever107/CREDITS.txt"
+const KOLOS_CREDITS := "res://assets/official/vehicles/kolos80/CREDITS.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
 
 const GODOT_CPP_LICENSE := """MIT License
@@ -176,6 +177,8 @@ func _build_about() -> void:
 		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
+	if FileAccess.file_exists(KOLOS_CREDITS):
+		_credit(_about_vb, "roboroo, lucasfuchs, jmagiera, mickyman5000, radwoc, Mihacappy, ipears1, chainsaw_dinner_party", Loc.t("Kolos 80 & SV-420 tractor/hoist sound recordings (Freesound, CC0 1.0)", "Записи звуков трактора и подъёмника «Колос 80 и SV-420» (Freesound, CC0 1.0)"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
 	_credit(_about_vb, "qopsinonstudios", Loc.t("Engine recording of the Kurogane S86, starters", "Запись двигателя Kurogane S86, стартеры"))
 	_credit(_about_vb, "Joseph SARDIN, BigSoundBank.com", Loc.t("Recordings of rain, wind, thunder, wipers and snow", "Записи дождя, ветра, грома, дворников и снега"))
@@ -330,6 +333,17 @@ func _build_licenses() -> void:
 			Loc.t("Author's terms (readme)", "Условия авторов (readme)"),
 			FileAccess.get_file_as_string(VAN_README),
 			"http://gfx-3d-model.blogspot.com/")
+	if FileAccess.file_exists(KOLOS_CREDITS):
+		_license_card(
+			Loc.t("Kolos 80 & SV-420", "Колос 80 и SV-420"),
+			[
+				Loc.t("Tractor, SV-420 tipper trailers, cargo models and physics adaptation: SkrinVex", "Трактор, прицепы-самосвалы SV-420, модели грузов и адаптация физики: SkrinVex"),
+				Loc.t("Engine, starter, shift, horn and hoist recordings: Freesound CC0 1.0 contributors", "Записи двигателя, стартера, КПП, сигнала и подъёмника: авторы Freesound (CC0 1.0)"),
+			],
+			Loc.t("Tractor, trailers & cargo pack", "Трактор, прицепы и грузы"),
+			Loc.t("Credits (CC0 1.0 audio)", "Источники и лицензии (звук CC0 1.0)"),
+			FileAccess.get_file_as_string(KOLOS_CREDITS),
+			"https://creativecommons.org/publicdomain/zero/1.0/")
 	_license_card(
 		"Kurogane K-250",
 		[

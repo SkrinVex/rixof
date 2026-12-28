@@ -1251,6 +1251,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 		slot["suspension_visuals"] = {}
 	else:
 		slot["suspension_visuals"] = preload("res://scripts/main/SuspensionVisuals.gd").build_for_slot(main.sim_node, actor_idx, root_n, entry)
+		if main.bulk_cargo != null:
+			main.bulk_cargo.register_slot(actor_idx, root_n, entry)
 		main.car_parts.apply_to(actor_idx, slot)
 		main._dirt.survey(actor_idx, slot)
 		main.plates.hide_old(slot)

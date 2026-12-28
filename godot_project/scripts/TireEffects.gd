@@ -505,29 +505,41 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var cough: float = float(em.get("cough", 0.0))
 					var misfire: float = float(em.get("misfire", 0.0))
 					if cranking:
-						# Cold cranking: puff raw white-gray unburnt fuel vapor on compression coughs!
-						if cough < 0.14 and randf() > 0.28:
+						# Cold cranking: puff raw unburnt fuel vapor (thick dark soot bursts on diesels!)
+						if cough < 0.14 and randf() > 0.34:
 							continue
-						var c_col := Color(0.70, 0.74, 0.80, 1.0) if not is_diesel else Color(0.50, 0.53, 0.58, 1.0)
-						var c_alpha := clampf(0.18 + cough * 0.42, 0.18, 0.56)
-						_spawn_exhaust_puff(e_pos, e_dir * (1.2 + cough * 2.2) + Vector3(0.0, 0.35, 0.0), c_alpha, max_smoke, c_col, false)
+						var c_col := Color(0.10, 0.10, 0.11, 1.0) if is_diesel else Color(0.70, 0.74, 0.80, 1.0)
+						var c_alpha := clampf((0.42 if is_diesel else 0.18) + cough * 0.46, 0.18, 0.88)
+						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + cough * 2.8) + Vector3(0.0, 0.55, 0.0), c_alpha, max_smoke, c_col, is_diesel)
 						continue
 					# Cold-air white condensation steam plumes (heaviest below 0 C and while block is warming up!)
 					var cold_air := clampf((8.0 - amb_t) / 28.0, 0.0, 1.0)
 					var cold_block := clampf((65.0 - eng_t) / 80.0, 0.0, 1.0)
 					var cond_strength := cold_air * (0.42 + 0.58 * cold_block)
-					if cond_strength > 0.15:
+					if cond_strength > 0.15 and (not is_diesel or thr < 0.22):
 						var vapor_col := Color(0.92, 0.95, 0.99, 1.0)
-						if is_diesel and thr > 0.55:
-							vapor_col = vapor_col.lerp(Color(0.32, 0.34, 0.38, 1.0), 0.45)
-						var v_alpha := clampf(0.18 + cond_strength * 0.34 + thr * 0.16 + misfire * 0.18, 0.18, 0.62)
-						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + thr * 2.8 + rpm_r * 1.4) + Vector3(0.0, 0.45 + cond_strength * 0.45, 0.0), v_alpha, max_smoke, vapor_col, false)
+						if is_diesel:
+							vapor_col = vapor_col.lerp(Color(0.14, 0.15, 0.17, 1.0), 0.58 + thr * 0.35)
+						var v_alpha := clampf(0.22 + cond_strength * 0.34 + thr * 0.22 + misfire * 0.18, 0.20, 0.74)
+						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + thr * 2.8 + rpm_r * 1.4) + Vector3(0.0, 0.45 + cond_strength * 0.45, 0.0), v_alpha, max_smoke, vapor_col, is_diesel)
 						continue
 					if not is_diesel and thr < 0.25 and randf() > 0.35:
 						continue
-					var soot_col := Color(0.16, 0.16, 0.17, 1.0) if is_diesel else Color(0.76, 0.78, 0.82, 1.0)
-					var alpha_base := (0.34 + thr * 0.42 + rpm_r * 0.18) if is_diesel else (0.14 + thr * 0.24)
-					_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, soot_col, is_diesel)
+					if is_diesel:
+						# Rich, heavy rolling-coal diesel soot (Kolos 80 D-240 & diesel trucks)
+						var load_f := clampf(thr * 0.82 + rpm_r * 0.35, 0.0, 1.0)
+						var soot_col := Color(0.11, 0.11, 0.12, 1.0).lerp(Color(0.025, 0.025, 0.03, 1.0), load_f)
+						var alpha_base := clampf(0.46 + thr * 0.42 + rpm_r * 0.16, 0.44, 0.94)
+						var jet_vel := e_dir * (2.2 + thr * 4.4 + rpm_r * 2.4) + Vector3(0.0, 0.55 + thr * 0.65, 0.0)
+						_spawn_exhaust_puff(e_pos, jet_vel, alpha_base, max_smoke, soot_col, true)
+						# Under load / throttle, emit a second thick billowing soot core for authentic heavy diesel plumes!
+						if thr > 0.35 or rpm_r > 0.55:
+							var plume_vel := e_dir * (1.4 + thr * 2.6) + Vector3(randf_range(-0.35, 0.35), 0.95 + thr * 0.75, randf_range(-0.35, 0.35))
+							_spawn_exhaust_puff(e_pos + e_dir * 0.12, plume_vel, clampf(alpha_base * 0.92, 0.48, 0.92), max_smoke, Color(0.02, 0.02, 0.025, 1.0), true)
+					else:
+						var petrol_col := Color(0.76, 0.78, 0.82, 1.0)
+						var alpha_base := 0.14 + thr * 0.24
+						_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, petrol_col, false)
 
 		# Mod 'particles' emitters (upstream custom particles, toggled by the player)
 		_update_custom_particles(sim_node, n_actors, delta, max_smoke)
@@ -1114,13 +1126,13 @@ func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap:
 		"is_exhaust": true,
 		"pos": pos + Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04)),
 		"vel": emit_vel + Vector3(randf_range(-0.35, 0.35), randf_range(0.55, 1.25), randf_range(-0.35, 0.35)),
-		"size": randf_range(0.22, 0.38) if is_diesel else randf_range(0.16, 0.28),
-		"grow": randf_range(0.95, 1.55) if is_diesel else randf_range(0.65, 1.05),
+		"size": randf_range(0.30, 0.52) if is_diesel else randf_range(0.16, 0.28),
+		"grow": randf_range(1.45, 2.35) if is_diesel else randf_range(0.65, 1.05),
 		"rot": randf_range(0.0, TAU),
 		"rot_v": randf_range(-1.4, 1.4),
 		"age": 0.0,
-		"max_age": randf_range(0.95, 1.65) if is_diesel else randf_range(0.55, 1.05),
-		"alpha": clampf(intensity, 0.14, 0.78),
+		"max_age": randf_range(1.55, 2.55) if is_diesel else randf_range(0.55, 1.05),
+		"alpha": clampf(intensity, 0.14, 0.94 if is_diesel else 0.78),
 		"col": base_col,
 	}
 	_push_puff(puff, cap)
