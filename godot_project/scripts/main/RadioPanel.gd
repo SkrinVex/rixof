@@ -240,8 +240,8 @@ func refresh() -> void:
 	_btn_shuffle.text = Loc.t("SHUFFLE: ", "ПЕРЕМЕШАТЬ: ") + (Loc.t("ON", "ВКЛ") if radio.shuffle else Loc.t("OFF", "ВЫКЛ"))
 	if not radio.has_tracks():
 		_lbl_hint.text = radio.last_error if not str(radio.last_error).is_empty() else Loc.t(
-			"Pick a folder with your music (mp3, ogg, wav). It plays in the car: loud inside, muffled outside, clearer with a door open.",
-			"Выберите папку со своей музыкой (mp3, ogg, wav). Играет в машине: в салоне громко, снаружи глухо, с открытой дверью — чище.")
+			"Pick a folder with your music (mp3, m4a, aac, flac, ogg, opus, wav). It plays in the car: loud inside, muffled outside, clearer with a door open.",
+			"Выберите папку со своей музыкой (mp3, m4a, aac, flac, ogg, opus, wav). Играет в машине: в салоне громко, снаружи глухо, с открытой дверью — чище.")
 	else:
 		_lbl_hint.text = "%d %s" % [radio.tracks.size(), Loc.ru_plural(radio.tracks.size(), "песня", "песни", "песен") if Loc.is_ru() else "songs"]
 

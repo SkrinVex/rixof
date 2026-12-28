@@ -1,5 +1,5 @@
 extends Node
-## Car radio: plays the player's own music (mp3 / ogg / wav) from a folder they pick.
+## Car radio: plays the player's own music (mp3 / m4a / aac / flac / ogg / opus / wav) from a folder they pick.
 ##
 ## - PC: native folder dialog, files listed with DirAccess (sub-folders too).
 ## - Android: the system folder picker (Storage Access Framework). No storage permission is
@@ -14,7 +14,7 @@ signal library_changed()
 signal track_changed()
 signal state_changed()
 
-const EXTS := ["mp3", "ogg", "wav"]
+const EXTS := ["mp3", "m4a", "aac", "flac", "ogg", "opus", "wav"]
 const BUS := "Radio"
 const MAX_TRACKS := 2000
 const MAX_DEPTH := 4
@@ -146,7 +146,7 @@ func pick_folder() -> void:
 func pick_files() -> void:
 	var title := Loc.t("Choose music files", "Выберите музыкальные файлы")
 	DisplayServer.file_dialog_show(title, "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
-		PackedStringArray(["*.mp3, *.ogg, *.wav ; " + Loc.t("Music", "Музыка")]),
+		PackedStringArray(["*.mp3, *.m4a, *.aac, *.flac, *.ogg, *.opus, *.wav ; " + Loc.t("Music", "Музыка")]),
 		func(ok: bool, paths: PackedStringArray, _f: int):
 			if ok and not paths.is_empty():
 				_on_files_picked.call_deferred(paths))
@@ -218,7 +218,7 @@ func _scan(path: String) -> bool:
 		_list_dir(path, "", 0, found)
 	if found.is_empty():
 		if last_error.is_empty():
-			last_error = Loc.t("No mp3 / ogg / wav files in this folder", "В этой папке нет файлов mp3 / ogg / wav")
+			last_error = Loc.t("No audio files (mp3 / m4a / aac / flac / ogg / opus / wav) in this folder", "В этой папке нет аудиофайлов (mp3 / m4a / aac / flac / ogg / opus / wav)")
 		library_changed.emit()
 		return false
 	found.sort_custom(func(a, b): return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
@@ -495,37 +495,84 @@ func play_index(i: int, start := 0.0) -> void:
 	_loading_path = str(tracks[i]["path"])
 	var ext := str(tracks[i].get("ext", _ext_of(_loading_path)))
 	var path := _loading_path
+	var sim_ref: Variant = main.sim_node if (main != null and main.get("sim_node") != null) else null
+	var cache_dir := OS.get_cache_dir()
 	var out: Array = [null]
-	# Reading a song (a few MB, maybe from a content provider) off the main thread.
-	var task := WorkerThreadPool.add_task(func(): out[0] = _load_stream(path, ext))
+	# Reading & decoding a song (a few MB, maybe from a content provider) off the main thread.
+	var task := WorkerThreadPool.add_task(func(): out[0] = _load_stream(path, ext, sim_ref, cache_dir))
 	_loads.append({"task": task, "path": path, "out": out})
 	track_changed.emit()
 	state_changed.emit()
 
 
-static func _load_stream(path: String, ext: String) -> AudioStream:
+static func _load_stream(path: String, ext: String, sim_ref: Variant = null, cache_dir: String = "") -> AudioStream:
 	var bytes := FileAccess.get_file_as_bytes(path)
 	if bytes.is_empty():
 		return null
+	var sniffed := _sniff_ext(bytes)
 	if ext.is_empty():
-		ext = _sniff_ext(bytes)
+		ext = sniffed
+	elif ext == "ogg" and (sniffed == "opus" or sniffed == "flac"):
+		ext = sniffed
 	match ext:
 		"mp3":
-			return AudioStreamMP3.load_from_buffer(bytes)
+			var mp3 := AudioStreamMP3.load_from_buffer(bytes)
+			if mp3 != null:
+				return mp3
 		"ogg":
-			return AudioStreamOggVorbis.load_from_buffer(bytes)
+			var ogg := AudioStreamOggVorbis.load_from_buffer(bytes)
+			if ogg != null:
+				return ogg
 		"wav":
-			return AudioStreamWAV.load_from_buffer(bytes)
+			var wav := AudioStreamWAV.load_from_buffer(bytes)
+			if wav != null:
+				return wav
+	# Native platform codec fallback for m4a (AAC/ALAC), aac, flac, opus, and non-Vorbis ogg containers
+	if sim_ref != null and sim_ref.has_method("decode_audio_to_wav"):
+		var wav_bytes: PackedByteArray = sim_ref.decode_audio_to_wav(bytes, ext, cache_dir)
+		if not wav_bytes.is_empty():
+			return AudioStreamWAV.load_from_buffer(wav_bytes)
 	return null
+
+
+static func _bytes_has_ascii(b: PackedByteArray, needle: String, limit: int = 96) -> bool:
+	var n := needle.to_ascii_buffer()
+	var end := mini(b.size(), limit) - n.size()
+	if end < 0:
+		return false
+	for i in range(end + 1):
+		var match_ok := true
+		for j in range(n.size()):
+			if b[i + j] != n[j]:
+				match_ok = false
+				break
+		if match_ok:
+			return true
+	return false
 
 
 static func _sniff_ext(b: PackedByteArray) -> String:
 	if b.size() < 4:
 		return ""
-	if b[0] == 0x4F and b[1] == 0x67 and b[2] == 0x67 and b[3] == 0x53:
-		return "ogg"
+	# FLAC: "fLaC"
+	if b[0] == 0x66 and b[1] == 0x4C and b[2] == 0x61 and b[3] == 0x43:
+		return "flac"
+	# WAV: "RIFF"
 	if b[0] == 0x52 and b[1] == 0x49 and b[2] == 0x46 and b[3] == 0x46:
 		return "wav"
+	# Ogg container: distinguish Opus ("OpusHead"), FLAC, or Vorbis
+	if b[0] == 0x4F and b[1] == 0x67 and b[2] == 0x67 and b[3] == 0x53:
+		if _bytes_has_ascii(b, "OpusHead", 96):
+			return "opus"
+		if _bytes_has_ascii(b, "FLAC", 96):
+			return "flac"
+		return "ogg"
+	# ISO BMFF / M4A / MP4: "ftyp" at offset 4
+	if b.size() >= 8 and b[4] == 0x66 and b[5] == 0x74 and b[6] == 0x79 and b[7] == 0x70:
+		return "m4a"
+	# Raw ADTS AAC frame sync: 12-bit 0xFFF syncword + layer == 00
+	if b[0] == 0xFF and (b[1] & 0xF6) == 0xF0:
+		return "aac"
 	return "mp3"
 
 

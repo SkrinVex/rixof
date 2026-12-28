@@ -481,6 +481,7 @@ public:
     bool restore_world(const PackedByteArray& data, const Array& vehicles);
     int get_last_flex_reskin_count() const { const auto* a = m_world.GetActor(); return a ? a->GetLastFlexReskinCount() : 0; }
     int get_total_flexbody_count() const { const auto* a = m_world.GetActor(); return a ? a->GetTotalFlexBodyCount() : 0; }
+    PackedByteArray decode_audio_to_wav(const PackedByteArray& data, const String& ext, const String& temp_dir = String()) const;
     Array get_headlight_transforms() const;
     Array get_headlight_transforms_for(int actor_idx) const;
     Dictionary get_headlight_beams_for(int actor_idx) const;

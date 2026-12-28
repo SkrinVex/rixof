@@ -12,6 +12,7 @@
 #include "../core/BodyDirt.h"
 #include "BodyShell.h"
 #include "RoRSimulationNode.h"
+#include "AudioDecoder.h"
 #include "../core/OgreMeshConverter.h"
 #include "../core/MechanismProbe.h"
 
@@ -363,6 +364,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("restore_world", "data", "vehicles"), &RoRSimulationNode::restore_world);
     ClassDB::bind_method(D_METHOD("get_last_flex_reskin_count"), &RoRSimulationNode::get_last_flex_reskin_count);
     ClassDB::bind_method(D_METHOD("get_total_flexbody_count"), &RoRSimulationNode::get_total_flexbody_count);
+    ClassDB::bind_method(D_METHOD("decode_audio_to_wav", "data", "ext", "temp_dir"), &RoRSimulationNode::decode_audio_to_wav, DEFVAL(String()));
     ClassDB::bind_method(D_METHOD("get_headlight_transforms"), &RoRSimulationNode::get_headlight_transforms);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms_for", "actor_idx"), &RoRSimulationNode::get_headlight_transforms_for);
     ClassDB::bind_method(D_METHOD("get_headlight_beams_for", "actor_idx"), &RoRSimulationNode::get_headlight_beams_for);
@@ -9274,6 +9276,21 @@ void RoRSimulationNode::set_exhaust_points_for(int actor_idx, const PackedVector
         e.offset = p - a->ar_initial_node_positions[e.node];
         a->ar_exhaust_points.push_back(e);
     }
+}
+
+PackedByteArray RoRSimulationNode::decode_audio_to_wav(const PackedByteArray& data, const String& ext, const String& temp_dir) const
+{
+    PackedByteArray out;
+    if (data.is_empty())
+        return out;
+    const std::string extStr = ext.utf8().get_data();
+    const std::string dirStr = temp_dir.utf8().get_data();
+    std::vector<uint8_t> wav = RoR::DecodeAudioToWav(data.ptr(), static_cast<size_t>(data.size()), extStr, dirStr);
+    if (wav.empty())
+        return out;
+    out.resize(static_cast<int64_t>(wav.size()));
+    std::memcpy(out.ptrw(), wav.data(), wav.size());
+    return out;
 }
 
 Array RoRSimulationNode::get_dummy_states() const
