@@ -1242,8 +1242,58 @@ static void test_rixof_1_2_physics()
     }
 }
 
+static void test_wheel_detacher_groups()
+{
+    for (const std::string car : {"e36", "f82"})
+    {
+        const std::string name = "kurogane_" + car;
+        std::ifstream file(std::string(ROR_ASSETS_DIR) + "/vehicles/" + name + "/" + name + "_drift.truck");
+        std::stringstream text;
+        text << file.rdbuf();
+        Actor a;
+        assert(a.LoadFromTruckText(text.str(), name + "_drift.truck", Vector3(512, 10, 512)));
+        a.SetPhysicsStep(PHYSICS_DT, false, false);
+        assert(a.tc_mode && a.ar_wheeldetachers.size() == 4);
+        a.ToggleTractionControl();
+        assert(!a.tc_mode);
+        a.ToggleTractionControl();
+        assert(a.tc_mode && a.tc_ratio == (car == "e36" ? 1.0f : 1.5f));
+
+        // Force one primary link at a time past its breaking load in the
+        // actual solver. A broken follower must not count towards release.
+        std::vector<beam_t*> arms;
+        beam_t* follower = nullptr;
+        for (int i = 0; i < a.ar_num_beams; ++i)
+        {
+            auto& b = a.ar_beams[i];
+            if (b.detacher_group == 13) arms.push_back(&b);
+            if (b.detacher_group == -13) follower = &b;
+        }
+        assert(arms.size() >= 4 && follower);
+        follower->bm_broken = follower->bm_disabled = true;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = *arms[i];
+            assert(!b.bm_broken && b.strength >= 360000.f);
+            b.L += 0.01f;
+            b.minmaxposnegstress = b.strength = 1.f;
+            a.StepPhysics(nullptr, 0.f, true, 1);
+            a.StepPhysics(nullptr, 0.f, true, 1); // include the connectivity check
+            assert(b.bm_broken);
+            assert(a.ar_wheels[2].wh_is_detached == (i == 2));
+            assert(arms.back()->bm_broken == (i == 2));
+            assert(!a.ar_wheels[3].wh_is_detached);
+        }
+        a.SoftReset();
+        assert(!a.ar_wheels[2].wh_is_detached && !follower->bm_broken);
+        for (auto* b : arms) assert(!b->bm_broken);
+    }
+    std::cout << "[PASS] test_wheel_detacher_groups\n";
+}
+
 int main()
 {
+    test_wheel_detacher_groups();
     test_vehicle_mesh_with_second_uv_channel();
     test_hookes_law_and_damping();
     test_default_beam_damping_matches_upstream();

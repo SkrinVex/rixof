@@ -873,7 +873,7 @@ set_beam_defaults 3800000, 880, 380000, 99999999, 0.02, tracks/beamblack, 0.10
 99, 101, i
 100, 101, i
 ; --- Double-Wishbone Control Arms & Rear Toe Links ---
-set_beam_defaults 3600000, 860, 150000, 225000, 0.02, tracks/beamblack, 0.16
+set_beam_defaults 3600000, 860, 260000, 360000, 0.02, tracks/beamblack, 0.22
 detacher_group 11
 79, 58, i
 79, 59, i

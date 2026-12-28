@@ -1,6 +1,6 @@
 extends SceneTree
 ## Verifies:
-## 1) Anti-rollover, smooth drift handling, zero phantom flat-concrete punctures, default TC=OFF on drift cars,
+## 1) Anti-rollover, smooth drift handling, zero phantom flat-concrete punctures, switchable TC on drift cars,
 ##    natural caster countersteer & AUTO gear holding across ALL official drift & street vehicles at 95-120 km/h!
 ## 2) Android Back button (NOTIFICATION_WM_GO_BACK_REQUEST) never closes the game unexpectedly & Mod Hub `⋮` popup has Close button.
 
@@ -172,7 +172,7 @@ func _run() -> void:
 				cname, entry_kmh, max_roll, max_beta, str(any_flat), brk_beams])
 
 	# ------------------------------------------------------------------
-	# 3. CONTROLLED SMART DRIFT-TC CORNER ON PHONE BUTTONS (S13 DRIFT)
+	# 3. CONTROLLED TC CORNER ON PHONE BUTTONS (S13 DRIFT)
 	# ------------------------------------------------------------------
 	var s13_idx := _find_vehicle(game, "kurogane_s13_drift")
 	if s13_idx[0] >= 0:
@@ -182,7 +182,8 @@ func _run() -> void:
 		sim.teleport_active_vehicle(Vector3(2048, 0.35, 2048), 0.0, true)
 		sim.set_gearbox_mode(0); sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
 		for _i in 4: await process_frame
-		# Keep Smart Drift-TC ON, accelerate to ~75 km/h, flick right 0.65s then release on 85% gas (caster holds drift!)
+		check(sim.get_drivetrain_state().tc, "S13 Drift starts with TC on")
+		# Keep TC ON, accelerate to ~75 km/h, flick right 0.65s then release on 85% gas (caster holds drift!)
 		sim.set_steering(0.0, 2); sim.set_throttle(1.0)
 		for _s in 140:
 			sim.step_exact_substeps(66)
@@ -208,7 +209,7 @@ func _run() -> void:
 			d_roll = maxf(d_roll, absf(float(sim.get_chassis_telemetry_for(0).get("roll_deg", 0.0))))
 		sim.set_throttle(0.0)
 		check(d_beta >= 12.0 and d_beta < 85.0 and d_roll < 15.0,
-			"S13 Drift with Smart Drift-TC holds controlled drift on phone buttons without spinout/rollover (peak_beta=%.1f deg, roll=%.1f deg)" % [d_beta, d_roll])
+			"S13 Drift with TC holds controlled drift on phone buttons without spinout/rollover (peak_beta=%.1f deg, roll=%.1f deg)" % [d_beta, d_roll])
 
 	print("test_drift_rollover_and_back: ", "FAILED %d" % failures if failures else "all passed")
 	quit(1 if failures else 0)

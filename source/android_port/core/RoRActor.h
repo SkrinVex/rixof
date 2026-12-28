@@ -869,8 +869,8 @@ public:
     bool                       tc_mode = false;
     bool                       tc_pulse_state = false;
     float                      tc_timer = 0.0f;
-    float                      tc_pulse_time = 0.0005f;
-    float                      tc_ratio = 1.0f;
+    float                      tc_pulse_time = 1.0f / 1800.0f;
+    float                      tc_ratio = 2.5f;
     float                      tc_wheelslip_constant = 0.25f;
     float                      ar_mud_tyres = 1.f;            // `;rixof_mud_tyres`: grip of the tread in mud, 1 = a road tyre
     float                      tc_slip_floor = 0.f;           // m/s added to both speeds when the truck file sets its own slip limit
@@ -1050,7 +1050,6 @@ public:
     // Non-upstream tread pressure limit on tyre contact force. Off by default
     // so RoR mods handle as upstream; kept across SoftReset.
     bool                            ar_tyre_load_sensitivity = false;
-    float                           m_drift_steer_grace = 0.0f; // Keeps Smart Drift-TC unlocked briefly after active steering, never on unsteered straightaways
     uint32_t                        m_mud_tick = 0;
     bool                            ar_ror_tyres = true;  // tyre friction of upstream Rigs of Rods
     float                           ar_speedo_max_kph = 140.0f;
@@ -1384,6 +1383,8 @@ private:
     float m_step_dt = PHYSICS_DT;
     bool  m_step_limits_dirty = true; // recompute per-node beam stability limits on next SetPhysicsStep()
     bool  m_wheel_connectivity_dirty = false; // BFS check wheel<->chassis reachability when a beam breaks
+    void  CheckWheelMounts();
+    void  BreakDetacherGroup(int group, bool mountSheared = false);
     void  UpdateWheelConnectivity();
     void  CutVirtualBeamsForWheel(int wheelIdx);
     bool ar_rigid_chassis = false;

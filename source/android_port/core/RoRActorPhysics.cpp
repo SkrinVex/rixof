@@ -598,50 +598,18 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         }
     }
 
-    // Sample per-wheel lateral speed, realistic nominal contact-node load, and pneumatic lateral grip cap.
+    // A tyre node represents a strip of the tread. Estimate its area from
+    // the circumference and physical hub width (wh_width can be normalized).
+    // Project hub velocity onto the axle to exclude spin and forward braking.
     // Sample all hubs before integration so node order cannot affect grip.
-    const bool applyCarTyrePhysics = ar_tyre_load_sensitivity && !m_bike.on && ar_num_wheels >= 4 && !ar_exploded;
-    const bool isDriftSpec = applyCarTyrePhysics && IsSportDriftTyre();
-    const bool isTallHeavy = applyCarTyrePhysics && (IsHeavyOffroadTyre() || ar_total_mass >= 1750.0f);
-    const float staticCornerLoad = (ar_total_mass * 9.81f) / static_cast<float>(std::max(4, ar_num_wheels));
-    const Vector3 chassisFwd = GetCameraDir();
-    Vector3 wheelAvgPos = Vector3::ZERO;
-    int wheelPosCount = 0;
-    if (applyCarTyrePhysics)
-    {
-        for (int i = 0; i < ar_num_wheels; ++i)
-        {
-            const auto& w = ar_wheels[i];
-            if (w.wh_axis_node_0 && w.wh_axis_node_1)
-            {
-                wheelAvgPos += 0.5f * (w.wh_axis_node_0->RelPosition + w.wh_axis_node_1->RelPosition);
-                ++wheelPosCount;
-            }
-        }
-        if (wheelPosCount > 0) wheelAvgPos /= static_cast<float>(wheelPosCount);
-    }
+    constexpr float pascalsPerPsi = 6894.757f;
     for (int i = 0; i < ar_num_wheels; ++i)
     {
         const auto& w = ar_wheels[i];
         if (!w.wh_axis_node_0 || !w.wh_axis_node_1 || w.wh_num_nodes <= 0) continue;
         const float psi = static_cast<size_t>(i) < ar_wheel_pressure.size() ? ar_wheel_pressure[i] : ar_tyre_pressure;
-        // Nominal vertical load per contacting tread node (~2 contact nodes share corner weight)
-        const float psiScale = Math::Clamp(psi / 34.0f, 0.72f, 1.32f);
-        const float treadLoad = (!applyCarTyrePhysics || w.wh_is_detached) ? 0.f : (staticCornerLoad * 0.44f * psiScale);
-        // Lateral grip ceiling keeps cornering lateral G safely below vehicle SSF (~1.33 G on coupes) so cars
-        // break into smooth progressive slides instead of bicycling onto 2 wheels and rolling over on flat asphalt!
-        float latGripCap = 0.0f;
-        if (applyCarTyrePhysics && !w.wh_is_detached)
-        {
-            const Vector3 wMid = 0.5f * (w.wh_axis_node_0->RelPosition + w.wh_axis_node_1->RelPosition);
-            const bool isFront = (wheelPosCount >= 2) ? ((wMid - wheelAvgPos).dotProduct(chassisFwd) >= 0.0f) : (i < 2);
-            if (isDriftSpec)
-                latGripCap = isFront ? 0.98f : 1.02f;
-            else if (isTallHeavy)
-                latGripCap = isFront ? 0.90f : 0.94f;
-            else
-                latGripCap = isFront ? 0.96f : 1.04f;
-        }
+        const float area = 6.2831853f * w.wh_radius * w.wh_phys_width / w.wh_num_nodes;
+        const float treadLoad = !ar_tyre_load_sensitivity || w.wh_is_detached || ar_exploded ? 0.f : area * psi * pascalsPerPsi;
         const Vector3 axle = (w.wh_axis_node_1->RelPosition - w.wh_axis_node_0->RelPosition).normalisedCopy();
         const Vector3 hub = w.wh_axis_node_0->Velocity.midPoint(w.wh_axis_node_1->Velocity);
         const float lateral = std::fabs(hub.dotProduct(axle));
@@ -650,7 +618,6 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         {
             w.wh_nodes[j]->nd_tread_load = treadLoad;
             w.wh_nodes[j]->nd_lateral_speed = lateral;
-            w.wh_nodes[j]->nd_lat_grip_cap = latGripCap;
             w.wh_nodes[j]->nd_hub_speed = pace;
             w.wh_nodes[j]->nd_ror_tyre = ar_ror_tyres;
         }
@@ -1310,11 +1277,6 @@ void Actor::ToggleTractionControl()
 {
     if (!CanToggleTractionControl()) return;
     tc_mode = !tc_mode;
-    if (tc_mode && tc_ratio <= 0.01f) // no usable 'TractionControl' line in the truck file
-    {
-        tc_ratio = 2.5f;
-        tc_pulse_time = 1.0f / 1800.0f;
-    }
 }
 
 void Actor::ToggleAntiLockBrake()
@@ -1675,6 +1637,108 @@ void Actor::CutVirtualBeamsForWheel(int wheelIdx)
     }
 }
 
+void Actor::CheckWheelMounts()
+{
+    // A pole can drive the hub back into the footwell while the reinforced
+    // links are still below their axial breaking load. Measure setback along
+    // the cabin, excluding vertical suspension travel and wheel rotation.
+    if (ar_wheeldetachers.empty() || ar_initial_node_positions.size() < static_cast<size_t>(ar_num_nodes))
+        return;
+    const auto& rest = ar_initial_node_positions;
+    const auto ref = ar_main_camera_node_pos;
+    const Vector3 restDir = (rest[ref] - rest[ar_main_camera_node_dir]).normalisedCopy();
+    const Vector3 dir = GetCameraDir();
+    for (const auto& wd : ar_wheeldetachers)
+    {
+        const auto& w = ar_wheels[wd.wd_wheel_id];
+        if (wd.wd_detacher_group <= 0 || w.wh_is_detached || !w.wh_axis_node_0 || !w.wh_axis_node_1)
+            continue;
+        const auto& left = *w.wh_axis_node_0;
+        const auto& right = *w.wh_axis_node_1;
+        const Vector3 hub = left.RelPosition.midPoint(right.RelPosition) - ar_nodes[ref].RelPosition;
+        const Vector3 home = rest[left.pos].midPoint(rest[right.pos]) - rest[ref];
+        const float setback = home.dotProduct(restDir) - hub.dotProduct(dir);
+        if (std::fabs(setback) < std::max(0.21f, 0.5f * w.wh_radius))
+            continue;
+
+        // Only a direct strike on this wheel can shear the mount. The
+        // normal reaction is nearly horizontal at a wall, vertical on a
+        // landing. Reject secondary chassis flex under the opposite wheel.
+        bool struck = false;
+        for (int j = 0; j < w.wh_num_nodes; ++j)
+        {
+            const node_t& node = *w.wh_nodes[j];
+            if (!node.nd_has_ground_contact) continue;
+            const Vector3& force = node.nd_last_collision_force;
+            const float axial = std::fabs(force.dotProduct(dir));
+            if (axial > 10000.f && axial > std::fabs(force.y))
+            {
+                struck = true;
+                break;
+            }
+        }
+        if (!struck) continue;
+
+        // Require a simultaneous structural collapse, not just cabin motion.
+        // Count only the primary links, never shocks or negative followers.
+        int strained = 0;
+        float worst = 0.f;
+        for (int i = 0; i < ar_num_beams; ++i)
+        {
+            const auto& b = ar_beams[i];
+            if (b.detacher_group != wd.wd_detacher_group || b.bm_disabled || b.bm_broken ||
+                b.bm_type != BEAM_NORMAL || b.bounded != NOSHOCK || b.refL <= MIN_BEAM_LENGTH)
+                continue;
+            const float length = (b.p1->RelPosition - b.p2->RelPosition).length();
+            const float strain = std::fabs(length - b.refL) / b.refL;
+            if (strain > 0.04f) ++strained;
+            worst = std::max(worst, strain);
+        }
+        if (strained >= 3 && worst > 0.12f)
+            BreakDetacherGroup(wd.wd_detacher_group, true);
+    }
+}
+
+void Actor::BreakDetacherGroup(int group, bool mountSheared)
+{
+    // Body panels keep the original single-trigger behavior. A wheel must
+    // lose three independent links or its mount. A fully disconnected axle
+    // is also handled by UpdateWheelConnectivity on the next step.
+    if (!mountSheared)
+    {
+        for (const auto& wd : ar_wheeldetachers)
+        {
+            if (wd.wd_detacher_group != group)
+                continue;
+            int broken = 0;
+            for (int i = 0; i < ar_num_beams && broken < 3; ++i)
+                if (ar_beams[i].detacher_group == group && ar_beams[i].bm_broken)
+                    ++broken;
+            if (broken < 3) return;
+            break;
+        }
+    }
+
+    m_wheel_connectivity_dirty = true;
+    for (int i = 0; i < ar_num_beams; ++i)
+    {
+        beam_t& b = ar_beams[i];
+        if (b.detacher_group == group || b.detacher_group == -group)
+        {
+            b.bm_broken = true;
+            b.bm_disabled = true;
+        }
+    }
+    for (const auto& wd : ar_wheeldetachers)
+    {
+        if (wd.wd_detacher_group == group)
+        {
+            ar_wheels[wd.wd_wheel_id].wh_is_detached = true;
+            CutVirtualBeamsForWheel(wd.wd_wheel_id);
+        }
+    }
+}
+
 void Actor::UpdateWheelConnectivity()
 {
     m_wheel_connectivity_dirty = false;
@@ -1754,126 +1818,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
     if (ar_exploded)
         return;
 
+    CheckWheelMounts();
     Vector3 dirVec = GetDirection();
-
-    // Track recent intentional steering so Smart Drift-TC stays open during smooth drift transitions
-    // and donuts without ever cutting power mid-slide or turning TC off on an unsteered straightaway.
-    const float steerAbsGlobal = std::max(std::fabs(ar_hydro_dir_state), std::fabs(ar_hydro_dir_command));
-    if (steerAbsGlobal > 0.12f)
-        m_drift_steer_grace = 1.80f;
-    else if (m_drift_steer_grace > 0.0f)
-        m_drift_steer_grace = std::max(0.0f, m_drift_steer_grace - m_step_dt);
-
-    // Axle-symmetric traction control pre-pass:
-    // Evaluating TC independently per wheel can slash torque on one rear wheel while leaving the opposite
-    // wheel at 100%, injecting a strong yaw kick on high-torque RWD cars (like F82). Compute per-wheel slip
-    // first, then synchronize engine-cut TC across paired driven axle wheels so left/right stay balanced.
-    float wheelTcScale[MAX_WHEELS];
-    for (int i = 0; i < ar_num_wheels; ++i)
-        wheelTcScale[i] = 1.0f;
-
-    if (tc_mode && ar_num_wheels > 0 && ar_num_nodes > 0)
-    {
-        const float relSpdG = ar_nodes[0].Velocity.dotProduct(dirVec);
-        const float curSpdG = std::fabs(relSpdG);
-        const float bodySpdG = std::max(curSpdG, std::hypot(ar_nodes[0].Velocity.x, ar_nodes[0].Velocity.z));
-
-        // On soft-body meshwheels, loaded tread squash + centrifugal carcass expansion makes a free-rolling wheel's
-        // average tread speed exceed chassis velocity by ~3-7% at highway speed. Compare driven wheels against
-        // intact undriven wheels (like real ABS/TC wheel-speed sensors) so TC never false-triggers & chatters
-        // on straightaways at 90-250 km/h without weakening genuine wheelspin control on low-grip surfaces.
-        float undrivenSum = 0.0f;
-        int undrivenCnt = 0;
-        for (int i = 0; i < ar_num_wheels; ++i)
-        {
-            if (ar_wheels[i].wh_propulsed == WheelPropulsion::NONE && !ar_wheels[i].wh_is_detached)
-            {
-                undrivenSum += std::fabs(ar_wheels[i].wh_speed);
-                ++undrivenCnt;
-            }
-        }
-        float tcSpeedG = bodySpdG;
-        if (undrivenCnt > 0 && bodySpdG > 3.0f)
-        {
-            const float undrivenAvg = undrivenSum / static_cast<float>(undrivenCnt);
-            tcSpeedG = Math::Clamp(undrivenAvg, bodySpdG, bodySpdG * 1.10f);
-        }
-
-        float effSlipConst = tc_wheelslip_constant;
-        float effTcRatio = tc_ratio;
-        float tcMinScale = 0.0f;
-        if (ar_tyre_load_sensitivity && IsSportDriftTyre())
-        {
-            const float betaAbs = std::fabs(GetSlipAngleDeg());
-            // Keep straightaways planted when unsteered, while letting intentional steering, drifts,
-            // and full-angle donuts spin freely without choking engine torque!
-            const float steerIntent = Math::Clamp((steerAbsGlobal - 0.12f) / 0.24f, 0.0f, 1.0f);
-            const float angleIntent = (m_drift_steer_grace > 0.0f)
-                ? Math::Clamp((betaAbs - 10.0f) / 14.0f, 0.0f, 1.0f)
-                : 0.0f;
-            const float driftIntent = std::max(steerIntent, angleIntent);
-            const float launchRatio = std::max(tc_ratio, 16.0f);
-            const float launchSlip = std::min(tc_wheelslip_constant, 0.05f);
-            effSlipConst = launchSlip + driftIntent * 2.20f;
-            effTcRatio = launchRatio * (1.0f - driftIntent) + 0.35f * driftIntent;
-            // Heavy drift trucks (>1700 kg, e.g. K-250) carry ~50% more vertical rear load than lightweight
-            // coupes, so a 15% TC floor starves their straight-line launch; scale the straight-line modulation
-            // floor smoothly with vehicle mass while dropping to 0 whenever yaw slip develops.
-            const float heavyFactor = Math::Clamp((ar_total_mass - 1650.0f) / 550.0f, 0.0f, 1.0f);
-            const float straightCalm = 1.0f - Math::Clamp((betaAbs - 1.5f) / 2.5f, 0.0f, 1.0f);
-            tcMinScale = 0.44f * heavyFactor * straightCalm * (1.0f - driftIntent);
-        }
-
-        // Compute axle-averaged effective wheel speed for paired driven wheels so engine-cut TC is
-        // 100% left/right symmetric (zero asymmetric yaw kick) and filters out single-wheel tread-polygon noise.
-        float evalWhSpd[MAX_WHEELS];
-        for (int i = 0; i < ar_num_wheels; ++i)
-            evalWhSpd[i] = std::fabs(ar_wheels[i].wh_speed);
-        for (int d = 0; d < m_num_wheel_diffs; ++d)
-        {
-            const int w0 = m_wheel_diffs[d]->di_idx_1;
-            const int w1 = m_wheel_diffs[d]->di_idx_2;
-            if (w0 >= 0 && w0 < ar_num_wheels && w1 >= 0 && w1 < ar_num_wheels &&
-                !ar_wheels[w0].wh_is_detached && !ar_wheels[w1].wh_is_detached)
-            {
-                const float avgSpd = 0.5f * (evalWhSpd[w0] + evalWhSpd[w1]);
-                evalWhSpd[w0] = avgSpd;
-                evalWhSpd[w1] = avgSpd;
-            }
-        }
-
-        for (int i = 0; i < ar_num_wheels; ++i)
-        {
-            const float whSpd = evalWhSpd[i];
-            if (!ar_wheels[i].wh_is_detached && std::fabs(ar_wheels[i].wh_torque) > 0.0f && whSpd > tcSpeedG)
-            {
-                const float wSlip = std::fabs(whSpd - tcSpeedG) / std::max(1.0f, tcSpeedG);
-                const bool slipTriggered = (tc_slip_floor > 0.0f)
-                    ? (whSpd - tcSpeedG > effSlipConst * (tcSpeedG + tc_slip_floor))
-                    : (wSlip > effSlipConst);
-                if (slipTriggered)
-                {
-                    if (tc_pulse_state)
-                        ar_wheels[i].wh_tc_coef = std::pow((tcSpeedG + tc_slip_floor) / std::max(0.01f, whSpd + tc_slip_floor), effTcRatio);
-                    wheelTcScale[i] = std::max(tcMinScale, std::pow(ar_wheels[i].wh_tc_coef, std::min(whSpd / 5.0f, 1.0f)));
-                    m_tractioncontrol = true;
-                }
-                else
-                {
-                    ar_wheels[i].wh_tc_coef = 1.0f;
-                }
-            }
-            else
-            {
-                ar_wheels[i].wh_tc_coef = 1.0f;
-            }
-        }
-    }
-    else
-    {
-        for (int i = 0; i < ar_num_wheels; ++i)
-            ar_wheels[i].wh_tc_coef = 1.0f;
-    }
 
     for (int i = 0; i < ar_num_wheels; i++)
     {
@@ -1947,8 +1893,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         const Vector3 axis = axisRaw / axisLen;
         float relspeed = ar_nodes[0].Velocity.dotProduct(dirVec);
         float curspeed = std::fabs(relspeed);
-        const float tcSpeed = std::max(curspeed, std::hypot(ar_nodes[0].Velocity.x, ar_nodes[0].Velocity.z));
-        float wheel_slip = std::fabs(std::fabs(ar_wheels[i].wh_speed) - tcSpeed) / std::max(1.0f, tcSpeed);
+        float wheel_slip = std::fabs(ar_wheels[i].wh_speed - relspeed) / std::max(1.0f, curspeed);
 
         // High-speed steering-knuckle yaw shimmy damper (pure Newton's 3rd Law force couple on wheel axis nodes):
         // Eliminates violent FWD / high-speed wheel hop & steering wobble during 60+ km/h turns without slowing steering!
@@ -2019,9 +1964,18 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 ar_wheels[i].wh_torque = 0.0f;
         }
 
-        if (tc_mode && wheelTcScale[i] < 1.0f && std::fabs(ar_wheels[i].wh_torque) > 0.0f)
+        if (tc_mode && std::fabs(ar_wheels[i].wh_torque) > 0.0f && std::fabs(ar_wheels[i].wh_speed) > curspeed &&
+            (tc_slip_floor > 0.0f ? std::fabs(ar_wheels[i].wh_speed) - curspeed > tc_wheelslip_constant * (curspeed + tc_slip_floor) : wheel_slip > tc_wheelslip_constant))
         {
-            ar_wheels[i].wh_torque *= wheelTcScale[i];
+            if (tc_pulse_state)
+                ar_wheels[i].wh_tc_coef = std::pow((curspeed + tc_slip_floor) / std::max(0.01f, std::fabs(ar_wheels[i].wh_speed) + tc_slip_floor), tc_ratio);
+            float tc_coef = std::pow(ar_wheels[i].wh_tc_coef, std::min(std::abs(ar_wheels[i].wh_speed) / 5.0f, 1.0f));
+            ar_wheels[i].wh_torque *= tc_coef;
+            m_tractioncontrol = true;
+        }
+        else
+        {
+            ar_wheels[i].wh_tc_coef = 1.0f;
         }
 
         bool brakeApplied = false;
@@ -3279,24 +3233,7 @@ void Actor::CalcBeams(bool trigger_hooks)
                     p2->nd_damaged = true;
 
                     if (b.detacher_group > 0)
-                    {
-                        for (int j = 0; j < numBeams; j++)
-                        {
-                            if (std::abs(beams[j].detacher_group) == b.detacher_group)
-                            {
-                                beams[j].bm_broken = true;
-                                beams[j].bm_disabled = true;
-                            }
-                        }
-                        for (const wheeldetacher_t& wd : ar_wheeldetachers)
-                        {
-                            if (wd.wd_detacher_group == b.detacher_group)
-                            {
-                                ar_wheels[wd.wd_wheel_id].wh_is_detached = true;
-                                CutVirtualBeamsForWheel(wd.wd_wheel_id);
-                            }
-                        }
-                    }
+                        BreakDetacherGroup(b.detacher_group);
                 }
                 else
                 {

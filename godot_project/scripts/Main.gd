@@ -6637,7 +6637,8 @@ func _place_dummy_camera(dst: Dictionary, pos: Vector3, dir: Vector3) -> void:
 
 ## First Person cockpit camera (BeamNG Driver camera: horizon-stabilized upright head + lean-out-window!)
 func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
-	var eye_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
+	var seat_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
+	var eye_pos := seat_pos
 	var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
 	var car_up: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
 	if cockpit_index == 0:
@@ -6660,11 +6661,19 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 		fallen = occupants.fallen_driver(_dummy_cached_states, view_actor())
 		fall_share_w = occupants.fall_share(not fallen.is_empty())
 
+	var nod := occupants.first_person_tilt() if cockpit_index == 0 else Vector2.ZERO
 	var dyn_w := 0.0
 	if camera_dynamic_fpv and cockpit_index == 0 and dynamic_cockpit_cam != null:
 		var sim_dt := get_process_delta_time() * (0.0 if (physics_frozen or (app_state != AppState.PLAYING and not replay.active)) else (1.0 if replay.active else time_scale))
 		dynamic_cockpit_cam.update(view_actor(), pos, fwd, car_right, car_up, sim_dt, cam_orbit_yaw, upright_w, is_open_cockpit)
 		dyn_w = 1.0 - fall_share_w
+		var cabin := Basis(car_right, car_up, -fwd)
+		dynamic_cockpit_cam.stabilize_head(cabin, cabin.transposed() * (eye_pos - seat_pos), nod, sim_dt, not fallen.is_empty())
+		eye_pos = seat_pos + cabin * dynamic_cockpit_cam.eye_local
+		nod = dynamic_cockpit_cam.head_tilt
+		var view_axes := cabin.slerp(dynamic_cockpit_cam.view_axes, upright_w * dyn_w)
+		fwd = -view_axes.z
+		car_up = view_axes.y
 
 	var dyn_relax: float = float(dynamic_cockpit_cam.horizon_relax) * dyn_w if dyn_w > 0.0 else 0.0
 	var horizon_blend: float = (0.78 - 0.24 * dyn_relax) * upright_w
@@ -6727,7 +6736,6 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	if dyn_w > 0.001 and absf(dynamic_cockpit_cam.roll_offset) > 1e-5:
 		camera.global_basis = (Basis(look_dir.normalized(), dynamic_cockpit_cam.roll_offset * dyn_w) * camera.global_basis).orthonormalized()
 	if cockpit_index == 0:
-		var nod := occupants.first_person_tilt()
 		if nod.length_squared() > 1e-6:      # about the axes of the car, wherever the player looks
 			camera.global_basis = (Basis(base_fwd, nod.y) * Basis(right_vec, nod.x) * camera.global_basis).orthonormalized()
 		# A driver who went limp or flew out takes the view with him, by way of the seat in the first moment.

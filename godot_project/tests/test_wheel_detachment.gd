@@ -1,7 +1,7 @@
 extends SceneTree
 ## Verifies realistic wheel detachment physics on BMW E36, BMW F82, and K-250:
 ## 1) Normal aggressive bumpy driving & 0.8m drop landing do NOT falsely detach wheels.
-## 2) High-speed (~95-110 km/h) front-corner impact into a rigid wall cleanly shears off
+## 2) High-speed (80-100 km/h) front-corner impact into a rigid wall cleanly shears off
 ##    at least one wheel (detached=true, separates from chassis, torque cut off, rolls free).
 
 var failures := 0
@@ -21,7 +21,7 @@ func _find_car(game: Main, fam_id: String, cfg_sub: String) -> Array:
 			for ci in fam.configs.size():
 				if str(fam.configs[ci].get("id", "")).find(cfg_sub) != -1 or str(fam.configs[ci].get("path", "")).find(cfg_sub) != -1:
 					return [vi, ci]
-			return [vi, 0]
+			return [-1, -1]
 	return [-1, -1]
 
 func _detached_count(sim) -> int:
@@ -49,7 +49,7 @@ func _run() -> void:
 	game.set_process(false)
 	var sim := game.sim_node
 
-	# Flat terrain with a sharp rigid obstacle wall ahead (offset slightly right for brutal front-right corner impact!)
+	# Restore the bumpy approach for every vehicle, clearing the previous barrier.
 	var g := 65
 	var h := PackedFloat32Array()
 	h.resize(g * g)
@@ -58,12 +58,13 @@ func _run() -> void:
 			var wx := float(x) / float(g - 1) * 400.0
 			var wz := float(z) / float(g - 1) * 400.0
 			h[z * g + x] = 0.08 * sin(wx * 0.5) * cos(wz * 0.5) if (wx < 260.0) else 0.0
-	check(sim.load_custom_terrain(400.0, 1.0, 400.0, Vector3(120.0, 0.3, 200.0), -9.81, g, g, h), "Load test terrain")
 
 	for spec in [
 		["kurogane_e36", "street", "Kurogane E36 Street"],
 		["kurogane_f82", "street", "Kurogane F82 Street"],
 		["kurogane_k250", "stock", "Kurogane K-250 Stock"],
+		["kurogane_e36", "drift", "Kurogane E36 Drift"],
+		["kurogane_f82", "drift", "Kurogane F82 Drift"],
 	]:
 		var pair := _find_car(game, spec[0], spec[1])
 		check(pair[0] >= 0, "Found %s in catalog" % spec[2])
@@ -71,6 +72,7 @@ func _run() -> void:
 			continue
 
 		# Phase A: Survival test — drop from 0.75m + bumpy hard turn at 75 km/h -> 0 detached wheels!
+		check(sim.load_custom_terrain(400, 1, 400, Vector3(120, 0.3, 200), -9.81, g, g, h), "Load bumpy lane")
 		game.selected_vehicle_idx = pair[0]
 		game.selected_config_idx = pair[1]
 		game._load_initial_vehicle()
@@ -84,40 +86,50 @@ func _run() -> void:
 			sim.step_exact_substeps(100)
 			if sim.get_speed_kmh() >= 75.0:
 				break
+		check(sim.get_speed_kmh() >= 75.0, "%s: reaches 75 km/h before turn" % spec[2])
 		sim.set_steering(0.8); sim.set_throttle(0.3)
 		sim.step_exact_substeps(1500)
 		var surv_det := _detached_count(sim)
 		check(surv_det == 0, "%s: survives 0.75m drop + bumpy 75 km/h turn with 0 detached wheels (got %d)" % [spec[2], surv_det])
 
-		# Phase B: High-speed front-right corner impact against a rigid steel crash pole/barrier!
-		check(sim.load_custom_terrain(400.0, 1.0, 400.0, Vector3(120.0, 0.3, 200.0), -9.81, g, g, h), "Reload clean terrain for %s crash" % spec[2])
+		# Place the barrier in the actual path after the run-up. A box 70 m
+		# from the initial heading can miss altogether on a bumpy approach.
+		check(sim.load_custom_terrain(1024, 1, 1024, Vector3(512, 0.3, 512), -9.81, 2, 2,
+			PackedFloat32Array([0, 0, 0, 0])), "Load crash lane for %s" % spec[2])
 		game._load_initial_vehicle()
 		sim.set_paused(false)
-		sim.step_exact_substeps(400)
-		var p0: Vector3 = sim.get_vehicle_position()
-		var d0: Vector3 = sim.get_vehicle_direction().normalized()
-		var r0: Vector3 = d0.cross(Vector3.UP).normalized()
-		# Place a rigid concrete barrier box 70m ahead, offset so it hits the front-right wheel corner directly!
-		var wall_pos := p0 + d0 * 70.0 + r0 * 0.90 + Vector3(0.0, 1.2, 0.0)
-		sim.add_terrain_collision_box(wall_pos, Vector3.ZERO, Vector3(-1.5, -1.5, -0.7), Vector3(1.5, 1.5, 0.7), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+		sim.step_exact_substeps(1000)
 		sim.set_parking_brake(false)
-		sim.set_throttle(1.0); sim.set_brake(0.0); sim.set_steering(0.0)
-		var peak_spd := 0.0
-		var crashed := false
-		for step_i in 360:
-			sim.step_exact_substeps(100)
-			var spd := sim.get_speed_kmh()
-			peak_spd = maxf(peak_spd, spd)
-			if peak_spd > 70.0 and spd < peak_spd * 0.65:
-				crashed = true
-				# Run 1.5s post-crash so wheel separates & rolls away!
-				sim.set_throttle(0.0)
-				sim.step_exact_substeps(3000)
+		sim.set_throttle(1.0)
+		sim.set_brake(0.0)
+		sim.set_steering(0.0)
+		var target := 80.0 if spec[1] == "drift" else 100.0
+		for _s in 1400:
+			sim.step_exact_substeps(20)
+			if sim.get_speed_kmh() >= target:
 				break
+		var d := sim.get_vehicle_direction().slide(Vector3.UP).normalized()
+		var right := d.cross(Vector3.UP)
+		var wall := sim.get_vehicle_position() + d * 4.5 + right * 0.78
+		wall.y = 0.0
+		sim.add_terrain_collision_box(wall, Vector3(0, rad_to_deg(atan2(d.x, d.z)), 0),
+			Vector3(-0.21, -1, 0), Vector3(0.21, 2, 1), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+		sim.set_throttle(0.0)
+		var entry := sim.get_speed_kmh()
+		var slowest := entry
+		for _s in 150:
+			sim.step_exact_substeps(20)
+			slowest = minf(slowest, sim.get_speed_kmh())
 		var det_after := _detached_count(sim)
-		var brk_after := int(sim.get_broken_beam_count())
-		print("INFO %s crash: peak=%.1f km/h crashed=%s broken=%d detached_wheels=%d" % [spec[2], peak_spd, str(crashed), brk_after, det_after])
-		check(crashed and det_after >= 1, "%s: front-corner high-speed barrier crash cleanly detaches >=1 wheel (peak=%.1f km/h, detached=%d)" % [spec[2], peak_spd, det_after])
+		var impact := sim.get_chassis_telemetry_for(0)
+		var separated := 0.0
+		for w in impact.wheels:
+			if w.detached:
+				separated = maxf(separated, w.pos.distance_to(sim.get_orbit_center()))
+		print("INFO %s crash: %.1f -> %.1f km/h, broken=%d detached=%d distance=%.2f m" % [
+			spec[2], entry, slowest, sim.get_broken_beam_count(), det_after, separated])
+		check(entry >= 70.0 and slowest < entry * 0.65 and det_after == 1 and impact.wheels[1].detached and separated > 2.5,
+			"%s: front-corner impact physically separates a wheel" % spec[2])
 
 		game._update_all_vehicle_visuals()
 		var sv: Dictionary = game.vehicle_slots[0].suspension_visuals
@@ -135,7 +147,7 @@ func _run() -> void:
 		game._update_all_vehicle_visuals()
 		check(sv.shocks.all(func(sh): return (sh.get("xf_upper", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() > 1e-6 and (sh.get("xf_rod", Transform3D.IDENTITY) as Transform3D).basis.y.length_squared() > 1e-6), "%s: reset restores struts" % spec[2])
 
-	# The built-in meshes already carry F82 brakes, Furgon leaf springs and the Vega fork.
+	# All vehicles have heated rotors or drums in 1.7. F82 has its own calipers, Furgon has drums.
 	check(sim.load_custom_terrain(400.0, 1.0, 400.0, Vector3(120.0, 0.3, 200.0), -9.81, g, g, h), "Reload terrain for suspension verification")
 	for sspec in [
 		["kurogane_e36", "street", "E36 Street", 4, 4],
@@ -146,7 +158,7 @@ func _run() -> void:
 		["kurogane_k250", "offroad", "K-250 Offroad", 4, 4],
 		["sever107", "sever107.truck", "Sever 107", 4, 4],
 		["furgon4x4", "field_3", "Bukhanka Trail 35", 4, 0],
-		["vega350", "", "Vega 350 Moto", 0, 0],
+		["vega350", "vega350.truck", "Vega 350 Moto", 0, 2],
 	]:
 		var sp := _find_car(game, sspec[0], sspec[1])
 		check(sp[0] >= 0, "Suspension: found %s" % sspec[2])
@@ -162,7 +174,10 @@ func _run() -> void:
 		var visual: Dictionary = game.vehicle_slots[0].suspension_visuals
 		var shocks: Array = visual.get("shocks", [])
 		check(shocks.size() == sspec[3], "%s: %d dampers" % [sspec[2], shocks.size()])
-		check(visual.get("wheels", []).size() == sspec[4], "%s: no duplicate brakes" % sspec[2])
+		var brakes: Array = visual.get("wheels", [])
+		var calipers := brakes.filter(func(w): return w.cal_idx >= 0)
+		check(brakes.size() == sim.get_wheel_count() and calipers.size() == sspec[4],
+			"%s: %d rotors/drums and %d calipers without duplicates" % [sspec[2], brakes.size(), calipers.size()])
 		check(not rig.has("arms") and not visual.has("arms_mmi"), "%s: no physics links drawn as rods" % sspec[2])
 		if shocks.is_empty():
 			continue

@@ -26,6 +26,11 @@ var _prev_fwd := Vector3(-1.0, 0.0, 0.0)
 var _smooth_vel := Vector3.ZERO
 var _prev_smooth_vel := Vector3.ZERO
 var _smooth_yaw_rate := 0.0
+var _gaze := 0.0
+var _seated := false
+var view_axes := Basis.IDENTITY
+var eye_local := Vector3.ZERO
+var head_tilt := Vector2.ZERO
 
 # Filtered vehicle G-forces (in m/s^2, vehicle-local: x=right, y=up, z=forward)
 var _g_lat := 0.0
@@ -53,6 +58,10 @@ func reset() -> void:
 	_smooth_vel = Vector3.ZERO
 	_prev_smooth_vel = Vector3.ZERO
 	_smooth_yaw_rate = 0.0
+	_gaze = 0.0
+	_seated = false
+	eye_local = Vector3.ZERO
+	head_tilt = Vector2.ZERO
 	_g_lat = 0.0
 	_g_long = 0.0
 	_g_vert = 0.0
@@ -66,6 +75,23 @@ func reset() -> void:
 	horizon_relax = 0.0
 
 
+# Filter only motion relative to the seat. Filtering world positions would
+# drag the camera through the headrest during a fast turn or a teleport.
+func stabilize_head(cabin: Basis, eye: Vector3, tilt: Vector2, dt: float, fallen: bool) -> void:
+	if fallen or not _seated or eye.distance_squared_to(eye_local) > 0.25:
+		_seated = not fallen
+		view_axes = cabin
+		eye_local = eye
+		head_tilt = tilt
+		return
+	# Predict the cabin's turn before filtering the soft-body camera nodes.
+	# This removes vibration without a steady heading lag in a tight donut.
+	var prediction := view_axes.rotated(Vector3.UP, _smooth_yaw_rate * minf(dt, 0.06))
+	view_axes = prediction.slerp(cabin, 1.0 - exp(-16.0 * dt)).orthonormalized()
+	eye_local = eye_local.lerp(eye, 1.0 - exp(-13.0 * dt))
+	head_tilt = head_tilt.lerp(tilt, 1.0 - exp(-9.0 * dt))
+
+
 func update(
 	actor_idx: int,
 	pos: Vector3,
@@ -77,28 +103,7 @@ func update(
 	upright_w: float,
 	is_open_cockpit: bool
 ) -> void:
-	if not _has_prev or actor_idx != _prev_actor:
-		_has_prev = true
-		_prev_actor = actor_idx
-		_prev_pos = pos
-		_prev_fwd = fwd
-		_smooth_vel = Vector3.ZERO
-		_prev_smooth_vel = Vector3.ZERO
-		_smooth_yaw_rate = 0.0
-		pos_offset = Vector3.ZERO
-		yaw_offset = 0.0
-		pitch_offset = 0.0
-		roll_offset = 0.0
-		fov_delta = 0.0
-		horizon_relax = 0.0
-		return
-
-	if sim_dt <= 0.0001:
-		return
-
-	var dt := minf(sim_dt, 0.06)
-	var disp := pos - _prev_pos
-	if disp.length_squared() > 25.0:
+	if not _has_prev or actor_idx != _prev_actor or pos.distance_squared_to(_prev_pos) > 25.0:
 		reset()
 		_has_prev = true
 		_prev_actor = actor_idx
@@ -106,6 +111,11 @@ func update(
 		_prev_fwd = fwd
 		return
 
+	if sim_dt <= 0.0001:
+		return
+
+	var dt := minf(sim_dt, 0.06)
+	var disp := pos - _prev_pos
 	# Pre-filter world velocity & yaw rate so soft-body chassis vibration NEVER causes twitch/jitter
 	var raw_vel := disp / dt
 	var a_vel := 1.0 - exp(-11.0 * dt)
@@ -142,22 +152,18 @@ func update(
 	var horiz_speed := Vector2(local_vel.x, local_vel.z).length()
 	var abs_speed := _smooth_vel.length()
 
-	# Engage drift/apex tracking smoothly starting from low donut speeds (1.4..5.5 m/s)
-	var moving_fwd := smoothstep(-0.5, 1.8, local_vel.z)
-	var speed_w := smoothstep(1.2, 5.2, horiz_speed) * upright_w * (0.35 + 0.65 * moving_fwd)
-
-	# 1. Wide drift-simulator look-into-turn & travel-vector tracking (Assetto Corsa Neck FX style)
-	#    - Drift slip gaze: looks directly toward the real velocity heading (up to +-45 deg)
-	#    - Apex lead: turns head smoothly into the corner direction from yaw_rate (up to +-24 deg)
-	var slip_angle := 0.0
-	if horiz_speed > 1.2 and local_vel.z > -1.0:
-		slip_angle = -atan2(local_vel.x, maxf(local_vel.z, 1.6))
-		slip_angle = clampf(slip_angle, -1.05, 1.05)
-	var drift_yaw := clampf(slip_angle * 0.88, -0.78, 0.78)
-	var apex_yaw := clampf(_smooth_yaw_rate * 0.30, -0.40, 0.40)
+	# Fade toward reverse continuously, even as the car slides past 90 degrees.
+	# In a donut the apex and the direction of travel point opposite ways.
+	# Let the latter take over as sideslip builds, so the two don't cancel.
+	var forward_share := local_vel.z / maxf(horiz_speed, 1.0)
+	var speed_w := smoothstep(1.0, 3.8, horiz_speed) * smoothstep(-0.75, -0.15, forward_share)
+	var slip_angle := -atan2(local_vel.x, maxf(local_vel.z, 1.0))
+	var drift_w := smoothstep(0.14, 0.44, absf(slip_angle))
+	var apex_yaw := clampf(_smooth_yaw_rate * 0.30, -0.40, 0.40) * (1.0 - drift_w)
 	var manual_fade := 1.0 - smoothstep(0.25, 0.95, absf(manual_yaw))
-	var target_yaw := clampf((drift_yaw + apex_yaw) * speed_w * manual_fade, -MAX_LOOK_YAW, MAX_LOOK_YAW)
-	yaw_offset = lerpf(yaw_offset, target_yaw, 1.0 - exp(-6.8 * dt))
+	var target_yaw := clampf(slip_angle * 0.95 + apex_yaw, -MAX_LOOK_YAW, MAX_LOOK_YAW)
+	_gaze = lerpf(_gaze, target_yaw * speed_w * upright_w * manual_fade, 1.0 - exp(-12.0 * dt))
+	yaw_offset = lerpf(yaw_offset, _gaze, 1.0 - exp(-8.5 * dt))
 
 	# 2. G-force head translation inside cabin (smooth, clamped cleanly inside walls/roof)
 	var lat_sign := 0.38 if is_open_cockpit else -1.0

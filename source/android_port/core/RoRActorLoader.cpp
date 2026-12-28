@@ -384,8 +384,9 @@ bool Actor::LoadFromTruckText(
     tc_notoggle = false;
     tc_pulse_state = false;
     tc_timer = 0.0f;
-    tc_pulse_time = 0.0005f;
-    tc_ratio = 1.0f;
+    // Fallback for trucks without TractionControl. An authored ratio of 1.0 is valid even after toggling.
+    tc_pulse_time = 1.0f / 1800.0f;
+    tc_ratio = 2.5f;
     tc_wheelslip_constant = 0.25f;
     tc_slip_floor = 0.0f;
     ar_mud_tyres = 1.0f;

@@ -114,7 +114,6 @@ struct node_t
     float           nd_tread_load; // pressure x nominal tread area per node (N)
     float           nd_lateral_speed; // absolute hub speed along the axle (m/s)
     float           nd_axle_grip = 1.0f;
-    float           nd_lat_grip_cap = 0.0f; // pneumatic lateral friction_coef ceiling (0 = uncapped upstream RoR)
     float           nd_hub_speed = 0.f; // speed of the wheel over the ground (m/s)
     bool            nd_ror_tyre = false; // friction exactly as in Rigs of Rods (see Actor::ar_ror_tyres)
     uint8_t         nd_tyre_kind = 0; // TyreKind of the tyre this node belongs to (0 = standard)
