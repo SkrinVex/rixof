@@ -429,26 +429,50 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                 m_cur_clutch = std::min(m_cur_clutch, slip * slip);
             }
         }
+        const float clutchGrip = Math::Clamp(m_clutch_grip_scale, 0.20f, 1.0f);
         float gear2 = (m_gear_ratios.size() > 2) ? std::abs(m_gear_ratios[2]) : std::abs(gearRatio);
-        float force_threshold = 1.5f * std::max(m_engine_torque, getEnginePower()) * gear2;
+        float force_threshold = 1.5f * std::max(m_engine_torque, getEnginePower()) * gear2 * clutchGrip;
         float gearboxspinner = m_cur_engine_rpm / gearRatio;
-        float clutchForce = m_clutch_force;
+        float clutchForce = m_clutch_force * clutchGrip;
         if (dt > PHYSICS_DT)
         {
             // Keep explicit-Euler clutch-engine coupling numerically stable at coarse steps
             // without softening healthy clutches or altering 2000 Hz FULL/LIGHT behavior.
             const float g2I = gearRatio * gearRatio * std::max(0.005f, m_engine_inertia);
-            const float maxAlpha = std::min(1.65f, std::max(1.50f, PHYSICS_DT * m_clutch_force / g2I));
+            const float maxAlpha = std::min(1.65f, std::max(1.50f, PHYSICS_DT * clutchForce / g2I));
             if (dt * clutchForce > maxAlpha * g2I)
                 clutchForce = maxAlpha * g2I / dt;
         }
         m_cur_clutch_torque = (gearboxspinner - m_cur_wheel_revolutions) * m_cur_clutch * clutchForce;
         m_cur_clutch_torque = Math::Clamp(m_cur_clutch_torque, -force_threshold, +force_threshold);
         m_cur_clutch_torque *= 1.0f - approx_exp(-std::abs(gearboxspinner - m_cur_wheel_revolutions));
+
+        // Physical clutch disc slip power (Watts = T_wheel * omega_wheel_slip == T_engine * omega_engine_slip)
+        if (m_engine_is_running && !m_engine_is_electric && m_cur_clutch > 0.03f)
+        {
+            const float rpmDiff = std::fabs(gearboxspinner - m_cur_wheel_revolutions);
+            const float omegaSlip = rpmDiff * (6.2831853f / 60.0f);
+            const float wheelTorque = std::fabs(m_cur_clutch_torque);
+            if (omegaSlip > 1.2f && wheelTorque > 20.0f)
+            {
+                m_clutch_slip_power_acc += wheelTorque * omegaSlip * dt;
+                const float targetSlip = Math::Clamp((omegaSlip - 1.2f) / 36.0f, 0.0f, 1.0f);
+                m_clutch_slip_ratio += (targetSlip - m_clutch_slip_ratio) * Math::Clamp(dt * 12.0f, 0.0f, 1.0f);
+            }
+            else
+            {
+                m_clutch_slip_ratio *= std::max(0.0f, 1.0f - dt * 10.0f);
+            }
+        }
+        else
+        {
+            m_clutch_slip_ratio *= std::max(0.0f, 1.0f - dt * 10.0f);
+        }
     }
     else
     {
         m_cur_clutch_torque = 0.0f;
+        m_clutch_slip_ratio *= std::max(0.0f, 1.0f - dt * 10.0f);
     }
 
     m_cur_engine_rpm = std::max(0.0f, m_cur_engine_rpm);

@@ -181,8 +181,8 @@ func _run() -> void:
 	game._update_touch_controls_visibility()
 	for _i in 4: await process_frame
 	check(game.brake_temp_widget != null and game.brake_temp_widget.visible, "BrakeTempWidget visible by default on HUD")
-	check(not game.show_tire_temp_widget and not game.show_g_meter_widget and not game.show_perf_timer_widget,
-		"Optional widgets (Tyres, G-Meter, Perf Timer) start clean/OFF by default")
+	check(not game.show_tire_temp_widget and not game.show_g_meter_widget and not game.show_perf_timer_widget and not game.show_drivetrain_widget,
+		"Optional widgets (Tyres, G-Meter, Perf Timer, Drivetrain) start clean/OFF by default")
 
 	# Open unified HUD & Widget Designer, open "+ WIDGETS" catalog, toggle Tyres, G-Meter, Perf Timer ON!
 	game._open_gauge_editor(false)
@@ -193,7 +193,7 @@ func _run() -> void:
 	check(cat_btn != null, "'+ WIDGETS' catalog button present in Designer toolbar")
 	cat_btn.pressed.emit()
 	for _i in 2: await process_frame
-	for wid in ["tire_temp", "g_meter", "perf_timer"]:
+	for wid in ["tire_temp", "g_meter", "perf_timer", "drivetrain"]:
 		var tb := ed.find_child("Toggle_" + wid, true, false) as Button
 		check(tb != null, "Catalog toggle button exists for widget '%s'" % wid)
 		if tb != null:
@@ -202,6 +202,7 @@ func _run() -> void:
 	check(game.show_tire_temp_widget and game.tire_temp_widget != null and game.tire_temp_widget.visible, "TireTempWidget turns ON live from Designer catalog")
 	check(game.show_g_meter_widget and game.g_meter_widget != null and game.g_meter_widget.visible, "GMeterWidget turns ON live from Designer catalog")
 	check(game.show_perf_timer_widget and game.perf_timer_widget != null and game.perf_timer_widget.visible, "PerfTimerWidget turns ON live from Designer catalog")
+	check(game.show_drivetrain_widget and game.drivetrain_widget != null and game.drivetrain_widget.visible, "DrivetrainWidget turns ON live from Designer catalog")
 
 	# Scale & reposition widget cleanly
 	game._set_hud_item_scale("brake_temp", 1.25)
@@ -210,6 +211,103 @@ func _run() -> void:
 	done_btn.pressed.emit()
 	for _i in 4: await process_frame
 	check(game.gauge_editor == null and game.hud_root.visible, "Closing Designer opened from driving returns smoothly to HUD")
+
+	# ------------------------------------------------------------------
+	# 4. CLUTCH THERMAL OVERHEAT, SLIP, SMOKE, WATER QUENCH & WINTER COLD
+	# ------------------------------------------------------------------
+	sim.reset_vehicle()
+	sim.teleport_active_vehicle(Vector3(2048, 0.3, 2048), 0.0, true)
+	sim.set_ambient_temp_c(22.0)
+	sim.set_gearbox_mode(2) # MANUAL clutch
+	sim.set_ignition_contact(true)
+	sim.set_engine_running(true)
+	sim.set_clutch(1.0) # press clutch to engage 1st gear in hardcore manual mode!
+	sim.step_exact_substeps(4)
+	if sim.get_current_gear() < 1:
+		sim.shift_up()
+	sim.set_parking_brake(true)
+	sim.set_brake(1.0)
+	sim.set_clutch(0.88) # ride slipping clutch hard at high RPM against held brakes!
+	sim.set_throttle(1.0)
+	var c0 := float(sim.get_telemetry_dict().get("clutch_temp_c", 22.0))
+	for _s in 240:
+		sim.step_exact_substeps(66)
+	var t_cl := sim.get_telemetry_dict()
+	var c_hot := float(t_cl.get("clutch_temp_c", 0.0))
+	var c_grip := float(t_cl.get("clutch_grip", 1.0))
+	var c_smoke := float(t_cl.get("clutch_smoke", 0.0))
+	var c_ev := sim.pop_clutch_event()
+	check(c_hot >= 255.0, "Riding manual clutch under load overheats clutch (%.0f C -> %.0f C, gear=%d, rpm=%.0f)" % [c0, c_hot, sim.get_current_gear(), float(t_cl.get("rpm", 0.0))])
+	check(c_grip < 0.88, "Overheated clutch loses grip & slips (grip=%.2f)" % c_grip)
+	check(c_smoke > 0.10 and not sim.get_brake_fx_for(0).is_empty(), "Overheated clutch emits smoke FX (smoke=%.2f)" % c_smoke)
+	check(c_ev >= 1, "Clutch overheat fires HUD event (%d)" % c_ev)
+
+	# Submerge bellhousing in water -> rapid quench + brief wet-clutch slip!
+	sim.set_throttle(0.0); sim.set_clutch(1.0)
+	var cp := sim.get_vehicle_position()
+	sim.set_water_level(true, cp.y + 0.15)
+	for _s in 60:
+		sim.step_exact_substeps(66)
+	var t_wet := sim.get_telemetry_dict()
+	var c_after_w := float(t_wet.get("clutch_temp_c", 999.0))
+	var c_wet := float(t_wet.get("clutch_wet", 0.0))
+	check(c_after_w < c_hot - 40.0 and c_wet >= 0.40, "Deep water quenches hot clutch (%.0f -> %.0f C) and wets disc (wet=%.2f)" % [c_hot, c_after_w, c_wet])
+	sim.set_water_level(false, -100.0)
+
+	# Sub-zero winter ambient (-26 C) starts & cools clutch cleanly below zero
+	sim.set_ambient_temp_c(-26.0)
+	sim.cool_engine_to_ambient()
+	sim.step_exact_substeps(10)
+	check(float(sim.get_telemetry_dict().get("clutch_temp_c", 99.0)) <= -20.0, "Winter -26 C ambient cools clutch to sub-zero (%.1f C)" % float(sim.get_telemetry_dict().get("clutch_temp_c", 99.0)))
+
+	# ------------------------------------------------------------------
+	# 5. CRASH BRAKE LINE RUPTURE, HYDRAULIC LEAK & WINTER VISCOSITY
+	# ------------------------------------------------------------------
+	sim.set_ambient_temp_c(22.0)
+	sim.set_clutch(0.0)
+	sim.set_gearbox_mode(0)
+	sim.reset_vehicle()
+	sim.teleport_active_vehicle(Vector3(2048, 0.3, 2048), 0.0, true)
+	sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
+	sim.set_brake(0.0); sim.set_throttle(1.0)
+	var fdir := sim.get_vehicle_direction()
+	fdir = (fdir - Vector3.UP * fdir.y).normalized()
+	for _s in 140:
+		sim.step_exact_substeps(66)
+		if sim.get_speed_kmh() >= 115.0:
+			break
+	var hit_spd := sim.get_speed_kmh()
+	# Place concrete barrier directly ahead for severe frontal crash
+	var wall := sim.get_vehicle_position() + fdir * 5.0
+	wall.y = 0.0
+	sim.add_terrain_collision_box(wall, Vector3(0, rad_to_deg(atan2(fdir.x, fdir.z)), 0), Vector3(-6, -1, -0.6), Vector3(6, 2.5, 0.6), Vector3.ZERO, false, false, Vector3.ONE, "concrete")
+	for _s in 70:
+		sim.step_exact_substeps(66)
+	sim.set_throttle(0.0)
+	var t_cr := sim.get_telemetry_dict()
+	var b_dmg := float(t_cr.get("brake_line_damage", 0.0))
+	var b_fl0 := float(t_cr.get("brake_fluid_level", 1.0))
+	var b_ev := sim.pop_brake_fail_event()
+	check(b_dmg > 0.12, "Severe frontal impact ruptures hydraulic brake line (hit=%.0f km/h, rad=%.2f, eng=%.2f, dmg=%.2f)" % [hit_spd, sim.get_radiator_damage(), sim.get_engine_damage(), b_dmg])
+	check(b_ev >= 1, "Brake line rupture fires HUD alert event (%d)" % b_ev)
+
+	# Pumping brake pedal forces brake fluid out rapidly and drops line pressure!
+	sim.set_brake(1.0)
+	check(not sim.get_fluid_leaks_for(0).is_empty(), "Ruptured brake line spawns live fluid leak puddle/drops")
+	for _s in 140:
+		sim.step_exact_substeps(66)
+	var t_pump := sim.get_telemetry_dict()
+	var b_fl1 := float(t_pump.get("brake_fluid_level", 1.0))
+	var b_pr1 := float(t_pump.get("brake_line_pressure", 1.0))
+	check(b_fl1 < b_fl0 - 0.12 and b_pr1 < 0.88, "Pumping brake pedal drains ruptured circuit (fluid %.2f->%.2f, press=%.2f)" % [b_fl0, b_fl1, b_pr1])
+
+	# Reset vehicle restores hydraulic circuit completely
+	sim.set_brake(0.0)
+	sim.reset_vehicle()
+	sim.step_exact_substeps(10)
+	var t_rst := sim.get_telemetry_dict()
+	check(float(t_rst.get("brake_line_damage", 1.0)) < 0.01 and float(t_rst.get("brake_line_pressure", 0.0)) > 0.99,
+		"Vehicle reset repairs brake hydraulics completely (dmg=%.2f, press=%.2f)" % [float(t_rst.get("brake_line_damage", 1.0)), float(t_rst.get("brake_line_pressure", 0.0))])
 
 	print("test_rixof_1_7_features: ", "FAILED %d" % failures if failures else "all passed")
 	quit(1 if failures else 0)

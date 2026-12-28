@@ -28,6 +28,7 @@ const ITEM_LABELS_RU := {
 	"tire_temp": "ШИНЫ °C / PSI",
 	"g_meter": "G-МЕТР",
 	"perf_timer": "ДРАГ-ТАЙМЕР",
+	"drivetrain": "ТРАНСМИССИЯ",
 }
 
 const ITEM_LABELS_EN := {
@@ -48,6 +49,7 @@ const ITEM_LABELS_EN := {
 	"tire_temp": "TYRE TEMPS",
 	"g_meter": "G-METER",
 	"perf_timer": "PERF TIMER",
+	"drivetrain": "DRIVETRAIN",
 }
 
 const WIDGET_CATALOG := [
@@ -57,11 +59,12 @@ const WIDGET_CATALOG := [
 	{"id": "tire_temp",    "ru": "Шины °C / PSI",   "en": "Tyre Temps",     "sub_ru": "Прогрев, давление, держак и износ", "sub_en": "Heat, PSI, grip & wear",         "can_hide": true},
 	{"id": "g_meter",      "ru": "G-метр",          "en": "G-Force Meter",  "sub_ru": "Продольные и боковые перегрузки",  "sub_en": "Live lateral & accel G-forces",  "can_hide": true},
 	{"id": "perf_timer",   "ru": "Драг-таймер",     "en": "Perf Timer",     "sub_ru": "0–60, 0–100, торможение 100–0 м",  "sub_en": "0–60, 0–100, 100–0 braking",     "can_hide": true},
+	{"id": "drivetrain",   "ru": "Трансмиссия",     "en": "Drivetrain",     "sub_ru": "Сцепление, контур тормозов, ДВС",  "sub_en": "Clutch heat, brake line & temps", "can_hide": true},
 	{"id": "map",          "ru": "Мини-карта",      "en": "Mini-Map",       "sub_ru": "Карта местности и телепорт",       "sub_en": "Navigation map & teleport",      "can_hide": true},
 	{"id": "gauges",       "ru": "Приборы",         "en": "Gauges",         "sub_ru": "Спидометр, тахометр, передачи",    "sub_en": "Speedometer, RPM & gear",        "can_hide": false},
 ]
 
-const CAN_HIDE := ["map", "damage", "dummy_injury", "brake_temp", "tire_temp", "g_meter", "perf_timer"]
+const CAN_HIDE := ["map", "damage", "dummy_injury", "brake_temp", "tire_temp", "g_meter", "perf_timer", "drivetrain"]
 
 var _main: Node = null
 var _selected_id: String = "damage"
@@ -442,7 +445,7 @@ func _active_item_ids() -> Array[String]:
 			else:
 				ids.append("reverse")
 		# Active visible HUD widgets (mini-map also stays as an empty slot when hidden; optional widgets toggle via "+ WIDGETS")
-		for wid in ["gauges", "map", "damage", "dummy_injury", "brake_temp", "tire_temp", "g_meter", "perf_timer"]:
+		for wid in ["gauges", "map", "damage", "dummy_injury", "brake_temp", "tire_temp", "g_meter", "perf_timer", "drivetrain"]:
 			if wid == "map" or _is_shown(wid):
 				ids.append(wid)
 	return ids
@@ -523,6 +526,7 @@ func _is_shown(id: String) -> bool:
 		"tire_temp": return bool(_main.show_tire_temp_widget)
 		"g_meter": return bool(_main.show_g_meter_widget)
 		"perf_timer": return bool(_main.show_perf_timer_widget)
+		"drivetrain": return bool(_main.show_drivetrain_widget)
 	return true
 
 
@@ -537,6 +541,7 @@ func _set_shown(id: String, on: bool) -> void:
 		"tire_temp": _main.show_tire_temp_widget = on
 		"g_meter": _main.show_g_meter_widget = on
 		"perf_timer": _main.show_perf_timer_widget = on
+		"drivetrain": _main.show_drivetrain_widget = on
 	_main._update_touch_controls_visibility()
 	_main._apply_hud_scale_now()
 

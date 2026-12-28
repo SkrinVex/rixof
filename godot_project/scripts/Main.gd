@@ -444,6 +444,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"tire_temp": Vector2(118, 134),
 	"g_meter": Vector2(118, 132),
 	"perf_timer": Vector2(152, 108),
+	"drivetrain": Vector2(154, 110),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -671,6 +672,7 @@ var show_brake_temp_widget := true
 var show_tire_temp_widget := false
 var show_g_meter_widget := false
 var show_perf_timer_widget := false
+var show_drivetrain_widget := false
 var _hud_editor_from_settings := true
 var hud_minimal_gauges: bool = true
 var ui_theme_id: String = "graphite"
@@ -689,6 +691,7 @@ var brake_temp_widget: Control = null
 var tire_temp_widget: Control = null
 var g_meter_widget: Control = null
 var perf_timer_widget: Control = null
+var drivetrain_widget: Control = null
 var btn_hud_gauge_style: Button = null
 var _menu_context_car_lbl: Label = null
 var _menu_context_cfg_lbl: Label = null
@@ -3188,13 +3191,16 @@ func _get_hud_item_control(id: String) -> Control:
 		"perf_timer":
 			_ensure_hud_widget("perf_timer")
 			return perf_timer_widget
+		"drivetrain":
+			_ensure_hud_widget("drivetrain")
+			return drivetrain_widget
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
 	if id == "gauges":
 		return gauge_zoom
 	if hud_custom_layout.has(id):
-		return clampf(float((hud_custom_layout[id] as Dictionary).get("scale", 1.0)), 0.55, 1.85)
+		return clampf(float((hud_custom_layout[id] as Dictionary).get("scale", 1.0)), 0.50, 1.85)
 	return 1.0
 
 func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor: float) -> Vector2:
@@ -3223,6 +3229,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"tire_temp":    return Vector2(bl.x + (122.0 if show_brake_temp_widget else 0.0) * s, area.position.y + 258.0 * s)
 		"g_meter":      return Vector2(br.x - sw, area.position.y + 250.0 * s)
 		"perf_timer":   return Vector2(br.x - sw - (186.0 if int(survey_map_pref) != 0 else 0.0) * s, area.position.y + 64.0 * s)
+		"drivetrain":   return Vector2(bl.x, area.position.y + 394.0 * s)
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:
@@ -4998,7 +5005,7 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		damage_diagram.queue_redraw()
 	if dummy_injury_panel != null:
 		dummy_injury_panel.refresh_theme()
-	for wctrl in [brake_temp_widget, tire_temp_widget, g_meter_widget, perf_timer_widget]:
+	for wctrl in [brake_temp_widget, tire_temp_widget, g_meter_widget, perf_timer_widget, drivetrain_widget]:
 		if wctrl != null:
 			wctrl.queue_redraw()
 	if mod_hub_ui != null:
@@ -5303,6 +5310,11 @@ func _ensure_hud_widget(id: String) -> void:
 			perf_timer_widget = HudWidgetsScript.PerfTimerWidget.new()
 			perf_timer_widget.name = "PerfTimerWidget"
 			ctrl = perf_timer_widget
+		"drivetrain":
+			if drivetrain_widget != null and is_instance_valid(drivetrain_widget): return
+			drivetrain_widget = HudWidgetsScript.DrivetrainWidget.new()
+			drivetrain_widget.name = "DrivetrainWidget"
+			ctrl = drivetrain_widget
 	if ctrl == null:
 		return
 	ctrl.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -5322,13 +5334,23 @@ func _update_extra_hud_widgets_visibility(in_sandbox_mode: bool) -> void:
 		["tire_temp", show_tire_temp_widget],
 		["g_meter", show_g_meter_widget],
 		["perf_timer", show_perf_timer_widget],
+		["drivetrain", show_drivetrain_widget],
 	]
 	for sp in specs:
 		var wid: String = sp[0]
 		var on: bool = sp[1]
 		if on:
 			_ensure_hud_widget(wid)
-		var ctrl := _get_hud_item_control(wid) if on else (brake_temp_widget if wid == "brake_temp" else (tire_temp_widget if wid == "tire_temp" else (g_meter_widget if wid == "g_meter" else perf_timer_widget)))
+		var ctrl: Control = null
+		if on:
+			ctrl = _get_hud_item_control(wid)
+		else:
+			match wid:
+				"brake_temp": ctrl = brake_temp_widget
+				"tire_temp": ctrl = tire_temp_widget
+				"g_meter": ctrl = g_meter_widget
+				"perf_timer": ctrl = perf_timer_widget
+				"drivetrain": ctrl = drivetrain_widget
 		if ctrl != null and is_instance_valid(ctrl):
 			ctrl.visible = on and can_show
 			if ctrl.visible and hud_root != null and not hud_custom_layout.has(wid):
@@ -5339,13 +5361,15 @@ func _update_extra_hud_widgets(t: Dictionary, delta: float) -> void:
 	if need_wheels and sim_node != null and (_hud_frame_counter % 3 == 0):
 		var ws: Array = sim_node.get_wheel_states_for(view_actor())
 		if brake_temp_widget != null and brake_temp_widget.visible:
-			brake_temp_widget.update_wheels(ws)
+			brake_temp_widget.update_wheels(ws, float(t.get("brake_line_damage", 0.0)), float(t.get("brake_line_pressure", 1.0)))
 		if tire_temp_widget != null and tire_temp_widget.visible:
 			tire_temp_widget.update_wheels(ws)
 	if g_meter_widget != null and g_meter_widget.visible:
 		g_meter_widget.update_g(float(t.get("g_lat", 0.0)), float(t.get("g_long", 0.0)), delta)
 	if perf_timer_widget != null and perf_timer_widget.visible:
 		perf_timer_widget.update_perf(float(t.get("speed_kmh", 0.0)), float(t.get("brake", 0.0)), delta)
+	if drivetrain_widget != null and drivetrain_widget.visible and (_hud_frame_counter % 3 == 0):
+		drivetrain_widget.update_drivetrain(t)
 
 func _handle_gamepad_ignition_button() -> void:
 	var has_pwr: bool = sim_node.has_ignition_contact()
@@ -6869,6 +6893,16 @@ func _process(delta: float) -> void:
 			tire_effects.spawn_explosion_burst(epos, erad, eai)
 			_spawn_explosion_fx(epos, true)
 			vehicle_audio.play_explosion(1.0)
+		var brake_ev: int = sim_node.pop_brake_fail_event() if sim_node.has_method("pop_brake_fail_event") else 0
+		if brake_ev == 1:
+			_show_hud_toast(Loc.t("BRAKE LINE RUPTURED — FLUID LEAKING!", "ПРОБИТА ТОРМОЗНАЯ МАГИСТРАЛЬ — УТЕЧКА ЖИДКОСТИ!"), 3.2)
+		elif brake_ev == 2:
+			_show_hud_toast(Loc.t("BRAKE PRESSURE LOST — USE HANDBRAKE!", "ОТКАЗ ТОРМОЗОВ — ИСПОЛЬЗУЙТЕ РУЧНИК!"), 3.6)
+		var clutch_ev: int = sim_node.pop_clutch_event() if sim_node.has_method("pop_clutch_event") else 0
+		if clutch_ev == 1:
+			_show_hud_toast(Loc.t("CLUTCH OVERHEATING — SLIPPING!", "ПЕРЕГРЕВ СЦЕПЛЕНИЯ — ПРОБУКСОВКА!"), 2.8)
+		elif clutch_ev == 2:
+			_show_hud_toast(Loc.t("CLUTCH BURNED — REDUCED GRIP!", "СЦЕПЛЕНИЕ ПОДГОРЕЛО — СНИЖЕНА ТЯГА!"), 3.2)
 		var flood_ev: int = sim_node.pop_flood_event() if sim_node.has_method("pop_flood_event") else 0
 		var cold_ev: int = sim_node.pop_cold_start_event() if sim_node.has_method("pop_cold_start_event") else 0
 		if cold_ev != 0:

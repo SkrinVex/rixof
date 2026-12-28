@@ -50,6 +50,8 @@ void Actor::SoftReset()
     ar_ongoing_reset = true;
     ResetBrakeThermals();
     ResetTyreThermals();
+    ResetBrakeHydraulics();
+    ResetClutchThermals();
     m_crush_time = 0.0f;
     m_crush_strain.clear();
     WakeParked();
@@ -848,6 +850,8 @@ void Actor::CoolEngineToAmbient()
     ar_coolant_pressure = 0.0f;
     ResetBrakeThermals();
     ResetTyreThermals(true);
+    ResetBrakeHydraulics();
+    ResetClutchThermals(true);
     if (ar_engine)
     {
         ar_engine->resetColdStart();
@@ -1152,6 +1156,292 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
                 wh.wh_nodes[k]->nd_axle_grip = targetGrip;
         }
     }
+}
+
+void Actor::ResetBrakeHydraulics()
+{
+    ar_brake_line_damage = 0.0f;
+    ar_brake_fluid_level = 1.0f;
+    ar_brake_line_pressure = 1.0f;
+    ar_brake_leak_wheel = -1;
+    ar_brake_fail_event = 0;
+    ar_brake_leak_notified = false;
+    ar_brake_empty_notified = false;
+}
+
+float Actor::GetBrakeHydraulicFactor() const
+{
+    // Combines hydraulic fluid/rupture pressure, extreme-heat vapor lock (>560 C),
+    // and sub-zero fluid stiffness. Handbrake remains mechanical (separate from this factor).
+    float f = Math::Clamp(ar_brake_line_pressure, 0.12f, 1.0f);
+    const float maxT = GetMaxBrakeTempC();
+    if (maxT > 560.0f)
+    {
+        const float boil = Math::Clamp((maxT - 560.0f) / 140.0f, 0.0f, 1.0f);
+        f *= (1.0f - 0.42f * boil);
+    }
+    if (ar_ambient_temp_c < -15.0f && maxT < 5.0f)
+    {
+        const float chill = Math::Clamp((-15.0f - ar_ambient_temp_c) / 25.0f, 0.0f, 1.0f);
+        f *= (1.0f - 0.08f * chill);
+    }
+    return Math::Clamp(f, 0.10f, 1.0f);
+}
+
+Ogre::Vector3 Actor::GetBrakeLeakPosition() const
+{
+    if (ar_brake_leak_wheel >= 0 && ar_brake_leak_wheel < ar_num_wheels)
+    {
+        const auto& wh = ar_wheels[ar_brake_leak_wheel];
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+            return 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - Ogre::Vector3(0.0f, 0.12f, 0.0f);
+    }
+    return GetOilSumpPosition();
+}
+
+void Actor::UpdateBrakeHydraulics(float dtUpdate)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || dtUpdate <= 0.0f)
+        return;
+
+    // 1. Detect hydraulic line rupture from detached braked wheels, deformed wheel-hub beams, or severe front/underhood crush.
+    int detachedBraked = 0;
+    int firstDetached = -1;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (ar_wheels[i].wh_is_detached && ar_wheels[i].wh_braking != WheelBraking::NONE)
+        {
+            detachedBraked++;
+            if (firstDetached < 0) firstDetached = i;
+        }
+    }
+    if (detachedBraked >= 2)
+    {
+        ar_brake_line_damage = 1.0f;
+        if (ar_brake_leak_wheel < 0) ar_brake_leak_wheel = firstDetached;
+    }
+    else if (detachedBraked == 1)
+    {
+        ar_brake_line_damage = std::max(ar_brake_line_damage, 0.72f);
+        if (ar_brake_leak_wheel < 0) ar_brake_leak_wheel = firstDetached;
+    }
+
+    // Check physical beam damage on braked wheel hubs (brake hose/caliper line crush during hard impacts!)
+    if (!m_lite.active && ar_beams && ar_num_beams > 0 && ar_brake_line_damage < 0.85f)
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            const auto& wh = ar_wheels[i];
+            if (wh.wh_braking == WheelBraking::NONE || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+                continue;
+            const int n0 = wh.wh_axis_node_0->pos;
+            const int n1 = wh.wh_axis_node_1->pos;
+            float hubScore = 0.0f;
+            for (int bi = 0; bi < ar_num_beams; ++bi)
+            {
+                const beam_t& b = ar_beams[bi];
+                if (!b.p1 || !b.p2) continue;
+                if (b.p1->pos != n0 && b.p2->pos != n0 && b.p1->pos != n1 && b.p2->pos != n1)
+                    continue;
+                if (b.bm_broken)
+                    hubScore += 0.45f;
+                else if (b.refL > 1e-4f)
+                {
+                    const float strain = std::fabs(b.L - b.refL) / b.refL;
+                    if (strain > 0.045f)
+                        hubScore += std::min(0.40f, (strain - 0.045f) * 3.6f);
+                }
+            }
+            if (hubScore > 0.24f)
+            {
+                const float wheelLineDmg = Math::Clamp((hubScore - 0.18f) * 1.15f, 0.22f, 0.90f);
+                if (wheelLineDmg > ar_brake_line_damage)
+                {
+                    ar_brake_line_damage = wheelLineDmg;
+                    ar_brake_leak_wheel = i;
+                }
+            }
+        }
+    }
+
+    // Severe frontal/engine-bay crush can rupture the master cylinder or front hardlines.
+    const float radOver = (ar_radiator_damage > 0.11f)
+        ? Math::Clamp((ar_radiator_damage - 0.08f) * 2.8f, 0.0f, 1.0f)
+        : 0.0f;
+    const float engOver = (ar_engine_damage > 0.18f)
+        ? Math::Clamp((ar_engine_damage - 0.14f) * 2.2f, 0.0f, 1.0f)
+        : 0.0f;
+    const float liteFront = (m_lite.active && m_lite.dmgFront > 0.32f)
+        ? Math::Clamp((m_lite.dmgFront - 0.26f) * 1.8f, 0.0f, 1.0f)
+        : 0.0f;
+    const float crushDmg = std::max(std::max(radOver, engOver), liteFront) * 0.92f;
+    if (crushDmg > ar_brake_line_damage)
+        ar_brake_line_damage = crushDmg;
+
+    // 2. Drain reservoir: cold sub-zero air thickens brake fluid (slower leak), while pumping the brake pedal
+    // under rupture forces fluid out rapidly until the pedal goes soft!
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float coldVisc = (ambC < -5.0f)
+        ? (1.0f - 0.35f * Math::Clamp((-5.0f - ambC) / 30.0f, 0.0f, 1.0f))
+        : 1.0f;
+
+    if (ar_brake_line_damage > 0.12f)
+    {
+        if (!ar_brake_leak_notified)
+        {
+            ar_brake_leak_notified = true;
+            ar_brake_fail_event = 1;
+        }
+        if (ar_brake_fluid_level > 0.0f)
+        {
+            const float passiveDrip = 0.008f * ar_brake_line_damage;
+            const float pedalPump = 0.155f * ar_brake_line_damage * Math::Clamp(ar_brake, 0.0f, 1.0f);
+            ar_brake_fluid_level = std::max(0.0f, ar_brake_fluid_level - (passiveDrip + pedalPump) * coldVisc * dtUpdate);
+        }
+    }
+
+    // 3. Compute effective foot-brake hydraulic pressure (0.12 emergency residual when empty; handbrake stays 100%).
+    const float targetP = Math::Clamp(
+        0.12f + 0.88f * std::pow(ar_brake_fluid_level, 0.72f) * (1.0f - 0.36f * ar_brake_line_damage),
+        0.12f, 1.0f);
+    ar_brake_line_pressure += (targetP - ar_brake_line_pressure) * (1.0f - std::exp(-5.0f * dtUpdate));
+    if (ar_brake_fluid_level <= 0.03f && ar_brake_line_damage > 0.12f && !ar_brake_empty_notified)
+    {
+        ar_brake_empty_notified = true;
+        ar_brake_fail_event = 2;
+    }
+}
+
+void Actor::ResetClutchThermals(bool exactAmbient)
+{
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    ar_clutch_temp_c = exactAmbient ? ambC : std::max(ambC, 22.0f);
+    ar_clutch_wear = 0.0f;
+    ar_clutch_wet = 0.0f;
+    ar_clutch_smoke = 0.0f;
+    ar_clutch_event = 0;
+    ar_clutch_hot_notified = false;
+    ar_clutch_burn_notified = false;
+    if (ar_engine)
+    {
+        ar_engine->setClutchGripScale(1.0f);
+        ar_engine->consumeClutchSlipEnergy();
+    }
+}
+
+float Actor::GetClutchGripFactor() const
+{
+    float grip = 1.0f;
+    if (ar_clutch_temp_c > 220.0f)
+    {
+        const float t = Math::Clamp((ar_clutch_temp_c - 220.0f) / 200.0f, 0.0f, 1.0f);
+        grip *= (1.0f - 0.74f * t * t); // 1.00 -> 0.26 slipping when severely overheated
+    }
+    grip *= (1.0f - 0.35f * Math::Clamp(ar_clutch_wear, 0.0f, 1.0f));
+    grip *= (1.0f - 0.18f * Math::Clamp(ar_clutch_wet, 0.0f, 1.0f));
+    return Math::Clamp(grip, 0.20f, 1.0f);
+}
+
+Ogre::Vector3 Actor::GetClutchPosition() const
+{
+    const Ogre::Vector3 sump = GetOilSumpPosition();
+    const Ogre::Vector3 mid = GetPosition();
+    // Bellhousing sits between the engine block and chassis midpoint, low in the tunnel
+    Ogre::Vector3 p = sump * 0.65f + mid * 0.35f;
+    p.y = std::min(sump.y, mid.y) - 0.08f;
+    return p;
+}
+
+void Actor::UpdateClutchThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || dtUpdate <= 0.0f)
+        return;
+
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    if (!ar_engine || ar_engine->isElectric())
+    {
+        ar_clutch_temp_c = ambC;
+        ar_clutch_smoke = 0.0f;
+        ar_clutch_wet = 0.0f;
+        return;
+    }
+
+    const float speedMs = GetSpeedMs();
+    const bool isHeavyTruck = (ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
+    const float massScale = Math::Clamp(ar_total_mass / 1400.0f, 0.50f, 2.8f);
+    const float clutchCap = (isHeavyTruck ? 1800.0f : (m_bike.on ? 420.0f : 780.0f)) * massScale;
+
+    // 1. Heat from physical clutch disc slip energy + sustained high-load bogging (e.g. stuck in deep snow/mud/hill)
+    float slipEnergy = ar_engine->consumeClutchSlipEnergy();
+    const bool engRunning = ar_engine->isRunning();
+    const float throttle = engRunning ? Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f) : 0.0f;
+    const float rpmFrac = engRunning ? Math::Clamp(ar_engine->getRPM() / std::max(1500.0f, ar_engine->getShiftUpRPM()), 0.0f, 1.25f) : 0.0f;
+    if (engRunning && ar_engine->getGear() != 0 && throttle > 0.65f && rpmFrac > 0.45f && speedMs < 3.2f)
+    {
+        // High-load stall / snow-drift / steep-hill lugging warms clutch & torque converter too
+        const float bogScale = (ar_winter_mode && collisions && collisions->snowField().active()) ? 1.45f : 1.0f;
+        const float stallPowerW = ar_engine->getEngineTorque() * 14.0f * (throttle - 0.55f) * rpmFrac * bogScale;
+        slipEnergy += stallPowerW * dtUpdate;
+    }
+    const float dT_heat = (slipEnergy > 0.0f) ? (slipEnergy / clutchCap) : 0.0f;
+
+    // 2. Environmental interaction: cold winter air cools bellhousing faster; deep water/mud pools quench & wet the disc!
+    const Ogre::Vector3 cPos = GetClutchPosition();
+    float waterQuench = 0.0f;
+    if (hasWater && waterLine > cPos.y - 0.12f)
+        waterQuench = std::max(waterQuench, Math::Clamp((waterLine - (cPos.y - 0.12f)) / 0.35f, 0.30f, 1.0f));
+    if (!ar_winter_mode && collisions && collisions->hasMudWater())
+    {
+        const float deep = collisions->poolOver(cPos.x, cPos.z, cPos.y - 0.12f);
+        if (deep > 0.06f)
+            waterQuench = std::max(waterQuench, Math::Clamp(deep / 0.25f, 0.35f, 0.90f));
+    }
+
+    if (waterQuench > 0.10f)
+    {
+        ar_clutch_wet = std::min(1.0f, ar_clutch_wet + (0.85f * waterQuench) * dtUpdate);
+    }
+    else if (ar_clutch_wet > 0.0f)
+    {
+        // Dry off faster when warm or slipping
+        const float dryRate = 0.14f + 0.004f * std::max(0.0f, ar_clutch_temp_c - 40.0f) + ar_engine->getClutchSlipRatio() * 0.55f;
+        ar_clutch_wet = std::max(0.0f, ar_clutch_wet - dryRate * dtUpdate);
+    }
+
+    const float coldAirBoost = 1.0f + Math::Clamp(-ambC / 45.0f, 0.0f, 0.65f);
+    const float coolRate = (0.015f + 0.0014f * std::min(speedMs, 42.0f)) * coldAirBoost + waterQuench * 0.52f;
+    const float dT_cool = (ar_clutch_temp_c - ambC) * (1.0f - std::exp(-coolRate * dtUpdate));
+    ar_clutch_temp_c = Math::Clamp(ar_clutch_temp_c + dT_heat - dT_cool, ambC, 460.0f);
+
+    // 3. Heat glazing wear (> 330 C), burn smoke / water quench steam, and one-shot HUD events
+    if (ar_clutch_temp_c > 330.0f)
+    {
+        const float over = (ar_clutch_temp_c - 330.0f) / 70.0f;
+        ar_clutch_wear = std::min(1.0f, ar_clutch_wear + over * over * 0.075f * dtUpdate);
+        if (ar_clutch_wear >= 0.40f && !ar_clutch_burn_notified)
+        {
+            ar_clutch_burn_notified = true;
+            ar_clutch_event = 2;
+        }
+    }
+
+    const float burnSmoke = Math::Clamp((ar_clutch_temp_c - 240.0f) / 140.0f, 0.0f, 1.0f);
+    const float quenchSteam = (waterQuench > 0.10f && ar_clutch_temp_c > 110.0f)
+        ? Math::Clamp((ar_clutch_temp_c - 110.0f) / 120.0f * waterQuench, 0.0f, 1.0f)
+        : 0.0f;
+    ar_clutch_smoke = std::max(burnSmoke, quenchSteam);
+
+    if (ar_clutch_temp_c >= 255.0f && !ar_clutch_hot_notified)
+    {
+        ar_clutch_hot_notified = true;
+        if (ar_clutch_event == 0) ar_clutch_event = 1;
+    }
+    else if (ar_clutch_temp_c < 185.0f)
+    {
+        ar_clutch_hot_notified = false;
+    }
+
+    ar_engine->setClutchGripScale(GetClutchGripFactor());
 }
 
 void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)

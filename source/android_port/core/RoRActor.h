@@ -1204,6 +1204,32 @@ public:
     void                       UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
     float                      GetTyreTempGripFactor(int wheelIdx) const;
     float                      GetMaxTyreTempC() const;
+
+    // Hydraulic brake line failure (crash/wheel-detach leak, pedal-pumping drain, cold viscosity & vapor lock)
+    float                      ar_brake_line_damage = 0.0f;    // 0 = sealed, 0..1 rupture severity
+    float                      ar_brake_fluid_level = 1.0f;    // 0..1 hydraulic reservoir level
+    float                      ar_brake_line_pressure = 1.0f;  // 0.12..1.0 foot-brake hydraulic multiplier (handbrake stays mechanical!)
+    int                        ar_brake_leak_wheel = -1;       // leaking wheel index (-1 = underhood master cylinder)
+    uint8_t                    ar_brake_fail_event = 0;        // 1 = line ruptured/leaking, 2 = pressure lost
+    bool                       ar_brake_leak_notified = false;
+    bool                       ar_brake_empty_notified = false;
+    void                       ResetBrakeHydraulics();
+    void                       UpdateBrakeHydraulics(float dtUpdate);
+    float                      GetBrakeHydraulicFactor() const;
+    Ogre::Vector3              GetBrakeLeakPosition() const;
+
+    // Clutch thermal, wear & slip physics (snow/mud/hill load, cold ambient cooling, water quench + wet slip, burn smoke)
+    float                      ar_clutch_temp_c = 28.0f;       // deg C (starts at outdoor ambient)
+    float                      ar_clutch_wear = 0.0f;          // 0..1 permanent glazing/burn wear until reset
+    float                      ar_clutch_wet = 0.0f;           // 0..1 bellhousing water ingress (brief wet slip)
+    float                      ar_clutch_smoke = 0.0f;         // 0..1 burn smoke / water steam intensity
+    uint8_t                    ar_clutch_event = 0;            // 1 = overheating/slipping, 2 = burned
+    bool                       ar_clutch_hot_notified = false;
+    bool                       ar_clutch_burn_notified = false;
+    void                       ResetClutchThermals(bool exactAmbient = false);
+    void                       UpdateClutchThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
+    float                      GetClutchGripFactor() const;
+    Ogre::Vector3              GetClutchPosition() const;
     float                      ar_residual_heat = 0.0f;      // 0..1 stored block heat released after engine off
     float                      ar_coolant_pressure = 0.0f;   // 0..1.5 water pump + thermal pressure (decays smoothly on stop)
     float                      ar_coolant_leak_flow = 0.0f;  // 0..1 actual physical outflow driving level drain & visual jet

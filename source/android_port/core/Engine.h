@@ -118,6 +118,10 @@ public:
     void stopEngine();
     void setDamagePowerScale(float s) { m_damage_power_scale = Ogre::Math::Clamp(s, 0.0f, 1.0f); }
     float getDamagePowerScale() const { return m_damage_power_scale; }
+    void  setClutchGripScale(float s) { m_clutch_grip_scale = Ogre::Math::Clamp(s, 0.20f, 1.0f); }
+    float getClutchGripScale() const { return m_clutch_grip_scale; }
+    float getClutchSlipRatio() const { return m_clutch_slip_ratio; }
+    float consumeClutchSlipEnergy() { const float e = m_clutch_slip_power_acc; m_clutch_slip_power_acc = 0.0f; return e; }
     void setEngineDestroyed(bool d) { m_engine_destroyed = d; if (d) { m_starter = 0; if (m_engine_is_running) stopEngine(); } }
     bool isEngineDestroyed() const { return m_engine_destroyed; }
     /// Water in the intake/cylinders: the starter still cranks but the engine does not catch.
@@ -231,6 +235,10 @@ private:
     float m_cold_misfire = 0.0f;
     float m_misfire_phase = 0.0f;
     int   m_cold_start_event = 0;
+
+    float m_clutch_grip_scale = 1.0f;
+    float m_clutch_slip_power_acc = 0.0f;
+    float m_clutch_slip_ratio = 0.0f;
 
     float m_post_shift_time = 0.2f;
     float m_post_shift_clock = 0.0f;

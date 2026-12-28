@@ -1269,12 +1269,12 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             fLong += drive;
         }
 
-        // Foot brake / handbrake (opposes longitudinal motion cleanly, holds stationary on hills!)
+        // Foot brake (hydraulic, affected by line rupture) / handbrake (mechanical cable, stays 100%)
         float brakeCap = 0.0f;
         if (ar_brake > 0.01f)
         {
             const float weight = lw.isFront ? m_handling.brakeFront : 1.f - m_handling.brakeFront;
-            brakeCap += totalFootBrakeForce * (weight / brakeWeight) * ar_brake;
+            brakeCap += totalFootBrakeForce * (weight / brakeWeight) * ar_brake * GetBrakeHydraulicFactor();
         }
         if (isHandbraked)
             brakeCap += (m_lite.mass * 14.0f) / std::max(1.0f, nWheelsF * 0.5f);
@@ -1638,6 +1638,8 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         UpdateEngineAndRadiatorDamage(frameDt);
         UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
         UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateBrakeHydraulics(frameDt);
+        UpdateClutchThermals(collisions, frameDt, hasWater, waterLine);
         UpdateDashboardData(frameDt);
         UpdateFlareRuntime(frameDt);
     }

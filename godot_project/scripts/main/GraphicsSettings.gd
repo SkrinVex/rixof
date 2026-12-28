@@ -133,6 +133,7 @@ func _load_persistent_settings() -> void:
 		main.show_tire_temp_widget = bool(cfg.get_value("hud", "show_tire_temp_widget", false))
 		main.show_g_meter_widget = bool(cfg.get_value("hud", "show_g_meter_widget", false))
 		main.show_perf_timer_widget = bool(cfg.get_value("hud", "show_perf_timer_widget", false))
+		main.show_drivetrain_widget = bool(cfg.get_value("hud", "show_drivetrain_widget", false))
 		main.hud_minimal_gauges = bool(cfg.get_value("hud", "minimal_gauges", true))
 		if main.gauge_cluster != null:
 			main.gauge_cluster.minimal_mode = main.hud_minimal_gauges
@@ -192,6 +193,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "show_tire_temp_widget", main.show_tire_temp_widget)
 	cfg.set_value("hud", "show_g_meter_widget", main.show_g_meter_widget)
 	cfg.set_value("hud", "show_perf_timer_widget", main.show_perf_timer_widget)
+	cfg.set_value("hud", "show_drivetrain_widget", main.show_drivetrain_widget)
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)

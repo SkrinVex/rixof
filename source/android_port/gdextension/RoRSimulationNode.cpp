@@ -437,6 +437,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("is_engine_destroyed"), &RoRSimulationNode::is_engine_destroyed);
     ClassDB::bind_method(D_METHOD("pop_engine_seize_event"), &RoRSimulationNode::pop_engine_seize_event);
     ClassDB::bind_method(D_METHOD("pop_flood_event"), &RoRSimulationNode::pop_flood_event);
+    ClassDB::bind_method(D_METHOD("pop_brake_fail_event"), &RoRSimulationNode::pop_brake_fail_event);
+    ClassDB::bind_method(D_METHOD("pop_clutch_event"), &RoRSimulationNode::pop_clutch_event);
     ClassDB::bind_method(D_METHOD("get_flood_state_for", "actor_idx"), &RoRSimulationNode::get_flood_state_for);
     ClassDB::bind_method(D_METHOD("set_fire_enabled", "enabled"), &RoRSimulationNode::set_fire_enabled);
     ClassDB::bind_method(D_METHOD("is_fire_enabled"), &RoRSimulationNode::is_fire_enabled);
@@ -6780,6 +6782,15 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
                 minFade = std::min(minFade, static_cast<double>(a->GetBrakeFadeFactor(wi)));
     }
     d["brake_fade"] = minFade;
+    d["brake_line_damage"] = a ? static_cast<double>(a->ar_brake_line_damage) : 0.0;
+    d["brake_fluid_level"] = a ? static_cast<double>(a->ar_brake_fluid_level) : 1.0;
+    d["brake_line_pressure"] = a ? static_cast<double>(a->GetBrakeHydraulicFactor()) : 1.0;
+    d["clutch_temp_c"] = a ? static_cast<double>(a->ar_clutch_temp_c) : 28.0;
+    d["clutch_wear"] = a ? static_cast<double>(a->ar_clutch_wear) : 0.0;
+    d["clutch_grip"] = a ? static_cast<double>(a->GetClutchGripFactor()) : 1.0;
+    d["clutch_wet"] = a ? static_cast<double>(a->ar_clutch_wet) : 0.0;
+    d["clutch_slip"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getClutchSlipRatio()) : 0.0;
+    d["clutch_smoke"] = a ? static_cast<double>(a->ar_clutch_smoke) : 0.0;
     d["cold_factor"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdFactor()) : 0.0;
     d["crank_cough"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getCrankCough()) : 0.0;
     d["cold_misfire"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getColdMisfire()) : 0.0;
@@ -7772,6 +7783,26 @@ int RoRSimulationNode::pop_flood_event()
     return ev;
 }
 
+int RoRSimulationNode::pop_brake_fail_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || a->ar_brake_fail_event == 0) return 0;
+    const int ev = a->ar_brake_fail_event;
+    a->ar_brake_fail_event = 0;
+    return ev;
+}
+
+int RoRSimulationNode::pop_clutch_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || a->ar_clutch_event == 0) return 0;
+    const int ev = a->ar_clutch_event;
+    a->ar_clutch_event = 0;
+    return ev;
+}
+
 Dictionary RoRSimulationNode::get_flood_state_for(int actor_idx) const
 {
     sync_step();
@@ -7964,6 +7995,11 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
         pushLeak(1, radPos, radDir, a->ar_radiator_damage, cfg.rad_damage_leak_thresh, a->ar_coolant_level, flow);
     }
     pushLeak(2, a->GetFuelTankPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_fuel_tank_damage, cfg.fuel_damage_leak_thresh, a->ar_fuel_level, -1.0f);
+    if (a->ar_brake_line_damage > 0.12f && a->ar_brake_fluid_level > 0.01f)
+    {
+        const float bFlow = std::clamp(0.18f * a->ar_brake_line_damage + 0.82f * a->ar_brake_line_damage * a->ar_brake, 0.08f, 1.0f);
+        pushLeak(0, a->GetBrakeLeakPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_brake_line_damage, 0.12f, a->ar_brake_fluid_level, bFlow);
+    }
     return out;
 }
 
@@ -9617,16 +9653,13 @@ Array RoRSimulationNode::get_brake_fx_for(int actor_idx) const
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_wheels <= 0)
         return out;
-    // Fast-path: return empty array when all brakes are cool & not steaming (0 allocations in normal driving!)
-    bool anyActive = false;
-    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    // Fast-path: return empty array when all brakes & clutch are cool & dry (0 allocations in normal driving!)
+    bool anyActive = (a->ar_clutch_smoke >= 0.08f);
+    for (int wi = 0; wi < a->ar_num_wheels && !anyActive; ++wi)
     {
         const auto& wh = a->ar_wheels[wi];
         if (!wh.wh_is_detached && (wh.wh_brake_temp_c >= 260.0f || wh.wh_brake_steam >= 0.05f))
-        {
             anyActive = true;
-            break;
-        }
     }
     if (!anyActive)
         return out;
@@ -9646,6 +9679,20 @@ Array RoRSimulationNode::get_brake_fx_for(int actor_idx) const
         d["vel"] = Vector3(vel.x, vel.y, vel.z);
         d["temp_c"] = static_cast<double>(wh.wh_brake_temp_c);
         d["steam"] = static_cast<double>(wh.wh_brake_steam);
+        out.append(d);
+    }
+    if (a->ar_clutch_smoke >= 0.08f)
+    {
+        const Ogre::Vector3 cp = a->GetClutchPosition();
+        const Ogre::Vector3 vel = (a->ar_main_camera_node_pos >= 0 && a->ar_main_camera_node_pos < a->ar_num_nodes)
+            ? a->ar_nodes[a->ar_main_camera_node_pos].Velocity
+            : Ogre::Vector3::ZERO;
+        Dictionary d;
+        d["wheel_idx"] = -1;
+        d["pos"] = Vector3(cp.x, cp.y, cp.z);
+        d["vel"] = Vector3(vel.x, vel.y, vel.z);
+        d["temp_c"] = static_cast<double>(260.0f + a->ar_clutch_smoke * 260.0f);
+        d["steam"] = static_cast<double>((a->ar_clutch_wet > 0.20f && a->ar_clutch_temp_c > 100.0f) ? a->ar_clutch_smoke : 0.0f);
         out.append(d);
     }
     return out;

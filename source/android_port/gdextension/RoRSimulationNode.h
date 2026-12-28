@@ -410,6 +410,8 @@ public:
     bool is_engine_destroyed() const;
     bool pop_engine_seize_event();
     int pop_flood_event();
+    int pop_brake_fail_event();
+    int pop_clutch_event();
     Dictionary get_flood_state_for(int actor_idx) const;
     void set_fire_enabled(bool enabled);
     bool is_fire_enabled() const;

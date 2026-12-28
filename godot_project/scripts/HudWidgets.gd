@@ -46,19 +46,23 @@ class WidgetBase extends Control:
 # ==============================================================================
 class BrakeTempWidget extends WidgetBase:
 	var _wheels: Array = []
+	var _line_dmg: float = 0.0
+	var _line_pressure: float = 1.0
 	var _hash: int = -1
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func update_wheels(wheels: Array) -> void:
-		var h := wheels.size() * 131
+	func update_wheels(wheels: Array, line_dmg: float = 0.0, line_pressure: float = 1.0) -> void:
+		var h := wheels.size() * 131 + int(round(line_dmg * 20.0)) * 7 + int(round(line_pressure * 50.0)) * 13
 		for w in wheels:
 			h = h * 31 + int(round(float(w.get("brake_temp_c", 22.0)) * 0.5))
 			h = h * 31 + int(round(float(w.get("brake_fade", 1.0)) * 20.0))
 			h = h * 31 + int(round(float(w.get("brake_steam", 0.0)) * 10.0))
 			h = h * 31 + (1 if bool(w.get("detached", false)) else 0)
 		_wheels = wheels
+		_line_dmg = line_dmg
+		_line_pressure = line_pressure
 		if h != _hash:
 			_hash = h
 			queue_redraw()
@@ -100,7 +104,10 @@ class BrakeTempWidget extends WidgetBase:
 				min_fade = minf(min_fade, float(w.get("brake_fade", 1.0)))
 				max_steam = maxf(max_steam, float(w.get("brake_steam", 0.0)))
 
-		if max_steam >= 0.15:
+		if _line_dmg > 0.12:
+			var l_txt := Loc.t("Fail", "Отказ") if _line_pressure <= 0.25 else ("%s %d%%" % [Loc.t("Leak", "Ут."), roundi(_line_pressure * 100.0)])
+			draw_string(ui_f, Vector2(size.x - 58, 18), l_txt, HORIZONTAL_ALIGNMENT_RIGHT, 47, 9, RixofUI.COL_RED)
+		elif max_steam >= 0.15:
 			draw_string(ui_f, Vector2(size.x - 48, 18), Loc.t("Steam", "Пар"), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, Color(0.52, 0.84, 1.0))
 		elif min_fade < 0.96:
 			draw_string(mono_b, Vector2(size.x - 48, 18), "-%d%%" % roundi((1.0 - min_fade) * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, RixofUI.COL_RED)
@@ -161,6 +168,10 @@ class BrakeTempWidget extends WidgetBase:
 			var txt := "—" if det else ("%d°" % roundi(tc))
 			var tcol := RixofUI.COL_TEXT_MUTED if det else _brake_text_col(tc)
 			draw_string(mono_b, Vector2(p.x - 22.0, p.y + 24.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 44, 10, tcol)
+		if _line_dmg > 0.12:
+			var bw := size.x - 22.0
+			draw_rect(Rect2(11.0, size.y - 6.0, bw, 2.5), Color(1.0, 1.0, 1.0, 0.10), true)
+			draw_rect(Rect2(11.0, size.y - 6.0, maxf(2.0, bw * clampf(_line_pressure, 0.0, 1.0)), 2.5), RixofUI.COL_RED, true)
 
 
 # ==============================================================================
@@ -480,3 +491,98 @@ class PerfTimerWidget extends WidgetBase:
 			var val_col := RixofUI.COL_ACCENT if (i == 1 and bool(row[2])) else (RixofUI.COL_TEXT if bool(row[2]) else RixofUI.COL_TEXT_MUTED)
 			draw_string(mono_b, Vector2(size.x - 86, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, 75, 10, val_col)
 			y += 18.0
+
+
+# ==============================================================================
+# 5. DRIVETRAIN, CLUTCH & BRAKE HYDRAULICS WIDGET ("drivetrain")
+# ==============================================================================
+class DrivetrainWidget extends WidgetBase:
+	var _clutch_temp: float = 28.0
+	var _clutch_grip: float = 1.0
+	var _clutch_wear: float = 0.0
+	var _clutch_wet: float = 0.0
+	var _clutch_slip: float = 0.0
+	var _brake_press: float = 1.0
+	var _brake_dmg: float = 0.0
+	var _engine_temp: float = 82.0
+	var _ambient_temp: float = 22.0
+	var _hash: int = -1
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func update_drivetrain(t: Dictionary) -> void:
+		var ct := float(t.get("clutch_temp_c", 28.0))
+		var cg := float(t.get("clutch_grip", 1.0))
+		var cw := float(t.get("clutch_wear", 0.0))
+		var cwet := float(t.get("clutch_wet", 0.0))
+		var csl := float(t.get("clutch_slip", 0.0))
+		var bp := float(t.get("brake_line_pressure", 1.0))
+		var bd := float(t.get("brake_line_damage", 0.0))
+		var et := float(t.get("engine_temp_c", 82.0))
+		var at := float(t.get("ambient_temp_c", 22.0))
+		var h := int(round(ct * 0.5)) * 997 + int(round(cg * 50.0)) * 131 + int(round(cw * 20.0)) * 31
+		h = h * 17 + int(round(cwet * 10.0)) * 7 + int(round(csl * 10.0)) * 3 + int(round(bp * 50.0)) * 11 + int(round(bd * 10.0)) * 5 + int(round(et * 0.5)) + int(round(at))
+		_clutch_temp = ct
+		_clutch_grip = cg
+		_clutch_wear = cw
+		_clutch_wet = cwet
+		_clutch_slip = csl
+		_brake_press = bp
+		_brake_dmg = bd
+		_engine_temp = et
+		_ambient_temp = at
+		if h != _hash:
+			_hash = h
+			queue_redraw()
+
+	func _draw() -> void:
+		var ui_f := RixofUI.ui_font()
+		var mono_b := RixofUI.mono_bold_font()
+		draw_card_bg(self, size, 0.90)
+
+		draw_string(ui_f, Vector2(11, 18), Loc.t("Drivetrain", "Трансмиссия"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
+		var st_txt := ""
+		var st_col := RixofUI.COL_ACCENT
+		if _clutch_temp >= 255.0:
+			st_txt = Loc.t("Hot", "Перегрев")
+			st_col = RixofUI.COL_RED if _clutch_temp >= 330.0 else RixofUI.COL_ACCENT
+		elif _clutch_wet >= 0.25:
+			st_txt = Loc.t("Wet", "Мокр.")
+			st_col = Color(0.46, 0.78, 1.0)
+		elif _clutch_slip >= 0.35:
+			st_txt = Loc.t("Slip", "Букс")
+			st_col = RixofUI.COL_ACCENT
+		elif _clutch_wear >= 0.25:
+			st_txt = Loc.t("Worn", "Износ")
+			st_col = RixofUI.COL_ACCENT
+		if not st_txt.is_empty():
+			draw_string(ui_f, Vector2(size.x - 66, 18), st_txt, HORIZONTAL_ALIGNMENT_RIGHT, 55, 9, st_col)
+
+		var track := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.11)
+		var bw := size.x - 22.0
+
+		# 1. Clutch temp & grip bar
+		var c_frac := clampf((_clutch_temp - maxf(_ambient_temp, 0.0)) / 360.0, 0.04, 1.0)
+		var c_col := Color(0.46, 0.78, 1.0) if _clutch_temp < 15.0 else (
+			RixofUI.COL_RED if _clutch_temp >= 320.0 else (RixofUI.COL_ACCENT if _clutch_temp >= 210.0 else RixofUI.COL_TEXT)
+		)
+		draw_string(ui_f, Vector2(11, 36), Loc.t("Clutch", "Сцепление"), HORIZONTAL_ALIGNMENT_LEFT, 74, 10, RixofUI.COL_TEXT_MUTED)
+		draw_string(mono_b, Vector2(size.x - 74, 36), "%d°  %d%%" % [roundi(_clutch_temp), roundi(_clutch_grip * 100.0)], HORIZONTAL_ALIGNMENT_RIGHT, 63, 9, c_col)
+		draw_rect(Rect2(11, 41, bw, 3.5), track, true)
+		draw_rect(Rect2(11, 41, maxf(2.0, bw * c_frac), 3.5), c_col, true)
+
+		# 2. Brake hydraulic line pressure bar
+		var b_col := RixofUI.COL_RED if (_brake_dmg > 0.12 or _brake_press < 0.55) else (RixofUI.COL_ACCENT if _brake_press < 0.85 else RixofUI.COL_TEXT)
+		draw_string(ui_f, Vector2(11, 63), Loc.t("Brake line", "Контур торм."), HORIZONTAL_ALIGNMENT_LEFT, 86, 10, RixofUI.COL_TEXT_MUTED)
+		draw_string(mono_b, Vector2(size.x - 52, 63), "%d%%" % roundi(_brake_press * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 41, 9, b_col)
+		draw_rect(Rect2(11, 68, bw, 3.5), track, true)
+		draw_rect(Rect2(11, 68, maxf(2.0, bw * clampf(_brake_press, 0.0, 1.0)), 3.5), b_col, true)
+
+		# 3. Engine block & outdoor air temperature readout (sandbox thermal context!)
+		draw_line(Vector2(11, 82), Vector2(size.x - 11, 82), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.07), 1.0)
+		draw_string(ui_f, Vector2(11, 99), Loc.t("Engine / Air", "ДВС / Воздух"), HORIZONTAL_ALIGNMENT_LEFT, 78, 9, RixofUI.COL_TEXT_MUTED)
+		var a_col := Color(0.46, 0.78, 1.0) if _ambient_temp <= 0.0 else RixofUI.COL_TEXT_MUTED
+		var e_col := RixofUI.COL_RED if _engine_temp >= 112.0 else (Color(0.46, 0.78, 1.0) if _engine_temp < 55.0 else RixofUI.COL_TEXT)
+		draw_string(mono_b, Vector2(size.x - 76, 99), "%d°" % roundi(_engine_temp), HORIZONTAL_ALIGNMENT_RIGHT, 34, 9, e_col)
+		draw_string(mono_b, Vector2(size.x - 42, 99), "%+d°" % roundi(_ambient_temp), HORIZONTAL_ALIGNMENT_RIGHT, 31, 9, a_col)

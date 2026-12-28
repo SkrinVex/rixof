@@ -666,6 +666,8 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         UpdateEngineAndRadiatorDamage(frameDt);
         UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
         UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateBrakeHydraulics(frameDt);
+        UpdateClutchThermals(collisions, frameDt, hasWater, waterLine);
         UpdateSurfaceScratches(frameDt);
         UpdateTyrePressureAndPunctures(frameDt);
 
@@ -1881,7 +1883,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         float totalBrakeCap = 0.0f;
         if (ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
-            float abrake = ar_brake_force * ar_brake * ar_wheels[i].wh_brake_scale;
+            float abrake = ar_brake_force * ar_brake * ar_wheels[i].wh_brake_scale * GetBrakeHydraulicFactor();
             float hbrake = (ar_parking_brake && ar_wheels[i].wh_braking != WheelBraking::FOOT_ONLY) ? m_handbrake_force : 0.0f;
             float dbrake = 0.0f;
             if ((ar_wheels[i].wh_speed < 20.0f) &&
