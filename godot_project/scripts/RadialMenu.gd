@@ -81,6 +81,7 @@ var physics_items: Array = [
 	{"id": "live_repair",   "label": "REPAIR",        "enabled": false},
 	{"id": "disassemble",   "label": "DISASSEMBLE",   "enabled": true},
 	{"id": "explode",       "label": "EXPLODE",       "enabled": true},
+	{"id": "faults",        "label": "FAULTS",        "enabled": true},
 	{"id": "cruise",        "label": "CRUISE",        "enabled": true},
 ]
 
@@ -460,7 +461,7 @@ func has_icon_for(id: String) -> bool:
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
 		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts", "wipers", "washer",
 		"commands", "couplers", "tow_ties", "node_grab",
-		"live_repair", "disassemble", "explode",
+		"live_repair", "disassemble", "explode", "faults",
 		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
 		"fc_teleport_car", "fc_set_spawn", "fc_spawn_here", "fc_lift_car", "fc_switch_car", "fc_return_car",
 		"traffic_panel", "world_saves", "world_editor", "instant_replay", "signals_drawer",
@@ -861,6 +862,15 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 				Vector2(p.x - 9, p.y - 6)
 			])
 			draw_polyline(pts, col, sw, true)
+		"faults":
+			# Warning triangle + exclamation mark for vehicle faults / failure scenarios
+			var tri := PackedVector2Array([
+				Vector2(p.x, p.y - 9.5), Vector2(p.x + 9.5, p.y + 7.5),
+				Vector2(p.x - 9.5, p.y + 7.5), Vector2(p.x, p.y - 9.5),
+			])
+			draw_polyline(tri, col, sw, true)
+			draw_line(Vector2(p.x, p.y - 3.5), Vector2(p.x, p.y + 1.8), col, sw + 0.3, true)
+			draw_circle(Vector2(p.x, p.y + 4.8), 1.2, col)
 		"world_editor":
 			# Isometric 3D builder cube + small placement plus badge
 			var hex := PackedVector2Array([

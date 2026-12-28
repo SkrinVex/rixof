@@ -129,6 +129,8 @@ public:
     bool isIgnitionBlocked() const { return m_ignition_blocked; }
     /// Cold-start thermodynamics (block & ambient temp in deg C; electric motors ignore).
     void setThermalState(float blockTempC, float ambientC);
+    void setBatteryCrankFactor(float factor) { m_battery_crank_factor = Ogre::Math::Clamp(factor, 0.0f, 1.0f); }
+    float getBatteryCrankFactor() const { return m_battery_crank_factor; }
     void resetColdStart();
     float getColdFactor() const { return m_cold_factor; }
     float getCrankCough() const { return m_crank_cough; }
@@ -223,6 +225,7 @@ private:
 
     bool  m_contact = false;
     int   m_starter = 0;
+    float m_battery_crank_factor = 1.0f;
     float m_block_temp_c = 82.0f;
     float m_ambient_temp_c = 22.0f;
     float m_cold_factor = 0.0f;

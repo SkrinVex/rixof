@@ -1978,3 +1978,204 @@ func style_tie_row(row: Dictionary, tied: int) -> void:
 		main._style_button(btn, Color(0.88, 0.36, 0.12, 0.98), Color(1.0, 0.46, 0.18, 1.0), 8, 12, 5)
 	else:
 		main._style_button(btn, Color(0.18, 0.25, 0.34, 0.96), Color(0.28, 0.38, 0.50, 1.0), 8, 12, 5)
+
+
+# ==============================================================================
+# VEHICLE FAULTS & FAILURE SCENARIOS DRAWER (Radial Menu -> Physics -> Faults)
+# ==============================================================================
+var _faults_status_lbl: Label = null
+var _faults_btns: Dictionary = {}
+
+func _ensure_faults_panel() -> void:
+	if main.faults_panel != null or main.hud_root == null:
+		return
+	main.faults_panel = PanelContainer.new()
+	main.faults_panel.name = "FaultsPanel"
+	main.faults_panel.visible = false
+	main.faults_panel.anchor_left = 1.0
+	main.faults_panel.anchor_right = 1.0
+	main.faults_panel.anchor_top = 0.0
+	main.faults_panel.anchor_bottom = 0.0
+	main.faults_panel.offset_left = -364.0
+	main.faults_panel.offset_right = -14.0
+	main.faults_panel.offset_top = 66.0
+	main.faults_panel.offset_bottom = 486.0
+	main.faults_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.94), 16, 14, 14, 12, 12))
+	main.hud_root.add_child(main.faults_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	main.faults_panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	vb.add_child(hdr)
+
+	var title := Label.new()
+	RixofUI.bind_loc(title, "FAULTS & SCENARIOS", "ПОЛОМКИ И СЦЕНАРИИ")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_override("font", RixofUI.ui_bold_font())
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	hdr.add_child(title)
+
+	var btn_x := Button.new()
+	btn_x.name = "BtnFaultsClose"
+	btn_x.focus_mode = Control.FOCUS_NONE
+	btn_x.text = "✕"
+	btn_x.custom_minimum_size = Vector2(32, 28)
+	RixofUI.style_button(btn_x, RixofUI.card(0.98), RixofUI.COL_ASPHALT_HOVER, 8, 4, 2, false)
+	btn_x.pressed.connect(func(): main.faults_panel.visible = false)
+	hdr.add_child(btn_x)
+
+	# Live compact telemetry summary line (updated in-place without rebuilding nodes!)
+	var status_card := PanelContainer.new()
+	status_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 10, 10, 10, 7, 7))
+	vb.add_child(status_card)
+
+	_faults_status_lbl = Label.new()
+	_faults_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_faults_status_lbl.add_theme_font_override("font", RixofUI.mono_font())
+	_faults_status_lbl.add_theme_font_size_override("font_size", 11)
+	_faults_status_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	status_card.add_child(_faults_status_lbl)
+
+	main.faults_scroll = ScrollContainer.new()
+	main.faults_scroll.name = "FaultsScroll"
+	main.faults_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.faults_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(main.faults_scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.mouse_filter = Control.MOUSE_FILTER_PASS
+	content.add_theme_constant_override("separation", 8)
+	main.faults_scroll.add_child(content)
+
+	_faults_btns.clear()
+	var sections := [
+		{
+			"en": "BRAKES & ROTORS", "ru": "ТОРМОЗА И ДИСКИ",
+			"items": [
+				["brake_circuit_a", "1 Circuit (50%)", "1 контур (50%)", "warn"],
+				["brake_total_fail", "No Brakes (0%)", "Отказ 0%", "danger"],
+				["brake_warp_discs", "Warp Discs", "Деформ. дисков", "warn"],
+				["brake_crack_discs", "Crack Discs", "Трещина дисков", "danger"],
+				["handbrake_snap", "Snap Handbrake", "Обрыв ручника", "warn"],
+			],
+		},
+		{
+			"en": "BATTERY & ELECTRICS", "ru": "АККУМУЛЯТОР И ЭЛЕКТРИКА",
+			"items": [
+				["battery_low", "Low Battery", "Посадить АКБ", "warn"],
+				["battery_dead", "Kill Battery", "Убить АКБ (КЗ)", "danger"],
+				["battery_jump", "Jump-Start", "Прикурить 100%", "ok"],
+			],
+		},
+		{
+			"en": "ENGINE & DRIVETRAIN", "ru": "ДВИГАТЕЛЬ И ТРАНСМИССИЯ",
+			"items": [
+				["radiator_leak", "Radiator Leak", "Пробить радиатор", "warn"],
+				["engine_overheat", "Overheat Engine", "Перегрев мотора", "danger"],
+				["engine_hydrolock", "Hydrolock", "Гидроудар", "danger"],
+				["clutch_burn", "Burn Clutch", "Сжечь сцепление", "warn"],
+				["fuel_empty", "Drain Fuel", "Слить топливо", "warn"],
+			],
+		},
+		{
+			"en": "TYRES", "ru": "ШИНЫ",
+			"items": [
+				["puncture_fl", "Flat FL", "Прокол ПЛ", "warn"],
+				["puncture_fr", "Flat FR", "Прокол ПП", "warn"],
+				["puncture_rl", "Flat RL", "Прокол ЗЛ", "warn"],
+				["puncture_rr", "Flat RR", "Прокол ЗП", "warn"],
+			],
+		},
+	]
+
+	for sec in sections:
+		var sl := Label.new()
+		RixofUI.bind_loc(sl, str(sec["en"]), str(sec["ru"]))
+		sl.add_theme_font_override("font", RixofUI.ui_bold_font())
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		content.add_child(sl)
+
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_theme_constant_override("h_separation", 6)
+		grid.add_theme_constant_override("v_separation", 6)
+		content.add_child(grid)
+
+		for spec in sec["items"]:
+			var fid := str(spec[0])
+			var b := Button.new()
+			b.name = "BtnFault_" + fid
+			b.focus_mode = Control.FOCUS_NONE
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.custom_minimum_size = Vector2(0, 34)
+			b.add_theme_font_size_override("font_size", 11)
+			RixofUI.bind_loc(b, str(spec[1]), str(spec[2]))
+			var tone := str(spec[3])
+			var bg := RixofUI.card(0.98)
+			var hov := RixofUI.COL_ASPHALT_HOVER
+			if tone == "danger":
+				bg = Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.18)
+				hov = Color(RixofUI.COL_RED.r, RixofUI.COL_RED.g, RixofUI.COL_RED.b, 0.34)
+			elif tone == "ok":
+				bg = Color(0.14, 0.42, 0.28, 0.72)
+				hov = Color(0.18, 0.54, 0.36, 0.92)
+			RixofUI.style_button(b, bg, hov, 10, 8, 5, false)
+			if tone == "danger":
+				b.add_theme_color_override("font_color", Color(1.0, 0.58, 0.54))
+			var cap_id := fid
+			b.pressed.connect(func():
+				if main.sim_node != null and main.sim_node.has_method("trigger_vehicle_fault"):
+					main.sim_node.trigger_vehicle_fault(cap_id)
+					main._update_road_headlights()
+					main._refresh_vehicle_panel()
+					_refresh_faults_panel()
+			)
+			grid.add_child(b)
+			_faults_btns[fid] = b
+
+	var btn_repair := Button.new()
+	btn_repair.name = "BtnFault_repair_all"
+	btn_repair.focus_mode = Control.FOCUS_NONE
+	btn_repair.custom_minimum_size = Vector2(0, 38)
+	btn_repair.add_theme_font_size_override("font_size", 12)
+	RixofUI.bind_loc(btn_repair, "REPAIR ALL SYSTEMS", "ПОЧИНИТЬ ВСЕ СИСТЕМЫ")
+	RixofUI.style_accent_button(btn_repair, 12, 14, 6)
+	btn_repair.pressed.connect(func():
+		if main.sim_node != null and main.sim_node.has_method("trigger_vehicle_fault"):
+			main.sim_node.trigger_vehicle_fault("repair_all")
+			main._update_road_headlights()
+			main._refresh_vehicle_panel()
+			_refresh_faults_panel()
+			main._show_hud_toast(Loc.t("All vehicle systems repaired", "Все системы автомобиля восстановлены"), 2.2)
+	)
+	vb.add_child(btn_repair)
+
+
+func _refresh_faults_panel() -> void:
+	if main.faults_panel == null or _faults_status_lbl == null or main.sim_node == null:
+		return
+	var t: Dictionary = main.sim_node.get_telemetry_dict()
+	var pa := roundi(float(t.get("brake_circuit_pressure_a", 1.0)) * 100.0)
+	var pb := roundi(float(t.get("brake_circuit_pressure_b", 1.0)) * 100.0)
+	var warp := roundi(float(t.get("max_disc_warp", 0.0)) * 100.0)
+	var crk := bool(t.get("any_disc_cracked", false))
+	var bv := float(t.get("battery_voltage", 12.6))
+	var bc := roundi(float(t.get("battery_charge", 1.0)) * 100.0)
+	var bdead := bool(t.get("battery_dead", false))
+	var hb_snap := bool(t.get("handbrake_snapped", false))
+	var disc_s := Loc.t("CRACKED", "ТРЕЩИНА") if crk else ("%d%%" % warp if warp > 0 else "OK")
+	var bat_s := Loc.t("DEAD", "МЁРТВ") if bdead else ("%.1fV · %d%%" % [bv, bc])
+	var hb_s := (" · " + Loc.t("HB: OFF", "Ручн: ОБРЫВ")) if hb_snap else ""
+	_faults_status_lbl.text = "%s: A %d%% / B %d%% · %s: %s%s\n%s: %s · %s: %d°C" % [
+		Loc.t("Brakes", "Тормоза"), pa, pb,
+		Loc.t("Discs", "Диски"), disc_s, hb_s,
+		Loc.t("Battery", "АКБ"), bat_s,
+		Loc.t("Eng", "ДВС"), roundi(float(t.get("engine_temp_c", 82.0))),
+	]

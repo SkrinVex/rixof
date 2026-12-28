@@ -52,6 +52,7 @@ void Actor::SoftReset()
     ResetTyreThermals();
     ResetBrakeHydraulics();
     ResetClutchThermals();
+    ResetBattery();
     m_crush_time = 0.0f;
     m_crush_strain.clear();
     WakeParked();
@@ -874,19 +875,70 @@ void Actor::ResetBrakeThermals()
         ar_wheels[i].wh_brake_temp_c = ambC;
         ar_wheels[i].wh_brake_steam = 0.0f;
         ar_wheels[i].wh_brake_power_acc = 0.0f;
+        ar_wheels[i].wh_disc_warp = 0.0f;
+        ar_wheels[i].wh_disc_cracked = false;
     }
+    ar_disc_warp_notified = false;
+    ar_disc_crack_notified = false;
 }
 
 float Actor::GetBrakeFadeFactor(int wheelIdx) const
 {
     if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
         return 1.0f;
-    const float t = ar_wheels[wheelIdx].wh_brake_temp_c;
+    const auto& wh = ar_wheels[wheelIdx];
+    if (wh.wh_disc_cracked)
+        return 0.04f;
+    const float t = wh.wh_brake_temp_c;
     // Below 360 C street/sport pads keep 100% bite; above 360 C pad outgassing fades braking smoothly down to 42%.
-    if (t <= 360.0f)
+    float fade = 1.0f;
+    if (t > 360.0f)
+    {
+        const float u = Math::Clamp((t - 360.0f) / 420.0f, 0.0f, 1.0f);
+        fade = 1.0f - 0.58f * u * (0.45f + 0.55f * u);
+    }
+    // Irreversible thermal disc warping also degrades usable pad contact area
+    if (wh.wh_disc_warp > 0.05f)
+        fade *= (1.0f - 0.34f * wh.wh_disc_warp);
+    return Math::Clamp(fade, 0.04f, 1.0f);
+}
+
+float Actor::GetWheelBrakeDiscFactor(int wheelIdx) const
+{
+    if (wheelIdx < 0 || wheelIdx >= ar_num_wheels)
         return 1.0f;
-    const float u = Math::Clamp((t - 360.0f) / 420.0f, 0.0f, 1.0f);
-    return 1.0f - 0.58f * u * (0.45f + 0.55f * u);
+    const auto& wh = ar_wheels[wheelIdx];
+    if (wh.wh_disc_cracked)
+        return 0.04f;
+    float f = GetBrakeFadeFactor(wheelIdx);
+    // Warped rotor causes unmistakable twice-per-revolution braking pulsation (pedal/wheel shudder!)
+    if (wh.wh_disc_warp > 0.05f)
+    {
+        const float pulse = 1.0f - 0.38f * wh.wh_disc_warp * (0.5f + 0.5f * std::sin(wh.wh_net_rp * 2.0f));
+        f *= Math::Clamp(pulse, 0.35f, 1.0f);
+    }
+    return Math::Clamp(f, 0.04f, 1.0f);
+}
+
+float Actor::GetMaxDiscWarp() const
+{
+    float m = 0.0f;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_disc_warp > m)
+            m = ar_wheels[i].wh_disc_warp;
+    }
+    return m;
+}
+
+bool Actor::HasCrackedDisc() const
+{
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        if (!ar_wheels[i].wh_is_detached && ar_wheels[i].wh_disc_cracked)
+            return true;
+    }
+    return false;
 }
 
 float Actor::GetMaxBrakeTempC() const
@@ -1006,8 +1058,41 @@ void Actor::UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool has
         const float airCoolRate = 0.014f + 0.0034f * std::min(speedMs, 45.0f) + radBoost;
         const float waterCoolRate = quench * 0.58f;
         const float rate = (deltaT > 0.0f) ? (airCoolRate + waterCoolRate) : 0.05f;
+        const float prevTempC = wh.wh_brake_temp_c;
         const float dT_cool = deltaT * (1.0f - std::exp(-rate * dtUpdate));
         wh.wh_brake_temp_c = Math::Clamp(wh.wh_brake_temp_c + dT_heat - dT_cool, ambC, 850.0f);
+
+        // Irreversible brake rotor warping & cracking:
+        // 1) Prolonged extreme overheat (>560 C) softens & distorts cast-iron/steel rotor slowly.
+        // 2) Thermal quench shock: plunging glowing rotors (>420 C) into puddles, water, or deep snow warps rapidly!
+        // 3) Extreme warp (>=0.92) under continued red-hot stress or cold-water quench cracks/shatters the disc!
+        if (wh.wh_braking != WheelBraking::NONE)
+        {
+            float warpAdd = 0.0f;
+            if (prevTempC > 560.0f)
+                warpAdd += dtUpdate * 0.022f * Math::Clamp((prevTempC - 560.0f) / 220.0f, 0.0f, 1.3f);
+            if (prevTempC > 420.0f && quench > 0.18f)
+                warpAdd += dtUpdate * 0.24f * quench * Math::Clamp((prevTempC - 420.0f) / 250.0f, 0.0f, 1.4f);
+            if (warpAdd > 0.0f)
+            {
+                wh.wh_disc_warp = Math::Clamp(wh.wh_disc_warp + warpAdd, 0.0f, 1.0f);
+                if (wh.wh_disc_warp >= 0.35f && !ar_disc_warp_notified)
+                {
+                    ar_disc_warp_notified = true;
+                    if (ar_brake_fail_event == 0) ar_brake_fail_event = 4; // disc warped
+                }
+                if (wh.wh_disc_warp >= 0.92f && !wh.wh_disc_cracked && (prevTempC > 640.0f || quench > 0.35f))
+                {
+                    wh.wh_disc_cracked = true;
+                    wh.wh_disc_warp = 1.0f;
+                    if (!ar_disc_crack_notified)
+                    {
+                        ar_disc_crack_notified = true;
+                        ar_brake_fail_event = 5; // disc cracked / brake lost on wheel
+                    }
+                }
+            }
+        }
 
         const float targetSteam = (quench > 0.02f && wh.wh_brake_temp_c > 115.0f)
             ? Math::Clamp((wh.wh_brake_temp_c - 115.0f) / 260.0f, 0.0f, 1.0f) * Math::Clamp(quench * 1.45f, 0.0f, 1.0f)
@@ -1308,8 +1393,69 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
     }
 }
 
+void Actor::AssignBrakeCircuits()
+{
+    if (ar_num_wheels <= 0 || !ar_nodes)
+        return;
+    if (ar_num_wheels <= 2)
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+            ar_wheels[i].wh_brake_circuit = static_cast<uint8_t>(i & 1);
+        return;
+    }
+    // Classify wheels into authentic diagonal dual circuits (0 = FL+RR, 1 = FR+RL)
+    Vector3 fwd = GetDirection();
+    if (fwd.squaredLength() < 1e-4f) fwd = Vector3(-1, 0, 0);
+    fwd.normalise();
+    Vector3 up = GetUp();
+    if (up.squaredLength() < 1e-4f) up = Vector3::UNIT_Y;
+    up.normalise();
+    Vector3 right = fwd.crossProduct(up);
+    if (right.squaredLength() < 1e-4f) right = Vector3::UNIT_Z;
+    right.normalise();
+
+    Vector3 avgHub = Vector3::ZERO;
+    int validCnt = 0;
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        const auto& wh = ar_wheels[i];
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+        {
+            avgHub += 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+            validCnt++;
+        }
+    }
+    if (validCnt > 0) avgHub /= static_cast<float>(validCnt);
+
+    for (int i = 0; i < ar_num_wheels; ++i)
+    {
+        const auto& wh = ar_wheels[i];
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+        {
+            const Vector3 rel = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - avgHub;
+            const bool isFront = (rel.dotProduct(fwd) >= 0.0f);
+            const bool isRight = (rel.dotProduct(right) >= 0.0f);
+            // Diagonal split: Circuit 0 = FL + RR (isFront != isRight), Circuit 1 = FR + RL (isFront == isRight)
+            ar_wheels[i].wh_brake_circuit = (isFront != isRight) ? 0 : 1;
+        }
+        else
+        {
+            ar_wheels[i].wh_brake_circuit = static_cast<uint8_t>(i & 1);
+        }
+    }
+}
+
 void Actor::ResetBrakeHydraulics()
 {
+    for (int c = 0; c < 2; ++c)
+    {
+        ar_brake_circuit_damage[c] = 0.0f;
+        ar_brake_circuit_fluid[c] = 1.0f;
+        ar_brake_circuit_pressure[c] = 1.0f;
+        ar_brake_circuit_leak_wheel[c] = -1;
+        ar_brake_circuit_empty_notified[c] = false;
+    }
+    ar_handbrake_cable_snapped = false;
     ar_brake_line_damage = 0.0f;
     ar_brake_fluid_level = 1.0f;
     ar_brake_line_pressure = 1.0f;
@@ -1317,32 +1463,49 @@ void Actor::ResetBrakeHydraulics()
     ar_brake_fail_event = 0;
     ar_brake_leak_notified = false;
     ar_brake_empty_notified = false;
+    AssignBrakeCircuits();
 }
 
-float Actor::GetBrakeHydraulicFactor() const
+float Actor::GetBrakeHydraulicFactor(int wheelIdx) const
 {
-    // Combines hydraulic fluid/rupture pressure, extreme-heat vapor lock (>560 C),
-    // and sub-zero fluid stiffness. Handbrake remains mechanical (separate from this factor).
-    float f = Math::Clamp(ar_brake_line_pressure, 0.12f, 1.0f);
-    const float maxT = GetMaxBrakeTempC();
-    if (maxT > 560.0f)
+    // True dual-circuit hydraulics: an emptied circuit drops all the way to 0.0f (zero pedal braking on that circuit!).
+    // If ONE circuit fails, the intact diagonal still delivers 100% on its 2 wheels (~50% overall + pull).
+    // If BOTH circuits fail, foot brake hits 0.0% — leaving only mechanical handbrake & engine braking!
+    float f = 1.0f;
+    float refTemp = GetMaxBrakeTempC();
+    if (wheelIdx >= 0 && wheelIdx < ar_num_wheels)
     {
-        const float boil = Math::Clamp((maxT - 560.0f) / 140.0f, 0.0f, 1.0f);
-        f *= (1.0f - 0.42f * boil);
+        const uint8_t c = (ar_wheels[wheelIdx].wh_brake_circuit < 2) ? ar_wheels[wheelIdx].wh_brake_circuit : 0;
+        f = Math::Clamp(ar_brake_circuit_pressure[c], 0.0f, 1.0f);
+        refTemp = ar_wheels[wheelIdx].wh_brake_temp_c;
     }
-    if (ar_ambient_temp_c < -15.0f && maxT < 5.0f)
+    else
+    {
+        f = Math::Clamp(0.5f * (ar_brake_circuit_pressure[0] + ar_brake_circuit_pressure[1]), 0.0f, 1.0f);
+    }
+    if (f <= 0.001f)
+        return 0.0f;
+    if (refTemp > 560.0f)
+    {
+        const float boil = Math::Clamp((refTemp - 560.0f) / 160.0f, 0.0f, 1.0f);
+        f *= (1.0f - 0.52f * boil);
+    }
+    if (ar_ambient_temp_c < -15.0f && refTemp < 5.0f)
     {
         const float chill = Math::Clamp((-15.0f - ar_ambient_temp_c) / 25.0f, 0.0f, 1.0f);
         f *= (1.0f - 0.08f * chill);
     }
-    return Math::Clamp(f, 0.10f, 1.0f);
+    return Math::Clamp(f, 0.0f, 1.0f);
 }
 
-Ogre::Vector3 Actor::GetBrakeLeakPosition() const
+Ogre::Vector3 Actor::GetBrakeLeakPosition(int circuit) const
 {
-    if (ar_brake_leak_wheel >= 0 && ar_brake_leak_wheel < ar_num_wheels)
+    int lw = ar_brake_leak_wheel;
+    if (circuit == 0 || circuit == 1)
+        lw = ar_brake_circuit_leak_wheel[circuit];
+    if (lw >= 0 && lw < ar_num_wheels)
     {
-        const auto& wh = ar_wheels[ar_brake_leak_wheel];
+        const auto& wh = ar_wheels[lw];
         if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
             return 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - Ogre::Vector3(0.0f, 0.12f, 0.0f);
     }
@@ -1354,35 +1517,27 @@ void Actor::UpdateBrakeHydraulics(float dtUpdate)
     if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || dtUpdate <= 0.0f)
         return;
 
-    // 1. Detect hydraulic line rupture from detached braked wheels, deformed wheel-hub beams, or severe front/underhood crush.
-    int detachedBraked = 0;
-    int firstDetached = -1;
+    // 1. Detect per-circuit hydraulic line rupture from detached braked wheels, deformed wheel-hub beams, or frontal master-cylinder crush.
     for (int i = 0; i < ar_num_wheels; ++i)
     {
         if (ar_wheels[i].wh_is_detached && ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
-            detachedBraked++;
-            if (firstDetached < 0) firstDetached = i;
+            const uint8_t c = (ar_wheels[i].wh_brake_circuit < 2) ? ar_wheels[i].wh_brake_circuit : 0;
+            ar_brake_circuit_damage[c] = std::max(ar_brake_circuit_damage[c], 0.92f);
+            if (ar_brake_circuit_leak_wheel[c] < 0) ar_brake_circuit_leak_wheel[c] = i;
         }
-    }
-    if (detachedBraked >= 2)
-    {
-        ar_brake_line_damage = 1.0f;
-        if (ar_brake_leak_wheel < 0) ar_brake_leak_wheel = firstDetached;
-    }
-    else if (detachedBraked == 1)
-    {
-        ar_brake_line_damage = std::max(ar_brake_line_damage, 0.72f);
-        if (ar_brake_leak_wheel < 0) ar_brake_leak_wheel = firstDetached;
     }
 
     // Check physical beam damage on braked wheel hubs (brake hose/caliper line crush during hard impacts!)
-    if (!m_lite.active && ar_beams && ar_num_beams > 0 && ar_brake_line_damage < 0.85f)
+    if (!m_lite.active && ar_beams && ar_num_beams > 0)
     {
         for (int i = 0; i < ar_num_wheels; ++i)
         {
             const auto& wh = ar_wheels[i];
             if (wh.wh_braking == WheelBraking::NONE || !wh.wh_axis_node_0 || !wh.wh_axis_node_1)
+                continue;
+            const uint8_t c = (wh.wh_brake_circuit < 2) ? wh.wh_brake_circuit : 0;
+            if (ar_brake_circuit_damage[c] >= 0.85f)
                 continue;
             const int n0 = wh.wh_axis_node_0->pos;
             const int n1 = wh.wh_axis_node_1->pos;
@@ -1405,16 +1560,16 @@ void Actor::UpdateBrakeHydraulics(float dtUpdate)
             if (hubScore > 0.24f)
             {
                 const float wheelLineDmg = Math::Clamp((hubScore - 0.18f) * 1.15f, 0.22f, 0.90f);
-                if (wheelLineDmg > ar_brake_line_damage)
+                if (wheelLineDmg > ar_brake_circuit_damage[c])
                 {
-                    ar_brake_line_damage = wheelLineDmg;
-                    ar_brake_leak_wheel = i;
+                    ar_brake_circuit_damage[c] = wheelLineDmg;
+                    ar_brake_circuit_leak_wheel[c] = i;
                 }
             }
         }
     }
 
-    // Severe frontal/engine-bay crush can rupture the master cylinder or front hardlines.
+    // Severe frontal/engine-bay crush can rupture the master cylinder / ABS pump / front hardlines.
     const float radOver = (ar_radiator_damage > 0.11f)
         ? Math::Clamp((ar_radiator_damage - 0.08f) * 2.8f, 0.0f, 1.0f)
         : 0.0f;
@@ -1425,41 +1580,449 @@ void Actor::UpdateBrakeHydraulics(float dtUpdate)
         ? Math::Clamp((m_lite.dmgFront - 0.26f) * 1.8f, 0.0f, 1.0f)
         : 0.0f;
     const float crushDmg = std::max(std::max(radOver, engOver), liteFront) * 0.92f;
-    if (crushDmg > ar_brake_line_damage)
-        ar_brake_line_damage = crushDmg;
+    if (crushDmg > 0.12f)
+    {
+        ar_brake_circuit_damage[0] = std::max(ar_brake_circuit_damage[0], crushDmg);
+        // Heavy frontal impact (>0.45) breaches master cylinder / both circuits -> risk of total 0% brake loss!
+        if (crushDmg > 0.45f)
+            ar_brake_circuit_damage[1] = std::max(ar_brake_circuit_damage[1], Math::Clamp((crushDmg - 0.35f) * 1.55f, 0.0f, 1.0f));
+    }
 
-    // 2. Drain reservoir: cold sub-zero air thickens brake fluid (slower leak), while pumping the brake pedal
-    // under rupture forces fluid out rapidly until the pedal goes soft!
+    // 2. Drain each ruptured circuit independently (cold air thickens fluid; pumping pedal forces fluid out fast!)
     const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
     const float coldVisc = (ambC < -5.0f)
         ? (1.0f - 0.35f * Math::Clamp((-5.0f - ambC) / 30.0f, 0.0f, 1.0f))
         : 1.0f;
 
-    if (ar_brake_line_damage > 0.12f)
+    for (int c = 0; c < 2; ++c)
     {
-        if (!ar_brake_leak_notified)
+        if (ar_brake_circuit_damage[c] > 0.12f)
         {
-            ar_brake_leak_notified = true;
-            ar_brake_fail_event = 1;
+            if (!ar_brake_leak_notified)
+            {
+                ar_brake_leak_notified = true;
+                if (ar_brake_fail_event == 0) ar_brake_fail_event = 1;
+            }
+            if (ar_brake_circuit_fluid[c] > 0.0f)
+            {
+                const float passiveDrip = 0.012f * ar_brake_circuit_damage[c];
+                const float pedalPump = 0.28f * ar_brake_circuit_damage[c] * Math::Clamp(ar_brake, 0.0f, 1.0f);
+                ar_brake_circuit_fluid[c] = std::max(0.0f, ar_brake_circuit_fluid[c] - (passiveDrip + pedalPump) * coldVisc * dtUpdate);
+            }
         }
-        if (ar_brake_fluid_level > 0.0f)
+        // True zero floor: an empty circuit drops all the way to 0.00 pressure!
+        const float targetP = (ar_brake_circuit_fluid[c] <= 0.005f)
+            ? 0.0f
+            : Math::Clamp(std::pow(ar_brake_circuit_fluid[c], 0.72f) * (1.0f - 0.42f * ar_brake_circuit_damage[c]), 0.0f, 1.0f);
+        ar_brake_circuit_pressure[c] += (targetP - ar_brake_circuit_pressure[c]) * (1.0f - std::exp(-6.0f * dtUpdate));
+        if (ar_brake_circuit_pressure[c] < 0.008f && targetP <= 0.001f)
+            ar_brake_circuit_pressure[c] = 0.0f;
+
+        if (ar_brake_circuit_fluid[c] <= 0.03f && ar_brake_circuit_damage[c] > 0.12f && !ar_brake_circuit_empty_notified[c])
         {
-            const float passiveDrip = 0.008f * ar_brake_line_damage;
-            const float pedalPump = 0.155f * ar_brake_line_damage * Math::Clamp(ar_brake, 0.0f, 1.0f);
-            ar_brake_fluid_level = std::max(0.0f, ar_brake_fluid_level - (passiveDrip + pedalPump) * coldVisc * dtUpdate);
+            ar_brake_circuit_empty_notified[c] = true;
+            const bool bothEmpty = (ar_brake_circuit_fluid[0] <= 0.03f && ar_brake_circuit_fluid[1] <= 0.03f);
+            if (bothEmpty)
+            {
+                ar_brake_empty_notified = true;
+                ar_brake_fail_event = 2; // total foot brake failure (0%)
+            }
+            else if (ar_brake_fail_event == 0)
+            {
+                ar_brake_fail_event = 3; // single circuit lost (~50% braking left)
+            }
         }
     }
 
-    // 3. Compute effective foot-brake hydraulic pressure (0.12 emergency residual when empty; handbrake stays 100%).
-    const float targetP = Math::Clamp(
-        0.12f + 0.88f * std::pow(ar_brake_fluid_level, 0.72f) * (1.0f - 0.36f * ar_brake_line_damage),
-        0.12f, 1.0f);
-    ar_brake_line_pressure += (targetP - ar_brake_line_pressure) * (1.0f - std::exp(-5.0f * dtUpdate));
-    if (ar_brake_fluid_level <= 0.03f && ar_brake_line_damage > 0.12f && !ar_brake_empty_notified)
+    // 3. Mirror aggregates for backward-compatible HUD/telemetry
+    ar_brake_line_damage = std::max(ar_brake_circuit_damage[0], ar_brake_circuit_damage[1]);
+    ar_brake_fluid_level = 0.5f * (ar_brake_circuit_fluid[0] + ar_brake_circuit_fluid[1]);
+    ar_brake_line_pressure = 0.5f * (ar_brake_circuit_pressure[0] + ar_brake_circuit_pressure[1]);
+    ar_brake_leak_wheel = (ar_brake_circuit_damage[0] >= ar_brake_circuit_damage[1])
+        ? ar_brake_circuit_leak_wheel[0]
+        : ar_brake_circuit_leak_wheel[1];
+}
+
+void Actor::ResetBattery()
+{
+    ar_battery_charge = 1.0f;
+    ar_battery_health = 1.0f;
+    ar_battery_dead = false;
+    ar_battery_low_notified = false;
+    ar_battery_dead_notified = false;
+    ar_battery_event = 0;
+    if (ar_engine)
+        ar_engine->setBatteryCrankFactor(1.0f);
+}
+
+float Actor::GetBatteryVoltage() const
+{
+    if (ar_battery_dead || ar_battery_health <= 0.05f)
     {
+        if (ar_engine && ar_engine->isRunning() && ar_engine_damage < 0.85f)
+            return 13.6f * (1.0f - 0.3f * ar_engine_damage);
+        return 0.0f;
+    }
+    if (ar_engine && ar_engine->isRunning() && ar_engine_damage < 0.78f)
+    {
+        const float rpmFrac = Math::Clamp(ar_engine->getRPM() / std::max(1.0f, ar_engine->getIdleRPM()), 0.5f, 1.3f);
+        return Math::Clamp(13.2f + 1.1f * Math::Clamp(rpmFrac, 0.5f, 1.0f) - 0.8f * ar_engine_damage, 12.2f, 14.4f);
+    }
+    // Resting 12V lead-acid voltage curve (10.4V deeply discharged .. 12.7V full)
+    float v = 10.4f + 2.3f * Math::Clamp(ar_battery_charge, 0.0f, 1.0f);
+    if (ar_engine && ar_engine->isStarterActive())
+        v -= 1.8f + 1.1f * (1.0f - ar_battery_charge);
+    return Math::Clamp(v, 0.0f, 14.5f);
+}
+
+float Actor::GetBatteryCrankFactor() const
+{
+    if (ar_battery_dead || ar_battery_charge <= 0.03f || ar_battery_health <= 0.08f)
+        return 0.0f;
+    // Cold sub-zero temperatures reduce chemical CCA cranking output authentically
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float coldMul = (ambC < -5.0f)
+        ? (1.0f - 0.38f * Math::Clamp((-5.0f - ambC) / 35.0f, 0.0f, 1.0f))
+        : 1.0f;
+    const float socMul = Math::Clamp(0.28f + 0.72f * std::pow(ar_battery_charge, 0.72f), 0.15f, 1.0f);
+    return Math::Clamp(socMul * ar_battery_health * coldMul, 0.0f, 1.0f);
+}
+
+float Actor::GetLightVoltageScale() const
+{
+    if (!HasLightPower())
+        return 0.0f;
+    if (!ar_engine)
+        return 1.0f;
+    if (ar_engine->isRunning() && ar_engine_damage < 0.80f)
+        return 1.0f;
+    float s = Math::Clamp(0.40f + 0.60f * std::pow(ar_battery_charge, 0.65f), 0.35f, 1.0f);
+    if (ar_engine->isStarterActive())
+        s *= 0.62f; // classic headlight dim while starter cranks!
+    return s;
+}
+
+void Actor::UpdateBattery(float dtUpdate)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || !ar_engine || dtUpdate <= 0.0f)
+        return;
+
+    const bool running = ar_engine->isRunning();
+    const bool contact = ar_engine->hasContact();
+    const bool cranking = ar_engine->isStarterActive();
+    const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    const float coldDrainMul = (ambC < 0.0f)
+        ? (1.0f + 0.75f * Math::Clamp(-ambC / 35.0f, 0.0f, 1.0f))
+        : 1.0f;
+
+    // 1. Water submersion short-circuit when engine bay / battery goes underwater
+    const float bayWater = GetWaterDepthAt(GetEngineBayPosition());
+    if (bayWater > 0.16f && !ar_battery_dead)
+    {
+        const float sub = Math::Clamp((bayWater - 0.16f) / 0.45f, 0.25f, 1.5f);
+        ar_battery_charge = std::max(0.0f, ar_battery_charge - 0.22f * sub * dtUpdate);
+        ar_battery_health = std::max(0.0f, ar_battery_health - 0.14f * sub * dtUpdate);
+        if ((ar_battery_charge <= 0.04f || ar_battery_health <= 0.10f) && !ar_battery_dead_notified)
+        {
+            ar_battery_dead = true;
+            ar_battery_dead_notified = true;
+            ar_battery_event = 3; // water short!
+        }
+    }
+
+    // 2. Severe frontal engine-bay smash can crack battery / sever terminal
+    const float frontSmash = std::max(std::max(ar_radiator_damage, ar_engine_damage), m_lite.active ? m_lite.dmgFront : 0.0f);
+    if (frontSmash > 0.66f)
+    {
+        const float targetHealth = Math::Clamp(1.0f - (frontSmash - 0.62f) * 3.0f, 0.0f, 1.0f);
+        if (targetHealth < ar_battery_health)
+            ar_battery_health = targetHealth;
+        if (ar_battery_charge > ar_battery_health)
+            ar_battery_charge = ar_battery_health;
+    }
+
+    // 3. Normal electrical load vs alternator charging
+    if (!ar_battery_dead)
+    {
+        if (running)
+        {
+            // Alternator charges battery while engine runs (weakened if front/engine belt heavily damaged)
+            if (ar_engine_damage < 0.75f && ar_battery_charge < ar_battery_health)
+            {
+                const float rpmFrac = Math::Clamp(ar_engine->getRPM() / std::max(1.0f, ar_engine->getIdleRPM()), 0.5f, 2.2f);
+                const float altRate = (0.022f + 0.025f * std::min(rpmFrac, 1.8f)) * (1.0f - 0.65f * ar_engine_damage);
+                ar_battery_charge = std::min(ar_battery_health, ar_battery_charge + altRate * dtUpdate);
+            }
+        }
+        else
+        {
+            float drain = 0.0f;
+            if (cranking)
+                drain += 0.036f * coldDrainMul; // ~16-28s of sustained cranking drains battery
+            if (contact)
+            {
+                drain += 0.0005f; // ignition/ECU parasitic draw
+                if (ar_headlight_mode >= 2) drain += 0.0042f;
+                else if (ar_headlight_mode == 1 || ar_headlights_on) drain += 0.0026f;
+                if (ar_fog_lights_on) drain += 0.0014f;
+                if (ar_beacons_on) drain += 0.0014f;
+                if (ar_blinker_mode != 0) drain += 0.0006f;
+            }
+            if (drain > 0.0f)
+                ar_battery_charge = std::max(0.0f, ar_battery_charge - drain * dtUpdate);
+        }
+
+        if (ar_battery_charge <= 0.22f && !ar_battery_low_notified)
+        {
+            ar_battery_low_notified = true;
+            if (ar_battery_event == 0) ar_battery_event = 1; // low battery
+        }
+        else if (ar_battery_charge > 0.35f)
+        {
+            ar_battery_low_notified = false;
+        }
+
+        if (ar_battery_charge <= 0.03f || ar_battery_health <= 0.08f)
+        {
+            ar_battery_dead = true;
+            if (!ar_battery_dead_notified)
+            {
+                ar_battery_dead_notified = true;
+                if (ar_battery_event == 0) ar_battery_event = 2; // battery dead
+            }
+        }
+    }
+
+    ar_engine->setBatteryCrankFactor(GetBatteryCrankFactor());
+    if (ar_battery_dead && !running && ar_engine->isStarterActive())
+        ar_engine->setStarter(false);
+}
+
+bool Actor::TriggerFault(const std::string& faultId)
+{
+    if (faultId == "repair_all")
+    {
+        ar_engine_damage = 0.0f;
+        ar_radiator_damage = 0.0f;
+        ar_fuel_tank_damage = 0.0f;
+        ar_oil_level = 1.0f;
+        ar_coolant_level = 1.0f;
+        ar_fuel_level = 1.0f;
+        ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+        ar_residual_heat = 0.0f;
+        ar_coolant_leak_flow = 0.0f;
+        ar_thermal_wear = 0.0f;
+        ar_oil_seize_progress = 0.0f;
+        ar_oil_pressure_low = false;
+        ar_engine_seized = false;
+        ar_fire_intensity = 0.0f;
+        ar_fire_risk = 0.0f;
+        ar_fuel_tank_heat = 0.0f;
+        ar_fire_zone = 0;
+        ar_exploded = false;
+        ResetFloodState();
+        ResetBrakeThermals();
+        ResetBrakeHydraulics();
+        ResetClutchThermals();
+        ResetTyreThermals();
+        ResetBattery();
+        for (size_t i = 0; i < ar_wheel_punctured.size(); ++i)
+        {
+            ar_wheel_punctured[i] = false;
+            if (i < ar_wheel_shredded.size()) ar_wheel_shredded[i] = false;
+            if (i < ar_wheel_deflation.size()) ar_wheel_deflation[i] = 0.0f;
+        }
+        if (ar_engine)
+        {
+            ar_engine->setDamagePowerScale(1.0f);
+            ar_engine->setEngineDestroyed(false);
+            ar_engine->setIgnitionBlocked(false);
+            ar_engine->setBatteryCrankFactor(1.0f);
+        }
+        return true;
+    }
+
+    auto findCornerWheel = [&](bool wantFront, bool wantRight) -> int {
+        if (ar_num_wheels <= 0 || !ar_nodes) return -1;
+        Vector3 fwd = GetDirection();
+        if (fwd.squaredLength() < 1e-4f) fwd = Vector3(-1, 0, 0);
+        fwd.normalise();
+        Vector3 up = GetUp();
+        if (up.squaredLength() < 1e-4f) up = Vector3::UNIT_Y;
+        up.normalise();
+        Vector3 right = fwd.crossProduct(up);
+        if (right.squaredLength() < 1e-4f) right = Vector3::UNIT_Z;
+        right.normalise();
+        Vector3 avgHub = Vector3::ZERO;
+        int cnt = 0;
+        for (int i = 0; i < ar_num_wheels; ++i)
+            if (ar_wheels[i].wh_axis_node_0 && ar_wheels[i].wh_axis_node_1)
+                { avgHub += 0.5f * (ar_wheels[i].wh_axis_node_0->AbsPosition + ar_wheels[i].wh_axis_node_1->AbsPosition); cnt++; }
+        if (cnt > 0) avgHub /= static_cast<float>(cnt);
+        int best = -1;
+        float bestScore = -1e9f;
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            if (ar_wheels[i].wh_is_detached || !ar_wheels[i].wh_axis_node_0 || !ar_wheels[i].wh_axis_node_1) continue;
+            const Vector3 rel = 0.5f * (ar_wheels[i].wh_axis_node_0->AbsPosition + ar_wheels[i].wh_axis_node_1->AbsPosition) - avgHub;
+            const float score = (wantFront ? 1.0f : -1.0f) * rel.dotProduct(fwd) + (wantRight ? 1.0f : -1.0f) * rel.dotProduct(right);
+            if (score > bestScore) { bestScore = score; best = i; }
+        }
+        return best;
+    };
+
+    if (faultId == "brake_circuit_a")
+    {
+        AssignBrakeCircuits();
+        ar_brake_circuit_damage[0] = 1.0f;
+        ar_brake_circuit_fluid[0] = 0.0f;
+        ar_brake_circuit_pressure[0] = 0.0f;
+        ar_brake_circuit_empty_notified[0] = true;
+        ar_brake_leak_notified = true;
+        ar_brake_circuit_leak_wheel[0] = findCornerWheel(true, false);
+        ar_brake_line_damage = std::max(ar_brake_circuit_damage[0], ar_brake_circuit_damage[1]);
+        ar_brake_fluid_level = 0.5f * (ar_brake_circuit_fluid[0] + ar_brake_circuit_fluid[1]);
+        ar_brake_line_pressure = 0.5f * (ar_brake_circuit_pressure[0] + ar_brake_circuit_pressure[1]);
+        ar_brake_fail_event = 3;
+        return true;
+    }
+    if (faultId == "brake_total_fail")
+    {
+        AssignBrakeCircuits();
+        for (int c = 0; c < 2; ++c)
+        {
+            ar_brake_circuit_damage[c] = 1.0f;
+            ar_brake_circuit_fluid[c] = 0.0f;
+            ar_brake_circuit_pressure[c] = 0.0f;
+            ar_brake_circuit_empty_notified[c] = true;
+        }
+        ar_brake_circuit_leak_wheel[0] = findCornerWheel(true, false);
+        ar_brake_circuit_leak_wheel[1] = findCornerWheel(true, true);
+        ar_brake_line_damage = 1.0f;
+        ar_brake_fluid_level = 0.0f;
+        ar_brake_line_pressure = 0.0f;
+        ar_brake_leak_notified = true;
         ar_brake_empty_notified = true;
         ar_brake_fail_event = 2;
+        return true;
     }
+    if (faultId == "brake_warp_discs")
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            if (ar_wheels[i].wh_braking == WheelBraking::NONE) continue;
+            ar_wheels[i].wh_brake_temp_c = std::max(ar_wheels[i].wh_brake_temp_c, 640.0f);
+            ar_wheels[i].wh_disc_warp = 0.88f;
+        }
+        ar_disc_warp_notified = true;
+        ar_brake_fail_event = 4;
+        return true;
+    }
+    if (faultId == "brake_crack_discs")
+    {
+        for (int i = 0; i < ar_num_wheels; ++i)
+        {
+            if (ar_wheels[i].wh_braking == WheelBraking::NONE) continue;
+            ar_wheels[i].wh_brake_temp_c = std::max(ar_wheels[i].wh_brake_temp_c, 710.0f);
+            ar_wheels[i].wh_disc_warp = 1.0f;
+            ar_wheels[i].wh_disc_cracked = true;
+        }
+        ar_disc_warp_notified = true;
+        ar_disc_crack_notified = true;
+        ar_brake_fail_event = 5;
+        return true;
+    }
+    if (faultId == "handbrake_snap")
+    {
+        ar_handbrake_cable_snapped = true;
+        ar_parking_brake = false;
+        return true;
+    }
+    if (faultId == "radiator_leak")
+    {
+        ar_radiator_damage = 0.88f;
+        ar_coolant_level = std::min(ar_coolant_level, 0.22f);
+        ar_engine_temp_c = std::max(ar_engine_temp_c, 114.0f);
+        return true;
+    }
+    if (faultId == "engine_overheat")
+    {
+        ar_radiator_damage = std::max(ar_radiator_damage, 0.65f);
+        ar_coolant_level = std::min(ar_coolant_level, 0.08f);
+        ar_engine_temp_c = 132.0f;
+        ar_thermal_wear = std::max(ar_thermal_wear, 0.68f);
+        return true;
+    }
+    if (faultId == "engine_hydrolock")
+    {
+        ar_hydrolocked = true;
+        ar_engine_flooded = true;
+        ar_intake_water = 1.0f;
+        ar_flood_event = 2;
+        if (ar_engine)
+        {
+            ar_engine->setIgnitionBlocked(true);
+            ar_engine->setEngineDestroyed(true);
+        }
+        return true;
+    }
+    if (faultId == "clutch_burn")
+    {
+        ar_clutch_temp_c = 345.0f;
+        ar_clutch_wear = 0.88f;
+        ar_clutch_smoke = 0.90f;
+        ar_clutch_burn_notified = true;
+        ar_clutch_event = 2;
+        if (ar_engine)
+            ar_engine->setClutchGripScale(GetClutchGripFactor());
+        return true;
+    }
+    if (faultId == "battery_low")
+    {
+        ar_battery_dead = false;
+        ar_battery_health = std::max(ar_battery_health, 0.70f);
+        ar_battery_charge = 0.14f;
+        ar_battery_low_notified = true;
+        ar_battery_event = 1;
+        if (ar_engine)
+            ar_engine->setBatteryCrankFactor(GetBatteryCrankFactor());
+        return true;
+    }
+    if (faultId == "battery_dead")
+    {
+        ar_battery_charge = 0.0f;
+        ar_battery_health = 0.0f;
+        ar_battery_dead = true;
+        ar_battery_dead_notified = true;
+        ar_battery_event = 2;
+        if (ar_engine)
+        {
+            ar_engine->setBatteryCrankFactor(0.0f);
+            ar_engine->setStarter(false);
+        }
+        return true;
+    }
+    if (faultId == "battery_jump")
+    {
+        ResetBattery();
+        ar_battery_event = 4;
+        return true;
+    }
+    if (faultId == "fuel_empty")
+    {
+        ar_fuel_level = 0.0f;
+        if (ar_engine && !ar_engine->isElectric() && ar_engine->isRunning())
+            ar_engine->stopEngine();
+        return true;
+    }
+    if (faultId == "puncture_fl" || faultId == "puncture_fr" || faultId == "puncture_rl" || faultId == "puncture_rr")
+    {
+        const bool isF = (faultId == "puncture_fl" || faultId == "puncture_fr");
+        const bool isR = (faultId == "puncture_fr" || faultId == "puncture_rr");
+        const int wi = findCornerWheel(isF, isR);
+        return (wi >= 0) ? PunctureWheel(wi) : false;
+    }
+    return false;
 }
 
 void Actor::ResetClutchThermals(bool exactAmbient)
@@ -4186,6 +4749,10 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_fire_zone = 0;
         ar_exploded = false;
         ResetFloodState();
+        ResetBrakeThermals();
+        ResetBrakeHydraulics();
+        ResetClutchThermals();
+        ResetBattery();
         if (ar_engine)
         {
             ar_engine->setDamagePowerScale(1.0f);

@@ -439,6 +439,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("pop_flood_event"), &RoRSimulationNode::pop_flood_event);
     ClassDB::bind_method(D_METHOD("pop_brake_fail_event"), &RoRSimulationNode::pop_brake_fail_event);
     ClassDB::bind_method(D_METHOD("pop_clutch_event"), &RoRSimulationNode::pop_clutch_event);
+    ClassDB::bind_method(D_METHOD("pop_battery_event"), &RoRSimulationNode::pop_battery_event);
+    ClassDB::bind_method(D_METHOD("trigger_vehicle_fault", "fault_id"), &RoRSimulationNode::trigger_vehicle_fault);
     ClassDB::bind_method(D_METHOD("get_flood_state_for", "actor_idx"), &RoRSimulationNode::get_flood_state_for);
     ClassDB::bind_method(D_METHOD("set_fire_enabled", "enabled"), &RoRSimulationNode::set_fire_enabled);
     ClassDB::bind_method(D_METHOD("is_fire_enabled"), &RoRSimulationNode::is_fire_enabled);
@@ -3718,8 +3720,6 @@ void RoRSimulationNode::update_flexbody_visuals_for(
 
     const size_t nWheels = a->ar_wheel_visuals.size();
     if (cache.tire_meshes.size() != nWheels) cache.tire_meshes.resize(nWheels);
-    const bool isActive = actor_idx == m_world.GetActiveActorIndex();
-    const bool wheelMoving = (!m_world.IsPaused()) && (isActive || (a->GetSpeedMs() >= 0.02f || std::fabs(a->ar_wheel_speed) >= 0.02f || std::fabs(a->ar_hydro_dir_state) >= 0.001f));
     for (size_t i = 0; i < nWheels; ++i)
     {
         const auto& wv = a->ar_wheel_visuals[i];
@@ -3744,13 +3744,15 @@ void RoRSimulationNode::update_flexbody_visuals_for(
             if (tmi && tmi->is_visible())
             {
                 const bool was_init = cache.tire_meshes[i].initialized;
-                // Always keep active vehicle tires & rolling detached wheels 100% locked to rims!
-                const bool wheelDetached = (static_cast<int>(i) < a->ar_num_wheels) && a->ar_wheels[i].wh_is_detached;
-                if (!was_init || wheelMoving || wheelDetached)
+                // Gate by tire vertex revision (not !IsPaused()) so pausing mid-motion, World Editor drags,
+                // Lift/Place, and Replay preview ALWAYS upload the exact post-sync_step() tire pose matching the rim!
+                const uint64_t rev = wv.GetTireRevision();
+                if (!was_init || cache.tire_meshes[i].last_revision != rev)
                 {
                     update_dynamic_mesh(
                         cache.tire_meshes[i], wv.GetTirePositions(), wv.GetTireNormals(), wv.GetTireUVs(), nullptr, wv.GetTireIndices(),
                         nullptr, nullptr, nullptr, tmi);
+                    cache.tire_meshes[i].last_revision = rev;
                     if (!was_init || tmi->get_mesh() != cache.tire_meshes[i].mesh)
                         tmi->set_mesh(cache.tire_meshes[i].mesh);
                 }
@@ -4891,7 +4893,7 @@ int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
     sync_step();
     if (const auto* view = replay_view(actor_idx)) return view->dash_lamps;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
-    if (!a || !a->HasIgnitionContact()) return 0;
+    if (!a || !a->HasLightPower()) return 0;
     const bool running = a->ar_engine && a->ar_engine->isRunning();
     const bool ice = a->ar_engine != nullptr;
     const int beam = a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0);
@@ -4909,7 +4911,7 @@ int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
         a->m_tractioncontrol,
         ice && a->ar_engine_damage > 0.15f,
         ice && (a->ar_oil_pressure_low || !running),
-        ice && !running,
+        ice && (!running || a->ar_battery_dead || a->ar_battery_charge < 0.25f),
         ice && a->ar_engine_temp_c >= 114.0f,
         ice && a->ar_fuel_level < 0.1f,
         (a->GetPanelOpenMask() & 12) != 0,
@@ -5961,7 +5963,7 @@ Dictionary RoRSimulationNode::get_headlight_beams_for(int actor_idx) const
     const auto* a = m_world.GetActorAt(actor_idx);
     if (!a || a->ar_num_nodes <= 0) return done();
 
-    const bool hasPower = a->HasIgnitionContact();
+    const bool hasPower = a->HasLightPower();
     const bool mainOn = hasPower && (a->ar_headlight_mode >= 1 || a->ar_headlights_on);
     const bool highOn = hasPower && (a->ar_headlight_mode >= 2);
     const bool fogOn  = hasPower && a->ar_fog_lights_on;
@@ -6785,6 +6787,18 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["brake_line_damage"] = a ? static_cast<double>(a->ar_brake_line_damage) : 0.0;
     d["brake_fluid_level"] = a ? static_cast<double>(a->ar_brake_fluid_level) : 1.0;
     d["brake_line_pressure"] = a ? static_cast<double>(a->GetBrakeHydraulicFactor()) : 1.0;
+    d["brake_circuit_pressure_a"] = a ? static_cast<double>(a->ar_brake_circuit_pressure[0]) : 1.0;
+    d["brake_circuit_pressure_b"] = a ? static_cast<double>(a->ar_brake_circuit_pressure[1]) : 1.0;
+    d["brake_circuit_damage_a"] = a ? static_cast<double>(a->ar_brake_circuit_damage[0]) : 0.0;
+    d["brake_circuit_damage_b"] = a ? static_cast<double>(a->ar_brake_circuit_damage[1]) : 0.0;
+    d["handbrake_snapped"] = a ? a->ar_handbrake_cable_snapped : false;
+    d["max_disc_warp"] = a ? static_cast<double>(a->GetMaxDiscWarp()) : 0.0;
+    d["any_disc_cracked"] = a ? a->HasCrackedDisc() : false;
+    d["battery_charge"] = a ? static_cast<double>(a->ar_battery_charge) : 1.0;
+    d["battery_health"] = a ? static_cast<double>(a->ar_battery_health) : 1.0;
+    d["battery_dead"] = a ? a->ar_battery_dead : false;
+    d["battery_voltage"] = a ? static_cast<double>(a->GetBatteryVoltage()) : 12.6;
+    d["battery_voltage_scale"] = a ? static_cast<double>(a->GetLightVoltageScale()) : 1.0;
     d["clutch_temp_c"] = a ? static_cast<double>(a->ar_clutch_temp_c) : 28.0;
     d["clutch_wear"] = a ? static_cast<double>(a->ar_clutch_wear) : 0.0;
     d["clutch_grip"] = a ? static_cast<double>(a->GetClutchGripFactor()) : 1.0;
@@ -7187,9 +7201,10 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     const bool hasFog = a->ar_has_fog_lights_cached;
     const bool hasBeacons = a->ar_has_beacons_cached;
     const bool hasMainF = a->ar_has_main_f_cached;
-    const bool hasPwr = a->HasEngine() ? a->HasIgnitionContact() : a->ar_trailer_has_power;
+    const bool hasPwr = a->HasLightPower();
     const bool reversing = a->HasEngine() ? (a->ar_engine->getGear() < 0) : a->ar_trailer_reverse_light;
     d["has_power"] = hasPwr;
+    d["battery_voltage_scale"] = static_cast<double>(a->GetLightVoltageScale());
     d["has_main_f"] = hasMainF;
     d["has_fog_lights"] = hasFog;
     d["has_beacons"] = hasBeacons;
@@ -7793,6 +7808,24 @@ int RoRSimulationNode::pop_brake_fail_event()
     return ev;
 }
 
+int RoRSimulationNode::pop_battery_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || a->ar_battery_event == 0) return 0;
+    const int ev = a->ar_battery_event;
+    a->ar_battery_event = 0;
+    return ev;
+}
+
+bool RoRSimulationNode::trigger_vehicle_fault(const String& fault_id)
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a) return false;
+    return a->TriggerFault(std::string(fault_id.utf8().get_data()));
+}
+
 int RoRSimulationNode::pop_clutch_event()
 {
     sync_step();
@@ -7995,10 +8028,13 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
         pushLeak(1, radPos, radDir, a->ar_radiator_damage, cfg.rad_damage_leak_thresh, a->ar_coolant_level, flow);
     }
     pushLeak(2, a->GetFuelTankPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_fuel_tank_damage, cfg.fuel_damage_leak_thresh, a->ar_fuel_level, -1.0f);
-    if (a->ar_brake_line_damage > 0.12f && a->ar_brake_fluid_level > 0.01f)
+    for (int c = 0; c < 2; ++c)
     {
-        const float bFlow = std::clamp(0.18f * a->ar_brake_line_damage + 0.82f * a->ar_brake_line_damage * a->ar_brake, 0.08f, 1.0f);
-        pushLeak(0, a->GetBrakeLeakPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_brake_line_damage, 0.12f, a->ar_brake_fluid_level, bFlow);
+        if (a->ar_brake_circuit_damage[c] > 0.12f && a->ar_brake_circuit_fluid[c] > 0.01f)
+        {
+            const float bFlow = std::clamp(0.18f * a->ar_brake_circuit_damage[c] + 0.82f * a->ar_brake_circuit_damage[c] * a->ar_brake, 0.08f, 1.0f);
+            pushLeak(0, a->GetBrakeLeakPosition(c), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_brake_circuit_damage[c], 0.12f, a->ar_brake_circuit_fluid[c], bFlow);
+        }
     }
     return out;
 }
@@ -8544,6 +8580,10 @@ Array RoRSimulationNode::get_wheel_states_for(int actor_idx) const
         d["brake_temp_c"] = static_cast<double>(wh.wh_brake_temp_c);
         d["brake_fade"] = static_cast<double>(a->GetBrakeFadeFactor(w));
         d["brake_steam"] = static_cast<double>(wh.wh_brake_steam);
+        d["brake_circuit"] = static_cast<int>(wh.wh_brake_circuit);
+        d["brake_circuit_pressure"] = static_cast<double>(a->GetBrakeHydraulicFactor(w));
+        d["disc_warp"] = static_cast<double>(wh.wh_disc_warp);
+        d["disc_cracked"] = wh.wh_disc_cracked;
         d["tyre_temp_c"] = static_cast<double>(wh.wh_tyre_temp_c);
         d["tyre_grip"] = static_cast<double>(a->GetTyreTempGripFactor(w));
         d["tyre_wear"] = static_cast<double>(wh.wh_tyre_wear);
@@ -9616,16 +9656,26 @@ Dictionary RoRSimulationNode::get_suspension_live_for(
     PackedFloat32Array brakeTemp;
     brakeTemp.resize(a->ar_num_wheels);
     float* btPtr = brakeTemp.ptrw();
+    PackedFloat32Array discWarp;
+    discWarp.resize(a->ar_num_wheels);
+    float* dwPtr = discWarp.ptrw();
+    PackedByteArray discCracked;
+    discCracked.resize(a->ar_num_wheels);
+    uint8_t* dcPtr = discCracked.ptrw();
     for (int wi = 0; wi < a->ar_num_wheels; ++wi)
     {
         dPtr[wi] = a->ar_wheels[wi].wh_is_detached ? 1 : 0;
         btPtr[wi] = a->ar_wheels[wi].wh_brake_temp_c;
+        dwPtr[wi] = a->ar_wheels[wi].wh_disc_warp;
+        dcPtr[wi] = a->ar_wheels[wi].wh_disc_cracked ? 1 : 0;
     }
 
     out["pos"] = pos;
     out["broken"] = broken;
     out["detached"] = detached;
     out["brake_temp"] = brakeTemp;
+    out["disc_warp"] = discWarp;
+    out["disc_cracked"] = discCracked;
     return out;
 }
 

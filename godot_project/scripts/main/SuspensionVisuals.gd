@@ -20,10 +20,21 @@ const _DISC_SHADER := """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 varying float v_heat;
+varying float v_warp;
+varying float v_crack;
 varying vec2 v_disc_xz;
 void vertex() {
 	v_heat = INSTANCE_CUSTOM.r;
+	v_warp = INSTANCE_CUSTOM.g;
+	v_crack = INSTANCE_CUSTOM.b;
 	v_disc_xz = VERTEX.xz;
+	// Irreversible thermal/quench warping bends the rotor axially (visible wobble while spinning!)
+	if (v_warp > 0.01) {
+		float vr = clamp(length(VERTEX.xz), 0.0, 1.0);
+		float vang = atan(VERTEX.z, VERTEX.x);
+		float wave = sin(2.0 * vang) * 0.72 + cos(3.0 * vang + 0.6) * 0.28;
+		VERTEX.y += wave * pow(vr, 1.6) * v_warp * 0.28;
+	}
 }
 void fragment() {
 	float r = length(v_disc_xz);
@@ -56,14 +67,30 @@ void fragment() {
 		vent = mix(1.0, min(holes, slots), detail_fade);
 	}
 
-	// Friction track peaks brightest mid-band; holes, slots & center hub stay dark.
-	float h = clamp(v_heat * band * (0.86 + 0.14 * grooves) * vent, 0.0, 1.0);
+	// Thermal fracture cracks across the swept track when rotor is cracked/shattered
+	float crack_mask = 1.0;
+	if (v_crack > 0.5 && r > 0.46 && r < 0.99) {
+		float jag = sin(r * 38.0) * 0.032 + sin(r * 83.0) * 0.014;
+		float c1 = abs(sin((ang + jag) * 1.5)); // 3 primary radial fractures
+		float c_w = max(0.016, fw * 1.6);
+		crack_mask = smoothstep(c_w * 0.45, c_w * 1.6, c1 * r);
+	}
+
+	// Friction track peaks brightest mid-band; holes, slots, cracks & center hub stay dark.
+	float hot_spot = 1.0 + v_warp * 0.22 * sin(2.0 * ang);
+	float h = clamp(v_heat * band * hot_spot * (0.86 + 0.14 * grooves) * vent * crack_mask, 0.0, 1.0);
 	vec3 hat_steel = vec3(0.22, 0.24, 0.27);
 	vec3 track_steel = vec3(0.66, 0.69, 0.74) * grooves;
-	vec3 base_metal = mix(hat_steel, track_steel, hat) * mix(0.14, 1.0, vent);
+	// Irreversible overheated temper bluing / purple-straw scorch marks on warped discs!
+	if (v_warp > 0.05) {
+		float temper_wave = 0.5 + 0.5 * sin(2.0 * ang + r * 4.0);
+		vec3 temper_col = mix(vec3(0.36, 0.24, 0.18), vec3(0.18, 0.22, 0.46), temper_wave);
+		track_steel = mix(track_steel, temper_col * grooves, clamp(v_warp * 0.82 * band, 0.0, 0.85));
+	}
+	vec3 base_metal = mix(hat_steel, track_steel, hat) * mix(0.14, 1.0, vent) * mix(0.06, 1.0, crack_mask);
 	ALBEDO = mix(base_metal, vec3(0.24, 0.07, 0.05), smoothstep(0.05, 0.55, h));
-	METALLIC = mix(0.88, 0.28, h) * mix(0.2, 1.0, vent);
-	ROUGHNESS = mix(0.34, 0.24, hat) + 0.28 * h + 0.45 * (1.0 - vent);
+	METALLIC = mix(0.88, 0.28, h) * mix(0.2, 1.0, vent) * crack_mask;
+	ROUGHNESS = mix(0.34, 0.24, hat) + 0.28 * h + 0.45 * (1.0 - vent) + 0.45 * (1.0 - crack_mask) + 0.12 * v_warp;
 
 	// Moderate ACES-calibrated incandescent ramp: deep cherry -> saturated crimson -> molten orange (no pastel peach!).
 	vec3 glow = vec3(0.0);
@@ -77,7 +104,7 @@ void fragment() {
 		else if (h < 0.90) glow = mix(c2, c3, (h - 0.68) / 0.22);
 		else glow = mix(c3, c4, (h - 0.90) / 0.10);
 	}
-	EMISSION = glow * vent;
+	EMISSION = glow * vent * crack_mask;
 }
 """
 
@@ -417,6 +444,8 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 
 	var wheels: Array = sv["wheels"]
 	var brake_temps: PackedFloat32Array = live.get("brake_temp", PackedFloat32Array())
+	var disc_warps: PackedFloat32Array = live.get("disc_warp", PackedFloat32Array())
+	var disc_cracks: PackedByteArray = live.get("disc_cracked", PackedByteArray())
 	for idx in range(wheels.size()):
 		var wn: Dictionary = wheels[idx]
 		var wi: int = int(wn.wi)
@@ -461,8 +490,12 @@ static func update_for_slot(sim_node, actor_idx: int, sv: Dictionary, sample: Va
 			mm_disc.set_instance_transform(idx, Transform3D(db.scaled_local(Vector3(disc_r, disc_th, disc_r)), disc_center - center))
 			var b_temp := brake_temps[wi] if wi >= 0 and wi < brake_temps.size() else 22.0
 			var b_heat := clampf((b_temp - 260.0) / 480.0, 0.0, 1.0)
-			mm_disc.set_instance_custom_data(idx, Color(b_heat, 0.0, 0.0, 0.0))
+			var b_warp := clampf(disc_warps[wi], 0.0, 1.0) if wi >= 0 and wi < disc_warps.size() else 0.0
+			var b_crack := 1.0 if (wi >= 0 and wi < disc_cracks.size() and disc_cracks[wi] != 0) else 0.0
+			mm_disc.set_instance_custom_data(idx, Color(b_heat, b_warp, b_crack, 0.0))
 			wn["brake_heat"] = b_heat
+			wn["disc_warp"] = b_warp
+			wn["disc_cracked"] = b_crack > 0.5
 		if show_cal:
 			var cal_dir := tangent if wn.is_right == wn.is_front else -tangent
 			var cal_pos := disc_center + (cal_dir * 0.80 + up_vec * 0.15) * disc_r

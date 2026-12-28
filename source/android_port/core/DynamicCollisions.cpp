@@ -29,21 +29,20 @@ static bool BackfaceCollisionTest(
     const std::vector<int>& neighbour_node_ids,
     const node_t nodes[])
 {
-    auto sign = [](float x) { return (x >= 0.0f) ? 1 : -1; };
+    // Distance-weighted side test across beam-connected neighbours so coplanar nodes on a flat
+    // colliding face (e.g., cargo pallet bottoms dipping 1-2 mm into another pallet) cannot outvote
+    // the bulk of the colliding body sitting on the front side of the triangle!
+    if (neighbour_node_ids.empty())
+        return (distance < 0.0f);
 
-    const int weight = 3;
-    int face_indicator = weight * sign(distance);
-
-    if (static_cast<int>(neighbour_node_ids.size()) > weight)
+    float weightedSum = std::clamp(distance, -0.5f, 0.5f);
+    for (int id : neighbour_node_ids)
     {
-        for (int id : neighbour_node_ids)
-        {
-            const float neighbour_distance = normal.dotProduct(nodes[id].AbsPosition - surface_point.AbsPosition);
-            face_indicator += sign(neighbour_distance);
-        }
+        const float neighbour_distance = normal.dotProduct(nodes[id].AbsPosition - surface_point.AbsPosition);
+        weightedSum += std::clamp(neighbour_distance, -0.75f, 0.75f);
     }
 
-    return (face_indicator < 0);
+    return (weightedSum < 0.0f);
 }
 
 static bool InsideTriangleTest(const CartesianToTriangleTransform::TriangleCoord& local, float margin)

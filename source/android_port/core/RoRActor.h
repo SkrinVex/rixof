@@ -362,7 +362,14 @@ public:
     bool  HasFrontHeadlightFlares() const;
     /// Rixof mapping of 'u' (custom light) flares onto the light toggles the player actually has.
     UserFlareRole ClassifyUserFlare(size_t flareIdx, bool hasMainF) const;
-    bool  HasLightPower() const { return ar_engine ? HasIgnitionContact() : ar_trailer_has_power; }
+    bool  HasLightPower() const
+    {
+        if (!ar_engine) return ar_trailer_has_power;
+        if (!HasIgnitionContact()) return false;
+        if (!ar_battery_dead && ar_battery_charge > 0.02f) return true;
+        // Running alternator still powers electrics while the engine spins (unless heavily damaged)
+        return ar_engine->isRunning() && ar_engine_damage < 0.85f;
+    }
     /// Whether the flare's switch is on (before blinking and inertia).
     bool  IsFlareBaseLit(size_t flareIdx, bool hasMainF) const;
     /// 0..1 light output after blinking and flares3 inertia; refreshed every physics frame.
@@ -728,6 +735,9 @@ public:
     bool  RequiresFullPhysics() const
     {
         if (ar_driveable == MACHINE || !ar_ropes.empty() || ar_has_rope_beams || ar_num_rotators > 0)
+            return true;
+        // Wheelless cargo props (.load pallets, crates, bags) are tiny (8-40 nodes) and need exact soft-body triangle collisions!
+        if (ar_driveable == NOT_DRIVEABLE && ar_num_wheels == 0 && ar_num_nodes <= 64)
             return true;
         for (const auto& h : ar_hooks)
             if (h.fromHooksSection)
@@ -1198,8 +1208,11 @@ public:
     void                       ResetBrakeThermals();
     void                       UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
     float                      GetBrakeFadeFactor(int wheelIdx) const;
+    float                      GetWheelBrakeDiscFactor(int wheelIdx) const;
     float                      GetMaxBrakeTempC() const;
     float                      GetMaxBrakeSteam() const;
+    float                      GetMaxDiscWarp() const;
+    bool                       HasCrackedDisc() const;
     void                       ResetTyreThermals(bool exactAmbient = false);
     void                       UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
     bool                       IsSportDriftTyre() const;
@@ -1207,18 +1220,43 @@ public:
     float                      GetTyreTempGripFactor(int wheelIdx) const;
     float                      GetMaxTyreTempC() const;
 
-    // Hydraulic brake line failure (crash/wheel-detach leak, pedal-pumping drain, cold viscosity & vapor lock)
-    float                      ar_brake_line_damage = 0.0f;    // 0 = sealed, 0..1 rupture severity
-    float                      ar_brake_fluid_level = 1.0f;    // 0..1 hydraulic reservoir level
-    float                      ar_brake_line_pressure = 1.0f;  // 0.12..1.0 foot-brake hydraulic multiplier (handbrake stays mechanical!)
+    // Dual-circuit hydraulic brake system (Circuit 0: FL+RR / front; Circuit 1: FR+RL / rear)
+    // Losing one circuit drops that diagonal to 0% (~50% total stopping power + pull); losing both = 0% pedal brake!
+    float                      ar_brake_circuit_damage[2] = {0.0f, 0.0f};
+    float                      ar_brake_circuit_fluid[2] = {1.0f, 1.0f};
+    float                      ar_brake_circuit_pressure[2] = {1.0f, 1.0f};
+    int                        ar_brake_circuit_leak_wheel[2] = {-1, -1};
+    bool                       ar_brake_circuit_empty_notified[2] = {false, false};
+    bool                       ar_handbrake_cable_snapped = false;
+    bool                       ar_disc_warp_notified = false;
+    bool                       ar_disc_crack_notified = false;
+    // Aggregate mirrors kept in sync for backward-compatible HUD/telemetry
+    float                      ar_brake_line_damage = 0.0f;    // max(circuit A, circuit B)
+    float                      ar_brake_fluid_level = 1.0f;    // avg(circuit A, circuit B)
+    float                      ar_brake_line_pressure = 1.0f;  // avg(circuit A, circuit B), drops to 0.0 when both empty!
     int                        ar_brake_leak_wheel = -1;       // leaking wheel index (-1 = underhood master cylinder)
-    uint8_t                    ar_brake_fail_event = 0;        // 1 = line ruptured/leaking, 2 = pressure lost
+    uint8_t                    ar_brake_fail_event = 0;        // 1=leak, 2=total loss (0%), 3=1 circuit lost, 4=disc warped, 5=disc cracked
     bool                       ar_brake_leak_notified = false;
     bool                       ar_brake_empty_notified = false;
+    void                       AssignBrakeCircuits();
     void                       ResetBrakeHydraulics();
     void                       UpdateBrakeHydraulics(float dtUpdate);
-    float                      GetBrakeHydraulicFactor() const;
-    Ogre::Vector3              GetBrakeLeakPosition() const;
+    float                      GetBrakeHydraulicFactor(int wheelIdx = -1) const;
+    Ogre::Vector3              GetBrakeLeakPosition(int circuit = -1) const;
+
+    // 12V Battery & Alternator system (cold-crank drain, lights-on drain, water short, front crash disconnect, alternator recharge)
+    float                      ar_battery_charge = 1.0f;       // 0..1 state of charge
+    float                      ar_battery_health = 1.0f;       // 0..1 cell/terminal health (degraded by water short / front smash)
+    bool                       ar_battery_dead = false;        // true = cannot crank starter or power lights with engine off
+    bool                       ar_battery_low_notified = false;
+    bool                       ar_battery_dead_notified = false;
+    uint8_t                    ar_battery_event = 0;           // 1=low, 2=dead, 3=water short, 4=jump-started
+    void                       ResetBattery();
+    void                       UpdateBattery(float dtUpdate);
+    float                      GetBatteryVoltage() const;
+    float                      GetBatteryCrankFactor() const;
+    float                      GetLightVoltageScale() const;
+    bool                       TriggerFault(const std::string& faultId);
 
     // Clutch thermal, wear & slip physics (snow/mud/hill load, cold ambient cooling, water quench + wet slip, burn smoke)
     float                      ar_clutch_temp_c = 28.0f;       // deg C (starts at outdoor ambient)

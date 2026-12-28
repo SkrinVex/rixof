@@ -201,6 +201,30 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
         if (s.input && s.ok)        // the glass is found when the meshes are loaded
             a.ar_windscreen_kept = { std::clamp(mode, 0, 3), std::isfinite(phase) ? std::clamp(phase, 0.f, 1.f) : 0.f, std::move(glass.cells) };
     }
+    if (version >= 9) {
+        s.fields(a.ar_brake_circuit_damage[0], a.ar_brake_circuit_damage[1],
+                 a.ar_brake_circuit_fluid[0], a.ar_brake_circuit_fluid[1],
+                 a.ar_brake_circuit_pressure[0], a.ar_brake_circuit_pressure[1],
+                 a.ar_handbrake_cable_snapped,
+                 a.ar_battery_charge, a.ar_battery_health, a.ar_battery_dead);
+        for (int i = 0; i < a.ar_num_wheels; ++i) {
+            auto& w = a.ar_wheels[i];
+            s.fields(w.wh_disc_warp, w.wh_disc_cracked);
+        }
+        if (s.input && s.ok) {
+            a.ar_brake_line_damage = std::max(a.ar_brake_circuit_damage[0], a.ar_brake_circuit_damage[1]);
+            a.ar_brake_fluid_level = 0.5f * (a.ar_brake_circuit_fluid[0] + a.ar_brake_circuit_fluid[1]);
+            a.ar_brake_line_pressure = 0.5f * (a.ar_brake_circuit_pressure[0] + a.ar_brake_circuit_pressure[1]);
+            if (a.ar_engine) a.ar_engine->setBatteryCrankFactor(a.GetBatteryCrankFactor());
+        }
+    } else if (s.input) {
+        a.ResetBrakeHydraulics();
+        a.ResetBattery();
+        for (int i = 0; i < a.ar_num_wheels; ++i) {
+            a.ar_wheels[i].wh_disc_warp = 0.0f;
+            a.ar_wheels[i].wh_disc_cracked = false;
+        }
+    }
     return s.ok;
 }
 
@@ -285,7 +309,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 8;
+    constexpr int version = 9;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -313,7 +337,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 8) return false;
+    if (version < 1 || version > 9) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

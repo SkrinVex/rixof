@@ -791,6 +791,8 @@ var tyres_scroll: ScrollContainer = null
 var tyres_psi_lbl: Label = null
 var tyres_psi_slider: HSlider = null
 var tyres_wheels_box: VBoxContainer = null
+var faults_panel: PanelContainer = null
+var faults_scroll: ScrollContainer = null
 var _tyre_row_widgets: Array[Dictionary] = []
 
 # Crash-Test Dummies (120 Hz C++ Ragdoll Drivers/Passengers, Seatbelt & 6-DOF Dummy Head-Cam)
@@ -1380,7 +1382,7 @@ func _reapply_current_atmosphere() -> void:
 func world_rate() -> float:
 	if replay.active:
 		return replay.rate()
-	if physics_frozen or app_state == AppState.PAUSED or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED]):
+	if physics_frozen or move_vehicle_mode or app_state == AppState.PAUSED or (app_state == AppState.SETTINGS and return_state in [AppState.PLAYING, AppState.PAUSED]):
 		return 0.0
 	return time_scale
 
@@ -1399,7 +1401,7 @@ func show_time(hours: float) -> void:
 		_apply_graphics_settings()
 
 func _process_time_flow(delta: float) -> void:
-	if not time_flow_enabled or app_state != AppState.PLAYING:
+	if not time_flow_enabled or app_state != AppState.PLAYING or delta <= 0.0:
 		return
 	_time_flow_accum += delta
 	if _time_flow_accum < 1.0:
@@ -3839,7 +3841,7 @@ func toggle_weather_panel() -> void:
 	if weather_panel.visible:
 		weather_panel.visible = false
 		return
-	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+	for other: Control in [radio_panel, tyres_panel, faults_panel, traffic_panel, dummies_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if other != null:
 			other.visible = false
 	weather_panel.open()
@@ -3854,7 +3856,7 @@ func toggle_ai_panel() -> void:
 	if ai_panel.visible:
 		ai_panel.visible = false
 		return
-	for other: Control in [radio_panel, tyres_panel, traffic_panel, dummies_panel, weather_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+	for other: Control in [radio_panel, tyres_panel, faults_panel, traffic_panel, dummies_panel, weather_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if other != null:
 			other.visible = false
 	ai_panel.open()
@@ -3873,6 +3875,12 @@ func _ensure_tyres_panel() -> void:
 
 func _refresh_tyres_panel() -> void:
 	_sandbox_panels._refresh_tyres_panel()
+
+func _ensure_faults_panel() -> void:
+	_sandbox_panels._ensure_faults_panel()
+
+func _refresh_faults_panel() -> void:
+	_sandbox_panels._refresh_faults_panel()
 
 func _get_dummy_state_by_id(did: int) -> Dictionary:
 	for st in _dummy_cached_states:
@@ -4276,6 +4284,8 @@ func _on_radial_action(action_id: String) -> void:
 				couplers_panel.visible = false
 			if tyres_panel != null:
 				tyres_panel.visible = false
+			if faults_panel != null:
+				faults_panel.visible = false
 			_ensure_dummies_panel()
 			if dummies_panel != null:
 				dummies_panel.visible = not dummies_panel.visible
@@ -4416,9 +4426,27 @@ func _on_radial_action(action_id: String) -> void:
 			commands_panel.visible = false
 			if couplers_panel != null:
 				couplers_panel.visible = false
+			if faults_panel != null:
+				faults_panel.visible = false
 			tyres_panel.visible = not tyres_panel.visible
 			if tyres_panel.visible:
 				_refresh_tyres_panel()
+		"faults":
+			_ensure_faults_panel()
+			slowmo_dropdown.visible = false
+			signals_dropdown.visible = false
+			vehicle_panel.visible = false
+			commands_panel.visible = false
+			if couplers_panel != null:
+				couplers_panel.visible = false
+			if tyres_panel != null:
+				tyres_panel.visible = false
+			if dummies_panel != null:
+				dummies_panel.visible = false
+			if faults_panel != null:
+				faults_panel.visible = not faults_panel.visible
+				if faults_panel.visible:
+					_refresh_faults_panel()
 		"pause_physics":
 			_toggle_physics_freeze()
 			_show_hud_toast(("ФИЗИКА НА ПАУЗЕ" if physics_frozen else "ФИЗИКА ПРОДОЛЖЕНА") if language_code == "ru" else ("PHYSICS PAUSED" if physics_frozen else "PHYSICS RESUMED"))
@@ -5206,6 +5234,8 @@ func _set_app_state(new_state: AppState) -> void:
 			couplers_panel.visible = false
 		if tyres_panel != null:
 			tyres_panel.visible = false
+		if faults_panel != null:
+			faults_panel.visible = false
 		if _gas_prompt_panel != null:
 			_gas_prompt_panel.visible = false
 		_update_couplers_panel_and_3d_markers(0.0)
@@ -5318,6 +5348,8 @@ func _point_in_top_pills(pos: Vector2) -> bool:
 	if couplers_panel != null and couplers_panel.visible and couplers_panel.get_global_rect().has_point(pos):
 		return true
 	if tyres_panel != null and tyres_panel.visible and tyres_panel.get_global_rect().has_point(pos):
+		return true
+	if faults_panel != null and faults_panel.visible and faults_panel.get_global_rect().has_point(pos):
 		return true
 	if dummies_panel != null and dummies_panel.visible and dummies_panel.get_global_rect().has_point(pos):
 		return true
@@ -5539,6 +5571,8 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 			cands.append(couplers_scroll)
 		if tyres_panel != null and tyres_panel.visible and tyres_scroll != null:
 			cands.append(tyres_scroll)
+		if faults_panel != null and faults_panel.visible and faults_scroll != null:
+			cands.append(faults_scroll)
 	for sc in cands:
 		if sc != null and is_instance_valid(sc) and (sc as ScrollContainer).is_visible_in_tree():
 			if (sc as ScrollContainer).get_global_rect().has_point(pos):
@@ -5590,7 +5624,7 @@ func _menu_scope() -> Control:
 				return mp_ui._pw_backdrop
 			return mp_ui
 	if not radial_menu.visible:
-		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]:
+		for panel in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, faults_panel, dummies_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]:
 			if is_instance_valid(panel) and panel.is_visible_in_tree():
 				return panel
 	return null
@@ -6419,7 +6453,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
-	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, dummies_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]
+	var is_hud_popup := m_scope != null and m_scope in [cameras.popup, skin_picker, commands_panel, vehicle_panel, couplers_panel, tyres_panel, faults_panel, dummies_panel, ai_panel, weather_panel, slowmo_dropdown, signals_dropdown]
 	# Never block touch/keyboard driving while compact HUD popups (Lights, Engine, SlowMo, Commands, Couplers) are open!
 	if photo_mode_active or (m_scope != null and (not is_hud_popup or using_gamepad_hud)) or (get_viewport().gui_get_focus_owner() is LineEdit):
 		sim_node.set_throttle(0.0)
@@ -7023,7 +7057,22 @@ func _process(delta: float) -> void:
 		if brake_ev == 1:
 			_show_hud_toast(Loc.t("BRAKE LINE RUPTURED — FLUID LEAKING!", "ПРОБИТА ТОРМОЗНАЯ МАГИСТРАЛЬ — УТЕЧКА ЖИДКОСТИ!"), 3.2)
 		elif brake_ev == 2:
-			_show_hud_toast(Loc.t("BRAKE PRESSURE LOST — USE HANDBRAKE!", "ОТКАЗ ТОРМОЗОВ — ИСПОЛЬЗУЙТЕ РУЧНИК!"), 3.6)
+			_show_hud_toast(Loc.t("TOTAL BRAKE FAILURE (0%) — USE HANDBRAKE / ENGINE!", "ПОЛНЫЙ ОТКАЗ ТОРМОЗОВ (0%) — РУЧНИК ИЛИ ДВИГАТЕЛЬ!"), 3.8)
+		elif brake_ev == 3:
+			_show_hud_toast(Loc.t("BRAKE CIRCUIT LOST — 50% BRAKING LEFT!", "ОТКАЗАЛ КОНТУР ТОРМОЗОВ — ОСТАЛОСЬ 50%!"), 3.4)
+		elif brake_ev == 4:
+			_show_hud_toast(Loc.t("BRAKE DISCS WARPED — PULSATING BRAKES!", "ТОРМОЗНЫЕ ДИСКИ ПОВЕЛО — БИЕНИЕ ПРИ ТОРМОЖЕНИИ!"), 3.2)
+		elif brake_ev == 5:
+			_show_hud_toast(Loc.t("BRAKE DISC CRACKED — BRAKE LOST!", "ТРЕСНУЛ ТОРМОЗНОЙ ДИСК — ТОРМОЗ НЕ ДЕРЖИТ!"), 3.6)
+		var batt_ev: int = sim_node.pop_battery_event() if sim_node.has_method("pop_battery_event") else 0
+		if batt_ev == 1:
+			_show_hud_toast(Loc.t("LOW BATTERY — DIM LIGHTS & SLOW CRANK", "НИЗКИЙ ЗАРЯД АКБ — ТУСКЛЫЙ СВЕТ И СЛАБЫЙ СТАРТЕР"), 3.0)
+		elif batt_ev == 2:
+			_show_hud_toast(Loc.t("BATTERY DEAD — NO ELECTRICS / STARTER!", "АККУМУЛЯТОР РАЗРЯЖЕН — НЕТ ЭЛЕКТРИКИ И СТАРТЕРА!"), 3.4)
+		elif batt_ev == 3:
+			_show_hud_toast(Loc.t("BATTERY SHORTED IN WATER!", "КОРОТКОЕ ЗАМЫКАНИЕ АКБ В ВОДЕ!"), 3.6)
+		elif batt_ev == 4:
+			_show_hud_toast(Loc.t("BATTERY CHARGED (100%)", "АККУМУЛЯТОР ЗАРЯЖЕН (100%)"), 2.2)
 		var clutch_ev: int = sim_node.pop_clutch_event() if sim_node.has_method("pop_clutch_event") else 0
 		if clutch_ev == 1:
 			_show_hud_toast(Loc.t("CLUTCH OVERHEATING — SLIPPING!", "ПЕРЕГРЕВ СЦЕПЛЕНИЯ — ПРОБУКСОВКА!"), 2.8)
@@ -7083,6 +7132,8 @@ func _process(delta: float) -> void:
 			_last_puncture_events = p_evts
 		if tyres_panel != null and tyres_panel.visible and (_hud_frame_counter % 8 == 0):
 			_refresh_tyres_panel()
+		if faults_panel != null and faults_panel.visible and (_hud_frame_counter % 8 == 0):
+			_refresh_faults_panel()
 		if _hud_frame_counter % 10 == 0:
 			_update_gas_station_proximity()
 		if gamepad_rumble:
@@ -7474,7 +7525,7 @@ func _update_road_headlights() -> void:
 			if is_instance_valid(sp): sp.visible = false
 		return
 	_ensure_headlight_spots()
-	var base_energy := LIGHTING.headlight_energy(_tod_weights)
+	var base_energy := LIGHTING.headlight_energy(_tod_weights) * clampf(float(lst.get("battery_voltage_scale", 1.0)), 0.0, 1.0)
 	var energy := base_energy * (1.50 if hl_mode >= 2 else (1.0 if hl_mode == 1 else 0.72))
 	if fog_on and hl_mode >= 1:
 		energy *= 1.15
@@ -8377,6 +8428,8 @@ func _enter_photo_mode() -> void:
 	commands_panel.visible = false
 	if tyres_panel != null:
 		tyres_panel.visible = false
+	if faults_panel != null:
+		faults_panel.visible = false
 	if ai_panel != null:
 		ai_panel.visible = false
 	if weather_panel != null:

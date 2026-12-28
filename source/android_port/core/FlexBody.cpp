@@ -1529,6 +1529,8 @@ bool FlexWheelVisual::Init(const Actor& actor, int wheelIndex)
     m_rim_reverse = wh.wh_rim_reverse;
     m_rim_mesh_name = wh.wh_rim_mesh;
     m_band_material_name = wh.wh_band_material;
+    m_has_last_pose = false;
+    m_tire_revision = 0;
 
     const int segs = m_num_rays * m_smooth;
     const size_t vcount = TYRE_RINGS * (segs + 1);
@@ -1560,6 +1562,26 @@ void FlexWheelVisual::UpdateTire(const Actor& actor)
     if (!nodes || !wh.wh_axis_node_0 || !wh.wh_axis_node_1) return;
 
     const Vector3 hub[2] = {wh.wh_axis_node_0->AbsPosition, wh.wh_axis_node_1->AbsPosition};
+    const node_t* ray0Node = (wh.wh_num_nodes > 0 && wh.wh_nodes[0]) ? wh.wh_nodes[0] : &nodes[m_base_node_idx];
+    const int halfIdx = (m_num_rays / 2) * 2;
+    const node_t* rayHalfNode = (halfIdx < wh.wh_num_nodes && wh.wh_nodes[halfIdx]) ? wh.wh_nodes[halfIdx] : &nodes[m_base_node_idx + halfIdx];
+    const Vector3 ray0Pos = ray0Node->AbsPosition;
+    const Vector3 rayHalfPos = rayHalfNode->AbsPosition;
+    if (m_has_last_pose)
+    {
+        const float maxD2 = std::max(
+            std::max(hub[0].squaredDistance(m_last_hub0), hub[1].squaredDistance(m_last_hub1)),
+            std::max(ray0Pos.squaredDistance(m_last_ray0), rayHalfPos.squaredDistance(m_last_ray_half)));
+        if (maxD2 <= 1e-10f)
+            return;
+    }
+    m_last_hub0 = hub[0];
+    m_last_hub1 = hub[1];
+    m_last_ray0 = ray0Pos;
+    m_last_ray_half = rayHalfPos;
+    m_has_last_pose = true;
+    ++m_tire_revision;
+
     const Vector3 axis = (hub[0] - hub[1]).normalisedCopy();
     const float width = (hub[0] - hub[1]).length();
     const float maxTireSpan = std::max(wh.wh_radius * 1.16f, m_rim_radius + 0.06f);

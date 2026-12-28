@@ -178,6 +178,29 @@ void Actor::BuildLitePhysics()
         const float r = (wh.wh_radius > 0.08f) ? wh.wh_radius : 0.34f;
         lowestWheelBottomY = std::min(lowestWheelBottomY, hub.y - r);
     }
+    if (ar_num_wheels == 0)
+    {
+        // Wheelless cargo / static load: build exact full-height OBB probes (corners + edge/face midpoints, zero inset!)
+        const float xM = 0.5f * (bmin.x + bmax.x);
+        const float yM = 0.5f * (bmin.y + bmax.y);
+        const float zM = 0.5f * (bmin.z + bmax.z);
+        m_lite.hullPointsLocal = {
+            Vector3(bmin.x, bmin.y, bmin.z), Vector3(bmax.x, bmin.y, bmin.z),
+            Vector3(bmin.x, bmin.y, bmax.z), Vector3(bmax.x, bmin.y, bmax.z),
+            Vector3(xM, bmin.y, bmin.z), Vector3(xM, bmin.y, bmax.z),
+            Vector3(bmin.x, bmin.y, zM), Vector3(bmax.x, bmin.y, zM), Vector3(xM, bmin.y, zM),
+            Vector3(bmin.x, bmax.y, bmin.z), Vector3(bmax.x, bmax.y, bmin.z),
+            Vector3(bmin.x, bmax.y, bmax.z), Vector3(bmax.x, bmax.y, bmax.z),
+            Vector3(xM, bmax.y, bmin.z), Vector3(xM, bmax.y, bmax.z),
+            Vector3(bmin.x, bmax.y, zM), Vector3(bmax.x, bmax.y, zM), Vector3(xM, bmax.y, zM),
+            Vector3(bmin.x, yM, bmin.z), Vector3(bmax.x, yM, bmin.z),
+            Vector3(bmin.x, yM, bmax.z), Vector3(bmax.x, yM, bmax.z),
+            Vector3(xM, yM, bmin.z), Vector3(xM, yM, bmax.z),
+            Vector3(bmin.x, yM, zM), Vector3(bmax.x, yM, zM),
+        };
+    }
+    else
+    {
     float hullBotY = std::max(bmin.y + 0.22f, lowestWheelHubY + 0.16f);
     // Never let the bumper/sill probes reach down to the tyre contact plane: the hull would carry the chassis and
     // the suspension rays would never reach the ground (no traction).
@@ -220,6 +243,7 @@ void Actor::BuildLitePhysics()
         Vector3(xRear  + roofShrinkX, hullTopY, zL + roofShrinkZ),
         Vector3(xRear  + roofShrinkX, hullTopY, zR - roofShrinkZ),
     };
+    }
 
     // 6. Detect steered hubs from ar_hydros connectivity
     std::vector<uint8_t> nodeSteered(ar_num_nodes, 0);
@@ -1248,7 +1272,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             muSurf *= TyreSurfaceGrip(static_cast<uint8_t>(m_tyre_kind), lw.contactGm->winter_class);
         }
 
-        const bool isHandbraked = ar_parking_brake && !lw.isFront;
+        const bool isHandbraked = !ar_handbrake_cable_snapped && ar_parking_brake && !lw.isFront;
         muSurf *= lw.isFront ? m_handling.frontGrip : m_handling.rearGrip;
         if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels)
             muSurf *= GetTyreTempGripFactor(lw.wheelIdx);
@@ -1269,15 +1293,16 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
             fLong += drive;
         }
 
-        // Foot brake (hydraulic, affected by line rupture) / handbrake (mechanical cable, stays 100%)
+        // Foot brake (dual-circuit hydraulic + disc warp/crack) / handbrake (mechanical cable, snapped if faulted)
         float brakeCap = 0.0f;
+        const float discFactor = (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels) ? GetWheelBrakeDiscFactor(lw.wheelIdx) : 1.0f;
         if (ar_brake > 0.01f)
         {
             const float weight = lw.isFront ? m_handling.brakeFront : 1.f - m_handling.brakeFront;
-            brakeCap += totalFootBrakeForce * (weight / brakeWeight) * ar_brake * GetBrakeHydraulicFactor();
+            brakeCap += totalFootBrakeForce * (weight / brakeWeight) * ar_brake * GetBrakeHydraulicFactor(lw.wheelIdx) * discFactor;
         }
         if (isHandbraked)
-            brakeCap += (m_lite.mass * 14.0f) / std::max(1.0f, nWheelsF * 0.5f);
+            brakeCap += ((m_lite.mass * 14.0f) / std::max(1.0f, nWheelsF * 0.5f)) * discFactor;
 
         // Rolling resistance + gentle engine drag when off-throttle
         fLong -= vLong * (m_lite.mass * 0.055f / nWheelsF);
@@ -1644,6 +1669,7 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
         UpdateBrakeHydraulics(frameDt);
         UpdateClutchThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateBattery(frameDt);
         UpdateDashboardData(frameDt);
         UpdateFlareRuntime(frameDt);
     }

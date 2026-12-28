@@ -59,6 +59,9 @@ class BrakeTempWidget extends WidgetBase:
 			h = h * 31 + int(round(float(w.get("brake_temp_c", 22.0)) * 0.5))
 			h = h * 31 + int(round(float(w.get("brake_fade", 1.0)) * 20.0))
 			h = h * 31 + int(round(float(w.get("brake_steam", 0.0)) * 10.0))
+			h = h * 31 + int(round(float(w.get("disc_warp", 0.0)) * 20.0))
+			h = h * 31 + (2 if bool(w.get("disc_cracked", false)) else 0)
+			h = h * 31 + int(round(float(w.get("brake_circuit_pressure", 1.0)) * 20.0))
 			h = h * 31 + (1 if bool(w.get("detached", false)) else 0)
 		_wheels = wheels
 		_line_dmg = line_dmg
@@ -99,14 +102,23 @@ class BrakeTempWidget extends WidgetBase:
 
 		var min_fade := 1.0
 		var max_steam := 0.0
+		var max_warp := 0.0
+		var any_crack := false
 		for w in _wheels:
 			if not bool(w.get("detached", false)):
 				min_fade = minf(min_fade, float(w.get("brake_fade", 1.0)))
 				max_steam = maxf(max_steam, float(w.get("brake_steam", 0.0)))
+				max_warp = maxf(max_warp, float(w.get("disc_warp", 0.0)))
+				if bool(w.get("disc_cracked", false)):
+					any_crack = true
 
 		if _line_dmg > 0.12:
-			var l_txt := Loc.t("Fail", "Отказ") if _line_pressure <= 0.25 else ("%s %d%%" % [Loc.t("Leak", "Ут."), roundi(_line_pressure * 100.0)])
-			draw_string(ui_f, Vector2(size.x - 58, 18), l_txt, HORIZONTAL_ALIGNMENT_RIGHT, 47, 9, RixofUI.COL_RED)
+			var l_txt := Loc.t("Fail 0%", "Отказ 0%") if _line_pressure <= 0.04 else ("%s %d%%" % [Loc.t("Circ", "Конт"), roundi(_line_pressure * 100.0)])
+			draw_string(ui_f, Vector2(size.x - 66, 18), l_txt, HORIZONTAL_ALIGNMENT_RIGHT, 55, 9, RixofUI.COL_RED)
+		elif any_crack:
+			draw_string(ui_f, Vector2(size.x - 62, 18), Loc.t("Crack", "Тресн."), HORIZONTAL_ALIGNMENT_RIGHT, 51, 9, RixofUI.COL_RED)
+		elif max_warp >= 0.25:
+			draw_string(ui_f, Vector2(size.x - 62, 18), Loc.t("Warp", "Деф."), HORIZONTAL_ALIGNMENT_RIGHT, 51, 9, Color(0.86, 0.56, 1.0))
 		elif max_steam >= 0.15:
 			draw_string(ui_f, Vector2(size.x - 48, 18), Loc.t("Steam", "Пар"), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, Color(0.52, 0.84, 1.0))
 		elif min_fade < 0.96:
@@ -161,12 +173,22 @@ class BrakeTempWidget extends WidgetBase:
 			var w: Dictionary = ordered[i]
 			var det := bool(w.get("detached", false))
 			var tc := float(w.get("brake_temp_c", 22.0))
+			var wrp := float(w.get("disc_warp", 0.0))
+			var crk := bool(w.get("disc_cracked", false))
+			var cp := float(w.get("brake_circuit_pressure", 1.0))
 			var p: Vector2 = pos4[i]
 			var rect := Rect2(p.x - 9.0, p.y - 13.0, 18.0, 26.0)
 			var fill := Color(RixofUI.COL_ASPHALT.r, RixofUI.COL_ASPHALT.g, RixofUI.COL_ASPHALT.b, 0.45) if det else _brake_fill(tc)
+			if not det and wrp >= 0.25 and tc < 320.0:
+				fill = fill.lerp(Color(0.42, 0.34, 0.72, 1.0), clampf(wrp * 0.75, 0.0, 0.75))
 			draw_matte_rect(self, rect, fill, 5)
-			var txt := "—" if det else ("%d°" % roundi(tc))
-			var tcol := RixofUI.COL_TEXT_MUTED if det else _brake_text_col(tc)
+			if not det and crk:
+				draw_line(rect.position + Vector2(3, 4), rect.end - Vector2(3, 4), RixofUI.COL_RED, 2.0, true)
+				draw_line(Vector2(rect.end.x - 3, rect.position.y + 4), Vector2(rect.position.x + 3, rect.end.y - 4), RixofUI.COL_RED, 2.0, true)
+			elif not det and cp <= 0.05:
+				draw_circle(p, 3.0, RixofUI.COL_RED)
+			var txt := "—" if det else (Loc.t("CRK", "ТРС") if crk else ("%d°" % roundi(tc)))
+			var tcol := RixofUI.COL_TEXT_MUTED if det else (RixofUI.COL_RED if (crk or cp <= 0.05) else _brake_text_col(tc))
 			draw_string(mono_b, Vector2(p.x - 22.0, p.y + 24.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 44, 10, tcol)
 		if _line_dmg > 0.12:
 			var bw := size.x - 22.0

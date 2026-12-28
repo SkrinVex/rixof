@@ -953,7 +953,11 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 276 && legacy.front() == 8);
+        assert(legacy.size() > 276 && legacy.front() == 9);
+        // Version 8 had no dual-circuit brakes, battery state, or per-wheel disc warp/crack tail (10 + 2*4 = 18 scalars = 72 bytes).
+        legacy[0] = 8;
+        legacy.erase(legacy.end() - 88, legacy.end() - 16);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
         // Version 7 had no airbag mask and elapsed time between explosion and fire zone.
         legacy[0] = 7;
         legacy.erase(legacy.begin() + 268, legacy.begin() + 276);

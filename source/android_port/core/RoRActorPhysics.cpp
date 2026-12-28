@@ -701,6 +701,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
         UpdateBrakeHydraulics(frameDt);
         UpdateClutchThermals(collisions, frameDt, hasWater, waterLine);
+        UpdateBattery(frameDt);
         UpdateSurfaceScratches(frameDt);
         UpdateTyrePressureAndPunctures(frameDt);
 
@@ -1947,8 +1948,10 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         float totalBrakeCap = 0.0f;
         if (ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
-            float abrake = ar_brake_force * ar_brake * ar_wheels[i].wh_brake_scale * GetBrakeHydraulicFactor();
-            float hbrake = (ar_parking_brake && ar_wheels[i].wh_braking != WheelBraking::FOOT_ONLY) ? m_handbrake_force : 0.0f;
+            const float hydFactor = GetBrakeHydraulicFactor(i);
+            const float discFactor = GetWheelBrakeDiscFactor(i);
+            float abrake = ar_brake_force * ar_brake * ar_wheels[i].wh_brake_scale * hydFactor;
+            float hbrake = (!ar_handbrake_cable_snapped && ar_parking_brake && ar_wheels[i].wh_braking != WheelBraking::FOOT_ONLY) ? m_handbrake_force : 0.0f;
             float dbrake = 0.0f;
             if ((ar_wheels[i].wh_speed < 20.0f) &&
                 (((ar_wheels[i].wh_braking == WheelBraking::FOOT_HAND_SKID_LEFT) && (ar_hydro_dir_state > 0.0f)) ||
@@ -1956,10 +1959,14 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             {
                 dbrake = ar_brake_force * std::abs(ar_hydro_dir_state);
             }
+            // Severely warped rotor causes subtle pulsating parasitic pad rub even off-brake
+            const float warpDrag = (ar_wheels[i].wh_disc_warp > 0.18f && !ar_wheels[i].wh_disc_cracked && std::fabs(ar_wheels[i].wh_speed) > 0.25f)
+                ? (ar_brake_force * 0.038f * ar_wheels[i].wh_disc_warp * (0.45f + 0.55f * std::sin(ar_wheels[i].wh_net_rp * 2.0f)))
+                : 0.0f;
 
-            if (abrake != 0.0f || dbrake != 0.0f || hbrake != 0.0f)
+            if (abrake != 0.0f || dbrake != 0.0f || hbrake != 0.0f || warpDrag > 0.0f)
             {
-                brakeApplied = true;
+                brakeApplied = (abrake != 0.0f || dbrake != 0.0f || hbrake != 0.0f);
                 float adbrake = abrake + dbrake;
                 if (alb_mode && curspeed > alb_minspeed && curspeed > std::fabs(ar_wheels[i].wh_speed) && adbrake > 0.0f && wheel_slip > 0.25f)
                 {
@@ -1969,8 +1976,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                     m_antilockbrake = true;
                 }
 
-                const float brakeFade = GetBrakeFadeFactor(i);
-                totalBrakeCap = (adbrake + hbrake) * brakeFade;
+                totalBrakeCap = (adbrake + hbrake) * discFactor + warpDrag;
                 // Avoid opposite-sign wh_speed vs wh_avg_speed canceling brake torque to zero after a crash kick!
                 const float effBrakeSpd = (ar_wheels[i].wh_speed * ar_wheels[i].wh_avg_speed >= 0.0f)
                     ? ar_wheels[i].wh_avg_speed

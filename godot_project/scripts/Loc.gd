@@ -275,6 +275,7 @@ const EN_TO_RU := {
 	"REPAIR": "РЕМОНТ",
 	"DISASSEMBLE": "РАЗОБРАТЬ",
 	"EXPLODE": "ВЗОРВАТЬ",
+	"FAULTS": "ПОЛОМКИ",
 	"SLOW-MO": "ЗАМЕДЛЕНИЕ",
 	"MOVE CAR HERE": "АВТО СЮДА",
 	"SET SPAWN": "ТОЧКА СПАВНА",

@@ -270,6 +270,7 @@ public:
     const std::vector<Ogre::Vector3>& GetTireNormals() const { return m_tire_normals; }
     const std::vector<Ogre::Vector2>& GetTireUVs() const { return m_tire_uvs; }
     const std::vector<uint32_t>& GetTireIndices() const { return m_tire_indices; }
+    uint64_t GetTireRevision() const { return m_tire_revision; }
 
 private:
     int m_wheel_index = -1;
@@ -280,6 +281,12 @@ private:
     int m_smooth = 1; // drawn segments per wheel ray
     std::string m_rim_mesh_name;
     std::string m_band_material_name;
+    uint64_t m_tire_revision = 0;
+    Ogre::Vector3 m_last_hub0 = Ogre::Vector3::ZERO;
+    Ogre::Vector3 m_last_hub1 = Ogre::Vector3::ZERO;
+    Ogre::Vector3 m_last_ray0 = Ogre::Vector3::ZERO;
+    Ogre::Vector3 m_last_ray_half = Ogre::Vector3::ZERO;
+    bool m_has_last_pose = false;
 
     std::vector<Ogre::Vector3> m_tire_rays;      // tyre profile at every wheel ray
     std::vector<Ogre::Vector3> m_tire_positions;

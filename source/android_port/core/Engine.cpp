@@ -299,39 +299,47 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
     if (m_contact && !m_engine_is_running && !m_engine_destroyed)
     {
-        if (m_engine_is_electric)
+        if (m_starter && m_battery_crank_factor <= 0.05f)
+        {
+            // Dead battery: starter solenoid cannot turn engine over
+            m_starter = 0;
+            m_crank_timer = 0.0f;
+            m_crank_cough = 0.0f;
+        }
+        else if (m_engine_is_electric)
         {
             if (m_starter) m_engine_is_running = true;
             m_crank_cough = 0.0f;
         }
         else
         {
+            const float battCrank = Math::Clamp(m_battery_crank_factor, 0.05f, 1.0f);
             if (m_ignition_blocked)
             {
                 // Flooded: the starter spins the engine at cranking speed, it never fires
                 m_crank_cough = 0.0f;
-                if (m_starter && m_cur_engine_rpm < 0.55f * m_engine_idle_rpm)
-                    totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
+                if (m_starter && m_cur_engine_rpm < 0.55f * m_engine_idle_rpm * battCrank)
+                    totaltorque += m_engine_torque * battCrank * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
             }
-            else if (m_cold_factor > 0.02f)
+            else if (m_cold_factor > 0.02f || battCrank < 0.72f)
             {
-                // Realistic cold start: thick oil + cold battery slow cranking, compression-stroke chugging,
+                // Realistic cold / low-battery start: thick oil + weak battery slow cranking, compression-stroke chugging,
                 // sporadic cylinder coughs, and multi-second catch time (light throttle helps!).
-                const float cold = m_cold_factor;
+                const float cold = std::max(m_cold_factor, (1.0f - battCrank) * 0.65f);
                 m_crank_cough = std::max(0.0f, m_crank_cough - dt * 4.2f);
                 m_cough_cooldown = std::max(0.0f, m_cough_cooldown - dt);
                 if (m_starter)
                 {
-                    if (m_crank_timer <= 1e-4f && cold > 0.16f)
+                    if (m_crank_timer <= 1e-4f && m_cold_factor > 0.16f)
                         m_cold_start_event = 1; // cold cranking started
                     m_crank_timer += dt;
-                    // Viscous cold oil + weaker cold battery caps cranking speed (180..420 RPM) with rhythmic compression pulses
+                    // Viscous cold oil + weaker battery caps cranking speed (140..420 RPM) with rhythmic compression pulses
                     const float coldPow = std::pow(cold, 1.15f);
-                    const float crankCap = m_engine_idle_rpm * (0.58f - 0.36f * coldPow);
+                    const float crankCap = m_engine_idle_rpm * (0.58f - 0.36f * coldPow) * (0.45f + 0.55f * battCrank);
                     m_crank_phase += dt * std::max(70.0f, m_cur_engine_rpm) * (6.2831853f / 60.0f) * 2.0f;
                     const float compPulse = 1.0f + 0.30f * cold * std::sin(m_crank_phase);
-                    const float starterScale = (1.0f - 0.62f * coldPow) * compPulse;
-                    const float coldViscDrag = -m_braking_torque * (0.55f * cold);
+                    const float starterScale = (1.0f - 0.62f * coldPow) * (0.45f + 0.55f * battCrank) * compPulse;
+                    const float coldViscDrag = -m_braking_torque * (0.55f * m_cold_factor);
                     if (m_cur_engine_rpm < crankCap)
                     {
                         totaltorque += (m_engine_torque * starterScale * std::exp(-2.1f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque) - coldViscDrag;
@@ -348,7 +356,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                         throttleAssist = 1.35f; // gentle throttle helps atomize / clear cold mix
                     else if (m_cur_acc > 0.85f && m_engine_type != 't')
                         throttleAssist = 0.82f; // flooring cold petrol slightly over-riches plugs
-                    const float needSec = 0.85f + 5.65f * std::pow(cold, 1.45f);
+                    const float needSec = (0.85f + 5.65f * std::pow(cold, 1.45f)) / std::max(0.35f, battCrank);
                     const float rpmReady = Math::Clamp(m_cur_engine_rpm / std::max(80.0f, crankCap * 0.72f), 0.35f, 1.15f);
                     m_cold_catch_progress += (dt * throttleAssist * rpmReady) / needSec;
 
@@ -369,8 +377,8 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                         m_cold_catch_progress = 0.0f;
                         m_crank_cough = 0.0f;
                         m_cur_engine_rpm = std::max(m_cur_engine_rpm, getEffectiveIdleRPM() * 0.90f);
-                        m_cold_roughness = Math::Clamp(0.28f + 0.72f * cold, 0.0f, 1.0f);
-                        if (cold > 0.16f) m_cold_start_event = 3; // caught cold & warming up
+                        m_cold_roughness = Math::Clamp(0.28f + 0.72f * m_cold_factor, 0.0f, 1.0f);
+                        if (m_cold_factor > 0.16f) m_cold_start_event = 3; // caught cold & warming up
                     }
                     else if (m_crank_timer >= 5.2f)
                     {
@@ -391,7 +399,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
             {
                 m_crank_cough = 0.0f;
                 if (m_starter)
-                    totaltorque += m_engine_torque * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
+                    totaltorque += m_engine_torque * battCrank * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
             }
             else
             {
@@ -865,7 +873,7 @@ void Engine::setContact(bool on)
 
 void Engine::setStarter(bool on)
 {
-    if (on && m_contact && !m_engine_is_running && !m_engine_destroyed)
+    if (on && m_contact && !m_engine_is_running && !m_engine_destroyed && m_battery_crank_factor > 0.05f)
     {
         m_starter = 1;
     }

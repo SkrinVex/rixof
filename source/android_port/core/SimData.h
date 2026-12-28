@@ -239,6 +239,9 @@ struct wheel_t
     float       wh_brake_temp_c = 22.0f;     // Brake rotor/pad temperature (°C)
     float       wh_brake_steam = 0.0f;       // 0..1 water/puddle/snow quench steam intensity
     float       wh_brake_power_acc = 0.0f;   // Accumulated brake friction energy (J) since last thermal step
+    float       wh_disc_warp = 0.0f;         // 0..1 irreversible thermal/quench rotor warp (shudder + drag + visual wobble)
+    bool        wh_disc_cracked = false;     // true = shattered/cracked brake rotor (near-zero wheel braking)
+    uint8_t     wh_brake_circuit = 0;        // 0 = Circuit A (FL+RR / front), 1 = Circuit B (FR+RL / rear)
     float       wh_tyre_temp_c = 28.0f;      // Tyre tread/carcass temperature (°C)
     float       wh_tyre_wear = 0.0f;         // 0..1 cumulative thermal carcass wear (1.0 -> blowout)
     float       wh_tyre_slip_acc = 0.0f;     // Accumulated tyre friction slip work (J) since last thermal step

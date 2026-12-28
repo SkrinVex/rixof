@@ -200,8 +200,9 @@ void Actor::UpdateFlareRuntime(float dt)
         const bool visible = IsFlareBaseLit(i, hasMainF) && rt.blinkState;
         if (ar_flares[i].type == 'l') leftLit = leftLit || visible;
         if (ar_flares[i].type == 'r') rightLit = rightLit || visible;
-        rt.intensity = rt.usesInertia ? std::clamp(rt.inertia.CalcSimpleDelay(visible, dt), 0.f, 1.f)
-                                      : (visible ? 1.f : 0.f);
+        const float vScale = GetLightVoltageScale();
+        rt.intensity = (rt.usesInertia ? std::clamp(rt.inertia.CalcSimpleDelay(visible, dt), 0.f, 1.f)
+                                       : (visible ? 1.f : 0.f)) * vScale;
     }
 
     // Upstream: turn-signal dashboard lamps follow the actual blinker flares when the vehicle has any.
@@ -259,7 +260,7 @@ void Actor::UpdateDashboardData(float dt)
         dd.SetFloat(DD_ENGINE_TURBO, ar_engine->getTurboPSI() * 3.34f); // upstream magic factor
         const bool ign = ar_engine->hasContact() && !running;
         dd.SetBool(DD_ENGINE_IGNITION, ign);
-        dd.SetBool(DD_ENGINE_BATTERY, ign);
+        dd.SetBool(DD_ENGINE_BATTERY, ign || ar_battery_dead || ar_battery_charge < 0.25f);
         dd.SetBool(DD_ENGINE_CLUTCH_WARNING,
                    std::fabs(ar_engine->getTorque()) >= ar_engine->getClutchForce() * 10.0f);
     }
