@@ -48,6 +48,9 @@ func _build_multiplayer_ui() -> void:
 		"replace_remote_vehicle_fn": main._mp_replace_remote_vehicle,
 		"remove_remote_vehicle_fn": main._mp_remove_remote_vehicle,
 		"apply_remote_vehicle_custom_fn": main.apply_vehicle_custom_for,
+		"on_remote_reset_fn": func(actor_idx: int):
+			if main.bulk_cargo != null:
+				main.bulk_cargo.refill_actor(actor_idx),
 		"reload_catalogs_fn": main.reload_catalogs_live,
 		"show_toast_fn": main._show_hud_toast,
 	})
@@ -172,6 +175,8 @@ func _mp_get_local_vehicle_info() -> Dictionary:
 	return {"fam": fam, "entry": entry, "section_config": sec}
 
 func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> void:
+	if main.occupants != null:
+		main.occupants.reset_mp_sync()
 	# Find requested map in TERRAIN_CATALOG
 	var target_map_id := str(room.get("map_id", ""))
 	var map_idx := 0
@@ -308,6 +313,8 @@ func _mp_remove_remote_vehicle(actor_idx: int) -> bool:
 		return false
 	if not main.sim_node.remove_vehicle_at(actor_idx):
 		return false
+	if main.bulk_cargo != null:
+		main.bulk_cargo.on_actor_removed(actor_idx)
 	if actor_idx < main.vehicle_slots.size():
 		var old_r: Node3D = main.vehicle_slots[actor_idx].get("root", null)
 		if is_instance_valid(old_r):

@@ -1505,6 +1505,7 @@ private:
         uint8_t  fire_u8 = 0; // bits 0..4 = fire_intensity(0..31), bits 5..6 = fire_zone(0..3), bit 7 = exploded
         uint8_t  coolant_flow_u8 = 0; // 0..255 -> ar_coolant_leak_flow (0..1)
         uint8_t  state_flags_u8 = 0;  // bit0 = seized, bit1 = oil_low, bits2..7 = thermal_wear(0..63)
+        std::vector<uint8_t> brake_temps; // optional "BK" trailer: per-wheel brake temp encoded as (tempC - 20)/4
     };
     struct WheelTyreBeamRef
     {

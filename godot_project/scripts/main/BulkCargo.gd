@@ -123,6 +123,21 @@ func unregister_slot(actor_idx: int) -> void:
 		_slots.erase(actor_idx)
 
 
+func on_actor_removed(actor_idx: int) -> void:
+	unregister_slot(actor_idx)
+	if _slots.is_empty():
+		return
+	var shifted: Dictionary = {}
+	for k in _slots.keys():
+		var idx := int(k)
+		var st: Dictionary = _slots[k]
+		if idx > actor_idx:
+			idx -= 1
+			st["actor"] = idx
+		shifted[idx] = st
+	_slots = shifted
+
+
 func refill_actor(actor_idx: int) -> void:
 	if _slots.has(actor_idx):
 		var st: Dictionary = _slots[actor_idx]

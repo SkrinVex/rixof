@@ -586,7 +586,7 @@ func _focus_pos() -> Vector3:
 
 
 func _in_mp() -> bool:
-	return main.mp_client != null and bool(main.mp_client.in_room)
+	return main.mp_client != null and (bool(main.mp_client.in_room) or bool(main.mp_client._is_reconnecting))
 
 
 func _target_count() -> int:

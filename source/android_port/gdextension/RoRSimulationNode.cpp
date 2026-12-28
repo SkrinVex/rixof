@@ -1624,6 +1624,8 @@ bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const S
 bool RoRSimulationNode::replace_vehicle_at_from_text(int actor_idx, const String& truck_text, const String& filename)
 {
     sync_step();
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     if (!m_world.ReplaceVehicleAtFromText(actor_idx, to_std_string(truck_text), to_std_string(filename)))
         return false;
     m_replay.Prune(m_world);
@@ -1847,6 +1849,8 @@ int RoRSimulationNode::spawn_remote_vehicle_at(const String& truck_text, const S
     sync_step();
     if (!m_world_initialized)
         init_world("", "", "");
+    consume_pending_section_config();
+    PendingSectionConfigGuard pendingCfgGuard{m_world};
     int idx = m_world.SpawnRemoteVehicleAt(
         to_std_string(truck_text),
         to_std_string(filename),

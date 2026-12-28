@@ -351,6 +351,10 @@ func sync(states: Array) -> bool:
 
 
 ## Other players only need the name of the skin; the wheel angle already travels with the vehicle.
+func reset_mp_sync() -> void:
+	_sent = ""
+
+
 func _announce(active: int) -> void:
 	var mp = main.mp_client
 	if mp != null:

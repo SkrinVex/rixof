@@ -68,6 +68,10 @@ enum NetStateFlags : uint16_t
     NF_BLINK_RIGHT  = 1u << 7,
     NF_BLINK_WARN   = 1u << 8,
     NF_CPARTICLES   = 1u << 9, // custom 'particles' emitters on (upstream NETMASK_PARTICLE); ignored by older peers
+    NF_HIGHBEAM     = 1u << 10,
+    NF_FOGLIGHTS    = 1u << 11,
+    NF_BEACONS      = 1u << 12,
+    NF_BATTERY_DEAD = 1u << 13,
 };
 
 static uint16_t FloatToHalf(float f)
@@ -275,6 +279,10 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
     else if (ar_blinker_mode == 2) flags |= NF_BLINK_RIGHT;
     else if (ar_blinker_mode == 3) flags |= NF_BLINK_WARN;
     if (ar_cparticles_active) flags |= NF_CPARTICLES;
+    if (ar_headlight_mode >= 2) flags |= NF_HIGHBEAM;
+    if (ar_fog_lights_on) flags |= NF_FOGLIGHTS;
+    if (ar_beacons_on) flags |= NF_BEACONS;
+    if (ar_battery_dead) flags |= NF_BATTERY_DEAD;
     hdr.flags = flags;
 
     uint8_t* ptr = out.data();
@@ -348,6 +356,23 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
         const uint8_t tw6 = static_cast<uint8_t>(std::lround(Math::Clamp(ar_thermal_wear, 0.0f, 1.0f) * 63.0f)) & 0x3Fu;
         const uint8_t sf = (ar_engine_seized ? 0x01u : 0x00u) | (ar_oil_pressure_low ? 0x02u : 0x00u) | static_cast<uint8_t>(tw6 << 2);
         out[baseOff + 11] = sf;
+    }
+
+    // Optional tagged brake-rotor temperature trailer ("BK" + count + u8[count]) when any rotor glows (>= 160 C).
+    // Older peers stop reading after "DM" and safely ignore trailing bytes.
+    if (nWheels > 0 && GetMaxBrakeTempC() >= 160.0f)
+    {
+        const uint8_t nBk = static_cast<uint8_t>(std::min<int>(16, nWheels));
+        const size_t baseOff = out.size();
+        out.resize(baseOff + 3 + nBk);
+        out[baseOff + 0] = 0x42; // 'B'
+        out[baseOff + 1] = 0x4B; // 'K'
+        out[baseOff + 2] = nBk;
+        for (uint8_t wi = 0; wi < nBk; ++wi)
+        {
+            const float enc = Math::Clamp((ar_wheels[wi].wh_brake_temp_c - 20.0f) * 0.25f, 0.0f, 255.0f);
+            out[baseOff + 3 + wi] = static_cast<uint8_t>(std::lround(enc));
+        }
     }
 
     return out;
@@ -439,16 +464,31 @@ bool Actor::PushNetworkState(const uint8_t* data, size_t size, double localNowMs
             snap.oil_lvl = ptr[5];
             snap.coolant_lvl = ptr[6];
             snap.fuel_lvl = ptr[7];
+            size_t dmLen = 8;
             if (size >= consumed + 10)
             {
                 snap.temp_u8 = ptr[8];
                 snap.fire_u8 = ptr[9];
+                dmLen = 10;
             }
             if (size >= consumed + 12)
             {
                 snap.has_ext_damage_state = true;
                 snap.coolant_flow_u8 = ptr[10];
                 snap.state_flags_u8 = ptr[11];
+                dmLen = 12;
+            }
+            ptr += dmLen;
+            consumed = static_cast<size_t>(ptr - data);
+        }
+        if (size >= consumed + 3 && ptr[0] == 0x42 && ptr[1] == 0x4B)
+        {
+            const uint8_t nBk = ptr[2];
+            if (size >= consumed + 3 + nBk)
+            {
+                snap.brake_temps.assign(ptr + 3, ptr + 3 + nBk);
+                ptr += 3 + nBk;
+                consumed = static_cast<size_t>(ptr - data);
             }
         }
     }
@@ -502,6 +542,11 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
     ar_wheel_speed = s1.wheel_speed + clampedT * (s2.wheel_speed - s1.wheel_speed);
     ar_parking_brake = (s2.flags & NF_PBRAKE) != 0;
     ar_headlights_on = (s2.flags & NF_HEADLIGHTS) != 0;
+    ar_headlight_mode = !ar_headlights_on ? 0 : ((s2.flags & NF_HIGHBEAM) != 0 ? 2 : 1);
+    ar_fog_lights_on = (s2.flags & NF_FOGLIGHTS) != 0;
+    ar_beacons_on = (s2.flags & NF_BEACONS) != 0;
+    ar_battery_dead = (s2.flags & NF_BATTERY_DEAD) != 0;
+    ar_battery_charge = ar_battery_dead ? 0.0f : 1.0f;
     ar_cparticles_active = (s2.flags & NF_CPARTICLES) != 0;
     if (s2.flags & NF_BLINK_WARN) ar_blinker_mode = 3;
     else if (s2.flags & NF_BLINK_LEFT) ar_blinker_mode = 1;
@@ -591,6 +636,28 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
         ar_oil_pressure_low = false;
         if (ar_engine)
             ar_engine->setEngineDestroyed(false);
+    }
+
+    // Apply synchronized brake rotor temperatures ("BK" trailer) so glowing brakes appear on remote peers
+    if (!s2.brake_temps.empty())
+    {
+        const int nBk = std::min(ar_num_wheels, static_cast<int>(s2.brake_temps.size()));
+        for (int wi = 0; wi < nBk; ++wi)
+        {
+            const float t2 = 20.0f + static_cast<float>(s2.brake_temps[wi]) * 4.0f;
+            const float t1 = (wi < static_cast<int>(s1.brake_temps.size()))
+                ? (20.0f + static_cast<float>(s1.brake_temps[wi]) * 4.0f)
+                : t2;
+            ar_wheels[wi].wh_brake_temp_c = t1 + clampedT * (t2 - t1);
+        }
+    }
+    else
+    {
+        for (int wi = 0; wi < ar_num_wheels; ++wi)
+        {
+            if (ar_wheels[wi].wh_brake_temp_c > 25.0f)
+                ar_wheels[wi].wh_brake_temp_c = std::max(22.0f, ar_wheels[wi].wh_brake_temp_c - static_cast<float>(std::max(0.0, dtSec)) * 60.0f);
+        }
     }
 
     // Apply synchronized command-pair progress (doors, hatches, cranes, hydraulics) on remote peer

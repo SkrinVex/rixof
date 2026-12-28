@@ -82,6 +82,7 @@ static func validate_nickname(raw: String) -> Dictionary:
 
 var server_url: String = DEFAULT_SERVER_URL
 var nickname: String = ""
+var client_id: String = ""
 var is_server_online: bool = false
 var server_players_online: int = 0
 var server_rooms_online: int = 0
@@ -111,10 +112,15 @@ var spawn_remote_vehicle_fn: Callable = Callable()
 var replace_remote_vehicle_fn: Callable = Callable()
 var remove_remote_vehicle_fn: Callable = Callable()
 var apply_remote_vehicle_custom_fn: Callable = Callable()
+var on_remote_reset_fn: Callable = Callable()
 var reload_catalogs_fn: Callable = Callable()
 var show_toast_fn: Callable = Callable()
 var _walk_send_last_ms: int = 0
 var _last_walk_on_foot: bool = false
+var _last_walk_pos: Vector3 = Vector3.ZERO
+var _last_walk_yaw: float = 0.0
+var _last_walk_vel: Vector3 = Vector3.ZERO
+var _last_walk_grounded: bool = true
 var _last_sent_custom: Dictionary = {}
 var rejoined := false      # the room was entered again after a lost connection: map and car are still there
 var _tick_ms := 0
@@ -146,6 +152,12 @@ var _reconnect_attempts: int = 0
 var _reconnect_wait_timer: float = 0.0
 var _is_reconnecting: bool = false
 
+func _init() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	client_id = "%08x%08x%08x" % [rng.randi(), rng.randi(), rng.randi()]
+
+
 func setup(deps: Dictionary) -> void:
 	sim_node = deps.get("sim_node", null)
 	mod_hub_client = deps.get("mod_hub_client", null)
@@ -160,6 +172,7 @@ func setup(deps: Dictionary) -> void:
 	replace_remote_vehicle_fn = deps.get("replace_remote_vehicle_fn", Callable())
 	remove_remote_vehicle_fn = deps.get("remove_remote_vehicle_fn", Callable())
 	apply_remote_vehicle_custom_fn = deps.get("apply_remote_vehicle_custom_fn", Callable())
+	on_remote_reset_fn = deps.get("on_remote_reset_fn", Callable())
 	reload_catalogs_fn = deps.get("reload_catalogs_fn", Callable())
 	show_toast_fn = deps.get("show_toast_fn", Callable())
 
@@ -263,6 +276,7 @@ func create_room(opts: Dictionary) -> void:
 	_reconnect_room_password = pw
 	var payload := {
 		"type": "create_room",
+		"client_id": client_id,
 		"nickname": str(nv["clean"]),
 		"name": str(opts.get("name", "Rixof Room")),
 		"map_id": str(opts.get("map_id", "nlabs_cm05")),
@@ -287,6 +301,7 @@ func join_room(code_or_id: String, password: String = "") -> void:
 	_reconnect_room_password = password
 	var payload := {
 		"type": "join_room",
+		"client_id": client_id,
 		"nickname": str(nv["clean"]),
 		"code": key.to_upper(),
 		"room_id": key,
@@ -298,10 +313,15 @@ func _connect_and_send(action_payload: Dictionary) -> void:
 	if in_room and not _is_reconnecting:
 		leave_room("")
 	_pending_action = action_payload
-	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and _welcomed:
-		_send_json(_pending_action)
-		_pending_action = {}
-		return
+	if _ws != null:
+		var st := _ws.get_ready_state()
+		if st == WebSocketPeer.STATE_OPEN and _welcomed:
+			_send_json(_pending_action)
+			_pending_action = {}
+			return
+		# Guard against rapid double-taps while a WebSocket handshake is already in flight.
+		if st == WebSocketPeer.STATE_CONNECTING or (st == WebSocketPeer.STATE_OPEN and not _welcomed):
+			return
 	_close_socket_only()
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 131072
@@ -326,6 +346,7 @@ func _close_socket_only() -> void:
 	if _ws != null:
 		if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN or _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
 			_ws.close(1000, "client_close")
+			_ws.poll()
 		_ws = null
 	_ws_state_prev = WebSocketPeer.STATE_CLOSED
 	_hello_sent = false
@@ -341,6 +362,7 @@ func leave_room(reason: String = "") -> void:
 	_reconnect_room_password = ""
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and in_room:
 		_send_json({"type": "leave_room"})
+		_ws.poll()
 	_cleanup_all_remote_peers()
 	in_room = false
 	is_host = false
@@ -547,6 +569,7 @@ func tick(delta: float) -> void:
 			_last_server_rx_ms = now_ms
 			_send_json({
 				"type": "hello",
+				"client_id": client_id,
 				"nickname": nickname,
 				"client_version": CLIENT_VERSION,
 			})
@@ -713,15 +736,22 @@ func _handle_text_packet(raw: String) -> void:
 			is_host = false
 			_set_net_quality("good", "")
 			var peers_arr: Array = msg.get("peers", [])
+			var seen_pids := {}
 			for p in peers_arr:
 				if p is Dictionary:
 					var pid := int(p.get("peer_id", 0))
 					if pid == my_peer_id:
 						is_host = bool(p.get("is_host", false))
-					elif pid > 0:
+					elif pid > 0 and not seen_pids.has(pid):
+						seen_pids[pid] = true
 						_register_remote_peer(p)
 			rejoined = was_reconnecting
 			room_entered.emit(current_room, my_peer_id, peers_arr)
+			if was_reconnecting:
+				if not _last_sent_custom.is_empty():
+					send_vehicle_custom(_last_sent_custom)
+				if _last_walk_on_foot:
+					send_walk_state(true, _last_walk_pos, _last_walk_yaw, _last_walk_vel, _last_walk_grounded, true)
 			peers_changed.emit(remote_peers, current_room)
 			if was_reconnecting:
 				chat_received.emit(0, "SYSTEM", Loc.rf("Подключение к комнате восстановлено."), true)
@@ -784,7 +814,11 @@ func _handle_text_packet(raw: String) -> void:
 			if remote_peers.has(pid):
 				_despawn_peer_actor(pid)
 		"vehicle_reset":
-			pass
+			var pid := int(msg.get("peer_id", 0))
+			if remote_peers.has(pid):
+				var a_idx: int = int(remote_peers[pid].get("actor_idx", -1))
+				if a_idx >= 0 and on_remote_reset_fn.is_valid():
+					on_remote_reset_fn.call(a_idx)
 		"chat":
 			chat_received.emit(
 				int(msg.get("peer_id", 0)),
@@ -1188,6 +1222,10 @@ func change_map(map_id: String, map_name: String = "") -> void:
 	_send_json({"type": "change_map", "map_id": map_id, "map_name": map_name})
 
 func send_walk_state(on_foot: bool, pos: Vector3, yaw: float, vel: Vector3, grounded: bool, force: bool = false) -> void:
+	_last_walk_pos = pos
+	_last_walk_yaw = yaw
+	_last_walk_vel = vel
+	_last_walk_grounded = grounded
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		_last_walk_on_foot = on_foot
 		return

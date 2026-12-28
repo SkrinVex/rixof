@@ -2144,6 +2144,8 @@ func _remove_active_vehicle() -> bool:
 	_prepare_vehicle_change()
 	if not sim_node.remove_active_vehicle():
 		return false
+	if bulk_cargo != null:
+		bulk_cargo.on_actor_removed(a_idx)
 	if a_idx >= 0 and a_idx < vehicle_slots.size():
 		var old_r: Node3D = vehicle_slots[a_idx].get("root", null)
 		if is_instance_valid(old_r):
