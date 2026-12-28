@@ -2090,9 +2090,15 @@ void Actor::UpdateClutchThermals(Collisions* collisions, float dtUpdate, bool ha
     const bool engRunning = ar_engine->isRunning();
     const float throttle = engRunning ? Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f) : 0.0f;
     const float rpmFrac = engRunning ? Math::Clamp(ar_engine->getRPM() / std::max(1500.0f, ar_engine->getShiftUpRPM()), 0.0f, 1.25f) : 0.0f;
-    if (engRunning && ar_engine->getGear() != 0 && throttle > 0.65f && rpmFrac > 0.45f && speedMs < 3.2f)
+    float maxDrivenWhSpd = 0.0f;
+    for (int wi = 0; wi < ar_num_wheels; ++wi)
     {
-        // High-load stall / snow-drift / steep-hill lugging warms clutch & torque converter too
+        if (ar_wheels[wi].wh_propulsed != WheelPropulsion::NONE && !ar_wheels[wi].wh_is_detached)
+            maxDrivenWhSpd = std::max(maxDrivenWhSpd, std::fabs(ar_wheels[wi].wh_speed));
+    }
+    if (engRunning && ar_engine->getGear() != 0 && throttle > 0.65f && rpmFrac > 0.45f && speedMs < 2.2f && maxDrivenWhSpd < 4.5f)
+    {
+        // High-load stall / snow-drift / steep-hill lugging (ONLY when wheels are genuinely bogged, NEVER during donuts/burnouts!)
         const float bogScale = (ar_winter_mode && collisions && collisions->snowField().active()) ? 1.45f : 1.0f;
         const float stallPowerW = ar_engine->getEngineTorque() * 14.0f * (throttle - 0.55f) * rpmFrac * bogScale;
         slipEnergy += stallPowerW * dtUpdate;

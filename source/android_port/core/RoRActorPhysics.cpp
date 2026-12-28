@@ -1757,10 +1757,10 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
     Vector3 dirVec = GetDirection();
 
     // Track recent intentional steering so Smart Drift-TC stays open during smooth drift transitions
-    // without ever turning TC off on an unsteered straightaway due to minor high-speed wobble.
+    // and donuts without ever cutting power mid-slide or turning TC off on an unsteered straightaway.
     const float steerAbsGlobal = std::max(std::fabs(ar_hydro_dir_state), std::fabs(ar_hydro_dir_command));
     if (steerAbsGlobal > 0.12f)
-        m_drift_steer_grace = 0.65f;
+        m_drift_steer_grace = 1.80f;
     else if (m_drift_steer_grace > 0.0f)
         m_drift_steer_grace = std::max(0.0f, m_drift_steer_grace - m_step_dt);
 
@@ -1805,18 +1805,17 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         if (ar_tyre_load_sensitivity && IsSportDriftTyre())
         {
             const float betaAbs = std::fabs(GetSlipAngleDeg());
-            // Require intentional steering input OR a real mid-drift angle following recent steering;
-            // stay planted on pure unsteered straightaways and catch impending >58 deg spinouts!
-            const float steerIntent = Math::Clamp((steerAbsGlobal - 0.16f) / 0.28f, 0.0f, 1.0f);
+            // Keep straightaways planted when unsteered, while letting intentional steering, drifts,
+            // and full-angle donuts spin freely without choking engine torque!
+            const float steerIntent = Math::Clamp((steerAbsGlobal - 0.12f) / 0.24f, 0.0f, 1.0f);
             const float angleIntent = (m_drift_steer_grace > 0.0f)
-                ? Math::Clamp((betaAbs - 12.0f) / 14.0f, 0.0f, 1.0f)
+                ? Math::Clamp((betaAbs - 10.0f) / 14.0f, 0.0f, 1.0f)
                 : 0.0f;
-            const float spinGuard = 1.0f - Math::Clamp((betaAbs - 55.0f) / 20.0f, 0.0f, 0.85f);
-            const float driftIntent = std::max(steerIntent, angleIntent) * spinGuard;
+            const float driftIntent = std::max(steerIntent, angleIntent);
             const float launchRatio = std::max(tc_ratio, 16.0f);
             const float launchSlip = std::min(tc_wheelslip_constant, 0.05f);
-            effSlipConst = launchSlip + driftIntent * 1.20f;
-            effTcRatio = launchRatio * (1.0f - driftIntent) + 0.70f * driftIntent;
+            effSlipConst = launchSlip + driftIntent * 2.20f;
+            effTcRatio = launchRatio * (1.0f - driftIntent) + 0.35f * driftIntent;
             // Heavy drift trucks (>1700 kg, e.g. K-250) carry ~50% more vertical rear load than lightweight
             // coupes, so a 15% TC floor starves their straight-line launch; scale the straight-line modulation
             // floor smoothly with vehicle mass while dropping to 0 whenever yaw slip develops.

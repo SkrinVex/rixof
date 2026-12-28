@@ -455,17 +455,22 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         m_cur_clutch_torque = Math::Clamp(m_cur_clutch_torque, -force_threshold, +force_threshold);
         m_cur_clutch_torque *= 1.0f - approx_exp(-std::abs(gearboxspinner - m_cur_wheel_revolutions));
 
-        // Physical clutch disc slip power (Watts = T_wheel * omega_wheel_slip == T_engine * omega_engine_slip)
+        // Physical clutch disc slip power (Watts = T_wheel * omega_wheel_slip == T_engine * omega_engine_slip).
+        // Ignore normal elastic spring compliance of a fully-engaged clutch during donuts / full-throttle driving!
         if (m_engine_is_running && !m_engine_is_electric && m_cur_clutch > 0.03f)
         {
             const float rpmDiff = std::fabs(gearboxspinner - m_cur_wheel_revolutions);
-            const float omegaSlip = rpmDiff * (6.2831853f / 60.0f);
             const float wheelTorque = std::fabs(m_cur_clutch_torque);
-            if (omegaSlip > 1.2f && wheelTorque > 20.0f)
+            const bool halfClutch = (m_cur_clutch < 0.94f) || (m_clutch_grip_scale < 0.92f);
+            const float elasticRpm = wheelTorque / std::max(1.0f, m_cur_clutch * clutchForce);
+            const float excessRpm = halfClutch ? rpmDiff : std::max(0.0f, rpmDiff - elasticRpm * 1.40f - 120.0f);
+            const float excessOmega = excessRpm * (6.2831853f / 60.0f);
+            if (excessOmega > 1.8f && wheelTorque > 25.0f)
             {
-                m_clutch_slip_power_acc += wheelTorque * omegaSlip * dt;
-                const float targetSlip = Math::Clamp((omegaSlip - 1.2f) / 36.0f, 0.0f, 1.0f);
-                m_clutch_slip_ratio += (targetSlip - m_clutch_slip_ratio) * Math::Clamp(dt * 12.0f, 0.0f, 1.0f);
+                const float slipScale = halfClutch ? 0.55f : 0.30f;
+                m_clutch_slip_power_acc += wheelTorque * excessOmega * dt * slipScale;
+                const float targetSlip = Math::Clamp((excessOmega - 1.8f) / 40.0f, 0.0f, 1.0f);
+                m_clutch_slip_ratio += (targetSlip - m_clutch_slip_ratio) * Math::Clamp(dt * 10.0f, 0.0f, 1.0f);
             }
             else
             {
