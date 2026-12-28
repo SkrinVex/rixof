@@ -128,7 +128,7 @@ func _load_persistent_settings() -> void:
 		main.show_vehicle_name = bool(cfg.get_value("hud", "show_vehicle_name", false))
 		main.show_damage_counter = bool(cfg.get_value("hud", "show_damage_counter", true))
 		main.show_damage_diagram = bool(cfg.get_value("hud", "show_damage_diagram", true))
-		main.show_dummy_injury_panel = bool(cfg.get_value("hud", "show_dummy_injury_panel", true))
+		main.show_dummy_injury_panel = bool(cfg.get_value("hud", "show_dummy_injury_panel", false))
 		main.show_brake_temp_widget = bool(cfg.get_value("hud", "show_brake_temp_widget", true))
 		main.show_tire_temp_widget = bool(cfg.get_value("hud", "show_tire_temp_widget", false))
 		main.show_g_meter_widget = bool(cfg.get_value("hud", "show_g_meter_widget", false))

@@ -676,7 +676,7 @@ func _on_grip_gui_input(id: String, event: InputEvent) -> void:
 		var cur_gpos: Vector2 = grip.get_global_transform() * event.position
 		var delta_v := cur_gpos - _resize_start_gpos
 		var proj := (delta_v.x + delta_v.y) * 0.7071
-		var new_sc := clampf(snappedf(_resize_start_scale + proj / _resize_base_len, 0.05), 0.55, 1.85)
+		var new_sc := clampf(snappedf(_resize_start_scale + proj / _resize_base_len, 0.05), 0.50, 1.85)
 		_main._set_hud_item_scale(id, new_sc)
 		_sync_all_handles()
 		accept_event()
@@ -686,7 +686,7 @@ func _nudge_selected_scale(delta: float) -> void:
 	if _main == null:
 		return
 	var cur: float = _main._get_hud_item_scale(_selected_id)
-	_main._set_hud_item_scale(_selected_id, clampf(snappedf(cur + delta, 0.05), 0.55, 1.85))
+	_main._set_hud_item_scale(_selected_id, clampf(snappedf(cur + delta, 0.05), 0.50, 1.85))
 	_sync_all_handles()
 
 

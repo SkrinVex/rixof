@@ -40,16 +40,19 @@ func _run() -> void:
 	for _i in 15:
 		await process_frame
 
-	check(game.dummy_injury_panel != null and game.dummy_injury_panel.visible, "DummyInjuryPanel visible with seated driver")
+	check(game.dummy_injury_panel != null and not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "DummyInjuryPanel hidden by default (enabled via Widgets / Settings)")
 	check(game.btn_show_dummy_injury != null, "Settings toggle button BtnShowDummyInjury created")
 
-	# Toggle OFF & back ON via settings button (exact DamageDiagram parity)
+	# Toggle ON, OFF, and back ON via settings button (exact DamageDiagram parity)
+	game.btn_show_dummy_injury.pressed.emit()
+	await process_frame
+	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel ON")
 	game.btn_show_dummy_injury.pressed.emit()
 	await process_frame
 	check(not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel OFF")
 	game.btn_show_dummy_injury.pressed.emit()
 	await process_frame
-	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel ON")
+	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel back ON")
 
 	# Healthy initial state: all 8 zones zero
 	var st0: Dictionary = sim.get_dummy_states()[0]

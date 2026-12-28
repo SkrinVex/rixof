@@ -105,8 +105,8 @@ func _gui_input(event: InputEvent) -> void:
 	if not tapped or _occupants.is_empty():
 		return
 	accept_event()
-	# Top strip switches between occupants when >1 seated; body tap toggles the full crash report card!
-	if _occupants.size() > 1 and tap_pos.y < 24.0:
+	# Bottom strip switches between occupants when >1 seated; body tap toggles the full crash report card!
+	if _occupants.size() > 1 and tap_pos.y > size.y - 24.0:
 		_selected_idx = (_selected_idx + 1) % _occupants.size()
 		_last_hash = -1
 		queue_redraw()
@@ -323,48 +323,54 @@ func _draw() -> void:
 		st = _occupants[clampi(_selected_idx, 0, _occupants.size() - 1)]
 		inj = st.get("injury", {})
 
-	var font := RixofUI.ui_bold_font()
-	var top_pad := 18.0 if _occupants.size() > 1 else 6.0
-	var bot_pad := 24.0
-	var body_rect := Rect2(Vector2(2.0, top_pad), Vector2(size.x - 4.0, maxf(48.0, size.y - top_pad - bot_pad)))
+	var ui_f := RixofUI.ui_font()
+	var ui_b := RixofUI.ui_bold_font()
+	var mono_b := RixofUI.mono_bold_font()
 
-	# Subtle top seat selector pills when multiple occupants exist
+	# Native matte RixofUI card (zero border — matching BrakeTempWidget, TyreTempWidget & GaugeCluster!)
+	draw_style_box(RixofUI.cached_box(RixofUI.graphite(0.90), 16, 0, 0, 0, 0), Rect2(Vector2.ZERO, size))
+
+	# Clean typographic header (left title, right semantic status — zero floating bottom pill!)
+	var max_sev := _max_injury(inj)
+	var meta := _severity_meta(max_sev, bool(st.get("ejected", false)))
+	var pk_g := maxf(float(st.get("peak_g", 0.0)), maxf(float(st.get("head_peak_g", 0.0)), float(st.get("chest_peak_g", 0.0))))
+	var status_txt: String = "OK" if max_sev < 0.08 else meta["short"]
+	if pk_g >= 12.0 and max_sev >= 0.08:
+		status_txt = "%dG" % roundi(pk_g)
+	elif bool(st.get("airbag_cushioned", false)) and max_sev < 0.08:
+		status_txt = "BAG"
+	var status_col: Color = RixofUI.COL_TEXT_MUTED if max_sev < 0.08 else meta["color"]
+
+	draw_string(ui_f, Vector2(11, 18), Loc.t("Dummy", "Манекен"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 52, 10, RixofUI.COL_TEXT_MUTED)
+	draw_string(mono_b if (pk_g >= 12.0 and max_sev >= 0.08) else ui_b, Vector2(size.x - 52, 18), status_txt, HORIZONTAL_ALIGNMENT_RIGHT, 41, 10, status_col)
+
+	var top_pad := 25.0
+	var bot_pad := 24.0 if _occupants.size() > 1 else 10.0
+	var body_rect := Rect2(Vector2(10.0, top_pad), Vector2(size.x - 20.0, maxf(48.0, size.y - top_pad - bot_pad)))
+
+	# Sleek minimalist anatomical silhouette inside the matte card
+	draw_silhouette(self, body_rect, inj, true)
+
+	# Compact matte seat switcher at bottom inside card when multiple occupants exist (zero borders!)
 	if _occupants.size() > 1:
 		var count := mini(_occupants.size(), 4)
-		var pill_w := 16.0
+		var pill_w := 18.0
 		var gap := 4.0
 		var total_w := float(count) * pill_w + float(count - 1) * gap
 		var x0 := (size.x - total_w) * 0.5
+		var y0 := size.y - 19.0
 		for i in count:
 			var occ: Dictionary = _occupants[i]
 			var sel := (i == _selected_idx)
 			var sev := _max_injury(occ.get("injury", {}))
-			var bg := RixofUI.COL_ACCENT if sel else RixofUI.graphite(0.86)
+			var bg := RixofUI.COL_ACCENT if sel else RixofUI.card(0.95)
 			if not sel and sev >= 0.35:
 				bg = _fill_color(sev)
-			var r := Rect2(x0 + float(i) * (pill_w + gap), 2.0, pill_w, 13.0)
-			_draw_rounded_pill(r, bg, Color.TRANSPARENT, 5.0)
+			var r := Rect2(x0 + float(i) * (pill_w + gap), y0, pill_w, 13.0)
+			draw_style_box(RixofUI.cached_box(bg, 4, 0, 0, 0, 0), r)
 			var tag := _seat_short(occ, i)
 			var tc := RixofUI.COL_TEXT_DARK if sel else RixofUI.COL_TEXT
-			draw_string(font, Vector2(r.position.x, r.position.y + 10.5), tag, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 9, tc)
-
-	# Sleek minimalist anatomical silhouette (matching DamageDiagram blueprint style!)
-	draw_silhouette(self, body_rect, inj, true)
-
-	# Bottom compact matte status capsule (zero border — matching GaugeCluster / RixofUI!)
-	var max_sev := _max_injury(inj)
-	var meta := _severity_meta(max_sev, bool(st.get("ejected", false)))
-	var pk_g := maxf(float(st.get("peak_g", 0.0)), maxf(float(st.get("head_peak_g", 0.0)), float(st.get("chest_peak_g", 0.0))))
-	var line_txt: String = meta["short"]
-	if pk_g >= 12.0 and max_sev >= 0.08:
-		line_txt = "%s %dG" % [meta["short"], roundi(pk_g)]
-	elif bool(st.get("airbag_cushioned", false)):
-		line_txt = "BAG"
-	var pill_h := 17.0
-	var pill_rect := Rect2(4.0, size.y - pill_h - 2.0, size.x - 8.0, pill_h)
-	var pill_bg := RixofUI.graphite(0.88) if max_sev < 0.08 else Color(meta["color"].r * 0.24, meta["color"].g * 0.24, meta["color"].b * 0.24, 0.90)
-	_draw_rounded_pill(pill_rect, pill_bg, Color.TRANSPARENT, 7.0)
-	draw_string(font, Vector2(pill_rect.position.x, pill_rect.position.y + 12.0), line_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_rect.size.x, 9, meta["color"])
+			draw_string(ui_b, Vector2(r.position.x, r.position.y + 10.0), tag, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, tc)
 
 
 func _draw_rounded_pill(r: Rect2, fill: Color, border: Color, radius: float) -> void:

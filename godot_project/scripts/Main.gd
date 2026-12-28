@@ -439,7 +439,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"gauges": Vector2(284, 126),
 	"map": Vector2(176, 176),
 	"damage": Vector2(92, 184),
-	"dummy_injury": Vector2(74, 184),
+	"dummy_injury": Vector2(114, 152),
 	"brake_temp": Vector2(114, 128),
 	"tire_temp": Vector2(118, 134),
 	"g_meter": Vector2(118, 132),
@@ -666,7 +666,7 @@ var show_fps_counter: bool = false
 var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var show_damage_diagram := true
-var show_dummy_injury_panel := true
+var show_dummy_injury_panel := false
 var show_brake_temp_widget := true
 var show_tire_temp_widget := false
 var show_g_meter_widget := false
