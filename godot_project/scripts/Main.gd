@@ -445,6 +445,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"g_meter": Vector2(118, 132),
 	"perf_timer": Vector2(152, 108),
 	"drivetrain": Vector2(154, 110),
+	"messages": Vector2(260, 88),
 }
 var menu_nav := preload("res://scripts/MenuNavigation.gd").new()
 
@@ -673,6 +674,8 @@ var show_tire_temp_widget := false
 var show_g_meter_widget := false
 var show_perf_timer_widget := false
 var show_drivetrain_widget := false
+var show_messages_widget := true
+var _messages_preview_active := false
 var _hud_editor_from_settings := true
 var hud_minimal_gauges: bool = true
 var ui_theme_id: String = "graphite"
@@ -3193,6 +3196,8 @@ func _get_hud_item_control(id: String) -> Control:
 		"drivetrain":
 			_ensure_hud_widget("drivetrain")
 			return drivetrain_widget
+		"messages":
+			return _status_feed_box
 	return null
 
 func _get_hud_item_scale(id: String) -> float:
@@ -3229,6 +3234,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"g_meter":      return Vector2(br.x - sw, area.position.y + 250.0 * s)
 		"perf_timer":   return Vector2(br.x - sw - (186.0 if int(survey_map_pref) != 0 else 0.0) * s, area.position.y + 64.0 * s)
 		"drivetrain":   return Vector2(bl.x, area.position.y + 394.0 * s)
+		"messages":     return Vector2(area.position.x + (area.size.x - sw) * 0.5, area.position.y + 60.0 * s)
 	return area.position
 
 func _place_hud_item(id: String, area: Rect2) -> void:
@@ -3419,7 +3425,29 @@ func _update_touch_controls_visibility() -> void:
 	if _gas_prompt_panel != null and (camera_mode == View.FREE or move_vehicle_mode or is_walking or photo_mode_active):
 		_gas_prompt_panel.visible = false
 	if _status_feed_box != null:
-		_status_feed_box.visible = (camera_mode != View.FREE and not photo_mode_active)
+		var editing_hud := is_instance_valid(gauge_editor)
+		var cfg_open_m := (configurator_ui != null and configurator_ui.visible)
+		_status_feed_box.visible = show_messages_widget and (editing_hud or (camera_mode != View.FREE and not photo_mode_active and not cfg_open_m))
+		if not show_messages_widget:
+			_messages_preview_active = false
+			if hud_toast_panel != null:
+				hud_toast_panel.visible = false
+			_hud_toast_timer = 0.0
+			for ex in _status_feed_extras:
+				var p: Control = ex.get("panel", null)
+				if is_instance_valid(p):
+					p.queue_free()
+			_status_feed_extras.clear()
+		elif editing_hud:
+			if hud_toast_panel != null and hud_toast_label != null and not hud_toast_panel.visible:
+				hud_toast_label.text = Loc.t("Messages & vehicle events", "Сообщения и события авто")
+				hud_toast_panel.visible = true
+				_messages_preview_active = true
+		elif _messages_preview_active:
+			_messages_preview_active = false
+			if hud_toast_panel != null:
+				hud_toast_panel.visible = false
+			_hud_toast_timer = 0.0
 	if camera_mode == View.FREE or photo_mode_active:
 		for hb in _walk_handle_buttons:
 			if is_instance_valid(hb):
@@ -4552,8 +4580,14 @@ func _update_couplers_panel_and_3d_markers(delta: float) -> void:
 		(_coupler_link_pool[k]["node"] as MeshInstance3D).visible = false
 
 func _show_hud_toast(msg: String, duration: float = 2.6) -> void:
+	if not show_messages_widget:
+		return
 	if hud_toast_panel == null or hud_toast_label == null:
 		return
+	if _messages_preview_active:
+		_messages_preview_active = false
+		hud_toast_panel.visible = false
+		_hud_toast_timer = 0.0
 	var tr_msg := Loc.tr_text(msg)
 	# Stack previous live status notification below in top-center feed (never overlaps left HUD widgets!)
 	if hud_toast_panel.visible and _hud_toast_timer > 0.25 and hud_toast_label.text != tr_msg and _status_feed_box != null:

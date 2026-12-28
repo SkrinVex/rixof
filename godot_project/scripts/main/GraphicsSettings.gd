@@ -135,6 +135,7 @@ func _load_persistent_settings() -> void:
 		main.show_g_meter_widget = bool(cfg.get_value("hud", "show_g_meter_widget", false))
 		main.show_perf_timer_widget = bool(cfg.get_value("hud", "show_perf_timer_widget", false))
 		main.show_drivetrain_widget = bool(cfg.get_value("hud", "show_drivetrain_widget", false))
+		main.show_messages_widget = bool(cfg.get_value("hud", "show_messages_widget", true))
 		if not clean_v17:
 			cfg.set_value("hud", "widgets_default_clean_v17", true)
 			cfg.set_value("hud", "show_brake_temp_widget", false)
@@ -200,6 +201,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "show_g_meter_widget", main.show_g_meter_widget)
 	cfg.set_value("hud", "show_perf_timer_widget", main.show_perf_timer_widget)
 	cfg.set_value("hud", "show_drivetrain_widget", main.show_drivetrain_widget)
+	cfg.set_value("hud", "show_messages_widget", main.show_messages_widget)
 	cfg.set_value("gameplay", "photo_watermark_enabled", main.photo_watermark_enabled)
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)

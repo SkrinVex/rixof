@@ -287,14 +287,39 @@ func _run() -> void:
 	for _i in 4: await process_frame
 	check(game.gauge_editor == null and game.hud_root.visible, "Closing Designer opened from driving returns smoothly to HUD")
 
-	# Verify HUD toast sits in top-center and does NOT overlap left-side Brake/Tyre widgets!
+	# Verify Messages widget is ON by default, sits top-center without overlapping Brake/Tyre widgets,
+	# and hiding it in "+ WIDGETS" completely suppresses all HUD toast alerts (BeamNG-style)!
+	check(game.show_messages_widget, "Messages widget is ON by default")
 	game._show_hud_toast("ПРОКОЛ ШИНЫ! Колесо #3", 3.0)
 	for _i in 2: await process_frame
 	var toast_rect: Rect2 = game.hud_toast_panel.get_global_rect()
 	var brake_rect: Rect2 = game.brake_temp_widget.get_global_rect()
 	var tyre_rect: Rect2 = game.tire_temp_widget.get_global_rect()
-	check(absf(game._status_feed_box.anchor_left - 0.5) < 0.01 and not toast_rect.intersects(brake_rect) and not toast_rect.intersects(tyre_rect),
-		"Top-center HUD toast never overlaps Brake/Tyre widgets (toast=%s, brake=%s, tyre=%s)" % [str(toast_rect), str(brake_rect), str(tyre_rect)])
+	var vp_w: float = game.hud_root.get_global_rect().size.x
+	check(game.hud_toast_panel.visible and absf(toast_rect.get_center().x - vp_w * 0.5) < 90.0 and not toast_rect.intersects(brake_rect) and not toast_rect.intersects(tyre_rect),
+		"Messages widget sits top-center and never overlaps Brake/Tyre widgets (toast=%s, brake=%s, tyre=%s)" % [str(toast_rect), str(brake_rect), str(tyre_rect)])
+	# Hide Messages widget via HUD Designer "+ WIDGETS" catalog -> clears & blocks all future toasts!
+	game._open_gauge_editor(false)
+	for _i in 3: await process_frame
+	var ed2 := game.gauge_editor
+	var cat_btn2 := ed2.find_child("WidgetsCatalogBtn", true, false) as Button
+	cat_btn2.pressed.emit()
+	for _i in 2: await process_frame
+	var msg_tb := ed2.find_child("Toggle_messages", true, false) as Button
+	check(msg_tb != null, "Catalog toggle button exists for widget 'messages'")
+	if msg_tb != null:
+		msg_tb.pressed.emit()
+	for _i in 2: await process_frame
+	var done_btn2 := ed2.find_child("Done", true, false) as Button
+	done_btn2.pressed.emit()
+	for _i in 3: await process_frame
+	game._show_hud_toast("ПЕРЕГРЕВ СЦЕПЛЕНИЯ!", 3.0)
+	for _i in 2: await process_frame
+	check(not game.show_messages_widget and not game._status_feed_box.visible and not game.hud_toast_panel.visible,
+		"Hiding Messages widget completely suppresses all event notifications")
+	# Restore Messages widget ON cleanly
+	game.show_messages_widget = true
+	game._update_touch_controls_visibility()
 
 	# ------------------------------------------------------------------
 	# 4. CLUTCH THERMAL OVERHEAT, SLIP, SMOKE, WATER QUENCH & WINTER COLD

@@ -21,16 +21,12 @@ func _build_sandbox_overlays() -> void:
 	var neutral := RixofUI.COL_CARD
 	var neutral_h := RixofUI.COL_ASPHALT_HOVER
 
-	# 1. Top-Center Status Feed & Toast Stack (between left HUD bar and right camera pill — never overlaps left widgets!)
+	# 1. BeamNG-style Messages Widget / Status Feed (draggable, resizable & hideable in HUD & Widget Designer!)
 	main._status_feed_box = VBoxContainer.new()
-	main._status_feed_box.name = "StatusFeedTopCenter"
+	main._status_feed_box.name = "MessagesWidget"
 	main._status_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main._status_feed_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	main._status_feed_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	main._status_feed_box.offset_left = -180.0
-	main._status_feed_box.offset_top = 12.0
-	main._status_feed_box.offset_right = 180.0
-	main._status_feed_box.offset_bottom = 260.0
+	main._status_feed_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	main._status_feed_box.size = Main.HUD_LAYOUT_BASE_SIZES["messages"]
 	main._status_feed_box.add_theme_constant_override("separation", 5)
 	main.hud_root.add_child(main._status_feed_box)
 
