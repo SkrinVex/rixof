@@ -36,6 +36,8 @@ window/handheld/orientation=0
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
 
 [shader_globals]
 

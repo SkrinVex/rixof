@@ -51,14 +51,29 @@ func _draw() -> void:
 		var fill_y := sz.y - pad - fill_h
 		var bottom_r := mini(18, int(fill_h * 0.5))
 		var top_r := mini(bottom_r, maxi(4, roundi(18.0 - fill_y)))
+		_travel_style.bg_color = RixofUI.COL_ACCENT
 		_travel_style.set_corner_radius_all(bottom_r)
 		_travel_style.corner_radius_top_left = top_r
 		_travel_style.corner_radius_top_right = top_r
 		draw_style_box(_travel_style, Rect2(pad, fill_y, inner_w, fill_h))
 
+	# Graduated vertical analog scale rail & ticks so analog mode is obvious at a glance
+	var rail_x := sz.x - pad - 8.0
+	var rail_top := pad + 10.0
+	var rail_bot := sz.y - pad - 10.0
+	var rail_h := maxf(8.0, rail_bot - rail_top)
+	draw_rect(Rect2(rail_x, rail_top, 2.0, rail_h), Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.36), true)
+	for frac in [0.0, 0.25, 0.50, 0.75, 1.0]:
+		var ty := rail_bot - rail_h * float(frac)
+		var is_mid := absf(float(frac) - 0.50) < 0.02
+		var tw := 8.0 if is_mid else 5.0
+		var lit_t := _display_value >= float(frac) - 0.01 and _display_value > 0.02
+		var tc := RixofUI.COL_GRAPHITE if lit_t else Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.48 if is_mid else 0.36)
+		draw_rect(Rect2(rail_x - tw + 2.0, ty - 1.0, tw, 2.0), tc, true)
+
 	# Clean horizontal pedal grip ribs
-	var rib_w := minf(64.0, inner_w * 0.64)
-	var rib_x := (sz.x - rib_w) * 0.5
+	var rib_w := minf(58.0, inner_w * 0.58)
+	var rib_x := (sz.x - rib_w) * 0.5 - 4.0
 	var rib_h := 4.5
 	var count := maxi(2, rib_count)
 	var span_h := inner_h * 0.60
@@ -69,3 +84,8 @@ func _draw() -> void:
 		var lit := _display_value >= norm_from_bottom
 		var rib_col := RixofUI.COL_GRAPHITE if lit else Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.72)
 		draw_rect(Rect2(rib_x, ry, rib_w, rib_h), rib_col, true)
+
+	# Crisp live thumb-position indicator line
+	if _display_value > 0.02:
+		var line_y := sz.y - pad - inner_h * _display_value
+		draw_rect(Rect2(pad + 6.0, line_y - 1.25, inner_w - 12.0, 2.5), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.90), true)

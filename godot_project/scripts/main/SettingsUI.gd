@@ -635,10 +635,12 @@ func _organize_settings_tabs() -> void:
 			if ch is Label and ch.text == "HUD & INDICATORS":
 				ch.visible = false
 		var sens_row := main.tab_gameplay.get_node_or_null("SensRow") as Control
+		var tilt_sens_row := main.tab_gameplay.get_node_or_null("TiltSensRow") as Control
 		var scale_row := main.tab_gameplay.get_node_or_null("UiScaleRow") as Control
 		var edge_row := main.tab_gameplay.get_node_or_null("EdgeMarginRow") as Control
 		var replay_row := main.tab_gameplay.get_node_or_null("ReplayLength") as Control
 		_style_stepper_row(sens_row, main.sens_val_label)
+		_style_stepper_row(tilt_sens_row, main._tilt_sens_lbl)
 		_style_stepper_row(scale_row, main.scale_val_label)
 		_style_stepper_row(edge_row, main._edge_margin_lbl)
 		_style_slider_row_inline(replay_row)
@@ -656,7 +658,9 @@ func _organize_settings_tabs() -> void:
 			main.btn_auto_start,
 			main.btn_brake_reverses,
 			main.btn_steering_mode,
+			tilt_sens_row,
 			main.btn_analog_pedals,
+			main.btn_analog_clutch,
 			sens_row,
 			_make_sec_hdr("CABIN & MECHANISMS", "КАБИНА И МЕХАНИЗМЫ", 14),
 			main.btn_driver_in_cabin,
@@ -1061,6 +1065,7 @@ func _sync_all_row_visuals() -> void:
 		[main.btn_auto_start, main.auto_start_engine],
 		[main.btn_brake_reverses, main.brake_reverses],
 		[main.btn_analog_pedals, main.analog_pedals],
+		[main.btn_analog_clutch, main.analog_clutch],
 		[main.btn_driver_in_cabin, main.occupants.driver_enabled],
 		[main.btn_live_repair, main.live_repair_enabled],
 		[main.btn_node_grab_mesh, main.node_grab_mesh_visible],
@@ -1293,6 +1298,13 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_analog_pedals)
+	if main.btn_analog_clutch == null and main.tab_gameplay != null:
+		main.btn_analog_clutch = _gameplay_button("BtnAnalogClutch", func():
+			main.analog_clutch = not main.analog_clutch
+			main._touch_clutch_id = -999
+			main._touch_clutch_val = 0.0
+			main._apply_analog_pedals_mode()
+		)
 	if main.btn_brake_reverses == null and main.tab_gameplay != null:
 		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
 	if main.btn_driver_in_cabin == null and main.tab_gameplay != null:
@@ -1517,12 +1529,52 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_steering_mode.pressed.connect(func():
 			main.steering_mode = (main.steering_mode + 1) % Main.STEERING_MODE_LABELS.size()
 			main._wheel_touch_id = -999
+			main._tilt_steer_smooth = 0.0
 			if main.touch_steering_wheel != null:
 				main.touch_steering_wheel.release_touch()
 			main._save_persistent_settings()
 			_refresh_settings_labels()
 		)
 		main.tab_gameplay.add_child(main.btn_steering_mode)
+	if main.tab_gameplay != null and main.tab_gameplay.get_node_or_null("TiltSensRow") == null:
+		var tilt_row := HBoxContainer.new()
+		tilt_row.name = "TiltSensRow"
+		tilt_row.add_theme_constant_override("separation", 8)
+		var tilt_title := Label.new()
+		tilt_title.name = "LblTiltSensTitle"
+		tilt_title.text = "TILT SENSITIVITY"
+		tilt_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tilt_title.add_theme_font_size_override("font_size", 13)
+		tilt_title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+		tilt_row.add_child(tilt_title)
+		var btn_tm := Button.new()
+		btn_tm.name = "BtnTiltSensMinus"
+		btn_tm.text = "-"
+		btn_tm.custom_minimum_size = Vector2(36, 36)
+		btn_tm.pressed.connect(func():
+			main.tilt_sensitivity = snappedf(clampf(main.tilt_sensitivity - 0.1, 0.5, 2.0), 0.1)
+			main._save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tilt_row.add_child(btn_tm)
+		var tilt_val := Label.new()
+		tilt_val.name = "LblTiltSensVal"
+		tilt_val.text = "%d%%" % int(round(main.tilt_sensitivity * 100.0))
+		tilt_val.custom_minimum_size = Vector2(64, 0)
+		tilt_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tilt_row.add_child(tilt_val)
+		main._tilt_sens_lbl = tilt_val
+		var btn_tp := Button.new()
+		btn_tp.name = "BtnTiltSensPlus"
+		btn_tp.text = "+"
+		btn_tp.custom_minimum_size = Vector2(36, 36)
+		btn_tp.pressed.connect(func():
+			main.tilt_sensitivity = snappedf(clampf(main.tilt_sensitivity + 0.1, 0.5, 2.0), 0.1)
+			main._save_persistent_settings()
+			_refresh_settings_labels()
+		)
+		tilt_row.add_child(btn_tp)
+		main.tab_gameplay.add_child(tilt_row)
 	if main.btn_fire_enabled == null and main.tab_gameplay != null:
 		main.btn_fire_enabled = Button.new()
 		main.btn_fire_enabled.name = "BtnFireEnabled"
@@ -2092,6 +2144,16 @@ func _refresh_settings_labels() -> void:
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")
 	if main.btn_analog_pedals != null:
 		main.btn_analog_pedals.text = "ANALOG GAS & BRAKE: " + ("ON" if main.analog_pedals else "OFF")
+	if main.btn_analog_clutch != null:
+		main.btn_analog_clutch.text = Loc.t("ANALOG CLUTCH: ", "АНАЛОГОВОЕ СЦЕПЛЕНИЕ: ") + (Loc.t("ON", "ВКЛ") if main.analog_clutch else Loc.t("OFF", "ВЫКЛ"))
+	if main._tilt_sens_lbl != null:
+		main._tilt_sens_lbl.text = "%d%%" % int(round(main.tilt_sensitivity * 100.0))
+	if main.tab_gameplay != null:
+		var tilt_row := main.tab_gameplay.get_node_or_null("TiltSensRow")
+		if tilt_row != null:
+			var tl := tilt_row.get_node_or_null("LblTiltSensTitle") as Label
+			if tl != null:
+				tl.text = Loc.t("TILT SENSITIVITY", "ЧУВСТВИТЕЛЬНОСТЬ НАКЛОНА")
 	if main._edge_margin_lbl != null:
 		main._edge_margin_lbl.text = "%d px" % int(round(main.hud_edge_margin))
 	if main.btn_camera_style != null:

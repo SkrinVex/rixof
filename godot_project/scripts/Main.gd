@@ -650,6 +650,8 @@ const TOUCH_WHEEL_SCRIPT = preload("res://scripts/TouchSteeringWheel.gd")
 const PHOTO_WATERMARK_SCRIPT = preload("res://scripts/PhotoWatermarkOverlay.gd")
 const STEERING_MODE_LABELS := ["BUTTONS", "WHEEL", "TILT"]
 var steering_mode: int = 0 # 0=BUTTONS, 1=WHEEL, 2=TILT
+var tilt_sensitivity: float = 1.0
+var _tilt_sens_lbl: Label = null
 var touch_steering_wheel: Control = null
 var _wheel_touch_id: int = -999
 var tilt_indicator_panel: PanelContainer = null
@@ -846,10 +848,12 @@ var _last_gas_ui_active: bool = false
 var _last_brake_ui: float = -1.0
 var _last_brake_ui_active: bool = false
 var analog_pedals: bool = false
+var analog_clutch: bool = true
 ## PC keyboard steering: true = mobile-like quick response, false = classic Rigs of Rods.
 var kb_steer_fast: bool = true
 var btn_kb_steer_mode: Button = null
 var btn_analog_pedals: Button = null
+var btn_analog_clutch: Button = null
 var analog_gas_pedal: Control = null
 var analog_brake_pedal: Control = null
 var _touch_gas_id: int = -999
@@ -4992,6 +4996,8 @@ func _apply_analog_pedals_mode() -> void:
 		analog_gas_pedal.visible = analog_pedals
 	if analog_brake_pedal != null:
 		analog_brake_pedal.visible = analog_pedals
+	if analog_clutch_pedal != null and analog_clutch_pedal.has_method("set_analog_enabled"):
+		analog_clutch_pedal.set_analog_enabled(analog_clutch)
 
 func set_language(code: String) -> void:
 	language_code = "ru" if code.to_lower().begins_with("ru") else "en"
@@ -5984,7 +5990,7 @@ func _input(event: InputEvent) -> void:
 				touch_steering_wheel.begin_touch(st.position)
 			elif role == "clutch":
 				_touch_clutch_id = st.index
-				_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(st.position.y)
+				_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(st.position.y) if analog_clutch else 1.0
 			elif role == "gas" and analog_pedals and analog_gas_pedal != null:
 				_touch_gas_id = st.index
 				_touch_gas_val = analog_gas_pedal.compute_value_from_global_y(st.position.y)
@@ -6195,7 +6201,7 @@ func _input(event: InputEvent) -> void:
 			touch_steering_wheel.update_touch(sd.position)
 			return
 		if sd.index == _touch_clutch_id:
-			_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(sd.position.y)
+			_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(sd.position.y) if analog_clutch else 1.0
 			return
 		if sd.index == _touch_gas_id and analog_pedals and analog_gas_pedal != null:
 			_touch_gas_val = analog_gas_pedal.compute_value_from_global_y(sd.position.y)
@@ -6277,7 +6283,7 @@ func _input(event: InputEvent) -> void:
 					touch_steering_wheel.begin_touch(mb.position)
 				elif role == "clutch":
 					_touch_clutch_id = -1
-					_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(mb.position.y)
+					_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(mb.position.y) if analog_clutch else 1.0
 				elif role == "gas" and analog_pedals and analog_gas_pedal != null:
 					_touch_gas_id = -1
 					_touch_gas_val = analog_gas_pedal.compute_value_from_global_y(mb.position.y)
@@ -6329,7 +6335,7 @@ func _input(event: InputEvent) -> void:
 			touch_steering_wheel.update_touch(mm.position)
 			return
 		if _touch_clutch_id == -1:
-			_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(mm.position.y)
+			_touch_clutch_val = analog_clutch_pedal.compute_value_from_global_y(mm.position.y) if analog_clutch else 1.0
 			return
 		if _touch_gas_id == -1 and analog_pedals and analog_gas_pedal != null:
 			_touch_gas_val = analog_gas_pedal.compute_value_from_global_y(mm.position.y)
@@ -6440,8 +6446,10 @@ func _gather_driving_inputs(delta: float) -> void:
 				touch_button = true
 			elif role == "gas": gas = maxf(gas, _touch_gas_val if analog_pedals else 1.0)
 			elif role == "brake": brake = maxf(brake, _touch_brake_val if analog_pedals else 1.0)
-			elif role == "clutch": clutch = maxf(clutch, _touch_clutch_val)
+			elif role == "clutch": clutch = maxf(clutch, _touch_clutch_val if analog_clutch else 1.0)
 
+		if steering_mode != 2:
+			_tilt_steer_smooth = 0.0
 		if steering_mode == 1 and touch_steering_wheel != null:
 			touch_steering_wheel.step_return(delta)
 			if absf(touch_steering_wheel.steer_value) > 0.001:
@@ -6454,8 +6462,9 @@ func _gather_driving_inputs(delta: float) -> void:
 				var grav := Input.get_gravity()
 				if grav.length_squared() < 0.01:
 					grav = Input.get_accelerometer()
-				# Landscape device tilt along screen-X axis (gravity ~9.8 m/s^2, full lock at ~38 deg)
-				raw_tilt = clampf(grav.x / 6.0, -1.0, 1.0)
+				# Landscape device tilt along screen-X axis (gravity ~9.8 m/s^2, scaled by tilt_sensitivity)
+				var full_lock_g := 6.0 / clampf(tilt_sensitivity, 0.5, 2.0)
+				raw_tilt = clampf(grav.x / full_lock_g, -1.0, 1.0)
 			var tgt_tilt := _apply_deadzone(raw_tilt, 0.06, 1.15)
 			_tilt_steer_smooth = lerpf(_tilt_steer_smooth, tgt_tilt, clampf(delta * 14.0, 0.0, 1.0))
 			if absf(_tilt_steer_smooth) > 0.001:
@@ -6521,7 +6530,7 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	_highlight_pad(btn_steer_left, steer < -0.1, RixofUI.accent(0.85))
 	_highlight_pad(btn_steer_right, steer > 0.1, RixofUI.accent(0.85))
-	_highlight_pad(btn_clutch, clutch > 0.05, RixofUI.accent(0.82))
+	_highlight_pad(btn_clutch, clutch > 0.05, RixofUI.graphite(0.46) if analog_clutch else RixofUI.accent(0.82))
 	_highlight_pad(btn_handbrake, sim_node.is_parking_brake_on(), RixofUI.red(0.85))
 	_highlight_pad(btn_gas, gas > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.accent(0.85))
 	_highlight_pad(btn_brake, brake > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.red(0.85))

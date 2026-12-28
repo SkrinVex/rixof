@@ -43,6 +43,7 @@ func _load_persistent_settings() -> void:
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
 		main.section_config_choice = (sc_choice as Dictionary).duplicate() if sc_choice is Dictionary else {}
 		main.steering_mode = clampi(int(cfg.get_value("controls", "steering_mode", 0)), 0, 2)
+		main.tilt_sensitivity = clampf(float(cfg.get_value("controls", "tilt_sensitivity", 1.0)), 0.5, 2.0)
 		main.saved_slowmo_scale = clampf(float(cfg.get_value("gameplay", "saved_slowmo_scale", 0.50)), 0.05, 0.90)
 		main.camera_fov_exterior = clampf(float(cfg.get_value("camera", "fov_exterior", 65.0)), 45.0, 110.0)
 		main.camera_fov_cockpit = clampf(float(cfg.get_value("camera", "fov_cockpit", 76.0)), 50.0, 115.0)
@@ -152,6 +153,7 @@ func _load_persistent_settings() -> void:
 		main.modhub_api_url = saved_url
 		main.pc_show_touch_hud = bool(cfg.get_value("controls", "pc_show_touch_hud", false))
 		main.analog_pedals = bool(cfg.get_value("controls", "analog_pedals", false))
+		main.analog_clutch = bool(cfg.get_value("controls", "analog_clutch", true))
 		main.kb_steer_fast = bool(cfg.get_value("controls", "kb_steer_fast", true))
 		main.gearbox_mode = clampi(int(cfg.get_value("controls", "gearbox_mode", 0)), 0, 2)
 		main.brake_reverses = bool(cfg.get_value("controls", "brake_reverses", false))
@@ -209,6 +211,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("audio", "engine_volume", main.mix_engine_volume)
 	cfg.set_value("audio", "effects_volume", main.mix_effects_volume)
 	cfg.set_value("controls", "steering_mode", main.steering_mode)
+	cfg.set_value("controls", "tilt_sensitivity", main.tilt_sensitivity)
 	cfg.set_value("graphics", "tracks_lifetime_idx", main.tracks_lifetime_idx)
 	cfg.set_value("graphics", "light_exposure_scale", main.light_exposure_scale)
 	cfg.set_value("graphics", "light_shadow_dist_idx", main.light_shadow_dist_idx)
@@ -250,6 +253,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("mods", "api_base_url", main.modhub_api_url)
 	cfg.set_value("controls", "pc_show_touch_hud", main.pc_show_touch_hud)
 	cfg.set_value("controls", "analog_pedals", main.analog_pedals)
+	cfg.set_value("controls", "analog_clutch", main.analog_clutch)
 	cfg.set_value("controls", "kb_steer_fast", main.kb_steer_fast)
 	cfg.set_value("controls", "gearbox_mode", main.gearbox_mode)
 	cfg.set_value("controls", "brake_reverses", main.brake_reverses)
