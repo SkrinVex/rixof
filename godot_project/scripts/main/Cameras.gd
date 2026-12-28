@@ -97,6 +97,8 @@ func select(v: Dictionary) -> void:
 	main.cam_orbit_pitch = start_pitch(v.mode)
 	main._cam_manual_hold = 0.0
 	main._cam_reverse_active = false
+	if main.dynamic_cockpit_cam != null:
+		main.dynamic_cockpit_cam.reset()
 	main._update_all_dummy_visuals()
 	main._refresh_settings_labels()
 	if main.dummies_panel != null and main.dummies_panel.visible:

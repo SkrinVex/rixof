@@ -491,6 +491,10 @@ var camera_static: bool = true # Static Orbit only (dynamic drift-sway camera pe
 var btn_camera_style: Button = null
 var cam_auto_return: bool = true
 var cam_reverse_look: bool = true
+var camera_dynamic_fpv: bool = false # false = Classic (static), true = Dynamic (look-to-apex, G-force head sway, bumps, speed FOV)
+var dynamic_cockpit_cam = preload("res://scripts/main/DynamicCockpitCam.gd").new()
+var _fpv_cam_style_buttons: Array[Button] = []
+var _fpv_cam_style_hint: Label = null
 var btn_cam_auto_return: Button = null
 var btn_cam_reverse_look: Button = null
 var _cam_manual_hold: float = 0.0
@@ -3030,6 +3034,17 @@ func set_physics_mode(mode_idx: int) -> void:
 	sim_node.set_physics_detail(physics_detail)
 	_low_fps_timer = 0.0
 	_save_persistent_settings()
+
+func set_dynamic_fpv_camera(on: bool) -> void:
+	camera_dynamic_fpv = on
+	if dynamic_cockpit_cam != null:
+		dynamic_cockpit_cam.reset()
+	for idx in range(_fpv_cam_style_buttons.size()):
+		var b: Button = _fpv_cam_style_buttons[idx]
+		if is_instance_valid(b):
+			b.set_pressed_no_signal((idx == 1) == camera_dynamic_fpv)
+	_save_persistent_settings()
+	_refresh_settings_labels()
 
 func _build_lite_physics_prompt() -> void:
 	_settings_ui._build_lite_physics_prompt()
@@ -6629,7 +6644,22 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	# or cornering body roll NEVER feels like lying on your side ("боком"), while smoothly yielding to
 	# car_up during rollovers / upside-down flips!
 	var upright_w := smoothstep(0.20, 0.68, car_up.y)
-	var head_up := car_up.lerp(Vector3.UP, 0.78 * upright_w)
+	var is_open_cockpit := _is_open_cockpit_actor(view_actor())
+	var fallen: Dictionary = {}
+	var fall_share_w: float = 0.0
+	if cockpit_index == 0:
+		fallen = occupants.fallen_driver(_dummy_cached_states, view_actor())
+		fall_share_w = occupants.fall_share(not fallen.is_empty())
+
+	var dyn_w := 0.0
+	if camera_dynamic_fpv and cockpit_index == 0 and dynamic_cockpit_cam != null:
+		var sim_dt := get_process_delta_time() * (0.0 if (physics_frozen or (app_state != AppState.PLAYING and not replay.active)) else (1.0 if replay.active else time_scale))
+		dynamic_cockpit_cam.update(view_actor(), pos, fwd, car_right, car_up, sim_dt, cam_orbit_yaw, upright_w, is_open_cockpit)
+		dyn_w = 1.0 - fall_share_w
+
+	var dyn_relax: float = float(dynamic_cockpit_cam.horizon_relax) * dyn_w if dyn_w > 0.0 else 0.0
+	var horizon_blend: float = (0.78 - 0.24 * dyn_relax) * upright_w
+	var head_up := car_up.lerp(Vector3.UP, horizon_blend)
 	if head_up.length_squared() < 0.01:
 		head_up = car_up
 	else:
@@ -6645,7 +6675,6 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	if right_vec.length_squared() < 0.01: right_vec = car_right
 
 	# Auto-detect LHD vs RHD driver side purely from cinecam seat position relative to vehicle center!
-	var is_open_cockpit := _is_open_cockpit_actor(view_actor())
 	var seat_lateral := (eye_pos - pos).dot(car_right)
 	var driver_is_left := (seat_lateral <= 0.0)
 	var min_yaw := -2.18 if driver_is_left else -3.05
@@ -6669,27 +6698,34 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	_last_fpv_window_open = 1.0 if is_open_cockpit else smoothstep(0.45, 0.95, lean_t)
 	_last_cam_dist = 1.6
 
+	if dyn_w > 0.001:
+		var doff: Vector3 = dynamic_cockpit_cam.pos_offset * dyn_w
+		eye_pos += right_vec * doff.x + head_up * doff.y + base_fwd * doff.z
+		look_yaw += dynamic_cockpit_cam.yaw_offset * dyn_w
+		look_pitch = clampf(look_pitch + dynamic_cockpit_cam.pitch_offset * dyn_w, -0.92, 1.0)
+
 	var look_dir := base_fwd.rotated(head_up, look_yaw)
 	var look_right := look_dir.cross(head_up).normalized()
 	if look_right.length_squared() < 0.01: look_right = right_vec
 	look_dir = look_dir.rotated(look_right, -look_pitch)
 
 	camera.near = 0.025
-	camera.fov = clampf(camera_fov_cockpit, 50.0, 115.0)
+	var dyn_fov: float = dynamic_cockpit_cam.fov_delta * dyn_w if dyn_w > 0.001 else 0.0
+	camera.fov = clampf(camera_fov_cockpit + dyn_fov, 50.0, 115.0)
 	eye_pos.y = maxf(eye_pos.y, sim_node.get_terrain_height_at(eye_pos.x, eye_pos.z) + 0.16)
 	camera.global_position = eye_pos
 	camera.look_at(eye_pos + look_dir * 10.0, head_up)
+	if dyn_w > 0.001 and absf(dynamic_cockpit_cam.roll_offset) > 1e-5:
+		camera.global_basis = (Basis(look_dir.normalized(), dynamic_cockpit_cam.roll_offset * dyn_w) * camera.global_basis).orthonormalized()
 	if cockpit_index == 0:
 		var nod := occupants.first_person_tilt()
 		if nod.length_squared() > 1e-6:      # about the axes of the car, wherever the player looks
 			camera.global_basis = (Basis(base_fwd, nod.y) * Basis(right_vec, nod.x) * camera.global_basis).orthonormalized()
 		# A driver who went limp or flew out takes the view with him, by way of the seat in the first moment.
-		var fallen := occupants.fallen_driver(_dummy_cached_states, view_actor())
-		var share := occupants.fall_share(not fallen.is_empty())
 		if not fallen.is_empty():
 			var seat := camera.global_transform
 			_place_dummy_camera(fallen, pos, dir)
-			camera.global_transform = seat.interpolate_with(camera.global_transform, share)
+			camera.global_transform = seat.interpolate_with(camera.global_transform, fall_share_w)
 
 ## Through the dashcam; dragging turns it a little. False when the vehicle has none.
 func _place_item_camera() -> bool:

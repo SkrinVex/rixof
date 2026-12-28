@@ -815,7 +815,7 @@ func _organize_settings_tabs() -> void:
 	if main.tab_camera != null:
 		main.tab_camera.add_theme_constant_override("separation", 8)
 		for ch in main.tab_camera.get_children():
-			if ch is Label:
+			if ch is Label and ch != main._fpv_cam_style_hint:
 				ch.visible = false
 			elif ch is PanelContainer:
 				RixofUI.style_panel(ch as PanelContainer, RixofUI.card(0.98), 14, 16, 12)
@@ -831,12 +831,29 @@ func _organize_settings_tabs() -> void:
 		var cam_ext_card := main.slider_fov_ext.get_parent().get_parent() as Control if main.slider_fov_ext != null else null
 		var cam_fpv_card := main.slider_fov_fpv.get_parent().get_parent() as Control if main.slider_fov_fpv != null else null
 		var btn_reset_fov := main.tab_camera.get_node_or_null("BtnResetFov") as Button
+		var fpv_style_row := main.tab_camera.get_node_or_null("FpvCameraStyle") as Control
+		if fpv_style_row != null:
+			_style_inline_row_card(fpv_style_row, 14)
+			for ch in fpv_style_row.get_children():
+				if ch is Label:
+					(ch as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT)
+				elif ch is Button:
+					var sb := ch as Button
+					sb.custom_minimum_size = Vector2(150, 36)
+					sb.size_flags_horizontal = Control.SIZE_FILL
+					sb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if main._fpv_cam_style_hint != null:
+			main._fpv_cam_style_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			main._fpv_cam_style_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		_reorder_children(main.tab_camera, [
 			_make_sec_hdr("FIELD OF VIEW (LIVE)", "УГОЛ ОБЗОРА (LIVE)", 2),
 			cam_ext_card,
 			cam_fpv_card,
 			btn_reset_fov,
 			_make_sec_hdr("CAMERA BEHAVIOR & PHOTO", "ПОВЕДЕНИЕ КАМЕРЫ И ФОТО", 14),
+			fpv_style_row,
+			main._fpv_cam_style_hint,
 			main.btn_cam_auto_return,
 			main.btn_cam_reverse_look,
 			main.btn_cockpit_gauges,
@@ -1298,6 +1315,8 @@ func refresh_theme() -> void:
 				seg_btns.append(ch)
 	for pb in main._physics_mode_buttons:
 		seg_btns.append(pb)
+	for fb in main._fpv_cam_style_buttons:
+		seg_btns.append(fb)
 	for sb in seg_btns:
 		var b := sb as Button
 		if b != null:
@@ -1543,6 +1562,37 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 			main.tab_camera.add_child(cam_beh_hdr)
 
 	var cam_target: VBoxContainer = main.tab_camera if main.tab_camera != null else (main.tab_gameplay as VBoxContainer)
+	if cam_target != null and cam_target.get_node_or_null("FpvCameraStyle") == null:
+		var fpv_row := HBoxContainer.new()
+		fpv_row.name = "FpvCameraStyle"
+		fpv_row.add_theme_constant_override("separation", 8)
+		cam_target.add_child(fpv_row)
+		var fpv_title := Label.new()
+		fpv_title.name = "LblFpvCamStyleTitle"
+		fpv_title.text = Loc.t("FIRST-PERSON CAMERA", "КАМЕРА В САЛОНЕ")
+		fpv_title.add_theme_font_size_override("font_size", 13)
+		fpv_title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+		fpv_row.add_child(fpv_title)
+		main._fpv_cam_style_buttons.clear()
+		var fpv_group := ButtonGroup.new()
+		var fpv_names := ["FpvClassic", "FpvDynamic"]
+		for idx in 2:
+			var b := _choice(fpv_group)
+			b.name = fpv_names[idx]
+			b.button_pressed = ((idx == 1) == main.camera_dynamic_fpv)
+			var is_dyn := (idx == 1)
+			b.pressed.connect(func():
+				main.set_dynamic_fpv_camera(is_dyn)
+			)
+			fpv_row.add_child(b)
+			main._fpv_cam_style_buttons.append(b)
+		var fpv_hint := Label.new()
+		fpv_hint.name = "FpvCamStyleHint"
+		fpv_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fpv_hint.add_theme_font_size_override("font_size", 12)
+		fpv_hint.add_theme_color_override("font_color", Color(0.66, 0.72, 0.80))
+		cam_target.add_child(fpv_hint)
+		main._fpv_cam_style_hint = fpv_hint
 	if main.btn_cam_auto_return == null and cam_target != null:
 		main.btn_cam_auto_return = Button.new()
 		main.btn_cam_auto_return.name = "BtnCamAutoReturn"
@@ -2183,6 +2233,27 @@ func _refresh_settings_labels() -> void:
 		main._edge_margin_lbl.text = "%d px" % int(round(main.hud_edge_margin))
 	if main.btn_camera_style != null:
 		main.btn_camera_style.text = "CAMERA: " + ("STATIC" if main.camera_static else "DYNAMIC")
+	if main.tab_camera != null:
+		var fpv_row := main.tab_camera.get_node_or_null("FpvCameraStyle")
+		if fpv_row != null:
+			var tl := fpv_row.get_node_or_null("LblFpvCamStyleTitle") as Label
+			if tl != null:
+				tl.text = Loc.t("FIRST-PERSON CAMERA", "КАМЕРА В САЛОНЕ")
+		if main._fpv_cam_style_buttons.size() >= 2:
+			main._fpv_cam_style_buttons[0].text = Loc.t("CLASSIC", "КЛАССИЧЕСКАЯ")
+			main._fpv_cam_style_buttons[1].text = Loc.t("DYNAMIC", "ДИНАМИЧЕСКАЯ")
+			main._fpv_cam_style_buttons[0].set_pressed_no_signal(not main.camera_dynamic_fpv)
+			main._fpv_cam_style_buttons[1].set_pressed_no_signal(main.camera_dynamic_fpv)
+		if main._fpv_cam_style_hint != null:
+			main._fpv_cam_style_hint.text = (
+				Loc.t(
+					"Dynamic driver eyes & cabin: look-to-apex & drift gaze, G-force head sway, suspension bumps, and speed FOV. Driver falls & crashes work as usual.",
+					"Живые глаза и салон: взгляд в поворот и занос, инерция перегрузок, кочки и динамический FOV. Падения и аварии водителя работают как обычно."
+				) if main.camera_dynamic_fpv else Loc.t(
+					"Classic static cabin & driver eyes camera without head sway or look-to-apex.",
+					"Классическая статичная камера салона и глаз водителя без инерции и поворота взгляда."
+				)
+			)
 	if main.btn_cam_auto_return != null:
 		main.btn_cam_auto_return.text = "CAMERA AUTO-RETURN: " + ("ON" if main.cam_auto_return else "OFF")
 	if main.btn_cam_reverse_look != null:
