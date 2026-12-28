@@ -359,14 +359,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_cockpit_camera_count"), &RoRSimulationNode::get_cockpit_camera_count);
     ClassDB::bind_method(D_METHOD("get_camera_rail"), &RoRSimulationNode::get_camera_rail);
     ClassDB::bind_method(D_METHOD("get_orbit_center"), &RoRSimulationNode::get_orbit_center);
-    ClassDB::bind_method(D_METHOD("set_physics_detail", "level"), &RoRSimulationNode::set_physics_detail);
     ClassDB::bind_method(D_METHOD("capture_world", "count"), &RoRSimulationNode::capture_world);
     ClassDB::bind_method(D_METHOD("restore_world", "data", "vehicles"), &RoRSimulationNode::restore_world);
-    ClassDB::bind_method(D_METHOD("get_physics_detail"), &RoRSimulationNode::get_physics_detail);
-    ClassDB::bind_method(D_METHOD("set_simplified_physics", "enabled"), &RoRSimulationNode::set_simplified_physics);
     ClassDB::bind_method(D_METHOD("get_last_flex_reskin_count"), &RoRSimulationNode::get_last_flex_reskin_count);
     ClassDB::bind_method(D_METHOD("get_total_flexbody_count"), &RoRSimulationNode::get_total_flexbody_count);
-    ClassDB::bind_method(D_METHOD("is_rigid_chassis_active"), &RoRSimulationNode::is_rigid_chassis_active);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms"), &RoRSimulationNode::get_headlight_transforms);
     ClassDB::bind_method(D_METHOD("get_headlight_transforms_for", "actor_idx"), &RoRSimulationNode::get_headlight_transforms_for);
     ClassDB::bind_method(D_METHOD("get_headlight_beams_for", "actor_idx"), &RoRSimulationNode::get_headlight_beams_for);
@@ -2265,7 +2261,7 @@ Dictionary RoRSimulationNode::render_replay(double seconds, const Array& slots, 
             // Only the renderer runs with the sampled coordinates. The solver,
             // panel animations, scrape queues and traffic remain paused.
             if (a->HasFlexBodies()) {
-                for (auto& fb : a->ar_flexbodies) fb.ComputeReplay(*a, sample.lite);
+                for (auto& fb : a->ar_flexbodies) fb.ComputeReplay(*a);
                 for (auto& wheel : a->ar_wheel_visuals) wheel.UpdateTire(*a);
                 if (int(m_actor_visuals.size()) <= i) m_actor_visuals.resize(i + 1);
                 if (int(m_flex_options.size()) <= i) m_flex_options.resize(i + 1);
@@ -6872,8 +6868,8 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     const int blocker = m_world.FullPhysicsActor();
     const auto* forced = m_world.GetActorAt(blocker);
     d["full_required_by"] = forced ? String::utf8(forced->ar_design_name.c_str()) : String();
-    d["full_required"] = blocker >= 0;
-    d["physics_hz"] = m_world.GetPhysicsDetail() && !forced ? 120 : 2000;
+    d["full_required"] = false;
+    d["physics_hz"] = 2000;
     d["parked_sleeping"] = m_world.SleepingCount();
     d["worker_wait_total_ms"] = m_wait_ms;
     d["substep_us"] = get_substep_time_us();
@@ -7401,32 +7397,6 @@ Dictionary RoRSimulationNode::get_damage_zones() const
     const auto* a = m_world.GetActor();
     if (!a || a->ar_num_nodes <= 0 || a->ar_initial_node_positions.size() < static_cast<size_t>(a->ar_num_nodes))
         return out;
-
-    if (a->IsLitePhysicsActive())
-    {
-        float lz[9] = {};
-        float lEng = 0.0f;
-        a->GetLiteDamageZones(lz, lEng);
-        out["front_bumper"] = static_cast<double>(lz[0]);
-        out["hood"]         = static_cast<double>(lz[1]);
-        out["roof"]         = static_cast<double>(lz[2]);
-        out["trunk"]        = static_cast<double>(lz[3]);
-        out["rear_bumper"]  = static_cast<double>(lz[4]);
-        out["left_front"]   = static_cast<double>(lz[5]);
-        out["right_front"]  = static_cast<double>(lz[6]);
-        out["left_rear"]    = static_cast<double>(lz[7]);
-        out["right_rear"]   = static_cast<double>(lz[8]);
-        out["wheel_fl"] = 0.0; out["wheel_fr"] = 0.0;
-        out["wheel_rl"] = 0.0; out["wheel_rr"] = 0.0;
-        out["wheel_fl_detached"] = false; out["wheel_fr_detached"] = false;
-        out["wheel_rl_detached"] = false; out["wheel_rr_detached"] = false;
-        out["engine"] = static_cast<double>(lEng);
-        double avgD = (lz[0] + lz[1] + lz[2] + lz[3] + lz[4] + lz[5] + lz[6] + lz[7] + lz[8]) / 9.0;
-        out["overall_integrity"] = std::clamp(1.0 - avgD, 0.0, 1.0);
-        out["lite_detached_parts"] = a->GetLiteDetachedPartCount();
-        out["lite_hood_popped"] = a->IsLiteHoodPopped();
-        return out;
-    }
 
     // Derive canonical undeformed local axes purely from initial node positions (zero hardcode!)
     Ogre::Vector3 fwd(-1.0f, 0.0f, 0.0f);

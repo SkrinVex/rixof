@@ -87,7 +87,6 @@ func _run() -> void:
 
 	# Use the stock S86 door in LITE, where the hinge animates independently of
 	# commands2 beam lengths. The driver and walk controls must agree.
-	sim.set_physics_detail(1)
 	for i in 12:
 		sim.step_simulation(1.0 / 60)
 	game._update_all_vehicle_visuals()
@@ -127,7 +126,6 @@ func _run() -> void:
 			game._update_all_vehicle_visuals()
 		check(not sim.get_interactive_parts_for(0)[index].is_open and sim.get_vehicle_commands()[index].progress < 0.05, "Cab command closes the same LITE hinge")
 		game._switch_next_vehicle()
-	sim.set_physics_detail(0)
 
 	var traffic = game.traffic
 	game.toggle_traffic_panel()

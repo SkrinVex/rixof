@@ -208,7 +208,7 @@ func _refresh_text() -> void:
 		_rec_head_lbl.text = "РЕКОМЕНДУЕМЫЕ"
 		_rec_lbl.text = "Snapdragon 778G / 865 или выше (например, Xiaomi 11 Lite 5G NE — ~90 FPS на средних настройках), от 6 ГБ ОЗУ."
 		_min_head_lbl.text = "МИНИМАЛЬНЫЕ"
-		_min_lbl.text = "64-бит ARMv8 (Snapdragon 680 / Helio G99), 4 ГБ ОЗУ. На слабых устройствах переключите графику на «Низкую» или физику на «УПРОЩ. (120 Гц)»."
+		_min_lbl.text = "64-бит ARMv8 (Snapdragon 680 / Helio G99), 4 ГБ ОЗУ. На слабых устройствах переключите графику на «Низкую» в настройках."
 		_hint_lbl.text = "НАЖМИТЕ В ЛЮБОЕ МЕСТО ИЛИ ПОДТВЕРДИТЕ"
 		if _confirm_btn != null:
 			_confirm_btn.text = "ПРОДОЛЖИТЬ"
@@ -218,7 +218,7 @@ func _refresh_text() -> void:
 		_rec_head_lbl.text = "RECOMMENDED"
 		_rec_lbl.text = "Snapdragon 778G / 865 or newer (e.g., Xiaomi 11 Lite 5G NE — ~90 FPS on Medium settings), 6+ GB RAM."
 		_min_head_lbl.text = "MINIMUM"
-		_min_lbl.text = "64-bit ARMv8 (Snapdragon 680 / Helio G99 class), 4 GB RAM. On older devices, switch graphics to Low or physics to LITE (120 Hz) in Settings."
+		_min_lbl.text = "64-bit ARMv8 (Snapdragon 680 / Helio G99 class), 4 GB RAM. On older devices, switch graphics to Low in Settings."
 		_hint_lbl.text = "TAP ANYWHERE OR PRESS ANY KEY"
 		if _confirm_btn != null:
 			_confirm_btn.text = "CONTINUE"

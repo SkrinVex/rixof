@@ -27,7 +27,6 @@ func fresh(temp_c: float, lite: bool) -> void:
 	sim.set_ambient_temp_c(temp_c)
 	var path := vehicle_path()
 	sim.load_vehicle_from_text(FileAccess.get_file_as_string(path), path)
-	sim.set_physics_detail(1 if lite else 0)
 	sim.set_parking_brake(true)
 	step(0.2, lite)
 

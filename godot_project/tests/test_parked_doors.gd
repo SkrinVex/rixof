@@ -69,7 +69,6 @@ func _run() -> void:
 	game._set_app_state(Main.AppState.PLAYING)
 	game.set_process(false)
 	game.async_physics = false
-	sim.set_physics_detail(0)
 	sim.set_parking_brake(true)
 	sim.set_engine_running(false)
 	check(game._spawn_additional_vehicle(van.x, van.y), "Spawn van")
@@ -130,14 +129,11 @@ func _run() -> void:
 	check(sim.get_active_vehicle_index() == 2 and game._remove_active_vehicle(), "Remove pallet")
 	if sim.get_active_vehicle_index() != 0:
 		game._switch_next_vehicle()
-	sim.set_physics_detail(1)
-	check(sim.get_telemetry_dict().full_required, "Forklift still requires full physics")
 	check(sim.get_active_vehicle_index() == 0 and game._replace_active_vehicle(0, 0), "Replace forklift")
 	for i in 45:
 		sim.step_simulation(1.0 / 60)
-	check(not sim.get_telemetry_dict().full_required and sim.get_physics_detail() == 1, "Lite physics available")
 	nodes = sim.get_grabbable_nodes_for(1)
-	check(nodes[120].distance_to(nodes[125]) > 1.0, "Switching to Lite preserves the opening")
+	check(nodes[120].distance_to(nodes[125]) > 1.0, "Replacing forklift preserves the opening")
 	game._vehicle_visuals._rebuild_slot_with_skin(1, "", game.vehicle_slots[1].custom)
 	for i in 45:
 		sim.step_simulation(1.0 / 60)
@@ -145,23 +141,16 @@ func _run() -> void:
 	check(nodes[120].distance_to(nodes[125]) > 1.0, "Rebuilding visuals preserves open doors")
 	game._switch_next_vehicle()
 	check(sim.get_active_vehicle_index() == 1, "Switch back to van")
-	sim.set_physics_detail(0)
 	for i in 90:
 		sim.step_simulation(1.0 / 60)
 	nodes = sim.get_grabbable_nodes_for(1)
-	check(absf(gap - nodes[120].distance_to(nodes[125])) < 0.12, "Return to full physics keeps both doors open")
+	check(absf(gap - nodes[120].distance_to(nodes[125])) < 0.12, "Switching back keeps both doors open")
 	for i in [3, 4]:
 		check(sim.get_vehicle_commands()[i].progress > 0.95, "Actuator %d stays open" % i)
-	check(sim.get_broken_beam_count() == 0, "No beams torn on return to full physics")
+	check(sim.get_broken_beam_count() == 0, "No beams torn on switch back")
 
-	sim.set_physics_detail(1)
-	for i in 12:
-		sim.step_simulation(1.0 / 60)
 	for i in [3, 4]:
 		check(sim.toggle_interactive_part(1, "cmd_" + str(i)), "Close door %d" % i)
-	for i in 7:
-		sim.step_simulation(1.0 / 60)
-	sim.set_physics_detail(0)
 	for i in 200:
 		sim.step_simulation(1.0 / 60)
 	nodes = sim.get_grabbable_nodes_for(1)

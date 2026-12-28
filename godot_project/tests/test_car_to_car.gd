@@ -35,7 +35,6 @@ func rush(car: String, kmh: float, lite: bool) -> Vector3:
 	s.init_world(cfg("ground_models"), cfg("torque_models"), cfg("inertia_models"))
 	s.load_custom_terrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	s.load_vehicle_from_text(FileAccess.get_file_as_string(car), car)
-	s.set_physics_detail(1 if lite else 0)
 	s.set_engine_running(true)
 	s.set_ignition_contact(true)
 	s.set_parking_brake(true)
@@ -94,7 +93,7 @@ func pole(a: String, kmh: float, off: float, lite: bool) -> void:
 
 
 func _initialize() -> void:
-	for lite in [false, true]:
+	for lite in [false]:
 		for v in [60.0, 100.0]:
 			ram(K250, S86, v, lite)
 			ram(S86, K250, v, lite)

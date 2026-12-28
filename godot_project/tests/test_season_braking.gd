@@ -18,7 +18,6 @@ func _initialize():
 				quit(1)
 				return
 			sim.set_gearbox_mode(0)
-			sim.set_physics_detail(lite)
 			sim.set_parking_brake(true)
 			sim.step_exact_substeps(2000)
 			sim.set_engine_running(true)

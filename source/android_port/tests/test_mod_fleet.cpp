@@ -792,38 +792,6 @@ void RunVehicleJob(const std::string& path, const std::string& rel, const std::s
         if (r.brakeSpeedKmh > 5.0f) r.Warn("brakes weak: still " + Fmt(r.brakeSpeedKmh, 1) + " km/h after 3 s full brake");
         if (r.brokenDrive > r.brokenSettle + std::max(3, r.beams / 100))
             r.Warn("drive broke " + std::to_string(r.brokenDrive - r.brokenSettle) + " beams");
-
-        // ---- LITE physics
-        w.SetPhysicsDetail(1);
-        if (load(w))
-        {
-            a = w.GetActor();
-            r.liteTested = true;
-            Guard gl{r, std::max(1.0f, TakeSnap(a).radius)};
-            if (StepChecked(w, Steps(2.0f), gl, "LITE settle"))
-            {
-                r.liteActive = a->IsLitePhysicsActive();
-                const Vector3 lp0 = a->GetPosition();
-                const Vector3 lf = a->GetDirection();
-                a->SetEngineRunning(true);
-                a->SetParkingBrake(false);
-                a->SetReverse(false);
-                a->SetBrake(0.0f);
-                a->SetThrottle(1.0f);
-                if (StepChecked(w, Steps(5.0f), gl, "LITE drive"))
-                {
-                    r.liteSpeedKmh = a->GetSpeedKmh();
-                    r.liteDist = (a->GetPosition() - lp0).dotProduct(lf);
-                    if (r.liteSpeedKmh < 3.0f || r.liteDist < 2.0f)
-                        r.Warn("LITE: weak/no drive: " + Fmt(r.liteSpeedKmh, 1) + " km/h, " + Fmt(r.liteDist, 1) + " m (lite active=" +
-                               (r.liteActive ? "yes" : "no") + ")");
-                    else if (std::isfinite(r.driveSpeedKmh) && r.driveSpeedKmh > 5.0f &&
-                             (r.liteSpeedKmh > 2.5f * r.driveSpeedKmh || r.liteSpeedKmh < 0.4f * r.driveSpeedKmh))
-                        r.Warn("LITE speed " + Fmt(r.liteSpeedKmh, 1) + " km/h deviates strongly from FULL " + Fmt(r.driveSpeedKmh, 1) + " km/h");
-                }
-            }
-        }
-        w.SetPhysicsDetail(0);
     }
 }
 

@@ -60,7 +60,6 @@ func _run() -> void:
 	game._toggle_radial_menu(false)
 	key(KEY_F2)
 	check(not game.clean_hud and game.hud_root.modulate.a == 1, "Restore HUD")
-	sim.set_physics_detail(1 if "--lite" in OS.get_cmdline_user_args() else 0)
 	sim.set_parking_brake(false)
 	sim.set_engine_running(true)
 	sim.set_throttle(1)

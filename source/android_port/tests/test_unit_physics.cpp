@@ -113,7 +113,7 @@ static void test_light_tyre_nodes_stay_stable_at_2000hz()
     Actor a;
     assert(a.LoadFromTruckText(ss.str(), "kurogane_k250_stock.truck", Vector3(512.0f, 100.0f, 512.0f)));
     a.ar_disable_aerodyn_turbulent_drag = true;
-    a.SetPhysicsStep(PHYSICS_DT, false, false);
+    a.SetPhysicsStep(PHYSICS_DT, false);
     unsigned seed = 12345;
     for (int i = 0; i < a.ar_num_nodes; ++i)
     {
@@ -1252,7 +1252,7 @@ static void test_wheel_detacher_groups()
         text << file.rdbuf();
         Actor a;
         assert(a.LoadFromTruckText(text.str(), name + "_drift.truck", Vector3(512, 10, 512)));
-        a.SetPhysicsStep(PHYSICS_DT, false, false);
+        a.SetPhysicsStep(PHYSICS_DT, false);
         assert(a.tc_mode && a.ar_wheeldetachers.size() == 4);
         a.ToggleTractionControl();
         assert(!a.tc_mode);

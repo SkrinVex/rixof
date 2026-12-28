@@ -143,7 +143,6 @@ func _check_vehicle_graphics(main: Node) -> void:
 	check(slot.flex_instances.all(func(mi): return not mi.visible), "Low preset respects skeleton-only mode")
 	var original_pos := panel.global_position
 	var sim: Node = main.sim_node
-	var detail: int = sim.get_physics_detail()
 	sim.teleport_active_vehicle(sim.get_vehicle_position() + Vector3(0, 0, 12), 0.0, false)
 	main._update_all_vehicle_visuals()
 	check(panel.global_position.is_equal_approx(original_pos), "Hidden panels skip visual updates")
@@ -153,7 +152,6 @@ func _check_vehicle_graphics(main: Node) -> void:
 	main._update_all_vehicle_visuals()
 	check(panel.visible and panel.global_position.distance_to(original_pos) > 5.0,
 		"Revealed panels follow the current vehicle pose immediately")
-	check(sim.get_physics_detail() == detail, "Visual LOD leaves physics detail untouched")
 	panel.set_meta("ror_shred_hidden", true)
 	main._apply_graphics_preset(0)
 	check(not panel.visible, "Preset change preserves shredded part visibility")
@@ -371,17 +369,13 @@ func _run_all() -> void:
 		sim.repair_active_vehicle_step(0.05)
 	check(sim.get_broken_beam_count() == 0, "Live In-Place Repair healed all broken beams")
 
-	# Cruise control + LITE 120 Hz mode
+	# Cruise control
 	sim.reset_vehicle()
 	_step(sim, 0.5)
 	sim.set_cruise_control(true, 45.0)
 	_step(sim, 2.0)
 	check(sim.get_speed_kmh() > 15.0, "Cruise Control accelerates Kurogane S86 cleanly (%.1f km/h)" % sim.get_speed_kmh())
 	sim.set_cruise_control(false, 0.0)
-	sim.set_physics_detail(1)
-	_step(sim, 0.5)
-	check(sim.is_rigid_chassis_active(), "LITE 120 Hz physics mode activates cleanly")
-	sim.set_physics_detail(0)
 
 	# -------------------------------------------------------------------------
 	# SUITE 6: Walk Mode Tight Shell, FPV Door Triggers & Open-2-Doors Drive

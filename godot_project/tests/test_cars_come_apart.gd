@@ -43,7 +43,6 @@ func crash(a: String, b: String, kmh: float, turned: float) -> Array:
 	s.init_world(cfg("ground_models"), cfg("torque_models"), cfg("inertia_models"))
 	s.load_custom_terrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	s.load_vehicle_from_text(FileAccess.get_file_as_string(a), a)
-	s.set_physics_detail(0)
 	s.set_engine_running(true)
 	s.set_ignition_contact(true)
 	s.set_gearbox_mode(0)

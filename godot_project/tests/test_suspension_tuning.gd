@@ -28,7 +28,6 @@ func fresh(path: String, lite: bool) -> Node:
 	s.init_world(cfg("ground_models"), cfg("torque_models"), cfg("inertia_models"))
 	s.load_custom_terrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	s.load_vehicle_from_text(FileAccess.get_file_as_string(path), path)
-	s.set_physics_detail(1 if lite else 0)
 	s.set_parking_brake(true)
 	settle(s, lite)
 	return s
@@ -66,7 +65,7 @@ func lean(s: Node) -> float:
 
 
 func physics(path: String) -> void:
-	for lite in [false, true]:
+	for lite in [false]:
 		var tag := "%s%s: " % [path.get_file(), " LITE" if lite else ""]
 		var s := fresh(path, lite)
 		var y0: float = s.get_vehicle_position().y

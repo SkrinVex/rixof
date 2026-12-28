@@ -814,3 +814,90 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
     UpdateBoundingBoxes();
     CalculateAveragePosition();
 }
+
+bool Actor::ApplyRemoteImpactImpulse(const Vector3& worldPos, const Vector3& impulseWorld, float impactSpeed, float attackerMass)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || !ar_nodes || ar_num_nodes <= 0)
+        return false;
+    if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z) ||
+        !std::isfinite(impulseWorld.x) || !std::isfinite(impulseWorld.y) || !std::isfinite(impulseWorld.z) ||
+        !std::isfinite(impactSpeed) || !std::isfinite(attackerMass))
+        return false;
+
+    const float impMagRaw = impulseWorld.length();
+    if (impMagRaw < 50.0f || impactSpeed < 1.5f)
+        return false;
+
+    const float clampedSpeed = Math::Clamp(impactSpeed, 1.5f, 45.0f);
+    const float myMass = std::max(350.0f, ar_total_mass > 100.0f ? ar_total_mass : 1500.0f);
+    const float attMass = Math::Clamp(attackerMass, 250.0f, 35000.0f);
+    const float reducedMass = (attMass * myMass) / (attMass + myMass);
+    const float maxPhysImp = std::min(160000.0f, std::max(myMass * 14.0f, reducedMass * clampedSpeed * 1.45f));
+    const float impMag = std::min(impMagRaw, maxPhysImp);
+    const Vector3 impDir = impulseWorld / impMagRaw;
+
+    int nearestIdx = -1;
+    float nearestDistSq = 1e30f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const node_t& n = ar_nodes[i];
+        if (n.nd_cinecam_node || n.nd_immovable) continue;
+        const float d2 = n.AbsPosition.squaredDistance(worldPos);
+        if (d2 < nearestDistSq)
+        {
+            nearestDistSq = d2;
+            nearestIdx = i;
+        }
+    }
+    if (nearestIdx < 0 || nearestDistSq > 20.25f)
+        return false;
+
+    const Vector3 hitCenter = (nearestDistSq > 0.09f) ? ar_nodes[nearestIdx].AbsPosition : worldPos;
+    const float deformRadius = 1.35f;
+    const float invRadius = 1.0f / deformRadius;
+
+    float localMassWeightSum = 0.0f;
+    float totalDynMass = 0.0f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const node_t& n = ar_nodes[i];
+        if (n.nd_immovable || n.nd_cinecam_node) continue;
+        const float nm = std::max(5.0f, n.mass);
+        totalDynMass += nm;
+        const float d = n.AbsPosition.distance(hitCenter);
+        if (d < deformRadius)
+        {
+            const float u = 1.0f - d * invRadius;
+            localMassWeightSum += nm * u * u;
+        }
+    }
+    if (totalDynMass < 10.0f)
+        return false;
+
+    const float bodyDvMag = std::min(10.0f, (impMag * 0.38f) / totalDynMass);
+    const Vector3 bodyDv = impDir * bodyDvMag;
+    const float massRatio = Math::Clamp(attMass / (attMass + myMass), 0.25f, 0.85f);
+    const float targetLocalPeakDv = Math::Clamp(
+        std::max(clampedSpeed * massRatio * 1.35f, (localMassWeightSum > 1.0f ? (impMag * 0.62f) / localMassWeightSum : 0.0f)),
+        2.0f,
+        17.5f);
+
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        node_t& n = ar_nodes[i];
+        if (n.nd_immovable || n.nd_cinecam_node) continue;
+        Vector3 dv = bodyDv;
+        const float d = n.AbsPosition.distance(hitCenter);
+        if (d < deformRadius)
+        {
+            const float u = 1.0f - d * invRadius;
+            const float w = u * u;
+            dv += impDir * (targetLocalPeakDv * w);
+            if (w > 0.20f && clampedSpeed > 3.5f)
+                n.nd_damaged = true;
+        }
+        n.Velocity += dv;
+    }
+
+    return true;
+}

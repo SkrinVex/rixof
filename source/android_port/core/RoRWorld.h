@@ -412,11 +412,8 @@ public:
     std::vector<uint8_t> SaveSnapshot(int playerCount);
     bool RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vector<SnapshotVehicle>& specs);
 
-    void SetPhysicsDetail(int level);
     int FullPhysicsActor() const;
     int SleepingCount() const;
-    int GetPhysicsDetail() const { return m_physics_detail; }
-    void SetSimplifiedPhysics(bool enabled) { SetPhysicsDetail(enabled ? 1 : 0); }
     bool IsPaused() const { return m_world_paused; }
 
     int    GetActorCount() const { return static_cast<int>(m_actors.size()); }
@@ -563,8 +560,6 @@ private:
     std::string m_inertia_models_text;
     std::string m_pending_section_config;
 
-    int m_physics_detail = 0;
-    bool m_force_full_physics = false;
     float m_step_dt = PHYSICS_DT;
     void RunSubsteps(int numSteps);
     float  m_gravity = DEFAULT_GRAVITY;

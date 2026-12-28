@@ -101,7 +101,6 @@ func _physics() -> void:
 	# In the way of a car
 	var truck := "res://assets/vehicles/kurogane_e36/kurogane_e36_street.truck"
 	sim.load_vehicle_from_text(FileAccess.get_file_as_string(truck), truck)
-	sim.set_physics_detail(0)
 	sim.clear_snowmen()
 	var slow := hit(5.0)
 	check(slow.pieces > 3 and slow.lost < 0.05, "At 5 km/h it tips over, hardly any snow is crushed: %s" % slow)

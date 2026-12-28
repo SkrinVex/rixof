@@ -502,11 +502,6 @@ Actor::SuspensionAxle Actor::GetSuspensionAxle(int axle) const
 void Actor::PushDown(float speed)
 {
     WakeParked();
-    if (m_lite.active)
-    {
-        m_lite.vel.y -= speed;
-        return;
-    }
     // Not the wheels: they would only be pressed into the ground
     std::vector<char> wheel(ar_num_nodes, 0);
     for (int w = 0; w < ar_num_wheels; ++w)

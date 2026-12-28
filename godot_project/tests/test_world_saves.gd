@@ -52,7 +52,6 @@ func _run() -> void:
 	game.set_time_hours(21.75, false)
 	game.time_flow_enabled = true
 	var map_id := game._current_terrain_id()
-	sim.set_physics_detail(0)
 	sim.set_parking_brake(true)
 	sim.set_vehicle_tuning(1.25, 1.1, 1.0, 0)
 	var setup := {"front_grip": 1.1, "rear_grip": 0.85, "steering_lock": 1.15,

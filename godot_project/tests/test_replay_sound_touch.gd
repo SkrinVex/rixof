@@ -73,7 +73,6 @@ func _run() -> void:
 	game.set_process(false)
 	var replay = game.replay
 	var sim := game.sim_node
-	sim.set_physics_detail(1)
 	sim.set_engine_running(true)
 	sim.set_parking_brake(false)
 	sim.set_throttle(0.7)

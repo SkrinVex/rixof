@@ -414,7 +414,6 @@ func load_world(id: String) -> bool:
 		main.snowfall_level = clampi(int(save.fall), 0, 2)
 	main.time_flow_enabled = bool(save.flow)
 	main.set_time_hours(float(save.hour), false)
-	main.physics_detail = main.sim_node.get_physics_detail()
 	await main._loading_step(0.02, Loc.t("Restoring world", "Восстановление мира"))
 	await main._load_selected_terrain()
 	var snow_ok := true

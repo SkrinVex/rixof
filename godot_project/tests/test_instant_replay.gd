@@ -36,10 +36,9 @@ func _run() -> void:
 				game.selected_vehicle_idx = i
 				game.selected_config_idx = j
 	game._load_selected_terrain()
-	for lite in [1, 0]:
+	for lite in [0]:
 		game._load_initial_vehicle()
 		game._set_app_state(Main.AppState.PLAYING)
-		sim.set_physics_detail(lite)
 		sim.set_gearbox_mode(0)
 		sim.set_engine_running(true)
 		sim.set_parking_brake(false)
@@ -204,7 +203,6 @@ func _run() -> void:
 	game.traffic.debug_force_proxy = true
 	game.traffic.on_map_loaded()
 	game._set_app_state(Main.AppState.PLAYING)
-	sim.set_physics_detail(1)
 	for i in 90:
 		game.traffic.tick(1.0 / 30)
 		sim.step_simulation(1.0 / 30)

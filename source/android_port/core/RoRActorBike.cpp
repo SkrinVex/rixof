@@ -173,7 +173,7 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
         if (over > 1.0f) b.hold = std::max(33.0f * DEG, b.hold - std::min(over, 2.5f) * 20.0f * DEG * dt);
         else b.hold = std::min(b.maxLean, b.hold + 18.0f * DEG * dt);
         const float cruiseCap = std::min(b.maxLean, 46.0f * DEG);
-        b.hold = std::min(b.hold, cruiseCap * (b.lite ? 0.82f : 1.0f) * (1.0f - 0.10f * Math::Clamp((v - 20.0f) / 16.0f, 0.0f, 1.0f)));
+        b.hold = std::min(b.hold, cruiseCap * (1.0f - 0.10f * Math::Clamp((v - 20.0f) / 16.0f, 0.0f, 1.0f)));
         want = input * std::min(b.hold, turn);
     }
     // Smooth, confident lean rate across the whole speed range (crisp lane changes even at 120+ km/h).
@@ -186,7 +186,7 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     const float sinLean = std::sin(lean), cosLean = std::max(0.35f, std::cos(lean));
     // A wide tyre rolls onto its edge in the lean and rights the bike a little: `deeper` makes up for it.
     const float miss = b.target - lean;
-    if (v < 3.0f || !grounded || b.lifting || b.lite) b.deeper = 0.0f;
+    if (v < 3.0f || !grounded || b.lifting) b.deeper = 0.0f;
     else if (b.deeper * miss < 0.0f) b.deeper += (0.0f - b.deeper) * std::min(1.0f, 10.0f * dt);
     else if (over < 1.0f) b.deeper = Math::Clamp(b.deeper + 4.0f * miss * dt, -8.0f, 8.0f);
     const float fast = b.lifting ? 0.0f : Math::Clamp((v - 1.5f) / 2.5f, 0.0f, 1.0f);
@@ -202,8 +202,8 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
         if (!grounded || std::fabs(input) < 0.05f || b.trim * b.target < 0.0f)
             b.trim += (0.0f - b.trim) * std::min(1.0f, 6.0f * dt);
         else if (std::fabs(miss) < 8.0f * DEG)
-            b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * (b.lite ? 0.5f : 0.08f) * dt, -maxTrim, maxTrim);
-        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * (b.lite ? 2.2f : 0.14f) * (0.3f * gain + 0.015f) + b.trim) * fast;
+            b.trim = Math::Clamp(b.trim + (turnRate - yawRate) * gain * 0.08f * dt, -maxTrim, maxTrim);
+        steer += (std::atan(turnRate * gain) + (turnRate - yawRate) * 0.14f * (0.3f * gain + 0.015f) + b.trim) * fast;
     }
     else
         b.trim = 0.0f;
@@ -217,11 +217,10 @@ void Actor::BikeRider(float lean, float leanRate, float speed, float yawRate, fl
     float limit = RIDER * (1.0f - 0.15f * Math::Clamp((v - 18.0f) / 22.0f, 0.0f, 1.0f));
     limit += (FEET - limit) * feet;
     if (b.lifting) limit = 75.0f;
-    else if (b.lite) limit = 60.0f;
     // The tail may twitch, the rider does not answer to every twitch.
-    b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * (b.lite ? 6.0f : 15.0f));
+    b.slowYaw += (yawRate - b.slowYaw) * std::min(1.0f, dt * 15.0f);
     const float fall = grounded ? b.topple * (g * sinLean - speed * b.slowYaw * cosLean) : 0.0f;
-    leanAccel = Math::Clamp((b.lite ? 80.0f : 115.0f) * (b.target - lean) - (b.lite ? 18.0f : 30.0f) * leanRate - fall + b.deeper, -limit, limit);
+    leanAccel = Math::Clamp(115.0f * (b.target - lean) - 30.0f * leanRate - fall + b.deeper, -limit, limit);
 }
 
 void Actor::UpdateBike()
@@ -288,7 +287,7 @@ void Actor::UpdateBike()
     }
 
     float accel = 0.0f;
-    b.lite = false;
+    // Soft-body uprightness / roll couple
     BikeRider(b.lean, b.leanRate, speed, b.yawRate, slide, b.air < 0.05f, accel);
     // Match yaw rate to actual lean (+ gentle capped lead toward target) so turn-in is crisp
     // without generating premature outward centrifugal roll torque that fights the lean.

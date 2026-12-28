@@ -109,15 +109,8 @@ public:
     bool Init(const Actor& actor, const FlexBodyDef& def, const RawMeshData& mesh);
     void Compute(const Actor& actor);
     bool ComputeAdaptive(const Actor& actor, float deformThreshold = 0.0025f);
-    // Lite dents are baked into the live mesh. Change only its rigid frame
-    // while reviewing history, without consuming a dent or a hinge animation.
-    void ComputeReplay(const Actor& actor, bool lite) {
-        Ogre::Vector3 origin;
-        Ogre::Matrix3 basis;
-        if (lite && m_mesh_baked && ComputeAnchorFrame(actor, origin, basis))
-            SetFrameTransform(origin, basis);
-        else
-            ComputeAdaptive(actor, 0.0025f);
+    void ComputeReplay(const Actor& actor) {
+        ComputeAdaptive(actor, 0.0025f);
     }
     void Reset(const Actor& actor);
 
@@ -164,12 +157,6 @@ public:
         const Ogre::Vector3& right,
         Ogre::Vector3& outMin,
         Ogre::Vector3& outMax) const;
-    bool ApplyLiteImpactDent(
-        const Ogre::Vector3& hitWorld,
-        const Ogre::Vector3& inwardWorld,
-        float radius,
-        float maxDepth,
-        float intensity);
     bool ApplyLocalizedScrapes(const Actor& actor, const std::vector<ScrapeStamp>& stamps);
     bool DecayLocalizedScrapes(float delta);
 

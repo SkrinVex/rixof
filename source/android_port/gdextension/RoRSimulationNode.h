@@ -477,14 +477,10 @@ public:
     int get_cockpit_camera_count() const;
     PackedVector3Array get_camera_rail() const;
     Vector3 get_orbit_center() const;
-    void set_physics_detail(int level) { sync_step(); m_world.SetPhysicsDetail(level); }
     PackedByteArray capture_world(int count);
     bool restore_world(const PackedByteArray& data, const Array& vehicles);
-    int get_physics_detail() const { return m_world.GetPhysicsDetail(); }
-    void set_simplified_physics(bool enabled) { m_world.SetSimplifiedPhysics(enabled); }
     int get_last_flex_reskin_count() const { const auto* a = m_world.GetActor(); return a ? a->GetLastFlexReskinCount() : 0; }
     int get_total_flexbody_count() const { const auto* a = m_world.GetActor(); return a ? a->GetTotalFlexBodyCount() : 0; }
-    bool is_rigid_chassis_active() const { const auto* a = m_world.GetActor(); return a && a->IsRigidChassisActive(); }
     Array get_headlight_transforms() const;
     Array get_headlight_transforms_for(int actor_idx) const;
     Dictionary get_headlight_beams_for(int actor_idx) const;

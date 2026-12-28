@@ -332,7 +332,7 @@ MechanismProbeResult ProbeMechanisms(Actor& a, const MechanismProbeOptions& opt)
     a.ar_physics_paused = false;
     a.ar_state = ActorState::LOCAL_SIMULATED;
     const float dt = PHYSICS_DT * std::max(1.0f, opt.stepScale);
-    a.SetPhysicsStep(dt, false, false);
+    a.SetPhysicsStep(dt, false);
     int counter = 0;
     bool broken = false;
     auto step = [&](int n) {

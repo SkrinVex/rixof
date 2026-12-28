@@ -34,7 +34,6 @@ func load_driver() -> void:
 	game.set_dynamic_fpv_camera(true)
 	game.cameras.set_driver_eyes(true)
 	game.cameras.select({"mode": Main.View.COCKPIT, "index": 0, "eyes": true})
-	sim.set_physics_detail(0)
 	sim.set_paused(false)
 	sim.set_gearbox_mode(0)
 	sim.set_ignition_contact(true)

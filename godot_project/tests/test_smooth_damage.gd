@@ -133,9 +133,6 @@ func car(title: String) -> void:
 		# through the lite physics and back (the hoods, tailgates and doors of the other cars never stood that)
 		if not title.begins_with("field_"): continue
 		bent = sim.get_deformed_beam_count()
-		sim.set_physics_detail(1)
-		for i in 60: sim.step_simulation(1.0 / 60)
-		sim.set_physics_detail(0)
 		for i in 60: sim.step_simulation(1.0 / 60)
 		var still := absf(nodes()[c[1]].distance_to(nodes()[c[2]]) - was)
 		check(absf(still - wide) < 0.1 and sim.get_deformed_beam_count() - bent <= 1 and sim.get_broken_beam_count() == 0, "%s: the %s is open after the lite physics too, %.2f m, %d beams bent, %d broken" % [title, c[0], still, sim.get_deformed_beam_count() - bent, sim.get_broken_beam_count()])

@@ -57,20 +57,17 @@ struct WorldSnapshotStream {
     }
     void expect(int n) { int value = n; field(value); if (n != value) ok = false; }
 
-    void lite(Actor& a) {
-        auto& body = a.m_lite;
-        bool active = body.active;
+    void lite(Actor&) {
+        // Legacy LITE physics slot: write inactive (false); on read skip legacy bytes cleanly.
+        bool active = false;
         field(active);
         if (!ok || !active) return;
-        // Reconstruct the wheel layout before decoding. CaptureLitePhysics alone
-        // would discard angular velocity and start with unloaded springs.
-        if (input) a.SetPhysicsStep(1.0f / 120.0f, true, true);
-        expect(int(body.wheels.size()));
-        if (!body.active || !ok) { ok = false; return; }
-        fields(body.pos, body.vel, body.rot.w, body.rot.x, body.rot.y, body.rot.z, body.angVel,
-               body.dmgFront, body.dmgRear, body.dmgLeft, body.dmgRight, body.dmgRoof, body.dmgEngine);
-        for (auto& w : body.wheels)
-            fields(w.compression, w.prevCompression, w.spinAngle, w.omega, w.steerAngle, w.avgSlip);
+        int nWheels = 0;
+        field(nWheels);
+        if (!ok || nWheels < 0 || nWheels > 64) { ok = false; return; }
+        float sink = 0.0f;
+        for (int i = 0; i < 19 + nWheels * 6; ++i)
+            field(sink);
     }
 };
 
@@ -324,7 +321,8 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
     Stream s;
     constexpr int version = 10;
     s.expect(version);
-    s.fields(count, m_active_actor_idx, m_physics_detail);
+    int detail = 0;
+    s.fields(count, m_active_actor_idx, detail);
     for (int i = 0; i < count; ++i) {
         auto& a = *m_actors[i];
         if (a.m_traffic || a.IsNetworked() || !vehicle(s, version, a, m_actor_spawn_positions[i], m_actor_spawn_rotations[i]))
@@ -394,7 +392,6 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     m_traffic_wake_events.clear();
     m_pending_net_impacts.clear();
     m_accumulator = 0;
-    SetPhysicsDetail(detail);
     SetPaused(m_world_paused);
     return true;
 }

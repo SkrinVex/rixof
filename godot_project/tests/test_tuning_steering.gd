@@ -6,7 +6,7 @@ func cfg(file: String) -> String:
 
 func _initialize() -> void:
 	var failed := false
-	for lite in [0, 1]:
+	for lite in [0]:
 		var last_peak := 0.0
 		var last_state := 1.0
 		for scale in [0.7, 1.0, 1.2]:
@@ -18,7 +18,6 @@ func _initialize() -> void:
 				sim.free()
 				quit(1)
 				return
-			sim.set_physics_detail(lite)
 			sim.set_vehicle_handling({"steering_lock": scale, "steering_return": scale})
 			sim.set_parking_brake(true)
 			for i in 60:

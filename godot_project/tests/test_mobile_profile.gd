@@ -30,25 +30,9 @@ func _run() -> void:
 	game.snowfall_level = 2
 	game._load_selected_terrain()
 	game._load_initial_vehicle()
-	game.set_physics_mode(1)
 	var sim := game.sim_node
 	sim.set_paused(false)
-	check(sim.get_telemetry_dict().physics_hz == 120, "Lite runs at 120 Hz")
-	var args := OS.get_cmdline_user_args()
-	if not args.is_empty():
-		var path := args[0]
-		var crane: int = sim.spawn_additional_vehicle(FileAccess.get_file_as_string(path), path)
-		check(crane == 1, "Load machinery")
-		if crane == 1:
-			sim.set_active_vehicle(0)
-			sim.step_simulation(1.0 / 60)
-			var info: Dictionary = sim.get_telemetry_dict()
-			print("Full required by ", info.full_required_by, " steps ", info.substeps)
-			check(info.full_required and info.physics_hz == 2000 and info.substeps >= 33 and not info.full_required_by.is_empty(), "Inactive machinery forces Full")
-			sim.set_active_vehicle(1)
-			sim.remove_active_vehicle()
-			sim.step_simulation(1.0 / 60)
-			check(sim.get_telemetry_dict().physics_hz == 120, "Lite restored on removal")
+	check(sim.get_telemetry_dict().physics_hz == 2000, "Physics runs at 2000 Hz")
 	game.shadow_quality = 1
 	game.tire_smoke_quality = 2
 	game.dynamic_target_fps = 30
@@ -71,7 +55,7 @@ func _run() -> void:
 		await process_frame
 	print("Traffic ", game.traffic.car_count(), ", grid ", winter._win_n)
 	print(game.profiler_label.text)
-	check("120 Hz" in game.profiler_label.text and "Wait" in game.profiler_label.text, "Profiler displays actual physics rate and wait")
+	check("2000 Hz" in game.profiler_label.text and "Wait" in game.profiler_label.text, "Profiler displays actual physics rate and wait")
 	if winter.deep_active():
 		check(winter.grid_ms > 0 and winter.upload_ms >= 0, "Snow CPU timings")
 	game.queue_free()

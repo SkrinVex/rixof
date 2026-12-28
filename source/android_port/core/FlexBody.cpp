@@ -1394,67 +1394,6 @@ bool FlexBodyInstance::GetRestBoundsInBasis(
     return true;
 }
 
-bool FlexBodyInstance::ApplyLiteImpactDent(
-    const Vector3& hitWorld,
-    const Vector3& inwardWorld,
-    float radius,
-    float maxDepth,
-    float intensity)
-{
-    if (m_dst_positions.empty() || radius <= 0.01f || maxDepth <= 1e-4f)
-        return false;
-
-    const Vector3 bx = m_frame_basis.GetColumn(0);
-    const Vector3 by = m_frame_basis.GetColumn(1);
-    const Vector3 bz = m_frame_basis.GetColumn(2);
-    const Vector3 hitRel = hitWorld - m_frame_origin;
-    const Vector3 hitLoc(bx.dotProduct(hitRel), by.dotProduct(hitRel), bz.dotProduct(hitRel));
-    Vector3 dirLoc(bx.dotProduct(inwardWorld), by.dotProduct(inwardWorld), bz.dotProduct(inwardWorld));
-    if (dirLoc.squaredLength() < 1e-6f)
-        return false;
-    dirLoc.normalise();
-
-    const float radSq = radius * radius;
-    const float invRad = 1.0f / radius;
-    bool modified = false;
-    const size_t n = m_dst_positions.size();
-    for (size_t i = 0; i < n; ++i)
-    {
-        Vector3& p = m_dst_positions[i];
-        const float dSq = p.squaredDistance(hitLoc);
-        if (dSq >= radSq)
-            continue;
-        const float t = 1.0f - std::sqrt(dSq) * invRad;
-        const float w = t * t * (3.0f - 2.0f * t);
-        // Subtle bounded dent + gentle deterministic metallic crease
-        const float crease = std::sin(p.x * 21.0f + p.z * 27.0f + p.y * 17.0f) * 0.009f * w;
-        p += dirLoc * (w * maxDepth + crease);
-        if (i < m_damage_alphas.size())
-        {
-            const float newDmg = std::min(1.0f, m_damage_alphas[i] + w * intensity * 1.15f);
-            m_damage_alphas[i] = newDmg;
-        }
-        if (i < m_scrape_alphas.size())
-        {
-            const float newScr = std::min(1.0f, m_scrape_alphas[i] + w * intensity * 1.05f);
-            m_scrape_alphas[i] = newScr;
-            if (i < m_vertex_scrape.size())
-                m_vertex_scrape[i] = newScr;
-            if (i < m_scrape_dirs.size())
-            {
-                Ogre::Vector2 sd(dirLoc.z, dirLoc.y);
-                float sl = std::sqrt(sd.x * sd.x + sd.y * sd.y);
-                m_scrape_dirs[i] = (sl > 0.05f) ? Ogre::Vector2(sd.x / sl, sd.y / sl) : Ogre::Vector2(1.0f, 0.0f);
-                if (i < m_vertex_scrape_dir.size())
-                    m_vertex_scrape_dir[i] = m_scrape_dirs[i];
-            }
-        }
-        modified = true;
-    }
-    if (modified) { ++m_mesh_revision; ++m_scrape_revision; }
-    return modified;
-}
-
 bool FlexBodyInstance::ApplyLocalizedScrapes(const Actor& actor, const std::vector<ScrapeStamp>& stamps)
 {
     if (stamps.empty() || m_dst_positions.empty() || m_wheel_index >= 0)

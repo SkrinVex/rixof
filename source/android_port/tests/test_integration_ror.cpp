@@ -1016,12 +1016,11 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         assert(w.GetActor()->GetHandling().rearGrip == 1.f);
         assert(w.GetActor()->ar_engine->getDiffRatio() == stock);
     }
-    auto settle = [&](RoRWorld& w, bool lite) {
+    auto settle = [&](RoRWorld& w) {
         SetupFlatWorld(w, gm, tq, in);
         assert(w.LoadVehicleFromText(car, name));
         assert(w.SpawnAdditionalVehicleAt(car, name, Vector3(2048, 0, 2060), 0) == 1);
         w.SetActiveActor(0);
-        w.SetPhysicsDetail(lite);
         for (int i = 0; i < 2; ++i) {
             w.GetActorAt(i)->SetParkingBrake(true);
             w.GetActorAt(i)->SetEngineRunning(false);
@@ -1029,9 +1028,9 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         for (int i = 0; i < 240; ++i) w.StepFrame(1.f / 60);
         assert(w.SleepingCount() == 1 && w.GetActorAt(1)->parked.sleeping);
     };
-    for (bool lite : {false, true}) {
+    {
         RoRWorld w;
-        settle(w, lite);
+        settle(w);
         auto* target = w.GetActorAt(1);
         assert(w.SetNodeGrab(1, 0, target->ar_nodes[0].AbsPosition));
         assert(!target->parked.sleeping);
@@ -1057,7 +1056,7 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
     // Walk up to a sleeping car, open a real commands2 door and enter during travel.
     {
         RoRWorld w;
-        settle(w, false);
+        settle(w);
         auto* van = w.GetActorAt(1);
         assert(van->ToggleInteractivePart("cmd_1"));
         assert(!van->parked.sleeping && van->HasMovingParts());
@@ -1081,7 +1080,7 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
     // The swept bounds must schedule both vehicles for the very first impact.
     auto drop = [&](bool awake) {
         RoRWorld w;
-        settle(w, false);
+        settle(w);
         auto* lead = w.GetActor();
         auto* target = w.GetActorAt(1);
         if (awake) target->WakeParked();
@@ -1328,9 +1327,7 @@ int main()
         courseCar.replace(at, from.size(), to);
     }
     for (size_t at; (at = courseCar.find("0.2150, 20,")) != std::string::npos;) courseCar.replace(at, 11, "0.2150, 14,");
-    for (int detail : {0, 1})
     {
-        world.SetPhysicsDetail(detail);
         assert(world.LoadVehicleFromText(courseCar, "kurogane_s86_gt.truck", Vector3(55.0f, 0.0f, 30.0f)));
         Actor* a = world.GetActor();
         a->ar_ror_tyres = false;
@@ -1338,7 +1335,6 @@ int main()
         a->SetParkingBrake(false);
         a->SetThrottle(1.0f);
         world.StepExactSubsteps(12000);
-        assert(a->IsLitePhysicsActive() == (detail == 1));
         assert(a->GetSpeedKmh() > 58.0f);
         a->SetSteering(1.0f);
         world.StepExactSubsteps(400);
@@ -1348,9 +1344,6 @@ int main()
         world.StepExactSubsteps(400);
         assert(a->ar_hydro_dir_state > 0.65f && a->ar_hydro_dir_state < 1.0f);
         assert(a->GetBrokenBeamCount() == 0);
-        // ar_wheel_speed must keep tracking the spinning wheels through the
-        // proving-ground ramp jump just ahead (all wheels airborne at ~105 km/h),
-        // as upstream RoR does; LITE used to drop airborne wheels and report 0.
         float minWheelSpeedAtSpeed = 1e9f, maxY = 0.0f;
         for (int i = 0; i < 160; ++i)
         {
@@ -1359,13 +1352,10 @@ int main()
             if (a->GetSpeedKmh() > 60.0f)
                 minWheelSpeedAtSpeed = std::min(minWheelSpeedAtSpeed, std::fabs(a->ar_wheel_speed));
         }
-        std::cout << "  Lock+jump (detail " << detail << "): minWheelSpeed=" << minWheelSpeedAtSpeed
+        std::cout << "  Lock+jump: minWheelSpeed=" << minWheelSpeedAtSpeed
                   << " m/s, maxY=" << maxY << "\n";
         assert(minWheelSpeedAtSpeed > 10.0f);
 
-        // Touch zones are buttons too, but must turn clearly faster than RoR
-        // keys at speed and center once released. Fresh run so both inputs
-        // start from the same speed and position (the lock above ends after a jump).
         assert(world.LoadVehicleFromText(courseCar, "kurogane_s86_gt.truck", Vector3(55.0f, 0.0f, 30.0f)));
         a = world.GetActor();
         a->ar_ror_tyres = false;
@@ -1373,12 +1363,11 @@ int main()
         a->SetParkingBrake(false);
         a->SetThrottle(1.0f);
         world.StepExactSubsteps(12000);
-        assert(a->IsLitePhysicsActive() == (detail == 1));
         assert(a->GetSpeedKmh() > 58.0f);
         a->SetSteering(1.0f, SteerInput::Touch);
         world.StepExactSubsteps(400);
         const float touch = a->ar_hydro_dir_state;
-        std::cout << "  Steering 0.2s at speed (detail " << detail << "): keyboard=" << button << " touch=" << touch
+        std::cout << "  Steering 0.2s at speed: keyboard=" << button << " touch=" << touch
                   << " wheelSpeed=" << a->ar_wheel_speed << " kmh=" << a->GetSpeedKmh() << "\n";
         assert(touch > 0.25f && touch > button * 2.0f && touch <= 1.0f);
         a->SetSteering(0.0f, SteerInput::Touch);
@@ -1386,7 +1375,6 @@ int main()
         assert(a->ar_hydro_dir_state == 0.0f);
         assert(a->GetBrokenBeamCount() == 0);
 
-        if (detail == 0)
         {
             // Tread load sensitivity is opt-in per actor.
             auto maxTreadLoad = [a] {
@@ -1408,11 +1396,10 @@ int main()
             assert(maxTreadLoad() == 0.0f);
         }
     }
-    world.SetPhysicsDetail(0);
 
     verifyBarrierImpactDeformation(world, assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
 
-    // Verify Static Broadphase, RIGID / LITE chassis mode, and Adaptive FlexBody skinning
+    // Verify Static Broadphase and Adaptive FlexBody skinning
     {
         // 1. Static collision broadphase box queries (world coords around ProvingGround spawn 512,512)
         Collisions* cols = world.GetCollisions();
@@ -1422,48 +1409,11 @@ int main()
             Vector3(ProvingGroundTerrain::SPAWN_X - 38.0f, 0.0f, ProvingGroundTerrain::SPAWN_Z - 2.0f),
             Vector3(ProvingGroundTerrain::SPAWN_X - 34.0f, 3.0f, ProvingGroundTerrain::SPAWN_Z + 2.0f))));
 
-        // 2. LITE 120 Hz mode: crisp acceleration, drift-ready steering, ZERO rubber-ball bounce, sparks & minimal damage!
-        world.SetPhysicsDetail(1);
         assert(world.LoadVehicleFromFile(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck", Vector3(55.0f, 0.0f, 30.0f)));
         Actor* a = world.GetActor();
-        world.StepExactSubsteps(2000);
-        assert(a->IsRigidChassisActive() && a->IsLitePhysicsActive() && a->GetActiveBeamCount() == 0);
-        a->SetParkingBrake(false);
-        a->SetThrottle(1.0f);
-        world.StepExactSubsteps(12000);
-        const float rigidSpd = a->GetSpeedKmh();
-        assert(rigidSpd > 58.0f);
-        const Vector3 dir0 = a->GetDirection();
-        a->SetSteering(0.75f);
-        world.StepExactSubsteps(3000);
-        const Vector3 dir1 = a->GetDirection();
-        const float yawDeg = std::acos(std::clamp(dir0.x * dir1.x + dir0.z * dir1.z, -1.0f, 1.0f)) * 57.29578f;
-        std::cout << "  LITE 120Hz Kurogane S86 GT: speed=" << rigidSpd << " km/h, yawDeg=" << yawDeg << ", upY=" << a->GetUp().y << "\n";
-        assert(yawDeg > 35.0f);
-        assert(a->GetDeformedBeamCount() == 0 && a->GetBrokenBeamCount() == 0);
-
-        // Barrier crash in LITE mode: ZERO rubber-ball rebound, emits sparks, records front minimal damage!
-        assert(world.LoadVehicleFromFile(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck", Vector3(-24.0f, 0.0f, 0.0f)));
-        a = world.GetActor();
         world.StepExactSubsteps(1000);
-        const Vector3 fwd = a->GetDirection();
-        a->SetParkingBrake(false);
-        a->SetThrottle(1.0f);
-        for (int i = 0; i < a->ar_num_nodes; ++i) a->ar_nodes[i].Velocity = fwd * 28.0f;
-        world.SetPhysicsDetail(0);
-        world.SetPhysicsDetail(1);
-        world.StepExactSubsteps(1600);
-        const float postRebound = (a->ar_nodes[0].Velocity.dotProduct(fwd));
-        float lz[9] = {};
-        float lEng = 0.0f;
-        a->GetLiteDamageZones(lz, lEng);
-        assert(a->GetDeformedBeamCount() == 0 && a->GetBrokenBeamCount() == 0);
-        assert(postRebound > -4.5f);
-        assert(lz[0] > 0.25f);
-        std::cout << "  Kurogane S86 LITE 120Hz mode: speed=" << rigidSpd << " km/h, yaw=" << yawDeg
-                  << " deg, barrier rebound=" << postRebound << " m/s, frontDmg=" << lz[0] << "\n";
 
-        // 3. Adaptive FlexBody: rigid motion skips reskinning, local deformation triggers reskinning immediately
+        // 2. Adaptive FlexBody: rigid motion skips reskinning, local deformation triggers reskinning immediately
         RawMeshData synthMesh;
         synthMesh.materialName = "test_mat";
         synthMesh.positions = {Vector3(0, 0, 0), Vector3(0.5f, 0, 0), Vector3(0, 0.5f, 0), Vector3(0.5f, 0.5f, 0)};
@@ -1509,8 +1459,6 @@ int main()
             assert(*std::max_element(panel.GetScrapeAlphas().begin(), panel.GetScrapeAlphas().end()) == 0.f);
         }
         a->ar_flexbodies.pop_back();
-
-        world.SetPhysicsDetail(0);
     }
 
     // Verify RoRnet Soft-Body Multiplayer Sync, Proxy Fallback, Hot-Swap & Inter-Actor Safety
@@ -1726,7 +1674,6 @@ int main()
         };
 
         std::cout << "  [Kurogane S86 2000 Hz Stability]\n";
-        world.SetPhysicsDetail(0);
         int fleetFailures = 0;
         for (const auto& entry : fleet)
         {
@@ -1735,7 +1682,6 @@ int main()
             assert(world.LoadVehicleFromText(text, entry.label, Vector3(55.0f, 0.0f, 30.0f)));
             Actor* a = world.GetActorAt(0);
             assert(a != nullptr);
-            assert(world.GetPhysicsDetail() == 0);
 
             a->SetParkingBrake(false);
             a->SetThrottle(0.0f);
@@ -1779,7 +1725,6 @@ int main()
 
     // 8. Upside-down roof stability regression (implicit Coulomb friction prevents self-spinning on asphalt)
     {
-        world.SetPhysicsDetail(0);
         const std::string gtText = readFileStr(assetsDir + "/vehicles/kurogane_s86/kurogane_s86_gt.truck");
         assert(world.LoadVehicleFromText(gtText, "kurogane_s86_gt.truck", Vector3(55.0f, 0.0f, 30.0f)));
         Actor* a = world.GetActorAt(0);

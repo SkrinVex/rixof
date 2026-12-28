@@ -169,9 +169,8 @@ void Actor::SoftReset()
     m_rigid_dirty = true;
     m_susp.height[0] = m_susp.height[1] = 0.0f;
     ApplySuspension(); // the lengths above are stock again
-    m_lite.dirty = true;
     m_panel_open_mask = 0;
-    ResetLiteDamage();
+    for (auto& ps : m_parts) { ps.openAngle = 0.0f; ps.openAngVel = 0.0f; ps.detached = false; }
     ar_wheel_speed = 0.0f;
     ar_wheel_spin = 0.0f;
     ar_avg_wheel_speed = 0.0f;
@@ -1012,30 +1011,16 @@ void Actor::UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool has
 
         // Inspect surface under wheel (snow / puddles)
         const ground_model_t* gm = nullptr;
-        if (m_lite.active)
+        for (int j = 0; j < wh.wh_num_nodes; ++j)
         {
-            for (const auto& lw : m_lite.wheels)
-            {
-                if (lw.wheelIdx == i)
-                {
-                    if (lw.grounded) gm = lw.contactGm;
-                    break;
-                }
-            }
-        }
-        else
-        {
-            for (int j = 0; j < wh.wh_num_nodes; ++j)
-            {
-                const node_t* n = wh.wh_nodes[j];
-                if (!n || !n->nd_last_collision_gm || !(n->nd_has_ground_contact || n->nd_has_mesh_contact))
-                    continue;
-                if (n->nd_last_collision_gm == &ar_submesh_ground_model)
-                    continue;
-                gm = n->nd_last_collision_gm;
-                if (gm->winter_class != 0 || gm->fx_type == Collisions::FX_HARD)
-                    break;
-            }
+            const node_t* n = wh.wh_nodes[j];
+            if (!n || !n->nd_last_collision_gm || !(n->nd_has_ground_contact || n->nd_has_mesh_contact))
+                continue;
+            if (n->nd_last_collision_gm == &ar_submesh_ground_model)
+                continue;
+            gm = n->nd_last_collision_gm;
+            if (gm->winter_class != 0 || gm->fx_type == Collisions::FX_HARD)
+                break;
         }
 
         if (gm)
@@ -1300,33 +1285,18 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
         // Inspect contact surface under this wheel (prioritize active contact; fall back to last ground model so bumps on grass don't read as asphalt)
         const ground_model_t* gm = nullptr;
         const ground_model_t* lastGm = nullptr;
-        if (m_lite.active)
+        for (int j = 0; j < wh.wh_num_nodes; ++j)
         {
-            for (const auto& lw : m_lite.wheels)
+            const node_t* n = wh.wh_nodes[j];
+            if (!n || !n->nd_last_collision_gm || n->nd_last_collision_gm == &ar_submesh_ground_model)
+                continue;
+            if (!lastGm)
+                lastGm = n->nd_last_collision_gm;
+            if (n->nd_has_ground_contact || n->nd_has_mesh_contact)
             {
-                if (lw.wheelIdx == i)
-                {
-                    if (lw.grounded && lw.contactGm) gm = lw.contactGm;
-                    else if (lw.contactGm) lastGm = lw.contactGm;
+                gm = n->nd_last_collision_gm;
+                if (gm->winter_class != 0 || gm->fx_type != Collisions::FX_HARD)
                     break;
-                }
-            }
-        }
-        else
-        {
-            for (int j = 0; j < wh.wh_num_nodes; ++j)
-            {
-                const node_t* n = wh.wh_nodes[j];
-                if (!n || !n->nd_last_collision_gm || n->nd_last_collision_gm == &ar_submesh_ground_model)
-                    continue;
-                if (!lastGm)
-                    lastGm = n->nd_last_collision_gm;
-                if (n->nd_has_ground_contact || n->nd_has_mesh_contact)
-                {
-                    gm = n->nd_last_collision_gm;
-                    if (gm->winter_class != 0 || gm->fx_type != Collisions::FX_HARD)
-                        break;
-                }
             }
         }
         if (!gm)
@@ -1532,7 +1502,7 @@ void Actor::UpdateBrakeHydraulics(float dtUpdate)
     }
 
     // Check physical beam damage on braked wheel hubs (brake hose/caliper line crush during hard impacts!)
-    if (!m_lite.active && ar_beams && ar_num_beams > 0)
+    if (ar_beams && ar_num_beams > 0)
     {
         for (int i = 0; i < ar_num_wheels; ++i)
         {
@@ -1579,10 +1549,7 @@ void Actor::UpdateBrakeHydraulics(float dtUpdate)
     const float engOver = (ar_engine_damage > 0.18f)
         ? Math::Clamp((ar_engine_damage - 0.14f) * 2.2f, 0.0f, 1.0f)
         : 0.0f;
-    const float liteFront = (m_lite.active && m_lite.dmgFront > 0.32f)
-        ? Math::Clamp((m_lite.dmgFront - 0.26f) * 1.8f, 0.0f, 1.0f)
-        : 0.0f;
-    const float crushDmg = std::max(std::max(radOver, engOver), liteFront) * 0.92f;
+    const float crushDmg = std::max(radOver, engOver) * 0.92f;
     if (crushDmg > 0.12f)
     {
         ar_brake_circuit_damage[0] = std::max(ar_brake_circuit_damage[0], crushDmg);
@@ -1734,7 +1701,7 @@ void Actor::UpdateBattery(float dtUpdate)
     }
 
     // 2. Severe frontal engine-bay smash can crack battery / sever terminal
-    const float frontSmash = std::max(std::max(ar_radiator_damage, ar_engine_damage), m_lite.active ? m_lite.dmgFront : 0.0f);
+    const float frontSmash = std::max(ar_radiator_damage, ar_engine_damage);
     if (frontSmash > 0.66f)
     {
         const float targetHealth = Math::Clamp(1.0f - (frontSmash - 0.62f) * 3.0f, 0.0f, 1.0f);
@@ -2833,7 +2800,6 @@ void Actor::TranslateAndRotateInPlace(const Vector3& deltaPos, float deltaYawRad
     InvalidateInterCollisionRates();
     UpdateBoundingBoxes();
     m_rigid_dirty = true;
-    m_lite.dirty = true;
     for (auto& wv : ar_wheel_visuals) wv.UpdateTire(*this);
 }
 
@@ -2880,8 +2846,8 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
     ar_loaded_submeshes.clear();
     ar_flexbodies.clear();
     ar_wheel_visuals.clear();
-    m_lite.partsBuilt = false;
-    m_lite.parts.clear();
+    m_parts_built = false;
+    m_parts.clear();
 
     for (const auto& kv : meshBuffers)
     {
@@ -2966,11 +2932,6 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
 
 void Actor::UpdateFlexBodies(const FlexRenderOptions* options)
 {
-    if (m_lite.active && ar_state == ActorState::LOCAL_SIMULATED)
-    {
-        UpdateLiteFlexBodies(1.0f / 60.0f);
-        return;
-    }
     // Remote networked actors use float16 relative node compression (~2-4mm quantization):
     // 4.0mm threshold ensures even subtle crash deformation appears promptly on remote vehicles
     // while avoiding idle per-frame reskinning now that remote nodes interpolate cleanly in [0, 1].
@@ -3007,7 +2968,7 @@ void Actor::UpdateFlexBodies(const FlexRenderOptions* options)
     {
         // Finish smooth closing swing even after mask returns to 0
         bool anyOpen = false;
-        for (const auto& ps : m_lite.parts)
+        for (const auto& ps : m_parts)
             if (!ps.detached && ps.openAngle > 0.004f) { anyOpen = true; break; }
         if (anyOpen)
             StepPanelHingesAndApply(1.0f / 60.0f);
@@ -3103,8 +3064,6 @@ void Actor::SetCommandInput(int cmdIndex, float val)
 
 float Actor::ComputeCommandPairProgress(const CommandPairInfo& cp) const
 {
-    if (const auto* door = FindLiteDoor(cp))
-        return Math::Clamp(door->openAngle / door->maxAngle(), 0.f, 1.f);
     if (cp.isRotator && cp.rotatorIndex >= 0 && cp.rotatorIndex < ar_num_rotators)
     {
         float deg = std::fmod(ar_rotators[cp.rotatorIndex].angle * (180.0f / Math::PI), 360.0f);
@@ -3149,13 +3108,6 @@ float Actor::ComputeCommandPairProgress(const CommandPairInfo& cp) const
 
 int Actor::GetCommandPairMovingDir(const CommandPairInfo& cp) const
 {
-    if (const auto* door = FindLiteDoor(cp))
-    {
-        if (std::abs(door->targetAngle() - door->openAngle) > .004f ||
-            std::abs(door->openAngVel) > .01f || door->needsCloseReskin)
-            return door->isOpen ? 1 : -1;
-        return 0;
-    }
     if (cp.isRotator)
     {
         if (cp.longKey >= 1 && cp.longKey <= MAX_COMMANDS && ar_command_key[cp.longKey].commandValue > 0.1f)
@@ -3195,20 +3147,6 @@ void Actor::ToggleCommandPair(int shortKey, int longKey)
     }
 
     WakeParked();
-    // Walk handles and the driver's command panel must operate the same hinge.
-    if (m_lite.active && found)
-    {
-        if (!m_lite.partsBuilt && !ar_flexbodies.empty()) BuildLitePartTable();
-        for (auto& door : m_lite.cmdDoors)
-        {
-            if (door.cmdPairIdx != found - ar_command_pairs.data()) continue;
-            door.isOpen = !door.isOpen;
-            door.openAngVel = door.isOpen ? 3.2f : -3.8f;
-            door.needsCloseReskin = !door.isOpen;
-            WriteDoorActuator(door);
-            return;
-        }
-    }
     float avgProgress = found ? ComputeCommandPairProgress(*found) : 0.0f;
     int movingDir = found ? GetCommandPairMovingDir(*found) : 0;
     const bool contractFromRest = found ? found->contractFromRest : false;

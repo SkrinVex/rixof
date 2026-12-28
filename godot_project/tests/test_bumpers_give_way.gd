@@ -19,7 +19,6 @@ func start(path: String) -> void:
 	s.init_world(cfg("ground_models"), cfg("torque_models"), cfg("inertia_models"))
 	s.load_custom_terrain(4096, 1, 4096, Vector3(2048, 0, 2048), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	s.load_vehicle_from_text(FileAccess.get_file_as_string(path), path)
-	s.set_physics_detail(0)
 	s.step_exact_substeps(2000)
 
 ## Where a node is on the car: forward of the cabin, up, aside.

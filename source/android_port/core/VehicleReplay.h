@@ -85,7 +85,7 @@ public:
         Ogre::Vector3 center;
         float unit, speed, throttle, brake, steer, slip;
         int broken;
-        bool handbrake, lite, traffic;
+        bool handbrake, traffic;
         ActorInstanceID_t id;
         int nodes, beams, wheels;
         size_t offset;
@@ -328,7 +328,6 @@ private:
     {
         const int nodes = a->ar_num_nodes, beams = a->ar_num_beams, wheels = int(a->ar_wheel_shredded.size());
         const auto stride = Stride(*a);
-        const bool lite = a->IsLitePhysicsActive();
         const auto center = a->GetOrbitCenter();
         float extent = 1.f;
         for (int i = 0; i < nodes; ++i) {
@@ -360,14 +359,11 @@ private:
             const auto& w = a->ar_wheels[i];
             float omega = w.wh_speed / std::max(0.04f, w.wh_radius);
             // Positive spin about the vector from hub 1 to hub 0.
-            if (lite && w.wh_axis_node_0 && w.wh_axis_node_1) {
-                const auto axis = w.wh_axis_node_0->AbsPosition - w.wh_axis_node_1->AbsPosition;
-                if (axis.crossProduct(a->GetUp()).dotProduct(a->GetDirection()) < 0.f) omega = -omega;
-            } else if (w.wh_propulsed != WheelPropulsion::BACKWARD) omega = -omega;
+            if (w.wh_propulsed != WheelPropulsion::BACKWARD) omega = -omega;
             spin[i] = std::isfinite(omega) ? uint16_t(std::clamp(omega * 16.f, -32767.f, 32767.f) + 32768.f) : 32768;
         }
         f.actors.push_back({f.time, center, unit, a->GetSpeedKmh(), a->m_user_throttle, a->m_user_brake,
-            a->ar_hydro_dir_state, a->GetSlipAngleDeg(), broken, a->ar_parking_brake, lite, a->m_traffic,
+            a->ar_hydro_dir_state, a->GetSlipAngleDeg(), broken, a->ar_parking_brake, a->m_traffic,
             a->ar_instance_id, nodes, beams, wheels, offset, {}, {}});
         // Record control data only. Reuse the game's vehicle samples at playback.
         auto& sound = f.actors.back().sound;

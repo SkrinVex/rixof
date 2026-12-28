@@ -1724,29 +1724,9 @@ void RoRWorld::CalcCouplerLocksForActors(const int* actorIds, int count)
         }
 
         if (aLocal)
-        {
-            if (a->IsLitePhysicsActive())
-            {
-                const auto& cd = a->ar_couplers[static_cast<size_t>(lk.couplerA)];
-                a->ApplyLiteExternalForceAtNode(cd.nodeA, force, m_step_dt);
-            }
-            else
-            {
-                a->AddCouplerForce(lk.couplerA, force);
-            }
-        }
+            a->AddCouplerForce(lk.couplerA, force);
         if (bLocal)
-        {
-            if (b->IsLitePhysicsActive())
-            {
-                const auto& cd = b->ar_couplers[static_cast<size_t>(lk.couplerB)];
-                b->ApplyLiteExternalForceAtNode(cd.nodeA, -force, m_step_dt);
-            }
-            else
-            {
-                b->AddCouplerForce(lk.couplerB, -force);
-            }
-        }
+            b->AddCouplerForce(lk.couplerB, -force);
     }
 }
 
@@ -1873,14 +1853,12 @@ void RoRWorld::StepSnowmen(float dt)
     around.water = m_has_water && !m_winter;
     around.waterLine = m_water_line;
     m_snowmen.Step(m_actors, around, dt);
-    for (const Snowmen::Push& p : m_snowmen.Pushes())
-        if (Actor* a = GetActorAt(p.actor); a && a->ar_state == ActorState::LOCAL_SIMULATED) a->PushLite(p.force * dt);
 }
 
 void RoRWorld::PushBySnow(int actorIdx)
 {
     Actor* a = m_actors[actorIdx].get();
-    if (a->ar_state != ActorState::LOCAL_SIMULATED || a->IsLitePhysicsActive()) return;
+    if (a->ar_state != ActorState::LOCAL_SIMULATED) return;
     for (const Snowmen::Push& p : m_snowmen.Pushes())
         if (p.actor == actorIdx && p.node < a->ar_num_nodes && !a->ar_nodes[p.node].nd_immovable) a->ar_nodes[p.node].Forces += p.force;
 }
@@ -2433,10 +2411,7 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
             const float vRad = (-nA.Velocity).dotProduct(dir);
             const float mag = std::max(0.0f, ext * k + vRad * d);
             if (mag > t.breakForce) { t.broken = true; continue; }
-            if (a->IsLitePhysicsActive())
-                a->ApplyLiteExternalForceAtNode(t.nodeA, dir * mag, m_step_dt);
-            else
-                nA.Forces += dir * mag;
+            nA.Forces += dir * mag;
         }
         else
         {
@@ -2501,19 +2476,9 @@ void RoRWorld::CalcTethersForActors(const int* actorIds, int count)
                 force = dir * mag;
             }
             if (aLocal)
-            {
-                if (a->IsLitePhysicsActive())
-                    a->ApplyLiteExternalForceAtNode(t.nodeA, force, m_step_dt);
-                else
-                    nA.Forces += force;
-            }
+                nA.Forces += force;
             if (bLocal)
-            {
-                if (b->IsLitePhysicsActive())
-                    b->ApplyLiteExternalForceAtNode(t.nodeB, -force, m_step_dt);
-                else
-                    nB.Forces -= force;
-            }
+                nB.Forces -= force;
         }
     }
 }
@@ -2959,19 +2924,9 @@ void RoRWorld::CalcHooksForActors(const int* actorIds, int count)
         }
 
         if (aLocal)
-        {
-            if (a->IsLitePhysicsActive())
-                a->ApplyLiteExternalForceAtNode(lk.hookNode, force, m_step_dt);
-            else
-                nA.Forces += force;
-        }
+            nA.Forces += force;
         if (bLocal)
-        {
-            if (b->IsLitePhysicsActive())
-                b->ApplyLiteExternalForceAtNode(lk.targetNode, -force, m_step_dt);
-            else
-                nB.Forces -= force;
-        }
+            nB.Forces -= force;
     }
 }
 
@@ -3075,10 +3030,7 @@ bool RoRWorld::CanSkipParked(int index, float seconds)
 
 void RoRWorld::RefreshEffectiveStepDt()
 {
-    const bool forceFull = FullPhysicsActor() >= 0;
-    if (forceFull != m_force_full_physics) WakeParkedActors();
-    m_force_full_physics = forceFull;
-    m_step_dt = (m_physics_detail == 0 || m_force_full_physics) ? PHYSICS_DT : (1.0f / 120.0f);
+    m_step_dt = PHYSICS_DT;
 }
 
 bool RoRWorld::RepairActorInPlaceStep(int actorIdx, float dtSec)
@@ -3087,26 +3039,6 @@ bool RoRWorld::RepairActorInPlaceStep(int actorIdx, float dtSec)
     if (!a || a->ar_state != ActorState::LOCAL_SIMULATED) return false;
     a->WakeParked();
     return a->RepairInPlaceStep(dtSec);
-}
-
-void RoRWorld::SetPhysicsDetail(int level)
-{
-    // Two clear modes: 0 = FULL (2000 Hz authentic soft-body), 1 = LITE (120 Hz rigid-body + raycast drift + minimal damage).
-    // Legacy saved values 1..4 map cleanly to LITE (1).
-    const int next = (level > 0) ? 1 : 0;
-    if (next != m_physics_detail)
-    {
-        WakeParkedActors();
-        m_accumulator = 0.0;
-    }
-    m_physics_detail = next;
-    RefreshEffectiveStepDt();
-    const bool useLite = (m_physics_detail != 0) && !m_force_full_physics;
-    for (auto& act : m_actors)
-    {
-        if (act && act->ar_state == ActorState::LOCAL_SIMULATED)
-            act->SetPhysicsStep(m_step_dt, useLite, useLite);
-    }
 }
 
 void RoRWorld::StepFrame(float frameDeltaSeconds)
@@ -3190,8 +3122,7 @@ void RoRWorld::RunSubsteps(int numSteps)
         actorSpeed[i] = m_actors[i]->GetSpeedMs();
         if (m_actors[i]->ar_state == ActorState::LOCAL_SIMULATED)
         {
-            const bool useLite = (m_physics_detail != 0) && !m_force_full_physics;
-            m_actors[i]->SetPhysicsStep(m_step_dt, useLite, useLite);
+            m_actors[i]->SetPhysicsStep(m_step_dt, false);
             const float pad = std::max(actorSpeed[i] * 1.5f, 15.0f) * batchTime + 0.75f;
             const Vector3 aMin = m_actors[i]->ar_bounding_box.getMinimum();
             const Vector3 aMax = m_actors[i]->ar_bounding_box.getMaximum();
@@ -3204,7 +3135,7 @@ void RoRWorld::RunSubsteps(int numSteps)
         }
         else
         {
-            m_actors[i]->SetPhysicsStep(m_step_dt, false, false);
+            m_actors[i]->SetPhysicsStep(m_step_dt, false);
         }
     }
     auto findRoot = [&](int x) {
@@ -3425,40 +3356,8 @@ void RoRWorld::RunSubsteps(int numSteps)
                         const bool recordToB = aLocal && bNet;
                         const bool recordToA = bLocal && aNet;
 
-                        if (aLocal && a.IsLitePhysicsActive() && !directlyCoupled)
-                        {
-                            InterActorImpactAccum liteImp;
-                            a.ResolveLiteInterActorCollision(b, m_step_dt, recordToB ? &liteImp : nullptr);
-                            if (recordToB && liteImp.hitCount > 0 && idB >= 0 && idB < MAX_WORLD_ACTORS)
-                            {
-                                auto& rec = compImpacts[idB];
-                                rec.sourceActor = idA;
-                                rec.impulse += liteImp.impulseToOther;
-                                rec.weightedPos += liteImp.weightedPos;
-                                rec.weightSum += liteImp.weightSum;
-                                rec.maxClosingSpeed = std::max(rec.maxClosingSpeed, liteImp.maxClosingSpeed);
-                                rec.attackerMass = std::max(350.0f, a.ar_total_mass);
-                                rec.hitCount += liteImp.hitCount;
-                            }
-                        }
-                        if (bLocal && b.IsLitePhysicsActive() && !directlyCoupled)
-                        {
-                            InterActorImpactAccum liteImp;
-                            b.ResolveLiteInterActorCollision(a, m_step_dt, recordToA ? &liteImp : nullptr);
-                            if (recordToA && liteImp.hitCount > 0 && idA >= 0 && idA < MAX_WORLD_ACTORS)
-                            {
-                                auto& rec = compImpacts[idA];
-                                rec.sourceActor = idB;
-                                rec.impulse += liteImp.impulseToOther;
-                                rec.weightedPos += liteImp.weightedPos;
-                                rec.weightSum += liteImp.weightSum;
-                                rec.maxClosingSpeed = std::max(rec.maxClosingSpeed, liteImp.maxClosingSpeed);
-                                rec.attackerMass = std::max(350.0f, b.ar_total_mass);
-                                rec.hitCount += liteImp.hitCount;
-                            }
-                        }
-                        const bool aSoft = aLocal && !a.IsLitePhysicsActive();
-                        const bool bSoft = bLocal && !b.IsLitePhysicsActive();
+                        const bool aSoft = aLocal;
+                        const bool bSoft = bLocal;
                         if (aSoft || bSoft)
                         {
                             // Upstream PointColDetector::UpdateInterPoint (lines 63-75):

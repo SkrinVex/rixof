@@ -103,38 +103,6 @@ func _build_display_controls() -> void:
 	)
 	main.tab_graphics.add_child(main.btn_frame_limit)
 	_build_screen_mode()
-	main.sim_node.set_physics_detail(main.physics_detail)
-	var row := HBoxContainer.new()
-	row.name = "PhysicsDetail"
-	row.add_theme_constant_override("separation", 8)
-	main.tab_gameplay.add_child(row)
-	var title := Label.new()
-	title.text = "PHYSICS"
-	title.add_theme_font_size_override("font_size", 13)
-	title.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
-	row.add_child(title)
-	var hint := Label.new()
-	hint.text = Main.PHYSICS_HINTS[main.physics_detail]
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.66, 0.72, 0.80))
-	main.tab_gameplay.add_child(hint)
-	main._physics_mode_hint = hint
-	main._physics_mode_buttons.clear()
-	var group := ButtonGroup.new()
-	for i in Main.PHYSICS_MODES.size():
-		var button := _choice(group)
-		button.name = Main.PHYSICS_MODES[i]
-		button.text = Main.PHYSICS_MODES[i].to_upper()
-		button.button_pressed = i == main.physics_detail
-		button.pressed.connect(func():
-			main.set_physics_mode(i)
-		)
-		if i == 1:
-			main._attach_beta_badge(button, "BETA")
-		row.add_child(button)
-		main._physics_mode_buttons.append(button)
 	# Screen Edge Margin / Android Corner Gesture Safe Inset row
 	var edge_row := HBoxContainer.new()
 	edge_row.name = "EdgeMarginRow"
@@ -189,7 +157,7 @@ func _build_display_controls() -> void:
 	main.tab_gameplay.add_child(edit)
 	main.btn_gauge_editor = edit
 	_build_replay_length()
-	_build_lite_physics_prompt()
+	# (LITE physics prompt removed — full 2000 Hz soft-body physics always active)
 
 
 func _build_replay_length() -> void:
@@ -226,80 +194,6 @@ func _build_replay_length() -> void:
 		value.text = main.replay.length_text()
 		main._save_persistent_settings()
 	)
-
-func _build_lite_physics_prompt() -> void:
-	if main._lite_prompt_panel != null and is_instance_valid(main._lite_prompt_panel):
-		return
-	var ui_layer := main.get_node_or_null("UILayer")
-	if ui_layer == null:
-		return
-	var p := PanelContainer.new()
-	p.name = "LitePhysicsPrompt"
-	p.visible = false
-	p.anchor_left = 0.5
-	p.anchor_top = 0.5
-	p.anchor_right = 0.5
-	p.anchor_bottom = 0.5
-	p.offset_left = -215.0
-	p.offset_top = -112.0
-	p.offset_right = 215.0
-	p.offset_bottom = 112.0
-	main._style_panel(p, Color(0.07, 0.09, 0.12, 0.96), Color(0.26, 0.31, 0.39, 0.78), 14, 22, 18, 1)
-	ui_layer.add_child(p)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	p.add_child(vb)
-
-	var hdr := Label.new()
-	hdr.text = "LOW FPS DETECTED"
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 16)
-	hdr.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
-	vb.add_child(hdr)
-
-	var body := Label.new()
-	body.text = "Switch to LITE (BETA) physics (120 Hz rigid + minimal damage) for smoother 60 FPS on this device?\nMultiplayer Cross-Play stays 100% compatible."
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 13)
-	body.add_theme_color_override("font_color", Color(0.76, 0.81, 0.88))
-	vb.add_child(body)
-
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
-	vb.add_child(btn_row)
-
-	var btn_lite := Button.new()
-	btn_lite.name = "BtnSwitchLite"
-	btn_lite.text = "SWITCH TO LITE"
-	btn_lite.custom_minimum_size = Vector2(0, 44)
-	btn_lite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_lite.add_theme_font_size_override("font_size", 13)
-	main._style_button(btn_lite, Color(0.86, 0.35, 0.09, 0.96), Color(0.95, 0.43, 0.15, 1.0), 8)
-	btn_lite.pressed.connect(func():
-		p.visible = false
-		main.lite_prompt_dismissed = true
-		main.set_physics_mode(1)
-		main._show_hud_toast("LITE PHYSICS ENABLED")
-	)
-	btn_row.add_child(btn_lite)
-
-	var btn_keep := Button.new()
-	btn_keep.name = "BtnKeepFull"
-	btn_keep.text = "KEEP FULL"
-	btn_keep.custom_minimum_size = Vector2(0, 44)
-	btn_keep.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_keep.add_theme_font_size_override("font_size", 13)
-	main._style_button(btn_keep, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-	btn_keep.pressed.connect(func():
-		p.visible = false
-		main.lite_prompt_dismissed = true
-		main._save_persistent_settings()
-	)
-	btn_row.add_child(btn_keep)
-
-	main._lite_prompt_panel = p
 
 func _build_pc_controls_tab() -> void:
 	var tabs_bar := main.settings_panel.get_node_or_null("VBox/TabsBar") as HBoxContainer
@@ -740,37 +634,10 @@ func _organize_settings_tabs() -> void:
 		for ch in main.tab_gameplay.get_children():
 			if ch is Label and ch.text == "HUD & INDICATORS":
 				ch.visible = false
-		var phys_row := main.tab_gameplay.get_node_or_null("PhysicsDetail") as Control
 		var sens_row := main.tab_gameplay.get_node_or_null("SensRow") as Control
 		var scale_row := main.tab_gameplay.get_node_or_null("UiScaleRow") as Control
 		var edge_row := main.tab_gameplay.get_node_or_null("EdgeMarginRow") as Control
 		var replay_row := main.tab_gameplay.get_node_or_null("ReplayLength") as Control
-		if phys_row != null:
-			_style_inline_row_card(phys_row, 14)
-			for ch in phys_row.get_children():
-				if ch is Label:
-					(ch as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					(ch as Label).add_theme_color_override("font_color", RixofUI.COL_TEXT)
-				elif ch is Button:
-					var pb := ch as Button
-					var has_beta := pb.get_node_or_null("BetaBadge") != null
-					pb.custom_minimum_size = Vector2(168 if has_beta else 138, 36)
-					pb.size_flags_horizontal = Control.SIZE_FILL
-					pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-					if has_beta:
-						pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-						var beta := pb.get_node("BetaBadge") as Control
-						beta.anchor_left = 1.0
-						beta.anchor_right = 1.0
-						beta.anchor_top = 0.5
-						beta.anchor_bottom = 0.5
-						beta.offset_right = -8.0
-						beta.offset_left = -52.0
-						beta.offset_top = -9.0
-						beta.offset_bottom = 9.0
-		if main._physics_mode_hint != null:
-			main._physics_mode_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			main._physics_mode_hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		_style_stepper_row(sens_row, main.sens_val_label)
 		_style_stepper_row(scale_row, main.scale_val_label)
 		_style_stepper_row(edge_row, main._edge_margin_lbl)
@@ -779,8 +646,6 @@ func _organize_settings_tabs() -> void:
 			_make_sec_hdr("GENERAL", "ОСНОВНЫЕ", 2),
 			main.btn_language,
 			_make_sec_hdr("PHYSICS & SIMULATION", "ФИЗИКА И СИМУЛЯЦИЯ", 14),
-			phys_row,
-			main._physics_mode_hint,
 			main.btn_simplified_traffic,
 			main._simplified_traffic_hint,
 			main.btn_fire_enabled,
@@ -1307,14 +1172,12 @@ func refresh_theme() -> void:
 	for sl in [main.slider_fov_ext, main.slider_fov_fpv, main.slider_time_of_day, main.slider_light_exposure, main.vol_slider]:
 		if sl != null:
 			RixofUI.style_slider(sl)
-	# Re-style segmented choice buttons (ScreenMode & PhysicsDetail)
+	# Re-style segmented choice buttons (ScreenMode & FPV Camera Style)
 	var seg_btns: Array = []
 	if _screen_row != null:
 		for ch in _screen_row.get_children():
 			if ch is Button:
 				seg_btns.append(ch)
-	for pb in main._physics_mode_buttons:
-		seg_btns.append(pb)
 	for fb in main._fpv_cam_style_buttons:
 		seg_btns.append(fb)
 	for sb in seg_btns:

@@ -62,7 +62,6 @@ add_library(ror_core STATIC
     core/RoRActor.cpp
     core/RoRActorBike.cpp
     core/RoRActorSuspension.cpp
-    core/RoRActorLite.cpp
     core/RoRActorLoader.cpp
     core/RoRActorNetwork.cpp
     core/RoRActorParts.cpp

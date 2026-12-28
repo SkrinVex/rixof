@@ -107,19 +107,9 @@ public:
         const std::string& torqueModelsText = "",
         const std::string& inertiaModelsText = "");
 
-    void SetPhysicsStep(float dt, bool simplified, bool rigidChassis = false);
-    bool IsRigidChassisActive() const { return m_lite.active || m_rigid_active; }
-    bool IsLitePhysicsActive() const { return m_lite.active; }
-    /// N s from something soft, which leaves no dent
-    void PushLite(const Ogre::Vector3& impulse) { if (m_lite.active) m_lite.vel += impulse * m_lite.invMass; }
-    int  GetRigidNodeCount() const { return m_lite.active ? ar_num_nodes : static_cast<int>(m_rigid_nodes.size()); }
-    int  GetActiveBeamCount() const { return m_lite.active ? 0 : (m_rigid_active ? static_cast<int>(m_rigid_active_beams.size()) : ar_num_beams); }
-    void ResolveLiteInterActorCollision(Actor& other, float dt, InterActorImpactAccum* outImpact = nullptr);
-    void ApplyLiteExternalForceAtNode(int nodeIdx, const Ogre::Vector3& force, float dt);
+    void SetPhysicsStep(float dt, bool simplified = false);
+    int  GetActiveBeamCount() const { return ar_num_beams; }
     bool ApplyRemoteImpactImpulse(const Ogre::Vector3& worldPos, const Ogre::Vector3& impulseWorld, float impactSpeed, float attackerMass);
-    void GetLiteDamageZones(float outZones[9], float& outEngine) const;
-    int  GetLiteDetachedPartCount() const;
-    bool IsLiteHoodPopped() const;
 
     // Live Configurator Tuning (works in BOTH FULL 2000 Hz & LITE 120 Hz!)
     struct Handling
@@ -200,7 +190,6 @@ public:
         float baseSteerMax = 0.60f;                 // initial steerMax for clean SoftReset
         float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f, slowYaw = 0.0f;
         float hold = 0.785f;                        // the lean the ground has carried lately
-        bool lite = false;                          // LITE body: the push of the ground does not roll it, only the rider does
         int head[2] = {-1, -1};                     // the steering axis, see BarsShown
         std::vector<int> bars;                      // nodes that turn with the bars, the front wheel too
         bool shown = false;
@@ -236,7 +225,7 @@ public:
     std::vector<InteractivePartInfo> GetInteractiveParts() const;
     /// "door_left: a.mesh, b*": the named meshes belong to this part whatever they are called.
     void AddPartZone(const std::string& spec);
-    /// Part (LitePartState::Kind) set by the truck file for this mesh, or -1 to guess it from the name.
+    /// Part (PanelPartState::Kind) set by the truck file for this mesh, or -1 to guess it from the name.
     int GetPartZone(const std::string& meshName) const;
     bool HasMovingParts() const;
     bool ToggleInteractivePart(const std::string& partId);
@@ -1429,42 +1418,7 @@ private:
     // -------------------------------------------------------------------------
     // LITE 120 Hz Rigid-Body + Raycast Wheel + Drift + Zero-Bounce + Min-Damage
     // -------------------------------------------------------------------------
-    struct LiteWheelState
-    {
-        int wheelIdx = -1;
-        int axisNode0 = -1;
-        int axisNode1 = -1;
-        int baseNodeIdx = -1;
-        int numRays = 0;
-        Ogre::Vector3 restHubLocal = Ogre::Vector3::ZERO; // (fwd, up, right)
-        Ogre::Vector3 restAxisLocal = Ogre::Vector3::UNIT_Z; // unit vector (a0 - a1) in chassis local
-        float halfWidth = 0.14f;
-        float radius = 0.34f;
-        bool isSteered = false;
-        bool isDriven = false;
-        bool isFront = false;
-        bool isLeft = false;
-        int pairedWheelIdx = -1;
-        float suspRestLen = 0.30f;
-        float suspTravel = 0.24f;
-        float suspK = 28000.0f;
-        float suspC = 2800.0f;
-        float compression = 0.0f;
-        float prevCompression = 0.0f;
-        float suspCRebound = 3200.0f;
-        float compEq = 0.105f;
-        float spinAngle = 0.0f;
-        float omega = 0.0f;
-        float steerAngle = 0.0f;
-        bool grounded = false;
-        float slipMag = 0.0f;
-        float avgSlip = 0.0f;
-        Ogre::Vector3 contactPos = Ogre::Vector3::ZERO;
-        Ogre::Vector3 contactNormal = Ogre::Vector3::UNIT_Y;
-        ground_model_t* contactGm = nullptr;
-    };
-
-    struct LitePartState
+    struct PanelPartState
     {
         enum Kind : uint8_t
         {
@@ -1482,83 +1436,13 @@ private:
         Ogre::Vector3 centerLocal = Ogre::Vector3::ZERO;
         float openAngle = 0.0f;
         float openAngVel = 0.0f;
-        float sagAngle = 0.0f;
         bool detached = false;
-        Ogre::Vector3 worldPos = Ogre::Vector3::ZERO;
-        Ogre::Vector3 worldVel = Ogre::Vector3::ZERO;
-        Ogre::Quaternion worldRot = Ogre::Quaternion::IDENTITY;
-        Ogre::Vector3 worldAngVel = Ogre::Vector3::ZERO;
-        Ogre::Vector3 frameOffsetFromCenter = Ogre::Vector3::ZERO;
-        Ogre::Matrix3 frameRotInPart{};
         float halfHeight = 0.14f;
         float halfRadius = 0.36f;
     };
 
-    struct LitePendingDent
-    {
-        Ogre::Vector3 hitLocal = Ogre::Vector3::ZERO;
-        Ogre::Vector3 inwardLocal = Ogre::Vector3::ZERO;
-        float radius = 0.75f;
-        float maxDepth = 0.05f;
-        float intensity = 0.5f;
-    };
-
-    struct LiteCmdDoor
-    {
-        int cmdPairIdx = -1;
-        std::vector<int> nodeIndices;
-        std::vector<int> flexBodyIndices;
-        Ogre::Vector3 hingeLocal = Ogre::Vector3::ZERO;
-        Ogre::Vector3 handleLocal = Ogre::Vector3::ZERO;
-        Ogre::Vector3 centerLocal = Ogre::Vector3::ZERO;
-        float openAngle = 0.0f;
-        float openAngVel = 0.0f;
-        float rotSign = 1.0f;
-        bool isOpen = false;
-        bool isHoodOrTrunk = false;
-        bool needsCloseReskin = false;
-        float travel = 0.96f;
-        float maxAngle() const { return travel; }
-        float targetAngle() const { return isOpen ? maxAngle() : 0.f; }
-    };
-
-    struct LiteState
-    {
-        bool active = false;
-        bool built = false;
-        bool dirty = true;
-        bool partsBuilt = false;
-        Ogre::Vector3 pos = Ogre::Vector3::ZERO; // world CM
-        Ogre::Vector3 vel = Ogre::Vector3::ZERO;
-        Ogre::Quaternion rot = Ogre::Quaternion::IDENTITY; // maps chassis local (X=fwd, Y=up, Z=right) -> world
-        Ogre::Vector3 angVel = Ogre::Vector3::ZERO;
-        float mass = 1500.0f;
-        float invMass = 1.0f / 1500.0f;
-        Ogre::Vector3 inertiaLocal = Ogre::Vector3(1200.0f, 2400.0f, 2200.0f);
-        Ogre::Vector3 invInertiaLocal = Ogre::Vector3(1.0f / 1200.0f, 1.0f / 2400.0f, 1.0f / 2200.0f);
-        Ogre::Vector3 chassisMin = Ogre::Vector3(-2.0f, -0.5f, -0.9f);
-        Ogre::Vector3 chassisMax = Ogre::Vector3(2.0f, 0.9f, 0.9f);
-        Ogre::Vector3 initCm = Ogre::Vector3::ZERO;
-        Ogre::Vector3 initFwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
-        Ogre::Vector3 initUp = Ogre::Vector3::UNIT_Y;
-        Ogre::Vector3 initRight = Ogre::Vector3(0.0f, 0.0f, -1.0f);
-        std::vector<Ogre::Vector3> nodeLocalRest;
-        std::vector<uint8_t> nodeIsWheel;
-        std::vector<Ogre::Vector3> hullPointsLocal;
-        std::vector<LiteWheelState> wheels;
-        std::vector<LitePartState> parts;
-        std::vector<LiteCmdDoor> cmdDoors;
-        std::vector<LitePendingDent> pendingDents;
-        float dmgFront = 0.0f;
-        float dmgRear = 0.0f;
-        float dmgLeft = 0.0f;
-        float dmgRight = 0.0f;
-        float dmgRoof = 0.0f;
-        float dmgEngine = 0.0f;
-        float hitCooldown = 0.0f;
-    };
-
-    LiteState m_lite;
+    std::vector<PanelPartState> m_parts;
+    bool m_parts_built = false;
     Handling m_handling;
     BikeState m_bike;
     void SetupBike(float maxLeanDeg, int headLow, int headHigh);
@@ -1583,23 +1467,12 @@ private:
     void ApplySuspension();
     void ApplySuspensionLengths();
     void CalcSuspensionExtras();
-    const LiteCmdDoor* FindLiteDoor(const CommandPairInfo& cp) const;
     uint8_t m_panel_open_mask = 0; // bit0=Hood, bit1=Trunk, bit2=LeftDoor, bit3=RightDoor
     uint64_t m_hidden_flex_mask = 0;
     Ogre::Vector3 m_prev_panel_vel = Ogre::Vector3::ZERO;
 
-    void BuildLitePhysics();
-    void CaptureLitePhysics();
-    void BuildLitePartTable();
-    void FitLiteDoorHinge(LiteCmdDoor& door, const std::vector<uint8_t>& nodeMark, int seedNode, int anchorNode);
-    void ReadDoorActuator(LiteCmdDoor& door);
-    void WriteDoorActuator(const LiteCmdDoor& door);
-    void ResetLiteDamage();
+    void BuildPanelTable();
     void StepPanelHingesAndApply(float dtVis);
-    void RecordLiteImpact(const Ogre::Vector3& localPt, const Ogre::Vector3& worldPt, const Ogre::Vector3& worldNormal, float impactSpeed);
-    void StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate, int num_steps, bool hasWater, float waterLine, float waterTime);
-    void SyncNodesFromLite();
-    void UpdateLiteFlexBodies(float dtVis);
 
     struct NetSnapshot
     {

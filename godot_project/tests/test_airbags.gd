@@ -22,7 +22,6 @@ func fresh(path: String, text := "", lite := false) -> void:
 	sim.init_world(cfg.call("ground_models"), cfg.call("torque_models"), cfg.call("inertia_models"))
 	sim.load_custom_terrain(512, 1, 512, Vector3(128, 0.12, 128), -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	sim.load_vehicle_from_text(text if text else FileAccess.get_file_as_string(path), path)
-	sim.set_physics_detail(1 if lite else 0)
 	sim.set_ignition_contact(true)
 	sim.set_engine_running(true)
 	sim.set_gearbox_mode(0)

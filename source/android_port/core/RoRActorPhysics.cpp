@@ -356,33 +356,17 @@ void Actor::CaptureRigidChassisState()
     m_rigid_active = true;
 }
 
-void Actor::SetPhysicsStep(float dt, bool simplified, bool rigidChassis)
+void Actor::SetPhysicsStep(float dt, bool simplified)
 {
     ar_simplified_physics = simplified;
-    const bool liteChanged = (ar_rigid_chassis != rigidChassis);
-    ar_rigid_chassis = rigidChassis;
-    if (rigidChassis)
-    {
-        m_rigid_active = false;
-        if (!m_lite.built)
-            BuildLitePhysics();
-        if (liteChanged || m_lite.dirty)
-            CaptureLitePhysics();
-    }
-    else if (liteChanged)
-    {
-        m_lite.active = false;
-        m_lite.dirty = true;
-        m_rigid_active = false;
-        m_rigid_dirty = true;
-    }
+    ar_rigid_chassis = false;
+    m_rigid_active = false;
 
-    if (m_step_dt == dt && !liteChanged && !m_step_limits_dirty) return;
+    if (m_step_dt == dt && !m_step_limits_dirty) return;
     m_step_dt = dt;
     m_step_limits_dirty = false;
     m_beam_step_scale.clear();
     m_beam_step_cap.clear();
-    if (rigidChassis) return;
     const bool fullRate = (dt == PHYSICS_DT);
 
     // Bound the highest spring/damper frequencies at each node for semi-implicit Euler.
@@ -584,19 +568,6 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
 
     m_water_present = hasWater;
     m_water_line = waterLine;
-
-    if (ar_rigid_chassis)
-    {
-        if (!m_lite.built)
-            BuildLitePhysics();
-        if (m_lite.dirty || !m_lite.active)
-            CaptureLitePhysics();
-        if (m_lite.active)
-        {
-            StepLitePhysics(collisions, gravity, doUpdate, num_steps, hasWater, waterLine, waterTime);
-            return;
-        }
-    }
 
     // A tyre node represents a strip of the tread. Estimate its area from
     // the circumference and physical hub width (wh_width can be normalized).
@@ -2230,22 +2201,11 @@ void Actor::CalcShocks(bool doUpdate, int num_steps)
 float Actor::GetSlipAngleDeg() const
 {
     const Actor& a = *this;
-    Vector3 vel, fwd, up;
-    if (a.IsLitePhysicsActive())
-    {
-        vel = a.m_lite.vel;
-        const Matrix3 R = ActorDetail::LiteQuatToMat(a.m_lite.rot);
-        fwd = R.GetColumn(0);
-        up = R.GetColumn(1);
-    }
-    else
-    {
-        vel = Vector3::ZERO;
-        for (int i = 0; i < a.ar_num_nodes; ++i) vel += a.ar_nodes[i].Velocity;
-        if (a.ar_num_nodes > 0) vel /= static_cast<float>(a.ar_num_nodes);
-        fwd = a.GetDirection();
-        up = a.GetUp();
-    }
+    Vector3 vel = Vector3::ZERO;
+    for (int i = 0; i < a.ar_num_nodes; ++i) vel += a.ar_nodes[i].Velocity;
+    if (a.ar_num_nodes > 0) vel /= static_cast<float>(a.ar_num_nodes);
+    const Vector3 fwd = a.GetDirection();
+    const Vector3 up = a.GetUp();
     const Vector3 right = fwd.crossProduct(up);
     const Vector3 vg = vel - up * vel.dotProduct(up);
     const float betaDeg = (vg.length() > 1.0f) ? std::atan2(vg.dotProduct(right), vg.dotProduct(fwd)) * 57.29578f : 0.0f;
@@ -3669,8 +3629,6 @@ float Actor::GetRotation() const
 
 float Actor::GetSpeedMs() const
 {
-    if (m_lite.active)
-        return m_lite.vel.length();
     if (ar_num_nodes == 0) return 0.0f;
     Vector3 vsum = Vector3::ZERO;
     for (int i = 0; i < ar_num_nodes; i++) vsum += ar_nodes[i].Velocity;

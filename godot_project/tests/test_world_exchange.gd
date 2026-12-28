@@ -35,7 +35,6 @@ func _run() -> void:
 		push_error("Run the exchange test with an isolated user directory")
 		quit(1)
 		return
-	sim.set_physics_detail(1)
 	sim.set_engine_running(true)
 	sim.set_parking_brake(false)
 	sim.set_throttle(0.8)

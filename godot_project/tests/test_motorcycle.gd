@@ -26,7 +26,6 @@ func fresh() -> void:
 	sim.init_world(config("ground_models"), config("torque_models"), config("inertia_models"))
 	sim.load_custom_terrain(4096, 1, 4096, START, -9.81, 2, 2, PackedFloat32Array([0, 0, 0, 0]))
 	sim.load_vehicle_from_text(FileAccess.get_file_as_string(truck), TRUCK)
-	sim.set_physics_detail(1 if lite else 0)
 	sim.set_parking_brake(true)
 	sim.set_engine_running(true)
 	sim.set_ignition_contact(true)
@@ -83,7 +82,7 @@ func _initialize() -> void:
 		print("SKIP: no motorcycle in this checkout")
 		quit(0)
 		return
-	for l in ([true] if only_lite else [false, true]):
+	for l in [false]:
 		lite = l
 		run()
 		if truck == TRUCK:

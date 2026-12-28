@@ -456,21 +456,9 @@ var cockpit_index := 0
 var rail_position := 0.5
 var physics_frozen := false
 var _world_clock := 0.0     # seconds, see _run_world_clock()
-const PHYSICS_MODES := ["Full", "Lite"]
-const PHYSICS_HINTS := [
-	"Full 2000 Hz soft-body physics and crash deformation.",
-	"Beta: 120 Hz rigid physics with minimal visual damage for weak devices (Cross-Play compatible).",
-]
-var physics_detail := 0
-var _physics_mode_buttons: Array = []
-var _physics_mode_hint: Label = null
 var btn_simplified_traffic: Button = null
 var _simplified_traffic_hint: Label = null
 var btn_gauge_editor: Button = null
-var lite_prompt_dismissed: bool = false
-var _lite_prompt_panel: PanelContainer = null
-var _low_fps_timer: float = 0.0
-var _play_warmup_timer: float = 0.0
 var keyboard_handbrake := false
 var saved_parking_brake := false
 var time_scale: float = 1.0
@@ -3030,18 +3018,6 @@ func _frame_limit_label() -> String:
 func _build_display_controls() -> void:
 	_settings_ui._build_display_controls()
 
-func set_physics_mode(mode_idx: int) -> void:
-	physics_detail = clampi(mode_idx, 0, PHYSICS_MODES.size() - 1)
-	if _physics_mode_hint != null:
-		_physics_mode_hint.text = PHYSICS_HINTS[physics_detail]
-	for idx in range(_physics_mode_buttons.size()):
-		var b: Button = _physics_mode_buttons[idx]
-		if is_instance_valid(b):
-			b.set_pressed_no_signal(idx == physics_detail)
-	sim_node.set_physics_detail(physics_detail)
-	_low_fps_timer = 0.0
-	_save_persistent_settings()
-
 func set_dynamic_fpv_camera(on: bool) -> void:
 	camera_dynamic_fpv = on
 	if dynamic_cockpit_cam != null:
@@ -3052,39 +3028,6 @@ func set_dynamic_fpv_camera(on: bool) -> void:
 			b.set_pressed_no_signal((idx == 1) == camera_dynamic_fpv)
 	_save_persistent_settings()
 	_refresh_settings_labels()
-
-func _build_lite_physics_prompt() -> void:
-	_settings_ui._build_lite_physics_prompt()
-
-func show_lite_physics_prompt() -> void:
-	if _lite_prompt_panel == null or not is_instance_valid(_lite_prompt_panel):
-		_build_lite_physics_prompt()
-	if _lite_prompt_panel != null:
-		_lite_prompt_panel.visible = true
-
-func _monitor_low_fps_for_lite_prompt(delta: float, fps: float, full_required: bool = false) -> void:
-	if full_required and _lite_prompt_panel != null and _lite_prompt_panel.visible:
-		_lite_prompt_panel.hide()
-	if full_required or physics_detail != 0 or lite_prompt_dismissed or physics_frozen:
-		_low_fps_timer = 0.0
-		return
-	if DisplayServer.get_name() == "headless":
-		return
-	if _lite_prompt_panel != null and _lite_prompt_panel.visible:
-		return
-	if app_state != AppState.PLAYING or settings_panel.visible or pause_panel.visible:
-		_low_fps_timer = 0.0
-		return
-	_play_warmup_timer += delta
-	if _play_warmup_timer < 4.5:
-		return
-	if fps > 1.0 and fps < 26.0:
-		_low_fps_timer += delta
-		if _low_fps_timer >= 5.5:
-			_low_fps_timer = 0.0
-			show_lite_physics_prompt()
-	else:
-		_low_fps_timer = maxf(0.0, _low_fps_timer - delta * 1.5)
 
 func _release_handbrake() -> void:
 	if keyboard_handbrake:
@@ -7074,7 +7017,6 @@ func _process(delta: float) -> void:
 			_prof_wait_ms = lerpf(_prof_wait_ms, maxf(0.0, total_wait - _prof_wait_total), 0.2)
 		_prof_wait_total = total_wait
 		var fps := Engine.get_frames_per_second()
-		_monitor_low_fps_for_lite_prompt(delta, float(fps), bool(t.get("full_required", false)))
 		var vname := str(t.get("name", "Vehicle"))
 		var spd := float(t.get("speed_kmh", 0.0))
 		var rpm := float(t.get("rpm", 0.0))
@@ -7244,10 +7186,8 @@ func _process(delta: float) -> void:
 					var p_names: PackedStringArray = PackedStringArray(["VL", "LOW", "MED", "HI", "CST"])
 					var p_lbl: String = p_names[clampi(gfx_preset, 0, 4)]
 					var hz := int(t.get("physics_hz", 2000))
-					var mode := "LITE" if hz == 120 else "FULL"
+					var mode := "FULL"
 					var reason := ""
-					if bool(t.get("full_required", false)):
-						reason = Loc.t("  •  Full required by ", "  •  Full нужен для ") + str(t.full_required_by).left(32)
 					var main_ms := last_frame_time_ms + _prof_hud_ms
 					profiler_label.text = ("Frame %.1f ms | CPU %.1f • GPU %.1f • RCPU %.1f | Vis %.1f • FX %.1f • HUD %.1f\n" +
 						"%s %d Hz • %d steps • %.2f ms | Wait %.2f ms • Sleep %d%s\n" +

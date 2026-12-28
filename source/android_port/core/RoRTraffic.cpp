@@ -211,7 +211,7 @@ void Actor::TrafficWake()
     SetNetworked(false);               // LOCAL_SIMULATED; nodes keep their kinematic positions / velocities
     m_traffic_pose_valid = false;
     m_traffic_wake_pending = false;
-    m_lite.dirty = true;               // rebuild the LITE rigid body from these nodes if LITE is on
+    m_rigid_dirty = true;
     for (int i = 0; i < ar_num_nodes; ++i)
         ar_nodes[i].Forces = Vector3::ZERO;
     SetThrottle(0.0f);
