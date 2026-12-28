@@ -2033,7 +2033,13 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             const float longSlip = std::fabs(std::fabs(avgWhSpd) - vel.length());
             const float slipSpd = std::max(slip.length(), longSlip);
             if (slipSpd > 0.85f)
-                ar_wheels[i].wh_tyre_slip_acc += (slipSpd - 0.65f) * std::min(totalForceMag, 14000.0f) * m_step_dt;
+            {
+                // Stribeck / molten-rubber saturation: above 6 m/s sliding speed friction drops and energy goes into smoke,
+                // preventing redline drift wheelspin from dumping unphysical linear heat into the carcass.
+                const float rawSlip = slipSpd - 0.65f;
+                const float effSlip = (rawSlip <= 6.0f) ? rawSlip : (6.0f + 4.5f * std::log1p((rawSlip - 6.0f) / 4.5f));
+                ar_wheels[i].wh_tyre_slip_acc += effSlip * std::min(totalForceMag, 12000.0f) * m_step_dt;
+            }
             ar_wheels[i].debug_vel += vel / static_cast<float>(num_steps);
             ar_wheels[i].debug_slip += slip / static_cast<float>(num_steps);
             ar_wheels[i].debug_force += force / static_cast<float>(num_steps);

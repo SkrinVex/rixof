@@ -685,7 +685,6 @@ var survey_map_slot: Control = null  # layout placeholder the corner map draws i
 var btn_show_vehicle_name: Button = null
 var btn_show_damage_counter: Button = null
 var btn_show_damage_diagram: Button = null
-var btn_show_dummy_injury: Button = null
 var dummy_injury_panel: Control = null
 var brake_temp_widget: Control = null
 var tire_temp_widget: Control = null
@@ -5819,6 +5818,20 @@ func _input(event: InputEvent) -> void:
 			# Touching the screen immediately restores touch HUD if hidden by gamepad mode!
 			if using_gamepad_hud:
 				_set_using_gamepad_hud(false)
+				return
+			# Interactive HUD widgets: handle touch taps directly (works even under multi-touch while driving,
+			# and avoids Godot's ScreenTouch + emulated MouseButton double-toggle!).
+			if dummy_injury_panel != null and dummy_injury_panel.visible and dummy_injury_panel.get_global_rect().has_point(st.position):
+				dummy_injury_panel.handle_tap_global(st.position)
+				get_viewport().set_input_as_handled()
+				return
+			if g_meter_widget != null and g_meter_widget.visible and g_meter_widget.get_global_rect().has_point(st.position):
+				g_meter_widget.reset_peak()
+				get_viewport().set_input_as_handled()
+				return
+			if perf_timer_widget != null and perf_timer_widget.visible and perf_timer_widget.get_global_rect().has_point(st.position):
+				perf_timer_widget.reset_run()
+				get_viewport().set_input_as_handled()
 				return
 			if _point_in_top_pills(st.position):
 				return

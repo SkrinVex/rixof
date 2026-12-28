@@ -1182,9 +1182,9 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
     const bool hasPuddles = !ar_winter_mode && collisions && collisions->weather().puddles > 0.01f;
     const bool isSportDrift = (m_tyre_kind != TYRE_WINTER && m_tyre_kind != TYRE_STUDDED) && IsSportDriftTyre();
     const bool isHeavyOffroad = IsHeavyOffroadTyre();
-    const float compCapScale = isSportDrift ? 1.35f : (isHeavyOffroad ? 1.40f : 1.0f);
-    const float wearStartC = isSportDrift ? 190.0f : (isHeavyOffroad ? 170.0f : 155.0f);
-    const float wearRateScale = isSportDrift ? 0.025f : (isHeavyOffroad ? 0.035f : 0.055f);
+    const float compCapScale = isSportDrift ? 1.65f : (isHeavyOffroad ? 1.45f : 1.0f);
+    const float wearStartC = isSportDrift ? 195.0f : (isHeavyOffroad ? 172.0f : 160.0f);
+    const float wearRateScale = isSportDrift ? 0.014f : (isHeavyOffroad ? 0.024f : 0.036f);
     const float maxTyreC = isSportDrift ? 235.0f : 215.0f;
 
     for (int i = 0; i < ar_num_wheels; ++i)
@@ -1263,10 +1263,11 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
             wetCool = std::max(wetCool, ar_weather_wet * 0.25f);
 
         // Realistic surface-weighted tyre tread thermal capacity (J/K):
-        // Dry asphalt burnouts climb steadily and pop street rubber after ~12-18s of abuse;
-        // sliding on grass/dirt/gravel dumps most slip energy into tearing up turf/soil (+8..15 C instead of 210 C!).
+        // Street tyres require ~20-35s of sustained smoky asphalt burnout to blow out;
+        // drift/sport tyres reach a natural thermal equilibrium (~110-150 C) during linked drifting on concrete/asphalt;
+        // sliding on grass/dirt/gravel dumps most slip energy into tearing up turf/soil.
         const float surfHeat = GetSurfaceTyreHeatFactor(gm, ar_winter_mode, ar_weather_wet, wetCool);
-        const float tyreCap = (m_bike.on ? 820.0f : 1850.0f) * massScale * compCapScale;
+        const float tyreCap = (m_bike.on ? 1050.0f : 2350.0f) * massScale * compCapScale;
         float dT_heat = (wh.wh_tyre_slip_acc > 0.0f) ? ((wh.wh_tyre_slip_acc * surfHeat) / tyreCap) : 0.0f;
         wh.wh_tyre_slip_acc = 0.0f;
 
@@ -1279,7 +1280,10 @@ void Actor::UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasW
             dT_heat += (wh.wh_brake_temp_c - 340.0f) * 0.006f * dtUpdate;
 
         const float deltaT = wh.wh_tyre_temp_c - ambC;
-        const float coolRate = 0.014f + 0.0020f * std::min(speedMs, 45.0f) + wetCool * 0.38f;
+        // Air convection from vehicle speed + spinning tread pumping air + high-temp smoke/radiation dissipation
+        const float spinAir = std::min(std::fabs(wh.wh_speed), 40.0f);
+        const float hotRad = (wh.wh_tyre_temp_c > 95.0f) ? (0.00028f * (wh.wh_tyre_temp_c - 95.0f)) : 0.0f;
+        const float coolRate = 0.015f + 0.0020f * std::min(speedMs, 45.0f) + 0.0014f * spinAir + hotRad + wetCool * 0.40f;
         const float dT_cool = deltaT * (1.0f - std::exp(-coolRate * dtUpdate));
         wh.wh_tyre_temp_c = Math::Clamp(wh.wh_tyre_temp_c + dT_heat - dT_cool, ambC, maxTyreC);
 

@@ -798,7 +798,6 @@ func _organize_settings_tabs() -> void:
 			_make_sec_hdr("HUD & INTERFACE", "ИНТЕРФЕЙС (HUD)", 14),
 			main.btn_hud_gauge_style,
 			main.btn_show_damage_diagram,
-			main.btn_show_dummy_injury,
 			main.btn_show_fps,
 			main.btn_show_vehicle_name,
 			main.btn_show_damage_counter,
@@ -1187,7 +1186,6 @@ func _sync_all_row_visuals() -> void:
 		[main.btn_show_vehicle_name, main.show_vehicle_name],
 		[main.btn_show_damage_counter, main.show_damage_counter],
 		[main.btn_show_damage_diagram, main.show_damage_diagram],
-		[main.btn_show_dummy_injury, main.show_dummy_injury_panel],
 		[main.btn_cam_auto_return, main.cam_auto_return],
 		[main.btn_cam_reverse_look, main.cam_reverse_look],
 		[main.btn_cockpit_gauges, main.show_cockpit_hud_gauges],
@@ -1693,19 +1691,6 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		)
 		main.tab_gameplay.add_child(main.btn_show_damage_diagram)
 
-		main.btn_show_dummy_injury = Button.new()
-		main.btn_show_dummy_injury.name = "BtnShowDummyInjury"
-		main.btn_show_dummy_injury.custom_minimum_size = Vector2(0, 44)
-		main.btn_show_dummy_injury.add_theme_font_size_override("font_size", 14)
-		main._style_button(main.btn_show_dummy_injury, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
-		main.btn_show_dummy_injury.pressed.connect(func():
-			main.show_dummy_injury_panel = not main.show_dummy_injury_panel
-			main._save_persistent_settings()
-			_refresh_settings_labels()
-			main._update_touch_controls_visibility()
-		)
-		main.tab_gameplay.add_child(main.btn_show_dummy_injury)
-
 		main.btn_hud_gauge_style = Button.new()
 		main.btn_hud_gauge_style.name = "BtnHudGaugeStyle"
 		main.btn_hud_gauge_style.custom_minimum_size = Vector2(0, 44)
@@ -2203,8 +2188,6 @@ func _refresh_settings_labels() -> void:
 		main.btn_ui_theme.text = Loc.t("UI THEME: ", "ТЕМА ИНТЕРФЕЙСА: ") + RixofUI.get_theme_label(main.ui_theme_id)
 	if main.btn_show_damage_diagram != null:
 		main.btn_show_damage_diagram.text = Loc.t("DAMAGE DIAGRAM: ", "СХЕМА ПОВРЕЖДЕНИЙ: ") + (Loc.t("ON", "ВКЛ") if main.show_damage_diagram else Loc.t("OFF", "ВЫКЛ"))
-	if main.btn_show_dummy_injury != null:
-		main.btn_show_dummy_injury.text = Loc.t("DUMMY INJURY PANEL: ", "ПАНЕЛЬ МАНЕКЕНОВ: ") + (Loc.t("ON", "ВКЛ") if main.show_dummy_injury_panel else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_gauge_editor != null:
 		main.btn_gauge_editor.text = Loc.t("HUD & WIDGET DESIGNER", "КОНСТРУКТОР HUD И ВИДЖЕТОВ")
 	if main.btn_cockpit_gauges != null:

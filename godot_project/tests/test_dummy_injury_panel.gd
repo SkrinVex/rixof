@@ -21,6 +21,8 @@ func _run() -> void:
 		await process_frame
 	game.boot_splash.skip_immediately()
 	game.hardware_notice.skip_immediately()
+	if game.theme_picker != null:
+		game.theme_picker.hide()
 	var sim: RoRSimulationNode = game.sim_node
 	game.traffic.enabled = false
 	game._set_app_state(Main.AppState.PLAYING)
@@ -40,19 +42,37 @@ func _run() -> void:
 	for _i in 15:
 		await process_frame
 
-	check(game.dummy_injury_panel != null and not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "DummyInjuryPanel hidden by default (enabled via Widgets / Settings)")
-	check(game.btn_show_dummy_injury != null, "Settings toggle button BtnShowDummyInjury created")
+	check(game.dummy_injury_panel != null and not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "DummyInjuryPanel hidden by default (enabled via + WIDGETS)")
+	check(game.settings_panel.find_child("BtnShowDummyInjury", true, false) == null, "Duplicate Settings button BtnShowDummyInjury removed (controlled via HUD Widgets catalog)")
 
-	# Toggle ON, OFF, and back ON via settings button (exact DamageDiagram parity)
-	game.btn_show_dummy_injury.pressed.emit()
-	await process_frame
-	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel ON")
-	game.btn_show_dummy_injury.pressed.emit()
-	await process_frame
-	check(not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel OFF")
-	game.btn_show_dummy_injury.pressed.emit()
-	await process_frame
-	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Settings toggle turns DummyInjuryPanel back ON")
+	# Toggle ON, OFF, and back ON via unified HUD & Widget Designer "+ WIDGETS" catalog
+	game._open_gauge_editor(false)
+	for _i in 3: await process_frame
+	var ed: Control = game.gauge_editor
+	var cat_btn := ed.find_child("WidgetsCatalogBtn", true, false) as Button
+	if cat_btn != null:
+		cat_btn.pressed.emit()
+	for _i in 2: await process_frame
+	var tb := ed.find_child("Toggle_dummy_injury", true, false) as Button
+	check(tb != null, "Widget catalog toggle Toggle_dummy_injury exists")
+	if tb != null:
+		tb.pressed.emit()
+	for _i in 2: await process_frame
+	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Widget catalog turns DummyInjuryPanel ON")
+	tb = ed.find_child("Toggle_dummy_injury", true, false) as Button
+	if tb != null:
+		tb.pressed.emit()
+	for _i in 2: await process_frame
+	check(not game.show_dummy_injury_panel and not game.dummy_injury_panel.visible, "Widget catalog turns DummyInjuryPanel OFF")
+	tb = ed.find_child("Toggle_dummy_injury", true, false) as Button
+	if tb != null:
+		tb.pressed.emit()
+	for _i in 2: await process_frame
+	check(game.show_dummy_injury_panel and game.dummy_injury_panel.visible, "Widget catalog turns DummyInjuryPanel back ON")
+	var done_btn := ed.find_child("Done", true, false) as Button
+	if done_btn != null:
+		done_btn.pressed.emit()
+	for _i in 3: await process_frame
 
 	# Healthy initial state: all 8 zones zero
 	var st0: Dictionary = sim.get_dummy_states()[0]
@@ -94,12 +114,40 @@ func _run() -> void:
 	])
 	check(int(st1.get("injury_causes", 0)) != 0, "Crash records physical injury causes bitmask")
 
-	# Report card expands cleanly
-	game.dummy_injury_panel._toggle_report()
+	# Exact event sequence Android delivers for one finger tap with emulate_mouse_from_touch=true
+	var tap_pt: Vector2 = game.dummy_injury_panel.get_global_rect().get_center()
+	var t_ev := InputEventScreenTouch.new()
+	t_ev.index = 0; t_ev.pressed = true; t_ev.position = tap_pt
+	root.push_input(t_ev, true)
+	var emu_ev := InputEventMouseButton.new()
+	emu_ev.device = InputEvent.DEVICE_ID_EMULATION; emu_ev.button_index = MOUSE_BUTTON_LEFT; emu_ev.pressed = true
+	emu_ev.position = tap_pt; emu_ev.global_position = tap_pt
+	root.push_input(emu_ev, true)
+	var t_up := InputEventScreenTouch.new()
+	t_up.index = 0; t_up.pressed = false; t_up.position = tap_pt
+	root.push_input(t_up, true)
+	var emu_up := emu_ev.duplicate() as InputEventMouseButton
+	emu_up.pressed = false
+	root.push_input(emu_up, true)
 	await process_frame
-	check(game.dummy_injury_panel.is_report_open(), "Expanded occupant injury report card opens cleanly")
+	check(game.dummy_injury_panel.is_report_open(), "Android tap (+ emulated mouse click) opens injury report card reliably without double-closing")
+	# Tapping again after debounce closes it cleanly
+	game.dummy_injury_panel._last_tap_ms = -1000
+	root.push_input(t_ev, true)
+	root.push_input(emu_ev, true)
+	root.push_input(t_up, true)
+	root.push_input(emu_up, true)
+	await process_frame
+	check(not game.dummy_injury_panel.is_report_open(), "Second Android tap closes report card cleanly")
+	# Real PC desktop mouse click via Viewport GUI routing also opens report card cleanly!
+	game.dummy_injury_panel._last_tap_ms = -1000
+	var pc_ev := InputEventMouseButton.new()
+	pc_ev.device = 0; pc_ev.button_index = MOUSE_BUTTON_LEFT; pc_ev.pressed = true
+	pc_ev.position = tap_pt; pc_ev.global_position = tap_pt
+	root.push_input(pc_ev, true)
+	await process_frame
+	check(game.dummy_injury_panel.is_report_open(), "PC desktop left-click opens injury report card cleanly")
 	game.dummy_injury_panel.close_report()
-	check(not game.dummy_injury_panel.is_report_open(), "Report card closes cleanly")
 
 	# Reset vehicle -> all 8 injury zones reset to 0.0
 	sim.reset_vehicle()

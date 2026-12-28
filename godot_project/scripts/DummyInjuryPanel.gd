@@ -15,6 +15,7 @@ var _report_title: Label = null
 var _report_close_btn: Button = null
 var _report_open: bool = false
 var _report_parent: Control = null
+var _last_tap_ms: int = -1000
 
 
 func refresh_theme() -> void:
@@ -93,18 +94,20 @@ func has_occupants() -> bool:
 	return not _occupants.is_empty()
 
 
-func _gui_input(event: InputEvent) -> void:
-	var tapped := false
-	var tap_pos := Vector2.ZERO
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		tapped = true
-		tap_pos = event.position
-	elif event is InputEventScreenTouch and event.pressed:
-		tapped = true
-		tap_pos = event.position
-	if not tapped or _occupants.is_empty():
+func handle_tap_global(global_pos: Vector2) -> void:
+	var sx := maxf(0.01, scale.x)
+	var sy := maxf(0.01, scale.y)
+	var local_pos := (global_pos - global_position) / Vector2(sx, sy)
+	handle_tap_local(local_pos)
+
+
+func handle_tap_local(tap_pos: Vector2) -> void:
+	if _occupants.is_empty():
 		return
-	accept_event()
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_tap_ms < 180:
+		return
+	_last_tap_ms = now_ms
 	# Bottom strip switches between occupants when >1 seated; body tap toggles the full crash report card!
 	if _occupants.size() > 1 and tap_pos.y > size.y - 24.0:
 		_selected_idx = (_selected_idx + 1) % _occupants.size()
@@ -114,6 +117,20 @@ func _gui_input(event: InputEvent) -> void:
 			_rebuild_report()
 	else:
 		_toggle_report()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		# Mobile touches are handled directly via handle_tap_global on InputEventScreenTouch in Main._input;
+		# ignore Godot's synthesized mouse click so one tap never double-toggles (open -> instant close).
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			accept_event()
+			handle_tap_local(event.position)
+	elif event is InputEventScreenTouch and event.pressed:
+		accept_event()
+		handle_tap_local(event.position)
 
 
 func _toggle_report() -> void:
@@ -126,6 +143,7 @@ func _toggle_report() -> void:
 		_rebuild_report()
 		if _report_panel != null:
 			_report_panel.visible = true
+			_report_panel.move_to_front()
 	elif _report_panel != null:
 		_report_panel.visible = false
 
@@ -168,10 +186,10 @@ func _ensure_report_panel() -> void:
 
 	_report_close_btn = Button.new()
 	_report_close_btn.text = "✕"
-	_report_close_btn.custom_minimum_size = Vector2(28, 26)
+	_report_close_btn.custom_minimum_size = Vector2(36, 32)
 	_report_close_btn.focus_mode = Control.FOCUS_NONE
-	_report_close_btn.add_theme_font_size_override("font_size", 12)
-	RixofUI.style_button(_report_close_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 8, 4, 2)
+	_report_close_btn.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(_report_close_btn, RixofUI.card(0.96), RixofUI.COL_ASPHALT_HOVER, 8, 6, 3)
 	_report_close_btn.pressed.connect(close_report)
 	hdr.add_child(_report_close_btn)
 
@@ -298,17 +316,18 @@ func _rebuild_report() -> void:
 			cl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
 			info.add_child(cl)
 
-	# Auto-fit report panel height nicely for 1..3 occupants and clamp inside viewport
+	# Auto-fit report panel height nicely for 1..3 occupants and clamp inside host HUD rect (respecting widget scale & safe-area!)
 	var target_h := clampf(68.0 + float(_occupants.size()) * 164.0, 190.0, 440.0)
-	var vp := get_viewport_rect().size
-	var panel_w := minf(316.0, maxf(240.0, vp.x - 28.0))
-	var px := clampf(minf(position.x, 18.0), 12.0, maxf(12.0, vp.x - panel_w - 12.0))
-	var py := position.y + size.y + 8.0
-	if py + target_h > vp.y - 16.0:
-		py = clampf(position.y, 64.0, maxf(64.0, vp.y - target_h - 16.0))
-		if position.x + size.x + 12.0 + panel_w <= vp.x - 12.0:
-			px = position.x + size.x + 12.0
-		elif position.x - 12.0 - panel_w >= 12.0:
+	var vp: Vector2 = _report_parent.size if (_report_parent != null and _report_parent.size.x > 64.0) else get_viewport_rect().size
+	var panel_w := minf(316.0, maxf(240.0, vp.x - 24.0))
+	var vis_size := size * scale
+	var px := clampf(position.x, 8.0, maxf(8.0, vp.x - panel_w - 8.0))
+	var py := position.y + vis_size.y + 8.0
+	if py + target_h > vp.y - 12.0:
+		py = clampf(position.y, 56.0, maxf(56.0, vp.y - target_h - 12.0))
+		if position.x + vis_size.x + 12.0 + panel_w <= vp.x - 8.0:
+			px = position.x + vis_size.x + 12.0
+		elif position.x - 12.0 - panel_w >= 8.0:
 			px = position.x - 12.0 - panel_w
 	_report_panel.offset_left = px
 	_report_panel.offset_top = py

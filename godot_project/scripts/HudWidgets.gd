@@ -328,6 +328,8 @@ class GMeterWidget extends WidgetBase:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and event.pressed):
 			reset_peak()
 			accept_event()
@@ -410,6 +412,8 @@ class PerfTimerWidget extends WidgetBase:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and event.pressed):
 			reset_run()
 			accept_event()

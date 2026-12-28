@@ -1326,8 +1326,12 @@ void Actor::StepLitePhysics(Collisions* collisions, float gravity, bool doUpdate
         if (lw.wheelIdx >= 0 && lw.wheelIdx < ar_num_wheels)
         {
             const float slipSpd = std::hypot(vLat, wheelSpinExcess * std::max(0.15f, lw.radius) + (isHandbraked ? std::fabs(vLong) : 0.0f));
-            if (slipSpd > 0.55f)
-                ar_wheels[lw.wheelIdx].wh_tyre_slip_acc += slipSpd * std::min(fSusp, 14000.0f) * dt;
+            if (slipSpd > 0.70f)
+            {
+                const float rawSlip = slipSpd - 0.55f;
+                const float effSlip = (rawSlip <= 6.0f) ? rawSlip : (6.0f + 4.5f * std::log1p((rawSlip - 6.0f) / 4.5f));
+                ar_wheels[lw.wheelIdx].wh_tyre_slip_acc += effSlip * std::min(fSusp, 12000.0f) * dt;
+            }
         }
 
         // Apply tire force at realistic anti-dive/anti-squat roll center height
