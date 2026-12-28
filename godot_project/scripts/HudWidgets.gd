@@ -1,27 +1,17 @@
 extends RefCounted
 
-## Stylized minimalist BeamNG-inspired HUD widgets matching RixofUI & DamageDiagram.
-## All widgets share RixofUI theme tokens, auto-adapt to 2-wheel motorcycles and 4+ wheel cars,
-## gate redraws via lightweight state hashes (0 CPU cost when idle), and integrate seamlessly
-## with the unified HudLayoutEditor (drag, resize, show/hide, safe-area clamping).
+## Native matte HUD widgets following RixofUI's zero-border design language:
+## - Matte opaque graphite surfaces (ZERO 1px card/badge/wheel outlines — matching GaugeCluster).
+## - Manrope UI labels + NotoSansMono telemetry figures.
+## - Auto-adapts to 2-wheel motorcycles and 4+ wheel cars; hash-gated redraws (0 idle cost).
 
 
 class WidgetBase extends Control:
-	static func draw_card_bg(c: CanvasItem, sz: Vector2, alpha: float = 0.78) -> void:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = RixofUI.graphite(alpha)
-		sb.border_color = Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.10)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(12)
-		c.draw_style_box(sb, Rect2(Vector2.ZERO, sz))
+	static func draw_card_bg(c: CanvasItem, sz: Vector2, alpha: float = 0.90) -> void:
+		c.draw_style_box(RixofUI.cached_box(RixofUI.graphite(alpha), 16, 0, 0, 0, 0), Rect2(Vector2.ZERO, sz))
 
-	static func draw_pill(c: CanvasItem, r: Rect2, fill: Color, border: Color, radius: float = 5.0) -> void:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = fill
-		sb.border_color = border
-		sb.set_border_width_all(1 if border.a > 0.01 else 0)
-		sb.set_corner_radius_all(int(round(radius)))
-		c.draw_style_box(sb, r)
+	static func draw_matte_rect(c: CanvasItem, r: Rect2, fill: Color, radius: int = 5) -> void:
+		c.draw_style_box(RixofUI.cached_box(fill, radius, 0, 0, 0, 0), r)
 
 	static func sort_wheels(wheels: Array) -> Array:
 		if wheels.size() == 2:
@@ -73,52 +63,50 @@ class BrakeTempWidget extends WidgetBase:
 			_hash = h
 			queue_redraw()
 
-	func _temp_color(tc: float) -> Color:
-		if tc < 160.0:
-			return Color(0.58, 0.66, 0.76, 0.92)
+	func _brake_fill(tc: float) -> Color:
+		var cool := RixofUI.card(0.98)
+		var warm := Color(0.92, 0.62, 0.14, 1.0)
+		var hot := Color(0.96, 0.34, 0.12, 1.0)
+		var glow := Color(0.94, 0.20, 0.18, 1.0)
+		if tc < 150.0:
+			return cool
 		if tc < 320.0:
-			return Color(0.58, 0.66, 0.76).lerp(Color(1.0, 0.76, 0.22), (tc - 160.0) / 160.0)
+			return cool.lerp(warm, (tc - 150.0) / 170.0)
 		if tc < 500.0:
-			return Color(1.0, 0.76, 0.22).lerp(Color(1.0, 0.42, 0.10), (tc - 320.0) / 180.0)
-		return Color(1.0, 0.42, 0.10).lerp(Color(1.0, 0.18, 0.16), clampf((tc - 500.0) / 220.0, 0.0, 1.0))
+			return warm.lerp(hot, (tc - 320.0) / 180.0)
+		return hot.lerp(glow, clampf((tc - 500.0) / 220.0, 0.0, 1.0))
+
+	func _brake_text_col(tc: float) -> Color:
+		if tc < 180.0:
+			return RixofUI.COL_TEXT_MUTED
+		if tc < 360.0:
+			return RixofUI.COL_TEXT.lerp(RixofUI.COL_ACCENT, (tc - 180.0) / 180.0)
+		if tc < 520.0:
+			return RixofUI.COL_ACCENT.lerp(Color(1.0, 0.38, 0.16), (tc - 360.0) / 160.0)
+		return Color(1.0, 0.32, 0.24)
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
-		var mono := RixofUI.mono_font() if RixofUI.mono_font() != null else font
-		draw_card_bg(self, size, 0.78)
+		var ui_f := RixofUI.ui_font()
+		var mono_b := RixofUI.mono_bold_font()
+		draw_card_bg(self, size, 0.90)
 
-		# Header row
-		var title := Loc.t("BRAKES", "ТОРМОЗА")
-		draw_string(font, Vector2(9, 16), title, HORIZONTAL_ALIGNMENT_LEFT, size.x - 18, 9, RixofUI.COL_TEXT_MUTED)
+		# Clean typographic header (no boxed pill badge!)
+		draw_string(ui_f, Vector2(11, 18), Loc.t("Brakes", "Тормоза"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 54, 10, RixofUI.COL_TEXT_MUTED)
 
 		var min_fade := 1.0
 		var max_steam := 0.0
-		var max_t := 22.0
 		for w in _wheels:
 			if not bool(w.get("detached", false)):
 				min_fade = minf(min_fade, float(w.get("brake_fade", 1.0)))
 				max_steam = maxf(max_steam, float(w.get("brake_steam", 0.0)))
-				max_t = maxf(max_t, float(w.get("brake_temp_c", 22.0)))
 
-		var badge_txt := ""
-		var badge_col := Color(0.46, 0.88, 0.56)
 		if max_steam >= 0.15:
-			badge_txt = Loc.t("STEAM", "ПАР")
-			badge_col = Color(0.56, 0.88, 1.0)
+			draw_string(ui_f, Vector2(size.x - 48, 18), Loc.t("Steam", "Пар"), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, Color(0.52, 0.84, 1.0))
 		elif min_fade < 0.96:
-			badge_txt = "-%d%%" % roundi((1.0 - min_fade) * 100.0)
-			badge_col = Color(0.98, 0.30, 0.24)
-		elif max_t >= 260.0:
-			badge_txt = Loc.t("HOT", "ГОР.")
-			badge_col = Color(1.0, 0.56, 0.16)
-		if not badge_txt.is_empty():
-			var pr := Rect2(size.x - 42, 5, 35, 14)
-			draw_pill(self, pr, Color(badge_col.r * 0.22, badge_col.g * 0.22, badge_col.b * 0.22, 0.88), Color(badge_col.r, badge_col.g, badge_col.b, 0.65), 4.0)
-			draw_string(font, Vector2(pr.position.x, pr.position.y + 10.5), badge_txt, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 8, badge_col)
+			draw_string(mono_b, Vector2(size.x - 48, 18), "-%d%%" % roundi((1.0 - min_fade) * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, RixofUI.COL_RED)
 
 		var ordered := sort_wheels(_wheels)
 		if ordered.is_empty():
-			# Preview placeholder in HUD designer when no vehicle loaded yet
 			ordered = [
 				{"brake_temp_c": 42.0, "is_front": true, "is_right": false},
 				{"brake_temp_c": 44.0, "is_front": true, "is_right": true},
@@ -127,60 +115,52 @@ class BrakeTempWidget extends WidgetBase:
 			]
 
 		var cx := size.x * 0.5
-		var top_y := 26.0
+		var top_y := 28.0
 		var bot_y := size.y - 10.0
-		var mid_y := (top_y + bot_y) * 0.5
-		var subtle := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.16)
+		var track := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.09)
 
 		if ordered.size() == 2:
-			# Motorcycle 2-wheel centered schematic
-			draw_line(Vector2(cx, top_y + 16), Vector2(cx, bot_y - 16), subtle, 2.0, true)
-			var ys := [top_y + 20.0, bot_y - 20.0]
+			# Motorcycle 2-wheel matte rotor schematic
+			var ys := [top_y + 22.0, bot_y - 22.0]
+			draw_line(Vector2(cx - 20.0, ys[0]), Vector2(cx - 20.0, ys[1]), track, 2.0, true)
 			var lbls := [Loc.t("F", "П"), Loc.t("R", "З")]
 			for i in 2:
 				var w: Dictionary = ordered[i]
 				var tc := float(w.get("brake_temp_c", 22.0))
-				var col := _temp_color(tc)
-				var heat := clampf((tc - 180.0) / 480.0, 0.0, 1.0)
-				var cpos := Vector2(cx - 18.0, ys[i])
-				draw_circle(cpos, 11.5, Color(col.r, col.g, col.b, 0.18 + heat * 0.42))
-				draw_arc(cpos, 11.5, 0.0, TAU, 24, col, 2.2, true)
-				draw_circle(cpos, 4.2, RixofUI.graphite(0.95))
-				draw_string(mono, Vector2(cx + 2.0, ys[i] + 4.0), "%d°" % roundi(tc), HORIZONTAL_ALIGNMENT_LEFT, 48, 11, col)
-				draw_string(font, Vector2(10.0, ys[i] + 3.5), lbls[i], HORIZONTAL_ALIGNMENT_LEFT, 16, 9, RixofUI.COL_TEXT_MUTED)
+				var fill := _brake_fill(tc)
+				var tcol := _brake_text_col(tc)
+				var cpos := Vector2(cx - 20.0, ys[i])
+				draw_circle(cpos, 12.5, RixofUI.asphalt(0.95))
+				draw_arc(cpos, 9.2, 0.0, TAU, 24, fill, 3.8, true)
+				draw_circle(cpos, 4.4, RixofUI.graphite(1.0))
+				draw_string(ui_f, Vector2(10.0, ys[i] + 3.5), lbls[i], HORIZONTAL_ALIGNMENT_LEFT, 16, 9, RixofUI.COL_TEXT_MUTED)
+				draw_string(mono_b, Vector2(cx + 1.0, ys[i] + 4.5), "%d°" % roundi(tc), HORIZONTAL_ALIGNMENT_LEFT, 48, 12, tcol)
 			return
 
-		# 4-wheel (or multi-wheel) chassis schematic
-		var f_y := top_y + 24.0
-		var r_y := bot_y - 24.0
-		draw_line(Vector2(cx - 24, f_y), Vector2(cx + 24, f_y), subtle, 1.5, true)
-		draw_line(Vector2(cx - 24, r_y), Vector2(cx + 24, r_y), subtle, 1.5, true)
-		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), subtle, 1.5, true)
-		# Mini nose indicator chevron
-		draw_line(Vector2(cx - 5, top_y + 7), Vector2(cx, top_y + 3), subtle, 1.3, true)
-		draw_line(Vector2(cx + 5, top_y + 7), Vector2(cx, top_y + 3), subtle, 1.3, true)
+		# 4-wheel solid matte chassis blocks (zero borders!)
+		var f_y := top_y + 20.0
+		var r_y := bot_y - 26.0
+		draw_line(Vector2(cx - 22, f_y), Vector2(cx + 22, f_y), track, 2.0, true)
+		draw_line(Vector2(cx - 22, r_y), Vector2(cx + 22, r_y), track, 2.0, true)
+		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), track, 2.0, true)
 
 		var pos4 := [
-			Vector2(cx - 29.0, f_y),
-			Vector2(cx + 29.0, f_y),
-			Vector2(cx - 29.0, r_y),
-			Vector2(cx + 29.0, r_y),
+			Vector2(cx - 28.0, f_y),
+			Vector2(cx + 28.0, f_y),
+			Vector2(cx - 28.0, r_y),
+			Vector2(cx + 28.0, r_y),
 		]
 		for i in mini(4, ordered.size()):
 			var w: Dictionary = ordered[i]
 			var det := bool(w.get("detached", false))
 			var tc := float(w.get("brake_temp_c", 22.0))
-			var col := Color(0.45, 0.48, 0.54, 0.35) if det else _temp_color(tc)
-			var heat := 0.0 if det else clampf((tc - 180.0) / 480.0, 0.0, 1.0)
 			var p: Vector2 = pos4[i]
-			var rect := Rect2(p.x - 10.0, p.y - 14.0, 20.0, 28.0)
-			draw_pill(self, rect, Color(col.r, col.g, col.b, 0.16 + heat * 0.48), col, 5.0)
-			# Inner thermal glow core
-			if heat > 0.08:
-				var core := Rect2(p.x - 6.0, p.y - 9.0, 12.0, 18.0)
-				draw_pill(self, core, Color(col.r, col.g, col.b, heat * 0.55), Color.TRANSPARENT, 3.0)
+			var rect := Rect2(p.x - 9.0, p.y - 13.0, 18.0, 26.0)
+			var fill := Color(RixofUI.COL_ASPHALT.r, RixofUI.COL_ASPHALT.g, RixofUI.COL_ASPHALT.b, 0.45) if det else _brake_fill(tc)
+			draw_matte_rect(self, rect, fill, 5)
 			var txt := "—" if det else ("%d°" % roundi(tc))
-			draw_string(mono, Vector2(p.x - 21.0, p.y + 24.5), txt, HORIZONTAL_ALIGNMENT_CENTER, 42, 10, col)
+			var tcol := RixofUI.COL_TEXT_MUTED if det else _brake_text_col(tc)
+			draw_string(mono_b, Vector2(p.x - 22.0, p.y + 24.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 44, 10, tcol)
 
 
 # ==============================================================================
@@ -205,23 +185,39 @@ class TyreTempWidget extends WidgetBase:
 			_hash = h
 			queue_redraw()
 
-	func _tyre_color(tc: float, flat: bool) -> Color:
+	func _tyre_fill(tc: float, flat: bool) -> Color:
 		if flat:
-			return Color(0.96, 0.24, 0.22)
+			return Color(0.56, 0.14, 0.14, 1.0)
+		var cold := Color(0.18, 0.30, 0.42, 1.0)
+		var opt := Color(0.15, 0.40, 0.27, 1.0)
+		var hot := Color(0.68, 0.38, 0.08, 1.0)
+		var over := Color(0.76, 0.18, 0.16, 1.0)
 		if tc < 30.0:
-			return Color(0.38, 0.74, 1.0).lerp(Color(0.34, 0.86, 0.66), clampf((tc + 15.0) / 45.0, 0.0, 1.0))
+			return cold.lerp(opt, clampf((tc + 15.0) / 45.0, 0.0, 1.0))
 		if tc < 95.0:
-			return Color(0.34, 0.88, 0.54) # Optimal operating window!
+			return opt
 		if tc < 135.0:
-			return Color(0.34, 0.88, 0.54).lerp(Color(1.0, 0.60, 0.14), (tc - 95.0) / 40.0)
-		return Color(1.0, 0.60, 0.14).lerp(Color(0.98, 0.22, 0.20), clampf((tc - 135.0) / 35.0, 0.0, 1.0))
+			return opt.lerp(hot, (tc - 95.0) / 40.0)
+		return hot.lerp(over, clampf((tc - 135.0) / 35.0, 0.0, 1.0))
+
+	func _tyre_accent(tc: float, flat: bool) -> Color:
+		if flat:
+			return RixofUI.COL_RED
+		if tc < 30.0:
+			return Color(0.46, 0.78, 1.0)
+		if tc < 95.0:
+			return Color(0.36, 0.86, 0.56)
+		if tc < 135.0:
+			return RixofUI.COL_ACCENT
+		return Color(1.0, 0.32, 0.26)
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
-		var mono := RixofUI.mono_font() if RixofUI.mono_font() != null else font
-		draw_card_bg(self, size, 0.78)
+		var ui_f := RixofUI.ui_font()
+		var mono := RixofUI.mono_font()
+		var mono_b := RixofUI.mono_bold_font()
+		draw_card_bg(self, size, 0.90)
 
-		draw_string(font, Vector2(9, 16), Loc.t("TYRES", "ШИНЫ"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 18, 9, RixofUI.COL_TEXT_MUTED)
+		draw_string(ui_f, Vector2(11, 18), Loc.t("Tyres", "Шины"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
 
 		var any_flat := false
 		var avg_grip := 0.0
@@ -233,11 +229,11 @@ class TyreTempWidget extends WidgetBase:
 				avg_grip += float(w.get("tyre_grip", 1.0))
 				cnt += 1
 		avg_grip = avg_grip / float(cnt) if cnt > 0 else 1.0
-		var b_txt := Loc.t("FLAT", "ПРОК.") if any_flat else ("%d%%" % roundi(avg_grip * 100.0))
-		var b_col := Color(0.98, 0.28, 0.24) if any_flat else (Color(0.34, 0.88, 0.54) if avg_grip >= 0.99 else (Color(0.44, 0.76, 1.0) if avg_grip >= 0.88 else Color(1.0, 0.56, 0.16)))
-		var pr := Rect2(size.x - 42, 5, 35, 14)
-		draw_pill(self, pr, Color(b_col.r * 0.22, b_col.g * 0.22, b_col.b * 0.22, 0.88), Color(b_col.r, b_col.g, b_col.b, 0.60), 4.0)
-		draw_string(mono, Vector2(pr.position.x, pr.position.y + 10.5), b_txt, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 8, b_col)
+		if any_flat:
+			draw_string(ui_f, Vector2(size.x - 54, 18), Loc.t("Flat", "Прокол"), HORIZONTAL_ALIGNMENT_RIGHT, 43, 10, RixofUI.COL_RED)
+		else:
+			var g_col := RixofUI.COL_TEXT_MUTED if avg_grip >= 0.94 else (RixofUI.COL_ACCENT if avg_grip >= 0.82 else RixofUI.COL_RED)
+			draw_string(mono_b, Vector2(size.x - 48, 18), "%d%%" % roundi(avg_grip * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 37, 10, g_col)
 
 		var ordered := sort_wheels(_wheels)
 		if ordered.is_empty():
@@ -249,36 +245,35 @@ class TyreTempWidget extends WidgetBase:
 			]
 
 		var cx := size.x * 0.5
-		var top_y := 26.0
+		var top_y := 28.0
 		var bot_y := size.y - 10.0
-		var subtle := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.16)
+		var track := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.09)
 
 		if ordered.size() == 2:
-			draw_line(Vector2(cx, top_y + 16), Vector2(cx, bot_y - 16), subtle, 2.0, true)
 			var ys := [top_y + 22.0, bot_y - 22.0]
+			draw_line(Vector2(cx - 22.0, ys[0]), Vector2(cx - 22.0, ys[1]), track, 2.0, true)
 			for i in 2:
 				var w: Dictionary = ordered[i]
 				var flat := bool(w.get("punctured", false)) or bool(w.get("shredded", false))
 				var tc := float(w.get("tyre_temp_c", 28.0))
 				var psi := float(w.get("pressure", 34.0))
-				var col := _tyre_color(tc, flat)
-				var r := Rect2(cx - 26.0, ys[i] - 13.0, 16.0, 26.0)
-				draw_pill(self, r, Color(col.r, col.g, col.b, 0.28), col, 5.0)
-				draw_string(mono, Vector2(cx - 4.0, ys[i] - 1.0), "%d°" % roundi(tc), HORIZONTAL_ALIGNMENT_LEFT, 50, 10, col)
-				draw_string(mono, Vector2(cx - 4.0, ys[i] + 10.5), ("FLAT" if flat else "%d PSI" % roundi(psi)), HORIZONTAL_ALIGNMENT_LEFT, 54, 8, RixofUI.COL_TEXT_MUTED)
+				var r := Rect2(cx - 30.0, ys[i] - 13.0, 16.0, 26.0)
+				draw_matte_rect(self, r, _tyre_fill(tc, flat), 5)
+				draw_string(mono_b, Vector2(cx - 6.0, ys[i] - 1.0), "%d°" % roundi(tc), HORIZONTAL_ALIGNMENT_LEFT, 52, 11, _tyre_accent(tc, flat))
+				draw_string(mono, Vector2(cx - 6.0, ys[i] + 10.5), (Loc.t("Flat", "Прокол") if flat else "%d psi" % roundi(psi)), HORIZONTAL_ALIGNMENT_LEFT, 56, 8, RixofUI.COL_RED if flat else RixofUI.COL_TEXT_MUTED)
 			return
 
-		var f_y := top_y + 24.0
-		var r_y := bot_y - 28.0
-		draw_line(Vector2(cx - 24, f_y), Vector2(cx + 24, f_y), subtle, 1.5, true)
-		draw_line(Vector2(cx - 24, r_y), Vector2(cx + 24, r_y), subtle, 1.5, true)
-		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), subtle, 1.5, true)
+		var f_y := top_y + 21.0
+		var r_y := bot_y - 27.0
+		draw_line(Vector2(cx - 22, f_y), Vector2(cx + 22, f_y), track, 2.0, true)
+		draw_line(Vector2(cx - 22, r_y), Vector2(cx + 22, r_y), track, 2.0, true)
+		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), track, 2.0, true)
 
 		var pos4 := [
-			Vector2(cx - 31.0, f_y),
-			Vector2(cx + 31.0, f_y),
-			Vector2(cx - 31.0, r_y),
-			Vector2(cx + 31.0, r_y),
+			Vector2(cx - 30.0, f_y),
+			Vector2(cx + 30.0, f_y),
+			Vector2(cx - 30.0, r_y),
+			Vector2(cx + 30.0, r_y),
 		]
 		for i in mini(4, ordered.size()):
 			var w: Dictionary = ordered[i]
@@ -287,18 +282,18 @@ class TyreTempWidget extends WidgetBase:
 			var tc := float(w.get("tyre_temp_c", 28.0))
 			var psi := float(w.get("pressure", 34.0))
 			var wear := clampf(float(w.get("tyre_wear", 0.0)), 0.0, 1.0)
-			var col := Color(0.45, 0.48, 0.54, 0.35) if det else _tyre_color(tc, flat)
 			var p: Vector2 = pos4[i]
-			var r := Rect2(p.x - 13.0, p.y - 14.0, 26.0, 28.0)
-			draw_pill(self, r, Color(col.r, col.g, col.b, 0.24), col, 5.0)
-			if wear > 0.04 and not det and not flat:
-				var fill_h := r.size.y * wear
-				draw_rect(Rect2(r.position.x + 2, r.position.y + r.size.y - fill_h, r.size.x - 4, fill_h), Color(0.98, 0.22, 0.20, 0.45), true)
+			var r := Rect2(p.x - 13.0, p.y - 13.0, 26.0, 26.0)
+			var fill := Color(RixofUI.COL_ASPHALT.r, RixofUI.COL_ASPHALT.g, RixofUI.COL_ASPHALT.b, 0.45) if det else _tyre_fill(tc, flat)
+			draw_matte_rect(self, r, fill, 6)
+			if wear >= 0.18 and not det and not flat:
+				draw_rect(Rect2(r.position.x + 3.0, r.end.y - 4.0, r.size.x - 6.0, 2.0), Color(0.0, 0.0, 0.0, 0.38), true)
+				draw_rect(Rect2(r.position.x + 3.0, r.end.y - 4.0, (r.size.x - 6.0) * wear, 2.0), Color(1.0, 0.34, 0.24, 0.94), true)
 			var t_str := "—" if det else ("%d°" % roundi(tc))
 			var t_fs := 8 if (not det and roundi(tc) >= 100) else 9
-			draw_string(mono, Vector2(p.x - 22.0, p.y + 3.5), t_str, HORIZONTAL_ALIGNMENT_CENTER, 44, t_fs, Color(1, 1, 1, 0.94) if not det else col)
-			var p_str := "" if det else ("FLAT" if flat else "%d" % roundi(psi))
-			draw_string(mono, Vector2(p.x - 22.0, p.y + 23.0), p_str, HORIZONTAL_ALIGNMENT_CENTER, 44, 8, RixofUI.COL_TEXT_MUTED if not flat else col)
+			draw_string(mono_b, Vector2(p.x - 22.0, p.y + 3.5), t_str, HORIZONTAL_ALIGNMENT_CENTER, 44, t_fs, RixofUI.COL_TEXT if not det else RixofUI.COL_TEXT_MUTED)
+			var p_str := "" if det else ("×" if flat else "%d" % roundi(psi))
+			draw_string(mono, Vector2(p.x - 22.0, p.y + 22.5), p_str, HORIZONTAL_ALIGNMENT_CENTER, 44, 8, RixofUI.COL_RED if flat else RixofUI.COL_TEXT_MUTED)
 
 
 # ==============================================================================
@@ -342,39 +337,40 @@ class GMeterWidget extends WidgetBase:
 			queue_redraw()
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
-		var mono := RixofUI.mono_font() if RixofUI.mono_font() != null else font
-		draw_card_bg(self, size, 0.78)
-		draw_string(font, Vector2(9, 16), Loc.t("G-FORCE", "G-МЕТР"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 18, 9, RixofUI.COL_TEXT_MUTED)
-		draw_string(mono, Vector2(size.x - 48, 16), "%.1fG" % _peak_g, HORIZONTAL_ALIGNMENT_RIGHT, 40, 9, RixofUI.COL_ACCENT)
+		var ui_f := RixofUI.ui_font()
+		var mono := RixofUI.mono_font()
+		var mono_b := RixofUI.mono_bold_font()
+		draw_card_bg(self, size, 0.90)
 
-		var radius := minf(size.x, size.y - 34.0) * 0.40
-		var center := Vector2(size.x * 0.5, 22.0 + radius + 5.0)
-		var ring_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.16)
-		var axis_col := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.12)
-		draw_circle(center, radius, Color(0.05, 0.06, 0.08, 0.55))
-		draw_arc(center, radius, 0.0, TAU, 36, ring_col, 1.2, true)
-		draw_arc(center, radius * 0.667, 0.0, TAU, 28, ring_col, 1.0, true)
-		draw_arc(center, radius * 0.333, 0.0, TAU, 20, ring_col, 1.0, true)
-		draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), axis_col, 1.0, true)
-		draw_line(center - Vector2(0, radius), center + Vector2(0, radius), axis_col, 1.0, true)
+		draw_string(ui_f, Vector2(11, 18), Loc.t("G-Force", "G-метр"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 54, 10, RixofUI.COL_TEXT_MUTED)
+		draw_string(mono_b, Vector2(size.x - 50, 18), "%.1fG" % _peak_g, HORIZONTAL_ALIGNMENT_RIGHT, 39, 10, RixofUI.COL_ACCENT)
 
-		# Map 1.5G to full circle radius
+		var radius := minf(size.x - 20.0, size.y - 44.0) * 0.48
+		var center := Vector2(size.x * 0.5, 24.0 + radius + 3.0)
+		var guide := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.10)
+		var axis := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.08)
+
+		# Matte recessed dial (zero outer border!)
+		draw_circle(center, radius, RixofUI.asphalt(0.95))
+		draw_arc(center, radius * 0.667, 0.0, TAU, 28, guide, 1.0, true)
+		draw_arc(center, radius * 0.333, 0.0, TAU, 20, guide, 1.0, true)
+		draw_line(center - Vector2(radius - 3.0, 0), center + Vector2(radius - 3.0, 0), axis, 1.0, true)
+		draw_line(center - Vector2(0, radius - 3.0), center + Vector2(0, radius - 3.0), axis, 1.0, true)
+
 		var scale_r := radius / 1.5
 		for i in range(1, _trail.size()):
 			var p0 := center + Vector2(_trail[i - 1].x, -_trail[i - 1].y).limit_length(1.5) * scale_r
 			var p1 := center + Vector2(_trail[i].x, -_trail[i].y).limit_length(1.5) * scale_r
-			var ta := float(i) / float(_trail.size()) * 0.55
+			var ta := float(i) / float(_trail.size()) * 0.45
 			draw_line(p0, p1, Color(RixofUI.COL_ACCENT.r, RixofUI.COL_ACCENT.g, RixofUI.COL_ACCENT.b, ta), 2.0, true)
 
 		var dot_pos := center + Vector2(_g_lat, -_g_long).limit_length(1.5) * scale_r
 		var mag := sqrt(_g_lat * _g_lat + _g_long * _g_long)
-		var dot_col := Color(0.98, 0.28, 0.24) if mag >= 1.25 else RixofUI.COL_ACCENT
-		draw_circle(dot_pos, 5.2, Color(dot_col.r, dot_col.g, dot_col.b, 0.32))
-		draw_circle(dot_pos, 3.4, dot_col)
+		var dot_col := RixofUI.COL_RED if mag >= 1.25 else RixofUI.COL_ACCENT
+		draw_circle(dot_pos, 3.8, dot_col)
 
-		draw_string(mono, Vector2(8, size.y - 7), "X %+.1f" % _g_lat, HORIZONTAL_ALIGNMENT_LEFT, 52, 9, RixofUI.COL_TEXT_MUTED)
-		draw_string(mono, Vector2(size.x - 58, size.y - 7), "Y %+.1f" % _g_long, HORIZONTAL_ALIGNMENT_RIGHT, 50, 9, RixofUI.COL_TEXT_MUTED)
+		draw_string(mono, Vector2(10, size.y - 8), "%+.1f" % _g_lat, HORIZONTAL_ALIGNMENT_LEFT, 48, 9, RixofUI.COL_TEXT_MUTED)
+		draw_string(mono, Vector2(size.x - 58, size.y - 8), "%+.1f" % _g_long, HORIZONTAL_ALIGNMENT_RIGHT, 48, 9, RixofUI.COL_TEXT_MUTED)
 
 
 # ==============================================================================
@@ -439,7 +435,6 @@ class PerfTimerWidget extends WidgetBase:
 			if _t_0_100 < 0.0 and speed_kmh >= 100.0:
 				_t_0_100 = _elapsed
 				_running = false
-		# Braking distance measurement from >= 98 km/h down to stop under braking!
 		if not _braking_run and speed_kmh >= 98.0 and brake > 0.35:
 			_braking_run = true
 			_brake_dist_m = 0.0
@@ -455,24 +450,33 @@ class PerfTimerWidget extends WidgetBase:
 			queue_redraw()
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
-		var mono := RixofUI.mono_font() if RixofUI.mono_font() != null else font
-		draw_card_bg(self, size, 0.78)
-		draw_string(font, Vector2(9, 16), Loc.t("TIMER", "ЗАМЕР"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 9, RixofUI.COL_TEXT_MUTED)
-		var st_txt := Loc.t("RUN", "СТАРТ") if _running else (Loc.t("BRK", "ТОРМ.") if _braking_run else (Loc.t("RDY", "ГОТОВ") if _armed else Loc.t("DONE", "ОК")))
-		var st_col := RixofUI.COL_ACCENT if _running else (Color(1.0, 0.45, 0.18) if _braking_run else Color(0.46, 0.88, 0.56))
-		var pr := Rect2(size.x - 46, 5, 39, 14)
-		draw_pill(self, pr, Color(st_col.r * 0.22, st_col.g * 0.22, st_col.b * 0.22, 0.88), Color(st_col.r, st_col.g, st_col.b, 0.62), 4.0)
-		draw_string(font, Vector2(pr.position.x, pr.position.y + 10.5), st_txt, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 8, st_col)
+		var ui_f := RixofUI.ui_font()
+		var mono_b := RixofUI.mono_bold_font()
+		draw_card_bg(self, size, 0.90)
 
+		draw_string(ui_f, Vector2(11, 18), Loc.t("Timer", "Замер"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
+		if _running or _braking_run or _armed:
+			var dot_col := RixofUI.COL_ACCENT if _running else (RixofUI.COL_RED if _braking_run else Color(0.42, 0.84, 0.56))
+			var st_txt := Loc.t("Run", "Идёт") if _running else (Loc.t("Brake", "Торм.") if _braking_run else Loc.t("Ready", "Готов"))
+			draw_circle(Vector2(size.x - 13.0, 14.5), 3.0, dot_col)
+			draw_string(ui_f, Vector2(size.x - 68.0, 18), st_txt, HORIZONTAL_ALIGNMENT_RIGHT, 48, 9, RixofUI.COL_TEXT_MUTED)
+
+		var u_s := Loc.t("s", "с")
+		var u_m := Loc.t("m", "м")
+		var u_k := Loc.t("km/h", "км/ч")
 		var rows := [
-			["0–60", ("%.2fs" % _t_0_60) if _t_0_60 > 0.0 else "—"],
-			["0–100", ("%.2fs" % _t_0_100) if _t_0_100 > 0.0 else "—"],
-			["100–0", ("%.1fm" % _last_100_0_m) if _last_100_0_m > 0.0 else "—"],
-			["MAX", "%d km/h" % roundi(_max_kmh)],
+			["0–60", ("%.2f %s" % [_t_0_60, u_s]) if _t_0_60 > 0.0 else "—", _t_0_60 > 0.0],
+			["0–100", ("%.2f %s" % [_t_0_100, u_s]) if _t_0_100 > 0.0 else "—", _t_0_100 > 0.0],
+			["100–0", ("%.1f %s" % [_last_100_0_m, u_m]) if _last_100_0_m > 0.0 else "—", _last_100_0_m > 0.0],
+			[Loc.t("Max", "Макс."), "%d %s" % [roundi(_max_kmh), u_k], _max_kmh >= 1.0],
 		]
-		var y := 34.0
-		for row in rows:
-			draw_string(font, Vector2(10, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, 54, 10, RixofUI.COL_TEXT_MUTED)
-			draw_string(mono, Vector2(size.x - 76, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, 66, 10, RixofUI.COL_TEXT)
+		var y := 36.0
+		for i in rows.size():
+			var row: Array = rows[i]
+			if i == 3:
+				draw_line(Vector2(11, y - 12.0), Vector2(size.x - 11, y - 12.0), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.07), 1.0)
+				y += 3.0
+			draw_string(ui_f, Vector2(11, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, 52, 10, RixofUI.COL_TEXT_MUTED)
+			var val_col := RixofUI.COL_ACCENT if (i == 1 and bool(row[2])) else (RixofUI.COL_TEXT if bool(row[2]) else RixofUI.COL_TEXT_MUTED)
+			draw_string(mono_b, Vector2(size.x - 86, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, 75, 10, val_col)
 			y += 18.0

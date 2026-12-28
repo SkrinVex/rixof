@@ -323,7 +323,7 @@ func _draw() -> void:
 		st = _occupants[clampi(_selected_idx, 0, _occupants.size() - 1)]
 		inj = st.get("injury", {})
 
-	var font := ThemeDB.fallback_font
+	var font := RixofUI.ui_bold_font()
 	var top_pad := 18.0 if _occupants.size() > 1 else 6.0
 	var bot_pad := 24.0
 	var body_rect := Rect2(Vector2(2.0, top_pad), Vector2(size.x - 4.0, maxf(48.0, size.y - top_pad - bot_pad)))
@@ -339,11 +339,11 @@ func _draw() -> void:
 			var occ: Dictionary = _occupants[i]
 			var sel := (i == _selected_idx)
 			var sev := _max_injury(occ.get("injury", {}))
-			var bg := RixofUI.COL_ACCENT if sel else Color(0.10, 0.12, 0.16, 0.65)
+			var bg := RixofUI.COL_ACCENT if sel else RixofUI.graphite(0.86)
 			if not sel and sev >= 0.35:
 				bg = _fill_color(sev)
 			var r := Rect2(x0 + float(i) * (pill_w + gap), 2.0, pill_w, 13.0)
-			_draw_rounded_pill(r, bg, Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.22 if not sel else 0.0), 4.0)
+			_draw_rounded_pill(r, bg, Color.TRANSPARENT, 5.0)
 			var tag := _seat_short(occ, i)
 			var tc := RixofUI.COL_TEXT_DARK if sel else RixofUI.COL_TEXT
 			draw_string(font, Vector2(r.position.x, r.position.y + 10.5), tag, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 9, tc)
@@ -351,7 +351,7 @@ func _draw() -> void:
 	# Sleek minimalist anatomical silhouette (matching DamageDiagram blueprint style!)
 	draw_silhouette(self, body_rect, inj, true)
 
-	# Bottom compact semantic badge (OK / BRUISED / FRACTURE / CRITICAL + peak G / AIRBAG)
+	# Bottom compact matte status capsule (zero border — matching GaugeCluster / RixofUI!)
 	var max_sev := _max_injury(inj)
 	var meta := _severity_meta(max_sev, bool(st.get("ejected", false)))
 	var pk_g := maxf(float(st.get("peak_g", 0.0)), maxf(float(st.get("head_peak_g", 0.0)), float(st.get("chest_peak_g", 0.0))))
@@ -361,10 +361,9 @@ func _draw() -> void:
 	elif bool(st.get("airbag_cushioned", false)):
 		line_txt = "BAG"
 	var pill_h := 17.0
-	var pill_rect := Rect2(1.0, size.y - pill_h - 2.0, size.x - 2.0, pill_h)
-	var pill_bg := Color(0.06, 0.07, 0.09, 0.52) if max_sev < 0.08 else Color(meta["color"].r * 0.24, meta["color"].g * 0.24, meta["color"].b * 0.24, 0.86)
-	var pill_bdr := Color(meta["color"].r, meta["color"].g, meta["color"].b, 0.72 if max_sev >= 0.08 else 0.30)
-	_draw_rounded_pill(pill_rect, pill_bg, pill_bdr, 6.0)
+	var pill_rect := Rect2(4.0, size.y - pill_h - 2.0, size.x - 8.0, pill_h)
+	var pill_bg := RixofUI.graphite(0.88) if max_sev < 0.08 else Color(meta["color"].r * 0.24, meta["color"].g * 0.24, meta["color"].b * 0.24, 0.90)
+	_draw_rounded_pill(pill_rect, pill_bg, Color.TRANSPARENT, 7.0)
 	draw_string(font, Vector2(pill_rect.position.x, pill_rect.position.y + 12.0), line_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_rect.size.x, 9, meta["color"])
 
 
