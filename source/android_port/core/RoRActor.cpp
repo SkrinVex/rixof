@@ -88,6 +88,7 @@ void Actor::SoftReset()
         ar_beams[i].stress = 0.0f;
         ar_beams[i].bm_broken = false;
         ar_beams[i].bm_disabled = false;
+        ar_beams[i].bm_disassembled = false;
     }
     for (int i = 0; i < ar_num_wheels; i++)
     {
@@ -137,6 +138,7 @@ void Actor::SoftReset()
     ar_fire_burn_rem = 0.0f;
     ar_fire_zone = 0;
     ar_exploded = false;
+    ar_disassembled = false;
     m_recent_impact_heat = 0.0f;
     m_prev_broken_for_fire = 0;
     m_prev_deformed_for_fire = 0;
@@ -336,6 +338,7 @@ void Actor::InitEngineBayDamageZones()
     ar_fire_burn_rem = 0.0f;
     ar_fire_zone = 0;
     ar_exploded = false;
+    ar_disassembled = false;
     m_recent_impact_heat = 0.0f;
     m_prev_broken_for_fire = 0;
     m_prev_deformed_for_fire = 0;
@@ -1820,18 +1823,13 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_fuel_tank_heat = 0.0f;
         ar_fire_zone = 0;
         ar_exploded = false;
+        ar_disassembled = false;
         ResetFloodState();
         ResetBrakeThermals();
         ResetBrakeHydraulics();
         ResetClutchThermals();
-        ResetTyreThermals();
         ResetBattery();
-        for (size_t i = 0; i < ar_wheel_punctured.size(); ++i)
-        {
-            ar_wheel_punctured[i] = false;
-            if (i < ar_wheel_shredded.size()) ar_wheel_shredded[i] = false;
-            if (i < ar_wheel_deflation.size()) ar_wheel_deflation[i] = 0.0f;
-        }
+        RepairTyres();
         if (ar_engine)
         {
             ar_engine->setDamagePowerScale(1.0f);
@@ -2180,6 +2178,7 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         for (int bi : m_radiator_beams)
         {
             const beam_t& b = ar_beams[bi];
+            if (b.bm_disassembled) continue;
             if (b.bm_broken)
             {
                 radScore += 1.0f;
@@ -2210,6 +2209,7 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         for (int bi : m_engine_beams)
         {
             const beam_t& b = ar_beams[bi];
+            if (b.bm_disassembled) continue;
             if (b.bm_broken)
             {
                 engScore += 1.0f;
@@ -2232,6 +2232,7 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         for (int bi : m_fuel_tank_beams)
         {
             const beam_t& b = ar_beams[bi];
+            if (b.bm_disassembled) continue;
             if (b.bm_broken)
             {
                 fuelScore += 1.0f;
@@ -2520,7 +2521,11 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     {
         if (ar_fire_intensity <= 0.001f)
         {
-            if (hasFuelLeak && m_recent_impact_heat > cfg.fire_risk_impact_thresh)
+            if (ar_disassembled)
+            {
+                ar_fire_risk = 0.0f;
+            }
+            else if (hasFuelLeak && m_recent_impact_heat > cfg.fire_risk_impact_thresh)
             {
                 Ignite(2, 0.34f);
             }
@@ -3440,6 +3445,8 @@ void Actor::Disassemble()
     const Vector3 center = m_avg_node_position;
     const std::vector<int> panelGroup = BuildNodePanelGroups(*this);
 
+    ar_disassembled = true;
+
     // 1. Detach all wheels cleanly
     for (int w = 0; w < ar_num_wheels; ++w)
         ar_wheels[w].wh_is_detached = true;
@@ -3457,10 +3464,17 @@ void Actor::Disassemble()
         {
             b.bm_broken = true;
             b.bm_disabled = true;
+            b.bm_disassembled = true;
             b.p1->nd_damaged = true;
             b.p2->nd_damaged = true;
         }
     }
+
+    // Disassembly is clean mechanical unbolting, never a crash impact or fuel-tank rupture.
+    m_prev_broken_for_fire = GetBrokenBeamCount();
+    m_prev_deformed_for_fire = GetDeformedBeamCount();
+    m_recent_impact_heat = 0.0f;
+    ar_fire_risk = 0.0f;
 
     // Ensure no detached non-cinecam node can ever fall endlessly through the floor!
     for (int i = 0; i < ar_num_nodes; ++i)
@@ -4636,6 +4650,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
             b.refL = targetL;
         }
         b.stress = 0.0f;
+        b.bm_disassembled = false;
     }
 
     // 2. Smoothly pull badly displaced chassis nodes back toward the current chassis orientation
@@ -4754,6 +4769,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_fire_burn_rem = 0.0f;
         ar_fire_zone = 0;
         ar_exploded = false;
+        ar_disassembled = false;
         ResetFloodState();
         ResetBrakeThermals();
         ResetBrakeHydraulics();
@@ -4785,6 +4801,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_fire_burn_rem = 0.0f;
         if (ar_fire_intensity <= 0.01f) ar_fire_zone = 0;
         ar_exploded = false;
+        ar_disassembled = false;
         ar_oil_pressure_low = (ar_oil_level < 0.28f) || (ar_engine_damage > 0.62f);
         if (ar_engine)
         {

@@ -3374,7 +3374,8 @@ void Actor::CalcCabCollisions()
             ar_intra_collcabrate,
             ar_nodes,
             ar_collision_range,
-            ar_submesh_ground_model);
+            ar_submesh_ground_model,
+            ar_cab_rest_max_edge);
     }
 }
 
@@ -3428,7 +3429,9 @@ void Actor::CalcPostCollisions(Collisions* collisions, bool doUpdate)
             };
             for (int c = 0; c < ar_num_collcabs; ++c)
             {
-                const int* tri = &ar_cabs[ar_collcabs[c] * 3];
+                const int cabIdx = ar_collcabs[c];
+                if (IsCabTriangleStretched(cabIdx)) continue;
+                const int* tri = &ar_cabs[cabIdx * 3];
                 node_t* const n[3] = { &ar_nodes[tri[0]], &ar_nodes[tri[1]], &ar_nodes[tri[2]] };
                 if (close(n, 3)) near.panels.push_back(c);
             }
@@ -3539,7 +3542,9 @@ void Actor::CalcPostCollisions(Collisions* collisions, bool doUpdate)
 
         for (int c : near.panels)
         {
-            const int* tri = &ar_cabs[ar_collcabs[c] * 3];
+            const int cabIdx = ar_collcabs[c];
+            if (IsCabTriangleStretched(cabIdx)) continue;
+            const int* tri = &ar_cabs[cabIdx * 3];
             node_t* const n[3] = { &ar_nodes[tri[0]], &ar_nodes[tri[1]], &ar_nodes[tri[2]] };
             touch(n, 3);
         }

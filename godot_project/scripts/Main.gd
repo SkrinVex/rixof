@@ -8215,7 +8215,25 @@ func enter_walk_mode() -> void:
 	var side_offset := 1.65 if (_pre_walk_camera_mode == View.COCKPIT or _pre_walk_camera_mode == View.DUMMY) else 2.05
 	_walk_nearest_car_idx = -1
 	_walk_nearest_car_dist = 999.0
-	walk_pos = sim_node.find_vehicle_exit_position(ai, side_offset)
+	var ejected_pos := Vector3.ZERO
+	var had_ejected_driver := false
+	for st in sim_node.get_dummy_states():
+		if not (st is Dictionary):
+			continue
+		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", -1)) == 0 and bool(st.get("ejected", false)):
+			var did := int(st.get("id", -1))
+			if occupants == null or not occupants._manual.has(did):
+				var hp = st.get("head_pos", Vector3.ZERO)
+				if hp is Vector3 and hp.is_finite() and hp.distance_to(cpos) < 250.0:
+					ejected_pos = hp
+					had_ejected_driver = true
+				if did >= 0:
+					sim_node.remove_dummy(did)
+	if had_ejected_driver:
+		var ground_y: float = sim_node.get_terrain_height(ejected_pos.x, ejected_pos.z)
+		walk_pos = Vector3(ejected_pos.x, maxf(ground_y, ejected_pos.y - 0.6), ejected_pos.z)
+	else:
+		walk_pos = sim_node.find_vehicle_exit_position(ai, side_offset)
 	walk_vel = Vector3.ZERO
 	walk_grounded = true
 	walk_sprint = false
@@ -8255,6 +8273,14 @@ func exit_walk_mode(target_actor_idx: int = -1) -> void:
 		if chosen != sim_node.get_active_vehicle_index():
 			sim_node.set_active_vehicle(chosen)
 			_sync_active_vehicle_settings()
+	var enter_ai: int = sim_node.get_active_vehicle_index()
+	for st in sim_node.get_dummy_states():
+		if not (st is Dictionary):
+			continue
+		if int(st.get("actor_idx", -1)) == enter_ai and int(st.get("seat_slot", -1)) == 0 and bool(st.get("ejected", false)):
+			var did := int(st.get("id", -1))
+			if did >= 0 and (occupants == null or not occupants._manual.has(did)):
+				sim_node.remove_dummy(did)
 	if _pre_walk_camera_mode == View.COCKPIT and sim_node.get_cockpit_camera_count() > 0:
 		camera_mode = View.COCKPIT
 		cam_orbit_yaw = 0.0

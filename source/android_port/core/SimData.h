@@ -163,6 +163,7 @@ struct beam_t
     float           default_beam_deform = 0.f;
     float           default_beam_diameter = 0.f;
 
+    bool            bm_disassembled = false;
     float           debug_k = 0.f;
     float           debug_d = 0.f;
     float           debug_v = 0.f;

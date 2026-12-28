@@ -3486,7 +3486,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 &impAB,
                                 &a.ar_node_to_node_connections,
                                 rateB,
-                                directlyCoupled, cargo);
+                                directlyCoupled, cargo, b.ar_cab_rest_max_edge);
                             ResolveInterActorCollisions(
                                 m_step_dt,
                                 b.ar_nodes, b.ar_num_nodes,
@@ -3497,7 +3497,7 @@ void RoRWorld::RunSubsteps(int numSteps)
                                 &impBA,
                                 &b.ar_node_to_node_connections,
                                 rateA,
-                                directlyCoupled, cargo);
+                                directlyCoupled, cargo, a.ar_cab_rest_max_edge);
                             // Stamp EXACT 3D contact scratches & emit paint/glass/spark crash debris onto BOTH vehicles!
                             auto applyCarContacts = [](Actor& hitAct, Actor& otherAct, const InterActorImpactAccum& imp, bool hitSoft, bool otherSoft) {
                                 for (int si = 0; si < imp.scrapeCount; ++si)
@@ -3798,8 +3798,14 @@ void RoRWorld::BuildDeformableWheelTriangles(std::vector<RenderVertex>& outVerts
         const Vector3& ax0 = wh.wh_axis_node_0->AbsPosition;
         const Vector3& ax1 = wh.wh_axis_node_1->AbsPosition;
 
+        const float maxWheelEdge = std::max(wh.wh_radius * 2.6f, 1.4f);
+        const float maxWheelEdgeSq = maxWheelEdge * maxWheelEdge;
         auto pushTri = [&](const Vector3& a, const Vector3& b, const Vector3& c, float cr, float cg, float cb)
         {
+            if (a.squaredDistance(b) > maxWheelEdgeSq ||
+                b.squaredDistance(c) > maxWheelEdgeSq ||
+                c.squaredDistance(a) > maxWheelEdgeSq)
+                return;
             Vector3 n = (b - a).crossProduct(c - a).normalisedCopy();
             outVerts.push_back({a.x, a.y, a.z, n.x, n.y, n.z, cr, cg, cb, 1.0f, 0.0f, 0.0f});
             outVerts.push_back({b.x, b.y, b.z, n.x, n.y, n.z, cr, cg, cb, 1.0f, 1.0f, 0.0f});

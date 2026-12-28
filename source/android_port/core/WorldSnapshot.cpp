@@ -225,6 +225,19 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
             a.ar_wheels[i].wh_disc_cracked = false;
         }
     }
+    if (version >= 10) {
+        s.field(a.ar_disassembled);
+        if (s.input && s.ok) {
+            for (int i = 0; i < a.ar_num_beams; ++i)
+                a.ar_beams[i].bm_disassembled = a.ar_disassembled && a.ar_beams[i].bm_broken;
+            a.m_prev_broken_for_fire = a.GetBrokenBeamCount();
+            a.m_prev_deformed_for_fire = a.GetDeformedBeamCount();
+        }
+    } else if (s.input) {
+        a.ar_disassembled = false;
+        for (int i = 0; i < a.ar_num_beams; ++i)
+            a.ar_beams[i].bm_disassembled = false;
+    }
     return s.ok;
 }
 
@@ -309,7 +322,7 @@ std::vector<uint8_t> RoRWorld::SaveSnapshot(int count)
 {
     if (count < 1 || count > GetActorCount() || m_active_actor_idx < 0 || m_active_actor_idx >= count) return {};
     Stream s;
-    constexpr int version = 9;
+    constexpr int version = 10;
     s.expect(version);
     s.fields(count, m_active_actor_idx, m_physics_detail);
     for (int i = 0; i < count; ++i) {
@@ -337,7 +350,7 @@ bool RoRWorld::RestoreSnapshot(const std::vector<uint8_t>& bytes, const std::vec
     int count = int(specs.size()), active = 0, detail = 0;
     int version = 0;
     s.field(version);
-    if (version < 1 || version > 9) return false;
+    if (version < 1 || version > 10) return false;
     s.expect(count);
     s.fields(active, detail);
     if (!s.ok || active < 0 || active >= count || detail < 0 || detail > 1) return false;

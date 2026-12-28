@@ -162,7 +162,8 @@ void RoR::ResolveIntraActorCollisions(
     collcab_rate_t intra_collcabrate[],
     node_t nodes[],
     float collrange,
-    ground_model_t& submesh_ground_model)
+    ground_model_t& submesh_ground_model,
+    const float* cabRestMaxEdge)
 {
     bool updatedPointCD = false;
 
@@ -187,10 +188,25 @@ void RoR::ResolveIntraActorCollisions(
             updatedPointCD = true;
         }
 
-        const int tmpv = collcabs[i] * 3;
+        const int cabIdx = collcabs[i];
+        const int tmpv = cabIdx * 3;
         node_t* no = &nodes[cabs[tmpv]];
         node_t* na = &nodes[cabs[tmpv + 1]];
         node_t* nb = &nodes[cabs[tmpv + 2]];
+
+        if (cabRestMaxEdge)
+        {
+            const float rest = (cabRestMaxEdge[cabIdx] > 1e-4f) ? cabRestMaxEdge[cabIdx] : 0.65f;
+            const float lim = std::max(rest * 2.15f, rest + 0.35f);
+            const float limSq = lim * lim;
+            if (no->AbsPosition.squaredDistance(na->AbsPosition) > limSq ||
+                na->AbsPosition.squaredDistance(nb->AbsPosition) > limSq ||
+                nb->AbsPosition.squaredDistance(no->AbsPosition) > limSq)
+            {
+                intra_collcabrate[i].rate = 12;
+                continue;
+            }
+        }
 
         intraPointCD.query(no->AbsPosition, na->AbsPosition, nb->AbsPosition, collrange);
 
@@ -284,7 +300,8 @@ void RoR::ResolveInterActorCollisions(
     const std::vector<std::vector<int>>* hitNodeConnections,
     collcab_rate_t* interCollcabRate,
     bool contactersOnly,
-    bool cargo)
+    bool cargo,
+    const float* otherCabRestMaxEdge)
 {
     if (!hitNodes || !otherNodes || numHitNodes <= 0 || otherNumCollcabs <= 0 || (!applyToHit && !applyToOther))
         return;
@@ -390,7 +407,8 @@ void RoR::ResolveInterActorCollisions(
             interCollcabRate[ci].distance = 0;
         }
 
-        const int tmpv = otherCollcabs[ci] * 3;
+        const int otherCabIdx = otherCollcabs[ci];
+        const int tmpv = otherCabIdx * 3;
         node_t& no = otherNodes[otherCabs[tmpv]];
         node_t& na = otherNodes[otherCabs[tmpv + 1]];
         node_t& nb = otherNodes[otherCabs[tmpv + 2]];
@@ -398,6 +416,18 @@ void RoR::ResolveInterActorCollisions(
         const Vector3& po = no.AbsPosition;
         const Vector3& pa = na.AbsPosition;
         const Vector3& pb = nb.AbsPosition;
+
+        if (otherCabRestMaxEdge)
+        {
+            const float rest = (otherCabRestMaxEdge[otherCabIdx] > 1e-4f) ? otherCabRestMaxEdge[otherCabIdx] : 0.65f;
+            const float lim = std::max(rest * 2.15f, rest + 0.35f);
+            const float limSq = lim * lim;
+            if (po.squaredDistance(pa) > limSq || pa.squaredDistance(pb) > limSq || pb.squaredDistance(po) > limSq)
+            {
+                if (interCollcabRate) interCollcabRate[ci].rate = 12;
+                continue;
+            }
+        }
 
         const float tmaxX = std::max(po.x, std::max(pa.x, pb.x));
         if (tmaxX < nMinX) { if (interCollcabRate) interCollcabRate[ci].rate++; continue; }

@@ -338,7 +338,9 @@ func sync(states: Array) -> bool:
 		if int(st.get("seat_slot", -1)) == 0:
 			drivers[int(st.actor_idx)] = st
 	for ai: int in drivers:
-		if not _manual.has(int(drivers[ai].id)) and not _wants_driver(ai, active) and not drivers[ai].get("ejected", false):
+		var is_ejected: bool = bool(drivers[ai].get("ejected", false))
+		var keep_ejected: bool = is_ejected and not (ai == active and main.is_walking)
+		if not _manual.has(int(drivers[ai].id)) and not _wants_driver(ai, active) and not keep_ejected:
 			sim.remove_dummy(int(drivers[ai].id))
 			changed = true
 	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):

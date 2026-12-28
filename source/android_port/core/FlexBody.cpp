@@ -723,6 +723,16 @@ void FlexBodyInstance::SolveHardPieces()
 {
     for (HardPiece& piece : m_hard_pieces)
     {
+        bool tornPiece = false;
+        for (uint32_t i : piece.verts)
+        {
+            if (i < m_vert_torn.size() && m_vert_torn[i])
+            {
+                tornPiece = true;
+                break;
+            }
+        }
+        if (tornPiece) continue;
         Vector3 mid = Vector3::ZERO;
         for (uint32_t i : piece.verts) mid += m_dst_positions[i] / static_cast<float>(piece.verts.size());
         Vector3 col[3] = {Vector3::ZERO, Vector3::ZERO, Vector3::ZERO};
@@ -760,13 +770,18 @@ void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origi
         sn.damaged = nodes[sn.node].nd_damaged ? 1.0f : 0.0f;
     }
 
-    // Rotation of the neighbourhood.
+    // Rotation of the neighbourhood (ignoring stretched links across torn/exploded gaps).
     const auto fit = [&](SmoothNode& sn) {
         Vector3 col[3] = {Vector3::ZERO, Vector3::ZERO, Vector3::ZERO};
         for (int j = 0; j < sn.count; ++j)
         {
             const SmoothLink& l = m_smooth_links[sn.first + j];
-            const Vector3 now = (m_smooth_nodes[l.slot].pos - sn.pos) * l.weight;
+            const Vector3 delta = m_smooth_nodes[l.slot].pos - sn.pos;
+            const float restLen = l.rest.length();
+            const float linkLim = std::max(restLen * 2.0f, restLen + 0.35f);
+            if (delta.squaredLength() > linkLim * linkLim)
+                continue;
+            const Vector3 now = delta * l.weight;
             col[0] += now * l.rest.x;
             col[1] += now * l.rest.y;
             col[2] += now * l.rest.z;
@@ -776,24 +791,35 @@ void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origi
     for (SmoothNode& sn : m_smooth_nodes) fit(sn);
 
     // A node torn off its neighbours must not pull a spike out of the panel: it may stray only so far from where they expect it.
+    // Ignore links already torn across separated panels/debris so intact flying chunks aren't yanked back to the carcass.
     bool moved = false;
     std::vector<Vector3> held(m_smooth_nodes.size());
     for (size_t k = 0; k < m_smooth_nodes.size(); ++k)
     {
         const SmoothNode& sn = m_smooth_nodes[k];
         Vector3 want = Vector3::ZERO;
+        float wSum = 0.0f;
         for (int j = 0; j < sn.count; ++j)
         {
             const SmoothLink& l = m_smooth_links[sn.first + j];
+            const float restLen = l.rest.length();
+            const float linkLim = std::max(restLen * 2.0f, restLen + 0.35f);
+            if ((m_smooth_nodes[l.slot].pos - sn.pos).squaredLength() > linkLim * linkLim)
+                continue;
             want += (m_smooth_nodes[l.slot].pos - m_smooth_nodes[l.slot].turn * l.rest) * l.weight;
+            wSum += l.weight;
         }
         held[k] = sn.pos;
-        const Vector3 off = sn.pos - want;
-        const float dist = off.length(), limit = std::max(0.08f, sn.spacing * 0.45f);
-        if (dist > limit)
+        if (wSum > 1e-4f)
         {
-            held[k] = want + off * (limit / dist);
-            moved = true;
+            want /= wSum;
+            const Vector3 off = sn.pos - want;
+            const float dist = off.length(), limit = std::max(0.08f, sn.spacing * 0.45f);
+            if (dist > limit)
+            {
+                held[k] = want + off * (limit / dist);
+                moved = true;
+            }
         }
     }
     if (moved)
@@ -810,7 +836,10 @@ void FlexBodyInstance::SolveSmoothNodes(const Actor& actor, const Vector3& origi
         {
             const SmoothLink& l = m_smooth_links[sn.first + j];
             const float rest = l.rest.length();
-            const float change = (sn.pos.distance(m_smooth_nodes[l.slot].pos) - rest) / std::max(0.28f, rest);
+            const float dist = sn.pos.distance(m_smooth_nodes[l.slot].pos);
+            const float linkLim = std::max(rest * 2.0f, rest + 0.35f);
+            if (dist > linkLim) continue;
+            const float change = (dist - rest) / std::max(0.28f, rest);
             sn.strain = std::max(sn.strain, std::fabs(change));
             sn.squeeze = std::max(sn.squeeze, -change);
         }
@@ -836,17 +865,44 @@ void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, 
     for (size_t i = 0; i < vcount; ++i)
     {
         const SmoothBind& b = m_smooth_binds[i];
+        // Detect if active bound nodes separated far beyond rest spacing (e.g. exploded/disassembled panels)
+        bool tornVert = false;
+        const int primarySlot = b.slot[0];
+        const SmoothNode& sn0 = m_smooth_nodes[primarySlot];
+        for (int j = 1; j < SmoothBind::MAX_NODES; ++j)
+        {
+            if (b.weight[j] <= 0.05f) continue;
+            const SmoothNode& snj = m_smooth_nodes[b.slot[j]];
+            const float restPair = sn0.rest.distance(snj.rest);
+            const float tornLim = std::max(restPair * 2.10f, restPair + 0.34f);
+            if (sn0.pos.squaredDistance(snj.pos) > tornLim * tornLim)
+            {
+                tornVert = true;
+                break;
+            }
+        }
         float m[12] = {};
         float strain = 0.0f, squeeze = 0.0f, damaged = 0.0f;
-        for (int j = 0; j < SmoothBind::MAX_NODES; ++j)
+        if (tornVert)
         {
-            const float w = b.weight[j];
-            if (w <= 0.0f) continue;
-            const Frame& f = frames[b.slot[j]];
-            for (int e = 0; e < 12; ++e) m[e] += f.m[e] * w;
-            strain += f.strain * w;
-            squeeze += f.squeeze * w;
-            damaged += f.damaged * w;
+            const Frame& f0 = frames[primarySlot];
+            for (int e = 0; e < 12; ++e) m[e] = f0.m[e];
+            strain = f0.strain;
+            squeeze = f0.squeeze;
+            damaged = f0.damaged;
+        }
+        else
+        {
+            for (int j = 0; j < SmoothBind::MAX_NODES; ++j)
+            {
+                const float w = b.weight[j];
+                if (w <= 0.0f) continue;
+                const Frame& f = frames[b.slot[j]];
+                for (int e = 0; e < 12; ++e) m[e] += f.m[e] * w;
+                strain += f.strain * w;
+                squeeze += f.squeeze * w;
+                damaged += f.damaged * w;
+            }
         }
         const auto turn = [&m](const Vector3& v) {
             return Vector3(m[0] * v.x + m[3] * v.y + m[6] * v.z, m[1] * v.x + m[4] * v.y + m[7] * v.z, m[2] * v.x + m[5] * v.y + m[8] * v.z);
@@ -857,7 +913,7 @@ void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, 
         if (bump > 0.0f) p += turn(m_smooth_noise[i]) * bump;
         m_dst_positions[i] = p;
         m_dst_normals[i] = turn(m_smooth_rest_normal[i]) - turn(geo);       // finished below
-        m_vert_torn[i] = 0;
+        m_vert_torn[i] = tornVert ? 1u : 0u;
 
         const float hit = Math::Clamp((damaged - 0.25f) / 0.5f, 0.0f, 1.0f);
         m_damage_alphas[i] = std::max(Math::Clamp((strain - 0.035f) / 0.115f, 0.0f, 1.0f), 0.9f * hit * hit * (3.0f - 2.0f * hit));

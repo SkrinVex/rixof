@@ -361,6 +361,7 @@ bool Actor::LoadFromTruckText(
     ar_fire_burn_rem = 0.0f;
     ar_fire_zone = 0;
     ar_exploded = false;
+    ar_disassembled = false;
     m_recent_impact_heat = 0.0f;
     m_prev_broken_for_fire = 0;
     m_prev_deformed_for_fire = 0;
@@ -3985,6 +3986,26 @@ bool Actor::LoadFromTruckText(
                     ar_num_cabs++;
                 }
             }
+        }
+    }
+
+    // Cache rest-pose longest edge of every cab triangle so torn/stretched triangles after disassembly
+    // or explosion never form invisible walls for walkers, inter/intra collisions, posts, or snowmen.
+    for (int ci = 0; ci < ar_num_cabs; ++ci)
+    {
+        const int i0 = ar_cabs[ci * 3 + 0];
+        const int i1 = ar_cabs[ci * 3 + 1];
+        const int i2 = ar_cabs[ci * 3 + 2];
+        if (i0 >= 0 && i1 >= 0 && i2 >= 0 && i0 < ar_num_nodes && i1 < ar_num_nodes && i2 < ar_num_nodes)
+        {
+            const Vector3& a = ar_nodes[i0].AbsPosition;
+            const Vector3& b = ar_nodes[i1].AbsPosition;
+            const Vector3& c = ar_nodes[i2].AbsPosition;
+            ar_cab_rest_max_edge[ci] = std::max(a.distance(b), std::max(b.distance(c), c.distance(a)));
+        }
+        else
+        {
+            ar_cab_rest_max_edge[ci] = 0.0f;
         }
     }
 

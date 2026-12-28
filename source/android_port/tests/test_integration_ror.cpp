@@ -953,11 +953,38 @@ static void verifyHandlingAndParking(const std::string& assetsDir, const std::st
         }
         assert(fronts == 2);
         auto legacy = w.SaveSnapshot(1);
-        assert(legacy.size() > 276 && legacy.front() == 9);
+        assert(legacy.size() > 276 && legacy.front() == 10);
+        // Version 9 had no ar_disassembled flag before the trailing empty connection/dummy lists (1 scalar = 4 bytes).
+        legacy[0] = 9;
+        legacy.erase(legacy.end() - 20, legacy.end() - 16);
+        assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
         // Version 8 had no dual-circuit brakes, battery state, or per-wheel disc warp/crack tail (10 + 2*4 = 18 scalars = 72 bytes).
         legacy[0] = 8;
         legacy.erase(legacy.end() - 88, legacy.end() - 16);
         assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+
+        // Verify Stage 1 fixes: repair_all restores punctured tyres, Disassemble never self-ignites/explodes,
+        // and stretched cab triangles are rejected cleanly.
+        {
+            Actor* act = w.GetActor();
+            assert(act && act->ar_num_wheels >= 4);
+            assert(act->TriggerFault("puncture_fl"));
+            assert(act->GetPuncturedWheelCount() >= 1);
+            assert(act->TriggerFault("repair_all"));
+            assert(act->GetPuncturedWheelCount() == 0);
+            for (int wi = 0; wi < act->ar_num_wheels; ++wi)
+                assert(act->ar_wheel_pressure[wi] >= 15.0f && !act->ar_wheel_punctured[wi] && !act->ar_wheel_shredded[wi]);
+            act->Disassemble();
+            for (int st = 0; st < 90; ++st) w.StepFrame(1.0f / 60.0f);
+            assert(!act->ar_exploded && act->ar_fire_intensity <= 0.001f);
+            if (act->ar_num_cabs > 0)
+            {
+                int n0 = act->ar_cabs[0];
+                act->ar_nodes[n0].AbsPosition.x += 12.0f;
+                assert(act->IsCabTriangleStretched(0));
+            }
+            assert(w.RestoreSnapshot(legacy, {{car, name, ""}}));
+        }
         // Version 7 had no airbag mask and elapsed time between explosion and fire zone.
         legacy[0] = 7;
         legacy.erase(legacy.begin() + 268, legacy.begin() + 276);

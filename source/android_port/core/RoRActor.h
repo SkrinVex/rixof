@@ -939,6 +939,23 @@ public:
     int                        ar_num_cabs = 0;
     int                        ar_collcabs[MAX_CABS] = {};
     int                        ar_num_collcabs = 0;
+    float                      ar_cab_rest_max_edge[MAX_CABS] = {};
+    bool IsCabTriangleStretched(int cabIdx) const
+    {
+        if (!ar_nodes || cabIdx < 0 || cabIdx >= ar_num_cabs) return false;
+        const int i0 = ar_cabs[cabIdx * 3 + 0];
+        const int i1 = ar_cabs[cabIdx * 3 + 1];
+        const int i2 = ar_cabs[cabIdx * 3 + 2];
+        if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= ar_num_nodes || i1 >= ar_num_nodes || i2 >= ar_num_nodes)
+            return true;
+        const Ogre::Vector3& a = ar_nodes[i0].AbsPosition;
+        const Ogre::Vector3& b = ar_nodes[i1].AbsPosition;
+        const Ogre::Vector3& c = ar_nodes[i2].AbsPosition;
+        const float rest = (ar_cab_rest_max_edge[cabIdx] > 1e-4f) ? ar_cab_rest_max_edge[cabIdx] : 0.65f;
+        const float lim = std::max(rest * 2.15f, rest + 0.35f);
+        const float limSq = lim * lim;
+        return a.squaredDistance(b) > limSq || b.squaredDistance(c) > limSq || c.squaredDistance(a) > limSq;
+    }
     collcab_rate_t             ar_intra_collcabrate[MAX_CABS] = {};
     collcab_rate_t             ar_inter_collcabrate[MAX_CABS] = {};   // legacy, kept zero; see InterCollcabRatesFor
     // Adaptive inter-actor triangle skipping (upstream collcabrate) kept per DIRECTED pair:
@@ -1302,6 +1319,7 @@ public:
     float                      ar_fire_burn_rem = 0.0f;   // post-explosion or burnout smolder countdown
     uint8_t                    ar_fire_zone = 0;          // 0=none, 1=engine, 2=fuel_tank, 3=both
     bool                       ar_exploded = false;
+    bool                       ar_disassembled = false;
     float                      m_recent_impact_heat = 0.0f;
     int                        m_prev_broken_for_fire = 0;
     int                        m_prev_deformed_for_fire = 0;

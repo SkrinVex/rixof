@@ -28,7 +28,8 @@ void ResolveIntraActorCollisions(
     collcab_rate_t intra_collcabrate[],
     node_t nodes[],
     float collrange,
-    ground_model_t& submesh_ground_model);
+    ground_model_t& submesh_ground_model,
+    const float* cabRestMaxEdge = nullptr);
 
 struct InterActorImpactAccum
 {
@@ -69,6 +70,7 @@ void ResolveInterActorCollisions(
     const std::vector<std::vector<int>>* hitNodeConnections = nullptr,
     collcab_rate_t* interCollcabRate = nullptr,
     bool contactersOnly = false,
-    bool cargo = false);
+    bool cargo = false,
+    const float* otherCabRestMaxEdge = nullptr);
 
 } // namespace RoR

@@ -111,9 +111,14 @@ struct Snowmen::Skin
         };
         const size_t had = tris.size();
         if (a.ar_num_collcabs >= 8)
-            for (int i = 0; i < a.ar_num_collcabs; ++i) triangle(&a.ar_cabs[a.ar_collcabs[i] * 3]);
+            for (int i = 0; i < a.ar_num_collcabs; ++i)
+            {
+                const int cabIdx = a.ar_collcabs[i];
+                if (!a.IsCabTriangleStretched(cabIdx)) triangle(&a.ar_cabs[cabIdx * 3]);
+            }
         else
-            for (int i = 0; i < a.ar_num_cabs; ++i) triangle(&a.ar_cabs[i * 3]);
+            for (int i = 0; i < a.ar_num_cabs; ++i)
+                if (!a.IsCabTriangleStretched(i)) triangle(&a.ar_cabs[i * 3]);
         if (tris.size() == had && a.ar_num_collcabs < 8 && a.ar_num_cabs < 8)
             for (int i = 0; i < a.ar_num_nodes; ++i)
                 if (near(a.ar_nodes[i].AbsPosition, 0.3f)) balls.push_back({ a.ar_nodes[i].AbsPosition, a.ar_nodes[i].Velocity, index, i });

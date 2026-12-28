@@ -5268,6 +5268,8 @@ Dictionary RoRSimulationNode::step_walker(const Vector3& pos, const Vector3& vel
         const float probesY[2] = {p.y + 0.52f, p.y + 1.24f};
         for (int ci = 0; ci < nCabs; ++ci)
         {
+            if (act->IsCabTriangleStretched(ci))
+                continue;
             const int i0 = act->ar_cabs[ci * 3 + 0];
             const int i1 = act->ar_cabs[ci * 3 + 1];
             const int i2 = act->ar_cabs[ci * 3 + 2];
