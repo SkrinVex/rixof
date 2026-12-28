@@ -129,11 +129,16 @@ func _load_persistent_settings() -> void:
 		main.show_damage_counter = bool(cfg.get_value("hud", "show_damage_counter", true))
 		main.show_damage_diagram = bool(cfg.get_value("hud", "show_damage_diagram", true))
 		main.show_dummy_injury_panel = bool(cfg.get_value("hud", "show_dummy_injury_panel", false))
-		main.show_brake_temp_widget = bool(cfg.get_value("hud", "show_brake_temp_widget", true))
+		var clean_v17 := bool(cfg.get_value("hud", "widgets_default_clean_v17", false))
+		main.show_brake_temp_widget = bool(cfg.get_value("hud", "show_brake_temp_widget", false)) if clean_v17 else false
 		main.show_tire_temp_widget = bool(cfg.get_value("hud", "show_tire_temp_widget", false))
 		main.show_g_meter_widget = bool(cfg.get_value("hud", "show_g_meter_widget", false))
 		main.show_perf_timer_widget = bool(cfg.get_value("hud", "show_perf_timer_widget", false))
 		main.show_drivetrain_widget = bool(cfg.get_value("hud", "show_drivetrain_widget", false))
+		if not clean_v17:
+			cfg.set_value("hud", "widgets_default_clean_v17", true)
+			cfg.set_value("hud", "show_brake_temp_widget", false)
+			cfg.save(Main.SETTINGS_CFG_PATH)
 		main.hud_minimal_gauges = bool(cfg.get_value("hud", "minimal_gauges", true))
 		if main.gauge_cluster != null:
 			main.gauge_cluster.minimal_mode = main.hud_minimal_gauges
@@ -189,6 +194,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("hud", "show_damage_counter", main.show_damage_counter)
 	cfg.set_value("hud", "show_damage_diagram", main.show_damage_diagram)
 	cfg.set_value("hud", "show_dummy_injury_panel", main.show_dummy_injury_panel)
+	cfg.set_value("hud", "widgets_default_clean_v17", true)
 	cfg.set_value("hud", "show_brake_temp_widget", main.show_brake_temp_widget)
 	cfg.set_value("hud", "show_tire_temp_widget", main.show_tire_temp_widget)
 	cfg.set_value("hud", "show_g_meter_widget", main.show_g_meter_widget)

@@ -668,7 +668,7 @@ var show_vehicle_name: bool = false
 var show_damage_counter: bool = true
 var show_damage_diagram := true
 var show_dummy_injury_panel := false
-var show_brake_temp_widget := true
+var show_brake_temp_widget := false
 var show_tire_temp_widget := false
 var show_g_meter_widget := false
 var show_perf_timer_widget := false
@@ -4556,19 +4556,19 @@ func _show_hud_toast(msg: String, duration: float = 2.6) -> void:
 	if hud_toast_panel == null or hud_toast_label == null:
 		return
 	var tr_msg := Loc.tr_text(msg)
-	# Stack previous live status notification below (BeamNG-style feed under damage diagram)
+	# Stack previous live status notification below in top-center feed (never overlaps left HUD widgets!)
 	if hud_toast_panel.visible and _hud_toast_timer > 0.25 and hud_toast_label.text != tr_msg and _status_feed_box != null:
 		var ep := PanelContainer.new()
 		ep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ep.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_style_panel(ep, Color(0.05, 0.07, 0.10, 0.68), Color(0.0, 0.0, 0.0, 0.0), 8, 12, 5, 0)
+		ep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		RixofUI.style_panel(ep, RixofUI.graphite(0.82), 12, 14, 6)
 		var el := Label.new()
 		el.text = hud_toast_label.text
-		el.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		el.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		el.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		el.custom_minimum_size = Vector2(220.0, 0.0)
+		el.custom_minimum_size = Vector2(200.0, 0.0)
 		el.add_theme_font_size_override("font_size", 12)
-		el.add_theme_color_override("font_color", Color(0.82, 0.86, 0.92, 0.88))
+		el.add_theme_color_override("font_color", Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.86))
 		el.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ep.add_child(el)
 		_status_feed_box.add_child(ep)
@@ -7183,11 +7183,11 @@ func _update_node_grab_hud_pill() -> void:
 		_grab_hud_pill = PanelContainer.new()
 		_grab_hud_pill.name = "NodeGrabStrengthPill"
 		_grab_hud_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_grab_hud_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		# Clean minimalist dark glass card with ZERO colored border, placed under DamageDiagram on the left
-		_style_panel(_grab_hud_pill, Color(0.05, 0.07, 0.10, 0.84), Color(0.0, 0.0, 0.0, 0.0), 8, 12, 7, 0)
+		_grab_hud_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		# Clean minimalist matte card placed in top-center status feed
+		RixofUI.style_panel(_grab_hud_pill, RixofUI.graphite(0.88), 12, 14, 7)
 		_grab_hud_lbl = Label.new()
-		_grab_hud_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_grab_hud_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_grab_hud_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_grab_hud_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_grab_hud_lbl.add_theme_font_size_override("font_size", 12)

@@ -1202,6 +1202,8 @@ public:
     float                      GetMaxBrakeSteam() const;
     void                       ResetTyreThermals(bool exactAmbient = false);
     void                       UpdateTyreThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
+    bool                       IsSportDriftTyre() const;
+    bool                       IsHeavyOffroadTyre() const;
     float                      GetTyreTempGripFactor(int wheelIdx) const;
     float                      GetMaxTyreTempC() const;
 

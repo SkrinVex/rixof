@@ -21,15 +21,16 @@ func _build_sandbox_overlays() -> void:
 	var neutral := RixofUI.COL_CARD
 	var neutral_h := RixofUI.COL_ASPHALT_HOVER
 
-	# 1. BeamNG-style Status Feed & Toast Stack (left side directly under DamageDiagram — never overlaps top gauges!)
+	# 1. Top-Center Status Feed & Toast Stack (between left HUD bar and right camera pill — never overlaps left widgets!)
 	main._status_feed_box = VBoxContainer.new()
-	main._status_feed_box.name = "StatusFeedUnderDiagram"
+	main._status_feed_box.name = "StatusFeedTopCenter"
 	main._status_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main._status_feed_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	main._status_feed_box.offset_left = 10.0
-	main._status_feed_box.offset_top = 266.0
-	main._status_feed_box.offset_right = 316.0
-	main._status_feed_box.offset_bottom = 520.0
+	main._status_feed_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	main._status_feed_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	main._status_feed_box.offset_left = -180.0
+	main._status_feed_box.offset_top = 12.0
+	main._status_feed_box.offset_right = 180.0
+	main._status_feed_box.offset_bottom = 260.0
 	main._status_feed_box.add_theme_constant_override("separation", 5)
 	main.hud_root.add_child(main._status_feed_box)
 
@@ -37,14 +38,14 @@ func _build_sandbox_overlays() -> void:
 	main.hud_toast_panel.name = "HudToast"
 	main.hud_toast_panel.visible = false
 	main.hud_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main.hud_toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	main.hud_toast_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	main.hud_toast_panel.custom_minimum_size = Vector2(180.0, 0.0)
 	RixofUI.style_panel(main.hud_toast_panel, RixofUI.graphite(0.90), 14, 14, 8)
 	main.hud_toast_label = Label.new()
-	main.hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	main.hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	main.hud_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	main.hud_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	main.hud_toast_label.custom_minimum_size = Vector2(220.0, 0.0)
+	main.hud_toast_label.custom_minimum_size = Vector2(200.0, 0.0)
 	main.hud_toast_label.add_theme_font_size_override("font_size", 12)
 	main.hud_toast_label.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	main.hud_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

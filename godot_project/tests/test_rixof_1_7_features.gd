@@ -24,6 +24,13 @@ func _initialize() -> void:
 
 func _run() -> void:
 	check(str(ProjectSettings.get_setting("application/config/version", "")) == "1.7.0", "Project version is 1.7.0")
+	# Isolate fresh-install defaults without clobbering developer's local settings.cfg
+	var cfg_abs := ProjectSettings.globalize_path(Main.SETTINGS_CFG_PATH)
+	var prev_cfg := ""
+	var had_cfg := FileAccess.file_exists(Main.SETTINGS_CFG_PATH)
+	if had_cfg:
+		prev_cfg = FileAccess.get_file_as_string(Main.SETTINGS_CFG_PATH)
+		DirAccess.remove_absolute(cfg_abs)
 
 	var game := (load("res://scenes/Main.tscn") as PackedScene).instantiate() as Main
 	root.add_child(game)
@@ -79,16 +86,20 @@ func _run() -> void:
 	game.selected_config_idx = bike_idx[1]
 	game._load_initial_vehicle()
 	sim.teleport_active_vehicle(Vector3(2048, 0.35, 2048), 0.0, true)
+	sim.set_gearbox_mode(0)
+	sim.set_clutch(0.0)
 	sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
 	for _i in 6: await process_frame
 	var bike_rig: Dictionary = sim.get_suspension_rig_for(0)
 	var bike_sv: Dictionary = game.vehicle_slots[0].get("suspension_visuals", {})
 	check(bike_rig.get("wheels", []).size() == 2 and bike_sv.get("mm_disc") != null,
 		"Vega 350 motorcycle builds 2 glowing brake discs")
+	var bike_peak_kmh := 0.0
 	for _cycle in 3:
 		sim.set_brake(0.0); sim.set_throttle(1.0)
 		for _s in 70:
 			sim.step_exact_substeps(66)
+			bike_peak_kmh = maxf(bike_peak_kmh, sim.get_speed_kmh())
 			if sim.get_speed_kmh() >= 95.0: break
 		sim.set_throttle(0.0); sim.set_brake(1.0)
 		for _s in 65:
@@ -99,8 +110,8 @@ func _run() -> void:
 	var bike_glow := 0.0
 	for wn in bike_sv.get("wheels", []):
 		bike_glow = maxf(bike_glow, float(wn.get("brake_heat", 0.0)))
-	check(bike_glow >= 0.20, "Vega 350 motorcycle brake discs glow under hard braking (glow=%.2f, max=%.0f C)" % [
-		bike_glow, float(sim.get_telemetry_dict().get("max_brake_temp_c", 0.0))])
+	check(bike_glow >= 0.20, "Vega 350 motorcycle brake discs glow under hard braking (glow=%.2f, max=%.0f C, peak=%.0f km/h)" % [
+		bike_glow, float(sim.get_telemetry_dict().get("max_brake_temp_c", 0.0)), bike_peak_kmh])
 
 	# C. Bukhanka (field_1) — previously skipped because solidAxle == true!
 	var bukh_idx := _find_vehicle(game, "field_1")
@@ -149,7 +160,7 @@ func _run() -> void:
 		sim.toggle_traction_control()
 	sim.set_steering(0.95)
 	sim.set_throttle(1.0)
-	for _s in 180:
+	for _s in 210:
 		sim.step_exact_substeps(66)
 	sim.set_throttle(0.0); sim.set_steering(0.0)
 	var ws_hot: Array = sim.get_wheel_states_for(0)
@@ -159,8 +170,8 @@ func _run() -> void:
 			hot_t = maxf(hot_t, float(w.get("tyre_temp_c", 0.0)))
 			hot_psi = maxf(hot_psi, float(w.get("pressure", 0.0)))
 			rear_grip = float(w.get("tyre_grip", 1.0))
-	check(hot_t >= cold_t + 30.0, "Burnout heats rear tyres significantly (%.1f C -> %.1f C)" % [cold_t, hot_t])
-	check(hot_psi > cold_psi + 2.0, "Heated tyres raise thermal PSI (%.1f -> %.1f PSI)" % [cold_psi, hot_psi])
+	check(hot_t >= cold_t + 25.0, "Dry asphalt burnout heats rear tyres significantly (%.1f C -> %.1f C)" % [cold_t, hot_t])
+	check(hot_psi > cold_psi + 1.5, "Heated tyres raise thermal PSI (%.1f -> %.1f PSI)" % [cold_psi, hot_psi])
 
 	# Water cools hot tyres down cleanly!
 	var vp := sim.get_vehicle_position()
@@ -175,16 +186,79 @@ func _run() -> void:
 	var reset_t: float = float(sim.get_telemetry_dict().get("max_tyre_temp_c", 999.0))
 	check(reset_t < 35.0, "Reset restores tyre temperatures cleanly (%.1f C)" % reset_t)
 
+	# Grass surface test: handbrake slide from ~75 km/h on grass heats gently (< +30 C) and NEVER explodes tyres!
+	sim.add_terrain_collision_box(Vector3(2400, 0.0, 2048), Vector3.ZERO, Vector3(-120, -1.0, -120), Vector3(120, 0.2, 120), Vector3.ZERO, false, false, Vector3.ONE, "grass")
+	sim.teleport_active_vehicle(Vector3(2400, 0.55, 2048), 0.0, true)
+	sim.set_ambient_temp_c(22.0)
+	sim.reset_vehicle()
+	sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
+	sim.set_brake(0.0); sim.set_steering(0.0); sim.set_throttle(1.0)
+	for _s in 110:
+		sim.step_exact_substeps(66)
+		if sim.get_speed_kmh() >= 76.0:
+			break
+	var grass_spd := sim.get_speed_kmh()
+	var grass_t0 := float(sim.get_telemetry_dict().get("max_tyre_temp_c", 28.0))
+	sim.set_throttle(0.0); sim.set_steering(0.35); sim.set_parking_brake(true)
+	for _s in 120:
+		sim.step_exact_substeps(66)
+		if sim.get_speed_kmh() < 8.0:
+			break
+	sim.set_parking_brake(false); sim.set_steering(0.0)
+	var grass_t1 := float(sim.get_telemetry_dict().get("max_tyre_temp_c", 999.0))
+	var grass_flat := false
+	for w in sim.get_wheel_states_for(0):
+		if bool(w.get("punctured", false)) or bool(w.get("shredded", false)):
+			grass_flat = true
+	check(grass_t1 - grass_t0 < 30.0 and not grass_flat,
+		"Handbrake slide on grass from %.0f km/h heats realistically without blowout (%.1f C -> %.1f C, flat=%s)" % [grass_spd, grass_t0, grass_t1, str(grass_flat)])
+
+	# Drift compound tolerance test: F82 Drift handles sustained hot drifting with intact tyres and high grip!
+	var f82d_idx := _find_vehicle(game, "kurogane_f82_drift")
+	if f82d_idx[0] >= 0:
+		game.selected_vehicle_idx = f82d_idx[0]
+		game.selected_config_idx = f82d_idx[1]
+		game._load_initial_vehicle()
+		sim.teleport_active_vehicle(Vector3(2048, 0.3, 2048), 0.0, true)
+		sim.set_ambient_temp_c(22.0)
+		sim.reset_vehicle()
+		sim.set_gearbox_mode(0)
+		sim.set_ignition_contact(true); sim.set_engine_running(true); sim.set_parking_brake(false)
+		if bool(sim.get_telemetry_dict().get("tc_mode", false)):
+			sim.toggle_traction_control()
+		sim.set_steering(0.95); sim.set_throttle(1.0)
+		for _s in 180:
+			sim.step_exact_substeps(66)
+		sim.set_throttle(0.0); sim.set_steering(0.0)
+		var drift_max_t := 0.0; var drift_min_grip := 9.0; var drift_wear := 0.0; var drift_flat := false
+		for w in sim.get_wheel_states_for(0):
+			if not bool(w.get("is_front", true)):
+				drift_max_t = maxf(drift_max_t, float(w.get("tyre_temp_c", 0.0)))
+				drift_min_grip = minf(drift_min_grip, float(w.get("tyre_grip", 1.0)))
+				drift_wear = maxf(drift_wear, float(w.get("tyre_wear", 0.0)))
+				if bool(w.get("punctured", false)) or bool(w.get("shredded", false)):
+					drift_flat = true
+		check(drift_max_t >= 55.0 and drift_min_grip >= 0.94 and not drift_flat and drift_wear < 0.05,
+			"Drift compound handles hot sustained drift without early fade/wear (max=%.1f C, grip=%.2f, wear=%.2f)" % [drift_max_t, drift_min_grip, drift_wear])
+		# Restore F82 Street for remaining tests
+		game.selected_vehicle_idx = f82_idx[0]
+		game.selected_config_idx = f82_idx[1]
+		game._load_initial_vehicle()
+		sim.teleport_active_vehicle(Vector3(2048, 0.3, 2048), 0.0, true)
+		sim.set_ambient_temp_c(22.0)
+		sim.reset_vehicle()
+
 	# ------------------------------------------------------------------
-	# 3. UNIFIED HUD WIDGETS & CONSTRUCTOR (PC + MOBILE)
+	# 3. UNIFIED HUD WIDGETS & CONSTRUCTOR (PC + MOBILE) + TOP-CENTER TOASTS
 	# ------------------------------------------------------------------
 	game._update_touch_controls_visibility()
 	for _i in 4: await process_frame
-	check(game.brake_temp_widget != null and game.brake_temp_widget.visible, "BrakeTempWidget visible by default on HUD")
-	check(not game.show_tire_temp_widget and not game.show_g_meter_widget and not game.show_perf_timer_widget and not game.show_drivetrain_widget,
-		"Optional widgets (Tyres, G-Meter, Perf Timer, Drivetrain) start clean/OFF by default")
+	check(not game.show_brake_temp_widget and (game.brake_temp_widget == null or not game.brake_temp_widget.visible),
+		"BrakeTempWidget starts clean/OFF by default on HUD")
+	check(not game.show_tire_temp_widget and not game.show_g_meter_widget and not game.show_perf_timer_widget and not game.show_drivetrain_widget and not game.show_dummy_injury_panel,
+		"All optional telemetry widgets (Brakes, Tyres, G-Meter, Perf Timer, Drivetrain, Dummy) start clean/OFF by default")
 
-	# Open unified HUD & Widget Designer, open "+ WIDGETS" catalog, toggle Tyres, G-Meter, Perf Timer ON!
+	# Open unified HUD & Widget Designer, open "+ WIDGETS" catalog, toggle all widgets ON!
 	game._open_gauge_editor(false)
 	for _i in 4: await process_frame
 	var ed := game.gauge_editor
@@ -193,12 +267,13 @@ func _run() -> void:
 	check(cat_btn != null, "'+ WIDGETS' catalog button present in Designer toolbar")
 	cat_btn.pressed.emit()
 	for _i in 2: await process_frame
-	for wid in ["tire_temp", "g_meter", "perf_timer", "drivetrain"]:
+	for wid in ["brake_temp", "tire_temp", "g_meter", "perf_timer", "drivetrain"]:
 		var tb := ed.find_child("Toggle_" + wid, true, false) as Button
 		check(tb != null, "Catalog toggle button exists for widget '%s'" % wid)
 		if tb != null:
 			tb.pressed.emit()
 	for _i in 4: await process_frame
+	check(game.show_brake_temp_widget and game.brake_temp_widget != null and game.brake_temp_widget.visible, "BrakeTempWidget turns ON live from Designer catalog")
 	check(game.show_tire_temp_widget and game.tire_temp_widget != null and game.tire_temp_widget.visible, "TireTempWidget turns ON live from Designer catalog")
 	check(game.show_g_meter_widget and game.g_meter_widget != null and game.g_meter_widget.visible, "GMeterWidget turns ON live from Designer catalog")
 	check(game.show_perf_timer_widget and game.perf_timer_widget != null and game.perf_timer_widget.visible, "PerfTimerWidget turns ON live from Designer catalog")
@@ -211,6 +286,15 @@ func _run() -> void:
 	done_btn.pressed.emit()
 	for _i in 4: await process_frame
 	check(game.gauge_editor == null and game.hud_root.visible, "Closing Designer opened from driving returns smoothly to HUD")
+
+	# Verify HUD toast sits in top-center and does NOT overlap left-side Brake/Tyre widgets!
+	game._show_hud_toast("ПРОКОЛ ШИНЫ! Колесо #3", 3.0)
+	for _i in 2: await process_frame
+	var toast_rect: Rect2 = game.hud_toast_panel.get_global_rect()
+	var brake_rect: Rect2 = game.brake_temp_widget.get_global_rect()
+	var tyre_rect: Rect2 = game.tire_temp_widget.get_global_rect()
+	check(absf(game._status_feed_box.anchor_left - 0.5) < 0.01 and not toast_rect.intersects(brake_rect) and not toast_rect.intersects(tyre_rect),
+		"Top-center HUD toast never overlaps Brake/Tyre widgets (toast=%s, brake=%s, tyre=%s)" % [str(toast_rect), str(brake_rect), str(tyre_rect)])
 
 	# ------------------------------------------------------------------
 	# 4. CLUTCH THERMAL OVERHEAT, SLIP, SMOKE, WATER QUENCH & WINTER COLD
@@ -309,5 +393,14 @@ func _run() -> void:
 	check(float(t_rst.get("brake_line_damage", 1.0)) < 0.01 and float(t_rst.get("brake_line_pressure", 0.0)) > 0.99,
 		"Vehicle reset repairs brake hydraulics completely (dmg=%.2f, press=%.2f)" % [float(t_rst.get("brake_line_damage", 1.0)), float(t_rst.get("brake_line_pressure", 0.0))])
 
+	# Restore original settings.cfg so test leaves zero side effects on user profile
+	if had_cfg:
+		var fw := FileAccess.open(Main.SETTINGS_CFG_PATH, FileAccess.WRITE)
+		if fw != null:
+			fw.store_string(prev_cfg)
+			fw.close()
+	else:
+		if FileAccess.file_exists(Main.SETTINGS_CFG_PATH):
+			DirAccess.remove_absolute(cfg_abs)
 	print("test_rixof_1_7_features: ", "FAILED %d" % failures if failures else "all passed")
 	quit(1 if failures else 0)

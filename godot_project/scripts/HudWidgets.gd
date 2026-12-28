@@ -280,8 +280,9 @@ class TyreTempWidget extends WidgetBase:
 		draw_line(Vector2(cx - 24, f_y), Vector2(cx + 24, f_y), track, 2.0, true)
 		draw_line(Vector2(cx - 24, r_y), Vector2(cx + 24, r_y), track, 2.0, true)
 		draw_line(Vector2(cx, f_y), Vector2(cx, r_y), track, 2.0, true)
-		draw_string(ui_f, Vector2(cx - 14.0, (f_y + r_y) * 0.5 + 3.0), "PSI", HORIZONTAL_ALIGNMENT_CENTER, 28, 7, Color(RixofUI.COL_TEXT_MUTED.r, RixofUI.COL_TEXT_MUTED.g, RixofUI.COL_TEXT_MUTED.b, 0.58))
+		draw_string(ui_f, Vector2(cx - 16.0, (f_y + r_y) * 0.5 + 3.0), "PSI", HORIZONTAL_ALIGNMENT_CENTER, 32, 8, Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.72))
 
+		var ui_b := RixofUI.ui_bold_font()
 		var pos4 := [
 			Vector2(cx - 32.0, f_y),
 			Vector2(cx + 32.0, f_y),
@@ -305,8 +306,11 @@ class TyreTempWidget extends WidgetBase:
 			var t_str := "—" if det else ("%d°" % roundi(tc))
 			var t_fs := 8 if (not det and roundi(tc) >= 100) else 9
 			draw_string(mono_b, Vector2(p.x - 22.0, p.y + 3.5), t_str, HORIZONTAL_ALIGNMENT_CENTER, 44, t_fs, RixofUI.COL_TEXT if not det else RixofUI.COL_TEXT_MUTED)
-			var p_str := "" if det else ("×" if flat else "%d" % roundi(psi))
-			draw_string(mono, Vector2(p.x - 22.0, p.y + 22.5), p_str, HORIZONTAL_ALIGNMENT_CENTER, 44, 8, RixofUI.COL_RED if flat else RixofUI.COL_TEXT_MUTED)
+			if not det:
+				if flat:
+					draw_string(ui_b, Vector2(p.x - 24.0, p.y + 22.5), Loc.t("FLAT", "ПРОК"), HORIZONTAL_ALIGNMENT_CENTER, 48, 8, RixofUI.COL_RED)
+				else:
+					draw_string(mono, Vector2(p.x - 22.0, p.y + 22.5), "%d" % roundi(psi), HORIZONTAL_ALIGNMENT_CENTER, 44, 8, RixofUI.COL_TEXT_MUTED)
 
 
 # ==============================================================================

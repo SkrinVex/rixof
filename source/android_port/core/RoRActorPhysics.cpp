@@ -2032,8 +2032,8 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             const float avgWhSpd = ar_wheels[i].wh_speed / static_cast<Real>(std::max(1, ar_wheels[i].wh_num_nodes));
             const float longSlip = std::fabs(std::fabs(avgWhSpd) - vel.length());
             const float slipSpd = std::max(slip.length(), longSlip);
-            if (slipSpd > 0.75f)
-                ar_wheels[i].wh_tyre_slip_acc += (slipSpd - 0.50f) * std::min(totalForceMag, 16000.0f) * m_step_dt;
+            if (slipSpd > 0.85f)
+                ar_wheels[i].wh_tyre_slip_acc += (slipSpd - 0.65f) * std::min(totalForceMag, 14000.0f) * m_step_dt;
             ar_wheels[i].debug_vel += vel / static_cast<float>(num_steps);
             ar_wheels[i].debug_slip += slip / static_cast<float>(num_steps);
             ar_wheels[i].debug_force += force / static_cast<float>(num_steps);

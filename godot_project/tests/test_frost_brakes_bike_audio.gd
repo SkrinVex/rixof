@@ -241,6 +241,8 @@ func _run() -> void:
 	game.selected_config_idx = bike_idx[1]
 	game._load_initial_vehicle()
 	sim.teleport_active_vehicle(Vector3(2048, 0.7, 2048), 0.0, true)
+	sim.set_gearbox_mode(0)
+	sim.set_clutch(0.0)
 	sim.set_ignition_contact(true)
 	sim.set_engine_running(true)
 	sim.set_parking_brake(false)
