@@ -5,6 +5,10 @@ extends Node3D
 const SMOKE_QUALITY_NAMES := ["OFF", "LOW", "MEDIUM", "HIGH", "ULTRA"]
 const SMOKE_ULTRA := 4
 const BLAST_SMOKE_MIN := 24
+const EXHAUST_TIPS := 4
+const OIL_SMOKE := Color(0.35, 0.47, 0.65)
+const EXHAUST_STEAM := Color(0.94, 0.96, 1.0)
+const PETROL_VAPOR := Color(0.76, 0.78, 0.82)
 const SKID_MAX_BY_Q := [0, 160, 360, 720]
 const SKID_LIFE_BY_Q := [0.0, 12.0, 24.0, 45.0]
 # Up to ~206 tyre puffs at 116/s with a mean lifetime of 1.775 s, plus exhaust.
@@ -42,6 +46,7 @@ var _particle_insts: Array[MultiMeshInstance3D] = []
 var _puffs: Array = []
 var _smoke_spawn_acc := 0.0
 var _exhaust_acc := 0.0
+var _oil_tint := OIL_SMOKE
 var _steam_acc := 0.0
 var _brake_fx_acc := 0.0
 var _cparticle_acc := {} # "actor:emitter" -> fractional puffs owed
@@ -110,6 +115,9 @@ func _make_batch(label: String, material: Material, with_custom: bool) -> Dictio
 	return {"batch": batch, "inst": inst}
 
 func _ready() -> void:
+	# MultiMesh COLOR is passed through to the unshaded puff shader.
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		_oil_tint = OIL_SMOKE.srgb_to_linear()
 	_track_material.shader = preload("res://assets/effects/skidmarks.gdshader")
 	for key in TREAD_TEXTURES:
 		_track_material.set_shader_parameter(key, load("res://assets/effects/%s.png" % TREAD_TEXTURES[key]))
@@ -243,6 +251,7 @@ func set_smoke_quality(q: int) -> void:
 	spray.set_quality(smoke_quality)
 	_road_acc = 0.0
 	_road_next = 0
+	_exhaust_acc = 0.0
 	_smoke_spawn_acc = 0.0
 	var cap: int = SMOKE_MAX_BY_Q[smoke_quality]
 	if _puffs.size() > cap: _puffs.resize(cap)
@@ -250,6 +259,8 @@ func set_smoke_quality(q: int) -> void:
 		var batch := _particles[bi]
 		# Explosion bursts and replay use the same batch even with tyre smoke off.
 		var slots := maxi(BLAST_SMOKE_MIN, cap) if bi == 0 else cap
+		if bi == 0 and cap > 0:
+			slots += EXHAUST_TIPS * 3 # short jets, separate from the travelling puff budget
 		if batch.instance_count != slots:
 			batch.instance_count = slots
 			batch.visible_instance_count = 0
@@ -291,6 +302,7 @@ func clear_all() -> void:
 	if _tracks: _tracks.visible_instance_count = 0
 	if _tracks_inst: _tracks_inst.visible = false
 	_puffs.clear()
+	_exhaust_acc = 0.0
 	_smoke_spawn_acc = 0.0
 	_road_acc = 0.0
 	_road_next = 0
@@ -487,12 +499,16 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 			_wheel_prev_pts.erase(k)
 
 	# Exhaust smoke puffs (diesel soot vs petrol vapor, scaled by RPM & throttle, OFF when smoke_quality == 0!)
+	var live_pipes: Array = []
 	if max_smoke > 0:
+		var active := sim_node.get_active_vehicle_index()
+		if active >= 0:
+			live_pipes = sim_node.get_exhaust_emitters_for(active)
 		_exhaust_acc = minf(_exhaust_acc + delta * (7.0 + float(_aux_quality) * 4.5), 4.0)
 		if _exhaust_acc >= 1.0:
 			_exhaust_acc -= 1.0
 			for ai in range(n_actors):
-				var emitters: Array = sim_node.get_exhaust_emitters_for(ai)
+				var emitters: Array = live_pipes if ai == active else sim_node.get_exhaust_emitters_for(ai)
 				for em in emitters:
 					var e_pos: Vector3 = em.get("pos", Vector3.ZERO)
 					var e_dir: Vector3 = (em.get("dir", Vector3.BACK) as Vector3).normalized()
@@ -516,19 +532,19 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 							continue
 						var c_col := Color(0.10, 0.10, 0.11, 1.0) if is_diesel else Color(0.70, 0.74, 0.80, 1.0)
 						var c_alpha := clampf((0.42 if is_diesel else 0.18) + cough * 0.46, 0.18, 0.88)
-						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + cough * 2.8) + Vector3(0.0, 0.55, 0.0), c_alpha, max_smoke, c_col, is_diesel)
+						_spawn_exhaust_puff(em, e_dir * (1.5 + cough * 2.8) + Vector3(0.0, 0.55, 0.0), c_alpha, max_smoke, c_col, is_diesel)
 						continue
 					# Diesel runaway: massive billowing black/blue-grey oil-smoke column + live licking flames shooting out of the exhaust stack!
 					# On mobile/low quality (_aux_quality <= 1), emit fewer overlapping sprites to protect GPU fill-rate.
 					if runaway:
 						var r_col := Color(0.04, 0.045, 0.06, 1.0).lerp(Color(0.24, 0.28, 0.36, 1.0), 0.28 + 0.22 * sin(_track_time * 9.0))
 						var r_vel := e_dir * (4.2 + runaway_int * 4.8) + Vector3(randf_range(-0.4, 0.4), 1.3 + runaway_int * 1.4, randf_range(-0.4, 0.4))
-						_spawn_exhaust_puff(e_pos, r_vel, clampf(0.78 + runaway_int * 0.20, 0.74, 0.98), max_smoke, r_col, true)
+						_spawn_exhaust_puff(em, r_vel, clampf(0.78 + runaway_int * 0.20, 0.74, 0.98), max_smoke, r_col, true)
 						if _aux_quality >= 2:
-							_spawn_exhaust_puff(e_pos + e_dir * 0.22, r_vel * 0.72 + Vector3(0.0, 1.2, 0.0), 0.84, max_smoke, Color(0.025, 0.025, 0.032, 1.0), true)
+							_spawn_exhaust_puff(em, r_vel * 0.72 + Vector3(0.0, 1.2, 0.0), 0.84, max_smoke, Color(0.025, 0.025, 0.032, 1.0), true, 0.22)
 						if exh_flame > 0.12:
 							# Focused, directional pressurized diesel exhaust flame jet anchored FLUSH at the pipe mouth along e_dir!
-							var car_v: Vector3 = sim_node.get_vehicle_velocity() if ai == sim_node.get_active_vehicle_index() else Vector3.ZERO
+							var car_v: Vector3 = em.velocity
 							_spawn_flame_puff(e_pos - e_dir * 0.04, car_v, clampf(0.62 + exh_flame * 0.35, 0.58, 0.96), 0.62 + exh_flame * 0.42, e_dir)
 							if _aux_quality >= 2 and randf() < 0.65:
 								_spawn_flame_puff(e_pos + e_dir * 0.04, car_v, clampf(0.46 + exh_flame * 0.36, 0.42, 0.84), 0.42 + exh_flame * 0.32, e_dir)
@@ -540,14 +556,14 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					if head_gasket > 0.18 and coolant_lvl > 0.02:
 						var hg_a := clampf(0.36 + head_gasket * 0.46 + thr * 0.18, 0.35, 0.92)
 						var hg_vel := e_dir * (2.2 + thr * 3.8 + rpm_r * 1.8) + Vector3(0.0, 0.75 + head_gasket * 0.65, 0.0)
-						_spawn_exhaust_puff(e_pos, hg_vel, hg_a, max_smoke, Color(0.94, 0.96, 1.0, 1.0), true)
+						_spawn_exhaust_puff(em, hg_vel, hg_a, max_smoke, EXHAUST_STEAM, true)
 						continue
 					# Worn piston rings / oil burning: distinct blue-grey oily exhaust smoke (heaviest on revs/load!)
-					if oil_burn > 0.18 and (thr > 0.12 or rpm_r > 0.28 or randf() < 0.55):
-						var ob_col := Color(0.42, 0.49, 0.62, 1.0).lerp(Color(0.18, 0.22, 0.28, 1.0), 0.45 if is_diesel else 0.0)
-						var ob_a := clampf(0.24 + oil_burn * 0.42 + thr * 0.26, 0.24, 0.88)
+					if oil_burn > 0.18:
+						var ob_col := _oil_smoke_color(is_diesel, thr)
+						var ob_a := clampf(0.18 + oil_burn * 0.37 + thr * 0.26, 0.24, 0.88)
 						var ob_vel := e_dir * (2.0 + thr * 4.0 + rpm_r * 2.0) + Vector3(0.0, 0.50 + oil_burn * 0.45, 0.0)
-						_spawn_exhaust_puff(e_pos, ob_vel, ob_a, max_smoke, ob_col, is_diesel or oil_burn > 0.55)
+						_spawn_exhaust_puff(em, ob_vel, ob_a, max_smoke, ob_col, is_diesel or oil_burn > 0.55)
 						continue
 					# Cold-air white condensation steam plumes (heaviest below 0 C and while block is warming up!)
 					var cold_air := clampf((8.0 - amb_t) / 28.0, 0.0, 1.0)
@@ -558,7 +574,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 						if is_diesel:
 							vapor_col = vapor_col.lerp(Color(0.14, 0.15, 0.17, 1.0), 0.58 + thr * 0.35)
 						var v_alpha := clampf(0.22 + cond_strength * 0.34 + thr * 0.22 + misfire * 0.18, 0.20, 0.74)
-						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + thr * 2.8 + rpm_r * 1.4) + Vector3(0.0, 0.45 + cond_strength * 0.45, 0.0), v_alpha, max_smoke, vapor_col, is_diesel)
+						_spawn_exhaust_puff(em, e_dir * (1.5 + thr * 2.8 + rpm_r * 1.4) + Vector3(0.0, 0.45 + cond_strength * 0.45, 0.0), v_alpha, max_smoke, vapor_col, is_diesel)
 						continue
 					if not is_diesel and thr < 0.25 and randf() > 0.35:
 						continue
@@ -568,15 +584,15 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 						var soot_col := Color(0.11, 0.11, 0.12, 1.0).lerp(Color(0.025, 0.025, 0.03, 1.0), load_f)
 						var alpha_base := clampf(0.46 + thr * 0.42 + rpm_r * 0.16, 0.44, 0.94)
 						var jet_vel := e_dir * (2.2 + thr * 4.4 + rpm_r * 2.4) + Vector3(0.0, 0.55 + thr * 0.65, 0.0)
-						_spawn_exhaust_puff(e_pos, jet_vel, alpha_base, max_smoke, soot_col, true)
+						_spawn_exhaust_puff(em, jet_vel, alpha_base, max_smoke, soot_col, true)
 						# Under load / throttle, emit a second thick billowing soot core for authentic heavy diesel plumes!
 						if thr > 0.35 or rpm_r > 0.55:
 							var plume_vel := e_dir * (1.4 + thr * 2.6) + Vector3(randf_range(-0.35, 0.35), 0.95 + thr * 0.75, randf_range(-0.35, 0.35))
-							_spawn_exhaust_puff(e_pos + e_dir * 0.12, plume_vel, clampf(alpha_base * 0.92, 0.48, 0.92), max_smoke, Color(0.02, 0.02, 0.025, 1.0), true)
+							_spawn_exhaust_puff(em, plume_vel, clampf(alpha_base * 0.92, 0.48, 0.92), max_smoke, Color(0.02, 0.02, 0.025, 1.0), true, 0.12)
 					else:
-						var petrol_col := Color(0.76, 0.78, 0.82, 1.0)
+						var petrol_col := PETROL_VAPOR
 						var alpha_base := 0.14 + thr * 0.24
-						_spawn_exhaust_puff(e_pos, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, petrol_col, false)
+						_spawn_exhaust_puff(em, e_dir * (1.8 + thr * 3.8 + rpm_r * 2.0), alpha_base, max_smoke, petrol_col, false)
 
 		# Mod 'particles' emitters (upstream custom particles, toggled by the player)
 		_update_custom_particles(sim_node, n_actors, delta, max_smoke)
@@ -739,7 +755,7 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 	_update_flames(delta, max_fire_int, fire_light_pos)
 	_update_coolant_drops(delta)
 	_update_clods(delta, sim_node)
-	_update_smoke_puffs(delta)
+	_update_smoke_puffs(delta, live_pipes)
 	_update_sparks(delta)
 	_update_debris(delta, sim_node)
 
@@ -1049,9 +1065,52 @@ func _spawn_steam_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: i
 	}
 	_push_puff(puff, cap)
 
-func _update_smoke_puffs(delta: float) -> void:
+func _oil_smoke_color(diesel: bool, throttle: float) -> Color:
+	# Soot darkens the oil plume under load, but the blue tint remains.
+	return _oil_tint.darkened(0.15 + 0.25 * throttle) if diesel else _oil_tint
+
+
+# Keep the first few cm of flow attached between emission ticks (up to 1.7 m
+# of travel at 72 km/h). Use the same smoke draw call and no per-frame events.
+func _draw_exhaust_tips(pipes: Array, facing: Basis, index: int) -> int:
+	var batch := _particles[0]
+	for i in mini(EXHAUST_TIPS, pipes.size()):
+		var em: Dictionary = pipes[i]
+		if em.cranking or index + 3 > batch.instance_count:
+			continue
+		var thr: float = em.throttle
+		var tint := PETROL_VAPOR
+		var density := 0.13 + 0.18 * thr
+		if em.runaway:
+			tint = Color(0.04, 0.045, 0.06)
+			density = 0.87
+		elif em.head_gasket > 0.18 and em.coolant_level > 0.02:
+			tint = EXHAUST_STEAM
+			density = 0.74
+		elif em.oil_burn > 0.18:
+			tint = _oil_smoke_color(em.is_diesel, thr)
+			density = 0.26 + 0.43 * em.oil_burn + 0.15 * thr
+		elif em.is_diesel:
+			tint = Color(0.08, 0.08, 0.09)
+			density = 0.42 + 0.37 * thr
+		elif em.ambient_temp_c < 0.0:
+			tint = EXHAUST_STEAM
+			density += 0.16
+		var axis: Vector3 = em.dir
+		for j in 3:
+			var width := 0.11 + 0.081 * j
+			var center: Vector3 = em.pos + axis * (0.014 + 0.047 * j * j)
+			tint.a = density * (0.96 - 0.25 * j)
+			batch.set_instance_transform(index, Transform3D(facing.scaled(Vector3.ONE * width), center))
+			batch.set_instance_color(index, tint)
+			index += 1
+	return index
+
+
+func _update_smoke_puffs(delta: float, live_pipes: Array = []) -> void:
 	if _particles.is_empty():
 		return
+	var decay := exp(-5.0 * delta)
 	var i := _puffs.size() - 1
 	while i >= 0:
 		var p: Dictionary = _puffs[i]
@@ -1060,6 +1119,11 @@ func _update_smoke_puffs(delta: float) -> void:
 			_puffs.remove_at(i)
 		else:
 			var vel: Vector3 = p["vel"]
+			if p.has("carry") and p.age > delta:
+				# Exhaust starts at the speed of its own mount, then mixes with still air.
+				var carry: Vector3 = p.carry
+				p.pos += carry * ((1.0 - decay) / 5.0)
+				p.carry = carry * decay
 			if p.has("force"):
 				# Mod 'particles' puff: Ogre LinearForce + ColourFader semantics
 				vel += (p["force"] as Vector3) * delta
@@ -1086,12 +1150,15 @@ func _update_smoke_puffs(delta: float) -> void:
 		var kind := int(puff.kind)
 		var t := float(puff.age) / float(puff.max_age)
 		var col: Color = puff.col
-		col.a = float(puff.alpha) * clampf(t / 0.10, 0, 1) * pow(1.0 - t, 1.15)
+		var fade_in := 1.0 if puff.has("carry") else clampf(t / 0.10, 0, 1)
+		col.a = float(puff.alpha) * fade_in * pow(1.0 - t, 1.15)
 		var basis := facing * Basis(Vector3.BACK, float(puff.rot))
 		basis = basis.scaled(Vector3.ONE * float(puff.size))
 		_particles[kind].set_instance_transform(counts[kind], Transform3D(basis, puff.pos))
 		_particles[kind].set_instance_color(counts[kind], col)
 		counts[kind] += 1
+	if not live_pipes.is_empty():
+		counts[0] = _draw_exhaust_tips(live_pipes, facing, counts[0])
 	for kind in range(2):
 		_particles[kind].visible_instance_count = counts[kind]
 		if kind < _particle_insts.size() and _particle_insts[kind]:
@@ -1155,15 +1222,16 @@ func _spawn_custom_puff(em: Dictionary, tpl: Dictionary, e: Dictionary, cap: int
 	}
 	_push_puff(puff, cap)
 
-func _spawn_exhaust_puff(pos: Vector3, emit_vel: Vector3, intensity: float, cap: int, base_col: Color, is_diesel: bool) -> void:
+func _spawn_exhaust_puff(em: Dictionary, emit_vel: Vector3, intensity: float, cap: int, base_col: Color, is_diesel: bool, offset := 0.0) -> void:
 	if cap <= 0:
 		return
 	var puff := {
 		"kind": 0,
 		"is_exhaust": true,
-		"pos": pos + Vector3(randf_range(-0.04, 0.04), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04)),
-		"vel": emit_vel + Vector3(randf_range(-0.35, 0.35), randf_range(0.55, 1.25), randf_range(-0.35, 0.35)),
-		"size": randf_range(0.30, 0.52) if is_diesel else randf_range(0.16, 0.28),
+		"pos": em.pos + em.dir * offset,
+		"carry": em.velocity,
+		"vel": emit_vel + Vector3(randf_range(-0.15, 0.15), randf_range(0.05, 0.25), randf_range(-0.15, 0.15)),
+		"size": randf_range(0.22, 0.32) if is_diesel else randf_range(0.13, 0.20),
 		"grow": randf_range(1.45, 2.35) if is_diesel else randf_range(0.65, 1.05),
 		"rot": randf_range(0.0, TAU),
 		"rot_v": randf_range(-1.4, 1.4),

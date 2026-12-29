@@ -2538,9 +2538,7 @@ w1(88 86), w2(80 82), d(l)
 fusedrag
 34, 38, autocalc, 0.3179
 
-;rixof_exhaust 2.045 0.246 0.468
 exhausts
-; emitterNode (141 = exact rear-left tailpipe exit), directionNode (140 = muffler inlet -> sprays backward along +X!)
 133, 132, 1.0, kurogane_f82_exhaust
 
 cameras

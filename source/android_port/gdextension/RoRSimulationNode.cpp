@@ -22,6 +22,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -8528,7 +8529,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     const double ambTempC = static_cast<double>(a->ar_ambient_temp_c);
     const double cough = static_cast<double>(a->ar_engine->getCrankCough());
     const double misfire = static_cast<double>(a->ar_engine->getColdMisfire());
-    const double oilBurn = static_cast<double>(a->ar_oil_burn_wear);
+    const double oilBurn = a->ar_oil_level > 0.f ? a->ar_oil_burn_wear : 0.0;
     const double headGasket = static_cast<double>(a->ar_head_gasket_dmg);
     const double coolantLvl = static_cast<double>(a->ar_coolant_level);
     const bool runaway = a->ar_diesel_runaway;
@@ -8539,12 +8540,13 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     // Authentic upstream RoR (GfxActor.cpp:2058-2075): emit exhaust smoke strictly from
     // vehicle-defined `exhausts` section entries and legacy `nodes` 'x'/'y' exhaust flags.
     // Vehicles without any exhaust definition emit zero fake center-bumper smoke!
-    const auto emit = [&](const Ogre::Vector3& pos, const Ogre::Vector3& dir) {
+    const auto emit = [&](const Ogre::Vector3& pos, const Ogre::Vector3& dir, int mount) {
         // Never emit dry exhaust smoke/flames from submerged tailpipes underwater
         if (a->GetWaterDepthAt(pos) > 0.05f) return;
         Dictionary d;
         d["pos"] = gv(pos);
         d["dir"] = gv(dir);
+        d["velocity"] = gv(a->ar_nodes[mount].Velocity);
         d["rpm_ratio"] = std::clamp(rpm / maxRpm, 0.0, 1.0);
         d["throttle"] = throttle;
         d["is_diesel"] = isDiesel;
@@ -8565,7 +8567,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     {
         const auto t = RoR::ComputeOccupantTransform(*a);
         for (const auto& e : a->ar_exhaust_points)
-            emit(a->ar_nodes[e.node].AbsPosition + t.x * e.offset.x + t.y * e.offset.y + t.z * e.offset.z, -a->GetDirection());
+            emit(a->ar_nodes[e.node].AbsPosition + t.x * e.offset.x + t.y * e.offset.y + t.z * e.offset.z, -a->GetDirection(), e.node);
         return out;
     }
     for (const auto& ex : a->ar_exhausts)
@@ -8577,7 +8579,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
         Ogre::Vector3 dir = pos - a->ar_nodes[ex.directionNode].AbsPosition;
         if (dir.squaredLength() < 1e-6f) dir = -a->GetDirection();
         else dir.normalise();
-        emit(pos, dir);
+        emit(pos, dir, ex.emitterNode);
     }
     return out;
 }
@@ -9477,14 +9479,23 @@ void RoRSimulationNode::set_exhaust_points_for(int actor_idx, const PackedVector
     for (int i = 0; i < points.size() && i < 16; ++i)
     {
         const Ogre::Vector3 p(points[i].x, points[i].y, points[i].z);
-        // Rides on the nearest node of the body, so it goes with a bent bumper. Wheels turn: not on them.
+        // Prefer a node at the fitted outlet. On sparse frames the nearest body
+        // node can be on a moving door (Furgon III). Keep the offset on the
+        // truck's own exhaust mount in that case, even after a crash.
         RoR::Actor::ExhaustPoint e;
-        float best = 1e9f;
+        float best = std::numeric_limits<float>::max();
+        for (const auto& ex : a->ar_exhausts)
+        {
+            if (ex.emitterNode < 0 || ex.emitterNode >= a->ar_num_nodes) continue;
+            const float d = p.squaredDistance(a->ar_initial_node_positions[ex.emitterNode]);
+            if (d < best) { best = d; e.node = ex.emitterNode; }
+        }
+        const float maxLocalDistSq = best > 1.0f ? best : 0.10f * 0.10f;
         for (int n = 0; n < a->ar_num_nodes; ++n)
         {
-            if (a->ar_nodes[n].nd_tyre_node || a->ar_nodes[n].nd_rim_node) continue;
+            if (a->ar_nodes[n].nd_tyre_node || a->ar_nodes[n].nd_rim_node || a->ar_nodes[n].nd_cinecam_node) continue;
             const float d = p.squaredDistance(a->ar_initial_node_positions[n]);
-            if (d < best) { best = d; e.node = n; }
+            if (d < best && d < maxLocalDistSq) { best = d; e.node = n; }
         }
         e.offset = p - a->ar_initial_node_positions[e.node];
         a->ar_exhaust_points.push_back(e);

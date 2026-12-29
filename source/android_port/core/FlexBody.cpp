@@ -852,9 +852,14 @@ void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, 
     const size_t nodeCount = m_smooth_nodes.size(), vcount = m_smooth_binds.size();
     struct Frame { float m[12]; float strain, squeeze, damaged; };
     std::vector<Frame> frames(nodeCount);
+    // A tear requires at least 34 cm of extra separation. With all nodes
+    // within 16 cm of rest in this part's frame, the triangle inequality
+    // bounds every increase by 32 cm. Skip the per-vertex distance tests.
+    bool checkTears = false;
     for (size_t k = 0; k < nodeCount; ++k)
     {
         const SmoothNode& sn = m_smooth_nodes[k];
+        checkTears |= sn.pos.squaredDistance(sn.rest) > 0.16f * 0.16f;
         const Vector3 cx = sn.turn * Vector3::UNIT_X, cy = sn.turn * Vector3::UNIT_Y, cz = sn.turn * Vector3::UNIT_Z;
         const Vector3 t = sn.pos - (cx * sn.rest.x + cy * sn.rest.y + cz * sn.rest.z);
         frames[k] = {{cx.x, cx.y, cx.z, cy.x, cy.y, cy.z, cz.x, cz.y, cz.z, t.x, t.y, t.z}, sn.strain, sn.squeeze, sn.damaged};
@@ -868,17 +873,20 @@ void FlexBodyInstance::ComputeSmooth(const Actor& actor, const Vector3& origin, 
         // Detect if active bound nodes separated far beyond rest spacing (e.g. exploded/disassembled panels)
         bool tornVert = false;
         const int primarySlot = b.slot[0];
-        const SmoothNode& sn0 = m_smooth_nodes[primarySlot];
-        for (int j = 1; j < SmoothBind::MAX_NODES; ++j)
+        if (checkTears)
         {
-            if (b.weight[j] <= 0.05f) continue;
-            const SmoothNode& snj = m_smooth_nodes[b.slot[j]];
-            const float restPair = sn0.rest.distance(snj.rest);
-            const float tornLim = std::max(restPair * 2.10f, restPair + 0.34f);
-            if (sn0.pos.squaredDistance(snj.pos) > tornLim * tornLim)
+            const SmoothNode& sn0 = m_smooth_nodes[primarySlot];
+            for (int j = 1; j < SmoothBind::MAX_NODES; ++j)
             {
-                tornVert = true;
-                break;
+                if (b.weight[j] <= 0.05f) break; // InitSmooth orders weights from largest to smallest
+                const SmoothNode& snj = m_smooth_nodes[b.slot[j]];
+                const float restPair = sn0.rest.distance(snj.rest);
+                const float tornLim = std::max(restPair * 2.10f, restPair + 0.34f);
+                if (sn0.pos.squaredDistance(snj.pos) > tornLim * tornLim)
+                {
+                    tornVert = true;
+                    break;
+                }
             }
         }
         float m[12] = {};
