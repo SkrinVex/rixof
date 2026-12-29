@@ -21,6 +21,7 @@ The extensions are available in Rixof 1.5.4 and later, those of the windscreen i
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
+| [`;rixof_open_cockpit`](#open-cockpit) | open-air cockpit acoustics and camera (no cabin muffling or side window) |
 | [`;rixof_brakes`](#glowing-brake-discs) | glowing brake discs or drums and optional calipers on any wheel |
 | [`;rixof_gauge_panel`](#instrument-panel) | an instrument panel with working lamps, a gear display and a trip counter |
 | [`;rixof_slot`, `;rixof_part`, `;rixof_fitted`](#exchangeable-parts) | bumpers, wheels, spoilers and liveries the player can swap |
@@ -297,6 +298,22 @@ degrees of its front wheel, which nobody sees. Only the picture changes, not the
   tyre tips over its edge more easily.
 - Put most of the mass at the height of the rider's hips. A bike with all its mass at the bottom leans slowly.
 - Remove side wheels and the beams that carried them.
+- Open-air cockpit acoustics and camera (`;rixof_open_cockpit`) are enabled automatically for `;rixof_bike` vehicles.
+
+## Open cockpit
+
+```
+;rixof_open_cockpit [1|0]
+```
+
+Marks the vehicle as having an open-air cockpit without enabling two-wheel motorcycle lean physics. Useful for motorcycles
+without `;rixof_bike`, ATVs, buggies, karts, convertibles, open tractors, and boats.
+
+- Engine and exhaust audio stay full-volume and unmuffled when looking forward in first-person view (no sudden loudness jump when looking back).
+- Disables leaning out of an imaginary side window when turning the camera backward.
+- Allows symmetric head rotation left and right (`±163°`) and enables open-air first-person camera dynamics.
+- Skips enclosed-cabin winter windscreen frost simulation.
+- Enabled automatically when `;rixof_bike` is present; write `;rixof_open_cockpit 0` only if an enclosed cabin motorcycle/trike explicitly needs closed-cabin acoustics.
 
 ## Body zones
 

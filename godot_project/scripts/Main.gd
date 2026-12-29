@@ -1884,6 +1884,8 @@ func _in_cabin_view() -> bool:
 func _is_open_cockpit_actor(ai: int) -> bool:
 	if sim_node == null or ai < 0:
 		return false
+	if sim_node.has_method("is_open_cockpit_for"):
+		return sim_node.is_open_cockpit_for(ai)
 	return sim_node.is_bike_for(ai)
 
 func _update_vehicle_lod_visibility() -> void:

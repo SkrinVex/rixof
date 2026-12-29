@@ -424,6 +424,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_radiator_steam_for", "actor_idx"), &RoRSimulationNode::get_radiator_steam_for);
     ClassDB::bind_method(D_METHOD("get_brake_fx_for", "actor_idx"), &RoRSimulationNode::get_brake_fx_for);
     ClassDB::bind_method(D_METHOD("is_bike_for", "actor_idx"), &RoRSimulationNode::is_bike_for);
+    ClassDB::bind_method(D_METHOD("is_open_cockpit_for", "actor_idx"), &RoRSimulationNode::is_open_cockpit_for);
     ClassDB::bind_method(D_METHOD("get_engine_temp_c_for", "actor_idx"), &RoRSimulationNode::get_engine_temp_c_for);
     ClassDB::bind_method(D_METHOD("is_engine_running_for", "actor_idx"), &RoRSimulationNode::is_engine_running_for);
     ClassDB::bind_method(D_METHOD("get_fluid_leaks_for", "actor_idx"), &RoRSimulationNode::get_fluid_leaks_for);
@@ -9765,6 +9766,12 @@ bool RoRSimulationNode::is_bike_for(int actor_idx) const
     sync_step();
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     return a && a->GetBike().on;
+}
+
+bool RoRSimulationNode::is_open_cockpit_for(int actor_idx) const
+{
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    return a && a->IsOpenCockpit();
 }
 
 double RoRSimulationNode::get_engine_temp_c_for(int actor_idx) const

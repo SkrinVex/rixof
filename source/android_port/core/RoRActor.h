@@ -204,6 +204,7 @@ public:
         bool shown = false;
     };
     const BikeState& GetBike() const { return m_bike; }
+    bool IsOpenCockpit() const { return ar_open_cockpit; }
     // A leaning bike turns on a few degrees of its front wheel, too few to be seen. While this lives the bars, the fork and the
     // front wheel stand turned further, by a share of the lean: for the drawing only, the physics never sees it. It follows
     // from the pose alone, so the replay shows the same.
@@ -811,6 +812,7 @@ public:
     bool                       ar_windy = false;                       // wind blows and it stands or drives in it
     Ogre::Vector3              ar_wind_push = Ogre::Vector3::ZERO;     // N per node, on top of the drag of its own speed
     Ogre::Vector3              ar_body_size = Ogre::Vector3::ZERO;     // length, height, width; 0 = not measured yet
+    bool                       ar_open_cockpit = false;                // true for motorcycles (;rixof_bike) & open-top vehicles (;rixof_open_cockpit)
     float                      ar_open_sky = 1.f;                      // 0 = under a roof: no rain, hardly any wind
     bool                       ar_minimass_skip_loaded_nodes = false;
     float                      ar_dry_mass = 1000.0f;

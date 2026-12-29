@@ -295,7 +295,7 @@ func _init(m: Node) -> void:
 ## Winter glass frost & cabin heater defrost (0 overhead above 0 C).
 func _update_frost(i: int, slot: Dictionary, s: Dictionary, dt: float) -> Vector2:
 	var sim = main.sim_node
-	if sim.is_bike_for(i):
+	if (sim.is_open_cockpit_for(i) if sim.has_method("is_open_cockpit_for") else sim.is_bike_for(i)):
 		return Vector2.ZERO
 	var id: int = slot.root.get_instance_id()
 	var amb_c: float = float(sim.get_ambient_temp_c())

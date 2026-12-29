@@ -791,6 +791,7 @@ bool Actor::LoadFromTruckText(
     std::string currentBlockKw;
     float bikeLean = 0.0f;
     int bikeHead[2] = {-1, -1};
+    int openCockpitOverride = -1; // -1 = auto (true if ;rixof_bike), 0 = force closed, 1 = force open
 
     std::istringstream iss(pre.text);
     std::string rawLine;
@@ -885,6 +886,25 @@ bool Actor::LoadFromTruckText(
             args >> lean >> bikeHead[0] >> bikeHead[1];
             if (!args) bikeHead[0] = bikeHead[1] = -1;
             bikeLean = ParseFloat(lean, 45.0f);
+            continue;
+        }
+        // Rixof extension: open-air cockpit (unmuffled audio, no side-window lean, symmetric head look).
+        // Enabled automatically for ;rixof_bike; can also be set on any ATV, buggy, kart, convertible, boat or bike mod.
+        //   ;rixof_open_cockpit [1|0|on|off|true|false]
+        static const std::string OPEN_COCKPIT = ";rixof_open_cockpit";
+        if (rawLine.size() >= OPEN_COCKPIT.size() &&
+            std::equal(OPEN_COCKPIT.begin(), OPEN_COCKPIT.end(), rawLine.begin(),
+                       [](char a, char b) { return a == static_cast<char>(std::tolower(static_cast<unsigned char>(b))); }) &&
+            (rawLine.size() == OPEN_COCKPIT.size() || std::isspace(static_cast<unsigned char>(rawLine[OPEN_COCKPIT.size()]))))
+        {
+            std::istringstream args(rawLine.substr(OPEN_COCKPIT.size()));
+            std::string flag;
+            args >> flag;
+            for (auto& ch : flag) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (flag == "0" || flag == "false" || flag == "off" || flag == "no")
+                openCockpitOverride = 0;
+            else
+                openCockpitOverride = 1;
             continue;
         }
         // Rixof extension: explicit glowing brake discs/drums on any wheel, motorcycle, or mod.
@@ -4318,6 +4338,7 @@ bool Actor::LoadFromTruckText(
     ValidateOccupantNodes(ar_occupants, ar_num_nodes);
     FinalizeTruckMetadata(numCollisionBoxes);
     if (bikeLean > 0.0f) SetupBike(bikeLean, bikeHead[0], bikeHead[1]);
+    ar_open_cockpit = (openCockpitOverride >= 0) ? (openCockpitOverride != 0) : m_bike.on;
     return true;
 }
 
