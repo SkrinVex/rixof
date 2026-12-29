@@ -993,6 +993,31 @@ bool RoRWorld::RemoveVehicleAt(int actorIdx)
         if (m_node_grab.actorIdx == actorIdx) ClearNodeGrab();
         else if (m_node_grab.actorIdx > actorIdx) m_node_grab.actorIdx--;
     }
+    // Prune and shift queued traffic wake events & pending net impacts so indices never go stale.
+    {
+        std::lock_guard<std::mutex> lk(m_traffic_mutex);
+        std::vector<int> keptWakes;
+        keptWakes.reserve(m_traffic_wake_events.size());
+        for (int wid : m_traffic_wake_events)
+        {
+            if (wid == actorIdx) continue;
+            keptWakes.push_back(wid > actorIdx ? (wid - 1) : wid);
+        }
+        m_traffic_wake_events.swap(keptWakes);
+    }
+    if (!m_pending_net_impacts.empty())
+    {
+        std::vector<PendingNetImpact> keptImp;
+        keptImp.reserve(m_pending_net_impacts.size());
+        for (auto ev : m_pending_net_impacts)
+        {
+            if (ev.sourceActorIdx == actorIdx || ev.targetActorIdx == actorIdx) continue;
+            if (ev.sourceActorIdx > actorIdx) ev.sourceActorIdx--;
+            if (ev.targetActorIdx > actorIdx) ev.targetActorIdx--;
+            keptImp.push_back(ev);
+        }
+        m_pending_net_impacts.swap(keptImp);
+    }
     m_actors.erase(m_actors.begin() + actorIdx);
     m_actor_spawn_positions.erase(m_actor_spawn_positions.begin() + actorIdx);
     if (actorIdx < static_cast<int>(m_actor_spawn_rotations.size()))
@@ -3181,6 +3206,12 @@ void RoRWorld::RunSubsteps(int numSteps)
             {
                 if (m_actors[i]->m_traffic_ghost || m_actors[j]->m_traffic_ghost)
                     continue;
+                // Kinematic traffic cars never collide with each other (TrafficManager keeps headway).
+                // Never merge them into one physics component, or 24 dense cars stall the solver!
+                if (m_actors[i]->m_traffic && m_actors[j]->m_traffic &&
+                    m_actors[i]->ar_state == ActorState::NETWORKED_OK &&
+                    m_actors[j]->ar_state == ActorState::NETWORKED_OK)
+                    continue;
                 const float pad = (actorSpeed[i] + actorSpeed[j]) * batchTime + 0.35f;
                 const Vector3 bMin = m_actors[j]->ar_bounding_box.getMinimum();
                 const Vector3 bMax = m_actors[j]->ar_bounding_box.getMaximum();
@@ -3324,6 +3355,10 @@ void RoRWorld::RunSubsteps(int numSteps)
                         if (!a.ar_bounding_box.intersects(b.ar_bounding_box))
                             continue;
                         if (a.m_traffic_ghost || b.m_traffic_ghost)
+                            continue;
+                        if (a.m_traffic && b.m_traffic &&
+                            a.ar_state == ActorState::NETWORKED_OK &&
+                            b.ar_state == ActorState::NETWORKED_OK)
                             continue;
                         // Upstream `collisionboxes`: when defined, only the listed node groups' boxes can start a contact pair
                         if ((a.HasCollisionBoxes() || b.HasCollisionBoxes()) && !Actor::CheckCollAabbIntersect(a, b))

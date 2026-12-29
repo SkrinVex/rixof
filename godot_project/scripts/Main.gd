@@ -1822,6 +1822,8 @@ func _update_vehicle_lod_visibility() -> void:
 	dash_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_dash else SubViewport.UPDATE_DISABLED
 	for i in range(vehicle_slots.size()):
 		var s: Dictionary = vehicle_slots[i]
+		if s.has("proxy_parts"):
+			continue
 		_vehicle_visuals.order_draws(s, in_cockpit and i == active_idx)
 		var show_skin := not (overlay_mode == 4 and i == active_idx)
 		var show_cabin := (i == active_idx) and (in_cockpit or camera_mode == View.FREE or is_walking or gfx_preset >= 2)

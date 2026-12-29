@@ -172,8 +172,8 @@ func setup(m: Node, t: Node) -> void:
 		refresh())
 	vb.add_child(_btn_simplified)
 	var simp_hint := _label(Loc.t(
-		"Strips interiors, tints windows, uses lightweight highway LODs and unlocks up to 24 cars. Full crash damage stays intact.",
-		"Убирает салон, тонирует стёкла, включает лёгкие LOD-модели и открывает до 24 машин на трассе. Физика повреждений сохраняется."), 11, Color(0.62, 0.68, 0.76))
+		"Official vehicles only. Strips interiors, tints windows, uses lightweight highway LODs and unlocks up to 24 cars. Full crash damage stays intact.",
+		"Только для официальных автомобилей. Убирает салон, тонирует стёкла, включает лёгкие LOD-модели и открывает до 24 машин на трассе. Физика повреждений сохраняется."), 11, Color(0.62, 0.68, 0.76))
 	simp_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	simp_hint.custom_minimum_size.x = 360
 	vb.add_child(simp_hint)
@@ -255,8 +255,10 @@ func refresh() -> void:
 	if _btn_simplified != null:
 		_btn_simplified.text = Loc.t("SIMPLIFIED TRAFFIC: ", "УПРОЩЁННЫЙ ТРАФИК: ") + (Loc.t("ON", "ВКЛ") if traffic.simplified else Loc.t("OFF", "ВЫКЛ"))
 		_tint(_btn_simplified, traffic.simplified)
-	_btn_mods.text = Loc.t("CARS FROM MODS: ", "МАШИНЫ ИЗ МОДОВ: ") + (Loc.t("YES", "ДА") if traffic.use_mods else Loc.t("NO", "НЕТ"))
-	_tint(_btn_mods, traffic.use_mods)
+	_btn_mods.disabled = traffic.simplified
+	_btn_mods.text = (Loc.t("CARS FROM MODS: OFFICIAL ONLY", "МАШИНЫ ИЗ МОДОВ: ТОЛЬКО ОФИЦ.") if traffic.simplified
+		else Loc.t("CARS FROM MODS: ", "МАШИНЫ ИЗ МОДОВ: ") + (Loc.t("YES", "ДА") if traffic.use_mods else Loc.t("NO", "НЕТ")))
+	_tint(_btn_mods, traffic.use_mods and not traffic.simplified)
 	_btn_lights.text = Loc.t("HEADLIGHTS AT NIGHT: ", "ФАРЫ В ТЕМНОТЕ: ") + (Loc.t("ON", "ВКЛ") if traffic.headlights else Loc.t("OFF", "ВЫКЛ"))
 	_tint(_btn_lights, traffic.headlights)
 	_sl_density.max_value = traffic.max_cars()

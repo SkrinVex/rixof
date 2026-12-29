@@ -126,6 +126,15 @@ bool Actor::CaptureTrafficShape()
             addNode(wh.wh_nodes[j]);
         for (int j = 0; j < wh.wh_num_rim_nodes; ++j)
             addNode(wh.wh_rim_nodes[j]);
+        auto addAxisCandidate = [&](const node_t* n) {
+            if (!n) return;
+            const int idx = static_cast<int>(n - ar_nodes);
+            if (idx < 0 || idx >= ar_num_nodes || sh.isWheelNode[idx]) return;
+            tw.axisNodes.push_back(idx);
+            tw.axisRel.push_back(sh.local[idx] - tw.center);
+        };
+        addAxisCandidate(wh.wh_axis_node_0);
+        addAxisCandidate(wh.wh_axis_node_1);
         minZ = std::min(minZ, tw.center.z);
         maxZ = std::max(maxZ, tw.center.z);
         minX = std::min(minX, tw.center.x);
@@ -142,7 +151,29 @@ bool Actor::CaptureTrafficShape()
         sh.wheelbase = sh.halfWheelbase * 2.0f;
         // Steering wheels: the front axle only (rear wheels of long trucks stay straight).
         for (auto& tw : sh.wheels)
+        {
             tw.front = tw.center.z > maxZ - 0.35f && maxZ - minZ > 0.5f;
+            if (tw.front)
+            {
+                std::vector<int> keptNodes;
+                std::vector<Vector3> keptRel;
+                for (size_t k = 0; k < tw.axisNodes.size(); ++k)
+                {
+                    const int idx = tw.axisNodes[k];
+                    if (sh.isWheelNode[idx]) continue;
+                    sh.isWheelNode[idx] = 1;
+                    keptNodes.push_back(idx);
+                    keptRel.push_back(tw.axisRel[k]);
+                }
+                tw.axisNodes.swap(keptNodes);
+                tw.axisRel.swap(keptRel);
+            }
+            else
+            {
+                tw.axisNodes.clear();
+                tw.axisRel.clear();
+            }
+        }
     }
     else
     {
@@ -195,6 +226,18 @@ void Actor::ApplyTrafficPose(const Vector3& origin, const Vector3& right, const 
             nd.AbsPosition = centerW + rw;
             nd.RelPosition = nd.AbsPosition - ar_origin;
             nd.Velocity = vel + omegaW.crossProduct(rw);
+            nd.Forces = Vector3::ZERO;
+            bmin.makeFloor(nd.AbsPosition);
+            bmax.makeCeil(nd.AbsPosition);
+        }
+        // Front hub/axis nodes steer with the tyre (without spinning) so rims stay aligned with tyres!
+        for (size_t j = 0; j < tw.axisNodes.size(); ++j)
+        {
+            const Vector3 r = (steer != 0.0f) ? rotate_about(tw.axisRel[j], upL, steer) : tw.axisRel[j];
+            node_t& nd = ar_nodes[tw.axisNodes[j]];
+            nd.AbsPosition = centerW + dirWorld(r);
+            nd.RelPosition = nd.AbsPosition - ar_origin;
+            nd.Velocity = vel;
             nd.Forces = Vector3::ZERO;
             bmin.makeFloor(nd.AbsPosition);
             bmax.makeCeil(nd.AbsPosition);
@@ -528,6 +571,15 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
                           i > 0 ? dist[idx(i - 1, j + 1)] + 4 : 3});
         }
 
+    // 4b. Reject wide concrete plazas / parking aprons (half-width > 11m -> width > 22m)
+    //     so AUTO traffic stays on actual roads instead of wandering across giant slabs.
+    {
+        const int plazaThresh = static_cast<int>(std::ceil((11.0f / cell) * 3.0f));
+        for (int k = 0; k < N * N; ++k)
+            if (dist[k] > plazaThresh)
+                road[k] = 0;
+    }
+
     // 5. Zhang-Suen thinning to one-cell centre lines.
     std::vector<uint8_t> sk = road;
     for (int j = 0; j < N; ++j) { sk[idx(0, j)] = 0; sk[idx(N - 1, j)] = 0; }
@@ -686,13 +738,22 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
             kindSum += cls[c];
         }
         raw.push_back(nodePos[ch.b]);
-        // Moving average keeps the ends on their nodes.
+        // Moving average keeps the ends on their nodes; pull back any smoothed point that leaves road cells
+        // so sharp mountain hairpins never cut across hillsides or ditches.
         std::vector<Vector3> sm = raw;
         for (int it = 0; it < 3; ++it)
         {
             std::vector<Vector3> nx = sm;
             for (size_t t = 1; t + 1 < sm.size(); ++t)
-                nx[t] = (sm[t - 1] + sm[t] * 2.0f + sm[t + 1]) * 0.25f;
+            {
+                Vector3 cand = (sm[t - 1] + sm[t] * 2.0f + sm[t + 1]) * 0.25f;
+                const int ci = static_cast<int>(std::floor((cand.x - x0) / cell));
+                const int cj = static_cast<int>(std::floor((cand.z - z0) / cell));
+                if (ci >= 0 && cj >= 0 && ci < N && cj < N && road[idx(ci, cj)])
+                    nx[t] = cand;
+                else
+                    nx[t] = (sm[t] + raw[t]) * 0.5f;
+            }
             sm.swap(nx);
         }
         // Resample ~4 m.
@@ -727,7 +788,10 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
         if (!widths.empty())
         {
             std::nth_element(widths.begin(), widths.begin() + widths.size() / 2, widths.end());
-            rd.width = std::clamp(widths[widths.size() / 2], 3.0f, 24.0f);
+            const float medW = widths[widths.size() / 2];
+            if (medW > 20.0f)
+                continue;
+            rd.width = std::clamp(medW, 3.0f, 18.0f);
         }
         rd.kind = widths.empty() ? 1.0f : kindSum / static_cast<float>(widths.size());
         roads.push_back(std::move(rd));

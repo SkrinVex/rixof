@@ -2195,8 +2195,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_simplified_traffic.text = Loc.t("SIMPLIFIED TRAFFIC: ", "УПРОЩЁННЫЙ ТРАФИК: ") + (Loc.t("ON", "ВКЛ") if main.traffic.simplified else Loc.t("OFF", "ВЫКЛ"))
 	if main._simplified_traffic_hint != null:
 		main._simplified_traffic_hint.text = Loc.t(
-			"Strips interiors & cabin props from traffic cars, adds tinted glass & highway LODs, unlocks up to 24 cars. Crash damage physics stay full.",
-			"Убирает салон и лишние детали у машин трафика, включает тонировку и лёгкие LOD-модели, открывает до 24 машин на трассе. Физика повреждений полная."
+			"Works with official vehicles only. Strips interiors & cabin props from traffic cars, adds tinted glass & highway LODs, unlocks up to 24 cars. Crash damage physics stay full.",
+			"Упрощённый трафик работает только с официальными автомобилями. Убирает салон и лишние детали, включает тонировку и лёгкие LOD-модели, открывает до 24 машин. Физика повреждений полная."
 		)
 	if main.btn_mech_auto_open != null:
 		main.btn_mech_auto_open.text = Loc.t("AUTO-OPEN MECHANISM PANEL: ", "АВТООТКРЫТИЕ ПАНЕЛИ МЕХАНИЗМОВ: ") + (Loc.t("ON", "ВКЛ") if main.mech_panel_auto_open else Loc.t("OFF", "ВЫКЛ"))

@@ -253,8 +253,10 @@ public:
         Ogre::Vector3 axis;            // body frame, unit, pointing to body +x
         float radius = 0.3f;
         bool front = false;
-        std::vector<int> nodes;        // wheel tread + rim node indices
+        std::vector<int> nodes;        // wheel tread + rim node indices (spin + steer)
         std::vector<Ogre::Vector3> rel; // node - center, body frame
+        std::vector<int> axisNodes;    // wheel hub/axis node indices (steer only, no spin)
+        std::vector<Ogre::Vector3> axisRel;
     };
     struct TrafficShape
     {

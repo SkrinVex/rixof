@@ -80,6 +80,15 @@ var _proxy = preload("res://scripts/main/TrafficProxy.gd").new()
 var _lamp_frame := 0
 var _lights_t := 0.0
 
+# ---- traffic initialization overlay (prevents gameplay hitching while spawning up to 24 cars)
+var _init_overlay: PanelContainer = null
+var _init_lbl: Label = null
+var _init_bar: ProgressBar = null
+var _init_active := false
+var _init_target := 0
+var _init_timer := 0.0
+var _init_was_paused := false
+
 # ---- recording
 var recording := false
 var rec_points: Array = []         # [Vector3, speed m/s]
@@ -143,10 +152,13 @@ func set_enabled(on: bool) -> void:
 	enabled = on
 	save_settings()
 	if on:
+		_load_fixed_loops()
 		_rebuild_network()
 		_request_scan(true)
 		_pending_spawns = _target_count()
+		_begin_init_overlay(_pending_spawns)
 	else:
+		_finish_init_overlay()
 		clear_cars()
 	routes_changed.emit()
 
@@ -181,6 +193,7 @@ func set_simplified(on: bool) -> void:
 	if enabled:
 		clear_cars()
 		_pending_spawns = _target_count()
+		_begin_init_overlay(_pending_spawns)
 	routes_changed.emit()
 	if main != null and main.has_method("_refresh_settings_labels"):
 		main._refresh_settings_labels()
@@ -228,6 +241,9 @@ func set_headlights(on: bool) -> void:
 
 ## Called before the world is rebuilt for another map: the actors go away with it.
 func on_map_unloading() -> void:
+	_finish_init_overlay()
+	_fixed_loops.clear()
+	_loop_cells.clear()
 	discard_scan()
 	clear_cars()
 	_edges.clear()
@@ -241,8 +257,10 @@ func on_map_unloading() -> void:
 
 
 func on_map_loaded() -> void:
+	_finish_init_overlay()
 	_map_id = _current_map_id()
 	_load_routes()
+	_load_fixed_loops()
 	_cars.clear()
 	_auto_roads.clear()
 	_scan_center = Vector3.INF
@@ -250,7 +268,7 @@ func on_map_loaded() -> void:
 		_rebuild_network()
 		return
 	# The loading screen still covers the world: scan right here and fill the pool.
-	if source != SRC_MINE:
+	if source != SRC_MINE and _fixed_loops.is_empty():
 		_auto_roads = _scan_now(_focus_pos())
 		_scan_center = _focus_pos()
 	_rebuild_network()
@@ -278,21 +296,36 @@ func edge_count() -> int:
 
 
 func auto_road_count() -> int:
-	return _auto_roads.size()
+	return _fixed_loops.size() if not _fixed_loops.is_empty() else _auto_roads.size()
 
 
 ## Removes every traffic actor (highest index first, so player cars keep their indices).
 func clear_cars() -> void:
+	var seen := {}
 	var idxs: Array = []
+	var n_sim := int(sim.get_vehicle_count()) if sim != null else 0
 	for c in _cars:
-		idxs.append(int(c["actor"]))
+		var ai := int(c.get("actor", -1))
+		if ai >= 0 and ai < n_sim and not seen.has(ai):
+			seen[ai] = true
+			idxs.append(ai)
+	# Also sweep any traffic actors left in C++ world (defensive against desync).
+	for i in range(n_sim):
+		if not seen.has(i) and sim.is_actor_traffic(i):
+			seen[i] = true
+			idxs.append(i)
 	idxs.sort()
 	idxs.reverse()
 	for ai in idxs:
 		_remove_actor(ai)
 	_cars.clear()
 	_pending_spawns = 0
-	audio.silence()
+	if sim != null:
+		sim.pop_traffic_wake_events()
+	if audio != null:
+		audio.silence()
+	if main != null and main.has_method("_update_vehicle_lod_visibility"):
+		main._update_vehicle_lod_visibility()
 
 
 ## The player's own vehicle list changes (spawn / remove): traffic goes and comes back after.
@@ -336,6 +369,9 @@ func tick(delta: float) -> void:
 	if recording and main.app_state == main.AppState.PLAYING and not main.move_vehicle_mode and not sim.is_paused():
 		_record_tick()
 	_poll_scan()
+	if _init_active:
+		_tick_init_overlay(delta)
+		return
 	if not enabled or _cars.is_empty() and _pending_spawns <= 0:
 		audio.silence()
 		return
@@ -380,11 +416,12 @@ func tick(delta: float) -> void:
 			_recycle(c, false)
 			continue
 		_drive(c, dt, obstacles)
+		var wheel_spd := -1.5 if float(c.get("rev", 0.0)) > 0.0 else float(c["v"])
 		batch.append(float(ai))
 		batch.append(float(c["x"]))
 		batch.append(float(c["z"]))
 		batch.append(float(c["yaw"]))
-		batch.append(float(c["v"]))
+		batch.append(wheel_spd)
 		batch.append(float(c["steer"]))
 		batch.append(float(c["y"]))
 		batch_cars.append(c)
@@ -453,7 +490,7 @@ func _update_visual_lod(cam: Camera3D, dt: float = 0.0) -> void:
 		var d := cam_p.distance_to(pos)
 		root.visible = d < draw_d
 		var detailed := int(c["state"]) == STATE_WRECK or (not is_simp and d < detail_d and _in_view(cam, pos, d))
-		if not c.has("xf") or not _skinned_once(c, slot):
+		if not c.has("xf") or not c.has("ref_xf") or not _skinned_once(c, slot):
 			detailed = true
 		elif debug_force_proxy and int(c["state"]) != STATE_WRECK:
 			detailed = false
@@ -627,10 +664,11 @@ func _gather_obstacles(dt: float) -> Array:
 
 func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 	var e: Dictionary = _edges[int(c["e"])]
+	var fixed := not _loop_cells.is_empty() and int(c["e"]) < _fixed_loops.size()
 	var v := float(c["v"])
 	var yaw := float(c["yaw"])
 	var fwd := Vector3(sin(yaw), 0, cos(yaw))
-	var right := Vector3(cos(yaw), 0, -sin(yaw))
+	var right := Vector3(-cos(yaw), 0, sin(yaw))
 	var pos := Vector3(float(c["x"]), float(c["y"]), float(c["z"]))
 	var half_l := 0.5 * (float(c["front"]) + float(c["rear"]))
 
@@ -645,6 +683,8 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		if int(o["id"]) == int(c["actor"]):
 			continue
 		var d: Vector3 = (o["pos"] as Vector3) - pos
+		if fixed and absf(d.y) > 4.0:
+			continue
 		var along := d.dot(fwd)
 		if along < -half_l or along > 70.0:
 			continue
@@ -714,7 +754,7 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		v = 0.0
 	elif v < 0.4 and gap < 12.0 and lead_v < 0.3 and lead_id != NONE and int(c["pass"]) == NONE:
 		c["wait_t"] = float(c["wait_t"]) + dt
-		if float(c["wait_t"]) > 4.0:
+		if not fixed and float(c["wait_t"]) > 4.0:
 			var need := gap + half_l * 2.0 + float(_obstacle_half_l(obstacles, lead_id)) * 2.0 + 6.0
 			# Go round on a side that is drivable (no wall, fence, house, water or drop)
 			# and free of oncoming traffic for as long as the pass takes.
@@ -783,7 +823,7 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		lane_t += 3.4 * float(c.get("pass_side", -1))
 	elif oncoming_near:
 		lane_t += 1.1
-	c["lane"] = lerpf(float(c["lane"]), lane_t, minf(1.0, dt * 1.2))
+	c["lane"] = 0.0 if fixed else lerpf(float(c["lane"]), lane_t, minf(1.0, dt * 1.2))
 	c["v"] = v
 
 	# Advance along the path; continue onto the next edge at its end.
@@ -798,6 +838,8 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 			c["dead_t"] = float(c.get("dead_t", 0.0)) + dt
 			break
 		e = _edges[int(c["e"])]
+	if int(c["ne"]) < 0 and float(e["len"]) - u <= 3.0 and v < 0.25:
+		c["dead_t"] = float(c.get("dead_t", 0.0)) + dt
 	c["u"] = u
 	_place(c)
 
@@ -976,7 +1018,7 @@ func _path_point(c: Dictionary, du: float, lane: float) -> Vector3:
 	var r := _sample(ed, s)
 	var p: Vector3 = r[0]
 	var t: Vector3 = r[1] * float(dir)
-	return p + Vector3(t.z, 0, -t.x) * lane
+	return p + Vector3(-t.z, 0, t.x) * lane
 
 
 ## [position, unit horizontal tangent (edge direction)] at arc length s.
@@ -1018,6 +1060,13 @@ func _choose_next(c: Dictionary) -> void:
 	var e := int(c["e"])
 	var dir := int(c["dir"])
 	var ed: Dictionary = _edges[e]
+	if not _loop_cells.is_empty() and e < _fixed_loops.size():
+		c["pe"] = e
+		c["pdir"] = 1
+		c["ne"] = e
+		c["ndir"] = 1
+		c["turn"] = 0.0
+		return
 	var node := int(ed["b"]) if dir > 0 else int(ed["a"])
 	c["ne"] = -1
 	c["ndir"] = 1
@@ -1060,11 +1109,11 @@ func _choose_next(c: Dictionary) -> void:
 
 
 func _should_recycle(c: Dictionary, d_focus: float, seen: bool) -> bool:
-	if d_focus > 420.0:
+	if d_focus > 340.0:
 		return true
-	if not seen and float(c["unseen_t"]) > 3.0 and d_focus > 200.0:
+	if not seen and float(c["unseen_t"]) > 2.0 and d_focus > 170.0:
 		return true
-	if float(c.get("dead_t", 0.0)) > 1.0 and (not seen or float(c["dead_t"]) > 25.0):
+	if float(c.get("dead_t", 0.0)) > 1.0 and (not seen or float(c["dead_t"]) > 18.0):
 		return true   # a dead end: vanish out of sight
 	return false
 
@@ -1106,7 +1155,7 @@ func _allowed_entries() -> Array:
 	var node_cap := 1300 if int(main.gfx_preset) <= 1 else 2600
 	for fam in main.VEHICLE_CATALOG:
 		var user := bool(fam.get("is_user_mod", false))
-		if user and not use_mods:
+		if user and (not use_mods or simplified):
 			continue
 		for cfg in fam.get("configs", []):
 			var ent: Dictionary = cfg
@@ -1145,14 +1194,27 @@ func _spawn_tick(delta: float) -> void:
 
 ## Picks a free spot on the network around the player. `anywhere` = also in view (load time).
 func _pick_spot(anywhere: bool) -> Dictionary:
+	if not _loop_cells.is_empty():
+		if _edges.size() == _fixed_loops.size() or _rng.randf() < 0.84:
+			var found := _loop_spot(anywhere)
+			if not found.is_empty() or _edges.size() == _fixed_loops.size():
+				return found
 	if _edges.is_empty():
 		return {}
 	var focus := _focus_pos()
+	var front := Vector3.ZERO
+	if sim != null and int(sim.get_vehicle_count()) > 0 and not bool(main.is_walking):
+		front = sim.get_vehicle_direction()
+		front.y = 0.0
+		if front.length_squared() > 0.001:
+			front = front.normalized()
 	var cam: Camera3D = main.camera
 	var total := 0.0
 	for ed in _edges:
 		total += float(ed["len"])
-	for attempt in 40:
+	var best := {}
+	var best_score := -INF
+	for attempt in 64:
 		var r := _rng.randf() * total
 		var e := 0
 		for k in _edges.size():
@@ -1162,16 +1224,24 @@ func _pick_spot(anywhere: bool) -> Dictionary:
 				break
 		var ed: Dictionary = _edges[e]
 		var s := _rng.randf_range(0.0, float(ed["len"]))
-		var p: Vector3 = _sample(ed, s)[0]
+		var sample := _sample(ed, s)
+		var p: Vector3 = sample[0]
 		var d := Vector2(p.x - focus.x, p.z - focus.z).length()
-		var min_d := 25.0 if anywhere else 110.0
-		if d < min_d or d > 300.0:
+		var min_d := 25.0 if anywhere else 90.0
+		if d < min_d or d > 305.0:
 			continue
-		if not anywhere and d < 230.0 and _in_view(cam, p, d):
-			continue
+		# Never pop a car directly in front of the player's nose!
+		var to_p := Vector3(p.x - focus.x, 0.0, p.z - focus.z)
+		var to_p_dir := to_p / maxf(d, 0.01)
+		if not anywhere:
+			if front.length_squared() > 0.5 and front.dot(to_p_dir) > 0.55 and d < 135.0:
+				continue
+			if d < 210.0 and _in_view(cam, p, d):
+				continue
+		var min_gap := 15.0 if anywhere else 18.0
 		var crowded := false
 		for c in _cars:
-			if Vector2(float(c["x"]) - p.x, float(c["z"]) - p.z).length() < 18.0:
+			if Vector2(float(c["x"]) - p.x, float(c["z"]) - p.z).length() < min_gap:
 				crowded = true
 				break
 		if crowded:
@@ -1180,8 +1250,14 @@ func _pick_spot(anywhere: bool) -> Dictionary:
 		if bool(ed["two_way"]) and _rng.randf() < 0.5:
 			dir = -1
 		var u := s if dir > 0 else float(ed["len"]) - s
-		return {"e": e, "dir": dir, "u": u, "pos": p}
-	return {}
+		# Prefer dense flow near and ahead of the player rather than far corners of the map.
+		var score := _rng.randf() * 0.45 + (1.0 - clampf((d - min_d) / 180.0, 0.0, 1.0)) * 0.9
+		if front.length_squared() > 0.5 and front.dot(to_p_dir) > 0.1:
+			score += 0.35
+		if score > best_score:
+			best_score = score
+			best = {"e": e, "dir": dir, "u": u, "pos": p}
+	return best
 
 
 func _spawn_one(anywhere: bool) -> bool:
@@ -1220,8 +1296,14 @@ func _spawn_one(anywhere: bool) -> bool:
 	main._vehicle_visuals.building_traffic = false
 	if main.vehicle_slots.size() == ai:
 		main.vehicle_slots.append(slot)
-	else:
+	elif ai >= 0 and ai < main.vehicle_slots.size():
 		main.vehicle_slots[ai] = slot
+	else:
+		var r_bad: Node3D = slot.get("root", null)
+		if is_instance_valid(r_bad):
+			r_bad.queue_free()
+		_remove_actor(ai)
+		return false
 	_strip_instance_params(main.vehicle_slots[ai])
 	var info: Dictionary = sim.traffic_shape_info(ai)
 	c["actor"] = ai
@@ -1314,14 +1396,14 @@ func _sample_vmax(ed: Dictionary, u: float, dir: int) -> float:
 
 
 ## Back to a fresh spot out of sight. Wrecks are repaired first.
-func _recycle(c: Dictionary, repair: bool) -> void:
+func _recycle(c: Dictionary, repair: bool) -> bool:
 	var spot := _pick_spot(false)
 	if spot.is_empty():
-		return
+		return false
 	var ai := int(c["actor"])
 	var keep := {"actor": ai, "entry": c.get("entry", {}), "wb": c["wb"], "front": c["front"], "rear": c["rear"], "half_w": c["half_w"], "ghost": c["ghost"], "frozen": c["frozen"],
 		"simplified": c.get("simplified", false), "wheel_spin": 0.0,
-		"proxy": c.get("proxy", false), "proxy_key": c.get("proxy_key", ""), "skinned": c.get("skinned", false), "lights_at": c.get("lights_at", 7.0)}
+		"proxy": c.get("proxy", false), "proxy_key": c.get("proxy_key", ""), "skinned": false, "skin_frames": 0, "lights_at": c.get("lights_at", 7.0)}
 	var fresh := _new_car(spot)
 	for k in keep.keys():
 		fresh[k] = keep[k]
@@ -1334,11 +1416,13 @@ func _recycle(c: Dictionary, repair: bool) -> void:
 	c.merge(fresh)
 	c.erase("xf")
 	c.erase("ref_xf")
-	if bool(c["frozen"]) and ai < main.vehicle_slots.size():
-		_set_frozen(c, main.vehicle_slots[ai], false)
+	if ai >= 0 and ai < main.vehicle_slots.size():
+		if bool(c["frozen"]) or bool(c.get("proxy", false)):
+			_set_frozen(c, main.vehicle_slots[ai], false)
 		var root: Node3D = main.vehicle_slots[ai].get("root", null)
 		if is_instance_valid(root):
 			root.transform = Transform3D.IDENTITY
+	return true
 
 
 func _trim_cars(want: int) -> void:
@@ -1349,10 +1433,14 @@ func _trim_cars(want: int) -> void:
 
 
 func _remove_actor(ai: int) -> void:
-	if ai < 0 or ai >= int(sim.get_vehicle_count()):
+	if sim == null or ai < 0 or ai >= int(sim.get_vehicle_count()):
 		return
+	if ai < main.vehicle_slots.size():
+		_proxy.detach(main.vehicle_slots[ai])
 	if not sim.remove_vehicle_at(ai):
 		return
+	if main != null and main.bulk_cargo != null:
+		main.bulk_cargo.on_actor_removed(ai)
 	if ai < main.vehicle_slots.size():
 		var r: Node3D = main.vehicle_slots[ai].get("root", null)
 		if is_instance_valid(r):
@@ -1429,6 +1517,8 @@ func _scan_now(center: Vector3) -> Array:
 
 ## Background road scan (BETA auto routes) when the player has driven away from the last one.
 func _request_scan(force: bool) -> void:
+	if not _fixed_loops.is_empty():
+		return
 	if not enabled or source == SRC_MINE or sim == null:
 		return
 	if _scan_task >= 0:
@@ -1491,12 +1581,233 @@ func _poll_scan() -> void:
 	routes_changed.emit()
 
 
+## A map may supply closed one-way lane centrelines as data. Use them instead
+## of the 2-way scanner in Auto/Both. "My Routes" stays user-controlled.
+var _fixed_loops: Array = []
+var _loop_cells: Dictionary = {}
+
+func _load_fixed_loops() -> void:
+	_fixed_loops.clear()
+	_loop_cells.clear()
+	var idx := int(main.loaded_terrain_idx)
+	if idx < 0 or idx >= main.TERRAIN_CATALOG.size():
+		return
+	var entry: Dictionary = main.TERRAIN_CATALOG[idx]
+	var path := str(entry.get("dir", "")).path_join("traffic_lanes.json")
+	if not FileAccess.file_exists(path):
+		return
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null or f.get_length() > 2097152:
+		return
+	var doc: Variant = JSON.parse_string(f.get_as_text())
+	if not doc is Dictionary or doc.get("format") != "rixof-loops-v1":
+		return
+	var data: Variant = doc.get("loops")
+	if not data is Array or data.is_empty() or data.size() > 16:
+		return
+	var ws: Array = entry.get("world_size", [])
+	if ws.size() < 3:
+		return
+	var clean: Array = []
+	for row in data:
+		if not row is Dictionary or not row.get("points") is Array:
+			return
+		var points: Array = row["points"]
+		if points.size() < 16 or points.size() > 4096:
+			return
+		var pts := PackedVector3Array()
+		var speeds := PackedFloat32Array()
+		for p in points:
+			if not p is Array or p.size() != 4:
+				return
+			for n in p:
+				if (not n is float and not n is int) or not is_finite(float(n)):
+					return
+			var pt := Vector3(p[0], p[1], p[2])
+			if pt.x < -50.0 or pt.x > float(ws[0]) + 50.0 or pt.z < -50.0 or pt.z > float(ws[2]) + 50.0 or absf(pt.y) > 3000.0:
+				return
+			pts.append(pt)
+			speeds.append(clampf(float(p[3]), 5.0, 40.0))
+		for i in pts.size():
+			var v := pts[i] - pts[(i + pts.size() - 1) % pts.size()]
+			if v.length() < 0.4 or v.length() > 20.0 or absf(v.y) > 0.35 * v.length():
+				return
+		pts.append(pts[0])
+		speeds.append(speeds[0])
+		clean.append([pts, speeds])
+	_fixed_loops = clean
+
+
+func _build_fixed_loops(base_v: float) -> void:
+	for data in _fixed_loops:
+		var pts: PackedVector3Array = data[0]
+		var node := _node_edges.size()
+		# Never merge neighboring lanes at the seam, even within the snap radius.
+		_node_pos.append(pts[0])
+		_node_edges.append([])
+		var edge_idx := _edges.size()
+		_add_edge(pts, node, node, false, 0.0, base_v, data[1], "auto", -1)
+		for i in range(0, pts.size() - 1, 3):
+			var cell := Vector2i(floori(pts[i].x / 128.0), floori(pts[i].z / 128.0))
+			if not _loop_cells.has(cell):
+				_loop_cells[cell] = []
+			_loop_cells[cell].append(Vector2i(edge_idx, i))
+
+
+func _loop_spot(anywhere: bool) -> Dictionary:
+	var focus := _focus_pos()
+	var front := Vector3.ZERO
+	if sim.get_vehicle_count() > 0 and not main.is_walking:
+		front = sim.get_vehicle_direction()
+		front.y = 0.0
+		if front.length_squared() > 0.001:
+			front = front.normalized()
+	var near: Array = []
+	var base := Vector2i(floori(focus.x / 128.0), floori(focus.z / 128.0))
+	for x in range(-3, 4):
+		for y in range(-3, 4):
+			var key := base + Vector2i(x, y)
+			if _loop_cells.has(key):
+				near.append_array(_loop_cells[key])
+	if near.is_empty():
+		return {}
+	var best := {}
+	var best_score := -INF
+	for attempt in 64:
+		var item: Vector2i = near[_rng.randi_range(0, near.size() - 1)]
+		var ed: Dictionary = _edges[item.x]
+		var s := float(ed.cum[item.y]) + _rng.randf_range(0.0, 10.0)
+		if s >= float(ed.len):
+			s -= float(ed.len)
+		var sample := _sample(ed, s)
+		var p: Vector3 = sample[0]
+		var d := focus.distance_to(p)
+		if d > 310.0 or d < (28.0 if anywhere else 95.0):
+			continue
+		if not anywhere:
+			var to_p := Vector3(p.x - focus.x, 0.0, p.z - focus.z)
+			if front.length_squared() > 0.5 and front.dot(to_p / maxf(d, 0.01)) > 0.55 and d < 135.0:
+				continue
+			if d < 220.0 and _in_view(main.camera, p, d):
+				continue
+		var clear := true
+		var occupied := 0
+		for car in _cars:
+			var dx := p.x - float(car.x)
+			var dz := p.z - float(car.z)
+			var same := int(car.e) == item.x
+			if same:
+				occupied += 1
+			if dx * dx + dz * dz < (1156.0 if same else 169.0):
+				clear = false
+				break
+		if clear:
+			var score := _rng.randf() - 0.40 * occupied + 0.31 * front.dot(sample[1])
+			if front.dot(p - focus) > 0:
+				score += 0.38
+			if score > best_score:
+				best_score = score
+				best = {"e": item.x, "dir": 1, "u": s, "pos": p}
+	return best
+
+
+func _begin_init_overlay(target: int) -> void:
+	if target <= 0 or main == null or main.app_state != main.AppState.PLAYING or DisplayServer.get_name() == "headless":
+		return
+	_init_active = true
+	_init_target = target
+	_init_timer = 0.0
+	_init_was_paused = bool(sim.is_paused()) if sim != null else false
+	if sim != null and not _init_was_paused:
+		sim.set_paused(true)
+	if _init_overlay == null and main.hud_root != null:
+		_init_overlay = PanelContainer.new()
+		_init_overlay.name = "TrafficInitOverlay"
+		_init_overlay.set_anchors_preset(Control.PRESET_CENTER)
+		_init_overlay.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_init_overlay.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_init_overlay.z_index = 90
+		RixofUI.style_panel(_init_overlay, RixofUI.graphite(0.95), 16, 22, 16)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 8)
+		vb.custom_minimum_size = Vector2(310, 0)
+		_init_overlay.add_child(vb)
+		_init_lbl = Label.new()
+		_init_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_init_lbl.add_theme_font_size_override("font_size", 15)
+		_init_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		vb.add_child(_init_lbl)
+		_init_bar = ProgressBar.new()
+		_init_bar.custom_minimum_size = Vector2(280, 10)
+		_init_bar.show_percentage = false
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.18, 0.21, 0.26, 0.9)
+		bg.set_corner_radius_all(5)
+		var fg := StyleBoxFlat.new()
+		fg.bg_color = RixofUI.COL_ACCENT
+		fg.set_corner_radius_all(5)
+		_init_bar.add_theme_stylebox_override("background", bg)
+		_init_bar.add_theme_stylebox_override("fill", fg)
+		vb.add_child(_init_bar)
+		main.hud_root.add_child(_init_overlay)
+	if is_instance_valid(_init_overlay):
+		_init_overlay.visible = true
+		_update_init_overlay()
+
+
+func _update_init_overlay() -> void:
+	if not is_instance_valid(_init_overlay):
+		return
+	var done := _cars.size()
+	var total := maxi(1, _init_target)
+	if is_busy() and _edges.is_empty():
+		_init_lbl.text = Loc.t("Scanning roads for traffic…", "Поиск дорог для трафика…")
+		_init_bar.value = 15.0
+	else:
+		_init_lbl.text = Loc.t("Initializing traffic… %d / %d", "Инициализация трафика… %d / %d") % [mini(done, total), total]
+		_init_bar.value = clampf(float(done) / float(total) * 100.0, 5.0, 100.0)
+
+
+func _tick_init_overlay(delta: float) -> void:
+	_init_timer += delta
+	if not enabled or _in_mp() or main.app_state != main.AppState.PLAYING:
+		_finish_init_overlay()
+		return
+	_update_init_overlay()
+	if _edges.is_empty():
+		if not is_busy() or _init_timer > 4.0:
+			_finish_init_overlay()
+		return
+	var spawned_this_frame := 0
+	while spawned_this_frame < 2 and _cars.size() < _init_target and _pending_spawns > 0:
+		if _spawn_one(true):
+			_pending_spawns = maxi(0, _pending_spawns - 1)
+			spawned_this_frame += 1
+		else:
+			break
+	_update_init_overlay()
+	if _cars.size() >= _init_target or _pending_spawns <= 0 or spawned_this_frame == 0 or _init_timer > 4.5:
+		_finish_init_overlay()
+
+
+func _finish_init_overlay() -> void:
+	if _init_active:
+		_init_active = false
+		if sim != null and not _init_was_paused:
+			sim.set_paused(false)
+	if is_instance_valid(_init_overlay):
+		_init_overlay.visible = false
+
+
 func _rebuild_network() -> void:
+	_loop_cells.clear()
 	_edges.clear()
 	_node_pos.clear()
 	_node_edges.clear()
 	var base_v := speed_kmh / 3.6
-	if source != SRC_MINE:
+	if source != SRC_MINE and not _fixed_loops.is_empty():
+		_build_fixed_loops(base_v)
+	elif source != SRC_MINE:
 		var id_map := {}
 		for rd in _auto_roads:
 			var pts: PackedVector3Array = rd["points"]
@@ -1506,11 +1817,13 @@ func _rebuild_network() -> void:
 			var kind := float(rd["kind"])
 			var a := _auto_node(id_map, int(rd["a"]), pts[0])
 			var b := _auto_node(id_map, int(rd["b"]), pts[pts.size() - 1])
-			var lane := clampf(width * 0.25, 1.5, 2.6) if width >= 7.0 else 0.0
+			var lane := clampf(width * 0.24, 1.5, 2.4) if width >= 7.0 else 0.0
 			_add_edge(pts, a, b, true, lane, base_v * (1.0 if kind >= 0.9 else 0.65), PackedFloat32Array(), "auto", -1)
 	if source != SRC_AUTO:
 		for ri in _routes.size():
 			var r: Dictionary = _routes[ri]
+			if not _loop_cells.is_empty() and r.get("bundled_copy") == "rixof-loops-v1":
+				continue
 			if not bool(r.get("enabled", true)):
 				continue
 			var pts := PackedVector3Array()
@@ -1523,8 +1836,8 @@ func _rebuild_network() -> void:
 				continue
 			var loop := bool(r.get("loop", false))
 			var two_way := bool(r.get("two_way", true))
-			var a := _snap_node(pts[0])
-			var b := a if loop else _snap_node(pts[pts.size() - 1])
+			var a := _snap_node(pts[0], 12.0)
+			var b := a if loop else _snap_node(pts[pts.size() - 1], 12.0)
 			if loop:
 				pts.append(pts[0])
 				spd.append(spd[0])
@@ -1537,17 +1850,17 @@ func _rebuild_network() -> void:
 func _auto_node(id_map: Dictionary, cid: int, p: Vector3) -> int:
 	if cid >= 0 and id_map.has(cid):
 		return int(id_map[cid])
-	var id := _snap_node(p)
+	var id := _snap_node(p, 4.5)
 	if cid >= 0:
 		id_map[cid] = id
 	return id
 
 
-## Endpoints closer than 12 m share a node, so recorded routes join each other and the roads.
-func _snap_node(p: Vector3) -> int:
+## Endpoints closer than `radius` m share a node (4.5 m for AUTO roads so parallel lanes don't collapse; 12 m for recorded routes).
+func _snap_node(p: Vector3, radius: float = 12.0) -> int:
 	for i in _node_pos.size():
 		var q: Vector3 = _node_pos[i]
-		if Vector2(q.x - p.x, q.z - p.z).length() < 12.0 and absf(q.y - p.y) < 4.0:
+		if Vector2(q.x - p.x, q.z - p.z).length() < radius and absf(q.y - p.y) < 4.0:
 			return i
 	_node_pos.append(p)
 	_node_edges.append([])
