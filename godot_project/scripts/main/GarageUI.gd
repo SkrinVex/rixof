@@ -685,8 +685,8 @@ func _refresh_vehicle_specs_panel() -> void:
 		c.queue_free()
 
 	var dt_spec: String = str(v.get("drivetrain", "2WD"))
-	var is_non_eng_spec: bool = (dt_spec == "TRAILER" or dt_spec == "PROP")
-	var dt_val_lbl: String = ("ПРИЦЕП" if dt_spec == "TRAILER" else ("ОБЪЕКТ" if dt_spec == "PROP" else dt_spec)) if Loc.is_ru() else dt_spec
+	var is_non_eng_spec: bool = (dt_spec == "TRAILER" or dt_spec == "PROP" or dt_spec == "FREEWHEEL")
+	var dt_val_lbl: String = ("ПРИЦЕП" if dt_spec == "TRAILER" else ("ОБЪЕКТ" if dt_spec == "PROP" else ("БЕЗ ПРИВОДА" if dt_spec == "FREEWHEEL" else dt_spec))) if Loc.is_ru() else dt_spec
 	_add_spec_row(
 		Loc.t("TYPE", "ТИП") if is_non_eng_spec else Loc.t("DRIVETRAIN", "ПРИВОД"),
 		dt_val_lbl

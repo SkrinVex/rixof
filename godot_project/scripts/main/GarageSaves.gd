@@ -344,8 +344,14 @@ func detail_rows(s: Dictionary) -> Array:
 	rows.append([Loc.t("RIDE HEIGHT", "КЛИРЕНС"), SuspensionPage.height_text(springs)])
 	var handling := ConfiguratorUI.clean_handling(t.get("handling", {}))
 	for key in handling:
+		if key == "ev_unlock":
+			if bool(handling[key]):
+				rows.append([Loc.t("EV CONTROLLER", "КОНТРОЛЛЕР EV"), Loc.t("Unlocked", "Разблокирован")])
+			continue
+		if not ConfiguratorUI.HANDLING.has(key):
+			continue
 		var spec: Array = ConfiguratorUI.HANDLING[key]
-		var pct := roundi(handling[key] * 100.0)
+		var pct := roundi(float(handling[key]) * 100.0)
 		if pct != spec[3]:
 			var text := "%d / %d" % [pct, 100 - pct] if key == "brake_front" else "%d%%" % pct
 			rows.append([Loc.tr_text(spec[0]).to_upper(), text])

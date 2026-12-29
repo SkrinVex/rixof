@@ -133,6 +133,7 @@ static func clean_handling(raw: Variant) -> Dictionary:
 		if not (value is int or value is float) or not is_finite(float(value)):
 			value = fallback
 		values[key] = clampf(float(value), float(spec[1]) / 100.0, float(spec[2]) / 100.0)
+	values["ev_unlock"] = bool(raw.get("ev_unlock", false)) if raw is Dictionary else false
 	return values
 
 
@@ -142,6 +143,8 @@ func _show_handling(raw: Variant) -> void:
 		var row: Dictionary = _handling_rows[key]
 		row.slider.set_value_no_signal(roundi(values[key] * 100.0))
 		_label_handling(key)
+	_ev_unlock_on = bool(values.get("ev_unlock", false))
+	_refresh_ev_unlock_btn()
 
 
 func _label_handling(key: String) -> void:
@@ -155,6 +158,17 @@ func _change_handling(pct: float, key: String) -> void:
 	handling_changed.emit({key: pct / 100.0})
 
 
+func _refresh_ev_unlock_btn() -> void:
+	if _ev_unlock_btn == null:
+		return
+	if _ev_unlock_on:
+		_ev_unlock_btn.text = Loc.t("CONTROLLER UNLOCKED (75–80 km/h) · ON", "КОНТРОЛЛЕР РАЗБЛОКИРОВАН (75–80 км/ч) · ВКЛ")
+		RixofUI.style_accent_button(_ev_unlock_btn, 10, 12, 6)
+	else:
+		_ev_unlock_btn.text = Loc.t("UNLOCK CONTROLLER (75–80 km/h) · STOCK", "РАЗБЛОКИРОВКА КОНТРОЛЛЕРА (75–80 км/ч) · СТОК")
+		RixofUI.style_button(_ev_unlock_btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
+
+
 var _tune_power_sl: HSlider
 var _tune_grip_sl: HSlider
 var _tune_psi_sl: HSlider
@@ -162,6 +176,9 @@ var _tune_power_val: Label
 var _tune_grip_val: Label
 var suspension := SuspensionPage.new()
 var _tune_psi_val: Label
+var _ev_unlock_box: VBoxContainer
+var _ev_unlock_btn: Button
+var _ev_unlock_on: bool = false
 var _drivetrain_box: VBoxContainer
 var _tyres_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
@@ -645,6 +662,26 @@ func _build_tuning_page(parent: Control) -> void:
 	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
 	var r5 := _make_slider_row(core_vb, "Tyre pressure", 20.0, 75.0, 5.0, 50.0, "Давление в шинах")
 	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]
+
+	_ev_unlock_box = VBoxContainer.new()
+	_ev_unlock_box.visible = false
+	_ev_unlock_box.add_theme_constant_override("separation", 4)
+	core_vb.add_child(_ev_unlock_box)
+	var ev_note := _note("")
+	RixofUI.bind_loc(ev_note, "Removes electric controller speed/RPM limiter (up to 75-80 km/h).", "Снимает ограничитель контроллера и оборотов электромотора (разгон до 75–80 км/ч).")
+	_ev_unlock_box.add_child(ev_note)
+	_ev_unlock_btn = Button.new()
+	_ev_unlock_btn.name = "BtnEvUnlock"
+	_ev_unlock_btn.focus_mode = Control.FOCUS_NONE
+	_ev_unlock_btn.custom_minimum_size = Vector2(0, 38)
+	_ev_unlock_btn.add_theme_font_size_override("font_size", 11)
+	_ev_unlock_btn.pressed.connect(func():
+		_ev_unlock_on = not _ev_unlock_on
+		_refresh_ev_unlock_btn()
+		handling_changed.emit({"ev_unlock": _ev_unlock_on})
+	)
+	_ev_unlock_box.add_child(_ev_unlock_btn)
+	_refresh_ev_unlock_btn()
 
 	var on_tune := func(_v: float):
 		if _suppress_tuning_emit:
@@ -1569,6 +1606,8 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})
+	if _ev_unlock_box != null:
+		_ev_unlock_box.visible = bool(tune.get("is_electric", false))
 	_show_handling(tune.get("handling", {}))
 	suspension.show_vehicle(tune.get("suspension", {}))
 	_suppress_tuning_emit = true

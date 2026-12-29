@@ -122,8 +122,15 @@ public:
     float getClutchGripScale() const { return m_clutch_grip_scale; }
     float getClutchSlipRatio() const { return m_clutch_slip_ratio; }
     float consumeClutchSlipEnergy() { const float e = m_clutch_slip_power_acc; m_clutch_slip_power_acc = 0.0f; return e; }
-    void setEngineDestroyed(bool d) { m_engine_destroyed = d; if (d) { m_starter = 0; if (m_engine_is_running) stopEngine(); } }
+    void setEngineDestroyed(bool d) { m_engine_destroyed = d; if (d) { m_starter = 0; m_runaway = false; m_runaway_intensity = 0.0f; if (m_engine_is_running) stopEngine(); } }
     bool isEngineDestroyed() const { return m_engine_destroyed; }
+    void setRunaway(bool on, float intensity = 1.0f) { m_runaway = on && !m_engine_is_electric && !m_engine_destroyed; m_runaway_intensity = m_runaway ? Ogre::Math::Clamp(intensity, 0.0f, 1.0f) : 0.0f; }
+    bool isRunaway() const { return m_runaway; }
+    float getRunawayIntensity() const { return m_runaway_intensity; }
+    void setColdOilViscosity(float v) { m_cold_oil_viscosity = m_engine_is_electric ? 0.0f : Ogre::Math::Clamp(v, 0.0f, 1.0f); }
+    float getColdOilViscosity() const { return m_cold_oil_viscosity; }
+    void setElectricUnlock(bool on);
+    bool isElectricUnlocked() const { return m_ev_unlock; }
     /// Water in the intake/cylinders: the starter still cranks but the engine does not catch.
     void setIgnitionBlocked(bool b) { m_ignition_blocked = b; }
     bool isIgnitionBlocked() const { return m_ignition_blocked; }
@@ -197,6 +204,9 @@ private:
     bool  m_engine_is_running = false;
     bool  m_engine_destroyed = false;
     bool  m_ignition_blocked = false;
+    bool  m_runaway = false;
+    float m_runaway_intensity = 0.0f;
+    float m_cold_oil_viscosity = 0.0f;
     float m_damage_power_scale = 1.0f;
     char  m_engine_type = 't';
     float m_braking_torque = 0.0f;
@@ -214,7 +224,9 @@ private:
     float m_min_idle_mixture = 0.0f;
     float m_max_idle_mixture = 0.1f;
     float m_engine_inertia = 10.0f;
+    float m_stock_max_rpm = 0.0f;
     float m_engine_max_rpm = 0.0f;
+    bool  m_ev_unlock = false;
     float m_engine_min_rpm = 0.0f;
     float m_engine_idle_rpm = 800.0f;
     float m_engine_stall_rpm = 300.0f;

@@ -504,6 +504,12 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 					var cranking: bool = bool(em.get("cranking", false))
 					var cough: float = float(em.get("cough", 0.0))
 					var misfire: float = float(em.get("misfire", 0.0))
+					var oil_burn: float = float(em.get("oil_burn", 0.0))
+					var head_gasket: float = float(em.get("head_gasket", 0.0))
+					var coolant_lvl: float = float(em.get("coolant_level", 1.0))
+					var runaway: bool = bool(em.get("runaway", false))
+					var runaway_int: float = float(em.get("runaway_int", 0.0))
+					var exh_flame: float = float(em.get("exhaust_flame", 0.0))
 					if cranking:
 						# Cold cranking: puff raw unburnt fuel vapor (thick dark soot bursts on diesels!)
 						if cough < 0.14 and randf() > 0.34:
@@ -511,6 +517,32 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 						var c_col := Color(0.10, 0.10, 0.11, 1.0) if is_diesel else Color(0.70, 0.74, 0.80, 1.0)
 						var c_alpha := clampf((0.42 if is_diesel else 0.18) + cough * 0.46, 0.18, 0.88)
 						_spawn_exhaust_puff(e_pos, e_dir * (1.5 + cough * 2.8) + Vector3(0.0, 0.55, 0.0), c_alpha, max_smoke, c_col, is_diesel)
+						continue
+					# Diesel runaway: massive billowing black/blue-grey oil-smoke column + live licking flames shooting out of the exhaust stack!
+					# On mobile/low quality (_aux_quality <= 1), emit fewer overlapping sprites to protect GPU fill-rate.
+					if runaway:
+						var r_col := Color(0.04, 0.045, 0.06, 1.0).lerp(Color(0.24, 0.28, 0.36, 1.0), 0.28 + 0.22 * sin(_track_time * 9.0))
+						var r_vel := e_dir * (4.2 + runaway_int * 4.8) + Vector3(randf_range(-0.4, 0.4), 1.3 + runaway_int * 1.4, randf_range(-0.4, 0.4))
+						_spawn_exhaust_puff(e_pos, r_vel, clampf(0.78 + runaway_int * 0.20, 0.74, 0.98), max_smoke, r_col, true)
+						if _aux_quality >= 2:
+							_spawn_exhaust_puff(e_pos + e_dir * 0.22, r_vel * 0.72 + Vector3(0.0, 1.2, 0.0), 0.84, max_smoke, Color(0.025, 0.025, 0.032, 1.0), true)
+						if exh_flame > 0.12:
+							_spawn_flame_puff(e_pos + e_dir * 0.06, e_dir * (3.8 + exh_flame * 3.5), clampf(0.55 + exh_flame * 0.45, 0.5, 1.0), 0.46 + exh_flame * 0.38)
+							if _aux_quality >= 2 and randf() < 0.65:
+								_spawn_flame_puff(e_pos + e_dir * 0.18, e_dir * (4.6 + exh_flame * 4.2), clampf(0.45 + exh_flame * 0.45, 0.4, 0.95), 0.32 + exh_flame * 0.28)
+						continue
+					# Blown head gasket: thick white steam plume pouring out of tailpipe while coolant remains!
+					if head_gasket > 0.18 and coolant_lvl > 0.02:
+						var hg_a := clampf(0.36 + head_gasket * 0.46 + thr * 0.18, 0.35, 0.92)
+						var hg_vel := e_dir * (2.2 + thr * 3.8 + rpm_r * 1.8) + Vector3(0.0, 0.75 + head_gasket * 0.65, 0.0)
+						_spawn_exhaust_puff(e_pos, hg_vel, hg_a, max_smoke, Color(0.94, 0.96, 1.0, 1.0), true)
+						continue
+					# Worn piston rings / oil burning: distinct blue-grey oily exhaust smoke (heaviest on revs/load!)
+					if oil_burn > 0.18 and (thr > 0.12 or rpm_r > 0.28 or randf() < 0.55):
+						var ob_col := Color(0.42, 0.49, 0.62, 1.0).lerp(Color(0.18, 0.22, 0.28, 1.0), 0.45 if is_diesel else 0.0)
+						var ob_a := clampf(0.24 + oil_burn * 0.42 + thr * 0.26, 0.24, 0.88)
+						var ob_vel := e_dir * (2.0 + thr * 4.0 + rpm_r * 2.0) + Vector3(0.0, 0.50 + oil_burn * 0.45, 0.0)
+						_spawn_exhaust_puff(e_pos, ob_vel, ob_a, max_smoke, ob_col, is_diesel or oil_burn > 0.55)
 						continue
 					# Cold-air white condensation steam plumes (heaviest below 0 C and while block is warming up!)
 					var cold_air := clampf((8.0 - amb_t) / 28.0, 0.0, 1.0)

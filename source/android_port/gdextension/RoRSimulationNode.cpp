@@ -445,6 +445,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("pop_brake_fail_event"), &RoRSimulationNode::pop_brake_fail_event);
     ClassDB::bind_method(D_METHOD("pop_clutch_event"), &RoRSimulationNode::pop_clutch_event);
     ClassDB::bind_method(D_METHOD("pop_battery_event"), &RoRSimulationNode::pop_battery_event);
+    ClassDB::bind_method(D_METHOD("pop_oil_event"), &RoRSimulationNode::pop_oil_event);
     ClassDB::bind_method(D_METHOD("trigger_vehicle_fault", "fault_id"), &RoRSimulationNode::trigger_vehicle_fault);
     ClassDB::bind_method(D_METHOD("get_flood_state_for", "actor_idx"), &RoRSimulationNode::get_flood_state_for);
     ClassDB::bind_method(D_METHOD("set_fire_enabled", "enabled"), &RoRSimulationNode::set_fire_enabled);
@@ -4742,6 +4743,8 @@ void RoRSimulationNode::set_vehicle_handling(const Dictionary& values)
         h.steeringReturn = values.get("steering_return", h.steeringReturn);
         h.brakeFront = values.get("brake_front", h.brakeFront);
         h.finalDrive = values.get("final_drive", h.finalDrive);
+        if (values.has("ev_unlock"))
+            h.evUnlock = bool(values.get("ev_unlock", h.evUnlock));
         a->SetHandling(h);
     }
 }
@@ -4777,7 +4780,9 @@ Dictionary RoRSimulationNode::get_vehicle_tuning() const
     handling["steering_return"] = h.steeringReturn;
     handling["brake_front"] = h.brakeFront;
     handling["final_drive"] = h.finalDrive;
+    handling["ev_unlock"] = h.evUnlock;
     d["handling"] = handling;
+    d["is_electric"] = (a && a->ar_engine && a->ar_engine->isElectric());
     d["power_mul"] = a ? static_cast<double>(a->GetTunePowerMul()) : 1.0;
     d["grip_mul"] = a ? static_cast<double>(a->GetTuneGripMul()) : 1.0;
     d["susp_stiff_mul"] = a ? static_cast<double>(a->GetTuneSuspMul()) : 1.0;
@@ -6970,6 +6975,11 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["residual_heat"] = a ? static_cast<double>(a->ar_residual_heat) : 0.0;
     d["engine_power_scale"] = (a && a->ar_engine) ? static_cast<double>(a->ar_engine->getDamagePowerScale()) : 1.0;
     d["oil_pressure_low"] = a ? a->ar_oil_pressure_low : false;
+    d["oil_burn_wear"] = a ? static_cast<double>(a->ar_oil_burn_wear) : 0.0;
+    d["head_gasket_dmg"] = a ? static_cast<double>(a->ar_head_gasket_dmg) : 0.0;
+    d["cold_oil_viscosity"] = a ? static_cast<double>(a->ar_cold_oil_viscosity) : 0.0;
+    d["diesel_runaway"] = a ? a->ar_diesel_runaway : false;
+    d["runaway_intensity"] = a ? static_cast<double>(a->ar_runaway_intensity) : 0.0;
     d["engine_seized"] = a ? a->ar_engine_seized : false;
     d["engine_flooded"] = a ? a->ar_engine_flooded : false;
     d["hydrolocked"] = a ? a->ar_hydrolocked : false;
@@ -7962,6 +7972,16 @@ int RoRSimulationNode::pop_clutch_event()
     return ev;
 }
 
+int RoRSimulationNode::pop_oil_event()
+{
+    sync_step();
+    RoR::Actor* a = m_world.GetActor();
+    if (!a || a->ar_oil_event == 0) return 0;
+    const int ev = a->ar_oil_event;
+    a->ar_oil_event = 0;
+    return ev;
+}
+
 Dictionary RoRSimulationNode::get_flood_state_for(int actor_idx) const
 {
     sync_step();
@@ -8479,11 +8499,19 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     const double rpm = static_cast<double>(a->ar_engine->getRPM());
     const double maxRpm = std::max(1000.0, static_cast<double>(a->ar_engine->getShiftUpRPM()));
     const double throttle = static_cast<double>(a->ar_engine->getAcc());
-    const bool isDiesel = (a->ar_total_mass > 3500.0f) || (maxRpm < 3600.0);
+    const char et = a->ar_engine->getEngineType();
+    const bool isDiesel = (et == 't' || et == 'd') || (a->ar_total_mass > 3500.0f) || (maxRpm < 3600.0);
     const double engTempC = static_cast<double>(a->ar_engine_temp_c);
     const double ambTempC = static_cast<double>(a->ar_ambient_temp_c);
     const double cough = static_cast<double>(a->ar_engine->getCrankCough());
     const double misfire = static_cast<double>(a->ar_engine->getColdMisfire());
+    const double oilBurn = static_cast<double>(a->ar_oil_burn_wear);
+    const double headGasket = static_cast<double>(a->ar_head_gasket_dmg);
+    const double coolantLvl = static_cast<double>(a->ar_coolant_level);
+    const bool runaway = a->ar_diesel_runaway;
+    const double runawayInt = static_cast<double>(a->ar_runaway_intensity);
+    const double rpmRatio = std::clamp(rpm / maxRpm, 0.0, 1.35);
+    const double exhaustFlame = runaway ? std::clamp(runawayInt * (0.45 + 0.55 * std::clamp((rpmRatio - 0.65) / 0.55, 0.0, 1.0)), 0.0, 1.0) : 0.0;
 
     // Authentic upstream RoR (GfxActor.cpp:2058-2075): emit exhaust smoke strictly from
     // vehicle-defined `exhausts` section entries and legacy `nodes` 'x'/'y' exhaust flags.
@@ -8500,6 +8528,12 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
         d["cranking"] = coldCrank;
         d["cough"] = cough;
         d["misfire"] = misfire;
+        d["oil_burn"] = oilBurn;
+        d["head_gasket"] = headGasket;
+        d["coolant_level"] = coolantLvl;
+        d["runaway"] = runaway;
+        d["runaway_int"] = runawayInt;
+        d["exhaust_flame"] = exhaustFlame;
         out.append(d);
     };
     if (!a->ar_exhaust_points.empty())

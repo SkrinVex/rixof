@@ -81,7 +81,11 @@ void Actor::SetHandling(Handling h)
     h.finalDrive = limit(h.finalDrive, .75f, 1.35f);
     WakeParked();
     m_handling = h;
-    if (ar_engine) ar_engine->setFinalDriveMultiplier(h.finalDrive);
+    if (ar_engine)
+    {
+        ar_engine->setFinalDriveMultiplier(h.finalDrive);
+        ar_engine->setElectricUnlock(h.evUnlock);
+    }
 
     // Use the rest pose, so steering, deformation and wheel order in mods do not
     // change the axle assignment. Grip stays separate from puncture/repair.

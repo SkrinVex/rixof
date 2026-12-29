@@ -25,6 +25,7 @@ Engine::Engine(float _min_rpm, float _max_rpm, float torque, float reverse_gear,
     , m_braking_torque(-torque / 5.0f)
     , m_diff_ratio(diff_ratio)
     , m_engine_torque(torque)
+    , m_stock_max_rpm(std::abs(_max_rpm))
     , m_engine_max_rpm(std::abs(_max_rpm))
     , m_engine_min_rpm(std::abs(_min_rpm))
     , m_engine_idle_rpm(std::min(std::abs(_min_rpm), 800.0f))
@@ -142,6 +143,11 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     float acc = m_cur_acc;
     acc = std::max(getIdleMixture(), acc);
     acc = std::max(getPrimeMixture(), acc);
+    if (m_runaway && m_engine_is_running && !m_engine_destroyed)
+    {
+        // Uncontrolled crankcase-oil combustion pins effective fueling wide open regardless of pedal/key!
+        acc = std::max(acc, 0.86f + 0.14f * m_runaway_intensity);
+    }
 
     if (m_engine_has_air)
     {
@@ -242,16 +248,24 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     }
 
     float totaltorque = 0.0f;
+    const bool powered = (m_contact || m_runaway);
 
-    if (m_engine_is_running && m_contact)
-        totaltorque += m_braking_torque * m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm) * (1.0f - m_cur_acc);
-    else if (!m_contact || !m_starter)
+    if (m_engine_is_running && powered)
+        totaltorque += m_braking_torque * m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm) * (1.0f - (m_runaway ? acc : m_cur_acc));
+    else if (!powered || !m_starter)
         totaltorque += m_braking_torque;
+
+    // Thick cold oil viscosity adds realistic viscous drag on sub-zero blocks until warmed up
+    if (!m_engine_is_electric && m_cold_oil_viscosity > 0.01f && m_cur_engine_rpm > 50.0f)
+    {
+        totaltorque -= std::abs(m_braking_torque) * 0.24f * m_cold_oil_viscosity * (m_cur_engine_rpm / std::max(1.0f, m_engine_max_rpm));
+    }
 
     if (m_cur_engine_rpm > 100.0f)
         totaltorque -= 8.0f * m_hydropump_state / (m_cur_engine_rpm * 0.105f * dt);
 
-    if (m_engine_is_running && m_contact && m_cur_engine_rpm < (m_engine_max_rpm * 1.25f))
+    const float rpmCeiling = m_runaway ? (m_engine_max_rpm * 1.32f) : (m_engine_max_rpm * 1.25f);
+    if (m_engine_is_running && powered && m_cur_engine_rpm < rpmCeiling)
     {
         float coldPowerMul = 1.0f;
         if (!m_engine_is_electric && m_block_temp_c < 45.0f)
@@ -274,7 +288,8 @@ void Engine::UpdateEngine(float dt, int doUpdate)
         {
             m_cold_misfire = 0.0f;
         }
-        m_cur_engine_torque = getEnginePower() * acc * m_damage_power_scale * coldPowerMul;
+        const float runBoost = m_runaway ? (1.0f + 1.45f * m_runaway_intensity) : 1.0f;
+        m_cur_engine_torque = getEnginePower() * acc * m_damage_power_scale * coldPowerMul * runBoost;
         totaltorque += m_cur_engine_torque;
     }
     else
@@ -285,11 +300,19 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     if (!m_engine_is_electric && m_engine_is_running && m_cur_engine_rpm < m_engine_stall_rpm)
     {
         // Automatic transmission with torque converter never stalls solely from braking/drivetrain drag
-        if (m_auto_mode == SimGearboxMode::AUTO && m_contact && !m_engine_destroyed)
+        // (including during diesel runaway — to snuff runaway under load, use Manual/Semi-Auto gear + brake!)
+        if (m_auto_mode == SimGearboxMode::AUTO && (m_contact || m_runaway) && !m_engine_destroyed)
         {
             m_cur_clutch = 0.0f;
             m_cur_clutch_torque = 0.0f;
-            m_cur_engine_rpm = std::max(m_cur_engine_rpm, m_engine_stall_rpm + 90.0f);
+            m_cur_engine_rpm = std::max(m_cur_engine_rpm, m_engine_stall_rpm + 120.0f);
+        }
+        else if (m_runaway)
+        {
+            // Authentic runaway snuff-out under high-gear brake load!
+            m_runaway = false;
+            m_runaway_intensity = 0.0f;
+            this->stopEngine();
         }
         else
         {
@@ -558,7 +581,8 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     {
         // Auto clutch (also active in MANUAL mode when no manual clutch pedal is connected)
         float declutchRPM = m_engine_min_rpm * 0.75f + m_engine_stall_rpm * 0.25f;
-        if (m_cur_gear == 0 || m_cur_engine_rpm < declutchRPM)
+        const bool runawayParked = m_runaway && m_auto_mode == SimGearboxMode::AUTO && m_actor && (m_actor->ar_parking_brake || m_actor->ar_brake > 0.35f);
+        if (m_cur_gear == 0 || m_cur_engine_rpm < declutchRPM || runawayParked)
         {
             m_cur_clutch = 0.0f;
         }
@@ -837,6 +861,15 @@ void Engine::setFinalDriveMultiplier(float multiplier)
         m_gear_ratios[i] = m_stock_ratios[i] * multiplier * m_tcase_ratio;
 }
 
+void Engine::setElectricUnlock(bool on)
+{
+    m_ev_unlock = on && m_engine_is_electric;
+    m_engine_max_rpm = m_ev_unlock ? (m_stock_max_rpm * 2.22f) : m_stock_max_rpm;
+    m_full_rpm_range = std::max(100.0f, m_engine_max_rpm - m_engine_min_rpm);
+    m_one_third_rpm_range = m_full_rpm_range / 3.0f;
+    m_half_rpm_range = m_full_rpm_range / 2.0f;
+}
+
 void Engine::setTCaseRatio(float ratio)
 {
     if (ratio < 1.0f) return;
@@ -868,6 +901,12 @@ void Engine::setContact(bool on)
 {
     if (!on)
     {
+        if (m_runaway)
+        {
+            // Cutting ignition cannot shut down an engine running away on its own crankcase oil!
+            m_contact = false;
+            return;
+        }
         this->offStart();
     }
     else
@@ -1110,9 +1149,22 @@ float Engine::getTurboPower()
 
 float Engine::getEnginePower(float rpm)
 {
+    if (m_ev_unlock && m_engine_is_electric)
+    {
+        // Unlocked EV controller: field-weakening extends RPM band (~2.22x) & lifts phase current limit (~75-80 km/h on e-scooter!)
+        float tqValue = 1.0f;
+        if (m_torque_curve)
+            tqValue = m_torque_curve->getEngineTorque(rpm * 0.44f);
+        return (m_engine_torque * 2.65f * tqValue) + getTurboPower();
+    }
     float tqValue = 1.0f;
     if (m_torque_curve)
         tqValue = m_torque_curve->getEngineTorque(rpm);
+    if (m_runaway)
+    {
+        // Uncontrolled crankcase-oil combustion bypasses the mechanical diesel fuel governor!
+        tqValue = std::max(tqValue, 0.72f + 0.28f * m_runaway_intensity);
+    }
     return (m_engine_torque * tqValue) + getTurboPower();
 }
 

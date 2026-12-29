@@ -418,6 +418,7 @@ public:
     int pop_brake_fail_event();
     int pop_clutch_event();
     int pop_battery_event();
+    int pop_oil_event();
     bool trigger_vehicle_fault(const String& fault_id);
     Dictionary get_flood_state_for(int actor_idx) const;
     void set_fire_enabled(bool enabled);

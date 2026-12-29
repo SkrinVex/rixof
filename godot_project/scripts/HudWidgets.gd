@@ -538,6 +538,10 @@ class DrivetrainWidget extends WidgetBase:
 	var _brake_dmg: float = 0.0
 	var _engine_temp: float = 82.0
 	var _ambient_temp: float = 22.0
+	var _oil_level: float = 1.0
+	var _oil_low: bool = false
+	var _cold_oil: float = 0.0
+	var _runaway: bool = false
 	var _hash: int = -1
 
 	func _ready() -> void:
@@ -553,8 +557,13 @@ class DrivetrainWidget extends WidgetBase:
 		var bd := float(t.get("brake_line_damage", 0.0))
 		var et := float(t.get("engine_temp_c", 82.0))
 		var at := float(t.get("ambient_temp_c", 22.0))
+		var ol := float(t.get("oil_level", 1.0))
+		var olow := bool(t.get("oil_pressure_low", false))
+		var coil := float(t.get("cold_oil_viscosity", 0.0))
+		var run := bool(t.get("diesel_runaway", false))
 		var h := int(round(ct * 0.5)) * 997 + int(round(cg * 50.0)) * 131 + int(round(cw * 20.0)) * 31
 		h = h * 17 + int(round(cwet * 10.0)) * 7 + int(round(csl * 10.0)) * 3 + int(round(bp * 50.0)) * 11 + int(round(bd * 10.0)) * 5 + int(round(et * 0.5)) + int(round(at))
+		h = h * 31 + int(round(ol * 40.0)) * 13 + (1 if olow else 0) * 7 + int(round(coil * 10.0)) * 3 + (1 if run else 0) * 29
 		_clutch_temp = ct
 		_clutch_grip = cg
 		_clutch_wear = cw
@@ -564,6 +573,10 @@ class DrivetrainWidget extends WidgetBase:
 		_brake_dmg = bd
 		_engine_temp = et
 		_ambient_temp = at
+		_oil_level = ol
+		_oil_low = olow
+		_cold_oil = coil
+		_runaway = run
 		if h != _hash:
 			_hash = h
 			queue_redraw()
@@ -576,9 +589,18 @@ class DrivetrainWidget extends WidgetBase:
 		draw_string(ui_f, Vector2(11, 18), Loc.t("Drivetrain", "Трансмиссия"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
 		var st_txt := ""
 		var st_col := RixofUI.COL_ACCENT
-		if _clutch_temp >= 255.0:
+		if _runaway:
+			st_txt = Loc.t("RUNAWAY!", "РАЗНОС!")
+			st_col = RixofUI.COL_RED
+		elif _oil_low:
+			st_txt = Loc.t("LOW OIL", "МАСЛО!")
+			st_col = RixofUI.COL_RED
+		elif _clutch_temp >= 255.0:
 			st_txt = Loc.t("Hot", "Перегрев")
 			st_col = RixofUI.COL_RED if _clutch_temp >= 330.0 else RixofUI.COL_ACCENT
+		elif _cold_oil >= 0.45:
+			st_txt = Loc.t("Cold oil", "Густ. м.")
+			st_col = Color(0.46, 0.78, 1.0)
 		elif _clutch_wet >= 0.25:
 			st_txt = Loc.t("Wet", "Мокр.")
 			st_col = Color(0.46, 0.78, 1.0)
@@ -611,10 +633,17 @@ class DrivetrainWidget extends WidgetBase:
 		draw_rect(Rect2(11, 68, bw, 3.5), track, true)
 		draw_rect(Rect2(11, 68, maxf(2.0, bw * clampf(_brake_press, 0.0, 1.0)), 3.5), b_col, true)
 
-		# 3. Engine block & outdoor air temperature readout (sandbox thermal context!)
+		# 3. Engine block, oil & outdoor air temperature readout (sandbox thermal context!)
 		draw_line(Vector2(11, 82), Vector2(size.x - 11, 82), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.07), 1.0)
-		draw_string(ui_f, Vector2(11, 99), Loc.t("Engine / Air", "ДВС / Воздух"), HORIZONTAL_ALIGNMENT_LEFT, 78, 9, RixofUI.COL_TEXT_MUTED)
-		var a_col := Color(0.46, 0.78, 1.0) if _ambient_temp <= 0.0 else RixofUI.COL_TEXT_MUTED
-		var e_col := RixofUI.COL_RED if _engine_temp >= 112.0 else (Color(0.46, 0.78, 1.0) if _engine_temp < 55.0 else RixofUI.COL_TEXT)
-		draw_string(mono_b, Vector2(size.x - 76, 99), "%d°" % roundi(_engine_temp), HORIZONTAL_ALIGNMENT_RIGHT, 34, 9, e_col)
-		draw_string(mono_b, Vector2(size.x - 42, 99), "%+d°" % roundi(_ambient_temp), HORIZONTAL_ALIGNMENT_RIGHT, 31, 9, a_col)
+		if _oil_low or _runaway or _oil_level < 0.94:
+			var o_col := RixofUI.COL_RED if (_oil_low or _runaway) else RixofUI.COL_ACCENT
+			draw_string(ui_f, Vector2(11, 99), Loc.t("Oil / Eng", "Масло / ДВС"), HORIZONTAL_ALIGNMENT_LEFT, 74, 9, RixofUI.COL_TEXT_MUTED)
+			draw_string(mono_b, Vector2(size.x - 82, 99), "%d%%" % roundi(_oil_level * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 36, 9, o_col)
+			var e_col2 := RixofUI.COL_RED if _engine_temp >= 112.0 else (Color(0.46, 0.78, 1.0) if _engine_temp < 55.0 else RixofUI.COL_TEXT)
+			draw_string(mono_b, Vector2(size.x - 45, 99), "%d°" % roundi(_engine_temp), HORIZONTAL_ALIGNMENT_RIGHT, 34, 9, e_col2)
+		else:
+			draw_string(ui_f, Vector2(11, 99), Loc.t("Engine / Air", "ДВС / Воздух"), HORIZONTAL_ALIGNMENT_LEFT, 78, 9, RixofUI.COL_TEXT_MUTED)
+			var a_col := Color(0.46, 0.78, 1.0) if _ambient_temp <= 0.0 else RixofUI.COL_TEXT_MUTED
+			var e_col := RixofUI.COL_RED if _engine_temp >= 112.0 else (Color(0.46, 0.78, 1.0) if _engine_temp < 55.0 else RixofUI.COL_TEXT)
+			draw_string(mono_b, Vector2(size.x - 76, 99), "%d°" % roundi(_engine_temp), HORIZONTAL_ALIGNMENT_RIGHT, 34, 9, e_col)
+			draw_string(mono_b, Vector2(size.x - 42, 99), "%+d°" % roundi(_ambient_temp), HORIZONTAL_ALIGNMENT_RIGHT, 31, 9, a_col)

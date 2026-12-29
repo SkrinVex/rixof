@@ -7306,6 +7306,15 @@ func _process(delta: float) -> void:
 			_show_hud_toast(Loc.t("CLUTCH OVERHEATING — SLIPPING!", "ПЕРЕГРЕВ СЦЕПЛЕНИЯ — ПРОБУКСОВКА!"), 2.8)
 		elif clutch_ev == 2:
 			_show_hud_toast(Loc.t("CLUTCH BURNED — REDUCED GRIP!", "СЦЕПЛЕНИЕ ПОДГОРЕЛО — СНИЖЕНА ТЯГА!"), 3.2)
+		var oil_ev: int = sim_node.pop_oil_event() if sim_node.has_method("pop_oil_event") else 0
+		if oil_ev == 1:
+			_show_hud_toast(Loc.t("OIL BURNING — WORN PISTON RINGS (BLUE SMOKE)", "МАСЛОЖОР — ИЗНОС КОЛЕЦ (СИЗЫЙ ДЫМ)"), 3.2)
+		elif oil_ev == 2:
+			_show_hud_toast(Loc.t("BLOWN HEAD GASKET — WHITE EXHAUST STEAM!", "ПРОБОЙ ПРОКЛАДКИ ГБЦ — БЕЛЫЙ ПАР И ПЕРЕГРЕВ!"), 3.6)
+		elif oil_ev == 3:
+			_show_hud_toast(Loc.t("ENGINE RUNAWAY! KEY WON'T STOP — STALL IT WITH GEAR & BRAKE!", "РАЗНОС ДВИГАТЕЛЯ! ЗАЖИГАНИЕ НЕ ГЛУШИТ — ЗАДУШИТЕ ПЕРЕДАЧЕЙ И ТОРМОЗОМ!"), 4.5)
+		elif oil_ev == 4:
+			_show_hud_toast(Loc.t("ENGINE RUNAWAY STOPPED UNDER LOAD!", "РАЗНОС ДВИГАТЕЛЯ ОСТАНОВЛЕН НАГРУЗКОЙ!"), 3.2)
 		var flood_ev: int = sim_node.pop_flood_event() if sim_node.has_method("pop_flood_event") else 0
 		var cold_ev: int = sim_node.pop_cold_start_event() if sim_node.has_method("pop_cold_start_event") else 0
 		if cold_ev != 0:

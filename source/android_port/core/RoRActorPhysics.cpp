@@ -670,6 +670,11 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
     const bool hasFusedrag = m_has_fusedrag;
     const bool aeroDrag = !hasFusedrag && !ar_disable_aerodyn_turbulent_drag;
     const Vector3 fusedrag = ar_fusedrag;
+    // Unlocked lightweight electric scooter/bike without fusedrag uses realistic standing-rider Cd*A (~0.62 m^2)
+    // instead of 89-node fallback semi-truck drag so unlocked controller reaches 75-80 km/h cleanly.
+    const Real nodeDefaultDrag = (m_handling.evUnlock && m_bike.on && ar_engine && ar_engine->isElectric())
+        ? (DEFAULT_DRAG * 0.065f)
+        : DEFAULT_DRAG;
     const bool windy = ar_windy;
     const Vector3 gust = ar_wind_push;
     const Vector3 origin = ar_origin;
@@ -799,7 +804,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 if (hasFusedrag)
                     n.Forces += fusedrag;
                 else if (aeroDrag)
-                    n.Forces -= (DEFAULT_DRAG * approx_speed) * n.Velocity;
+                    n.Forces -= (nodeDefaultDrag * approx_speed) * n.Velocity;
                 if (windy)
                     n.Forces += gust;
 
@@ -977,7 +982,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
             if (hasFusedrag)
                 fBody += fusedrag * static_cast<float>(nRigid);
             else if (aeroDrag)
-                fBody -= (DEFAULT_DRAG * approx_sqrt(bodyVelSq) * static_cast<float>(nRigid)) * m_rigid_vel;
+                fBody -= (nodeDefaultDrag * approx_sqrt(bodyVelSq) * static_cast<float>(nRigid)) * m_rigid_vel;
             if (windy)
                 fBody += gust * static_cast<float>(nRigid);
 
@@ -1164,7 +1169,7 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
         else if (aeroDrag && vSq > 1e-6f)
         {
             const Real approx_speed = approx_sqrt(vSq);
-            const Real defdragxspeed = DEFAULT_DRAG * approx_speed;
+            const Real defdragxspeed = nodeDefaultDrag * approx_speed;
             Vector3 drag = -defdragxspeed * n.Velocity;
             if (!ar_simplified_physics && vSq > 0.25f)
             {

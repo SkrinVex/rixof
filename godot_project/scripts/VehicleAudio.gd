@@ -462,7 +462,8 @@ func _ensure_fallback_break_player() -> void:
 func _load_default_motorized_fallback(entry: Dictionary) -> void:
 	var cat := str(entry.get("category", "")).to_lower()
 	var dt := str(entry.get("drivetrain", "")).to_upper()
-	if cat == "prop" or cat == "trailer" or dt == "PROP" or dt == "TRAILER":
+	var eng_t := str(entry.get("engine_type", "")).to_lower()
+	if cat == "prop" or cat == "trailer" or dt == "PROP" or dt == "TRAILER" or dt == "FREEWHEEL" or eng_t == "none":
 		return
 	var title_low := str(entry.get("name", entry.get("label", ""))).to_lower()
 	var mass_kg := int(entry.get("mass_kg", 0))
@@ -827,6 +828,8 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	var cold_factor := clampf(float(t.get("cold_factor", 0.0)), 0.0, 1.0)
 	var crank_cough := clampf(float(t.get("crank_cough", 0.0)), 0.0, 1.0)
 	var cold_misfire := clampf(float(t.get("cold_misfire", 0.0)), 0.0, 1.0)
+	var runaway := bool(t.get("diesel_runaway", false))
+	var runaway_int := clampf(float(t.get("runaway_intensity", 0.0)), 0.0, 1.0) if runaway else 0.0
 
 	# 0. Authentic RoR Turn Signal Relay Click (works whenever Battery Power is ON — even with engine OFF! Louder in cockpit FPV!)
 	if has_contact and blk_mode != 0:
@@ -887,8 +890,11 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 			var together: Array = []
 			var g_base: float = float(gf[0]) if gf.size() >= 1 else 0.20
 			var g_thr: float = float(gf[1]) if gf.size() >= 2 else 0.25
-			var raw_gain: float = clampf(g_base + g_thr * throttle, 0.0, 1.2)
-			var eng_gain: float = clampf(raw_gain * 1.15 * group_scale, 0.0, 0.80) * _engine_fade_in * misfire_gain
+			var raw_gain: float = clampf(g_base + g_thr * (1.0 if runaway else throttle), 0.0, 1.2)
+			var run_gain_mul: float = 1.0 + 0.22 * runaway_int
+			var eng_gain: float = clampf(raw_gain * 1.15 * group_scale * run_gain_mul, 0.0, 0.94 if runaway else 0.80) * _engine_fade_in * misfire_gain
+			var run_pitch_mul: float = 1.0 + 0.28 * runaway_int
+			var max_pitch: float = 3.6 if runaway else 2.5
 
 			for i in range(n_ent):
 				var ep: Dictionary = entries[i]
@@ -904,11 +910,11 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 						weight = clampf((rpm - prev_p) / maxf(80.0, ref_p - prev_p), 0.0, 1.0)
 					elif i + 1 < n_ent and rpm > ref_p:
 						weight = clampf((next_p - rpm) / maxf(80.0, next_p - ref_p), 0.0, 1.0)
-				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts * misfire_pitch
+				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts * misfire_pitch * run_pitch_mul
 				if in_step:
-					together.append([p, eng_gain * weight, pitch])
+					together.append([p, eng_gain * weight, clampf(pitch, 0.35, max_pitch)])
 				else:
-					_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, 2.5))
+					_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, max_pitch))
 			if in_step:
 				_play_in_step(together)
 

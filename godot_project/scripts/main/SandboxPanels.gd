@@ -2083,6 +2083,10 @@ func _ensure_faults_panel() -> void:
 			"en": "ENGINE & DRIVETRAIN", "ru": "ДВИГАТЕЛЬ И ТРАНСМИССИЯ",
 			"items": [
 				["radiator_leak", "Radiator Leak", "Пробить радиатор", "warn"],
+				["oil_pan_leak", "Oil Pan Leak", "Пробить поддон", "warn"],
+				["oil_burn", "Oil Burning (Smoke)", "Износ колец (дым)", "warn"],
+				["head_gasket", "Head Gasket (Steam)", "Пробой ГБЦ (пар)", "danger"],
+				["diesel_runaway", "Diesel Runaway!", "Разнос дизеля!", "danger"],
 				["engine_overheat", "Overheat Engine", "Перегрев мотора", "danger"],
 				["engine_hydrolock", "Hydrolock", "Гидроудар", "danger"],
 				["clutch_burn", "Burn Clutch", "Сжечь сцепление", "warn"],
@@ -2180,9 +2184,13 @@ func _refresh_faults_panel() -> void:
 	var disc_s := Loc.t("CRACKED", "ТРЕЩИНА") if crk else ("%d%%" % warp if warp > 0 else "OK")
 	var bat_s := Loc.t("DEAD", "МЁРТВ") if bdead else ("%.1fV · %d%%" % [bv, bc])
 	var hb_s := (" · " + Loc.t("HB: OFF", "Ручн: ОБРЫВ")) if hb_snap else ""
-	_faults_status_lbl.text = "%s: A %d%% / B %d%% · %s: %s%s\n%s: %s · %s: %d°C" % [
+	var oil_pct := roundi(float(t.get("oil_level", 1.0)) * 100.0)
+	var oil_run := bool(t.get("diesel_runaway", false))
+	var oil_s := Loc.t("RUNAWAY!", "РАЗНОС!") if oil_run else ("%d%%" % oil_pct)
+	_faults_status_lbl.text = "%s: A %d%% / B %d%% · %s: %s%s\n%s: %s · %s: %d°C · %s: %s" % [
 		Loc.t("Brakes", "Тормоза"), pa, pb,
 		Loc.t("Discs", "Диски"), disc_s, hb_s,
 		Loc.t("Battery", "АКБ"), bat_s,
 		Loc.t("Eng", "ДВС"), roundi(float(t.get("engine_temp_c", 82.0))),
+		Loc.t("Oil", "Масло"), oil_s,
 	]

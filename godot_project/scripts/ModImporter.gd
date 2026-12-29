@@ -1276,8 +1276,9 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var low_fn := filename.to_lower()
 	var is_load := low_fn.ends_with(".load") or low_fn.ends_with(".fixed")
 	var is_machine := low_fn.ends_with(".machine")
+	var is_freewheel := is_machine and torque <= 0.0 and gears == 0
 	var is_trailer := low_fn.ends_with(".trailer") or (not is_load and not is_machine and torque <= 0.0 and gears == 0)
-	var drivetrain := "HEAVY" if is_machine else "2WD"
+	var drivetrain := "FREEWHEEL" if is_freewheel else ("HEAVY" if is_machine else "2WD")
 	if not transfer_layout.is_empty():
 		drivetrain = transfer_layout
 	elif not is_machine and powered_wheels >= 4:
@@ -1293,6 +1294,11 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		drivetrain = "TRAILER"
 		engine_type = "Trailer"
 		category = "trailer"
+		est_top = 0
+	elif is_freewheel:
+		drivetrain = "FREEWHEEL"
+		engine_type = "None"
+		category = "vehicle"
 		est_top = 0
 	else:
 		if is_machine and engine_type == "Gasoline":

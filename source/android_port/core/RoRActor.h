@@ -116,6 +116,7 @@ public:
     {
         float frontGrip = 1.f, rearGrip = 1.f, steeringLock = 1.f, steeringReturn = 1.f;
         float brakeFront = .5f, finalDrive = 1.f;
+        bool evUnlock = false;
     };
     void SetHandling(Handling values);
     Handling GetHandling() const { return m_handling; }
@@ -457,7 +458,7 @@ public:
     }
     bool IsEngineRunning() const
     {
-        return ar_engine ? (ar_engine->isRunning() && ar_engine->hasContact()) : false;
+        return ar_engine ? (ar_engine->isRunning() && (ar_engine->hasContact() || ar_engine->isRunaway())) : false;
     }
     void SetClutch(float val)
     {
@@ -1304,6 +1305,13 @@ public:
     bool                       ar_oil_pressure_low = false;
     bool                       ar_engine_seized = false;
     bool                       ar_seize_sound_pending = false;
+    float                      ar_oil_burn_wear = 0.0f;       // 0..1 worn piston rings / seals -> blue-grey oil smoke & consumption
+    float                      ar_head_gasket_dmg = 0.0f;     // 0..1 blown head gasket -> dense white exhaust steam & overheat
+    float                      ar_cold_oil_viscosity = 0.0f;  // 0..1 thick sub-zero oil drag until block warms up
+    bool                       ar_diesel_runaway = false;     // runaway on crankcase oil (key won't stop, huge smoke + exhaust flames!)
+    float                      ar_runaway_intensity = 0.0f;   // 0..1 escalates over ~2.5s
+    float                      ar_rollover_oil_timer = 0.0f;  // seconds upside-down/on-side with running diesel (breather oil flood!)
+    uint8_t                    ar_oil_event = 0;              // 1=oil burn/cold-rev wear, 2=head gasket, 3=runaway start, 4=runaway snuffed
 
     // Engine flooding: water reaching the air intake stalls a running engine (hydrolock and a dead
     // engine at high revs); a wet engine cranks without firing until the water is pumped out.

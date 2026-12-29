@@ -131,6 +131,17 @@ void Actor::SoftReset()
     ar_oil_pressure_low = false;
     ar_engine_seized = false;
     ar_seize_sound_pending = false;
+    ar_oil_burn_wear = 0.0f;
+    ar_head_gasket_dmg = 0.0f;
+    ar_cold_oil_viscosity = 0.0f;
+    ar_diesel_runaway = false;
+    ar_runaway_intensity = 0.0f;
+    ar_oil_event = 0;
+    if (ar_engine)
+    {
+        ar_engine->setRunaway(false, 0.0f);
+        ar_engine->setColdOilViscosity(0.0f);
+    }
     ar_fire_intensity = 0.0f;
     ar_fire_risk = 0.0f;
     ar_fuel_tank_heat = 0.0f;
@@ -330,6 +341,17 @@ void Actor::InitEngineBayDamageZones()
     ar_oil_pressure_low = false;
     ar_engine_seized = false;
     ar_seize_sound_pending = false;
+    ar_oil_burn_wear = 0.0f;
+    ar_head_gasket_dmg = 0.0f;
+    ar_cold_oil_viscosity = 0.0f;
+    ar_diesel_runaway = false;
+    ar_runaway_intensity = 0.0f;
+    ar_oil_event = 0;
+    if (ar_engine)
+    {
+        ar_engine->setRunaway(false, 0.0f);
+        ar_engine->setColdOilViscosity(0.0f);
+    }
     ar_fire_intensity = 0.0f;
     ar_fire_risk = 0.0f;
     ar_fuel_tank_heat = 0.0f;
@@ -1895,6 +1917,13 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_oil_seize_progress = 0.0f;
         ar_oil_pressure_low = false;
         ar_engine_seized = false;
+        ar_oil_burn_wear = 0.0f;
+        ar_head_gasket_dmg = 0.0f;
+        ar_cold_oil_viscosity = 0.0f;
+        ar_diesel_runaway = false;
+        ar_runaway_intensity = 0.0f;
+        ar_rollover_oil_timer = 0.0f;
+        ar_oil_event = 0;
         ar_fire_intensity = 0.0f;
         ar_fire_risk = 0.0f;
         ar_fuel_tank_heat = 0.0f;
@@ -1913,6 +1942,8 @@ bool Actor::TriggerFault(const std::string& faultId)
             ar_engine->setEngineDestroyed(false);
             ar_engine->setIgnitionBlocked(false);
             ar_engine->setBatteryCrankFactor(1.0f);
+            ar_engine->setRunaway(false, 0.0f);
+            ar_engine->setColdOilViscosity(0.0f);
         }
         return true;
     }
@@ -2088,6 +2119,39 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_fuel_level = 0.0f;
         if (ar_engine && !ar_engine->isElectric() && ar_engine->isRunning())
             ar_engine->stopEngine();
+        return true;
+    }
+    if (faultId == "oil_pan_leak")
+    {
+        ar_engine_damage = std::max(ar_engine_damage, 0.54f);
+        ar_oil_level = std::min(ar_oil_level, 0.45f);
+        return true;
+    }
+    if (faultId == "oil_burn")
+    {
+        ar_oil_burn_wear = 0.88f;
+        ar_oil_event = 1;
+        return true;
+    }
+    if (faultId == "head_gasket")
+    {
+        ar_head_gasket_dmg = 0.90f;
+        ar_engine_temp_c = std::max(ar_engine_temp_c, 108.0f);
+        ar_oil_event = 2;
+        return true;
+    }
+    if (faultId == "diesel_runaway")
+    {
+        if (!ar_engine || ar_engine->isElectric() || ar_engine_seized)
+            return false;
+        ar_oil_level = std::max(ar_oil_level, 0.52f);
+        ar_oil_burn_wear = std::max(ar_oil_burn_wear, 0.85f);
+        if (!ar_engine->isRunning())
+            ar_engine->startEngine();
+        ar_diesel_runaway = true;
+        ar_runaway_intensity = 0.40f;
+        ar_oil_event = 3;
+        ar_engine->setRunaway(true, ar_runaway_intensity);
         return true;
     }
     if (faultId == "puncture_fl" || faultId == "puncture_fr" || faultId == "puncture_rl" || faultId == "puncture_rr")
@@ -2382,6 +2446,92 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         }
     }
 
+    // Cold-oil viscosity (thick oil in frost slows spin-up; hard revving on a frozen block wears rings!)
+    ar_cold_oil_viscosity = Math::Clamp((22.0f - ar_engine_temp_c) / 45.0f, 0.0f, 1.0f);
+    ar_engine->setColdOilViscosity(ar_cold_oil_viscosity);
+    if (engRunning && !ar_engine_seized)
+    {
+        if (ar_engine_temp_c < 15.0f && rpmFrac > 0.68f && throttle > 0.65f)
+        {
+            const float chill = Math::Clamp((15.0f - ar_engine_temp_c) / 35.0f, 0.15f, 1.0f);
+            const float prevBurn = ar_oil_burn_wear;
+            ar_oil_burn_wear = std::min(1.0f, ar_oil_burn_wear + (0.022f + 0.025f * chill) * dtUpdate);
+            if (prevBurn < 0.25f && ar_oil_burn_wear >= 0.25f)
+                ar_oil_event = 1;
+        }
+        if (ar_engine_temp_c > 114.0f)
+            ar_oil_burn_wear = std::min(1.0f, ar_oil_burn_wear + 0.012f * dtUpdate);
+        if (ar_engine_damage > 0.35f)
+            ar_oil_burn_wear = std::max(ar_oil_burn_wear, Math::Clamp((ar_engine_damage - 0.35f) * 1.15f, 0.0f, 0.85f));
+        if (ar_engine_temp_c > 122.0f && ar_thermal_wear > 0.45f)
+        {
+            const float prevHg = ar_head_gasket_dmg;
+            ar_head_gasket_dmg = std::min(1.0f, ar_head_gasket_dmg + 0.032f * dtUpdate);
+            if (prevHg < 0.30f && ar_head_gasket_dmg >= 0.30f)
+                ar_oil_event = 2;
+        }
+        // Oil consumption from worn rings ("oil burning")
+        if (ar_oil_burn_wear > 0.15f && ar_oil_level > 0.0f)
+        {
+            const float burnOilRate = ar_oil_burn_wear * (0.0022f + 0.0075f * rpmFrac * (0.35f + 0.65f * throttle));
+            ar_oil_level = std::max(0.0f, ar_oil_level - burnOilRate * dtUpdate);
+        }
+        // Coolant burned into cylinders when head gasket is blown
+        if (ar_head_gasket_dmg > 0.15f && ar_coolant_level > 0.0f)
+        {
+            ar_coolant_level = std::max(0.0f, ar_coolant_level - ar_head_gasket_dmg * (0.004f + 0.009f * rpmFrac) * dtUpdate);
+        }
+    }
+
+    // Diesel runaway: natural onset on heavily damaged / overheated oil-burning diesels,
+    // rollover breather oil-flood (>72 deg tilt for >3.2s on any running diesel), or via Faults menu!
+    const bool isDieselEng = (ar_engine->getEngineType() == 't' || ar_engine->getEngineType() == 'd' ||
+                              isHeavyTruck || ar_engine->getShiftUpRPM() < 3600.0f);
+    if (!ar_diesel_runaway && engRunning && !ar_engine_seized && isDieselEng && ar_oil_level > 0.22f && !m_bike.on)
+    {
+        if (GetUp().y < 0.30f)
+            ar_rollover_oil_timer += dtUpdate;
+        else
+            ar_rollover_oil_timer = std::max(0.0f, ar_rollover_oil_timer - dtUpdate * 0.6f);
+    }
+    else
+    {
+        ar_rollover_oil_timer = 0.0f;
+    }
+    const bool overheatRunaway = (ar_engine_damage > 0.45f && ar_oil_burn_wear > 0.55f && ar_oil_level > 0.18f &&
+                                  ar_engine_temp_c > 106.0f && rpmFrac > 0.80f);
+    const bool rolloverRunaway = (ar_rollover_oil_timer >= 3.2f);
+    if (!ar_diesel_runaway && engRunning && !ar_engine_seized && isDieselEng && (overheatRunaway || rolloverRunaway))
+    {
+        ar_diesel_runaway = true;
+        ar_runaway_intensity = 0.35f;
+        ar_rollover_oil_timer = 0.0f;
+        ar_oil_burn_wear = std::max(ar_oil_burn_wear, 0.70f);
+        ar_oil_event = 3;
+        ar_engine->setRunaway(true, ar_runaway_intensity);
+    }
+    if (ar_diesel_runaway)
+    {
+        if (ar_engine_seized || ar_oil_level <= 0.008f || !ar_engine->isRunning())
+        {
+            if (!ar_engine_seized && ar_oil_level > 0.02f && !ar_engine->isRunning())
+                ar_oil_event = 4; // successfully stalled/snuffed under load!
+            ar_diesel_runaway = false;
+            ar_runaway_intensity = 0.0f;
+            ar_engine->setRunaway(false, 0.0f);
+        }
+        else
+        {
+            ar_runaway_intensity = std::min(1.0f, ar_runaway_intensity + dtUpdate * 0.42f);
+            ar_engine->setRunaway(true, ar_runaway_intensity);
+            // Rapid crankcase oil consumption (~14-18s of screaming runaway before dry seizure)
+            const float runOilBurn = (0.036f + 0.028f * ar_runaway_intensity);
+            ar_oil_level = std::max(0.0f, ar_oil_level - runOilBurn * dtUpdate);
+            ar_thermal_wear = std::min(1.0f, ar_thermal_wear + 0.042f * ar_runaway_intensity * dtUpdate);
+            ar_oil_seize_progress = std::min(1.0f, ar_oil_seize_progress + 0.052f * ar_runaway_intensity * dtUpdate);
+        }
+    }
+
     // Oil & fuel reservoir leaks + normal driving fuel consumption
     if (ar_engine_damage > cfg.oil_damage_leak_thresh && ar_oil_level > 0.0f)
     {
@@ -2416,6 +2566,10 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         const float truckHeatScale = isHeavyTruck ? 0.76f : 1.0f;
         heatIn = (cfg.heat_idle_c_per_s + cfg.heat_load_c_per_s * loadFrac + cfg.heat_rpm2_c_per_s * rpmFrac * rpmFrac)
             * frictionMul * dryMassMul * truckHeatScale;
+        if (ar_head_gasket_dmg > 0.15f)
+            heatIn += 2.6f * ar_head_gasket_dmg;
+        if (ar_diesel_runaway)
+            heatIn += 6.5f * ar_runaway_intensity;
         const float targetResidual = Math::Clamp(
             0.22f + loadFrac * 0.58f + Math::Clamp((ar_engine_temp_c - 85.0f) / 50.0f, 0.0f, 0.40f),
             0.0f, 1.0f);
@@ -4810,6 +4964,13 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_oil_seize_progress = 0.0f;
         ar_oil_pressure_low = false;
         ar_engine_seized = false;
+        ar_oil_burn_wear = 0.0f;
+        ar_head_gasket_dmg = 0.0f;
+        ar_cold_oil_viscosity = 0.0f;
+        ar_diesel_runaway = false;
+        ar_runaway_intensity = 0.0f;
+        ar_rollover_oil_timer = 0.0f;
+        ar_oil_event = 0;
         ar_fire_intensity = 0.0f;
         ar_fire_risk = 0.0f;
         ar_fuel_tank_heat = 0.0f;
@@ -4827,7 +4988,16 @@ bool Actor::RepairInPlaceStep(float dtSec)
         {
             ar_engine->setDamagePowerScale(1.0f);
             ar_engine->setEngineDestroyed(false);
+            ar_engine->setRunaway(false, 0.0f);
+            ar_engine->setColdOilViscosity(0.0f);
         }
+        ar_oil_burn_wear = 0.0f;
+        ar_head_gasket_dmg = 0.0f;
+        ar_cold_oil_viscosity = 0.0f;
+        ar_diesel_runaway = false;
+        ar_runaway_intensity = 0.0f;
+        ar_rollover_oil_timer = 0.0f;
+        ar_oil_event = 0;
     }
     else
     {
