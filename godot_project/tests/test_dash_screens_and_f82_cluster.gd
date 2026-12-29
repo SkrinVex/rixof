@@ -332,6 +332,42 @@ func _run() -> void:
 		DashScreen.tick(main, 1.0 / 60.0)
 		_check(float(imp_sm.get_shader_parameter("power_bright")) > 0.5, "Jump-start restores scooter OLED power")
 
+	# Test Configurator Interior DashScreen selector (style, accent, units, stock restore & persistence)
+	print("=== 4. Testing Configurator DashScreen selector on Impulse 12E ===")
+	main.open_configurator()
+	main.configurator_ui.select_tab(4) # INTERIOR / САЛОН
+	await _wait_frames(2)
+	_check(main.configurator_ui.visible, "Configurator opened cleanly")
+	var ds_sec: Node = main.configurator_ui.find_child("DashScreenSection", true, false)
+	_check(ds_sec != null and (ds_sec as Control).visible, "DashScreen selector card visible in Configurator -> Interior on Impulse 12E")
+	# Switch to SPORT preset + amber accent + MPH via Configurator buttons
+	var btn_sport: Button = main.configurator_ui.find_child("BtnDashPreset_1", true, false)
+	var btn_col1: Button = main.configurator_ui.find_child("BtnDashColor_1", true, false)
+	var btn_mph: Button = main.configurator_ui.find_child("BtnDashUnit_mph", true, false)
+	_check(btn_sport != null and btn_col1 != null and btn_mph != null, "Preset, color and unit buttons present in Configurator")
+	if btn_sport != null and btn_col1 != null and btn_mph != null:
+		btn_sport.pressed.emit()
+		btn_col1.pressed.emit()
+		btn_mph.pressed.emit()
+		await _wait_frames(2)
+		_check(int(imp_sm.get_shader_parameter("preset")) == 1, "Configurator switched Impulse 12E screen live to SPORT preset (1)")
+		var xfm: Vector4 = imp_sm.get_shader_parameter("xform")
+		_check(xfm.w > 0.5, "Configurator switched Impulse 12E screen live to MPH units")
+		var saved_ds: Dictionary = main.cabin_items.dash_screen_config()
+		_check(int(saved_ds.get("preset", -1)) == 1 and str(saved_ds.get("units", "")) == "mph", "DashScreen override persisted in CabinItems")
+		await _snap(shots_dir, "impulse_configurator_dash_picker.png")
+		# Reset back to Stock
+		var btn_stock_p: Button = main.configurator_ui.find_child("BtnDashPreset_-1", true, false)
+		var btn_stock_c: Button = main.configurator_ui.find_child("BtnDashColorStock", true, false)
+		var btn_stock_u: Button = main.configurator_ui.find_child("BtnDashUnit_stock", true, false)
+		btn_stock_p.pressed.emit()
+		btn_stock_c.pressed.emit()
+		btn_stock_u.pressed.emit()
+		await _wait_frames(1)
+		_check(int(imp_sm.get_shader_parameter("preset")) == 0 and main.cabin_items.dash_screen_config().is_empty(),
+			"Resetting to Stock restores Impulse 12E scooter preset & clears override")
+	main.configurator_ui.visible = false
+
 	await _capture_presets_showcase(shots_dir)
 
 	print("=== RESULT: %d passed, %d failed ===" % [_passed, _failed])

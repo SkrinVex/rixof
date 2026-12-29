@@ -31,6 +31,7 @@ signal display_changed(key: String, value: float)
 signal dashcam_placed(place: String) # "" = take it off
 signal dashcam_changed(key: String, value: float)
 signal dashcam_viewed()
+signal dash_screen_changed(cfg: Dictionary)
 
 const PAINT_PRESETS := [
 	{"name": "Factory",   "ru": "Сток",      "col": Color(1.00, 1.00, 1.00), "strength": 0.0},
@@ -923,6 +924,15 @@ func _sync_interior() -> void:
 		_interior_on = not _interior_on
 		interior_shown.emit(_interior_on)
 
+var _display_section: VBoxContainer
+var _dash_screen_section: VBoxContainer
+var _dash_screen_preset_btns: Dictionary = {} # int (-1..3) -> Button
+var _dash_screen_color_btns: Array[Button] = []
+var _dash_screen_stock_col_btn: Button
+var _dash_screen_unit_btns: Dictionary = {} # ""|"kmh"|"mph" -> Button
+var _dash_screen_cfg: Dictionary = {}
+var _dash_screen_has: bool = false
+
 func _build_interior_page(parent: Control) -> void:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -930,8 +940,15 @@ func _build_interior_page(parent: Control) -> void:
 	parent.add_child(page)
 	_pages.append(page)
 
-	page.add_child(RixofUI.make_section_header("DIGITAL SPEEDOMETER", 2, "ЦИФРОВОЙ СПИДОМЕТР"))
-	var sp_vb := _make_card(page, 12, 12, false)
+	_build_dash_screen_section(page)
+
+	_display_section = VBoxContainer.new()
+	_display_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_display_section.add_theme_constant_override("separation", 8)
+	page.add_child(_display_section)
+
+	_display_section.add_child(RixofUI.make_section_header("DIGITAL SPEEDOMETER", 2, "ЦИФРОВОЙ СПИДОМЕТР"))
+	var sp_vb := _make_card(_display_section, 12, 12, false)
 	sp_vb.add_child(_note("Speed, gear and shift lights on the dash."))
 	_display_none = _note("This vehicle has no driver's view to mount it in.")
 	sp_vb.add_child(_display_none)
@@ -980,6 +997,154 @@ func _build_interior_page(parent: Control) -> void:
 	reset.pressed.connect(func(): display_toggled.emit(true))
 	_display_box.add_child(reset)
 	_build_dashcam(page)
+
+
+func _build_dash_screen_section(page: Control) -> void:
+	_dash_screen_section = VBoxContainer.new()
+	_dash_screen_section.name = "DashScreenSection"
+	_dash_screen_section.visible = false
+	_dash_screen_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dash_screen_section.add_theme_constant_override("separation", 8)
+	page.add_child(_dash_screen_section)
+
+	_dash_screen_section.add_child(RixofUI.make_section_header("INSTRUMENT DISPLAY", 2, "ПРИБОРНЫЙ ДИСПЛЕЙ"))
+	var card := _make_card(_dash_screen_section, 12, 12, false)
+	var note := _note(Loc.t("Choose dial layout, backlight colour and speed units.", "Выберите стиль циферблата, цвет подсветки и единицы скорости."))
+	card.add_child(note)
+
+	card.add_child(RixofUI.make_section_header("DIAL STYLE", 2, "СТИЛЬ ЦИФЕРБЛАТА"))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	card.add_child(grid)
+	for choice: Array in DashScreen.PRESET_CHOICES:
+		var pid: int = int(choice[0])
+		var b := Button.new()
+		b.name = "BtnDashPreset_%d" % pid
+		b.text = Loc.t(str(choice[1]), str(choice[2]))
+		b.set_meta("_lbl_en", str(choice[1]))
+		b.set_meta("_lbl_ru", str(choice[2]))
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 36)
+		b.add_theme_font_size_override("font_size", 11)
+		b.pressed.connect(func():
+			var next := _dash_screen_cfg.duplicate()
+			if pid < 0:
+				next.erase("preset")
+			else:
+				next["preset"] = pid
+			_dash_screen_cfg = DashScreen.clean_override(next)
+			_refresh_dash_screen_buttons()
+			dash_screen_changed.emit(_dash_screen_cfg)
+		)
+		grid.add_child(b)
+		_dash_screen_preset_btns[pid] = b
+
+	card.add_child(RixofUI.make_section_header("ACCENT COLOUR", 2, "ЦВЕТ ПОДСВЕТКИ"))
+	var col_hb := HBoxContainer.new()
+	col_hb.add_theme_constant_override("separation", 5)
+	card.add_child(col_hb)
+	_dash_screen_stock_col_btn = Button.new()
+	_dash_screen_stock_col_btn.name = "BtnDashColorStock"
+	_dash_screen_stock_col_btn.text = Loc.t("AUTO", "СТОК")
+	_dash_screen_stock_col_btn.focus_mode = Control.FOCUS_NONE
+	_dash_screen_stock_col_btn.custom_minimum_size = Vector2(54, 34)
+	_dash_screen_stock_col_btn.add_theme_font_size_override("font_size", 10)
+	_dash_screen_stock_col_btn.pressed.connect(func():
+		var next := _dash_screen_cfg.duplicate()
+		next.erase("accent")
+		_dash_screen_cfg = DashScreen.clean_override(next)
+		_refresh_dash_screen_buttons()
+		dash_screen_changed.emit(_dash_screen_cfg)
+	)
+	col_hb.add_child(_dash_screen_stock_col_btn)
+	for ci in range(DashScreen.ACCENT_COLORS.size()):
+		var col: Color = DashScreen.ACCENT_COLORS[ci]
+		var hex_s := "#" + col.to_html(false).to_lower()
+		var cb := Button.new()
+		cb.name = "BtnDashColor_%d" % ci
+		cb.set_meta("_hex", hex_s)
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 34)
+		RixofUI.style_button(cb, col, col.lightened(0.18), 8, 2, 2, col.get_luminance() > 0.52)
+		cb.pressed.connect(func():
+			var next := _dash_screen_cfg.duplicate()
+			next["accent"] = hex_s
+			_dash_screen_cfg = DashScreen.clean_override(next)
+			_refresh_dash_screen_buttons()
+			dash_screen_changed.emit(_dash_screen_cfg)
+		)
+		col_hb.add_child(cb)
+		_dash_screen_color_btns.append(cb)
+
+	card.add_child(RixofUI.make_section_header("UNITS", 2, "ЕДИНИЦЫ"))
+	var u_hb := HBoxContainer.new()
+	u_hb.add_theme_constant_override("separation", 6)
+	card.add_child(u_hb)
+	for u_spec: Array in [["", "STOCK", "СТОК"], ["kmh", "KM/H", "КМ/Ч"], ["mph", "MPH", "МИЛЬ/Ч"]]:
+		var uid: String = str(u_spec[0])
+		var ub := Button.new()
+		ub.name = "BtnDashUnit_" + ("stock" if uid.is_empty() else uid)
+		ub.text = Loc.t(str(u_spec[1]), str(u_spec[2]))
+		ub.set_meta("_lbl_en", str(u_spec[1]))
+		ub.set_meta("_lbl_ru", str(u_spec[2]))
+		ub.focus_mode = Control.FOCUS_NONE
+		ub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ub.custom_minimum_size = Vector2(0, 34)
+		ub.add_theme_font_size_override("font_size", 11)
+		ub.pressed.connect(func():
+			var next := _dash_screen_cfg.duplicate()
+			if uid.is_empty():
+				next.erase("units")
+			else:
+				next["units"] = uid
+			_dash_screen_cfg = DashScreen.clean_override(next)
+			_refresh_dash_screen_buttons()
+			dash_screen_changed.emit(_dash_screen_cfg)
+		)
+		u_hb.add_child(ub)
+		_dash_screen_unit_btns[uid] = ub
+
+
+func _refresh_dash_screen_buttons() -> void:
+	var active_p: int = int(_dash_screen_cfg.get("preset", -1)) if _dash_screen_cfg.has("preset") else -1
+	for pid: int in _dash_screen_preset_btns.keys():
+		var b: Button = _dash_screen_preset_btns[pid]
+		b.text = Loc.t(str(b.get_meta("_lbl_en", "")), str(b.get_meta("_lbl_ru", "")))
+		if pid == active_p:
+			RixofUI.style_accent_button(b, 10, 8, 6)
+		else:
+			RixofUI.style_button(b, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 8, 6, false)
+	var active_hex := str(_dash_screen_cfg.get("accent", "")).to_lower()
+	if _dash_screen_stock_col_btn != null:
+		_dash_screen_stock_col_btn.text = Loc.t("AUTO", "СТОК")
+		if active_hex.is_empty():
+			RixofUI.style_accent_button(_dash_screen_stock_col_btn, 8, 6, 4)
+		else:
+			RixofUI.style_button(_dash_screen_stock_col_btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 8, 6, 4, false)
+	for cb: Button in _dash_screen_color_btns:
+		cb.text = "✓" if str(cb.get_meta("_hex", "")) == active_hex else ""
+	var active_u := str(_dash_screen_cfg.get("units", ""))
+	for uid: String in _dash_screen_unit_btns.keys():
+		var ub: Button = _dash_screen_unit_btns[uid]
+		ub.text = Loc.t(str(ub.get_meta("_lbl_en", "")), str(ub.get_meta("_lbl_ru", "")))
+		if uid == active_u:
+			RixofUI.style_accent_button(ub, 10, 8, 5)
+		else:
+			RixofUI.style_button(ub, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 8, 5, false)
+
+
+func refresh_dash_screen(has_screen: bool, cfg: Dictionary) -> void:
+	_dash_screen_has = has_screen
+	_dash_screen_cfg = DashScreen.clean_override(cfg)
+	if _dash_screen_section != null:
+		_dash_screen_section.visible = has_screen
+	if _display_section != null:
+		_display_section.visible = (not has_screen) or (not _display_none.visible)
+	_refresh_dash_screen_buttons()
 
 
 const DASHCAM_SLIDERS := [
@@ -1088,6 +1253,8 @@ func _mark_display_color(idx: int) -> void:
 func refresh_interior(can_mount: bool, cfg: Dictionary) -> void:
 	_display_installed = not cfg.is_empty()
 	_display_none.visible = not can_mount
+	if _display_section != null:
+		_display_section.visible = can_mount or not _dash_screen_has
 	_display_btn.visible = can_mount
 	_display_box.visible = can_mount and _display_installed
 	_display_btn.text = Loc.tr_text("REMOVE" if _display_installed else "INSTALL")
@@ -1482,6 +1649,8 @@ func refresh_theme() -> void:
 		suspension.refresh_theme()
 	if plates != null:
 		plates.refresh_theme()
+	if _dash_screen_section != null:
+		_refresh_dash_screen_buttons()
 	RixofUI.refresh_section_headers(self)
 
 ## The remove / install list with clean humanized names & duplicate disambiguation.

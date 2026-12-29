@@ -28,6 +28,9 @@ static func clean(raw: Variant) -> Dictionary:
 		var cam := CabinCamera.clean(raw.get("camera"))
 		if not cam.is_empty():
 			out["camera"] = cam
+		var ds := DashScreen.clean_override(raw.get("dash_screen"))
+		if not ds.is_empty():
+			out["dash_screen"] = ds
 	return out
 
 
@@ -50,6 +53,16 @@ func camera_config(actor := -1) -> Dictionary:
 	return _config("camera", actor)
 
 
+func dash_screen_config(actor := -1) -> Dictionary:
+	return _config("dash_screen", actor)
+
+
+func has_dash_screen(actor := -1) -> bool:
+	var idx: int = actor if actor >= 0 else int(main.sim_node.get_active_vehicle_index())
+	var slot := _slot(idx)
+	return not slot.is_empty() and not DashScreen.of(slot).is_empty()
+
+
 func camera_node(actor: int) -> CabinCamera:
 	return _slot(actor).get("cabin_camera")
 
@@ -58,6 +71,9 @@ func camera_node(actor: int) -> CabinCamera:
 func apply(actor: int) -> void:
 	_apply_item(actor, "cabin_display", display_config(actor), CabinDisplay)
 	_apply_item(actor, "cabin_camera", camera_config(actor), CabinCamera)
+	var slot := _slot(actor)
+	if not slot.is_empty():
+		DashScreen.apply_override(slot, dash_screen_config(actor))
 
 
 func _apply_item(actor: int, key: String, cfg: Dictionary, kind: GDScript) -> void:
@@ -103,6 +119,11 @@ func set_display(cfg: Dictionary, remember := true) -> void:
 
 func set_camera(cfg: Dictionary, remember := true) -> void:
 	_set_item("camera", cfg, remember)
+
+
+func set_dash_screen(cfg: Dictionary, remember := true) -> void:
+	_set_item("dash_screen", DashScreen.clean_override(cfg), remember)
+	DashScreen.tick(main, 0.0)
 
 
 func _set_item(what: String, cfg: Dictionary, remember: bool) -> void:
@@ -362,14 +383,16 @@ func show_cabin(on: bool) -> void:
 		if main.camera_mode == Main.View.FREE:
 			main._exit_freecam()
 		_view = [main.camera_mode, main.cam_orbit_yaw, main.cam_orbit_pitch]
-		if main.camera_mode != Main.View.COCKPIT:
+		var actor_i: int = main.sim_node.get_active_vehicle_index()
+		var open_screen: bool = has_dash_screen(actor_i) and main.has_method("_is_open_cockpit_actor") and bool(main._is_open_cockpit_actor(actor_i))
+		if open_screen or main.camera_mode != Main.View.COCKPIT:
 			main.camera_mode = Main.View.COCKPIT
 			main.cockpit_index = 0
-			main.cam_orbit_yaw = 0.12
-			main.cam_orbit_pitch = 0.12
+			main.cam_orbit_yaw = 0.22 if open_screen else 0.12
+			main.cam_orbit_pitch = 0.68 if open_screen else 0.12
 	else:
 		release(_drag_id)
-		if main.camera_mode in [Main.View.COCKPIT, Main.View.ITEM] and _view[0] != main.camera_mode:
+		if main.camera_mode in [Main.View.COCKPIT, Main.View.ITEM]:
 			main.camera_mode = _view[0]
 			main.cam_orbit_yaw = _view[1]
 			main.cam_orbit_pitch = _view[2]

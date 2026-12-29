@@ -443,12 +443,17 @@ func _build_sandbox_overlays() -> void:
 			main.vehicle_slots[ai]["custom"] = cust
 	)
 	var refresh_interior := func():
+		main.configurator_ui.refresh_dash_screen(main.cabin_items.has_dash_screen(), main.cabin_items.dash_screen_config())
 		main.configurator_ui.refresh_interior(main.cabin_items.available(), main.cabin_items.display_config())
 		main.configurator_ui.refresh_dashcam(main.cabin_items.available(), main.cabin_items.camera_config(), main.camera_mode == Main.View.ITEM)
 	main.configurator_ui.interior_shown.connect(func(on: bool):
 		main.cabin_items.show_cabin(on)
 		if on:
 			refresh_interior.call()
+	)
+	main.configurator_ui.dash_screen_changed.connect(func(cfg: Dictionary):
+		main.cabin_items.set_dash_screen(cfg)
+		refresh_interior.call()
 	)
 	main.configurator_ui.display_toggled.connect(func(on: bool):
 		main.cabin_items.set_display(main.cabin_items.default_config() if on else {})

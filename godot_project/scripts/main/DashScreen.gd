@@ -24,6 +24,23 @@ const PRESETS := {
 	"minimal": 3,
 }
 
+const ACCENT_COLORS := [
+	Color("38d9ff"), # Cyan
+	Color("ffb830"), # Amber
+	Color("2ef2d6"), # Mint / Teal
+	Color("a6f740"), # Neon Lime
+	Color("ff4238"), # Sport Red
+	Color("eef4ff"), # Ice White
+]
+
+const PRESET_CHOICES := [
+	[-1, "STOCK", "СТОК"],
+	[0, "SCOOTER", "САМОКАТ"],
+	[1, "SPORT", "СПОРТ"],
+	[2, "EV", "ЭЛЕКТРО"],
+	[3, "COMPACT", "МИНИМАЛ"],
+]
+
 # Standard 7-segment bitmasks: bit0=top, 1=top-right, 2=bot-right, 3=bot, 4=bot-left, 5=top-left, 6=mid
 const SEG_DIGITS := [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]
 const SEG_P := 115     # top, tr, tl, bl, mid
@@ -618,8 +635,72 @@ static func material(cfg: Dictionary) -> ShaderMaterial:
 	m.set_shader_parameter("mode_id", 0)
 	m.set_shader_parameter("is_ev", false)
 	m.set_meta("dash_screen", cfg.duplicate(true))
+	m.set_meta("dash_screen_base", cfg.duplicate(true))
 	m.set_meta("dash_screen_uv_fitted", bool(cfg.get("has_uv", false)))
 	return m
+
+
+## Cleans a user/save override dict (`preset`, `accent`, `units`). Returns {} when everything is stock.
+static func clean_override(raw: Variant) -> Dictionary:
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return {}
+	var d := raw as Dictionary
+	var out := {}
+	if d.has("preset"):
+		var pv: Variant = d["preset"]
+		if (pv is int or pv is float) and is_finite(float(pv)):
+			var pi := int(pv)
+			if pi >= 0 and pi <= 3:
+				out["preset"] = pi
+	if d.has("accent"):
+		var ah := str(d["accent"]).strip_edges()
+		if not ah.is_empty() and Color.html_is_valid(ah):
+			out["accent"] = "#" + Color(ah).to_html(false).to_lower()
+	if d.has("units"):
+		var u := str(d["units"]).strip_edges().to_lower()
+		if u in ["kmh", "mph"]:
+			out["units"] = u
+	return out
+
+
+static func default_info(slot: Dictionary) -> Dictionary:
+	var screens := of(slot)
+	if screens.is_empty():
+		return {"has_screen": false, "base_preset": 0, "base_accent": Color("38d9ff"), "base_units": "kmh"}
+	var sm: ShaderMaterial = screens[0]
+	var base: Dictionary = sm.get_meta("dash_screen_base", sm.get_meta("dash_screen", {}))
+	return {
+		"has_screen": true,
+		"base_preset": int(base.get("preset", 0)),
+		"base_accent": base.get("accent", Color("38d9ff")),
+		"base_units": str(base.get("units", "kmh")),
+	}
+
+
+static func apply_override(slot: Dictionary, raw_override: Variant) -> void:
+	var screens := of(slot)
+	if screens.is_empty():
+		return
+	var ov := clean_override(raw_override)
+	for sm: ShaderMaterial in screens:
+		var base: Dictionary = sm.get_meta("dash_screen_base", sm.get_meta("dash_screen", {})).duplicate(true)
+		if ov.has("preset"):
+			base["preset"] = int(ov["preset"])
+		if ov.has("accent"):
+			base["accent"] = Color(str(ov["accent"]))
+		if ov.has("units"):
+			base["units"] = str(ov["units"])
+		sm.set_meta("dash_screen", base)
+		sm.set_shader_parameter("preset", int(base.get("preset", 0)))
+		sm.set_shader_parameter("accent", base.get("accent", Color("38d9ff")))
+		sm.set_shader_parameter("xform", Vector4(
+			float(int(base.get("rotate", 0)) & 3),
+			1.0 if bool(base.get("flip_x", false)) else 0.0,
+			1.0 if bool(base.get("flip_y", false)) else 0.0,
+			1.0 if str(base.get("units", "kmh")) == "mph" else 0.0
+		))
+	if slot.has("dash_screen_states"):
+		(slot["dash_screen_states"] as Dictionary).clear()
 
 
 static func fit_uv_from_rormesh_bytes(mat: Material, data: PackedByteArray, target_mat_name: String) -> bool:

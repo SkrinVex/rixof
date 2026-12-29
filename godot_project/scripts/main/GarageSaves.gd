@@ -341,6 +341,21 @@ func detail_rows(s: Dictionary) -> Array:
 			fitted.erase(slot_id)
 	if not fitted.is_empty():
 		rows.append([Loc.t("FITTED PARTS", "УСТАНОВЛЕНО ДЕТАЛЕЙ"), str(fitted.size())])
+	var ds_ov := DashScreen.clean_override((cu.get("cabin", {}) as Dictionary).get("dash_screen", {})) if cu.get("cabin") is Dictionary else {}
+	if not ds_ov.is_empty():
+		var ds_parts: Array[String] = []
+		if ds_ov.has("preset"):
+			var p_i := int(ds_ov["preset"])
+			for ch: Array in DashScreen.PRESET_CHOICES:
+				if int(ch[0]) == p_i:
+					ds_parts.append(Loc.t(str(ch[1]), str(ch[2])))
+					break
+		if ds_ov.has("accent"):
+			ds_parts.append(str(ds_ov["accent"]).to_upper())
+		if ds_ov.has("units"):
+			ds_parts.append(str(ds_ov["units"]).to_upper())
+		if not ds_parts.is_empty():
+			rows.append([Loc.t("DISPLAY", "ДИСПЛЕЙ"), " · ".join(ds_parts)])
 	var t: Dictionary = s.get("tuning", {})
 	rows.append([Loc.t("TYRES", "ШИНЫ"), "%s  |  %d PSI" % [tyre_name(int(cu.get("tyre_kind", 0))), int(round(float(t.get("psi", 34.0))))]])
 	rows.append([Loc.t("ENGINE POWER", "МОЩНОСТЬ"), "%d%%" % int(round(float(t.get("power", 1.0)) * 100.0))])
