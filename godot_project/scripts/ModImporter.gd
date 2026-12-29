@@ -2064,7 +2064,7 @@ static func _guess_ground_model_from_tex(tex_name: String) -> String:
 	if low.find("sand") != -1: return "sand"
 	if low.find("cracked") != -1 or low.find("gravel") != -1 or low.find("trail") != -1: return "gravel"
 	if low.find("dirt") != -1 or low.find("earth") != -1 or low.find("soil") != -1: return "dirt"
-	if low.find("grass") != -1 or low.find("leaf") != -1 or low.find("leaves") != -1 or low.find("pasto") != -1: return "grass"
+	if low.find("grass") != -1 or low.find("moss") != -1 or low.find("meadow") != -1 or low.find("turf") != -1 or low.find("forest") != -1 or low.find("leaf") != -1 or low.find("leaves") != -1 or low.find("pasto") != -1: return "grass"
 	if low.find("mud") != -1: return "mud"
 	if low.find("asphalt") != -1 or low.find("road") != -1 or low.find("calle") != -1: return "asphalt"
 	if low.find("ice") != -1 or low.find("snow") != -1: return "ice"
