@@ -33,7 +33,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("_carbody__primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body")): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("_carbody__primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body") or str(mi.name).contains("mtz_body")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 ## Vertices of the lamps and the glass: they may move, but not change their shape.
@@ -41,7 +41,7 @@ func hard() -> Dictionary:
 	var out := {}
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
 		if not is_instance_valid(mi) or mi.mesh == null: continue
-		for word: String in ["svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets", "lamp_glass", "headlight_reflector"]:
+		for word: String in ["mtz_lamps", "mtz_glass", "svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets", "lamp_glass", "headlight_reflector"]:
 			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
 	return out
 
@@ -68,6 +68,7 @@ func _run() -> void:
 	main.set_physics_process(false)
 	sim = main.sim_node
 	var cars := 0
+	var completed := 0
 	for i in main.VEHICLE_CATALOG.size():
 		for j in main.VEHICLE_CATALOG[i].configs.size():
 			var path := str(main.VEHICLE_CATALOG[i].configs[j].path)
@@ -78,12 +79,13 @@ func _run() -> void:
 			main.selected_vehicle_idx = i
 			main.selected_config_idx = j
 			await main._load_selected_terrain()                 # the walls of the car before are gone
-			await car(path.get_file())
-	check(cars > 0, "found %d cars with a crash structure" % cars)
+			if await car(path.get_file()):
+				completed += 1
+	check(cars > 0 and completed == cars, "completed %d of %d vehicles with a crash structure" % [completed, cars])
 	print("SMOOTH DAMAGE: %d cars, %d failures" % [cars, fails])
 	quit(1 if fails else 0)
 
-func car(title: String) -> void:
+func car(title: String) -> bool:
 	main._load_initial_vehicle()
 	sim.step_exact_substeps(3000)
 	main._update_all_vehicle_visuals()
@@ -100,6 +102,11 @@ func car(title: String) -> void:
 		cabin = CABIN_K250
 		parts = [["hood", 108, 28, 1, 2], ["left door", 115, 20, 3, 4], ["right door", 121, 21, 5, 6], ["tailgate", 127, 42, 7, 8]]
 	var nose := [0, 4]                                      # their distance is the length of the nose
+	var tractor := title == "mtz80.truck"
+	if tractor:
+		cabin = [19, 20, 21, 22, 23, 24, 25, 26]
+		nose = [3, 7]
+		parts = [["left door", 54, 52, 11, 12], ["right door", 59, 57, 13, 14]]
 	if title.begins_with("field_"):
 		cabin = CABIN_FURGON
 		nose = [97, 12]
@@ -147,10 +154,13 @@ func car(title: String) -> void:
 	sim.set_gearbox_mode(0)
 	sim.set_throttle(1.0)
 	var t := 0
-	while absf(sim.get_speed_kmh()) < 50.0 and t < 900:
+	# Use a working speed for the tractor. Its front tyres
+	# project beyond the grille, so they hit the wall before the hood.
+	var target := 25 if tractor else 50
+	while absf(sim.get_speed_kmh()) < target and t < 900:
 		sim.step_exact_substeps(40)
 		t += 1
-	check(t < 900 and change(rest, nodes(), cabin) < 0.02 and sim.get_broken_beam_count() == 0, "%s drives: 50 km/h in %.1f s" % [title, t * 0.02])
+	check(t < 900 and change(rest, nodes(), cabin) < 0.02 and sim.get_broken_beam_count() == 0, "%s drives: %d km/h in %.1f s" % [title, target, t * 0.02])
 	var d: Vector3 = sim.get_vehicle_direction()
 	var at: Vector3 = sim.get_vehicle_position() + d * 4.0
 	at.y = sim.get_terrain_height_at(at.x, at.z)
@@ -168,7 +178,11 @@ func car(title: String) -> void:
 	await process_frame
 	var hit := nodes()
 	var crush := rest[nose[0]].distance_to(rest[nose[1]]) - hit[nose[0]].distance_to(hit[nose[1]])
-	check(crush > 0.1 and crush < 0.7, "%s: the nose gave way by %.2f m" % [title, crush])
+	if tractor:
+		var speed_after: float = absf(sim.get_vehicle_velocity().dot(d)) * 3.6
+		check(speed_after < 11.0 and absf(crush) < 0.1, "%s: front wheels arrest the impact, %.1f km/h, hood change %.3f m" % [title, speed_after, crush])
+	else:
+		check(crush > 0.1 and crush < 0.7, "%s: the nose gave way by %.2f m" % [title, crush])
 	check(change(rest, hit, cabin) < 0.05, "%s: the cabin changed by %.3f m" % [title, change(rest, hit, cabin)])
 	var now := body()
 	check(now[Mesh.ARRAY_INDEX].size() == skin[Mesh.ARRAY_INDEX].size(), "%s: no triangle of the body is torn" % title)
@@ -180,3 +194,4 @@ func car(title: String) -> void:
 	await process_frame
 	var all := range(48)
 	check(sim.get_broken_beam_count() == 0 and change(rest, nodes(), all) < 0.03, "%s: repaired, the body is back within %.3f m" % [title, change(rest, nodes(), all)])
+	return true
