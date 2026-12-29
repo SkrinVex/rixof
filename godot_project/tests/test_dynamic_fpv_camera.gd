@@ -108,6 +108,39 @@ func _run() -> void:
 	dyn.update(0, pos + Vector3(50.0, 0.0, 0.0), fwd, right, up, 0.016, 0.0, 1.0, false) # teleport
 	_check(dyn.pos_offset.length() < 0.001 and absf(dyn.yaw_offset) < 0.001, "Teleport / vehicle reset clears dynamic camera cleanly without spikes")
 
+	# 1g. High-speed straight-line cruise (250 km/h = 69.44 m/s) with severe mobile frame-time jitter
+	# (20..65 FPS, mismatched async prev_dt vs render_dt): ZERO forward/back surge, ZERO pitch twitch!
+	dyn.reset()
+	pos = Vector3.ZERO
+	var v_cruise := fwd * 69.44
+	var sim_clk := 0.0
+	var jitter_dts := [0.045, 0.028, 0.052, 0.031, 0.047, 0.022, 0.049, 0.034]
+	var prev_phys := 0.033
+	var max_abs_z := 0.0
+	var max_abs_pitch := 0.0
+	var fov_jitter := 0.0
+	var fov_nonmono := false
+	var prev_fov := -1.0
+	for i in range(64):
+		var render_dt: float = jitter_dts[i % jitter_dts.size()]
+		# Async physics moves pos by PREVIOUS frame's clamped dt (<= 0.05s), NOT render_dt!
+		var actual_phys := minf(prev_phys, 0.05)
+		pos += v_cruise * actual_phys
+		sim_clk += actual_phys
+		prev_phys = render_dt
+		dyn.update(0, pos, fwd, right, up, render_dt, 0.0, 1.0, false, v_cruise, actual_phys, sim_clk)
+		if prev_fov >= 0.0 and dyn.fov_delta < prev_fov - 1e-4:
+			fov_nonmono = true
+		if i >= 12:
+			max_abs_z = maxf(max_abs_z, absf(dyn.pos_offset.z))
+			max_abs_pitch = maxf(max_abs_pitch, absf(dyn.pitch_offset))
+		if i >= 40 and prev_fov >= 0.0:
+			fov_jitter = maxf(fov_jitter, absf(dyn.fov_delta - prev_fov))
+		prev_fov = dyn.fov_delta
+	_check(max_abs_z < 0.0005, "250 km/h straight cruise with 20-45 FPS async jitter has zero fore/aft surge (max_z=%.6fm)" % max_abs_z)
+	_check(max_abs_pitch < 0.0005, "250 km/h straight cruise with async jitter has zero pitch twitch (max_pitch=%.6f rad)" % max_abs_pitch)
+	_check((not fov_nonmono) and fov_jitter < 0.01, "250 km/h straight cruise FOV is monotonic and rock steady (nonmono=%s, max_dfov=%.5f deg)" % [str(fov_nonmono), fov_jitter])
+
 	# =========================================================================
 	# PART 2: Full Main scene + Settings UI + Persistence + Driver Eyes & Fall
 	# =========================================================================

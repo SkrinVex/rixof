@@ -37,6 +37,8 @@ var _has_prev := false
 var _prev_actor := -1
 var _prev_pos := Vector3.ZERO
 var _prev_fwd := Vector3(-1.0, 0.0, 0.0)
+var _has_prev_clock := false
+var _prev_sim_clock := 0.0
 var _smooth_vel := Vector3.ZERO
 var _prev_smooth_vel := Vector3.ZERO
 var _smooth_yaw_rate := 0.0
@@ -71,6 +73,8 @@ func reset() -> void:
 	_prev_actor = -1
 	_prev_pos = Vector3.ZERO
 	_prev_fwd = Vector3(-1.0, 0.0, 0.0)
+	_has_prev_clock = false
+	_prev_sim_clock = 0.0
 	_smooth_vel = Vector3.ZERO
 	_prev_smooth_vel = Vector3.ZERO
 	_smooth_yaw_rate = 0.0
@@ -119,46 +123,81 @@ func update(
 	sim_dt: float,
 	manual_yaw: float,
 	upright_w: float,
-	is_open_cockpit: bool
+	is_open_cockpit: bool,
+	native_vel: Vector3 = Vector3.INF,
+	phys_dt: float = -1.0,
+	sim_clock: float = -1.0
 ) -> void:
+	var has_native_vel := native_vel.is_finite()
 	if not _has_prev or actor_idx != _prev_actor or pos.distance_squared_to(_prev_pos) > 25.0:
 		reset()
 		_has_prev = true
 		_prev_actor = actor_idx
 		_prev_pos = pos
 		_prev_fwd = fwd
+		if has_native_vel:
+			_smooth_vel = native_vel
+			_prev_smooth_vel = native_vel
+		if sim_clock >= 0.0:
+			_has_prev_clock = true
+			_prev_sim_clock = sim_clock
 		return
 
 	if sim_dt <= 0.0001:
 		return
 
 	var dt := minf(sim_dt, 0.06)
-	var disp := pos - _prev_pos
-	# Pre-filter world velocity & yaw rate so soft-body chassis vibration NEVER causes twitch/jitter
-	var raw_vel := disp / dt
-	var a_vel := 1.0 - exp(-11.0 * dt)
-	_smooth_vel = _smooth_vel.lerp(raw_vel, a_vel)
+	var step_dt := dt
+	var physics_advanced := true
+	if sim_clock >= 0.0:
+		if _has_prev_clock:
+			var clock_delta := sim_clock - _prev_sim_clock
+			if clock_delta > 0.00005:
+				step_dt = clampf(clock_delta, 0.002, 0.08)
+				_prev_sim_clock = sim_clock
+			elif clock_delta < -0.5:
+				_prev_sim_clock = sim_clock
+				physics_advanced = false
+			else:
+				physics_advanced = false
+		else:
+			_has_prev_clock = true
+			_prev_sim_clock = sim_clock
+			if phys_dt > 0.00005:
+				step_dt = clampf(phys_dt, 0.002, 0.08)
+	elif phys_dt > 0.00005:
+		step_dt = clampf(phys_dt, 0.002, 0.08)
 
-	var dfwd := fwd - _prev_fwd
-	var raw_yaw_rate := clampf(-dfwd.dot(right) / dt, -3.5, 3.5)
-	_smooth_yaw_rate = lerpf(_smooth_yaw_rate, raw_yaw_rate, 1.0 - exp(-9.5 * dt))
+	if physics_advanced:
+		# Prefer exact 2000 Hz C++ chassis velocity when available so async physics frame-time
+		# jitter (e.g. 22-28 FPS at 250 km/h) NEVER creates false (disp / render_dt) longitudinal G spikes!
+		var raw_vel := native_vel if has_native_vel else ((pos - _prev_pos) / step_dt)
+		var a_vel := 1.0 - exp(-11.0 * step_dt)
+		_smooth_vel = _smooth_vel.lerp(raw_vel, a_vel)
 
-	# World-space acceleration from filtered velocity (smoothly captures both linear & centripetal G)
-	var world_accel := (_smooth_vel - _prev_smooth_vel) / dt
-	var raw_accel := Vector3(world_accel.dot(right), world_accel.dot(up), world_accel.dot(fwd))
-	raw_accel.x = clampf(raw_accel.x, -26.0, 26.0)
-	raw_accel.y = clampf(raw_accel.y, -24.0, 24.0)
-	raw_accel.z = clampf(raw_accel.z, -26.0, 26.0)
+		var dfwd := fwd - _prev_fwd
+		var raw_yaw_rate := clampf(-dfwd.dot(right) / step_dt, -3.5, 3.5)
+		_smooth_yaw_rate = lerpf(_smooth_yaw_rate, raw_yaw_rate, 1.0 - exp(-9.5 * step_dt))
 
-	_prev_pos = pos
-	_prev_fwd = fwd
-	_prev_smooth_vel = _smooth_vel
+		# World-space acceleration from filtered velocity over TRUE physics step_dt
+		var world_accel := (_smooth_vel - _prev_smooth_vel) / step_dt
+		var raw_accel := Vector3(world_accel.dot(right), world_accel.dot(up), world_accel.dot(fwd))
+		raw_accel.x = clampf(raw_accel.x, -26.0, 26.0)
+		raw_accel.y = clampf(raw_accel.y, -24.0, 24.0)
+		raw_accel.z = clampf(raw_accel.z, -26.0, 26.0)
 
-	# Smooth inertial G-force filters
-	var a_g := 1.0 - exp(-7.0 * dt)
-	_g_lat = lerpf(_g_lat, raw_accel.x, a_g)
-	_g_long = lerpf(_g_long, raw_accel.z, a_g)
-	_g_vert = lerpf(_g_vert, raw_accel.y, 1.0 - exp(-10.0 * dt))
+		_prev_pos = pos
+		_prev_fwd = fwd
+		_prev_smooth_vel = _smooth_vel
+
+		# Smooth inertial G-force filters (soft deadband on tiny cruise micro-chatter along Z)
+		var a_g := 1.0 - exp(-7.0 * step_dt)
+		var long_in := raw_accel.z
+		if absf(long_in) < 0.30:
+			long_in *= absf(long_in) / 0.30
+		_g_lat = lerpf(_g_lat, raw_accel.x, a_g)
+		_g_long = lerpf(_g_long, long_in, 1.0 - exp(-5.4 * step_dt))
+		_g_vert = lerpf(_g_vert, raw_accel.y, 1.0 - exp(-10.0 * step_dt))
 
 	# Plush critically-damped vertical spring for bumps (never jittery).
 	# Motorcycles use a softer, longer-travel human-spine/knees spring so fork & bars visibly work underneath!

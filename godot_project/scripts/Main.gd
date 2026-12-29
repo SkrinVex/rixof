@@ -6738,7 +6738,9 @@ func _place_dummy_camera(dst: Dictionary, pos: Vector3, dir: Vector3) -> void:
 ## First Person cockpit camera (BeamNG Driver camera: horizon-stabilized upright head + lean-out-window!)
 func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	var seat_pos: Vector3 = fpv.get("pos", pos + Vector3(0.0, 1.1, 0.0))
-	var eye_pos := seat_pos
+	var anchor_pos: Vector3 = fpv.get("anchor_pos", seat_pos)
+	var base_seat := anchor_pos if (camera_dynamic_fpv and cockpit_index == 0 and not replay.active) else seat_pos
+	var eye_pos := base_seat
 	var fwd: Vector3 = Vector3(fpv.get("forward", dir)).normalized()
 	var car_up: Vector3 = Vector3(fpv.get("up", Vector3.UP)).normalized()
 	if cockpit_index == 0:
@@ -6765,11 +6767,14 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 	var dyn_w := 0.0
 	if camera_dynamic_fpv and cockpit_index == 0 and dynamic_cockpit_cam != null:
 		var sim_dt := get_process_delta_time() * (0.0 if (physics_frozen or (app_state != AppState.PLAYING and not replay.active)) else (1.0 if replay.active else time_scale))
-		dynamic_cockpit_cam.update(view_actor(), pos, fwd, car_right, car_up, sim_dt, cam_orbit_yaw, upright_w, is_open_cockpit)
+		var native_vel: Vector3 = fpv.get("vel", Vector3.INF) if not replay.active else Vector3.INF
+		var phys_dt: float = float(fpv.get("sim_dt", -1.0)) if not replay.active else -1.0
+		var sim_clock: float = float(fpv.get("sim_clock", -1.0)) if not replay.active else -1.0
+		dynamic_cockpit_cam.update(view_actor(), pos, fwd, car_right, car_up, sim_dt, cam_orbit_yaw, upright_w, is_open_cockpit, native_vel, phys_dt, sim_clock)
 		dyn_w = 1.0 - fall_share_w
 		var cabin := Basis(car_right, car_up, -fwd)
-		dynamic_cockpit_cam.stabilize_head(cabin, cabin.transposed() * (eye_pos - seat_pos), nod, sim_dt, not fallen.is_empty())
-		eye_pos = seat_pos + cabin * dynamic_cockpit_cam.eye_local
+		dynamic_cockpit_cam.stabilize_head(cabin, cabin.transposed() * (eye_pos - base_seat), nod, sim_dt, not fallen.is_empty())
+		eye_pos = base_seat + cabin * dynamic_cockpit_cam.eye_local
 		nod = dynamic_cockpit_cam.head_tilt
 		var view_axes := cabin.slerp(dynamic_cockpit_cam.view_axes, upright_w * dyn_w)
 		fwd = -view_axes.z
@@ -6928,7 +6933,7 @@ func _update_camera(delta: float) -> void:
 		# BeamNG.drive-style Orbit pivot: directly lock onto the vehicle's smoothed center of mass!
 		# Zero velocity prediction/overshoot -> zero car shoot-ahead or rubber-banding in slow-motion!
 		if sim_dt > 0.0001:
-			var raw_vel := (target - smoothed_cam_target) / sim_dt
+			var raw_vel: Vector3 = sim_node.get_vehicle_velocity() if (not replay.active and sim_node.has_method("get_vehicle_velocity")) else ((target - smoothed_cam_target) / sim_dt)
 			orbit_velocity = orbit_velocity.lerp(raw_vel, 1.0 - exp(-12.0 * minf(delta, 0.05)))
 		smoothed_cam_target = target
 

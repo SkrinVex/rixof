@@ -355,6 +355,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_name"), &RoRSimulationNode::get_vehicle_name);
     ClassDB::bind_method(D_METHOD("get_vehicle_position"), &RoRSimulationNode::get_vehicle_position);
     ClassDB::bind_method(D_METHOD("get_vehicle_position_for", "actor_idx"), &RoRSimulationNode::get_vehicle_position_for);
+    ClassDB::bind_method(D_METHOD("get_vehicle_velocity"), &RoRSimulationNode::get_vehicle_velocity);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction_for", "actor_idx"), &RoRSimulationNode::get_vehicle_direction_for);
     ClassDB::bind_method(D_METHOD("get_vehicle_half_extents_for", "actor_idx"), &RoRSimulationNode::get_vehicle_half_extents_for);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction"), &RoRSimulationNode::get_vehicle_direction);
@@ -5646,6 +5647,30 @@ Vector3 RoRSimulationNode::get_vehicle_position_for(int actor_idx) const
     return Vector3(p.x, p.y, p.z);
 }
 
+Vector3 RoRSimulationNode::get_vehicle_velocity() const
+{
+    sync_step();
+    const auto* a = m_world.GetActor();
+    if (!a || a->ar_num_nodes <= 0 || !a->ar_nodes) return Vector3();
+    Ogre::Vector3 velSum = Ogre::Vector3::ZERO;
+    float massSum = 0.0f;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        const auto& n = a->ar_nodes[i];
+        if (n.nd_rim_node || n.nd_tyre_node) continue;
+        const float w = std::max(1.0f, n.mass);
+        velSum += n.Velocity * w;
+        massSum += w;
+    }
+    if (massSum <= 0.0f)
+    {
+        const Ogre::Vector3 v = a->ar_nodes[0].Velocity;
+        return Vector3(v.x, v.y, v.z);
+    }
+    velSum /= massSum;
+    return Vector3(velSum.x, velSum.y, velSum.z);
+}
+
 Vector3 RoRSimulationNode::get_vehicle_direction_for(int actor_idx) const
 {
     sync_step();
@@ -5781,6 +5806,8 @@ Dictionary RoRSimulationNode::first_person_camera(const RoR::Actor* a, int index
     if (up.squaredLength() < 0.01f) up = Ogre::Vector3::UNIT_Y;
 
     Ogre::Vector3 eyePos;
+    Ogre::Vector3 anchorPos;
+    bool hasAnchorPos = false;
     if (!a->ar_cinecam_nodes.empty())
     {
         const int count = static_cast<int>(a->ar_cinecam_nodes.size());
@@ -5819,6 +5846,8 @@ Dictionary RoRSimulationNode::first_person_camera(const RoR::Actor* a, int index
                         + curRight * dRest.dotProduct(rRight);
                     frameOrigin = a->ar_nodes[p].AbsPosition;
                     hasFrameRef = true;
+                    anchorPos = fallbackEye;
+                    hasAnchorPos = true;
 
                     // Calibrate rest-pose level forward & vertical UP through the live cabin frame so sloped
                     // dashboard/floor `cameras` nodes (e.g. MV4 26->18 at +12.4 deg) NEVER tilt the driver horizon
@@ -5887,10 +5916,40 @@ Dictionary RoRSimulationNode::first_person_camera(const RoR::Actor* a, int index
             eyePos.y = safeGroundY + 0.16f;
     }
 
+    // Compute true 2000 Hz chassis velocity directly from non-wheel nodes so dynamic FPV
+    // never differentiates (pos - prev_pos) / render_dt across async physics frame jitter!
+    Ogre::Vector3 chassisVel = Ogre::Vector3::ZERO;
+    float chassisMass = 0.0f;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        const auto& n = a->ar_nodes[i];
+        if (n.nd_rim_node || n.nd_tyre_node) continue;
+        const float w = std::max(1.0f, n.mass);
+        chassisVel += n.Velocity * w;
+        chassisMass += w;
+    }
+    if (chassisMass > 0.0f)
+        chassisVel /= chassisMass;
+    else
+        chassisVel = a->ar_nodes[0].Velocity;
+
+    if (!hasAnchorPos)
+        anchorPos = eyePos;
+    else
+    {
+        const float anchorGroundY = m_world.GetTerrainHeightAt(anchorPos.x, anchorPos.z);
+        if (anchorPos.y < anchorGroundY + 0.16f)
+            anchorPos.y = anchorGroundY + 0.16f;
+    }
+
     d["valid"] = true;
     d["pos"] = Vector3(eyePos.x, eyePos.y, eyePos.z);
+    d["anchor_pos"] = Vector3(anchorPos.x, anchorPos.y, anchorPos.z);
     d["forward"] = Vector3(fwd.x, fwd.y, fwd.z);
     d["up"] = Vector3(up.x, up.y, up.z);
+    d["vel"] = Vector3(chassisVel.x, chassisVel.y, chassisVel.z);
+    d["sim_dt"] = m_world.GetLastSimulatedSeconds();
+    d["sim_clock"] = m_world.GetClock();
     return d;
 }
 

@@ -472,6 +472,7 @@ public:
     String  get_vehicle_name() const;
     Vector3 get_vehicle_position() const;
     Vector3 get_vehicle_position_for(int actor_idx) const;
+    Vector3 get_vehicle_velocity() const;
     Vector3 get_vehicle_direction_for(int actor_idx) const;
     Vector3 get_vehicle_half_extents_for(int actor_idx) const;
     Vector3 get_vehicle_direction() const;
