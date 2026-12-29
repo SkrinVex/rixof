@@ -256,6 +256,18 @@ func _init() -> void:
 	_check(sim.get_gearbox_mode() == 1, "Gearbox stays SEMI-AUTO (1) after replace_vehicle_at_from_text")
 	sim.set_gearbox_mode(0)
 
+	# Verify Zhiguli (sever107) STOP ENGINE button (stop_engine_keep_power) genuinely stops a warm engine and keeps it stopped!
+	var sev_txt := FileAccess.get_file_as_string(base + "/official/vehicles/sever107/sever107.truck")
+	_check(sim.load_vehicle_from_text(sev_txt, "sever107.truck", Vector3(0, 1.0, 0)), "Load Sever 107 (Zhiguli) for stop-engine test")
+	for _i in range(20):
+		sim.step_simulation(0.05)
+	_check(sim.is_engine_running(), "Sever 107 engine running after spawn")
+	sim.stop_engine_keep_power()
+	for _i in range(20):
+		sim.step_simulation(0.05)
+	_check(not sim.is_engine_running(), "Sever 107 engine stays STOPPED after stop_engine_keep_power() (no warm auto-restart)")
+	_check(sim.has_ignition_contact(), "Sever 107 keeps ignition power ON after stop_engine_keep_power()")
+
 	sim.free()
 	print("\n=== SUMMARY: %d passed, %d failed ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
