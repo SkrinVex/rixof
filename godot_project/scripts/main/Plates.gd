@@ -133,6 +133,7 @@ func hide_old(slot: Dictionary) -> void:
 		for mi: MeshInstance3D in slot.get(list, []):
 			if is_instance_valid(mi) and _is_old(str(mi.get_meta("mesh_stem", ""))):
 				mi.set_meta("configurator_hidden", true)
+				mi.visible = false
 				if own:
 					mi.set_meta("part_hidden", true)
 

@@ -1059,6 +1059,8 @@ static func _parse_soundscripts_from_zip(zr: ZIPReader, ss_entries: Array) -> Di
 				elif k == "start_sound" and toks.size() >= 3:
 					var rp := 0.0 if toks[1].to_lower() == "unpitched" else float(toks[1])
 					scripts[cur]["start_sound"] = {"ref_pitch": rp, "file": toks[2]}
+				elif k == "in_step":
+					scripts[cur]["in_step"] = toks[1].to_lower() in ["1", "true", "yes"]
 			if brace <= 0 and line.find("}") != -1:
 				cur = ""
 	return scripts
@@ -1758,6 +1760,8 @@ func import_zip_with_options(zip_path: String, sim_node: Object, opts: Dictionar
 				"sounds": layers,
 				"start_sound": start_s,
 			}
+			if bool(ss.get("in_step", false)):
+				eo["in_step"] = true
 			if role == "engine":
 				eng_scripts.append(eo)
 				if not cfg_sounds.has("engine"):

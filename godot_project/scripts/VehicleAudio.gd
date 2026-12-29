@@ -444,6 +444,8 @@ func clear_sounds() -> void:
 	_fire_loop_player = null
 	_brake_steam_player = null
 	_puncture_player = null
+	_air_vent_player = null
+	_air_comp_player = null
 	_horn_active = false
 	_last_brake_val = 0.0
 	_airbrake_cooldown = 0.0

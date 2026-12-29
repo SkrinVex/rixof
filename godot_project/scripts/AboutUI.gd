@@ -179,7 +179,7 @@ func _build_about() -> void:
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	if FileAccess.file_exists(BURAN_CREDITS):
-		_credit(_about_vb, "ПГГПУ (vrpspu), AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy", Loc.t("Original Ural motorcycle model (Sketchfab, CC BY 4.0, modified) and sound recordings for Buran 650 (Freesound, CC0 1.0)", "Исходная модель мотоцикла «Урал» (Sketchfab, CC BY 4.0, с изменениями) и записи звуков для «Буран 650» (Freesound, CC0 1.0)"))
+		_credit(_about_vb, "ПГГПУ (vrpspu), Noizemaker, thisisjoewells, 13FPanska_Mikova_Adela, Mihacappy", Loc.t("Original Ural motorcycle model (Sketchfab, CC BY 4.0, modified) and sound recordings for Buran 650 (Freesound, CC0 1.0)", "Исходная модель мотоцикла «Урал» (Sketchfab, CC BY 4.0, с изменениями) и записи звуков для «Буран 650» (Freesound, CC0 1.0)"))
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_credit(_about_vb, "roboroo, lucasfuchs, jmagiera, mickyman5000, radwoc, Mihacappy, ipears1, chainsaw_dinner_party", Loc.t("Kolos 80 & SV-420 tractor/hoist sound recordings (Freesound, CC0 1.0)", "Записи звуков трактора и подъёмника «Колос 80 и SV-420» (Freesound, CC0 1.0)"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
@@ -341,7 +341,7 @@ func _build_licenses() -> void:
 			Loc.t("Buran 650", "Буран 650"),
 			[
 				Loc.t("Original motorcycle model: \"Ural\" by PGGPU (vrpspu on Sketchfab, CC BY 4.0), modified by SkrinVex (scale, geometry, parts, materials, gauges, mirrors, grab handles, Sputnik & Cargo sidecars, chassis, lights and physics)", "Исходная модель мотоцикла: «Урал» — ПГГПУ (vrpspu на Sketchfab, CC BY 4.0), изменена SkrinVex (масштаб, геометрия, разбиение деталей, материалы, приборы, зеркала, поручни, коляски Sputnik и Cargo, шасси, освещение и физика)"),
-				Loc.t("Engine, starter, shift and horn recordings: AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)", "Записи двигателя, стартера, КПП и сигнала: AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)"),
+				Loc.t("Engine, starter, shift and horn recordings: Noizemaker, thisisjoewells, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)", "Записи двигателя, стартера, КПП и сигнала: Noizemaker, thisisjoewells, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)"),
 			],
 			Loc.t("Motorcycle (Solo, Sputnik & Cargo sidecars)", "Мотоцикл (Solo, коляски Sputnik и Cargo)"),
 			"Creative Commons Attribution 4.0 International",

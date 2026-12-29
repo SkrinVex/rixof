@@ -146,11 +146,37 @@ static func _extract_mesh_name(line: String) -> String:
 	return line.substr(start, idx + 5 - start)
 
 
+const _CarParts := preload("res://scripts/main/CarParts.gd")
+
+
+## Computes the set of non-stock optional tuning mesh stems (;rixof_part not chosen by ;rixof_fitted / default)
+## so simplified traffic never loads, skins, or overlaps unselected tuning bumpers, hoods, wings, or roofs.
+static func _unfitted_part_stems(truck_text: String) -> Dictionary:
+	var specs := _CarParts.parse(truck_text)
+	if specs.is_empty():
+		return {}
+	var shown := {}
+	var optional := {}
+	for spec: Dictionary in specs:
+		var stock_part := _CarParts.chosen(spec, {})
+		for p: Dictionary in spec.parts:
+			for m: String in p.meshes:
+				optional[m.get_basename().to_lower()] = true
+		for m: String in stock_part.meshes:
+			shown[m.get_basename().to_lower()] = true
+	var hidden := {}
+	for stem in optional.keys():
+		if not shown.has(stem):
+			hidden[stem] = true
+	return hidden
+
+
 ## Returns a simplified copy of `truck_text` for traffic spawning.
 ## Keeps 100% of nodes/beams/wheels/suspension/flares so collision & crash deformation are identical.
 static func simplify_truck_text(truck_text: String) -> String:
 	if truck_text.is_empty():
 		return truck_text
+	var hidden_parts := _unfitted_part_stems(truck_text)
 	var lines := truck_text.split("\n")
 	var out := PackedStringArray()
 	var sec := ""
@@ -191,7 +217,7 @@ static func simplify_truck_text(truck_text: String) -> String:
 				continue
 			var mname := _extract_mesh_name(s)
 			if not mname.is_empty():
-				skip_flex = should_strip_flexbody(mname)
+				skip_flex = hidden_parts.has(mname.get_basename().to_lower()) or should_strip_flexbody(mname)
 				if skip_flex:
 					continue
 			else:
@@ -206,7 +232,7 @@ static func simplify_truck_text(truck_text: String) -> String:
 				continue
 			var pname := _extract_mesh_name(s)
 			if not pname.is_empty():
-				skip_prop = should_strip_prop(pname)
+				skip_prop = hidden_parts.has(pname.get_basename().to_lower()) or should_strip_prop(pname)
 				if skip_prop:
 					continue
 			else:

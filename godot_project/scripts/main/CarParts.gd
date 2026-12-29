@@ -128,13 +128,19 @@ func apply_to(actor_idx: int, slot: Dictionary) -> void:
 	for mi: MeshInstance3D in slot.flex_instances:
 		var stem := str(mi.get_meta("mesh_stem", ""))
 		if optional.has(stem):
-			mi.set_meta("part_hidden", not shown.has(stem))
-			mi.set_meta("configurator_hidden", bool(mi.get_meta("configurator_hidden", false)) or not shown.has(stem))
+			var hide_part := not shown.has(stem)
+			mi.set_meta("part_hidden", hide_part)
+			mi.set_meta("configurator_hidden", bool(mi.get_meta("configurator_hidden", false)) or hide_part)
+			if hide_part:
+				mi.visible = false
 	for mi: MeshInstance3D in slot.get("prop_instances", []):      # steering wheels, seats made as props
 		var stem := str(mi.get_meta("mesh_stem", ""))
 		if optional.has(stem):
-			mi.set_meta("part_hidden", not shown.has(stem))
-			mi.set_meta("configurator_hidden", not shown.has(stem))
+			var hide_part := not shown.has(stem)
+			mi.set_meta("part_hidden", hide_part)
+			mi.set_meta("configurator_hidden", hide_part)
+			if hide_part:
+				mi.visible = false
 
 
 func _fit_wheels(actor_idx: int, slot: Dictionary, mesh_name: String, custom: Dictionary) -> void:

@@ -1259,6 +1259,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	slot["base_paint_color"] = base_paint_col
 	if building_traffic_simplified:
 		slot["suspension_visuals"] = {}
+		main.car_parts.apply_to(actor_idx, slot)
+		main.plates.hide_old(slot)
 	else:
 		slot["suspension_visuals"] = preload("res://scripts/main/SuspensionVisuals.gd").build_for_slot(main.sim_node, actor_idx, root_n, entry)
 		if main.bulk_cargo != null:
