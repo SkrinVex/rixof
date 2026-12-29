@@ -560,6 +560,7 @@ func _render_lights(frame: Dictionary, elapsed: float) -> void:
 	main._update_other_headlights()
 	main.siren.show_replay(_clip_start + cursor)
 	GaugePanel.show_replay(main, frame)
+	DashScreen.show_replay(main, frame)
 	if main.dash_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 		var lamps: Dictionary = main.sim_node.get_light_state_for(_focus)
 		main.dash_gauges.set_indicators(frame.handbrake, lamps.get("blinker_mode", 0) if lamps.get("blinker_phase", false) else 0,

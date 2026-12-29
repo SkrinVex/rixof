@@ -96,6 +96,7 @@ func tick(delta: float) -> void:
 			_tick_light(i, i == active, delta)
 	_tick_sensors(active, delta)
 	GaugePanel.tick(main, delta)
+	DashScreen.tick(main, delta)
 
 
 # --- cabin light ---------------------------------------------------------------------------------------------------

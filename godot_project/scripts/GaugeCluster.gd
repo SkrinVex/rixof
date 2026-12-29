@@ -741,3 +741,8 @@ func _draw() -> void:
 		draw_string(font, Vector2(t_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d°" % int(round(_display_temp)), HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, txt_col)
 		draw_string(font, Vector2(b_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d%%" % batt_pct, HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, batt_txt_col)
 		draw_string(font, Vector2(f_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d%%" % int(round(_display_fuel * 100.0)), HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, txt_col)
+	elif has_battery:
+		var txt_col := RixofUI.COL_TEXT_MUTED
+		var batt_txt_col := RixofUI.COL_RED if (battery_dead or _display_battery < 0.16) else (RixofUI.COL_ACCENT if _display_battery < 0.36 else txt_col)
+		var batt_pct := 0 if battery_dead else int(round(_display_battery * 100.0))
+		draw_string(font, Vector2(b_pill.end.x - readout_w - 2.0, bar_y + bar_h + 1.0), "%d%%" % batt_pct, HORIZONTAL_ALIGNMENT_RIGHT, readout_w, 8, batt_txt_col)

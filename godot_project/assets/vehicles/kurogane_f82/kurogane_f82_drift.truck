@@ -1,6 +1,6 @@
 Kurogane F82 Drift
-;rixof_smooth_body
 ;rixof_gauge_panel kurogane_f82_cluster: left, right, high, low, parking, abs, tc, engine, oil, battery, temp, fuel, door
+;rixof_smooth_body
 
 author chassis -1 Rixof Team
 author 3d_model -1 3D Cars Studio (CC-BY-4.0)
@@ -2896,13 +2896,13 @@ contacters
 props
 ;gauge_panel begin
 5, 9, 4, 0.446086, 0.500000, -0.242500, 0.00, 0.00, 0.00, kurogane_f82_cluster.mesh
-5, 9, 4, 0.147167, 0.987268, 0.663175, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
+5, 9, 4, 0.147182, 0.987268, 0.663186, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
 add_animation 137.5, -270.0, 0.0, mode: x-rotation, source: speedo
-5, 9, 4, 0.147167, 0.814590, 0.663175, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
+5, 9, 4, 0.147182, 0.814590, 0.663186, 135.00, 0.00, 22.94, kurogane_f82_needle_large.mesh
 add_animation 234.0, -270.0, 0.0, mode: x-rotation, source: tacho
-5, 9, 4, 0.154089, 1.073607, 0.635548, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
+5, 9, 4, 0.154104, 1.073607, 0.635559, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
 add_animation 124.0, -124.0, 0.0, mode: x-rotation, source: fuel
-5, 9, 4, 0.154089, 0.728251, 0.635548, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
+5, 9, 4, 0.154104, 0.728251, 0.635559, 62.00, 0.00, 22.94, kurogane_f82_needle_small.mesh
 add_animation 124.0, -124.0, 0.0, mode: x-rotation, source: temp
 ;gauge_panel end
 5, 9, 4, 0.341237, 0.905850, 0.630411, 0.00, 0.00, 20.20, kurogane_f82_steeringwheel.mesh

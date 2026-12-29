@@ -113,9 +113,12 @@ def main():
     verts, idx = [], []
     def vert(u, v, tu, tv, up=0.): verts.append((*place(u, v, up), *N, tu, tv)); return len(verts) - 1
     c = vert(0, 0, .5, .25); ring = [vert(u, v, .5 + u / W, .25 - v / W) for u, v in edge]
+    signs = [edge[i][0] * edge[(i + 1) % len(edge)][1] - edge[i][1] * edge[(i + 1) % len(edge)][0] for i in range(len(edge))]
+    if any(s > 1e-8 for s in signs) and any(s < -1e-8 for s in signs):
+        raise SystemExit("outline is not star-shaped around center (likely contains an interior vertex)")
     for i, p in enumerate(ring):
-        q = ring[(i + 1) % len(ring)]; (u0, v0), (u1, v1) = edge[i], edge[(i + 1) % len(ring)]
-        idx += (c, p, q) if u0 * v1 - v0 * u1 > 0 else (c, q, p)
+        q = ring[(i + 1) % len(ring)]
+        idx += (c, p, q) if signs[i] > 0 else (c, q, p)
     def quad(u, v, w, h, t0, t1):
         b = [vert(u + x * w / 2, v + y * h / 2, t0[0] + (t1[0] - t0[0]) * (x + 1) / 2, t1[1] - (t1[1] - t0[1]) * (y + 1) / 2, .0008) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         idx.extend((b[0], b[1], b[2], b[0], b[2], b[3]))

@@ -595,3 +595,30 @@ Several lines may be combined; later lines override earlier ones for matching wh
 - On a motorcycle with `;rixof_bike`, an offset around `0.70` places the rotor neatly beside the spoked hub.
 - When rotor temperatures climb past 560 °C, heat soak into the caliper boils the brake fluid (temporary vapour lock) until the brakes cool down.
 - The discs follow the wheel hub and also glow in instant replays.
+
+## Custom digital instrument screens
+
+*Available in Rixof 1.7 and later.*
+
+```
+;rixof_dash_screen <material> [preset=scooter|sport|ev|compact] [accent=#rrggbb] [bg=#rrggbb] [max_speed=N] [max_rpm=N] [redline=N] [units=kmh|mph] [uv=u0,v0,u1,v1] [rotate=0|90|180|270] [flip_x=0|1] [flip_y=0|1]
+```
+
+Turns any material on a flexbody or prop into a crisp, resolution-independent vector digital instrument cluster (zero extra viewports, 1 draw call, works in cockpit, free camera, photo mode and instant replays). Several lines may be added for multi-screen vehicles.
+
+| Option | Meaning |
+|---|---|
+| `preset` | Layout: `scooter` (vertical/square OLED: headlights, brake, `D/S+/R/P` mode badge, large speed, power/regen bar, 8-cell battery + %), `sport` (16-segment RPM shift bar, speed, gear box, telltales, fuel/battery), `ev` (speed, `P R N D` column, power/regen, battery %), `compact` (minimal speed, gear, energy bar) |
+| `accent`, `bg` | Hex accent and background colours (default `#38d9ff` on `#030406`) |
+| `max_speed`, `max_rpm`, `redline` | Optional scale overrides for power/RPM bar and shift flash |
+| `units` | `kmh` (default) or `mph` |
+| `uv` | Explicit `u0,v0,u1,v1` UV rectangle; when omitted, the submesh's UV bounds are auto-fitted to `[0..1]×[0..1]` |
+| `rotate`, `flip_x`, `flip_y` | Orientation adjustments (`0`, `90`, `180`, `270` degrees) |
+
+Example (electric scooter handlebar OLED):
+
+```
+;rixof_dash_screen imRenderDash preset=scooter max_speed=45 accent=#38d9ff
+```
+
+- Automatically powers off when the ignition is off or the battery is dead, dims smoothly with low battery voltage, and switches to `S+` when EV controller unlock is active.

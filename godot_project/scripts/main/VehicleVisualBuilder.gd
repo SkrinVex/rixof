@@ -570,6 +570,18 @@ func _build_managed_materials_for(actor_idx: int, entry: Dictionary, out_anim_li
 	dash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	dash_mat.albedo_texture = main.dash_viewport.get_texture()
 	mats["renderdash"] = dash_mat
+
+	# 3. Custom declarative digital instrument screens (`;rixof_dash_screen <material> ...`)
+	for ds_cfg: Dictionary in DashScreen.parse(truck_text):
+		var ds_name: String = str(ds_cfg.get("material", ""))
+		if ds_name.is_empty():
+			continue
+		var ds_mat := DashScreen.material(ds_cfg)
+		mats[ds_name] = ds_mat
+		var ds_low := ds_name.to_lower()
+		for existing_k in mats.keys():
+			if str(existing_k).to_lower() == ds_low and str(existing_k) != ds_name:
+				mats[existing_k] = ds_mat
 	return mats
 
 func _get_procedural_scratch_texture() -> ImageTexture:
@@ -971,8 +983,8 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 	var mesh_dir: String = str(entry.get("mesh_dir", ""))
 	var tex_dir: String = str(entry.get("tex_dir", ""))
 	var mesh_list: Array = entry.get("meshes", [])
+	var buffers: Dictionary = {}
 	if not mesh_list.is_empty():
-		var buffers: Dictionary = {}
 		for mname in mesh_list:
 			if building_traffic_simplified and (TrafficSimplify.should_strip_flexbody(str(mname)) or TrafficSimplify.should_strip_prop(str(mname))):
 				continue
@@ -1059,6 +1071,16 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				mi.material_override = _get_traffic_tint_glass_mat()
 			else:
 				mi.material_override = _resolve_material(mats, fb_mat_name)
+			if mi.material_override != null and mi.material_override.has_meta("dash_screen"):
+				var fb_mesh_name := str(fb_info.get("mesh", ""))
+				if buffers.has(fb_mesh_name):
+					DashScreen.fit_uv_from_rormesh_bytes(mi.material_override, buffers[fb_mesh_name], fb_mat_name)
+				else:
+					for bk in buffers.keys():
+						if str(bk).get_basename().to_lower() == low_m_pre:
+							DashScreen.fit_uv_from_rormesh_bytes(mi.material_override, buffers[bk], fb_mat_name)
+							break
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var fb_widx: int = int(fb_info.get("wheel_index", -1))
 			var is_rim_name := (low_m_pre.find("rim") != -1 and low_m_pre.find("primary") == -1 and low_m_pre.find("trim") == -1)
 			var is_rim_mat := (low_mat_pre.find("rim") != -1 and low_mat_pre.find("primary") == -1 and low_mat_pre.find("trim") == -1)
@@ -1195,6 +1217,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				for si in range(mini(prop_mats.size(), static_prop.get_surface_count())):
 					var surface_mat := _resolve_material(mats, prop_mats[si])
 					prop_mi.set_surface_override_material(si, surface_mat)
+					if surface_mat != null and surface_mat.has_meta("dash_screen"):
+						DashScreen.fit_uv_from_array_mesh(surface_mat, static_prop, si)
+						prop_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					if _uses_dashboard_texture(surface_mat):
 						slot["has_dashboard"] = true
 					slot["mat_bindings"].append({"mi": prop_mi, "surf": si, "mat_name": str(prop_mats[si])})
@@ -1203,6 +1228,9 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 				if pm_name.is_empty() and prop_mats.size() == 1:
 					pm_name = str(prop_mats[0])
 				prop_mi.material_override = _resolve_material(mats, pm_name)
+				if prop_mi.material_override != null and prop_mi.material_override.has_meta("dash_screen") and static_prop != null:
+					DashScreen.fit_uv_from_array_mesh(prop_mi.material_override, static_prop, 0)
+					prop_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if _uses_dashboard_texture(prop_mi.material_override):
 					slot["has_dashboard"] = true
 				if not pm_name.is_empty():

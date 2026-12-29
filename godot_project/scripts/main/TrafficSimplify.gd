@@ -24,6 +24,7 @@ const _STRIP_DIRECTIVES := [
 	";rixof_cabin_light",
 	";rixof_parking_sensors",
 	";rixof_gauge_panel",
+	";rixof_dash_screen",
 	";rixof_plate",
 	";rixof_suspension",
 ]
