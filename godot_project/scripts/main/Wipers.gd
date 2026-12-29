@@ -146,6 +146,8 @@ func update() -> void:
 			for mi: MeshInstance3D in w.arms:
 				mi.visible = false      # they stay behind where they were posed last
 			continue
+		if i != active and far > 14.0 and Engine.get_process_frames() % 2 != i % 2 and w.has("at"):
+			continue
 		_pose(i, w)
 		_jet(i, slot, w, far)
 	_sound(active)

@@ -255,7 +255,7 @@ void Actor::UpdateBike()
     cm /= mass;
     mom /= mass;
     float inertia = 0.0f, spin = 0.0f;
-    bool grounded = false;
+    bool grounded = false, frontGrounded = false, rearGrounded = false;
     for (int i = 0; i < ar_num_nodes; ++i)
     {
         const node_t& n = ar_nodes[i];
@@ -263,14 +263,28 @@ void Actor::UpdateBike()
         inertia += n.mass * arm.squaredLength();
         spin += n.mass * arm.dotProduct(n.Velocity - mom);
     }
-    for (const auto* w : {&wf, &wr})
-        for (int j = 0; j < w->wh_num_nodes && !grounded; ++j)
-            grounded = w->wh_nodes[j]->nd_has_ground_contact || w->wh_nodes[j]->nd_has_mesh_contact;
+    for (int j = 0; j < wf.wh_num_nodes && !frontGrounded; ++j)
+        frontGrounded = wf.wh_nodes[j]->nd_has_ground_contact || wf.wh_nodes[j]->nd_has_mesh_contact;
+    for (int j = 0; j < wr.wh_num_nodes && !rearGrounded; ++j)
+        rearGrounded = wr.wh_nodes[j]->nd_has_ground_contact || wr.wh_nodes[j]->nd_has_mesh_contact;
+    grounded = frontGrounded || rearGrounded;
     b.air = grounded ? 0.0f : b.air + m_step_dt;
     b.leanRate = spin / std::max(inertia, 0.01f);
     // The axle shakes in its bushes, the whole bike does not: its roll rate, held to the axle in the long run.
     b.lean += b.leanRate * m_step_dt;
     b.lean = std::fabs(axleLean - b.lean) > 0.6f ? axleLean : b.lean + (axleLean - b.lean) * std::min(1.0f, m_step_dt * 2.4f);
+
+    // Pitch angle (+ = nose up / wheelie) and pitch angular velocity around `right`
+    b.pitch = std::asin(Math::Clamp(f.y, -0.99f, 0.99f));
+    float pInertia = 0.0f, pSpin = 0.0f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const node_t& n = ar_nodes[i];
+        const Vector3 pArm = right.crossProduct(n.RelPosition - cm);
+        pInertia += n.mass * pArm.squaredLength();
+        pSpin += n.mass * pArm.dotProduct(n.Velocity - mom);
+    }
+    b.pitchRate = pSpin / std::max(pInertia, 0.02f);
 
     const Vector3 flat = Vector3::UNIT_Y.crossProduct(right);
     const float speed = mom.dotProduct(flat);
@@ -289,6 +303,46 @@ void Actor::UpdateBike()
     float accel = 0.0f;
     // Soft-body uprightness / roll couple
     BikeRider(b.lean, b.leanRate, speed, b.yawRate, slide, b.air < 0.05f, accel);
+    // Universal motorcycle stunt physics: rider weight-shift wheelie (+cmd) and stoppie (-cmd).
+    // Pure internal torque couple around CoM (zero artificial lift), so real rear-tyre grip & throttle
+    // still drive the bike forward while the rider holds the balance point and steers smoothly on one wheel.
+    float pitchAccel = 0.0f;
+    if (!b.fallen && !b.lifting && std::fabs(b.lean) < 42.0f * DEG)
+    {
+        const float wCmd = b.wheelieCmd;
+        if (wCmd > 0.05f && rearGrounded && ar_brake < 0.25f && !ar_parking_brake)
+        {
+            const float driveAvail = Math::Clamp(m_user_throttle * 1.45f + (speed > 2.0f ? Math::Clamp((speed - 2.0f) / 14.0f, 0.0f, 0.65f) : 0.0f), 0.0f, 1.0f);
+            if (driveAvail > 0.10f && speed > -0.5f)
+            {
+                // Balance angle scales cleanly with throttle (28 deg cruise .. 39 deg full gas); tapping brake drops the nose
+                const float targetPitch = (26.0f + 13.0f * Math::Clamp(m_user_throttle, 0.0f, 1.0f)) * DEG * Math::Clamp(wCmd, 0.0f, 1.0f);
+                const float err = targetPitch - b.pitch;
+                // Crisp clutch-kick pop-up + smooth balance-point PD hold (also resists looping past 46 deg)
+                const float maxPop = (22.0f + 14.0f * Math::Clamp(m_user_throttle, 0.0f, 1.0f)) * driveAvail;
+                pitchAccel = Math::Clamp(46.0f * err - 11.5f * b.pitchRate, -26.0f, maxPop);
+                if (b.pitch > 44.0f * DEG)
+                    pitchAccel = std::min(pitchAccel, -24.0f * (b.pitch - 42.0f * DEG) - 10.0f * b.pitchRate);
+            }
+        }
+        else if (wCmd < -0.05f && frontGrounded && speed > 4.0f && ar_brake > 0.25f)
+        {
+            // Front-wheel stoppie under braking
+            const float targetPitch = -22.0f * DEG * Math::Clamp(-wCmd, 0.0f, 1.0f) * Math::Clamp(ar_brake, 0.0f, 1.0f);
+            pitchAccel = Math::Clamp(38.0f * (targetPitch - b.pitch) - 9.0f * b.pitchRate, -24.0f, 18.0f);
+        }
+        else if (!frontGrounded && rearGrounded && b.pitch > 8.0f * DEG)
+        {
+            // Rider leans forward to set the front wheel down cleanly while damping hard fork slams
+            pitchAccel = (b.pitchRate < -2.4f)
+                ? Math::Clamp(-4.5f * (b.pitchRate + 2.0f), 0.0f, 10.0f)
+                : Math::Clamp(-14.0f * b.pitch - 4.0f * b.pitchRate, -14.0f, 0.0f);
+        }
+        // Keep steering calm & steady while balanced on the rear wheel
+        if (!frontGrounded && rearGrounded && b.pitch > 14.0f * DEG)
+            b.target *= 0.65f;
+    }
+
     // Match yaw rate to actual lean (+ gentle capped lead toward target) so turn-in is crisp
     // without generating premature outward centrifugal roll torque that fights the lean.
     if (b.air < 0.05f && speed > 3.0f && !b.fallen && !b.lifting)
@@ -299,7 +353,15 @@ void Actor::UpdateBike()
         for (int i = 0; i < ar_num_nodes; ++i)
             ar_nodes[i].Forces -= Vector3::UNIT_Y.crossProduct(ar_nodes[i].RelPosition - cm) * (ar_nodes[i].mass * turn);
     }
-    if (accel == 0.0f) return;
-    for (int i = 0; i < ar_num_nodes; ++i)
-        ar_nodes[i].Forces += f.crossProduct(ar_nodes[i].RelPosition - cm) * (ar_nodes[i].mass * accel);
+    if (accel != 0.0f || pitchAccel != 0.0f)
+    {
+        for (int i = 0; i < ar_num_nodes; ++i)
+        {
+            const Vector3 rel = ar_nodes[i].RelPosition - cm;
+            if (accel != 0.0f)
+                ar_nodes[i].Forces += f.crossProduct(rel) * (ar_nodes[i].mass * accel);
+            if (pitchAccel != 0.0f)
+                ar_nodes[i].Forces += right.crossProduct(rel) * (ar_nodes[i].mass * pitchAccel);
+        }
+    }
 }

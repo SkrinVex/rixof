@@ -367,8 +367,9 @@ func _apply_env_quality() -> void:
 			env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 			Main.LIGHTING.apply_tonemap(env, main.gfx_preset)
 			env.ambient_light_energy = Main.LIGHTING.blend(main._tod_weights, 0.48, 0.46, 0.22)
-			if env.sky != null and env.sky.radiance_size != Sky.RADIANCE_SIZE_256:
-				env.sky.radiance_size = Sky.RADIANCE_SIZE_256
+			var want_rad := Sky.RADIANCE_SIZE_64 if (OS.has_feature("mobile") and main.gfx_preset == 2 and main.reflections_quality <= 0) else Sky.RADIANCE_SIZE_256
+			if env.sky != null and env.sky.radiance_size != want_rad:
+				env.sky.radiance_size = want_rad
 
 ## VERY LOW / LOW: the cheaper shader paths for weak GPUs (CUSTOM counts as low when its render scale is).
 func _low_gpu_preset() -> bool:

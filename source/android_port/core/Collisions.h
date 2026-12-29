@@ -208,6 +208,11 @@ public:
     ground_model_t* m_gm_dirt = nullptr;
     ground_model_t* m_gm_grass = nullptr;
     ground_model_t* m_gm_mud = nullptr;
+    ground_model_t* m_gm_lava = nullptr;
+    bool hasLava() const { return !m_lava_tris.empty(); }
+    float lavaMaxY() const { return m_lava_tris.empty() ? -1e30f : m_lava_aab.getMaximum().y; }
+    ground_model_t* lavaModel() const { return m_gm_lava; }
+    bool sampleLavaSurface(float x, float z, float& outSurfaceY) const;
 
     /// Winter (procedural snow) mode: every contact uses a snow ground model instead of the
     /// map's own (roads -> packed_snow, open ground -> snow; ice/metal/water/snow unchanged).
@@ -353,6 +358,13 @@ private:
 
     std::vector<float> hashtable_height;
     std::vector<std::vector<hash_coll_element_t>> hashtable;
+    struct LavaTri
+    {
+        Ogre::Vector3 a, b, c;
+        float minX, maxX, minZ, maxZ, maxY;
+    };
+    std::vector<LavaTri> m_lava_tris;
+    Ogre::AxisAlignedBox m_lava_aab;
     std::vector<collision_box_t> m_collision_boxes;
     std::vector<collision_tri_t> m_collision_tris;
     std::vector<static_post_t> m_mesh_posts;                              // upright thin pieces of the meshes

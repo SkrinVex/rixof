@@ -398,6 +398,8 @@ public:
     Dictionary get_radiator_steam_for(int actor_idx) const;
     Array get_brake_fx_for(int actor_idx) const;
     bool is_bike_for(int actor_idx) const;
+    void set_bike_wheelie(double cmd);
+    double get_bike_pitch_deg_for(int actor_idx) const;
     bool is_open_cockpit_for(int actor_idx) const;
     double get_engine_temp_c_for(int actor_idx) const;
     bool is_engine_running_for(int actor_idx) const;

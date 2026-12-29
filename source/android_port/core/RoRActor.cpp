@@ -649,7 +649,117 @@ void Actor::ResetFloodState()
     ar_engine_flooded = false;
     ar_hydrolocked = false;
     ar_flood_event = 0;
+    ar_lava_nodes = 0;
+    ar_in_lava = false;
+    ar_lava_exposure = 0.0f;
+    m_lava_warned = false;
     if (ar_engine) ar_engine->setIgnitionBlocked(false);
+}
+
+void Actor::UpdateLavaHazard(float dtUpdate)
+{
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_nodes <= 0 || !ar_nodes)
+        return;
+    dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
+    if (dtUpdate <= 1e-6f)
+        return;
+
+    const bool inLava = (ar_lava_nodes >= 2);
+    const float lavaFrac = Math::Clamp(static_cast<float>(ar_lava_nodes) / static_cast<float>(std::max(1, ar_num_nodes)), 0.0f, 1.0f);
+
+    if (inLava)
+    {
+        if (!m_lava_warned && !ar_exploded)
+        {
+            ar_flood_event = 4;
+            m_lava_warned = true;
+        }
+
+        // Rapidly heat submerged tyres & brakes so rubber smokes and bursts within ~1.8-2.2s in magma
+        if (ar_num_wheels > 0)
+        {
+            if (static_cast<int>(ar_wheel_punctured.size()) < ar_num_wheels || static_cast<int>(ar_wheel_heat_timer.size()) < ar_num_wheels)
+                RepairTyres();
+            bool needTyreRefresh = false;
+            for (int w = 0; w < ar_num_wheels; ++w)
+            {
+                wheel_t& wh = ar_wheels[w];
+                if (wh.wh_is_detached) continue;
+                bool wheelInLava = false;
+                for (int k = 0; k < wh.wh_num_nodes && !wheelInLava; ++k)
+                    if (wh.wh_nodes[k] && wh.wh_nodes[k]->nd_in_lava) wheelInLava = true;
+                for (int k = 0; k < wh.wh_num_rim_nodes && !wheelInLava; ++k)
+                    if (wh.wh_rim_nodes[k] && wh.wh_rim_nodes[k]->nd_in_lava) wheelInLava = true;
+                if (!wheelInLava) continue;
+
+                wh.wh_tyre_temp_c = std::min(650.0f, wh.wh_tyre_temp_c + 165.0f * dtUpdate);
+                wh.wh_brake_temp_c = std::min(850.0f, wh.wh_brake_temp_c + 140.0f * dtUpdate);
+                const size_t wi = static_cast<size_t>(w);
+                if (!ar_wheel_shredded[wi])
+                {
+                    ar_wheel_heat_timer[wi] += dtUpdate * 1.60f;
+                    if (ar_wheel_heat_timer[wi] > 3.0f)
+                    {
+                        ShredWheel(w);
+                        needTyreRefresh = true;
+                    }
+                }
+            }
+            if (needTyreRefresh)
+                SetTyrePressure(ar_tyre_pressure);
+        }
+
+        // Sizzling magma embers rising from submerged nodes
+        if (ar_spark_events.size() < 16)
+        {
+            int emitted = 0;
+            const int stride = std::max(1, ar_num_nodes / 12);
+            for (int i = 0; i < ar_num_nodes && emitted < 2 && ar_spark_events.size() < 16; i += stride)
+            {
+                const node_t& nd = ar_nodes[i];
+                if (!nd.nd_in_lava) continue;
+                SparkEvent sev;
+                sev.pos = nd.AbsPosition + Vector3(0.0f, 0.12f, 0.0f);
+                sev.vel = Vector3(0.0f, 2.2f + 1.4f * lavaFrac, 0.0f);
+                sev.intensity = 0.85f;
+                sev.kind = 0;
+                ar_spark_events.push_back(sev);
+                emitted++;
+            }
+        }
+
+        // Heat engine block/coolant & ignite vehicle after ~1.6s; cook off tank/chassis in ~8s total
+        ar_engine_temp_c = std::min(220.0f, ar_engine_temp_c + 52.0f * dtUpdate);
+        ar_lava_exposure += dtUpdate * (0.75f + 0.65f * std::min(1.0f, lavaFrac * 3.5f));
+        if (!ar_exploded)
+        {
+            if (ar_lava_exposure >= 1.5f && ar_fire_intensity < 0.38f)
+            {
+                // Use zone 1 (chassis/engine fire) so pulling the car out in time stops tank cook-off!
+                ar_fire_zone = (ar_fire_zone == 0) ? 1 : ar_fire_zone;
+                ar_fire_intensity = std::max(ar_fire_intensity, 0.45f);
+            }
+            if (ar_fire_intensity > 0.01f)
+                ar_fire_intensity = std::min(1.0f, ar_fire_intensity + 0.25f * dtUpdate);
+
+            // ~7.5-8.5 seconds continuous lava submersion -> fuel/thermal explosion (gives rescue window!)
+            ar_fuel_tank_heat += (0.115f + 0.045f * std::min(1.0f, lavaFrac * 3.0f)) * dtUpdate;
+            if (ar_fuel_tank_heat >= 1.0f)
+                TriggerFuelExplosion();
+        }
+    }
+    else
+    {
+        if (ar_lava_exposure > 0.0f)
+        {
+            ar_lava_exposure = std::max(0.0f, ar_lava_exposure - 0.35f * dtUpdate);
+            if (ar_lava_exposure <= 0.01f)
+                m_lava_warned = false;
+        }
+        // Rescue window: if pulled out of lava while fuel tank is intact, tank heat cools down instead of detonating!
+        if (!ar_exploded && ar_fire_zone == 1 && ar_fuel_tank_damage < 0.30f && ar_fuel_tank_heat > 0.0f)
+            ar_fuel_tank_heat = std::max(0.0f, ar_fuel_tank_heat - 0.12f * dtUpdate);
+    }
 }
 
 void Actor::UpdateEngineFlooding(float dt, bool engRunning, float rpmFrac, float throttle)

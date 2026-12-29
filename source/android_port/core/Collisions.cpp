@@ -125,7 +125,8 @@ void Collisions::initBuiltinDefaultModels()
         "[snow]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.65\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.004\nstribeck velocity = 6\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 1, 1, 1\n"
         "[metal]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.7\nsliding friction coefficient = 0.4\nhydrodynamic friction = 0.001\nstribeck velocity = 3\nalpha = 2\nstrength = 1\nfx_type = HARD\nfx_particle_name = tracks/Sparks\n"
         "[mud]\nadhesion velocity = 3.0\nstatic friction coefficient = 0.04\nsliding friction coefficient = 0.025\nhydrodynamic friction = 0.0001\nstribeck velocity = 9\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.42, 0.32, 0.22\nsolid ground level = 0.05\nfluid density = 200\nflow consistency index = 200\nflow behavior index = 0.001\ndrag anisotropy = 0.005\n"
-        "[mud_bottom]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.34\nsliding friction coefficient = 0.26\nhydrodynamic friction = 0.0001\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.30, 0.22, 0.15\n";
+        "[mud_bottom]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.34\nsliding friction coefficient = 0.26\nhydrodynamic friction = 0.0001\nstribeck velocity = 4\nalpha = 2\nstrength = 1\nfx_type = CLUMPY\nfx_particle_name = tracks/Clump\nfx_colour = 0.30, 0.22, 0.15\n"
+        "[lava]\nadhesion velocity = 2.0\nstatic friction coefficient = 0.25\nsliding friction coefficient = 0.16\nhydrodynamic friction = 0.005\nstribeck velocity = 4\nalpha = 2\nstrength = 0.65\nfx_type = CLUMPY\nfx_particle_name = tracks/Sparks\nfx_colour = 1.0, 0.35, 0.05\n";
     loadGroundModelsFromText(defaultCfg);
 }
 
@@ -229,6 +230,7 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
     m_gm_grass = getGroundModelByString("grass");
     m_gm_mud = getGroundModelByString("mud");
     m_gm_mud_floor = getGroundModelByString("mud_bottom");
+    m_gm_lava = getGroundModelByString("lava");
     for (auto& kv : ground_models)
     {
         String n = kv.first;
@@ -238,9 +240,10 @@ int Collisions::loadGroundModelsFromText(const std::string& content)
                                : n.find("snow") != String::npos ? 1 : 0;
         // Wet against dry, sliding tyres on real roads: asphalt loses about a quarter, grass and clay more, sand gains.
         const auto has = [&](const char* s) { return n.find(s) != String::npos; };
+        kv.second.is_lava = has("lava") || has("magma");
         const bool hard = has("asphalt") || has("concrete") || (has("road") && !has("dirt")) || has("tarmac") || has("pavement");
-        kv.second.holds_water = hard;
-        kv.second.wet_grip = kv.second.winter_class || has("water") || has("mud") ? 1.f
+        kv.second.holds_water = hard && !kv.second.is_lava;
+        kv.second.wet_grip = kv.second.winter_class || kv.second.is_lava || has("water") || has("mud") ? 1.f
                            : hard ? 0.74f : has("metal") ? 0.55f : has("rock") ? 0.70f : has("grass") ? 0.66f
                            : has("sand") ? 1.05f : has("gravel") ? 0.88f : has("dirt") ? (has("road") ? 0.76f : 0.68f) : 0.80f;
     }
@@ -265,7 +268,7 @@ void Collisions::setWinterMode(bool on)
         String n = kv.first;
         StringUtil::toLowerCase(n);
         const auto has = [&](const char* s) { return n.find(s) != String::npos; };
-        if (has("snow") || has("ice") || has("metal") || has("water"))
+        if (has("snow") || has("ice") || has("metal") || has("water") || has("lava") || has("magma"))
             continue;
         const bool road = has("asphalt") || has("concrete") || has("road") || has("tarmac") || has("pavement");
         m_winter_remap[&kv.second] = road ? packed : snow;
@@ -503,12 +506,29 @@ int Collisions::addCollisionBox(
 
 int Collisions::addCollisionTri(Vector3 p1, Vector3 p2, Vector3 p3, ground_model_t* gm)
 {
+    ground_model_t* effGm = gm ? gm : defaultgm;
+    if (effGm && effGm->is_lava)
+    {
+        LavaTri lt;
+        lt.a = p1; lt.b = p2; lt.c = p3;
+        lt.minX = std::min({p1.x, p2.x, p3.x});
+        lt.maxX = std::max({p1.x, p2.x, p3.x});
+        lt.minZ = std::min({p1.z, p2.z, p3.z});
+        lt.maxZ = std::max({p1.z, p2.z, p3.z});
+        lt.maxY = std::max({p1.y, p2.y, p3.y});
+        m_lava_tris.push_back(lt);
+        m_lava_aab.merge(AxisAlignedBox(
+            Vector3(lt.minX, std::min({p1.y, p2.y, p3.y}) - 12.0f, lt.minZ),
+            Vector3(lt.maxX, lt.maxY + 0.10f, lt.maxZ)));
+        return -1;
+    }
+
     int new_tri_index = static_cast<int>(m_collision_tris.size());
     collision_tri_t new_tri;
     new_tri.a = p1;
     new_tri.b = p2;
     new_tri.c = p3;
-    new_tri.gm = gm ? gm : defaultgm;
+    new_tri.gm = effGm;
     new_tri.enabled = true;
 
     Vector3 bx = p2 - p1;
@@ -542,6 +562,47 @@ int Collisions::addCollisionTri(Vector3 p1, Vector3 p2, Vector3 p3, ground_model
     return new_tri_index;
 }
 
+bool Collisions::sampleLavaSurface(float x, float z, float& outSurfaceY) const
+{
+    if (m_lava_tris.empty() || m_lava_aab.isNull())
+        return false;
+    const Vector3& mn = m_lava_aab.getMinimum();
+    const Vector3& mx = m_lava_aab.getMaximum();
+    if (x < mn.x || x > mx.x || z < mn.z || z > mx.z)
+        return false;
+
+    bool hit = false;
+    float bestY = -1e30f;
+    for (const auto& lt : m_lava_tris)
+    {
+        if (x < lt.minX - 0.05f || x > lt.maxX + 0.05f || z < lt.minZ - 0.05f || z > lt.maxZ + 0.05f)
+            continue;
+        const float x0 = lt.a.x, z0 = lt.a.z;
+        const float v0x = lt.c.x - x0, v0z = lt.c.z - z0;
+        const float v1x = lt.b.x - x0, v1z = lt.b.z - z0;
+        const float v2x = x - x0,      v2z = z - z0;
+        const float det = v0x * v1z - v1x * v0z;
+        if (std::fabs(det) < 1e-6f) continue;
+        const float invDet = 1.0f / det;
+        const float u = (v2x * v1z - v1x * v2z) * invDet;
+        const float v = (v0x * v2z - v2x * v0z) * invDet;
+        if (u >= -0.02f && v >= -0.02f && (u + v) <= 1.02f)
+        {
+            const float uc = Math::Clamp(u, 0.0f, 1.0f);
+            const float vc = Math::Clamp(v, 0.0f, 1.0f - uc);
+            const float y = lt.a.y + uc * (lt.c.y - lt.a.y) + vc * (lt.b.y - lt.a.y);
+            if (!hit || y > bestY)
+            {
+                bestY = y;
+                hit = true;
+            }
+        }
+    }
+    if (hit)
+        outSurfaceY = bestY;
+    return hit;
+}
+
 int Collisions::addCollisionMeshFromRaw(
     const std::vector<Vector3>& positions,
     const std::vector<uint32_t>& indices,
@@ -556,7 +617,8 @@ int Collisions::addCollisionMeshFromRaw(
     const bool flipWinding = (scale.x * scale.y * scale.z) < 0.0f;
     std::vector<Vector3> world(nVerts);
     for (size_t i = 0; i < nVerts; ++i) world[i] = pos + q * (positions[i] * scale);
-    findPosts(world, indices, gm);
+    if (!gm->is_lava)
+        findPosts(world, indices, gm);
     for (size_t i = 0; i + 2 < indices.size(); i += 3)
     {
         uint32_t i0 = indices[i];

@@ -635,6 +635,7 @@ void Actor::StepPhysics(Collisions* collisions, float gravity, bool doUpdate, in
         UpdatePhysicsOrigin();
         const float frameDt = m_step_dt * static_cast<float>(std::max(1, num_steps));
         UpdateEngineAndRadiatorDamage(frameDt);
+        UpdateLavaHazard(frameDt);
         UpdateBrakeThermals(collisions, frameDt, hasWater, waterLine);
         UpdateTyreThermals(collisions, frameDt, hasWater, waterLine);
         UpdateBrakeHydraulics(frameDt);
@@ -675,6 +676,10 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
     const NodeNum_t camNode = ar_main_camera_node_pos;
     constexpr float MAX_SPEED_SQ = 6860.0f * 6860.0f;
     int underwaterNodes = 0;
+    int lavaNodes = 0;
+    const bool hasLava = (collisions && collisions->hasLava());
+    const float lavaMaxY = hasLava ? collisions->lavaMaxY() : -1e30f;
+    ground_model_t* lavaGm = hasLava ? collisions->lavaModel() : nullptr;
 
     float minX = 1e30f, minY = 1e30f, minZ = 1e30f;
     float maxX = -1e30f, maxY = -1e30f, maxZ = -1e30f;
@@ -824,6 +829,26 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                 {
                     n.nd_under_water = false;
                 }
+
+                n.nd_in_lava = false;
+                if (__builtin_expect(hasLava && ap.y < lavaMaxY, 0))
+                {
+                    float lavaY = 0.0f;
+                    if (collisions->sampleLavaSurface(ap.x, ap.z, lavaY) && ap.y < lavaY)
+                    {
+                        n.nd_in_lava = true;
+                        lavaNodes++;
+                        if (lavaGm) n.nd_last_collision_gm = lavaGm;
+                        const float subm = Math::Clamp((lavaY - ap.y) * 2.5f, 0.0f, 1.0f);
+                        n.Forces -= n.Velocity * (n.mass * (16.0f + 10.0f * approx_speed) * subm);
+                        n.Forces.y += n.mass * (-gravity) * 0.52f * subm;
+                    }
+                }
+                else if (__builtin_expect(n.nd_has_ground_contact && n.nd_last_collision_gm && n.nd_last_collision_gm->is_lava, 0))
+                {
+                    n.nd_in_lava = true;
+                    lavaNodes++;
+                }
             }
 
             // 2. Accumulate forces & torques on the 6-DOF rigid chassis core
@@ -912,6 +937,28 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
                     n.nd_under_water = false;
                 }
 
+                n.nd_in_lava = false;
+                if (__builtin_expect(hasLava && n.AbsPosition.y < lavaMaxY, 0))
+                {
+                    const Vector3& lap = n.AbsPosition;
+                    float lavaY = 0.0f;
+                    if (collisions->sampleLavaSurface(lap.x, lap.z, lavaY) && lap.y < lavaY)
+                    {
+                        n.nd_in_lava = true;
+                        lavaNodes++;
+                        if (lavaGm) n.nd_last_collision_gm = lavaGm;
+                        const float subm = Math::Clamp((lavaY - lap.y) * 2.5f, 0.0f, 1.0f);
+                        const float spd = approx_sqrt(n.Velocity.squaredLength());
+                        n.Forces -= n.Velocity * (n.mass * (16.0f + 10.0f * spd) * subm);
+                        n.Forces.y += n.mass * (-gravity) * 0.52f * subm;
+                    }
+                }
+                else if (__builtin_expect(n.nd_has_ground_contact && n.nd_last_collision_gm && n.nd_last_collision_gm->is_lava, 0))
+                {
+                    n.nd_in_lava = true;
+                    lavaNodes++;
+                }
+
                 if (n.Forces.squaredLength() > 0.0f)
                 {
                     fBody += n.Forces;
@@ -988,6 +1035,8 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
 
             ar_underwater_nodes = underwaterNodes;
             ar_in_water = (underwaterNodes > 0);
+            ar_lava_nodes = lavaNodes;
+            ar_in_lava = (lavaNodes > 0);
             ar_bounding_box = AxisAlignedBox(
                 Vector3(minX - BOUNDING_BOX_PADDING, minY - BOUNDING_BOX_PADDING, minZ - BOUNDING_BOX_PADDING),
                 Vector3(maxX + BOUNDING_BOX_PADDING, maxY + BOUNDING_BOX_PADDING, maxZ + BOUNDING_BOX_PADDING));
@@ -1155,9 +1204,32 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
         {
             n.nd_under_water = false;
         }
+
+        n.nd_in_lava = false;
+        if (__builtin_expect(hasLava && ap.y < lavaMaxY, 0))
+        {
+            float lavaY = 0.0f;
+            if (collisions->sampleLavaSurface(ap.x, ap.z, lavaY) && ap.y < lavaY)
+            {
+                n.nd_in_lava = true;
+                lavaNodes++;
+                if (lavaGm) n.nd_last_collision_gm = lavaGm;
+                const float subm = Math::Clamp((lavaY - ap.y) * 2.5f, 0.0f, 1.0f);
+                const Real approx_speed = approx_sqrt(vSq);
+                n.Forces -= n.Velocity * (n.mass * (16.0f + 10.0f * approx_speed) * subm);
+                n.Forces.y += n.mass * (-gravity) * 0.52f * subm;
+            }
+        }
+        else if (__builtin_expect(n.nd_has_ground_contact && n.nd_last_collision_gm && n.nd_last_collision_gm->is_lava, 0))
+        {
+            n.nd_in_lava = true;
+            lavaNodes++;
+        }
     }
     ar_underwater_nodes = underwaterNodes;
     ar_in_water = (underwaterNodes > 0);
+    ar_lava_nodes = lavaNodes;
+    ar_in_lava = (lavaNodes > 0);
 
     if (numNodes > 0)
     {

@@ -36,7 +36,12 @@ func update() -> void:
 			s = _make(slot, info)
 		if s.levers.is_empty():
 			continue
-		var wheel: Dictionary = main.occupants._shown_wheel(i, main.occupants.info(i)) if i == active or s.at.distance_to(main.camera.global_position) < NEAR + 3.0 or Engine.get_process_frames() % 20 == i % 20 else {}
+		var in_cab: bool = (i == active and main._in_cabin_view())
+		var near_cam: bool = main.photo_mode_active or in_cab or (s.at.is_finite() and s.at.distance_to(main.camera.global_position) < 4.2) or (not s.at.is_finite() and sim.get_vehicle_position_for(i).distance_to(main.camera.global_position) < 5.5)
+		if not near_cam:
+			_hide(s)
+			continue
+		var wheel: Dictionary = main.occupants._shown_wheel(i, main.occupants.info(i)) if (in_cab or i == active or s.at.distance_to(main.camera.global_position) < NEAR + 3.0 or Engine.get_process_frames() % 20 == i % 20) else {}
 		if wheel.is_empty():
 			_hide(s)
 			continue

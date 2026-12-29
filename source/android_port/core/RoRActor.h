@@ -198,12 +198,14 @@ public:
         float steerMax = 0.60f;                     // angle of the front wheel at full lock, rad
         float baseSteerMax = 0.60f;                 // initial steerMax for clean SoftReset
         float lean = 0.0f, leanRate = 0.0f, target = 0.0f, yawRate = 0.0f, steer = 0.0f, wait = 0.0f, air = 0.0f, trim = 0.0f, deeper = 0.0f, input = 0.0f, slowYaw = 0.0f;
+        float wheelieCmd = 0.0f, pitch = 0.0f, pitchRate = 0.0f;
         float hold = 0.785f;                        // the lean the ground has carried lately
         int head[2] = {-1, -1};                     // the steering axis, see BarsShown
         std::vector<int> bars;                      // nodes that turn with the bars, the front wheel too
         bool shown = false;
     };
     const BikeState& GetBike() const { return m_bike; }
+    void SetBikeWheelie(float cmd) { m_bike.wheelieCmd = Ogre::Math::Clamp(cmd, -1.0f, 1.0f); }
     bool IsOpenCockpit() const { return ar_open_cockpit; }
     // A leaning bike turns on a few degrees of its front wheel, too few to be seen. While this lives the bars, the fork and the
     // front wheel stand turned further, by a share of the lean: for the drawing only, the physics never sees it. It follows
@@ -1135,6 +1137,11 @@ public:
 
     int                        ar_underwater_nodes = 0;
     bool                       ar_in_water = false;
+    int                        ar_lava_nodes = 0;
+    bool                       ar_in_lava = false;
+    float                      ar_lava_exposure = 0.0f;
+    bool                       m_lava_warned = false;
+    void                       UpdateLavaHazard(float dtUpdate);
 
     // Ground-vehicle crash engine, radiator & fuel-tank damage + fluid reservoirs (0.0..1.0)
     float                      ar_engine_damage = 0.0f;

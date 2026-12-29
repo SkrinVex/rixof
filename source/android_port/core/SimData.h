@@ -103,6 +103,7 @@ struct node_t
     bool            nd_no_ground_contact:1;
     bool            nd_override_mass:1;
     bool            nd_under_water:1;
+    bool            nd_in_lava:1;
     bool            nd_no_mouse_grab:1;
     bool            nd_cinecam_node:1;
     bool            nd_damaged:1;
@@ -440,6 +441,7 @@ struct ground_model_t
     uint8_t winter_class = 0;   // 0 other, 1 loose snow, 2 packed snow, 3 ice (tyre compounds)
     float wet_grip = 1.0f;      // what is left of the grip once it is soaked (Collisions::weatherGrip)
     bool holds_water = false;   // hard and even: puddles in summer, patches of ice in winter
+    bool is_lava = false;       // molten lava / magma volume: sinks, burns tyres, ignites & cooks off vehicle
 
     int fx_particle_amount = 20;
     float fx_particle_min_velo = 5.0f;

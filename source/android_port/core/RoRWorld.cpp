@@ -1609,18 +1609,20 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
             tr.ar_trailer_has_power = poweredTruck->HasIgnitionContact();
             tr.ar_trailer_reverse_light = (poweredTruck->ar_engine && poweredTruck->ar_engine->getGear() < 0);
 
-            // Auto-retract semi-trailer landing gear smoothly while coupled to a truck so legs never drag on the road!
-            for (const auto& cp : tr.ar_command_pairs)
+            // Auto-retract trailer landing gear / support legs smoothly while coupled to a truck so legs never drag on the road!
+            for (const auto& leg : tr.FindLandingLegPairs())
             {
-                if (cp.description == "Landing Gear" && cp.shortKey >= 1 && cp.shortKey <= MAX_COMMANDS)
+                if (leg.pairIdx < 0 || leg.pairIdx >= static_cast<int>(tr.ar_command_pairs.size()))
+                    continue;
+                const auto& cp = tr.ar_command_pairs[static_cast<size_t>(leg.pairIdx)];
+                const float prog = tr.ComputeCommandPairProgress(cp);
+                const float extFrac = (leg.retractKey == cp.shortKey) ? prog : (1.0f - prog);
+                if (extFrac > 0.08f && leg.retractKey >= 1 && leg.retractKey <= MAX_COMMANDS)
                 {
-                    if (tr.ComputeCommandPairProgress(cp) > 0.08f)
+                    for (auto& cb : tr.ar_command_key[leg.retractKey].beams)
                     {
-                        for (auto& cb : tr.ar_command_key[cp.shortKey].beams)
-                        {
-                            if (cb.cmb_state)
-                                cb.cmb_state->auto_moving_mode = static_cast<int8_t>(cb.cmb_is_contraction ? -2 : 2);
-                        }
+                        if (cb.cmb_state)
+                            cb.cmb_state->auto_moving_mode = static_cast<int8_t>(cb.cmb_is_contraction ? -2 : 2);
                     }
                 }
             }

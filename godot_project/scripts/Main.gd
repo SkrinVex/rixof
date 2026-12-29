@@ -251,6 +251,7 @@ enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, P
 @onready var btn_steer_left: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad/BtnSteerLeft
 @onready var btn_steer_right: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad/BtnSteerRight
 @onready var btn_handbrake: Control = $UILayer/HUDRoot/BottomControls/RightControlsGroup/BtnHandbrake
+var btn_wheelie: PanelContainer = null
 @onready var btn_clutch: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/BtnClutch
 @onready var analog_clutch_pedal: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/BtnClutch/AnalogClutch
 @onready var btn_gas: Control = $UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas
@@ -434,6 +435,7 @@ const HUD_LAYOUT_BASE_SIZES := {
 	"gas": Vector2(122, 156),
 	"brake": Vector2(134, 124),
 	"handbrake": Vector2(122, 68),
+	"wheelie": Vector2(122, 62),
 	"reverse": Vector2(134, 70),
 	"gears": Vector2(134, 138),
 	"gauges": Vector2(284, 126),
@@ -2362,10 +2364,12 @@ func _update_all_vehicle_visuals() -> void:
 		# Allow a fraction of a rendered pixel of distant panel motion on low presets.
 		# Keep near panels, physics nodes, mirrors and photo captures at full precision.
 		var tolerance := 0.0
-		if gfx_preset <= 1 and not photo_mode_active and mirrors_quality == 0 and camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-			var vp := get_viewport()
-			var height := maxf(1.0, vp.get_visible_rect().size.y * vp.scaling_3d_scale)
-			tolerance = 0.5 * tan(deg_to_rad(camera.fov) * 0.5) / height
+		if not photo_mode_active and mirrors_quality == 0 and camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+			var px_tol := 0.5 if gfx_preset <= 1 else (0.30 if (gfx_preset == 2 and OS.has_feature("mobile")) else 0.0)
+			if px_tol > 0.0:
+				var vp := get_viewport()
+				var height := maxf(1.0, vp.get_visible_rect().size.y * vp.scaling_3d_scale)
+				tolerance = px_tol * tan(deg_to_rad(camera.fov) * 0.5) / height
 		sim_node.prepare_all_flexbodies_parallel(vehicle_slots, camera.global_position, tolerance)
 	var is_xray := (overlay_mode == 3 or overlay_mode == 4)
 	for i in range(mini(n_actors, vehicle_slots.size())):
@@ -2403,7 +2407,8 @@ func _update_all_dummy_visuals(replay_states: Variant = null) -> void:
 	_dummy_cached_states = sim_node.get_dummy_states() if replay_states == null else replay_states
 	if replay_states == null and occupants.sync(_dummy_cached_states):
 		_dummy_cached_states = sim_node.get_dummy_states()
-	_sync_dummy_injury_panel()
+	if (_hud_frame_counter % 4 == 0) or dummy_injury_panel == null or _dummy_cached_states.size() != _dummy_rigs.size():
+		_sync_dummy_injury_panel()
 	if _dummy_cached_states.is_empty():
 		if not _dummy_rigs.is_empty():
 			for rig in _dummy_rigs.values():
@@ -3292,7 +3297,23 @@ func _init_free_hud_layout_controls() -> void:
 	if top_bar != null:
 		hud_root.move_child(hud_free_layer, top_bar.get_index())
 
-	for item_id in ["steer_left", "steer_right", "wheel", "clutch", "gas", "brake", "handbrake", "reverse", "gears"]:
+	if btn_wheelie == null and hud_free_layer != null:
+		btn_wheelie = PanelContainer.new()
+		btn_wheelie.name = "BtnWheelie"
+		btn_wheelie.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_style_pad(btn_wheelie, 18)
+		var wl := Label.new()
+		wl.text = Loc.t("WHEELIE", "ВИЛЛИ")
+		wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		wl.add_theme_font_size_override("font_size", 18)
+		wl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98, 0.96))
+		wl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn_wheelie.add_child(wl)
+		btn_wheelie.visible = false
+		hud_free_layer.add_child(btn_wheelie)
+
+	for item_id in ["steer_left", "steer_right", "wheel", "clutch", "gas", "brake", "handbrake", "wheelie", "reverse", "gears"]:
 		var ctrl := _get_hud_item_control(item_id)
 		if ctrl == null:
 			continue
@@ -3313,6 +3334,7 @@ func _get_hud_item_control(id: String) -> Control:
 		"gas": return btn_gas
 		"brake": return btn_brake
 		"handbrake": return btn_handbrake
+		"wheelie": return btn_wheelie
 		"reverse": return btn_reverse
 		"gears": return manual_gears_box
 		"gauges": return gauge_cluster
@@ -3365,6 +3387,7 @@ func _get_default_hud_item_pos(id: String, area: Rect2, base_sz: Vector2, factor
 		"gas":         return Vector2(br.x - sw, br.y - sh)
 		"brake":       return Vector2(br.x - 138.0 * s - sw, br.y - sh)
 		"handbrake":   return Vector2(br.x - sw, br.y - 170.0 * s - sh)
+		"wheelie":     return Vector2(br.x - sw, br.y - 252.0 * s - sh)
 		"reverse":     return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gears":       return Vector2(br.x - 138.0 * s - sw, br.y - 138.0 * s - sh)
 		"gauges":      return area.position + (area.size - base_sz * factor).max(Vector2.ZERO) * gauge_anchor
@@ -3541,6 +3564,9 @@ func _update_touch_controls_visibility() -> void:
 	if btn_gas != null: btn_gas.visible = show_touch
 	if btn_brake != null: btn_brake.visible = show_touch
 	btn_handbrake.visible = show_touch
+	if btn_wheelie != null:
+		var bike_now: bool = sim_node != null and sim_node.is_bike_for(sim_node.get_active_vehicle_index())
+		btn_wheelie.visible = show_touch and (bike_now or is_instance_valid(gauge_editor))
 	manual_gears_box.visible = show_touch and (gearbox_mode > 0)
 	btn_clutch.visible = show_touch and (gearbox_mode == 2)
 	btn_reverse.visible = show_touch and (gearbox_mode == 0)
@@ -5264,7 +5290,7 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 		survey_map.queue_redraw()
 	if world_editor != null:
 		world_editor.refresh_theme()
-	for pad_ctrl in [left_pad, right_pad, btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_handbrake, btn_reverse, btn_clutch]:
+	for pad_ctrl in [left_pad, right_pad, btn_steer_left, btn_steer_right, btn_gas, btn_brake, btn_handbrake, btn_wheelie, btn_reverse, btn_clutch]:
 		if pad_ctrl is PanelContainer:
 			_style_pad(pad_ctrl as PanelContainer, 18)
 	# Re-tint all BetaBadge pills cleanly across UILayer (respecting active accent buttons!)
@@ -5423,6 +5449,7 @@ func _hit_pad(pos: Vector2) -> String:
 		if btn_steer_left.visible and btn_steer_left.get_global_rect().has_point(pos): return "left"
 		if btn_steer_right.visible and btn_steer_right.get_global_rect().has_point(pos): return "right"
 	if btn_handbrake.visible and btn_handbrake.get_global_rect().has_point(pos): return "handbrake"
+	if btn_wheelie != null and btn_wheelie.visible and btn_wheelie.get_global_rect().has_point(pos): return "wheelie"
 	if btn_clutch.visible and btn_clutch.get_global_rect().has_point(pos): return "clutch"
 	if right_pad.visible:
 		if btn_gas.get_global_rect().has_point(pos): return "gas"
@@ -5604,7 +5631,7 @@ func _update_extra_hud_widgets_visibility(in_sandbox_mode: bool) -> void:
 
 func _update_extra_hud_widgets(t: Dictionary, delta: float) -> void:
 	var need_wheels := (brake_temp_widget != null and brake_temp_widget.visible) or (tire_temp_widget != null and tire_temp_widget.visible)
-	if need_wheels and sim_node != null and (_hud_frame_counter % 3 == 0):
+	if need_wheels and sim_node != null and (_hud_frame_counter % 5 == 0):
 		var ws: Array = sim_node.get_wheel_states_for(view_actor())
 		if brake_temp_widget != null and brake_temp_widget.visible:
 			brake_temp_widget.update_wheels(ws, float(t.get("brake_line_damage", 0.0)), float(t.get("brake_line_pressure", 1.0)))
@@ -5614,7 +5641,7 @@ func _update_extra_hud_widgets(t: Dictionary, delta: float) -> void:
 		g_meter_widget.update_g(float(t.get("g_lat", 0.0)), float(t.get("g_long", 0.0)), delta)
 	if perf_timer_widget != null and perf_timer_widget.visible:
 		perf_timer_widget.update_perf(float(t.get("speed_kmh", 0.0)), float(t.get("brake", 0.0)), delta)
-	if drivetrain_widget != null and drivetrain_widget.visible and (_hud_frame_counter % 3 == 0):
+	if drivetrain_widget != null and drivetrain_widget.visible and (_hud_frame_counter % 5 == 0):
 		drivetrain_widget.update_drivetrain(t)
 
 func _handle_gamepad_ignition_button() -> void:
@@ -6573,6 +6600,12 @@ func _gather_driving_inputs(delta: float) -> void:
 	var gas := 0.0
 	var brake := 0.0
 	var clutch := 0.0
+	var wheelie := 0.0
+	var is_bike_now: bool = sim_node != null and sim_node.is_bike_for(sim_node.get_active_vehicle_index())
+	if btn_wheelie != null:
+		var want_w_vis: bool = btn_handbrake.visible and (is_bike_now or is_instance_valid(gauge_editor))
+		if btn_wheelie.visible != want_w_vis:
+			btn_wheelie.visible = want_w_vis
 
 	var dev_id := _get_gamepad_device_id()
 	var m_scope := _menu_scope()
@@ -6582,6 +6615,8 @@ func _gather_driving_inputs(delta: float) -> void:
 		sim_node.set_throttle(0.0)
 		sim_node.set_brake(0.0)
 		sim_node.set_steering(0.0)
+		if is_bike_now:
+			sim_node.set_bike_wheelie(0.0)
 		return
 
 	if not radial_menu.visible:
@@ -6595,6 +6630,7 @@ func _gather_driving_inputs(delta: float) -> void:
 			elif role == "gas": gas = maxf(gas, _touch_gas_val if analog_pedals else 1.0)
 			elif role == "brake": brake = maxf(brake, _touch_brake_val if analog_pedals else 1.0)
 			elif role == "clutch": clutch = maxf(clutch, _touch_clutch_val if analog_clutch else 1.0)
+			elif role == "wheelie": wheelie = 1.0
 
 		if steering_mode != 2:
 			_tilt_steer_smooth = 0.0
@@ -6624,13 +6660,22 @@ func _gather_driving_inputs(delta: float) -> void:
 		if Input.is_key_pressed(KEY_D) or (Input.is_key_pressed(KEY_RIGHT) and not Input.is_key_pressed(KEY_ALT)): right = true
 		if Input.is_key_pressed(KEY_W) or (Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_ALT)): gas = 1.0
 		if Input.is_key_pressed(KEY_S) or (Input.is_key_pressed(KEY_DOWN) and not Input.is_key_pressed(KEY_ALT)): brake = 1.0
-		if Input.is_key_pressed(KEY_SHIFT): clutch = 1.0
+		if Input.is_key_pressed(KEY_SHIFT):
+			clutch = 1.0
+			if is_bike_now and gearbox_mode != 2:
+				wheelie = 1.0
+		if is_bike_now and Input.is_key_pressed(KEY_ALT):
+			wheelie = 1.0
 
 		# Native Bluetooth / USB Gamepad analog driving & camera axes
 		if dev_id >= 0:
 			var gp_steer := _apply_deadzone(Input.get_joy_axis(dev_id, JOY_AXIS_LEFT_X), gamepad_deadzone, gamepad_linearity)
 			var gp_gas := clampf(Input.get_joy_axis(dev_id, JOY_AXIS_TRIGGER_RIGHT), 0.0, 1.0)
 			var gp_brake := clampf(Input.get_joy_axis(dev_id, JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0)
+			if is_bike_now:
+				var gp_pitch := _apply_deadzone(Input.get_joy_axis(dev_id, JOY_AXIS_LEFT_Y), gamepad_deadzone, 1.2)
+				if absf(gp_pitch) > absf(wheelie):
+					wheelie = gp_pitch
 			if absf(gp_steer) > 0.001:
 				stick_steer = gp_steer
 			gas = maxf(gas, gp_gas)
@@ -6656,6 +6701,8 @@ func _gather_driving_inputs(delta: float) -> void:
 
 	var steer := _apply_steering_input(left, right, mobile_steer, stick_steer, touch_button)
 	_apply_pedals(gas, brake)
+	if is_bike_now:
+		sim_node.set_bike_wheelie(wheelie)
 	if gearbox_mode == 2:
 		sim_node.set_clutch(clutch)
 	var clutch_active: bool = (_touch_clutch_id != -999 or clutch > 0.01)
@@ -6680,6 +6727,8 @@ func _gather_driving_inputs(delta: float) -> void:
 	_highlight_pad(btn_steer_right, steer > 0.1, RixofUI.accent(0.85))
 	_highlight_pad(btn_clutch, clutch > 0.05, RixofUI.graphite(0.46) if analog_clutch else RixofUI.accent(0.82))
 	_highlight_pad(btn_handbrake, sim_node.is_parking_brake_on(), RixofUI.red(0.85))
+	if btn_wheelie != null:
+		_highlight_pad(btn_wheelie, wheelie > 0.1, RixofUI.accent(0.85))
 	_highlight_pad(btn_gas, gas > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.accent(0.85))
 	_highlight_pad(btn_brake, brake > 0.05, RixofUI.graphite(0.46) if analog_pedals else RixofUI.red(0.85))
 	_highlight_pad(btn_reverse, is_reverse_engaged, RixofUI.accent(0.85))
@@ -8843,6 +8892,8 @@ func _update_flood_hud(t: Dictionary, ev: int, delta: float) -> void:
 			_show_hud_toast(Loc.t("HYDROLOCK! Water in the cylinders, engine destroyed", "ГИДРОУДАР! Вода в цилиндрах, двигатель разрушен"), 6.0)
 		3:
 			_show_hud_toast(Loc.t("The fire was put out by water", "Пожар потушен водой"), 4.0)
+		4:
+			_show_hud_toast(Loc.t("LAVA! Pull vehicle out before explosion!", "ЛАВА! Вытащите транспорт до взрыва!"), 4.5)
 	if bool(t.get("hydrolocked", false)) or not bool(t.get("has_ice_engine", false)):
 		return
 	var depth := float(t.get("intake_depth", -9.0))

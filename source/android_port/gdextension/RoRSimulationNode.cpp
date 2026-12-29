@@ -425,6 +425,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_radiator_steam_for", "actor_idx"), &RoRSimulationNode::get_radiator_steam_for);
     ClassDB::bind_method(D_METHOD("get_brake_fx_for", "actor_idx"), &RoRSimulationNode::get_brake_fx_for);
     ClassDB::bind_method(D_METHOD("is_bike_for", "actor_idx"), &RoRSimulationNode::is_bike_for);
+    ClassDB::bind_method(D_METHOD("set_bike_wheelie", "cmd"), &RoRSimulationNode::set_bike_wheelie);
+    ClassDB::bind_method(D_METHOD("get_bike_pitch_deg_for", "actor_idx"), &RoRSimulationNode::get_bike_pitch_deg_for);
     ClassDB::bind_method(D_METHOD("is_open_cockpit_for", "actor_idx"), &RoRSimulationNode::is_open_cockpit_for);
     ClassDB::bind_method(D_METHOD("get_engine_temp_c_for", "actor_idx"), &RoRSimulationNode::get_engine_temp_c_for);
     ClassDB::bind_method(D_METHOD("is_engine_running_for", "actor_idx"), &RoRSimulationNode::is_engine_running_for);
@@ -9825,6 +9827,20 @@ bool RoRSimulationNode::is_bike_for(int actor_idx) const
     sync_step();
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     return a && a->GetBike().on;
+}
+
+void RoRSimulationNode::set_bike_wheelie(double cmd)
+{
+    sync_step();
+    if (RoR::Actor* a = m_world.GetActor())
+        a->SetBikeWheelie(static_cast<float>(cmd));
+}
+
+double RoRSimulationNode::get_bike_pitch_deg_for(int actor_idx) const
+{
+    sync_step();
+    const RoR::Actor* a = m_world.GetActorAt(actor_idx);
+    return (a && a->GetBike().on) ? static_cast<double>(a->GetBike().pitch * 57.2957795f) : 0.0;
 }
 
 bool RoRSimulationNode::is_open_cockpit_for(int actor_idx) const

@@ -503,7 +503,8 @@ func draw(st: Dictionary, rigs: Dictionary, parent: Node3D, dt: float, live: boo
 		if main.camera.global_position.distance_to(nodes[0]) > far and not (ai == main.view_actor() and main._in_cabin_view()):
 			rig.visible = false
 			return rig
-	rig.cast_shadows = main.shadow_quality >= 1 and main.gfx_preset >= 2
+	var ejected_now: bool = bool(st.get("ejected", false))
+	rig.cast_shadows = main.shadow_quality >= 1 and (main.gfx_preset >= 3 or ejected_now or (main.gfx_preset >= 2 and not OS.has_feature("mobile")))
 	_place_hands(st, id, ai, rig, dt)
 	rig.apply_state(st)
 	rig.set_meta("away", st.get("ejected", false))
