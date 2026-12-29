@@ -11,6 +11,7 @@ const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
 ## Shipped with the van; its author asks for the text to stay with the model.
 const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
 const SEVER_CREDITS := "res://assets/official/vehicles/sever107/CREDITS.txt"
+const BURAN_CREDITS := "res://assets/official/vehicles/buran650/CREDITS.txt"
 const KOLOS_CREDITS := "res://assets/official/vehicles/kolos80/CREDITS.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
 
@@ -177,6 +178,8 @@ func _build_about() -> void:
 		_credit(_about_vb, "Arkady Gribachev (prephonat)", Loc.t("Original body model of the Sever 107 (CC BY 4.0, modified)", "Исходная модель кузова Север 107 (CC BY 4.0, с изменениями)"))
 	if FileAccess.file_exists(VAN_README):
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
+	if FileAccess.file_exists(BURAN_CREDITS):
+		_credit(_about_vb, "ПГГПУ (vrpspu), AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy", Loc.t("Original Ural motorcycle model (Sketchfab, CC BY 4.0, modified) and sound recordings for Buran 650 (Freesound, CC0 1.0)", "Исходная модель мотоцикла «Урал» (Sketchfab, CC BY 4.0, с изменениями) и записи звуков для «Буран 650» (Freesound, CC0 1.0)"))
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_credit(_about_vb, "roboroo, lucasfuchs, jmagiera, mickyman5000, radwoc, Mihacappy, ipears1, chainsaw_dinner_party", Loc.t("Kolos 80 & SV-420 tractor/hoist sound recordings (Freesound, CC0 1.0)", "Записи звуков трактора и подъёмника «Колос 80 и SV-420» (Freesound, CC0 1.0)"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
@@ -333,6 +336,17 @@ func _build_licenses() -> void:
 			Loc.t("Author's terms (readme)", "Условия авторов (readme)"),
 			FileAccess.get_file_as_string(VAN_README),
 			"http://gfx-3d-model.blogspot.com/")
+	if FileAccess.file_exists(BURAN_CREDITS):
+		_license_card(
+			Loc.t("Buran 650", "Буран 650"),
+			[
+				Loc.t("Original motorcycle model: \"Ural\" by PGGPU (vrpspu on Sketchfab, CC BY 4.0), modified by SkrinVex (scale, geometry, parts, materials, gauges, mirrors, grab handles, Sputnik & Cargo sidecars, chassis, lights and physics)", "Исходная модель мотоцикла: «Урал» — ПГГПУ (vrpspu на Sketchfab, CC BY 4.0), изменена SkrinVex (масштаб, геометрия, разбиение деталей, материалы, приборы, зеркала, поручни, коляски Sputnik и Cargo, шасси, освещение и физика)"),
+				Loc.t("Engine, starter, shift and horn recordings: AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)", "Записи двигателя, стартера, КПП и сигнала: AlexanderChe, bone666138, 13FPanska_Mikova_Adela, Mihacappy (Freesound, CC0 1.0)"),
+			],
+			Loc.t("Motorcycle (Solo, Sputnik & Cargo sidecars)", "Мотоцикл (Solo, коляски Sputnik и Cargo)"),
+			"Creative Commons Attribution 4.0 International",
+			FileAccess.get_file_as_string(BURAN_CREDITS),
+			"https://sketchfab.com/3d-models/3eb88a618e2a4b1b82bdd120b959c833")
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_license_card(
 			Loc.t("Kolos 80 & SV-420", "Колос 80 и SV-420"),
