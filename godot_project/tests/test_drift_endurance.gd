@@ -106,7 +106,9 @@ func drive(car: String, tc: bool, rough: bool) -> void:
 		prev_dir = dir
 		var fpv := sim.get_first_person_camera(0)
 		var frame := Basis.looking_at(fpv.forward, fpv.up)
-		var eye: Vector3 = frame.inverse() * (game.camera.global_position - fpv.pos)
+		# Live dynamic FPV uses the cabin anchor. The raw seat node can
+		# oscillate independently of the view during a sustained slide.
+		var eye: Vector3 = frame.inverse() * (game.camera.global_position - fpv.anchor_pos)
 		var movement := eye - prev_eye
 		var turn := (prev_basis.inverse() * game.camera.global_basis).get_euler()
 		if f >= 100 and f < 500:
