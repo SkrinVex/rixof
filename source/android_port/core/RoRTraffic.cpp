@@ -571,10 +571,10 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
                           i > 0 ? dist[idx(i - 1, j + 1)] + 4 : 3});
         }
 
-    // 4b. Reject wide concrete plazas / parking aprons (half-width > 11m -> width > 22m)
-    //     so AUTO traffic stays on actual roads instead of wandering across giant slabs.
+    // 4b. Reject wide concrete plazas / parking aprons (half-width > 9m -> width > 18m)
+    //     so AUTO traffic stays on actual roads instead of wandering across parking lots & slabs.
     {
-        const int plazaThresh = static_cast<int>(std::ceil((11.0f / cell) * 3.0f));
+        const int plazaThresh = static_cast<int>(std::ceil((9.0f / cell) * 3.0f));
         for (int k = 0; k < N * N; ++k)
             if (dist[k] > plazaThresh)
                 road[k] = 0;
@@ -724,7 +724,7 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
     {
         const float len = static_cast<float>(ch.cells.size()) * cell;
         const bool deadEnd = degree[ch.a] == 1 || degree[ch.b] == 1;
-        if (len < (deadEnd ? 24.0f : 6.0f))
+        if (len < (deadEnd ? 30.0f : 9.0f))
             continue;
         std::vector<Vector3> raw;
         std::vector<float> widths;
@@ -741,7 +741,7 @@ std::vector<RoRWorld::TrafficRoad> RoRWorld::TrafficScanRoads(float cx, float cz
         // Moving average keeps the ends on their nodes; pull back any smoothed point that leaves road cells
         // so sharp mountain hairpins never cut across hillsides or ditches.
         std::vector<Vector3> sm = raw;
-        for (int it = 0; it < 3; ++it)
+        for (int it = 0; it < 5; ++it)
         {
             std::vector<Vector3> nx = sm;
             for (size_t t = 1; t + 1 < sm.size(); ++t)

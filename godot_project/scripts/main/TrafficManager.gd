@@ -655,8 +655,9 @@ func _gather_obstacles(dt: float) -> Array:
 		_player_prev[i] = p
 		var vel := (p - prev) / maxf(dt, 1e-3)
 		var f: Vector3 = sim.get_vehicle_direction_for(i)
+		var ext: Vector3 = sim.get_vehicle_half_extents_for(i) if sim.has_method("get_vehicle_half_extents_for") else Vector3(1.1, 1.0, 2.5)
 		obs.append({"id": i, "pos": p, "fwd": Vector3(f.x, 0, f.z).normalized() if Vector2(f.x, f.z).length() > 0.01 else Vector3.FORWARD,
-			"v": vel.length(), "vel": vel, "half_w": 1.1, "half_l": 2.5, "traffic": false})
+			"v": vel.length(), "vel": vel, "half_w": clampf(ext.x, 0.85, 3.2), "half_l": clampf(ext.z, 1.5, 11.0), "traffic": false})
 	if bool(main.is_walking):
 		obs.append({"id": -2, "pos": main.walk_pos, "fwd": Vector3.FORWARD, "v": 0.0, "half_w": 0.5, "half_l": 0.5, "traffic": false})
 	return obs
@@ -674,66 +675,120 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 
 	# Free-road speed: limits of the road ahead (curves, junctions) within braking reach.
 	var v_free := _speed_ahead(c, v) * float(c["drv"])
-	# Car following (IDM) against the nearest obstacle in our lane.
+	# Car following (IDM) + intersection crossing yield + head-on protection against ALL vehicles.
 	var gap := 1.0e9
 	var lead_v := 0.0
 	var lead_id := NONE
 	var oncoming_near := false
+	var my_id := int(c["actor"])
+	var my_w := float(c["half_w"])
 	for o in obstacles:
-		if int(o["id"]) == int(c["actor"]):
+		var oid := int(o["id"])
+		if oid == my_id:
 			continue
 		var d: Vector3 = (o["pos"] as Vector3) - pos
-		if fixed and absf(d.y) > 4.0:
+		if absf(d.y) > 4.0:
+			continue
+		var dist_sq := d.x * d.x + d.z * d.z
+		if dist_sq > 75.0 * 75.0:
 			continue
 		var along := d.dot(fwd)
-		if along < -half_l or along > 70.0:
-			continue
 		var lat := d.dot(right)
 		var of: Vector3 = o["fwd"]
+		var o_w := float(o["half_w"])
+		var o_l := float(o["half_l"])
 		var same_dir := of.dot(fwd)
-		var reach := float(c["half_w"]) + float(o["half_w"]) + 0.45
-		if bool(o["traffic"]) and same_dir < -0.3:
-			if absf(lat) < 3.2 and along < 35.0:
-				oncoming_near = true   # narrow road: both keep right a little
-			# Head-on while one of us is on the wrong side (overtaking): it is an obstacle.
-			var we_pass := int(c["pass"]) != NONE
-			if (we_pass or bool(o.get("passing", false))) and absf(lat) < reach and along < 45.0:
-				var g_on := along - half_l - float(o["half_l"])
-				# A pass already level with what it overtakes is finished; the oncoming car waits.
-				if we_pass and bool(c.get("committed", false)) and g_on > 3.0:
-					continue
-				if g_on < gap:
-					gap = g_on
-					lead_v = 0.0
-					lead_id = int(o["id"])
+		var is_tr := bool(o["traffic"])
+		# Effective obstacle half-width/half-length projected onto our axes (accurate when angled/crossing!)
+		var abs_cos := absf(same_dir)
+		var abs_sin := sqrt(maxf(0.0, 1.0 - abs_cos * abs_cos))
+		var o_eff_l := o_l * abs_cos + o_w * abs_sin
+		var o_eff_w := o_w * abs_cos + o_l * abs_sin
+		var reach := my_w + o_eff_w + 0.48
+		if along < -(half_l + o_eff_l + 0.5) or along > 70.0:
 			continue
+
+		# 1. Head-on oncoming traffic: keep right on narrow roads; NEVER phase through if laterally overlapping!
+		if is_tr and same_dir < -0.35:
+			if absf(lat) < 3.4 and along > -2.0 and along < 38.0:
+				oncoming_near = true
+			var we_pass := int(c["pass"]) != NONE
+			var they_pass := bool(o.get("passing", false))
+			var direct_conflict := absf(lat) < (my_w + o_w + 0.25) and along > -half_l and along < 36.0
+			if direct_conflict or ((we_pass or they_pass) and absf(lat) < reach and along < 45.0):
+				var g_on := along - half_l - o_eff_l
+				if we_pass and bool(c.get("committed", false)) and g_on > 3.5:
+					continue
+				# On narrow head-on roads, higher-ID car (or passing car) yields smoothly so they don't deadlock or clip.
+				if we_pass or they_pass or my_id > oid or g_on < 4.5:
+					if g_on < gap:
+						gap = g_on
+						lead_v = 0.0
+						lead_id = oid
+			continue
+
+		# 2. Predictive crossing & intersection conflict check for ALL vehicles (traffic AND player!)
+		var ovel: Vector3 = o.get("vel", of * float(o["v"])) if not is_tr else of * float(o["v"])
+		if same_dir < 0.72 and along > -half_l - o_eff_l and dist_sq < 38.0 * 38.0:
+			# Check immediate occupancy + future trajectory intersection over next 2.6 s
+			var v_probe := maxf(v, 3.0)
+			var conflict := false
+			var conflict_along := along
+			var best_t := 0.0
+			for ti in range(9):
+				var t := float(ti) * 0.32
+				var my_p := pos + fwd * (v_probe * t)
+				var ot_p: Vector3 = (o["pos"] as Vector3) + ovel * t
+				var rel := ot_p - my_p
+				var r_a := rel.dot(fwd)
+				var r_l := absf(rel.dot(right))
+				if r_l < (my_w + o_eff_w + 0.55) and absf(r_a) < (half_l + o_eff_l + 0.9):
+					conflict = true
+					best_t = t
+					conflict_along = v_probe * t + r_a
+					break
+			if conflict:
+				var d_me := maxf(0.0, conflict_along)
+				var d_o := ovel.length() * best_t
+				# Yield if: player/non-traffic, OR other car is closer to conflict point, OR right-of-way (помеха справа), OR lower ID tie-break
+				var must_yield := (not is_tr) or (d_o + 1.8 < d_me) or (absf(d_o - d_me) <= 1.8 and (lat > 0.6 or (absf(lat) <= 0.6 and oid < my_id)))
+				if must_yield:
+					var g_cross := maxf(0.05, d_me - half_l - o_eff_l - 1.4)
+					if g_cross < gap:
+						gap = g_cross
+						lead_v = 0.0
+						lead_id = oid
+					continue
+
+		# 3. Sideways non-overlapping check (and player pulling into our lane)
 		if absf(lat) > reach:
-			# Not in our lane yet: will it be in 1-2 s (the player pulling out from the side)?
-			var ovel: Vector3 = o.get("vel", Vector3.ZERO)
-			if bool(o["traffic"]) or ovel.length() < 2.0:
+			if is_tr or ovel.length() < 2.0:
 				continue
-			for t in [1.0, 2.0]:
+			for t in [0.8, 1.6]:
 				var dp: Vector3 = d + ovel * t - fwd * (v * t)
 				var a_rel := dp.dot(fwd)
-				if absf(dp.dot(right)) < reach and a_rel > -half_l - float(o["half_l"]) and a_rel < 35.0:
-					var gp := maxf(0.5, along - half_l - float(o["half_l"]))
+				if absf(dp.dot(right)) < reach and a_rel > -half_l - o_eff_l and a_rel < 35.0:
+					var gp := maxf(0.3, along - half_l - o_eff_l)
 					if gp < gap:
 						gap = gp
 						lead_v = 0.0
-						lead_id = int(o["id"])
+						lead_id = oid
 					break
 			continue
-		if int(c["pass"]) == int(o["id"]):
+
+		# 4. Overtaking: ONLY ignore the passed obstacle once we have ACTUALLY cleared it laterally!
+		if int(c["pass"]) == oid and absf(lat) >= my_w + o_eff_w + 0.25:
 			continue
-		var g := along - half_l - float(o["half_l"])
+		var g := along - half_l - o_eff_l
 		if g < gap:
 			gap = g
-			lead_v = float(o["v"]) * maxf(0.0, same_dir) if bool(o["traffic"]) else maxf(0.0, (o.get("vel", Vector3.ZERO) as Vector3).dot(fwd))
-			lead_id = int(o["id"])
+			lead_v = float(o["v"]) * maxf(0.0, same_dir) if is_tr else maxf(0.0, ovel.dot(fwd))
+			lead_id = oid
+
 	var acc := _idm(v, v_free, gap, lead_v)
 	var v_old := v
 	v = clampf(v + acc * dt, 0.0, maxf(v_free, 0.0) + 0.5)
-	if gap < 0.6:
+	if gap < 0.75:
 		v = 0.0
 	if dt > 0.0:
 		c["acc"] = lerpf(float(c.get("acc", 0.0)), (v - v_old) / dt, minf(1.0, dt * 4.0))
@@ -745,54 +800,58 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 		main.replay.record_sound(&"honk", c.actor)
 		c["honk_t"] = _rng.randf_range(6.0, 10.0)
 
-	# Stuck behind something that does not move (a wreck, a parked car, the player): go round.
+	# Stuck behind something that does not move (a wreck, a parked car, a trailer, the player): go round cleanly!
 	var rev := float(c.get("rev", 0.0))
 	if rev > 0.0:
 		# Backing up to get room to swing out: stop if something is behind.
 		if not _behind_clear(c, pos, fwd, right, obstacles):
 			rev = 0.0
 		v = 0.0
-	elif v < 0.4 and gap < 12.0 and lead_v < 0.3 and lead_id != NONE and int(c["pass"]) == NONE:
+	elif v < 0.4 and gap < 13.0 and lead_v < 0.35 and lead_id != NONE and int(c["pass"]) == NONE:
 		c["wait_t"] = float(c["wait_t"]) + dt
-		if not fixed and float(c["wait_t"]) > 4.0:
-			var need := gap + half_l * 2.0 + float(_obstacle_half_l(obstacles, lead_id)) * 2.0 + 6.0
-			# Go round on a side that is drivable (no wall, fence, house, water or drop)
-			# and free of oncoming traffic for as long as the pass takes.
+		if not fixed and float(c["wait_t"]) > 3.2:
+			var lead_hl := float(_obstacle_half_l(obstacles, lead_id))
+			var need := gap + half_l * 2.0 + lead_hl * 2.0 + 7.5
+			var pass_off := clampf(my_w + _obstacle_half_w(obstacles, lead_id) + 1.55, 3.4, 4.6)
 			var side := 0
 			var blocked_by_traffic := false
 			for sd in [-1, 1]:
-				if not _side_clear(pos, fwd, right, float(sd) * 3.4, need, float(c["y"])):
+				if not _side_clear(pos, fwd, right, float(sd) * pass_off, need, float(c["y"])):
 					continue
-				if not _corridor_clear(c, pos, fwd, right, float(sd) * 3.4, need, obstacles, lead_id):
+				if not _corridor_clear(c, pos, fwd, right, float(sd) * pass_off, need, obstacles, lead_id):
 					blocked_by_traffic = true
 					continue
 				side = sd
 				break
 			var tries := int(c.get("tries", 0))
-			if side != 0 and gap < 3.5 and tries < 2 and _behind_clear(c, pos, fwd, right, obstacles):
-				# Too close to swing out: back up a few metres first.
-				rev = 4.0 - gap
+			# Always back up if too close to swing out cleanly without clipping the bumper/trailer corner!
+			if side != 0 and gap < 4.8 and tries < 2 and _behind_clear(c, pos, fwd, right, obstacles):
+				rev = clampf(5.5 - gap, 2.2, 5.5)
 				c["tries"] = tries + 1
-				c["wait_t"] = 3.0
-			elif side != 0:
+				c["wait_t"] = 2.4
+			elif side != 0 and gap >= 3.2:
 				c["pass"] = lead_id
 				c["pass_t"] = 0.0
 				c["pass_side"] = side
+				c["pass_off"] = pass_off
 				c["committed"] = false
 				c["yield_t"] = 0.0
-			elif not blocked_by_traffic and tries < 2 and gap < 6.0 and _behind_clear(c, pos, fwd, right, obstacles):
-				# Boxed in: back off, look around again from further away.
+			elif not blocked_by_traffic and tries < 2 and gap < 6.5 and _behind_clear(c, pos, fwd, right, obstacles):
 				rev = 5.0
 				c["tries"] = tries + 1
-				c["wait_t"] = 2.0
+				c["wait_t"] = 1.8
 			else:
-				c["wait_t"] = 1.5 if blocked_by_traffic else 2.0   # look again shortly
+				c["wait_t"] = 1.5 if blocked_by_traffic else 2.0
+				# Deadlock breaker: if completely boxed in for > 12 s out of view, mark dead_t for clean recycle
+				if float(c.get("stuck_t", 0.0)) > 12.0:
+					c["dead_t"] = float(c.get("dead_t", 0.0)) + dt * 2.0
 	elif int(c["pass"]) == NONE:
 		c["wait_t"] = 0.0
 		if v > 2.0:
 			c["tries"] = 0
+	c["stuck_t"] = (float(c.get("stuck_t", 0.0)) + dt) if v < 0.25 else 0.0
 	if rev > 0.0:
-		var back := minf(rev, 1.5 * dt)
+		var back := minf(rev, 1.8 * dt)
 		var u0 := float(c["u"])
 		c["u"] = maxf(0.0, u0 - back)
 		rev = 0.0 if u0 - back <= 0.0 else rev - back
@@ -800,30 +859,70 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 	if int(c["pass"]) != NONE:
 		c["pass_t"] = float(c.get("pass_t", 0.0)) + dt
 		var still_beside := false
+		var cleared_lat := false
 		for o in obstacles:
 			if int(o["id"]) == int(c["pass"]):
-				var along2 := ((o["pos"] as Vector3) - pos).dot(fwd)
-				still_beside = along2 > -half_l - float(o["half_l"]) - 3.0
+				var d2: Vector3 = (o["pos"] as Vector3) - pos
+				var along2 := d2.dot(fwd)
+				var lat2 := absf(d2.dot(right))
+				still_beside = along2 > -half_l - float(o["half_l"]) - 3.5
+				cleared_lat = lat2 >= my_w + float(o["half_w"]) + 0.30
 				if along2 < half_l + float(o["half_l"]) + 1.0:
 					c["committed"] = true
-		if not still_beside or float(c["pass_t"]) > 25.0:
+		if not still_beside or float(c["pass_t"]) > 22.0:
 			c["pass"] = NONE
-		elif gap > 8.0:
-			v = minf(maxf(v, 3.0), 4.5)
+		elif cleared_lat and gap > 6.0:
+			v = minf(maxf(v, 3.0), 5.0)
+		elif not cleared_lat and gap > 1.8:
+			# Swing out smoothly at low creep speed while lane offset shifts; NEVER ram straight into the obstacle!
+			v = minf(maxf(v, 1.6), 2.4)
 		else:
-			# Something comes the other way: yield; give up the pass if not yet level.
 			c["yield_t"] = float(c.get("yield_t", 0.0)) + dt
-			if float(c["yield_t"]) > 1.5 and not bool(c.get("committed", false)):
+			if float(c["yield_t"]) > 1.8 and not bool(c.get("committed", false)):
 				c["pass"] = NONE
-				c["wait_t"] = 2.0
+				c["wait_t"] = 1.5
 
-	# Lane: right of the travel direction; shifted left while passing, right for oncoming.
+	# Hard 2D anti-overlap emergency bumper guard: NEVER let kinematic traffic clip into another car or trailer!
+	if v > 0.0:
+		var step_d := v * dt + 0.45
+		var p_next := pos + fwd * step_d
+		for o in obstacles:
+			var oid := int(o["id"])
+			if oid == my_id:
+				continue
+			var op: Vector3 = o["pos"]
+			if absf(op.y - pos.y) > 3.5:
+				continue
+			var rel_now := op - pos
+			if rel_now.x * rel_now.x + rel_now.z * rel_now.z > 14.0 * 14.0:
+				continue
+			var rel_next := p_next - op
+			# Only block if moving forward actually brings us closer to the obstacle
+			if rel_next.x * rel_next.x + rel_next.z * rel_next.z >= rel_now.x * rel_now.x + rel_now.z * rel_now.z:
+				continue
+			var of2: Vector3 = o["fwd"]
+			var or2 := Vector3(-of2.z, 0, of2.x)
+			var loc_a := absf(rel_next.dot(of2))
+			var loc_l := absf(rel_next.dot(or2))
+			var pad_a := float(o["half_l"]) + half_l * 0.85 + 0.30
+			var pad_l := float(o["half_w"]) + my_w * 0.85 + 0.25
+			if loc_a < pad_a and loc_l < pad_l:
+				v = 0.0
+				break
+
+	# Lane: right of travel direction; only shift laterally while actually moving (no stationary crab-sliding!).
 	var lane_t := float(c["lane_t"])
 	if int(c["pass"]) != NONE:
-		lane_t += 3.4 * float(c.get("pass_side", -1))
+		lane_t += float(c.get("pass_off", 3.6)) * float(c.get("pass_side", -1))
 	elif oncoming_near:
-		lane_t += 1.1
-	c["lane"] = 0.0 if fixed else lerpf(float(c["lane"]), lane_t, minf(1.0, dt * 1.2))
+		lane_t += 1.25
+	if fixed:
+		c["lane"] = 0.0
+	else:
+		var move_spd := v if v > 0.1 else (1.8 if rev > 0.0 else 0.0)
+		if move_spd > 0.05:
+			var lat_rate := clampf(1.2 + move_spd * 0.42, 1.2, 3.2)
+			c["lane"] = lerpf(float(c["lane"]), lane_t, minf(1.0, dt * lat_rate))
 	c["v"] = v
 
 	# Advance along the path; continue onto the next edge at its end.
@@ -841,7 +940,7 @@ func _drive(c: Dictionary, dt: float, obstacles: Array) -> void:
 	if int(c["ne"]) < 0 and float(e["len"]) - u <= 3.0 and v < 0.25:
 		c["dead_t"] = float(c.get("dead_t", 0.0)) + dt
 	c["u"] = u
-	_place(c)
+	_place(c, dt)
 
 
 ## Can a car drive `offset` metres to the side over the next `length` metres? Samples
@@ -915,6 +1014,13 @@ func _obstacle_half_l(obstacles: Array, oid: int) -> float:
 	return 2.5
 
 
+func _obstacle_half_w(obstacles: Array, oid: int) -> float:
+	for o in obstacles:
+		if int(o["id"]) == oid:
+			return float(o["half_w"])
+	return 1.1
+
+
 ## Intelligent driver model acceleration.
 func _idm(v: float, v0: float, gap: float, lead_v: float) -> float:
 	const A := 1.7
@@ -974,8 +1080,8 @@ func _speed_ahead(c: Dictionary, v: float) -> float:
 	return best
 
 
-## Pose from the path: axles on the path, heading between them, wheels along the path tangent.
-func _place(c: Dictionary) -> void:
+## Pose from the path: axles on smooth C1/Bezier path with realistic yaw-rate & lateral damping (zero jitter!).
+func _place(c: Dictionary, dt: float = 0.0) -> void:
 	var half_wb := 0.5 * float(c["wb"])
 	var lane := float(c["lane"])
 	var fr := _path_point(c, half_wb, lane)
@@ -983,37 +1089,48 @@ func _place(c: Dictionary) -> void:
 	var mid := (fr + rr) * 0.5
 	var dx := fr.x - rr.x
 	var dz := fr.z - rr.z
-	var yaw := atan2(dx, dz) if dx * dx + dz * dz > 1e-4 else float(c["yaw"])
-	var ahead := _path_point(c, half_wb + 2.5, lane)
-	var steer := wrapf(atan2(ahead.x - fr.x, ahead.z - fr.z) - yaw, -PI, PI)
-	c["steer"] = lerpf(float(c["steer"]), clampf(steer * 1.6, -0.6, 0.6), 0.35)
-	c["x"] = mid.x
-	c["z"] = mid.z
+	var target_yaw := atan2(dx, dz) if dx * dx + dz * dz > 1e-4 else float(c["yaw"])
+	var ahead := _path_point(c, half_wb + 2.8, lane)
+	var steer := wrapf(atan2(ahead.x - fr.x, ahead.z - fr.z) - target_yaw, -PI, PI)
+	if dt <= 0.0 or not bool(c.get("placed", false)):
+		c["x"] = mid.x
+		c["y"] = mid.y
+		c["z"] = mid.z
+		c["yaw"] = target_yaw
+		c["steer"] = clampf(steer * 1.4, -0.58, 0.58)
+		c["placed"] = true
+		return
+	var v := float(c["v"])
+	var rev_spd := 1.8 if float(c.get("rev", 0.0)) > 0.0 else 0.0
+	var spd := maxf(v, rev_spd)
+	# Smooth position tracking: eliminates sudden sideways teleports on edge switches / reprojection
+	var k_pos := minf(1.0, 1.0 - exp(-dt * clampf(9.0 + spd * 0.35, 9.0, 18.0)))
+	var cur_x := float(c["x"])
+	var cur_z := float(c["z"])
+	var dist_err := Vector2(mid.x - cur_x, mid.z - cur_z).length()
+	if dist_err > 12.0:
+		c["x"] = mid.x
+		c["z"] = mid.z
+	else:
+		c["x"] = lerpf(cur_x, mid.x, k_pos)
+		c["z"] = lerpf(cur_z, mid.z, k_pos)
 	c["y"] = mid.y
-	c["yaw"] = yaw
+	# Realistic bicycle-model yaw-rate limit so corners never snap instantaneously!
+	var cur_yaw := float(c["yaw"])
+	var dyaw := wrapf(target_yaw - cur_yaw, -PI, PI)
+	var max_rate := maxf(0.85, (spd / maxf(float(c["wb"]), 1.8)) * 1.45 + 0.55)
+	var max_step := max_rate * dt
+	var k_yaw := minf(1.0, 1.0 - exp(-dt * clampf(6.5 + spd * 0.35, 6.5, 13.0)))
+	c["yaw"] = wrapf(cur_yaw + clampf(dyaw * k_yaw, -max_step, max_step), -PI, PI)
+	var k_st := minf(1.0, 1.0 - exp(-dt * 9.0))
+	c["steer"] = lerpf(float(c["steer"]), clampf(steer * 1.45, -0.58, 0.58), k_st)
 
 
-## A point `du` metres ahead (or behind) of the car centre on its path, `lane` metres right of it.
-func _path_point(c: Dictionary, du: float, lane: float) -> Vector3:
-	var e := int(c["e"])
-	var dir := int(c["dir"])
-	var u := float(c["u"]) + du
+## Raw edge sample at arc offset `u_on_e` along edge `e` in direction `dir`, offset `lane` metres right.
+func _raw_edge_point(e: int, dir: int, u_on_e: float, lane: float) -> Vector3:
 	var ed: Dictionary = _edges[e]
 	var length := float(ed["len"])
-	if u > length and int(c["ne"]) >= 0:
-		u -= length
-		e = int(c["ne"])
-		dir = int(c["ndir"])
-		ed = _edges[e]
-		length = float(ed["len"])
-	elif u < 0.0 and int(c["pe"]) >= 0:
-		var pe: Dictionary = _edges[int(c["pe"])]
-		u += float(pe["len"])
-		e = int(c["pe"])
-		dir = int(c["pdir"])
-		ed = pe
-		length = float(ed["len"])
-	u = clampf(u, 0.0, length)
+	var u := clampf(u_on_e, 0.0, length)
 	var s := u if dir > 0 else length - u
 	var r := _sample(ed, s)
 	var p: Vector3 = r[0]
@@ -1021,7 +1138,75 @@ func _path_point(c: Dictionary, du: float, lane: float) -> Vector3:
 	return p + Vector3(-t.z, 0, t.x) * lane
 
 
-## [position, unit horizontal tangent (edge direction)] at arc length s.
+## Smooth quadratic Bezier corner arc across a junction between edge e0 -> e1.
+func _corner_bezier(e0: int, dir0: int, lane0: float, e1: int, dir1: int, lane1: float, radius: float, tau: float) -> Vector3:
+	var ed0: Dictionary = _edges[e0]
+	var len0 := float(ed0["len"])
+	var p0 := _raw_edge_point(e0, dir0, maxf(0.0, len0 - radius), lane0)
+	var p2 := _raw_edge_point(e1, dir1, minf(float(_edges[e1]["len"]), radius), lane1)
+	var s0 := maxf(0.0, len0 - radius) if dir0 > 0 else minf(len0, radius)
+	var t0: Vector3 = (_sample(ed0, s0)[1] as Vector3) * float(dir0)
+	var ed1: Dictionary = _edges[e1]
+	var s1 := minf(float(ed1["len"]), radius) if dir1 > 0 else maxf(0.0, float(ed1["len"]) - radius)
+	var t1: Vector3 = (_sample(ed1, s1)[1] as Vector3) * float(dir1)
+	# Corner control point P1: projected intersection along entry/exit tangents, safely clamped near junction.
+	var mid_ctrl := (p0 + t0 * radius + (p2 - t1 * radius)) * 0.5
+	var node_anchor := (_raw_edge_point(e0, dir0, len0, lane0) + _raw_edge_point(e1, dir1, 0.0, lane1)) * 0.5
+	var off := mid_ctrl - node_anchor
+	var max_off := radius * 0.85
+	if off.length() > max_off:
+		mid_ctrl = node_anchor + off.normalized() * max_off
+	var om := 1.0 - tau
+	return p0 * (om * om) + mid_ctrl * (2.0 * om * tau) + p2 * (tau * tau)
+
+
+## A point `du` metres ahead (or behind) of the car centre on its path, `lane` metres right of it.
+## Uses smooth quadratic Bezier fillets across junctions so turns are curved instead of 90-degree snaps!
+func _path_point(c: Dictionary, du: float, lane: float) -> Vector3:
+	var e := int(c["e"])
+	var dir := int(c["dir"])
+	var u := float(c["u"]) + du
+	var ed: Dictionary = _edges[e]
+	var length := float(ed["len"])
+	var ne := int(c["ne"])
+	var pe := int(c["pe"])
+	var is_fixed := not _loop_cells.is_empty() and e < _fixed_loops.size()
+
+	# Smooth Bezier corner transition exiting edge `e` into `ne` (handles u in [length - r, length + r])
+	if not is_fixed and ne >= 0 and ne != e and absf(float(c.get("turn", 0.0))) > 0.14:
+		var ed_n: Dictionary = _edges[ne]
+		var r_out := clampf(minf(length, float(ed_n["len"])) * 0.35, 2.8, 7.2)
+		if u >= length - r_out and u <= length + r_out:
+			var tau := clampf((u - (length - r_out)) / maxf(2.0 * r_out, 0.1), 0.0, 1.0)
+			var n_lane := float(ed_n["lane"]) if int(c["pass"]) == NONE else lane
+			return _corner_bezier(e, dir, lane, ne, int(c["ndir"]), n_lane, r_out, tau)
+
+	# Smooth Bezier corner transition entering edge `e` from `pe` (handles u in [-r, r])
+	if not is_fixed and pe >= 0 and pe != e and absf(float(c.get("p_turn", 0.0))) > 0.14:
+		var ed_p: Dictionary = _edges[pe]
+		var r_in := clampf(minf(length, float(ed_p["len"])) * 0.35, 2.8, 7.2)
+		if u >= -r_in and u <= r_in:
+			var tau := clampf((u + r_in) / maxf(2.0 * r_in, 0.1), 0.0, 1.0)
+			var p_lane := float(c.get("p_lane", lane))
+			return _corner_bezier(pe, int(c["pdir"]), p_lane, e, dir, lane, r_in, tau)
+
+	if u > length and ne >= 0:
+		u -= length
+		e = ne
+		dir = int(c["ndir"])
+		ed = _edges[e]
+		length = float(ed["len"])
+	elif u < 0.0 and pe >= 0:
+		var ed_prev: Dictionary = _edges[pe]
+		u += float(ed_prev["len"])
+		e = pe
+		dir = int(c["pdir"])
+		ed = ed_prev
+		length = float(ed["len"])
+	return _raw_edge_point(e, dir, u, lane)
+
+
+## [position, smooth C1 unit horizontal tangent (edge direction)] at arc length s.
 func _sample(ed: Dictionary, s: float) -> Array:
 	var pts: PackedVector3Array = ed["pts"]
 	var cum: PackedFloat32Array = ed["cum"]
@@ -1031,9 +1216,15 @@ func _sample(ed: Dictionary, s: float) -> Array:
 	var f := clampf((s - cum[i]) / seg, 0.0, 1.0)
 	var a := pts[i]
 	var b := pts[i + 1]
-	var t := Vector3(b.x - a.x, 0, b.z - a.z)
-	t = t.normalized() if t.length_squared() > 1e-8 else Vector3.FORWARD
-	return [a.lerp(b, f), t]
+	var pos := a.lerp(b, f)
+	var tans: PackedVector3Array = ed.get("tans", PackedVector3Array())
+	if tans.size() == n:
+		var t := tans[i].lerp(tans[i + 1], f)
+		t = t.normalized() if t.length_squared() > 1e-8 else Vector3.FORWARD
+		return [pos, t]
+	var t_fb := Vector3(b.x - a.x, 0, b.z - a.z)
+	t_fb = t_fb.normalized() if t_fb.length_squared() > 1e-8 else Vector3.FORWARD
+	return [pos, t_fb]
 
 
 ## Moves the car onto the edge it picked at the node; picks the one after that.
@@ -1043,6 +1234,8 @@ func _advance_edge(c: Dictionary) -> bool:
 		return false
 	c["pe"] = c["e"]
 	c["pdir"] = c["dir"]
+	c["p_turn"] = float(c.get("turn", 0.0))
+	c["p_lane"] = float(c["lane"])
 	c["e"] = ne
 	c["dir"] = c["ndir"]
 	_set_lane_target(c)
@@ -1900,8 +2093,40 @@ func _add_edge(pts: PackedVector3Array, a: int, b: int, two_way: bool, lane: flo
 		for i in range(1, pts.size() - 1):
 			sm[i] = minf(vmax[i], (vmax[i - 1] + vmax[i] * 2.0 + vmax[i + 1]) * 0.25)
 		vmax = sm
+	# Precompute smooth C1 per-vertex horizontal tangents so lane offsets never jump at 4m polyline vertices!
+	var n_pts := pts.size()
+	var tans := PackedVector3Array()
+	tans.resize(n_pts)
+	var is_closed := n_pts >= 3 and pts[0].distance_to(pts[n_pts - 1]) < 0.8
+	for i in n_pts:
+		var p_prev: Vector3
+		var p_next: Vector3
+		if i == 0:
+			p_prev = pts[n_pts - 2] if is_closed else pts[0]
+			p_next = pts[1]
+		elif i == n_pts - 1:
+			p_prev = pts[n_pts - 2]
+			p_next = pts[1] if is_closed else pts[n_pts - 1]
+		else:
+			p_prev = pts[i - 1]
+			p_next = pts[i + 1]
+		var tv := Vector3(p_next.x - p_prev.x, 0.0, p_next.z - p_prev.z)
+		tans[i] = tv.normalized() if tv.length_squared() > 1e-8 else Vector3.FORWARD
+	for _sm in 2:
+		var sm_t := tans.duplicate()
+		for i in range(1, n_pts - 1):
+			var v_avg := tans[i - 1] + tans[i] * 2.0 + tans[i + 1]
+			if v_avg.length_squared() > 1e-8:
+				sm_t[i] = v_avg.normalized()
+		if is_closed:
+			var v_end := tans[n_pts - 2] + tans[0] * 2.0 + tans[1]
+			if v_end.length_squared() > 1e-8:
+				var vn := v_end.normalized()
+				sm_t[0] = vn
+				sm_t[n_pts - 1] = vn
+		tans = sm_t
 	var e := _edges.size()
-	_edges.append({"pts": pts, "cum": cum, "len": acc, "vmax": vmax, "a": a, "b": b,
+	_edges.append({"pts": pts, "tans": tans, "cum": cum, "len": acc, "vmax": vmax, "a": a, "b": b,
 		"two_way": two_way, "lane": lane, "src": src, "route": route})
 	_node_edges[a].append([e, 0])
 	_node_edges[b].append([e, 1])

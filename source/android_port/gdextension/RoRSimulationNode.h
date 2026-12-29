@@ -470,6 +470,7 @@ public:
     Vector3 get_vehicle_position() const;
     Vector3 get_vehicle_position_for(int actor_idx) const;
     Vector3 get_vehicle_direction_for(int actor_idx) const;
+    Vector3 get_vehicle_half_extents_for(int actor_idx) const;
     Vector3 get_vehicle_direction() const;
     Vector3 get_vehicle_up() const;
     Dictionary get_first_person_camera(int index = 0) const;

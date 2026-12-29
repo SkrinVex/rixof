@@ -354,6 +354,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_position"), &RoRSimulationNode::get_vehicle_position);
     ClassDB::bind_method(D_METHOD("get_vehicle_position_for", "actor_idx"), &RoRSimulationNode::get_vehicle_position_for);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction_for", "actor_idx"), &RoRSimulationNode::get_vehicle_direction_for);
+    ClassDB::bind_method(D_METHOD("get_vehicle_half_extents_for", "actor_idx"), &RoRSimulationNode::get_vehicle_half_extents_for);
     ClassDB::bind_method(D_METHOD("get_vehicle_direction"), &RoRSimulationNode::get_vehicle_direction);
     ClassDB::bind_method(D_METHOD("get_vehicle_up"), &RoRSimulationNode::get_vehicle_up);
     ClassDB::bind_method(D_METHOD("get_first_person_camera", "index"), &RoRSimulationNode::get_first_person_camera, DEFVAL(0));
@@ -5594,6 +5595,34 @@ Vector3 RoRSimulationNode::get_vehicle_direction_for(int actor_idx) const
     if (!a) return Vector3(1, 0, 0);
     Ogre::Vector3 d = a->GetDirection();
     return Vector3(d.x, d.y, d.z);
+}
+
+Vector3 RoRSimulationNode::get_vehicle_half_extents_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    if (!a || a->ar_num_nodes <= 0 || !a->ar_nodes)
+        return Vector3(1.1f, 1.0f, 2.5f);
+    Ogre::Vector3 fwd = a->GetDirection();
+    fwd.y = 0.0f;
+    if (fwd.squaredLength() < 1e-6f)
+        fwd = Ogre::Vector3::UNIT_Z;
+    else
+        fwd.normalise();
+    const Ogre::Vector3 right(-fwd.z, 0.0f, fwd.x);
+    const Ogre::Vector3 ctr = a->GetPosition();
+    float maxW = 0.0f, maxH = 0.0f, maxL = 0.0f;
+    for (int i = 0; i < a->ar_num_nodes; ++i)
+    {
+        const Ogre::Vector3 rel = a->ar_nodes[i].AbsPosition - ctr;
+        maxW = std::max(maxW, std::fabs(rel.dotProduct(right)));
+        maxH = std::max(maxH, std::fabs(rel.y));
+        maxL = std::max(maxL, std::fabs(rel.dotProduct(fwd)));
+    }
+    return Vector3(
+        std::clamp(maxW, 0.6f, 3.5f),
+        std::clamp(maxH, 0.5f, 4.0f),
+        std::clamp(maxL, 1.2f, 12.0f));
 }
 
 Vector3 RoRSimulationNode::get_vehicle_direction() const
