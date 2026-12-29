@@ -1780,13 +1780,13 @@ bool RoRSimulationNode::apply_remote_impact(int actor_idx, const Vector3& world_
 
 int RoRSimulationNode::get_vehicle_count() const
 {
-    sync_step();
+    // m_step_thread only runs StepFrame(), which never adds/removes actors — safe lock-free read without stalling the worker.
     return m_world.GetActorCount();
 }
 
 int RoRSimulationNode::get_active_vehicle_index() const
 {
-    sync_step();
+    // m_step_thread never mutates m_active_actor_idx — avoid premature main-thread sync_step() stalls.
     return m_world.GetActiveActorIndex();
 }
 

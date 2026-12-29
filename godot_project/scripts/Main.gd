@@ -966,8 +966,11 @@ func _load_texture(path: String) -> Texture2D:
 			elif low.ends_with(".webp"):
 				ok = img.load_webp_from_buffer(bytes)
 			if ok == OK:
+				var alpha_kind := _classify_cpu_image_alpha(img)
 				img.generate_mipmaps()
 				tex = ImageTexture.create_from_image(img)
+				if tex != null:
+					tex.set_meta("ror_alpha_kind", alpha_kind)
 	if tex != null:
 		texture_cache[path] = tex
 	return tex
@@ -985,7 +988,50 @@ func _load_packed_texture(path: String) -> Texture2D:
 		return null
 	if img.is_compressed() and not RenderingServer.has_os_feature("etc2"):
 		img.decompress()
-	return ImageTexture.create_from_image(img)
+	var alpha_kind := _classify_cpu_image_alpha(img)
+	var tex := ImageTexture.create_from_image(img)
+	if tex != null:
+		tex.set_meta("ror_alpha_kind", alpha_kind)
+	return tex
+
+static func _classify_cpu_image_alpha(img: Image) -> String:
+	if img == null or img.is_empty():
+		return "opaque"
+	var fmt := img.get_format()
+	if fmt in [Image.FORMAT_L8, Image.FORMAT_RGB8, Image.FORMAT_R8, Image.FORMAT_RG8, Image.FORMAT_RGBF, Image.FORMAT_RGBH, Image.FORMAT_RGBE9995, Image.FORMAT_DXT1, Image.FORMAT_RGTC_R, Image.FORMAT_RGTC_RG, Image.FORMAT_ETC, Image.FORMAT_ETC2_RGB8]:
+		return "opaque"
+	if img.is_compressed():
+		# Avoid decompressing large compressed textures eagerly at load; lazy fallback will handle if needed.
+		return ""
+	var w := img.get_width()
+	var h := img.get_height()
+	if w <= 0 or h <= 0:
+		return "opaque"
+	var step_x := maxi(1, w / 24)
+	var step_y := maxi(1, h / 24)
+	var has_opaque := false
+	var has_zero := false
+	var has_semi := false
+	var y := 0
+	while y < h:
+		var x := 0
+		while x < w:
+			var a := img.get_pixel(x, y).a
+			if a >= 0.96:
+				has_opaque = true
+			elif a <= 0.04:
+				has_zero = true
+			else:
+				has_semi = true
+			x += step_x
+		y += step_y
+	if not has_opaque and not has_semi:
+		return "empty"
+	if has_semi:
+		return "translucent"
+	if has_zero:
+		return "cutout"
+	return "opaque"
 
 func _resolve_tex_png(tex_dir: String, raw_name: String) -> Texture2D:
 	var clean := raw_name.strip_edges()
@@ -1687,19 +1733,35 @@ func _update_terrain_chunk_lod(force: bool = false) -> void:
 		var lod_dist := 95.0 if gfx_preset == 1 else (120.0 if gfx_preset == 2 else 280.0)
 		hi_radius = maxf(min_hi_r, lod_dist + _terrain_chunk_radius * 0.85)
 	var hi_dist_sq := hi_radius * hi_radius
+	var lo_radius := hi_radius + 14.0
+	var lo_dist_sq := lo_radius * lo_radius
 	var hi_cnt := 0
+	var swaps := 0
+	const MAX_SWAPS_PER_TICK := 3
 	for rec in _terrain_chunk_records:
 		var cpos: Vector3 = rec["center"]
 		var dx := cpos.x - ref_pos.x
 		var dz := cpos.z - ref_pos.z
-		var want_hi := (dx * dx + dz * dz) <= hi_dist_sq
-		if want_hi:
-			hi_cnt += 1
-		if want_hi != bool(rec["is_hi"]) or force:
+		var d2 := dx * dx + dz * dz
+		var cur_hi := bool(rec["is_hi"])
+		var want_hi: bool = (d2 <= hi_dist_sq) if (force or not cur_hi) else (d2 <= lo_dist_sq)
+		if want_hi != cur_hi or force:
+			if not force and swaps >= MAX_SWAPS_PER_TICK:
+				if cur_hi:
+					hi_cnt += 1
+				continue
 			rec["is_hi"] = want_hi
+			swaps += 1
 			var mi: MeshInstance3D = rec["node"]
 			if is_instance_valid(mi):
 				mi.mesh = rec["mesh_hi"] if want_hi else rec["mesh_lo"]
+			if want_hi:
+				hi_cnt += 1
+		elif cur_hi:
+			hi_cnt += 1
+	# If budget capped swaps this tick, re-run next frame until settled.
+	if not force and swaps >= MAX_SWAPS_PER_TICK:
+		_terrain_lod_counter = 5
 	_prof_hi_chunks = hi_cnt
 
 func _build_terrain_water_surface(world_x: float, world_z: float, water_y: float) -> void:
@@ -7874,8 +7936,15 @@ func _update_dynamic_reflections(delta: float) -> void:
 	if absf(_car_reflection_probe.max_distance - want_dist) > 0.5:
 		_car_reflection_probe.max_distance = want_dist
 	_probe_refresh_timer += delta
-	var min_interval := 6.0 if reflections_quality == 1 else (2.0 if reflections_quality == 2 else (0.30 if desktop_high else 0.70))
-	var move_thresh := 60.0 if reflections_quality == 1 else (24.0 if reflections_quality == 2 else (7.0 if desktop_high else 14.0))
+	var is_mob := OS.has_feature("mobile")
+	var min_interval: float
+	var move_thresh: float
+	if is_mob:
+		min_interval = 7.0 if reflections_quality == 1 else (3.5 if reflections_quality == 2 else 2.0)
+		move_thresh = 65.0 if reflections_quality == 1 else (42.0 if reflections_quality == 2 else 28.0)
+	else:
+		min_interval = 6.0 if reflections_quality == 1 else (2.0 if reflections_quality == 2 else (0.30 if desktop_high else 0.70))
+		move_thresh = 60.0 if reflections_quality == 1 else (24.0 if reflections_quality == 2 else (7.0 if desktop_high else 14.0))
 	# From the seat only the bonnet shows reflections.
 	if desktop_high and _in_cabin_view():
 		min_interval = 1.0

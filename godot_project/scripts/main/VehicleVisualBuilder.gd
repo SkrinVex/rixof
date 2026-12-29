@@ -16,6 +16,8 @@ var building_traffic := false
 var building_traffic_simplified := false
 var _traffic_tint_glass_mat: StandardMaterial3D = null
 var _compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+var _rigid_lod_cache: Dictionary = {} # "entry_id|mesh_key" -> Mesh (shared across traffic & respawns)
+var _dom_body_color_cache: Dictionary = {} # "tex_id:uv_count" -> Dictionary
 
 
 func _get_traffic_tint_glass_mat() -> StandardMaterial3D:
@@ -710,6 +712,8 @@ func _get_procedural_scratch_texture() -> ImageTexture:
 func _sample_vehicle_paint_color(tex: Texture2D) -> Color:
 	if tex == null:
 		return Color(0.55, 0.57, 0.60, 1.0)
+	if tex.has_meta("ror_paint_col"):
+		return tex.get_meta("ror_paint_col")
 	var img := tex.get_image()
 	if img == null or img.is_empty():
 		return Color(0.55, 0.57, 0.60, 1.0)
@@ -743,18 +747,24 @@ func _sample_vehicle_paint_color(tex: Texture2D) -> Color:
 					sum_w += wt
 			x += step_x
 		y += step_y
-	if sum_w <= 0.01:
-		return Color(0.32, 0.34, 0.38, 1.0)
-	return Color(clampf(sum_r / sum_w, 0.06, 0.95), clampf(sum_g / sum_w, 0.06, 0.95), clampf(sum_b / sum_w, 0.06, 0.95), 1.0)
+	var col := Color(0.32, 0.34, 0.38, 1.0) if sum_w <= 0.01 else Color(clampf(sum_r / sum_w, 0.06, 0.95), clampf(sum_g / sum_w, 0.06, 0.95), clampf(sum_b / sum_w, 0.06, 0.95), 1.0)
+	tex.set_meta("ror_paint_col", col)
+	return col
 
 func _analyze_texture_alpha(tex: Texture2D) -> String:
 	if tex == null:
 		return "none"
+	if tex.has_meta("ror_alpha_kind"):
+		var cached := str(tex.get_meta("ror_alpha_kind"))
+		if not cached.is_empty():
+			return cached
 	var img := tex.get_image()
 	if img == null or img.is_empty():
+		tex.set_meta("ror_alpha_kind", "opaque")
 		return "opaque"
 	var fmt := img.get_format()
 	if fmt in [Image.FORMAT_L8, Image.FORMAT_RGB8, Image.FORMAT_R8, Image.FORMAT_RG8, Image.FORMAT_RGBF, Image.FORMAT_RGBH, Image.FORMAT_RGBE9995, Image.FORMAT_DXT1, Image.FORMAT_RGTC_R, Image.FORMAT_RGTC_RG, Image.FORMAT_ETC, Image.FORMAT_ETC2_RGB8]:
+		tex.set_meta("ror_alpha_kind", "opaque")
 		return "opaque"
 	if img.is_compressed():
 		img = img.duplicate()
@@ -762,6 +772,7 @@ func _analyze_texture_alpha(tex: Texture2D) -> String:
 	var w := img.get_width()
 	var h := img.get_height()
 	if w <= 0 or h <= 0:
+		tex.set_meta("ror_alpha_kind", "opaque")
 		return "opaque"
 	var step_x := maxi(1, w / 24)
 	var step_y := maxi(1, h / 24)
@@ -781,38 +792,20 @@ func _analyze_texture_alpha(tex: Texture2D) -> String:
 				has_semi = true
 			x += step_x
 		y += step_y
+	var kind := "opaque"
 	if not has_opaque and not has_semi:
-		return "empty"
-	if has_semi:
-		return "translucent"
-	if has_zero:
-		return "cutout"
-	return "opaque"
+		kind = "empty"
+	elif has_semi:
+		kind = "translucent"
+	elif has_zero:
+		kind = "cutout"
+	tex.set_meta("ror_alpha_kind", kind)
+	return kind
 
 func _is_texture_fully_transparent(tex: Texture2D) -> bool:
 	if tex == null:
 		return false
-	var img := tex.get_image()
-	if img == null or img.is_empty():
-		return false
-	if img.is_compressed():
-		img = img.duplicate()
-		img.decompress()
-	var w := img.get_width()
-	var h := img.get_height()
-	if w <= 0 or h <= 0:
-		return false
-	var step_x := maxi(1, w / 8)
-	var step_y := maxi(1, h / 8)
-	var y := 0
-	while y < h:
-		var x := 0
-		while x < w:
-			if img.get_pixel(x, y).a > 0.03:
-				return false
-			x += step_x
-		y += step_y
-	return true
+	return _analyze_texture_alpha(tex) == "empty"
 
 func _is_ror_transparent_material_name(mat_name: String) -> bool:
 	var low := mat_name.strip_edges().to_lower()
@@ -1148,7 +1141,16 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			if static_rim != null:
 				var rim_key := str(wr_info.get("rim_mesh", ""))
 				if not rim_meshes.has(rim_key):
-					rim_meshes[rim_key] = _build_rigid_lods(static_rim)
+					var global_rk := "%s|rim|%s" % [str(entry.get("id", "")), rim_key]
+					if not rim_key.is_empty() and _rigid_lod_cache.has(global_rk):
+						rim_meshes[rim_key] = _rigid_lod_cache[global_rk]
+					else:
+						var built_rim := _build_rigid_lods(static_rim)
+						rim_meshes[rim_key] = built_rim
+						if not rim_key.is_empty():
+							if _rigid_lod_cache.size() >= 256:
+								_rigid_lod_cache.clear()
+							_rigid_lod_cache[global_rk] = built_rim
 				rim_mi.mesh = rim_meshes[rim_key]
 			var rim_mats: PackedStringArray = wr_info.get("materials", PackedStringArray())
 			if rim_mats.size() > 1 and static_rim != null:
@@ -1172,13 +1174,21 @@ func _build_visual_slot(actor_idx: int, entry: Dictionary) -> Dictionary:
 			if static_prop != null:
 				var prop_key := str(p_info.get("mesh", ""))
 				if not prop_meshes.has(prop_key):
-					var indices := 0
-					for surface in static_prop.get_surface_count():
-						indices += static_prop.surface_get_array_index_len(surface)
-					if indices >= 3000 and indices <= lod_budget:
-						static_prop = _build_rigid_lods(static_prop)
-						lod_budget -= indices
-					prop_meshes[prop_key] = static_prop
+					var global_pk := "%s|prop|%s" % [str(entry.get("id", "")), prop_key]
+					if not prop_key.is_empty() and _rigid_lod_cache.has(global_pk):
+						prop_meshes[prop_key] = _rigid_lod_cache[global_pk]
+					else:
+						var indices := 0
+						for surface in static_prop.get_surface_count():
+							indices += static_prop.surface_get_array_index_len(surface)
+						if indices >= 3000 and indices <= lod_budget:
+							static_prop = _build_rigid_lods(static_prop)
+							lod_budget -= indices
+						prop_meshes[prop_key] = static_prop
+						if not prop_key.is_empty():
+							if _rigid_lod_cache.size() >= 256:
+								_rigid_lod_cache.clear()
+							_rigid_lod_cache[global_pk] = static_prop
 				prop_mi.mesh = prop_meshes[prop_key]
 			var prop_mats: PackedStringArray = p_info.get("materials", PackedStringArray())
 			if prop_mats.size() > 1 and static_prop != null:
@@ -1393,6 +1403,9 @@ static func is_paint_excluded_name(ml: String) -> bool:
 func _sample_dominant_body_color(tex: Texture2D, uvs: PackedVector2Array = PackedVector2Array(), weights: PackedFloat32Array = PackedFloat32Array()) -> Dictionary:
 	if tex == null:
 		return {}
+	var dkey := "%d:%d" % [tex.get_instance_id(), uvs.size()]
+	if _dom_body_color_cache.has(dkey):
+		return _dom_body_color_cache[dkey]
 	var img := tex.get_image()
 	if img == null or img.is_empty():
 		return {}
@@ -1450,19 +1463,24 @@ func _sample_dominant_body_color(tex: Texture2D, uvs: PackedVector2Array = Packe
 		if tw > best_w:
 			best_w = tw
 			best = i
+	var res: Dictionary = {}
 	if best >= 0 and hue_w[best] > 0.0 and best_w / valid >= 0.12:
 		var cc: Color = hue_c[best]
 		var n := hue_w[best]
-		return {"color": Color(cc.r / n, cc.g / n, cc.b / n, 1.0), "neutral": false, "coverage": best_w / valid}
-	var nbest := 0
-	for i in range(4):
-		if neu_w[i] > neu_w[nbest]:
-			nbest = i
-	if neu_w[nbest] <= 0.0:
-		return {}
-	var nc: Color = neu_c[nbest]
-	var nn := neu_w[nbest]
-	return {"color": Color(nc.r / nn, nc.g / nn, nc.b / nn, 1.0), "neutral": true, "coverage": neu_w[nbest] / valid}
+		res = {"color": Color(cc.r / n, cc.g / n, cc.b / n, 1.0), "neutral": false, "coverage": best_w / valid}
+	else:
+		var nbest := 0
+		for i in range(4):
+			if neu_w[i] > neu_w[nbest]:
+				nbest = i
+		if neu_w[nbest] > 0.0:
+			var nc: Color = neu_c[nbest]
+			var nn := neu_w[nbest]
+			res = {"color": Color(nc.r / nn, nc.g / nn, nc.b / nn, 1.0), "neutral": true, "coverage": neu_w[nbest] / valid}
+	if _dom_body_color_cache.size() >= 128:
+		_dom_body_color_cache.clear()
+	_dom_body_color_cache[dkey] = res
+	return res
 
 func _is_flex_std(m: Material) -> bool:
 	if not (m is ShaderMaterial):

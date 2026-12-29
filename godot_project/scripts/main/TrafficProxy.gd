@@ -199,7 +199,7 @@ static func _merge(src: Array, idxs: Array) -> Array:
 	return out
 
 
-## Main thread, once per frame: finish builds whose worker is done.
+## Main thread, once per frame: finish at most one completed proxy build per frame to avoid GPU upload hitches.
 func poll() -> void:
 	for key in _cache:
 		var e: Dictionary = _cache[key]
@@ -215,6 +215,7 @@ func poll() -> void:
 		e["mesh"] = (e["importer"] as ImporterMesh).get_mesh()
 		e["importer"] = null
 		e["state"] = 1
+		break
 
 
 ## Shows the merged model on this car (car_local: car frame in slot-root space). False if not ready.
