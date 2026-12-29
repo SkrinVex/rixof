@@ -546,19 +546,26 @@ func _deposit_at(kind: String, world_pos: Vector3, vol_m3: float) -> void:
 	var hs: PackedFloat32Array = p["heights"]
 	var comp: PackedFloat32Array = p["compact"]
 
-	# Volume-conserving height deposition: 1 cell area = PILE_STEP^2 (~0.09 m^2)
+	# Volume-conserving height deposition with round 3x3 Gaussian kernel (zero diamond/staircase artifacts!)
 	var cell_area := PILE_STEP * PILE_STEP
 	var total_dh := clampf(vol_m3 / cell_area, 0.015, 0.14)
 	var idx_c := cz * PILE_GRID + cx
-	hs[idx_c] = minf(1.45, hs[idx_c] + total_dh * 0.44)
+	hs[idx_c] = minf(1.45, hs[idx_c] + total_dh * 0.24)
 	comp[idx_c] = maxf(0.0, comp[idx_c] - 0.18) # fresh loose material covers old tire tracks
 	for off: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
 		var nx: int = cx + off.x
 		var nz: int = cz + off.y
 		if nx >= 1 and nx < PILE_GRID - 1 and nz >= 1 and nz < PILE_GRID - 1:
 			var nidx := nz * PILE_GRID + nx
-			hs[nidx] = minf(1.40, hs[nidx] + total_dh * 0.14)
+			hs[nidx] = minf(1.42, hs[nidx] + total_dh * 0.12)
 			comp[nidx] = maxf(0.0, comp[nidx] - 0.10)
+	for off: Vector2i in [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]:
+		var nx: int = cx + off.x
+		var nz: int = cz + off.y
+		if nx >= 1 and nx < PILE_GRID - 1 and nz >= 1 and nz < PILE_GRID - 1:
+			var nidx := nz * PILE_GRID + nx
+			hs[nidx] = minf(1.40, hs[nidx] + total_dh * 0.07)
+			comp[nidx] = maxf(0.0, comp[nidx] - 0.06)
 
 	# 2-pass natural angle-of-repose relaxation (flows into realistic smooth cone or spread windrow!)
 	var slope := REPOSE_SLOPE_SAND if kind == "sand" else REPOSE_SLOPE_GRAVEL
@@ -708,13 +715,32 @@ func _rebuild_pile_mesh(p: Dictionary) -> void:
 	uvs.resize(n_cells)
 	cols.resize(n_cells)
 
+	# Light 3x3 visual smoothing of heights so pile perimeters curve organically into the terrain with zero grid sawtooth
+	var hs_vis := PackedFloat32Array()
+	hs_vis.resize(n_cells)
+	for gz in range(PILE_GRID):
+		for gx in range(PILE_GRID):
+			var idx := gz * PILE_GRID + gx
+			var h0 := hs[idx]
+			if gx == 0 or gx == PILE_GRID - 1 or gz == 0 or gz == PILE_GRID - 1:
+				hs_vis[idx] = h0
+			else:
+				var sum_n := (
+					hs[idx - 1] + hs[idx + 1] + hs[idx - PILE_GRID] + hs[idx + PILE_GRID]
+				) * 0.10 + (
+					hs[idx - PILE_GRID - 1] + hs[idx - PILE_GRID + 1] + hs[idx + PILE_GRID - 1] + hs[idx + PILE_GRID + 1]
+				) * 0.05
+				hs_vis[idx] = h0 * 0.40 + sum_n
+
 	for gz in range(PILE_GRID):
 		for gx in range(PILE_GRID):
 			var idx := gz * PILE_GRID + gx
 			var wx := c.x - PILE_HALF + float(gx) * PILE_STEP
 			var wz := c.z - PILE_HALF + float(gz) * PILE_STEP
-			var h := hs[idx]
-			var wy := by[idx] + (h if h > 0.005 else -0.022)
+			var h := hs_vis[idx]
+			# Continuous skirt taper below terrain plane so edges intersect ground smoothly without abrupt drops
+			var skirt := -0.016 * (1.0 - clampf(h / 0.032, 0.0, 1.0))
+			var wy := by[idx] + h + skirt
 			verts[idx] = Vector3(wx, wy, wz)
 			uvs[idx] = Vector2(wx * 0.5, wz * 0.5)
 			var td := tdir[idx]
@@ -741,8 +767,8 @@ func _rebuild_pile_mesh(p: Dictionary) -> void:
 			var i1 := i0 + 1
 			var i2 := i0 + PILE_GRID
 			var i3 := i2 + 1
-			var h_max := maxf(maxf(hs[i0], hs[i1]), maxf(hs[i2], hs[i3]))
-			if h_max > 0.014:
+			var h_max := maxf(maxf(hs_vis[i0], hs_vis[i1]), maxf(hs_vis[i2], hs_vis[i3]))
+			if h_max > 0.004:
 				idxs.append(i0); idxs.append(i1); idxs.append(i3)
 				idxs.append(i0); idxs.append(i3); idxs.append(i2)
 
@@ -1217,13 +1243,13 @@ void fragment() {
 		mat.set_shader_parameter("detail_scale", 2.85)
 		mat.set_shader_parameter("base_rough", 0.91)
 		mat.set_shader_parameter("normal_depth", 0.95)
-		mat.set_shader_parameter("track_darken", 0.30)
+		mat.set_shader_parameter("track_darken", 0.38)
 		mat.set_shader_parameter("is_gravel", 0.0)
 	else:
 		mat.set_shader_parameter("uv_scale", 0.78)
 		mat.set_shader_parameter("detail_scale", 2.20)
 		mat.set_shader_parameter("base_rough", 0.93)
 		mat.set_shader_parameter("normal_depth", 1.35)
-		mat.set_shader_parameter("track_darken", 0.24)
+		mat.set_shader_parameter("track_darken", 0.30)
 		mat.set_shader_parameter("is_gravel", 1.0)
 	return mat
