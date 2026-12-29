@@ -269,6 +269,7 @@ func apply_to_active(s: Dictionary) -> void:
 	sim.set_vehicle_tuning(float(t.get("power", 1.0)), float(t.get("grip", 1.0)), NAN, NAN)
 	sim.set_vehicle_suspension(_suspension_of(t))
 	sim.set_vehicle_handling(ConfiguratorUI.clean_handling(t.get("handling", {})))
+	main._refresh_quick_air_btn()
 	if t.has("psi"):
 		sim.set_tyre_pressure(float(t["psi"]))
 	if sim.has_method("set_tyre_kind"):

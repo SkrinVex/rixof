@@ -18,7 +18,14 @@ using namespace RoR;
 
 namespace {
 
-constexpr float SUSPENSION_LIFT_SPEED = 0.15f; // m/s
+constexpr float SUSPENSION_LIFT_SPEED = 0.15f; // m/s (coilover tuning slew)
+constexpr float AIR_VENT_SPEED = 0.34f;        // m/s (fast dump valves when airing out!)
+constexpr float AIR_LIFT_SPEED = 0.21f;        // m/s (pressurized tank lift)
+
+inline int AirCornerSlot(const Actor::SuspensionCorner& c)
+{
+    return std::clamp(c.axle, 0, 1) * 2 + (c.side >= 0.0f ? 1 : 0);
+}
 
 bool IsShock(const beam_t& b) { return b.bounded == SHOCK1 || b.bounded == SHOCK2 || b.bounded == SHOCK3; }
 
@@ -315,17 +322,63 @@ void Actor::SetSuspension(SuspensionTuning t)
         t.height[a] = fit(t.height[a], -0.12f, 0.15f, 0.0f);
         t.antiroll[a] = fit(t.antiroll[a], 0.0f, 2.0f, 0.0f);
     }
+    for (int c = 0; c < 4; ++c)
+        t.airTarget[c] = t.air ? fit(t.airTarget[c], -0.14f, 0.14f, 0.0f) : 0.0f;
     WakeParked();
     m_susp.tuning = t;
+    if (!t.air)
+    {
+        m_susp.airCompressorOn = false;
+        m_susp.airVentRate = 0.0f;
+    }
     m_tune_susp_mul = 0.5f * (t.spring[0] + t.spring[1]);
     m_tune_ride_height = 0.5f * (t.height[0] + t.height[1]);
     ApplySuspension();
+}
+
+void Actor::SetAirSuspension(bool enabled, const float* targets4)
+{
+    auto t = m_susp.tuning;
+    const bool turningOn = enabled && !t.air;
+    t.air = enabled;
+    if (targets4)
+    {
+        for (int c = 0; c < 4; ++c)
+            t.airTarget[c] = std::isfinite(targets4[c]) ? Math::Clamp(targets4[c], -0.14f, 0.14f) : t.airTarget[c];
+    }
+    else if (!enabled)
+    {
+        for (int c = 0; c < 4; ++c) t.airTarget[c] = 0.0f;
+    }
+    if (turningOn)
+        m_susp.airTankPsi = std::max(m_susp.airTankPsi, 135.0f);
+    SetSuspension(t);
+}
+
+float Actor::GetAirCornerPsi(int slot) const
+{
+    if (slot < 0 || slot >= 4 || !m_susp.tuning.air)
+        return 0.0f;
+    const float h = m_susp.airHeight[slot];
+    const float norm = Math::Clamp((h + 0.14f) / 0.28f, 0.0f, 1.0f);
+    if (norm < 0.03f)
+        return norm * 160.0f; // Aired out ("в пол") -> 0..5 PSI
+    float cornerLoad = 3500.0f;
+    for (const auto& c : m_susp.corners)
+        if (AirCornerSlot(c) == slot && c.load > 50.0f) { cornerLoad = c.load; break; }
+    const float loadBias = Math::Clamp(cornerLoad / 4500.0f, 0.5f, 1.8f) * 18.0f;
+    return Math::Clamp(12.0f + norm * 88.0f + loadBias, 0.0f, 135.0f);
 }
 
 void Actor::SettleSuspension()
 {
     m_susp.height[0] = m_susp.tuning.height[0];
     m_susp.height[1] = m_susp.tuning.height[1];
+    for (int c = 0; c < 4; ++c)
+        m_susp.airHeight[c] = m_susp.tuning.air ? m_susp.tuning.airTarget[c] : 0.0f;
+    m_susp.airTankPsi = 145.0f;
+    m_susp.airVentRate = 0.0f;
+    m_susp.airCompressorOn = false;
     ApplySuspension();
 }
 
@@ -342,7 +395,10 @@ void Actor::ApplySuspension()
     {
         const SuspensionCorner& c = m_susp.corners[s.corner];
         beam_t& b = ar_beams[s.beam];
-        const float k = RateFactor(s, t.spring[c.axle]);
+        const int slot = AirCornerSlot(c);
+        const float airH = t.air ? m_susp.airHeight[slot] : 0.0f;
+        const float airMul = t.air ? Math::Clamp(1.0f + airH * 1.8f, 0.78f, 1.24f) : 1.0f;
+        const float k = RateFactor(s, t.spring[c.axle] * airMul);
         const bool damper = s.shock || m_susp.shockShare < 0.15f; // beside real dampers the links are none
         const float bump = damper ? t.bump[c.axle] * std::sqrt(k) : 1.0f, rebound = damper ? t.rebound[c.axle] * std::sqrt(k) : 1.0f;
         b.k = s.k * k;
@@ -358,7 +414,8 @@ void Actor::ApplySuspension()
         if (rebound != bump && (b.bounded == SHOCK1 || b.bounded == NOSHOCK))
             m_susp.extras = true;
         if ((t.antiroll[c.axle] > 0.0f && c.pair >= 0) || t.height[c.axle] < 0.0f
-            || m_susp.height[c.axle] != t.height[c.axle])
+            || m_susp.height[c.axle] != t.height[c.axle]
+            || t.air || std::fabs(m_susp.airHeight[slot]) > 1e-4f)
             m_susp.extras = true;
     }
     ApplySuspensionLengths();
@@ -366,15 +423,22 @@ void Actor::ApplySuspension()
 
 void Actor::ApplySuspensionLengths()
 {
+    const SuspensionTuning& t = m_susp.tuning;
+    const float minLim = t.air ? 0.56f : 0.70f;
+    const float maxLim = t.air ? 1.40f : 1.30f;
     for (const SuspensionSpring& s : m_susp.springs)
     {
         const SuspensionCorner& c = m_susp.corners[s.corner];
         beam_t& b = ar_beams[s.beam];
-        const float k = RateFactor(s, m_susp.tuning.spring[c.axle]);
+        const int slot = AirCornerSlot(c);
+        const float airH = m_susp.airHeight[slot];
+        const float airMul = t.air ? Math::Clamp(1.0f + airH * 1.8f, 0.78f, 1.24f) : 1.0f;
+        const float k = RateFactor(s, t.spring[c.axle] * airMul);
         // Stiffer springs sink less: take that out of their length, so that height is a setting of its own
         const float sink = s.share > 0.02f ? RestStretch(s, 1.0f) - RestStretch(s, k) : 0.0f;
-        const float lift = -s.stretch * m_susp.height[c.axle] / c.sag;
-        const float length = Math::Clamp(s.L + sink + lift, 0.7f * s.L, 1.3f * s.L);
+        const float totalH = Math::Clamp(m_susp.height[c.axle] + airH, -0.16f, 0.18f);
+        const float lift = -s.stretch * totalH / c.sag;
+        const float length = Math::Clamp(s.L + sink + lift, minLim * s.L, maxLim * s.L);
         b.L = std::max(0.02f, b.L + length - b.refL);
         b.refL = length;
     }
@@ -411,6 +475,71 @@ void Actor::CalcSuspensionExtras()
         moved = true;
         arrived = arrived && m_susp.height[a] == t.height[a];
     }
+    // Universal pneumatic air suspension: independent 4-corner bags + pressurized air tank + electric compressor!
+    float ventNow = 0.0f;
+    for (int slot = 0; slot < 4; ++slot)
+    {
+        const float target = t.air ? t.airTarget[slot] : 0.0f;
+        const float diff = target - m_susp.airHeight[slot];
+        if (std::fabs(diff) <= 1e-5f)
+        {
+            if (m_susp.airHeight[slot] != target)
+            {
+                m_susp.airHeight[slot] = target;
+                moved = true;
+            }
+            continue;
+        }
+        if (diff < 0.0f)
+        {
+            // Airing out (dump valve opens): fast dramatic drop even without battery/tank pressure!
+            const float step = AIR_VENT_SPEED * m_step_dt;
+            m_susp.airHeight[slot] = std::fabs(diff) <= step ? target : m_susp.airHeight[slot] - step;
+            ventNow += 0.35f;
+            moved = true;
+            arrived = arrived && m_susp.airHeight[slot] == target;
+        }
+        else
+        {
+            // Airing up: requires tank pressure (>20 PSI); speed scales smoothly with tank pressure
+            if (t.air && m_susp.airTankPsi <= 20.0f)
+            {
+                arrived = false;
+                continue;
+            }
+            const float psiScale = t.air ? Math::Clamp((m_susp.airTankPsi - 18.0f) / 70.0f, 0.25f, 1.0f) : 1.0f;
+            const float step = AIR_LIFT_SPEED * psiScale * m_step_dt;
+            const float dh = std::min(diff, step);
+            m_susp.airHeight[slot] += dh;
+            if (t.air)
+                m_susp.airTankPsi = std::max(0.0f, m_susp.airTankPsi - dh * 105.0f);
+            moved = true;
+            arrived = arrived && m_susp.airHeight[slot] == target;
+        }
+    }
+    const float ventK = std::min(1.0f, m_step_dt * 18.0f);
+    m_susp.airVentRate += (std::min(1.0f, ventNow) - m_susp.airVentRate) * ventK;
+    if (t.air)
+    {
+        const bool hasPower = !ar_battery_dead && ar_battery_charge > 0.03f;
+        if (hasPower && (m_susp.airTankPsi < 112.0f || (m_susp.airCompressorOn && m_susp.airTankPsi < 148.0f)))
+        {
+            m_susp.airCompressorOn = true;
+            const bool engRun = ar_engine && ar_engine->isRunning();
+            const float fillRate = engRun ? 15.0f : 9.0f;
+            m_susp.airTankPsi = std::min(150.0f, m_susp.airTankPsi + fillRate * m_step_dt);
+            if (!engRun)
+                ar_battery_charge = std::max(0.0f, ar_battery_charge - 0.0022f * m_step_dt);
+        }
+        else
+        {
+            m_susp.airCompressorOn = false;
+        }
+    }
+    else
+    {
+        m_susp.airCompressorOn = false;
+    }
     if (moved)
     {
         if (arrived) ApplySuspension(); else ApplySuspensionLengths();
@@ -435,12 +564,13 @@ void Actor::CalcSuspensionExtras()
         Vector3 dir = b.p1->AbsPosition - b.p2->AbsPosition;
         if (dir.normalise() < 1e-4f) continue;
         float push = -c.roll * s.share * c.sag / s.stretch;
-        if (m_susp.height[c.axle] < 0.0f && s.k <= 1.0e6f && c.sag > 0.0f)
+        const float totalH = m_susp.height[c.axle] + m_susp.airHeight[AirCornerSlot(c)];
+        if (totalH < 0.0f && s.k <= 1.0e6f && c.sag > 0.0f)
         {
             // A shortened spring comes loose once the body lies on its stops: it must not pull it on into them
             const float sense = s.stretch < 0.0f ? 1.0f : -1.0f;
             const float loose = (b.p1->AbsPosition.distance(b.p2->AbsPosition) - b.L) * sense;
-            const float cut = std::fabs(s.stretch * m_susp.height[c.axle] / c.sag);
+            const float cut = std::fabs(s.stretch * totalH / c.sag);
             if (loose > 0.0f)
                 push += sense * std::min(loose, cut) * ((b.shock && b.bounded != SHOCK1) ? (sense > 0.0f ? b.shock->springout : b.shock->springin) : b.k);
         }

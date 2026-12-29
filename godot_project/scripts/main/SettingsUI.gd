@@ -1820,6 +1820,22 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		thb.move_child(main.quick_traffic_btn, main.quick_radio_btn.get_index() + 1)
 		main.quick_traffic_btn.visible = false
 		main._rebuild_topbar_separators()
+	# Universal Air Suspension quick-toggle pill (visible ONLY when Air Ride is installed on the active car!)
+	if main.quick_air_btn == null and main.quick_radio_btn != null:
+		main.quick_air_btn = Button.new()
+		main.quick_air_btn.name = "BtnQuickAir"
+		main.quick_air_btn.text = Loc.t("AIR", "ПНЕВМА")
+		main.quick_air_btn.focus_mode = Control.FOCUS_NONE
+		main.quick_air_btn.custom_minimum_size = Vector2(58, 44)
+		main.quick_air_btn.add_theme_font_size_override("font_size", 13)
+		RixofUI.apply_mono(main.quick_air_btn, true)
+		main._style_topbar_btn(main.quick_air_btn, false, false)
+		main.quick_air_btn.pressed.connect(func(): main.toggle_air_panel())
+		var ahb2 := main.quick_radio_btn.get_parent()
+		ahb2.add_child(main.quick_air_btn)
+		ahb2.move_child(main.quick_air_btn, main.quick_radio_btn.get_index() + 1)
+		main.quick_air_btn.visible = false
+		main._rebuild_topbar_separators()
 
 	# Touch Steering Wheel + Tilt indicator inside left_pad (swapped cleanly by steering_mode!)
 	if main.touch_steering_wheel == null and main.left_pad != null:

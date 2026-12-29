@@ -344,6 +344,8 @@ public:
     Dictionary get_vehicle_tuning() const;
     void set_vehicle_suspension(const Dictionary& values);
     Dictionary get_vehicle_suspension();
+    void set_vehicle_air_suspension(bool enabled, const PackedFloat32Array& targets_4 = PackedFloat32Array());
+    Dictionary get_vehicle_air_suspension();
     PackedFloat32Array get_wheel_travel() const;
     void bounce_vehicle(double speed);
     Array get_interactive_parts_for(int actor_idx) const;

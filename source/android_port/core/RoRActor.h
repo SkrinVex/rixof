@@ -130,8 +130,11 @@ public:
         float rebound[2] = {1.f, 1.f};
         float height[2] = {0.f, 0.f};    //!< metres
         float antiroll[2] = {0.f, 0.f};  //!< added anti-roll bar, 1 = as stiff as the stock springs
+        bool  air = false;               //!< universal pneumatic air suspension installed
+        float airTarget[4] = {0.f, 0.f, 0.f, 0.f}; //!< metres per corner: FL, FR, RL, RR
         bool isStock() const
         {
+            if (air) return false;
             for (int a = 0; a < 2; ++a)
                 if (spring[a] != 1.f || bump[a] != 1.f || rebound[a] != 1.f || height[a] != 0.f || antiroll[a] != 0.f) return false;
             return true;
@@ -164,8 +167,14 @@ public:
         float frequency = 0.f, sag = 0.f, bump = 0.f, rebound = 0.f; //!< as tuned: Hz, metres, damping ratios
     };
     void SetSuspension(SuspensionTuning t);
+    void SetAirSuspension(bool enabled, const float* targets4 = nullptr);
     void PushDown(float speed);
     const SuspensionTuning& GetSuspension() const { return m_susp.tuning; }
+    float GetAirTankPsi() const { return m_susp.airTankPsi; }
+    bool  IsAirCompressorOn() const { return m_susp.airCompressorOn; }
+    float GetAirVentRate() const { return m_susp.airVentRate; }
+    float GetAirCornerHeight(int slot) const { return (slot >= 0 && slot < 4) ? m_susp.airHeight[slot] : 0.0f; }
+    float GetAirCornerPsi(int slot) const;
     void SettleSuspension(); //!< the height is there at once, for a vehicle put in place as it stood
     void AnalyzeSuspension();
     SuspensionAxle GetSuspensionAxle(int axle) const;
@@ -1464,6 +1473,10 @@ private:
         bool analyzed = false, touched = false, extras = false, oneAxle = false;
         float shockShare = 0.f;
         float height[2] = {0.f, 0.f}; //!< on the way to tuning.height
+        float airHeight[4] = {0.f, 0.f, 0.f, 0.f}; //!< live pneumatic bag offset (FL, FR, RL, RR)
+        float airTankPsi = 145.f;
+        float airVentRate = 0.f;
+        bool  airCompressorOn = false;
         int iterations = 0;
     } m_susp;
     void ApplySuspension();

@@ -30,11 +30,15 @@ var _seize_player: AudioStreamPlayer = null
 var _fire_loop_player: AudioStreamPlayer = null
 var _brake_steam_player: AudioStreamPlayer = null
 var _puncture_player: AudioStreamPlayer = null
+var _air_vent_player: AudioStreamPlayer = null
+var _air_comp_player: AudioStreamPlayer = null
 var _explosion_wav: AudioStreamWAV = null
 var _seize_wav: AudioStream = null
 var _fire_wav: AudioStreamWAV = null
 var _brake_steam_wav: AudioStreamWAV = null
 var _puncture_wav: AudioStreamWAV = null
+var _air_vent_wav: AudioStreamWAV = null
+var _air_comp_wav: AudioStreamWAV = null
 
 # Dynamic 3D Acoustics (cab muffling, window/door opening, camera distance rolloff)
 var acoustics_enabled: bool = true
@@ -246,6 +250,36 @@ func _build_procedural_fx_wavs() -> void:
 		elif i > bs_n - 640: xf = float(bs_n - i) / 640.0
 		bs_s[i] = clampf(b_lp * mod * xf * 0.58, -0.95, 0.95)
 	_brake_steam_wav = _make_pcm16_wav(bs_s, sr, true)
+	# 5. Pneumatic air suspension dump-valve hiss loop (~0.9s crisp pressurized "PSSSSSHHH!")
+	var av_n := int(sr * 0.9)
+	var av_s := PackedFloat32Array()
+	av_s.resize(av_n)
+	var av_hp := 0.0
+	var av_prev := 0.0
+	var av_lp := 0.0
+	for i in range(av_n):
+		var raw_n := rng.randf_range(-1.0, 1.0)
+		av_hp = 0.86 * (av_hp + raw_n - av_prev)
+		av_prev = raw_n
+		av_lp += (av_hp - av_lp) * 0.52
+		var xf := 1.0
+		if i < 512: xf = float(i) / 512.0
+		elif i > av_n - 512: xf = float(av_n - i) / 512.0
+		av_s[i] = clampf(av_lp * xf * 0.72, -0.95, 0.95)
+	_air_vent_wav = _make_pcm16_wav(av_s, sr, true)
+	# 6. Pneumatic 12V compressor subtle piston hum loop (~0.6s)
+	var ac_n := int(sr * 0.6)
+	var ac_s := PackedFloat32Array()
+	ac_s.resize(ac_n)
+	for i in range(ac_n):
+		var t := float(i) / float(sr)
+		var f0 := sin(TAU * 90.0 * t) * 0.45 + sin(TAU * 180.0 * t) * 0.28 + sin(TAU * 270.0 * t) * 0.14
+		var pulse := 0.75 + 0.25 * sin(TAU * 15.0 * t)
+		var xf := 1.0
+		if i < 400: xf = float(i) / 400.0
+		elif i > ac_n - 400: xf = float(ac_n - i) / 400.0
+		ac_s[i] = clampf(f0 * pulse * xf * 0.42, -0.90, 0.90)
+	_air_comp_wav = _make_pcm16_wav(ac_s, sr, true)
 
 func _ensure_fx_players() -> void:
 	if _explosion_wav != null and (_explosion_player == null or not is_instance_valid(_explosion_player)):
@@ -258,6 +292,10 @@ func _ensure_fx_players() -> void:
 		_brake_steam_player = _make_player(_brake_steam_wav, -80.0)
 	if _puncture_wav != null and (_puncture_player == null or not is_instance_valid(_puncture_player)):
 		_puncture_player = _make_player(_puncture_wav, -2.0)
+	if _air_vent_wav != null and (_air_vent_player == null or not is_instance_valid(_air_vent_player)):
+		_air_vent_player = _make_player(_air_vent_wav, -80.0)
+	if _air_comp_wav != null and (_air_comp_player == null or not is_instance_valid(_air_comp_player)):
+		_air_comp_player = _make_player(_air_comp_wav, -80.0)
 
 func play_tyre_puncture() -> void:
 	if _is_paused:
@@ -948,6 +986,11 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 
 	var hyd_moving := bool(t.get("hydraulics_moving", false))
 	_set_loop_player(_hydraulics_player, 0.34 if (hyd_moving and has_contact) else 0.0, 1.0 * ts)
+
+	var air_vent := clampf(float(t.get("air_vent", 0.0)), 0.0, 1.0)
+	_set_loop_player(_air_vent_player, air_vent * 0.62 if air_vent > 0.04 else 0.0, (0.94 + air_vent * 0.16) * ts)
+	var air_comp := bool(t.get("air_comp", false))
+	_set_loop_player(_air_comp_player, 0.15 if air_comp else 0.0, 1.0 * ts)
 
 	_last_deformed = def_b
 	_last_broken = brk_b

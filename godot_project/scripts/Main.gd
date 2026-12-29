@@ -722,6 +722,9 @@ var vehicle_ai: Node = null
 var ai_panel: PanelContainer = null
 var weather_panel: PanelContainer = null
 var quick_traffic_btn: Button = null
+var quick_air_btn: Button = null
+var air_panel: PanelContainer = null
+const AIR_SUSPENSION_PANEL_SCRIPT := preload("res://scripts/main/AirSuspensionPanel.gd")
 const MODE_PICKER_SCRIPT := preload("res://scripts/main/ModePicker.gd")
 var missions: Node = null
 var mode_picker: HBoxContainer = null
@@ -1217,7 +1220,7 @@ func _style_button(btn: Button, bg: Color, _hover: Color, radius: int = 12, pad_
 		use_bg = RixofUI.graphite(bg.a)
 	var r := 12 if (radius == 2 or radius == 3) else clampi(radius, 0, 28)
 	RixofUI.style_button(btn, use_bg, use_h, r, pad_h, pad_v, is_accent)
-	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn, quick_missions_btn, quick_traffic_btn] else Control.FOCUS_ALL
+	btn.focus_mode = Control.FOCUS_NONE if btn in [cam_btn, radial_btn, reset_btn, pause_btn, menu_btn, switch_car_btn, slowmo_btn, signals_btn, quick_slowmo_btn, quick_radio_btn, quick_missions_btn, quick_traffic_btn, quick_air_btn] else Control.FOCUS_ALL
 
 func _style_topbar_btn(btn: Button, active: bool = false, is_radial: bool = false) -> void:
 	if btn == null:
@@ -1934,6 +1937,7 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	var entry: Dictionary = vehicle_slots[active_idx]["entry"]
 	_sync_vehicle_reflection_layers()
 	_sandbox_panels.follow_active_car()
+	_refresh_quick_air_btn()
 	_probe_force_refresh = true
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
@@ -3899,7 +3903,7 @@ func toggle_weather_panel() -> void:
 	if weather_panel.visible:
 		weather_panel.visible = false
 		return
-	for other: Control in [radio_panel, tyres_panel, faults_panel, traffic_panel, dummies_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+	for other: Control in [radio_panel, tyres_panel, faults_panel, air_panel, traffic_panel, dummies_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if other != null:
 			other.visible = false
 	weather_panel.open()
@@ -3914,10 +3918,47 @@ func toggle_ai_panel() -> void:
 	if ai_panel.visible:
 		ai_panel.visible = false
 		return
-	for other: Control in [radio_panel, tyres_panel, faults_panel, traffic_panel, dummies_panel, weather_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+	for other: Control in [radio_panel, tyres_panel, faults_panel, air_panel, traffic_panel, dummies_panel, weather_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
 		if other != null:
 			other.visible = false
 	ai_panel.open()
+
+func toggle_air_panel(force_open: bool = false) -> void:
+	if sim_node == null:
+		return
+	var st: Dictionary = sim_node.get_vehicle_air_suspension()
+	if not bool(st.get("enabled", false)):
+		if air_panel != null:
+			air_panel.visible = false
+		_refresh_quick_air_btn()
+		return
+	if air_panel == null and hud_root != null:
+		air_panel = AIR_SUSPENSION_PANEL_SCRIPT.new()
+		air_panel.setup(self)
+		hud_root.add_child(air_panel)
+		air_panel.visibility_changed.connect(_refresh_quick_air_btn)
+	if air_panel == null:
+		return
+	if air_panel.visible and not force_open:
+		air_panel.visible = false
+		return
+	for other: Control in [radio_panel, tyres_panel, faults_panel, traffic_panel, dummies_panel, weather_panel, ai_panel, couplers_panel, commands_panel, vehicle_panel, slowmo_dropdown, signals_dropdown]:
+		if other != null:
+			other.visible = false
+	air_panel.open()
+
+func _refresh_quick_air_btn() -> void:
+	var has_air := false
+	if sim_node != null and sim_node.get_vehicle_count() > 0:
+		var st: Dictionary = sim_node.get_vehicle_air_suspension()
+		has_air = bool(st.get("enabled", false))
+	if air_panel != null and not has_air:
+		air_panel.visible = false
+	if quick_air_btn != null:
+		quick_air_btn.visible = has_air and app_state == AppState.PLAYING and not photo_mode_active
+		quick_air_btn.text = Loc.t("AIR", "ПНЕВМА")
+		var on: bool = air_panel != null and air_panel.visible
+		_style_topbar_btn(quick_air_btn, on, false)
 
 func _refresh_quick_traffic_btn() -> void:
 	if quick_traffic_btn != null:
@@ -6201,6 +6242,24 @@ func _input(event: InputEvent) -> void:
 				map_places.press()
 			elif ke.keycode == KEY_G and not is_walking and not photo_mode_active and sim_node.has_custom_particles():
 				_toggle_custom_particles()
+			elif (ke.keycode == KEY_PAGEUP or ke.keycode == KEY_PAGEDOWN or ke.keycode == KEY_END) and not is_walking and not photo_mode_active:
+				var ast: Dictionary = sim_node.get_vehicle_air_suspension()
+				if bool(ast.get("enabled", false)):
+					var tgs: PackedFloat32Array = ast.get("targets", PackedFloat32Array([0.0, 0.0, 0.0, 0.0]))
+					if tgs.size() < 4:
+						tgs = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+					if ke.keycode == KEY_END:
+						for ai_c in 4:
+							tgs[ai_c] = -0.135
+						_show_hud_toast(Loc.t("Air suspension: AIR OUT", "Пневма: В ПОЛ"), 1.2)
+					else:
+						var dh := 0.03 if ke.keycode == KEY_PAGEUP else -0.03
+						for ai_c in 4:
+							tgs[ai_c] = clampf(tgs[ai_c] + dh, -0.14, 0.14)
+						_show_hud_toast(Loc.t("Air suspension: %+.0f cm", "Пневма: %+.0f см") % (tgs[0] * 100.0), 1.0)
+					sim_node.set_vehicle_air_suspension(true, tgs)
+					if air_panel != null and air_panel.visible:
+						air_panel.sync_from_sim()
 			elif ke.keycode in [KEY_M, KEY_E] and not move_vehicle_mode and camera_mode != View.FREE:
 				_toggle_radial_menu(true)
 			elif ke.keycode == KEY_SPACE and is_walking:

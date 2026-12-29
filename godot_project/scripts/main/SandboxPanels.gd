@@ -417,8 +417,15 @@ func _build_sandbox_overlays() -> void:
 	var springs: SuspensionPage = main.configurator_ui.suspension
 	springs.read_info = func() -> Dictionary: return main.sim_node.get_vehicle_suspension()
 	springs.read_travel = func() -> PackedFloat32Array: return main.sim_node.get_wheel_travel()
-	springs.changed.connect(func(values: Dictionary): main.sim_node.set_vehicle_suspension(values))
+	springs.changed.connect(func(values: Dictionary):
+		main.sim_node.set_vehicle_suspension(values)
+		main._refresh_quick_air_btn()
+	)
 	springs.bounce_requested.connect(func(): main.sim_node.bounce_vehicle(1.2))
+	springs.air_panel_requested.connect(func():
+		main.configurator_ui.visible = false
+		main.toggle_air_panel(true)
+	)
 	main.configurator_ui.tyre_kind_selected.connect(func(kind: int):
 		main.sim_node.set_tyre_kind(kind)
 		var ai: int = main.sim_node.get_active_vehicle_index()

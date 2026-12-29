@@ -5,6 +5,7 @@ class_name SuspensionPage
 
 signal changed(values: Dictionary)
 signal bounce_requested()
+signal air_panel_requested()
 
 ## Set by the owner: () -> Dictionary of get_vehicle_suspension(), () -> PackedFloat32Array of get_wheel_travel()
 var read_info := Callable()
@@ -94,6 +95,7 @@ static func clean(raw: Variant, old_spring := 1.0, old_height := 0.0) -> Diction
 			if not (v is int or v is float) or not is_finite(float(v)):
 				v = stock_of(key)
 			out[axle + "_" + key] = clampf(float(v), spec[0] / spec[4], spec[1] / spec[4])
+	out["air"] = bool(raw.get("air", false)) if raw is Dictionary else false
 	return out
 
 
@@ -102,11 +104,14 @@ static func preset(id: String) -> Dictionary:
 	for key: String in KEYS:
 		for a in 2:
 			out[AXLES[a] + "_" + key] = float(PRESETS[id][key][a]) / KEYS[key][4]
+	out["air"] = false
 	return out
 
 
 static func same(a: Dictionary, b: Dictionary) -> bool:
 	for key: String in a:
+		if key == "air":
+			continue
 		if absf(float(a[key]) - float(b.get(key, INF))) > 0.0021:
 			return false
 	return true
@@ -121,12 +126,16 @@ static func preset_name(id: String) -> String:
 
 ## Short text for a garage card
 static func summary(v: Dictionary) -> String:
+	var base := ""
 	for id: String in PRESETS:
 		if same(v, preset(id)):
-			return preset_name(id)
-	var f := roundi(v.front_spring * 100.0)
-	var r := roundi(v.rear_spring * 100.0)
-	return "%d%%" % f if f == r else "%d%% / %d%%" % [f, r]
+			base = preset_name(id)
+			break
+	if base.is_empty():
+		var f := roundi(v.front_spring * 100.0)
+		var r := roundi(v.rear_spring * 100.0)
+		base = "%d%%" % f if f == r else "%d%% / %d%%" % [f, r]
+	return (base + " + " + Loc.t("Air", "Пневма")) if bool(v.get("air", false)) else base
 
 
 static func height_text(v: Dictionary) -> String:
@@ -208,7 +217,35 @@ func _rebuild() -> void:
 			"У этой машины нет пружин: колёса или гусеницы закреплены прямо на раме, как у многих тракторов и строительной техники. Настраивать тут нечего."), 12, RixofUI.COL_TEXT_MUTED)
 		return
 
-	add_child(RixofUI.make_section_header(Loc.t("PRESETS", "ПРЕСЕТЫ ПОДВЕСКИ"), 2))
+	# Universal Pneumatic Air Suspension ("Air Ride") install card — works on ANY sprung vehicle!
+	var air_on := bool(values.get("air", false))
+	add_child(RixofUI.make_section_header(Loc.t("AIR SUSPENSION (AIR RIDE)", "ПНЕВМОПОДВЕСКА (AIR RIDE)"), 2))
+	var air_card := PanelContainer.new()
+	air_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 14, 12, 12, 10, 10))
+	add_child(air_card)
+	var avb := VBoxContainer.new()
+	avb.add_theme_constant_override("separation", 8)
+	air_card.add_child(avb)
+	_label(avb, Loc.t(
+		"Pressurized air bags, tank & compressor with live 4-corner ride height control while driving.",
+		"Пневмобаллоны, ресивер и компрессор с живым 4-контурным управлением клиренсом прямо на ходу."
+	), 11, RixofUI.COL_TEXT_MUTED)
+	var ahb := HBoxContainer.new()
+	ahb.add_theme_constant_override("separation", 6)
+	avb.add_child(ahb)
+	var air_toggle := _button(ahb,
+		Loc.t("INSTALLED · ON", "УСТАНОВЛЕНА · ВКЛ") if air_on else Loc.t("INSTALL AIR RIDE", "УСТАНОВИТЬ ПНЕВМУ"),
+		func():
+			values["air"] = not bool(values.get("air", false))
+			_send()
+			_rebuild(),
+		38.0)
+	_paint_button(air_toggle, air_on)
+	if air_on:
+		var open_ctrl := _button(ahb, Loc.t("OPEN CONTROLLER", "ПУЛЬТ ПНЕВМЫ"), func(): air_panel_requested.emit(), 38.0)
+		open_ctrl.add_theme_font_override("font", RixofUI.ui_bold_font())
+
+	add_child(RixofUI.make_section_header(Loc.t("PRESETS", "ПРЕСЕТЫ ПОДВЕСКИ"), 6))
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 6)
@@ -319,11 +356,13 @@ func _row(parent: Control, axle: String, key: String, title: String) -> void:
 
 
 func apply_preset(id: String) -> void:
+	var keep_air := bool(values.get("air", false))
 	values = preset(id)
+	values["air"] = false if id == "stock" else keep_air
 	var was := linked
 	linked = PRESETS[id].values().all(func(pair: Array) -> bool: return is_equal_approx(float(pair[0]), float(pair[1])))
 	_send()
-	if was != linked:
+	if was != linked or (id == "stock" and keep_air):
 		_rebuild()
 
 

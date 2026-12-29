@@ -327,6 +327,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_vehicle_tuning"), &RoRSimulationNode::get_vehicle_tuning);
     ClassDB::bind_method(D_METHOD("set_vehicle_suspension", "values"), &RoRSimulationNode::set_vehicle_suspension);
     ClassDB::bind_method(D_METHOD("get_vehicle_suspension"), &RoRSimulationNode::get_vehicle_suspension);
+    ClassDB::bind_method(D_METHOD("set_vehicle_air_suspension", "enabled", "targets_4"), &RoRSimulationNode::set_vehicle_air_suspension, DEFVAL(PackedFloat32Array()));
+    ClassDB::bind_method(D_METHOD("get_vehicle_air_suspension"), &RoRSimulationNode::get_vehicle_air_suspension);
     ClassDB::bind_method(D_METHOD("get_wheel_travel"), &RoRSimulationNode::get_wheel_travel);
     ClassDB::bind_method(D_METHOD("bounce_vehicle", "speed"), &RoRSimulationNode::bounce_vehicle);
     ClassDB::bind_method(D_METHOD("get_interactive_parts_for", "actor_idx"), &RoRSimulationNode::get_interactive_parts_for);
@@ -4753,6 +4755,7 @@ Dictionary suspension_values(const RoR::Actor::SuspensionTuning& t)
         d[axle + String("height")] = t.height[a];
         d[axle + String("antiroll")] = t.antiroll[a];
     }
+    d["air"] = t.air;
     return d;
 }
 }
@@ -4795,7 +4798,61 @@ void RoRSimulationNode::set_vehicle_suspension(const Dictionary& values)
         t.height[i] = values.get(axle + String("height"), t.height[i]);
         t.antiroll[i] = values.get(axle + String("antiroll"), t.antiroll[i]);
     }
+    if (values.has("air"))
+        t.air = static_cast<bool>(values["air"]);
     a->SetSuspension(t);
+}
+
+void RoRSimulationNode::set_vehicle_air_suspension(bool enabled, const PackedFloat32Array& targets_4)
+{
+    sync_step();
+    auto* a = m_world.GetActor();
+    if (!a) return;
+    if (targets_4.size() >= 4)
+    {
+        float tg[4] = { targets_4[0], targets_4[1], targets_4[2], targets_4[3] };
+        a->SetAirSuspension(enabled, tg);
+    }
+    else
+    {
+        a->SetAirSuspension(enabled, nullptr);
+    }
+}
+
+Dictionary RoRSimulationNode::get_vehicle_air_suspension()
+{
+    sync_step();
+    Dictionary d;
+    auto* a = m_world.GetActor();
+    if (!a)
+    {
+        d["enabled"] = false;
+        d["supported"] = false;
+        d["tank_psi"] = 0.0;
+        d["compressor_on"] = false;
+        d["venting"] = 0.0;
+        return d;
+    }
+    a->AnalyzeSuspension();
+    const auto& t = a->GetSuspension();
+    const bool hasSprings = a->GetSuspensionSpringCount() > 0;
+    d["enabled"] = t.air && hasSprings;
+    d["supported"] = hasSprings;
+    d["tank_psi"] = static_cast<double>(a->GetAirTankPsi());
+    d["compressor_on"] = a->IsAirCompressorOn();
+    d["venting"] = static_cast<double>(a->GetAirVentRate());
+    PackedFloat32Array targets, current, bagPsi;
+    targets.resize(4); current.resize(4); bagPsi.resize(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        targets.set(i, t.airTarget[i]);
+        current.set(i, a->GetAirCornerHeight(i));
+        bagPsi.set(i, a->GetAirCornerPsi(i));
+    }
+    d["targets"] = targets;
+    d["current"] = current;
+    d["bag_psi"] = bagPsi;
+    return d;
 }
 
 // {values, front, rear}: each axle has the numbers a setup is judged by. corners == 0: nothing there to adjust.
@@ -8658,6 +8715,8 @@ Dictionary RoRSimulationNode::get_actor_audio_state_for(int actor_idx) const
         if (a->GetCommandPairMovingDir(cp) != 0) { hydMoving = true; break; }
     }
     d["hydraulics_moving"] = hydMoving;
+    d["air_vent"] = static_cast<double>(a->GetAirVentRate());
+    d["air_comp"] = a->IsAirCompressorOn();
     return d;
 }
 
