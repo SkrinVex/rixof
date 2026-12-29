@@ -133,7 +133,9 @@ static func clean_handling(raw: Variant) -> Dictionary:
 		if not (value is int or value is float) or not is_finite(float(value)):
 			value = fallback
 		values[key] = clampf(float(value), float(spec[1]) / 100.0, float(spec[2]) / 100.0)
-	values["ev_unlock"] = bool(raw.get("ev_unlock", false)) if raw is Dictionary else false
+	var ev_unl := bool(raw.get("ev_unlock", false)) if raw is Dictionary else false
+	values["ev_unlock"] = ev_unl
+	values["ev_wheelie"] = (ev_unl and bool(raw.get("ev_wheelie", false))) if raw is Dictionary else false
 	return values
 
 
@@ -144,6 +146,7 @@ func _show_handling(raw: Variant) -> void:
 		row.slider.set_value_no_signal(roundi(values[key] * 100.0))
 		_label_handling(key)
 	_ev_unlock_on = bool(values.get("ev_unlock", false))
+	_ev_wheelie_on = bool(values.get("ev_wheelie", false)) if _ev_unlock_on else false
 	_refresh_ev_unlock_btn()
 
 
@@ -167,6 +170,14 @@ func _refresh_ev_unlock_btn() -> void:
 	else:
 		_ev_unlock_btn.text = Loc.t("UNLOCK CONTROLLER (75–80 km/h) · STOCK", "РАЗБЛОКИРОВКА КОНТРОЛЛЕРА (75–80 км/ч) · СТОК")
 		RixofUI.style_button(_ev_unlock_btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
+	if _ev_wheelie_btn != null:
+		_ev_wheelie_btn.visible = _ev_unlock_on and _ev_is_bike
+		if _ev_wheelie_on:
+			_ev_wheelie_btn.text = Loc.t("WHEELIE BUTTON · ON", "КНОПКА ВИЛЛИ · ВКЛ")
+			RixofUI.style_accent_button(_ev_wheelie_btn, 10, 12, 6)
+		else:
+			_ev_wheelie_btn.text = Loc.t("WHEELIE BUTTON · OFF", "КНОПКА ВИЛЛИ · ВЫКЛ")
+			RixofUI.style_button(_ev_wheelie_btn, RixofUI.asphalt(0.96), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
 
 
 var _tune_power_sl: HSlider
@@ -178,7 +189,10 @@ var suspension := SuspensionPage.new()
 var _tune_psi_val: Label
 var _ev_unlock_box: VBoxContainer
 var _ev_unlock_btn: Button
+var _ev_wheelie_btn: Button
 var _ev_unlock_on: bool = false
+var _ev_wheelie_on: bool = false
+var _ev_is_bike: bool = false
 var _drivetrain_box: VBoxContainer
 var _tyres_box: VBoxContainer
 var _suppress_tuning_emit: bool = false
@@ -677,10 +691,24 @@ func _build_tuning_page(parent: Control) -> void:
 	_ev_unlock_btn.add_theme_font_size_override("font_size", 11)
 	_ev_unlock_btn.pressed.connect(func():
 		_ev_unlock_on = not _ev_unlock_on
+		if not _ev_unlock_on:
+			_ev_wheelie_on = false
 		_refresh_ev_unlock_btn()
-		handling_changed.emit({"ev_unlock": _ev_unlock_on})
+		handling_changed.emit({"ev_unlock": _ev_unlock_on, "ev_wheelie": _ev_wheelie_on})
 	)
 	_ev_unlock_box.add_child(_ev_unlock_btn)
+	_ev_wheelie_btn = Button.new()
+	_ev_wheelie_btn.name = "BtnEvWheelie"
+	_ev_wheelie_btn.focus_mode = Control.FOCUS_NONE
+	_ev_wheelie_btn.custom_minimum_size = Vector2(0, 36)
+	_ev_wheelie_btn.add_theme_font_size_override("font_size", 11)
+	_ev_wheelie_btn.visible = false
+	_ev_wheelie_btn.pressed.connect(func():
+		_ev_wheelie_on = not _ev_wheelie_on
+		_refresh_ev_unlock_btn()
+		handling_changed.emit({"ev_wheelie": _ev_wheelie_on})
+	)
+	_ev_unlock_box.add_child(_ev_wheelie_btn)
 	_refresh_ev_unlock_btn()
 
 	var on_tune := func(_v: float):
@@ -1606,6 +1634,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})
+	_ev_is_bike = bool(tune.get("is_bike", false))
 	if _ev_unlock_box != null:
 		_ev_unlock_box.visible = bool(tune.get("is_electric", false))
 	_show_handling(tune.get("handling", {}))

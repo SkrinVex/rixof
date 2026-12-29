@@ -413,6 +413,14 @@ func _build_sandbox_overlays() -> void:
 	)
 	main.configurator_ui.handling_changed.connect(func(values: Dictionary):
 		main.sim_node.set_vehicle_handling(values)
+		if values.has("ev_unlock") or values.has("ev_wheelie"):
+			var ai: int = main.sim_node.get_active_vehicle_index()
+			if ai >= 0 and ai < main.vehicle_slots.size():
+				if values.has("ev_unlock") and not bool(values["ev_unlock"]):
+					main.vehicle_slots[ai]["ev_wheelie"] = false
+				elif values.has("ev_wheelie"):
+					main.vehicle_slots[ai]["ev_wheelie"] = bool(values["ev_wheelie"])
+			main._refresh_wheelie_allowed()
 	)
 	var springs: SuspensionPage = main.configurator_ui.suspension
 	springs.read_info = func() -> Dictionary: return main.sim_node.get_vehicle_suspension()

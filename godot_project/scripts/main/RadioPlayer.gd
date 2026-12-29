@@ -651,14 +651,18 @@ func _notification(what: int) -> void:
 			_save()
 
 
-## Keeps the radio in the active vehicle's cabin and shapes how it sounds from where the
-## camera is: inside = full; outside = muffled behind closed doors, clearer with one open.
-func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float) -> void:
+## Keeps the radio in the active vehicle and shapes how it sounds from where the camera is:
+## closed cars = surround inside, muffled behind closed doors outside (clearer with a door open);
+## open vehicles (bikes, e-scooters, open-cockpit mods, carts) = crisp open-air 3D source with no cabin muffling.
+func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float, open_air: bool = false) -> void:
 	_since_feed = 0.0
 	_player.global_position = vehicle_pos + Vector3(0.0, 0.9, 0.0)
 	var cut := 20000.0
 	var db := 0.0
-	if not inside:
+	if open_air:
+		cut = 20000.0
+		db = 0.0
+	elif not inside:
 		var open := clampf(door_open, 0.0, 1.0)
 		cut = lerpf(1100.0, 9000.0, open)
 		db = lerpf(-7.0, -1.5, open)
@@ -666,11 +670,12 @@ func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float) ->
 	_muffle_cut = lerpf(_muffle_cut, cut, a)
 	_muffle_db = lerpf(_muffle_db, db, a)
 	_lpf.cutoff_hz = _muffle_cut
-	listening_inside = inside
+	var surround := inside and not open_air
+	listening_inside = surround
 	_player.volume_db = linear_to_db(maxf(current_volume(), 0.0001)) + _muffle_db
-	# Inside the cabin the radio surrounds you instead of coming from a point.
-	_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED if inside else AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-	_player.panning_strength = 0.15 if inside else 0.6
+	# Closed cabin surrounds you; open vehicles & outside views use real 3D open-air distance & panning.
+	_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED if surround else AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_player.panning_strength = 0.15 if surround else 0.6
 
 
 # ------------------------------------------------------------------------------------ helpers

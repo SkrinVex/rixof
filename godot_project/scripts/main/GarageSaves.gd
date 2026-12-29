@@ -100,6 +100,8 @@ func capture_active() -> Dictionary:
 	var vi: int = main.selected_vehicle_idx
 	var fam: Dictionary = main.VEHICLE_CATALOG[vi] if vi >= 0 and vi < main.VEHICLE_CATALOG.size() else {}
 	var tune: Dictionary = sim.get_vehicle_tuning()
+	var h_raw: Dictionary = (tune.get("handling", {}) as Dictionary).duplicate()
+	h_raw["ev_wheelie"] = bool(slot.get("ev_wheelie", false))
 	var custom: Dictionary = slot.get("custom", {}).duplicate(true)
 	var tyre_info: Dictionary = sim.get_tyre_info() if sim.has_method("get_tyre_info") else {}
 	custom["tyre_kind"] = int(tyre_info.get("kind", custom.get("tyre_kind", 0)))
@@ -113,7 +115,7 @@ func capture_active() -> Dictionary:
 		"drivetrain": str(entry.get("drivetrain", "")),
 		"custom": custom,
 		"tuning": {
-			"handling": ConfiguratorUI.clean_handling(tune.get("handling", {})),
+			"handling": ConfiguratorUI.clean_handling(h_raw),
 			"power": float(tune.get("power_mul", 1.0)),
 			"grip": float(tune.get("grip_mul", 1.0)),
 			"susp": float(tune.get("susp_stiff_mul", 1.0)),
@@ -268,7 +270,11 @@ func apply_to_active(s: Dictionary) -> void:
 	var t: Dictionary = s.get("tuning", {})
 	sim.set_vehicle_tuning(float(t.get("power", 1.0)), float(t.get("grip", 1.0)), NAN, NAN)
 	sim.set_vehicle_suspension(_suspension_of(t))
-	sim.set_vehicle_handling(ConfiguratorUI.clean_handling(t.get("handling", {})))
+	var h_clean := ConfiguratorUI.clean_handling(t.get("handling", {}))
+	sim.set_vehicle_handling(h_clean)
+	if ai >= 0 and ai < main.vehicle_slots.size():
+		main.vehicle_slots[ai]["ev_wheelie"] = bool(h_clean.get("ev_wheelie", false))
+	main._refresh_wheelie_allowed()
 	main._refresh_quick_air_btn()
 	if t.has("psi"):
 		sim.set_tyre_pressure(float(t["psi"]))
@@ -347,6 +353,10 @@ func detail_rows(s: Dictionary) -> Array:
 		if key == "ev_unlock":
 			if bool(handling[key]):
 				rows.append([Loc.t("EV CONTROLLER", "КОНТРОЛЛЕР EV"), Loc.t("Unlocked", "Разблокирован")])
+			continue
+		if key == "ev_wheelie":
+			if bool(handling[key]):
+				rows.append([Loc.t("EV WHEELIE", "ВИЛЛИ (EV)"), Loc.t("Enabled", "Вкл")])
 			continue
 		if not ConfiguratorUI.HANDLING.has(key):
 			continue

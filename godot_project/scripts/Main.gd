@@ -252,6 +252,9 @@ enum AppState { MENU, MAP_SELECT, VEHICLE_SELECT, MODS, MULTIPLAYER, SETTINGS, P
 @onready var btn_steer_right: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/LeftPad/BtnSteerRight
 @onready var btn_handbrake: Control = $UILayer/HUDRoot/BottomControls/RightControlsGroup/BtnHandbrake
 var btn_wheelie: PanelContainer = null
+var _wheelie_cache_ai: int = -2
+var _wheelie_cache_slot: Variant = null
+var _wheelie_cache_allowed: bool = false
 @onready var btn_clutch: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/BtnClutch
 @onready var analog_clutch_pedal: Control = $UILayer/HUDRoot/BottomControls/LeftControlsGroup/BtnClutch/AnalogClutch
 @onready var btn_gas: Control = $UILayer/HUDRoot/BottomControls/RightControlsGroup/RightPad/BtnGas
@@ -1886,9 +1889,15 @@ func _in_cabin_view() -> bool:
 func _is_open_cockpit_actor(ai: int) -> bool:
 	if sim_node == null or ai < 0:
 		return false
-	if sim_node.has_method("is_open_cockpit_for"):
-		return sim_node.is_open_cockpit_for(ai)
-	return sim_node.is_bike_for(ai)
+	if sim_node.has_method("is_open_cockpit_for") and sim_node.is_open_cockpit_for(ai):
+		return true
+	if sim_node.is_bike_for(ai):
+		return true
+	if ai < vehicle_slots.size():
+		var dt_str := str(vehicle_slots[ai].get("entry", {}).get("drivetrain", ""))
+		if dt_str == "FREEWHEEL":
+			return true
+	return false
 
 func _update_vehicle_lod_visibility() -> void:
 	if sim_node == null:
@@ -3565,8 +3574,8 @@ func _update_touch_controls_visibility() -> void:
 	if btn_brake != null: btn_brake.visible = show_touch
 	btn_handbrake.visible = show_touch
 	if btn_wheelie != null:
-		var bike_now: bool = sim_node != null and sim_node.is_bike_for(sim_node.get_active_vehicle_index())
-		btn_wheelie.visible = show_touch and (bike_now or is_instance_valid(gauge_editor))
+		_refresh_wheelie_allowed()
+		btn_wheelie.visible = show_touch and (_wheelie_cache_allowed or is_instance_valid(gauge_editor))
 	manual_gears_box.visible = show_touch and (gearbox_mode > 0)
 	btn_clutch.visible = show_touch and (gearbox_mode == 2)
 	btn_reverse.visible = show_touch and (gearbox_mode == 0)
@@ -6591,6 +6600,37 @@ func _apply_pedals(gas: float, brake: float) -> void:
 	sim_node.set_throttle(gas)
 	sim_node.set_brake(brake)
 
+func _refresh_wheelie_allowed() -> void:
+	_wheelie_cache_ai = -2
+	_wheelie_cache_slot = null
+	var allowed := _is_wheelie_allowed_for_active()
+	if btn_wheelie != null and btn_handbrake != null:
+		btn_wheelie.visible = btn_handbrake.visible and (allowed or is_instance_valid(gauge_editor))
+
+
+func _is_wheelie_allowed_for_active() -> bool:
+	if sim_node == null:
+		return false
+	var ai: int = sim_node.get_active_vehicle_index()
+	var slot_ref: Variant = vehicle_slots[ai] if (ai >= 0 and ai < vehicle_slots.size()) else null
+	if ai == _wheelie_cache_ai and slot_ref == _wheelie_cache_slot:
+		return _wheelie_cache_allowed
+	_wheelie_cache_ai = ai
+	_wheelie_cache_slot = slot_ref
+	if ai < 0 or not sim_node.is_bike_for(ai):
+		_wheelie_cache_allowed = false
+		return false
+	var tune: Dictionary = sim_node.get_vehicle_tuning()
+	if bool(tune.get("is_electric", false)):
+		var h: Dictionary = tune.get("handling", {})
+		var unl := bool(h.get("ev_unlock", false))
+		var w_on := (slot_ref is Dictionary) and bool((slot_ref as Dictionary).get("ev_wheelie", false))
+		_wheelie_cache_allowed = unl and w_on
+	else:
+		_wheelie_cache_allowed = true
+	return _wheelie_cache_allowed
+
+
 func _gather_driving_inputs(delta: float) -> void:
 	var left := false
 	var right := false
@@ -6602,8 +6642,9 @@ func _gather_driving_inputs(delta: float) -> void:
 	var clutch := 0.0
 	var wheelie := 0.0
 	var is_bike_now: bool = sim_node != null and sim_node.is_bike_for(sim_node.get_active_vehicle_index())
+	var wheelie_allowed: bool = is_bike_now and _is_wheelie_allowed_for_active()
 	if btn_wheelie != null:
-		var want_w_vis: bool = btn_handbrake.visible and (is_bike_now or is_instance_valid(gauge_editor))
+		var want_w_vis: bool = btn_handbrake.visible and (wheelie_allowed or is_instance_valid(gauge_editor))
 		if btn_wheelie.visible != want_w_vis:
 			btn_wheelie.visible = want_w_vis
 
@@ -6662,9 +6703,9 @@ func _gather_driving_inputs(delta: float) -> void:
 		if Input.is_key_pressed(KEY_S) or (Input.is_key_pressed(KEY_DOWN) and not Input.is_key_pressed(KEY_ALT)): brake = 1.0
 		if Input.is_key_pressed(KEY_SHIFT):
 			clutch = 1.0
-			if is_bike_now and gearbox_mode != 2:
+			if wheelie_allowed and gearbox_mode != 2:
 				wheelie = 1.0
-		if is_bike_now and Input.is_key_pressed(KEY_ALT):
+		if wheelie_allowed and Input.is_key_pressed(KEY_ALT):
 			wheelie = 1.0
 
 		# Native Bluetooth / USB Gamepad analog driving & camera axes
@@ -6672,7 +6713,7 @@ func _gather_driving_inputs(delta: float) -> void:
 			var gp_steer := _apply_deadzone(Input.get_joy_axis(dev_id, JOY_AXIS_LEFT_X), gamepad_deadzone, gamepad_linearity)
 			var gp_gas := clampf(Input.get_joy_axis(dev_id, JOY_AXIS_TRIGGER_RIGHT), 0.0, 1.0)
 			var gp_brake := clampf(Input.get_joy_axis(dev_id, JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0)
-			if is_bike_now:
+			if wheelie_allowed:
 				var gp_pitch := _apply_deadzone(Input.get_joy_axis(dev_id, JOY_AXIS_LEFT_Y), gamepad_deadzone, 1.2)
 				if absf(gp_pitch) > absf(wheelie):
 					wheelie = gp_pitch
@@ -6702,7 +6743,7 @@ func _gather_driving_inputs(delta: float) -> void:
 	var steer := _apply_steering_input(left, right, mobile_steer, stick_steer, touch_button)
 	_apply_pedals(gas, brake)
 	if is_bike_now:
-		sim_node.set_bike_wheelie(wheelie)
+		sim_node.set_bike_wheelie(wheelie if wheelie_allowed else 0.0)
 	if gearbox_mode == 2:
 		sim_node.set_clutch(clutch)
 	var clutch_active: bool = (_touch_clutch_id != -999 or clutch > 0.01)
@@ -7343,7 +7384,8 @@ func _process(delta: float) -> void:
 		_sync_lod_to_view()
 		var in_cabin := _in_cabin_view()
 		var active_ai := sim_node.get_active_vehicle_index()
-		var closed_cabin := in_cabin and not _is_open_cockpit_actor(active_ai)
+		var open_cockpit := _is_open_cockpit_actor(active_ai)
+		var closed_cabin := in_cabin and not open_cockpit
 		vehicle_audio.update_from_telemetry(t, time_scale, delta, closed_cabin)
 		# Dynamic 3D Acoustics: closed-cabin muffling only for enclosed cars; open motorcycles stay full-range in all look angles!
 		var cam_d := camera.global_position.distance_to(sim_node.get_vehicle_position()) if camera != null else 5.0
@@ -7353,7 +7395,7 @@ func _process(delta: float) -> void:
 		vehicle_audio.update_acoustics(closed_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
 		if radio != null and radio.has_tracks():
 			var radio_door := open_door_frac if closed_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
-			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door)
+			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door, open_cockpit)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:
@@ -8311,6 +8353,11 @@ func open_configurator() -> void:
 
 	var tune: Dictionary = sim_node.get_vehicle_tuning()
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
+	tune["is_bike"] = sim_node.is_bike_for(ai)
+	if tune.get("handling") is Dictionary:
+		var h_copy: Dictionary = (tune["handling"] as Dictionary).duplicate()
+		h_copy["ev_wheelie"] = bool(vehicle_slots[ai].get("ev_wheelie", false))
+		tune["handling"] = h_copy
 	var paint_info := vehicle_paint_info(ai)
 	configurator_ui.open_for_vehicle({
 		"paint_mode": str(paint_info["mode"]),
