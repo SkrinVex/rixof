@@ -183,6 +183,8 @@ func _refresh_ev_unlock_btn() -> void:
 var _tune_power_sl: HSlider
 var _tune_grip_sl: HSlider
 var _tune_psi_sl: HSlider
+var _tune_power_row: Control
+var _tune_psi_row: Control
 var _tune_power_val: Label
 var _tune_grip_val: Label
 var suspension := SuspensionPage.new()
@@ -671,11 +673,11 @@ func _build_tuning_page(parent: Control) -> void:
 	page.add_child(RixofUI.make_section_header("POWER & GRIP", 2, "ДВИГАТЕЛЬ И ШИНЫ"))
 	var core_vb := _make_card(page, 12, 10, false)
 	var r1 := _make_slider_row(core_vb, "Engine power", 50.0, 250.0, 5.0, 100.0, "Мощность двигателя")
-	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]
+	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]; _tune_power_row = r1["box"]
 	var r2 := _make_slider_row(core_vb, "Tyre grip", 60.0, 160.0, 5.0, 100.0, "Сцепление шин")
 	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
 	var r5 := _make_slider_row(core_vb, "Tyre pressure", 20.0, 75.0, 5.0, 50.0, "Давление в шинах")
-	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]
+	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]; _tune_psi_row = r5["box"]
 
 	_ev_unlock_box = VBoxContainer.new()
 	_ev_unlock_box.visible = false
@@ -1135,7 +1137,7 @@ func _make_slider_row(parent: Control, label_txt: String, min_v: float, max_v: f
 	sl.value = def_v
 	_style_slider(sl)
 	box.add_child(sl)
-	return {"slider": sl, "val": val_lbl}
+	return {"slider": sl, "val": val_lbl, "box": box}
 
 func select_tab(tab_idx: int) -> void:
 	var target := clampi(tab_idx, 0, _pages.size() - 1)
@@ -1634,9 +1636,20 @@ func open_for_vehicle(info: Dictionary) -> void:
 
 	# 4. Populate Tuning & Drivetrain
 	var tune: Dictionary = info.get("tuning", {})
+	var has_eng := bool(tune.get("has_engine", true))
+	var is_ev := bool(tune.get("is_electric", false))
+	var has_pneu := bool(tune.get("has_pneumatic_tyres", true))
 	_ev_is_bike = bool(tune.get("is_bike", false))
+	if _tune_power_row != null:
+		_tune_power_row.visible = has_eng
+	if _tune_psi_row != null:
+		_tune_psi_row.visible = has_pneu
 	if _ev_unlock_box != null:
-		_ev_unlock_box.visible = bool(tune.get("is_electric", false))
+		_ev_unlock_box.visible = is_ev
+	if _handling_rows.has("final"):
+		var fbox: Control = _handling_rows["final"].get("box", null)
+		if fbox != null:
+			fbox.visible = has_eng and not is_ev
 	_show_handling(tune.get("handling", {}))
 	suspension.show_vehicle(tune.get("suspension", {}))
 	_suppress_tuning_emit = true
@@ -1646,7 +1659,7 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()
 
-	refresh_tyres(info.get("tyres", {}))
+	refresh_tyres(info.get("tyres", {}) if has_pneu else {})
 	refresh_drivetrain(info.get("drivetrain", {}))
 	Loc.apply_tree(self)
 	select_tab(active_tab)

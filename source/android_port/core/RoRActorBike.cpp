@@ -310,7 +310,7 @@ void Actor::UpdateBike()
     if (!b.fallen && !b.lifting && std::fabs(b.lean) < 42.0f * DEG)
     {
         const float wCmd = b.wheelieCmd;
-        if (wCmd > 0.05f && rearGrounded && ar_brake < 0.25f && !ar_parking_brake)
+        if (wCmd > 0.05f && rearGrounded && ar_brake < 0.25f && !HasEffectiveParkingBrake())
         {
             const float driveAvail = Math::Clamp(m_user_throttle * 1.45f + (speed > 2.0f ? Math::Clamp((speed - 2.0f) / 14.0f, 0.0f, 0.65f) : 0.0f), 0.0f, 1.0f);
             if (driveAvail > 0.10f && speed > -0.5f)

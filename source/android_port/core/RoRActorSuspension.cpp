@@ -239,7 +239,7 @@ void Actor::AnalyzeSuspension()
     if (!(total > 0.0) || !std::isfinite(total) || weight <= 0.0)
         return;
     m_susp.shockShare = static_cast<float>(inShocks / total);
-    const bool leaves = inShocks < 0.4 * total; // springs made of ordinary beams
+    const bool leaves = (inShocks < 0.4 * total) && (ar_num_wheels >= 4) && (ar_total_mass >= 250.0f); // springs made of ordinary beams (only on real 4+ wheel vehicles)
     std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.energy > b.energy; });
 
     double taken = inShocks;
@@ -338,6 +338,8 @@ void Actor::SetSuspension(SuspensionTuning t)
 
 void Actor::SetAirSuspension(bool enabled, const float* targets4)
 {
+    if (enabled && !SupportsAirSuspension())
+        return;
     auto t = m_susp.tuning;
     const bool turningOn = enabled && !t.air;
     t.air = enabled;
@@ -357,7 +359,7 @@ void Actor::SetAirSuspension(bool enabled, const float* targets4)
 
 float Actor::GetAirCornerPsi(int slot) const
 {
-    if (slot < 0 || slot >= 4 || !m_susp.tuning.air)
+    if (slot < 0 || slot >= 4 || !m_susp.tuning.air || !SupportsAirSuspension())
         return 0.0f;
     const float h = m_susp.airHeight[slot];
     const float norm = Math::Clamp((h + 0.14f) / 0.28f, 0.0f, 1.0f);
@@ -521,14 +523,14 @@ void Actor::CalcSuspensionExtras()
     m_susp.airVentRate += (std::min(1.0f, ventNow) - m_susp.airVentRate) * ventK;
     if (t.air)
     {
-        const bool hasPower = !ar_battery_dead && ar_battery_charge > 0.03f;
+        const bool hasPower = ar_engine ? HasLightPower() : ar_trailer_has_power;
         if (hasPower && (m_susp.airTankPsi < 112.0f || (m_susp.airCompressorOn && m_susp.airTankPsi < 148.0f)))
         {
             m_susp.airCompressorOn = true;
-            const bool engRun = ar_engine && ar_engine->isRunning();
-            const float fillRate = engRun ? 15.0f : 9.0f;
+            const bool altCharging = HasIceEngine() && ar_engine->isRunning();
+            const float fillRate = altCharging ? 15.0f : 9.0f;
             m_susp.airTankPsi = std::min(150.0f, m_susp.airTankPsi + fillRate * m_step_dt);
-            if (!engRun)
+            if (!altCharging && ar_engine)
                 ar_battery_charge = std::max(0.0f, ar_battery_charge - 0.0022f * m_step_dt);
         }
         else

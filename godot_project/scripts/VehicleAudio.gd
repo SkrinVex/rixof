@@ -455,9 +455,27 @@ func clear_sounds() -> void:
 
 func _ensure_fallback_break_player() -> void:
 	if _break_player == null or not is_instance_valid(_break_player):
-		var fb_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
+		var fb_st := _load_wav("res://assets/vehicles/kurogane_s86/sounds/kurogane_s86_break.wav", false)
 		if fb_st != null:
 			_break_player = _make_player(fb_st, -4.0)
+
+func _ensure_motion_fallback_players(entry: Dictionary) -> void:
+	var cat := str(entry.get("category", "")).to_lower()
+	var dt := str(entry.get("drivetrain", "")).to_upper()
+	if cat == "prop" or dt == "PROP":
+		return
+	if _rollin_player == null:
+		var st_r := _load_wav("res://assets/vehicles/kurogane_s86/sounds/kurogane_s86_rollin.wav", true)
+		if st_r != null:
+			_rollin_player = _make_player(st_r, -80.0)
+	if _skid_player == null:
+		var st_sk := _load_wav("res://assets/vehicles/kurogane_s86/sounds/kurogane_s86_skid.wav", true)
+		if st_sk != null:
+			_skid_player = _make_player(st_sk, -80.0)
+	if _wind_player == null:
+		var st_w := _load_wav("res://assets/vehicles/kurogane_s86/sounds/kurogane_s86_wind.wav", true)
+		if st_w != null:
+			_wind_player = _make_player(st_w, -80.0)
 
 func _load_default_motorized_fallback(entry: Dictionary) -> void:
 	var cat := str(entry.get("category", "")).to_lower()
@@ -474,11 +492,11 @@ func _load_default_motorized_fallback(entry: Dictionary) -> void:
 		title_low.find("loader") != -1 or title_low.find("grader") != -1 or title_low.find("bus") != -1 or
 		title_low.find("stacker") != -1 or title_low.find("excavator") != -1
 	)
-	var base_dir := "res://assets/vehicles/scania_r560/sounds" if is_heavy else "res://assets/vehicles/accord/sounds"
+	var base_dir := "res://assets/vehicles/kurogane_k250/sounds" if is_heavy else "res://assets/vehicles/kurogane_e36/sounds"
 	var layer_specs: Array = (
-		[[650.0, "a234UID-ScaniaRidle.wav"], [1500.0, "a234UID-ScaniaRlow.wav"]]
+		[[690.0, "kurogane_k250_engine_690.wav"], [1600.0, "kurogane_k250_engine_1600.wav"], [2900.0, "kurogane_k250_engine_2900.wav"]]
 		if is_heavy else
-		[[850.0, "accordb_idle.wav"], [2300.0, "accordlowb_acc.wav"], [4600.0, "accordmed_acc.wav"]]
+		[[950.0, "kurogane_e36_engine_950.wav"], [2200.0, "kurogane_e36_engine_2200.wav"], [4500.0, "kurogane_e36_engine_4500.wav"]]
 	)
 	var entries: Array = []
 	for ls in layer_specs:
@@ -494,34 +512,24 @@ func _load_default_motorized_fallback(entry: Dictionary) -> void:
 			_engine_cfg = fb_cfg
 		_engine_groups.append({"cfg": fb_cfg, "entries": entries})
 	if _starter_player == null:
-		var st_s := _load_wav(base_dir.path_join("a234UID-ScaniaRstart.wav" if is_heavy else "accordstart.wav"), false)
+		var st_s := _load_wav(base_dir.path_join("kurogane_k250_starter.ogg" if is_heavy else "kurogane_e36_starter.ogg"), false)
 		if st_s != null:
 			_starter_player = _make_player(st_s, -7.0, "VehEngine")
 	if _horn_player == null:
-		var st_h := _load_wav(base_dir.path_join("a234UID-ScaniaRhorn.wav" if is_heavy else "accordhorn.wav"), true)
+		var st_h := _load_wav(base_dir.path_join("kurogane_k250_horn.wav" if is_heavy else "kurogane_e36_horn.wav"), true)
 		if st_h != null:
 			_horn_player = _make_player(st_h, -8.0)
-	if _rollin_player == null:
-		var st_r := _load_wav(base_dir.path_join("a234UID-ScaniaRroll.wav" if is_heavy else "accordrollin.wav"), true)
-		if st_r != null:
-			_rollin_player = _make_player(st_r, -80.0)
-	if _skid_player == null:
-		var st_sk := _load_wav("res://assets/vehicles/accord/sounds/accordskid.wav", true)
-		if st_sk != null:
-			_skid_player = _make_player(st_sk, -80.0)
-	if _wind_player == null:
-		var st_w := _load_wav("res://assets/vehicles/accord/sounds/accordwind.wav", true)
-		if st_w != null:
-			_wind_player = _make_player(st_w, -80.0)
+	_ensure_motion_fallback_players(entry)
 
 func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> void:
 	clear_sounds()
 	var snd_dir := str(entry.get("dir", "")).path_join("sounds")
 	var sounds: Dictionary = entry.get("sounds", {})
 	if sounds.is_empty():
-		# Motorized mods without custom soundscripts (or installed prior to soundsources2 fix)
-		# automatically receive RoR's built-in diesel/petrol default engine sound; props/trailers stay silent!
+		# Motorized mods without custom soundscripts receive built-in engine sound;
+		# engineless wheeled vehicles (Freewheel cart/chair, trailers) still get rolling/wind/crash audio!
 		_load_default_motorized_fallback(entry)
+		_ensure_motion_fallback_players(entry)
 		_ensure_fallback_break_player()
 		if play_starter_now and not _engine_groups.is_empty():
 			play_starter()
@@ -662,11 +670,8 @@ func load_vehicle_sounds(entry: Dictionary, play_starter_now: bool = false) -> v
 			_break_player = _make_player(st, -4.0)
 	if _engine_groups.is_empty():
 		_load_default_motorized_fallback(entry)
-	if _break_player == null:
-		# Always keep a universal metal crash/impact player even when controlling a silent prop/rock/trailer!
-		var fb_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
-		if fb_st != null:
-			_break_player = _make_player(fb_st, -4.0)
+	_ensure_motion_fallback_players(entry)
+	_ensure_fallback_break_player()
 
 	# 7. Authentic upstream RoR Turn Signal Relay Click (interior relay -> always crisp on Master bus!)
 	var ts_st := _load_wav("res://assets/sounds/default_turn_signal.wav", false)
@@ -728,7 +733,7 @@ func set_paused(paused: bool) -> void:
 		if is_instance_valid(_starter_player) and _starter_player.playing:
 			_starter_player.stop()
 		for lp in [_skid_player, _rollin_player, _wind_player, _horn_player, _turbo_player, _reverse_beep_player, _hydraulics_player, _fire_loop_player, _brake_steam_player,
-				_shift_player, _break_player, _blinker_player, _explosion_player, _seize_player, _puncture_player, _airbrake_player]:
+				_shift_player, _break_player, _blinker_player, _explosion_player, _seize_player, _puncture_player, _airbrake_player, _air_vent_player, _air_comp_player]:
 			if is_instance_valid(lp) and (lp as AudioStreamPlayer).playing:
 				(lp as AudioStreamPlayer).stop()
 		for pid in _remote_3d_audio:
@@ -813,6 +818,7 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	_rate = ts
 	var eng_running := bool(t.get("engine_running", true))
 	var has_contact := bool(t.get("has_contact", true))
+	var has_light_power := bool(t.get("has_light_power", has_contact))
 	var starter_act := bool(t.get("starter_active", false))
 	var blk_mode := int(t.get("blinker_mode", 0))
 	var blk_phase := bool(t.get("blinker_phase", false))
@@ -831,8 +837,8 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 	var runaway := bool(t.get("diesel_runaway", false))
 	var runaway_int := clampf(float(t.get("runaway_intensity", 0.0)), 0.0, 1.0) if runaway else 0.0
 
-	# 0. Authentic RoR Turn Signal Relay Click (works whenever Battery Power is ON — even with engine OFF! Louder in cockpit FPV!)
-	if has_contact and blk_mode != 0:
+	# 0. Authentic RoR Turn Signal Relay Click (requires live battery/alternator power — silent at 0V!)
+	if has_light_power and blk_mode != 0:
 		if blk_phase and not _last_blinker_phase:
 			if _blinker_player != null and is_instance_valid(_blinker_player):
 				_blinker_player.volume_db = -3.5 if is_interior_cam else -16.0
@@ -965,9 +971,10 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 				_impact_cooldown = 0.14
 		_last_world_deformed = w_def
 		_last_world_broken = w_brk
-	# 7. Custom Mod Sounds: Horn, Turbo Spool, Airbrake Purge, Reverse Beeper, Hydraulics
+	# 7. Custom Mod Sounds: Horn, Turbo Spool, Airbrake Purge, Reverse Beeper, Hydraulics, Air Ride
 	_airbrake_cooldown = maxf(0.0, _airbrake_cooldown - delta)
-	_set_loop_player(_horn_player, 0.55 if (_horn_active and has_contact) else 0.0, 1.0 * ts)
+	var horn_ok := _horn_active and (has_light_power or (not bool(t.get("has_engine", true))))
+	_set_loop_player(_horn_player, 0.55 if horn_ok else 0.0, 1.0 * ts)
 
 	var redline := maxf(1800.0, float(t.get("redline_rpm", 5500.0)))
 	var turbo_mod := turbo_modulation(_turbo_cfg, _turbo_ref_pitch, float(t.get("turbo_rpm", -1.0)))
@@ -989,15 +996,17 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 			_airbrake_cooldown = 0.75
 	_last_brake_val = cur_brake
 
-	var rev_beep_on := has_contact and eng_running and gear < 0
+	var rev_beep_on := has_light_power and eng_running and gear < 0
 	_set_loop_player(_reverse_beep_player, 0.32 if rev_beep_on else 0.0, 1.0 * ts)
 
 	var hyd_moving := bool(t.get("hydraulics_moving", false))
-	_set_loop_player(_hydraulics_player, 0.34 if (hyd_moving and has_contact) else 0.0, 1.0 * ts)
+	_set_loop_player(_hydraulics_player, 0.34 if (hyd_moving and has_light_power) else 0.0, 1.0 * ts)
 
 	var air_vent := clampf(float(t.get("air_vent", 0.0)), 0.0, 1.0)
-	_set_loop_player(_air_vent_player, air_vent * 0.62 if air_vent > 0.04 else 0.0, (0.94 + air_vent * 0.16) * ts)
 	var air_comp := bool(t.get("air_comp", false))
+	if (air_vent > 0.04 or air_comp) and (_air_vent_player == null or _air_comp_player == null):
+		_ensure_fx_players()
+	_set_loop_player(_air_vent_player, air_vent * 0.62 if air_vent > 0.04 else 0.0, (0.94 + air_vent * 0.16) * ts)
 	_set_loop_player(_air_comp_player, 0.15 if air_comp else 0.0, 1.0 * ts)
 
 	_last_deformed = def_b
@@ -1007,8 +1016,8 @@ func update_remote_peer_audio(peer_id: String, world_pos: Vector3, rpm: float, m
 	if peer_id.is_empty():
 		return
 	if not _remote_3d_audio.has(peer_id):
-		var eng_st := _load_wav("res://assets/vehicles/accord/sounds/accord2000.wav", true)
-		var brk_st := _load_wav("res://assets/vehicles/accord/sounds/accordbreak.wav", false)
+		var eng_st := _load_wav("res://assets/vehicles/kurogane_e36/sounds/kurogane_e36_engine_2200.wav", true)
+		var brk_st := _load_wav("res://assets/vehicles/kurogane_s86/sounds/kurogane_s86_break.wav", false)
 		var eng3d := AudioStreamPlayer3D.new()
 		eng3d.name = "RemoteEng3D_" + peer_id
 		eng3d.stream = eng_st

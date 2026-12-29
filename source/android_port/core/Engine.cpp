@@ -264,6 +264,14 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     if (m_cur_engine_rpm > 100.0f)
         totaltorque -= 8.0f * m_hydropump_state / (m_cur_engine_rpm * 0.105f * dt);
 
+    // Dead traction battery immediately cuts power on electric motors (cannot drive at 0V!)
+    if (m_engine_is_electric && m_battery_crank_factor <= 0.05f)
+    {
+        if (m_engine_is_running)
+            this->stopEngine();
+        m_cur_engine_torque = 0.0f;
+    }
+
     const float rpmCeiling = m_runaway ? (m_engine_max_rpm * 1.32f) : (m_engine_max_rpm * 1.25f);
     if (m_engine_is_running && powered && m_cur_engine_rpm < rpmCeiling)
     {
@@ -581,7 +589,7 @@ void Engine::UpdateEngine(float dt, int doUpdate)
     {
         // Auto clutch (also active in MANUAL mode when no manual clutch pedal is connected)
         float declutchRPM = m_engine_min_rpm * 0.75f + m_engine_stall_rpm * 0.25f;
-        const bool runawayParked = m_runaway && m_auto_mode == SimGearboxMode::AUTO && m_actor && (m_actor->ar_parking_brake || m_actor->ar_brake > 0.35f);
+        const bool runawayParked = m_runaway && m_auto_mode == SimGearboxMode::AUTO && m_actor && (m_actor->HasEffectiveParkingBrake() || m_actor->ar_brake > 0.35f);
         if (m_cur_gear == 0 || m_cur_engine_rpm < declutchRPM || runawayParked)
         {
             m_cur_clutch = 0.0f;
@@ -770,6 +778,11 @@ void Engine::UpdateEngine(float dt, int doUpdate)
 
 void Engine::toggleAutoMode()
 {
+    if (m_engine_is_electric)
+    {
+        setAutoMode(SimGearboxMode::AUTO);
+        return;
+    }
     m_auto_mode = static_cast<SimGearboxMode>((static_cast<int>(m_auto_mode) + 1) % 3); // AUTO -> SEMI_AUTO -> MANUAL -> AUTO
     if (m_auto_mode == SimGearboxMode::AUTO)
     {
@@ -785,6 +798,8 @@ void Engine::toggleAutoMode()
 
 void Engine::setAutoMode(SimGearboxMode mode)
 {
+    if (m_engine_is_electric)
+        mode = SimGearboxMode::AUTO;
     if (m_shifting)
     {
         if (m_shift_val && m_autoselect != NEUTRAL)
@@ -843,6 +858,8 @@ float Engine::getTurboPSI()
 
 float Engine::getSmoke()
 {
+    if (m_engine_is_electric)
+        return -1.0f;
     if (m_engine_is_running)
         return m_cur_acc * (1.0f - m_cur_turbo_rpm[0] / std::max(1.0f, m_max_turbo_rpm));
     return -1.0f;
@@ -969,7 +986,7 @@ void Engine::setUseManualClutch(bool enabled)
 
 void Engine::startEngine()
 {
-    if (m_engine_destroyed || m_ignition_blocked) return;
+    if (m_engine_destroyed || m_ignition_blocked || m_battery_crank_factor <= 0.05f) return;
     this->offStart();
     m_contact = true;
     m_cur_engine_rpm = m_engine_idle_rpm;
@@ -1104,6 +1121,7 @@ void Engine::autoShiftSet(int mode)
 
 void Engine::autoShiftUp()
 {
+    if (m_autoselect == MANUALMODE) return;
     if (m_autoselect != REAR)
     {
         m_autoselect = static_cast<autoswitch>(m_autoselect - 1);
@@ -1113,6 +1131,7 @@ void Engine::autoShiftUp()
 
 void Engine::autoShiftDown()
 {
+    if (m_autoselect == MANUALMODE) return;
     if ((m_engine_is_electric && m_autoselect != DRIVE) ||
         (!m_engine_is_electric && m_autoselect != ONE))
     {

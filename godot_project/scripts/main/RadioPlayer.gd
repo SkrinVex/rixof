@@ -50,6 +50,8 @@ var _muffle_cut := 20000.0
 var _muffle_db := 0.0
 var last_error := ""
 var _since_feed := 1.0
+var _powered := true
+var _submerged := 0.0
 
 
 func setup(m: Node) -> void:
@@ -632,9 +634,9 @@ func _process(delta: float) -> void:
 	# Main feeds the vehicle every frame while one is driven; no feed (menu, map loading)
 	# means there is no car to play in, so the radio goes quiet.
 	_since_feed += delta
-	# The music belongs to the world: it stops with it and drags in slow motion like a tired tape.
+	# The music belongs to the world: it stops with it (and when the car loses power) and drags in slow motion like a tired tape.
 	var rate: float = main.world_rate()
-	_player.stream_paused = _since_feed > 0.4 or rate <= 0.0
+	_player.stream_paused = _since_feed > 0.4 or rate <= 0.0 or not _powered
 	if rate > 0.0:
 		_player.pitch_scale = move_toward(_player.pitch_scale, rate, delta * 4.0)
 	# Remember the spot now and then, so a crash or a killed app still resumes close by.
@@ -654,8 +656,10 @@ func _notification(what: int) -> void:
 ## Keeps the radio in the active vehicle and shapes how it sounds from where the camera is:
 ## closed cars = surround inside, muffled behind closed doors outside (clearer with a door open);
 ## open vehicles (bikes, e-scooters, open-cockpit mods, carts) = crisp open-air 3D source with no cabin muffling.
-func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float, open_air: bool = false) -> void:
+func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float, open_air: bool = false, powered: bool = true, submerged: float = 0.0) -> void:
 	_since_feed = 0.0
+	_powered = powered
+	_submerged = clampf(submerged, 0.0, 1.0)
 	_player.global_position = vehicle_pos + Vector3(0.0, 0.9, 0.0)
 	var cut := 20000.0
 	var db := 0.0
@@ -666,6 +670,10 @@ func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float, op
 		var open := clampf(door_open, 0.0, 1.0)
 		cut = lerpf(1100.0, 9000.0, open)
 		db = lerpf(-7.0, -1.5, open)
+	if _submerged > 0.35:
+		var uw := clampf((_submerged - 0.35) / 0.45, 0.0, 1.0)
+		cut = minf(cut, lerpf(2400.0, 420.0, uw))
+		db -= 10.0 * uw
 	var a := clampf(delta * 8.0, 0.05, 1.0)
 	_muffle_cut = lerpf(_muffle_cut, cut, a)
 	_muffle_db = lerpf(_muffle_db, db, a)

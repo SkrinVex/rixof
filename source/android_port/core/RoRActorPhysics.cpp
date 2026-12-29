@@ -2089,7 +2089,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
         // Emergency viscous brake assist when firmly braking a stationary/crashed vehicle with a runaway wheel
         // (also catches quirky mod wheels with wh_braking == NONE that got kicked into endless spin during a wreck).
-        const bool stationaryRunawayBrake = (ar_brake > 0.25f || ar_parking_brake) && (curspeed < 1.5f) && (std::fabs(ar_wheels[i].wh_speed) > 1.5f);
+        const bool stationaryRunawayBrake = (ar_brake > 0.25f || HasEffectiveParkingBrake()) && (curspeed < 1.5f) && (std::fabs(ar_wheels[i].wh_speed) > 1.5f);
         const float minSafeR = std::max(0.08f, ar_wheels[i].wh_radius * 0.35f);
         const float axis_precalc = ar_wheels[i].wh_torque / static_cast<Real>(ar_wheels[i].wh_num_nodes);
         float expected_wheel_speed = ar_wheels[i].wh_speed;

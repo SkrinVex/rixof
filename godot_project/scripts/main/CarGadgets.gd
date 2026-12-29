@@ -120,6 +120,7 @@ func _tick_light(ai: int, active: bool, delta: float) -> void:
 		if lamp == null:
 			return
 	var want := false
+	var has_pwr := bool(main.sim_node.get_light_state_for(ai).get("has_power", true))
 	match light_mode(ai):
 		Light.ON:
 			want = true
@@ -130,7 +131,7 @@ func _tick_light(ai: int, active: bool, delta: float) -> void:
 			elif main.sim_node.get_panel_open_mask_for(ai) & 12 == 0:
 				lamp.hold = maxf(0.0, lamp.hold - delta)
 			want = lamp.hold > 0.0
-	lamp.fade(want, delta)
+	lamp.fade(want and has_pwr, delta)
 
 
 ## Puts the lamp on the ceiling in the middle of the car, a little behind the driver's eyes.
@@ -173,7 +174,8 @@ func _tick_sensors(ai: int, delta: float) -> void:
 		_dist = PackedFloat32Array()
 	var speed := absf(sim.get_speed_kmh())
 	var reverse: bool = sim.get_current_gear() < 0
-	var ready: bool = sensors_on(ai) and not main.is_walking and not sim.is_paused() and sim.has_ignition_contact()
+	var has_pwr := bool(sim.get_light_state_for(ai).get("has_power", false))
+	var ready: bool = sensors_on(ai) and not main.is_walking and not sim.is_paused() and has_pwr
 	if not ready or speed > 15.0:
 		_engaged = false
 	elif reverse:

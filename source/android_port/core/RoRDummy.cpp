@@ -625,7 +625,7 @@ void ComputeCabinBoundsForDummy(CrashDummy& dummy, const Actor& actor)
         }
     }
 
-    const bool isCabinSeat = (!actor.GetBike().on && !dummy.customSeat && dummy.manualOffset.length() < 0.40f);
+    const bool isCabinSeat = (!actor.GetBike().on && !actor.IsOpenCockpit() && !dummy.customSeat && dummy.manualOffset.length() < 0.40f);
     if (cnt >= 4 && cabRoofY > eff.y + 0.45f)
     {
         dummy.cabMinLocal = Ogre::Vector3(
@@ -671,6 +671,7 @@ SeatHold HoldOfSeat(const CrashDummy& dummy, const Actor& actor)
         for (const auto& seat : actor.ar_occupants.seats)
             if (seat.name == dummy.seatLabel && seat.hold[0].set && seat.hold[1].set)
                 return SeatHold::HANDLEBAR;
+    if (actor.IsOpenCockpit()) return SeatHold::NO_BELT;
     return dummy.stayInCabin && dummy.hasCabinBounds ? SeatHold::BELT : SeatHold::NO_BELT;
 }
 
@@ -927,7 +928,8 @@ void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, 
     ejectDir.normalise();
     Ogre::Vector3 launchVel = carVel + ejectDir * kickMag;
     Ogre::Vector3 exitNudge = f.up * 0.14f + ahead * 0.16f;
-    if (hostActor.GetBike().on && !exploded)
+    const bool openSeat = hostActor.GetBike().on || hostActor.IsOpenCockpit();
+    if (openSeat && !exploded)
     {
         // Keep the rider's momentum through a frontal or sideways stop. A slow tip-over
         // should let the rider fall, without the minimum windscreen launch speed.
@@ -942,7 +944,7 @@ void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, 
     // launching all 12 nodes with identical linear velocity in a frozen seated pose.
     const Ogre::Vector3 com = (dummy.pos[CrashDummy::N_PELVIS] + dummy.pos[CrashDummy::N_CHEST]) * 0.5f;
     const float sideSign = (dummy.id & 1) ? 1.0f : -1.0f;
-    const float pitchRate = hostActor.GetBike().on
+    const float pitchRate = openSeat
         ? std::clamp(severity * 0.20f, 1.2f, 4.2f)
         : std::clamp(severity * 0.28f, 2.2f, 5.2f);
     const float yawRate  = sideSign * std::clamp(severity * 0.08f, 0.5f, 1.8f);
@@ -952,7 +954,7 @@ void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, 
     for (int i = 0; i < CrashDummy::NUM_NODES; ++i)
     {
         Ogre::Vector3 nodeVel = launchVel + omega.crossProduct(dummy.pos[i] - com);
-        if (!hostActor.GetBike().on)
+        if (!openSeat)
         {
             // Shins/knees brush the dash/wheel on exit; arms naturally open out of the sitting posture.
             if (i == CrashDummy::N_L_FOOT || i == CrashDummy::N_R_FOOT)
@@ -2037,6 +2039,7 @@ void StepCrashDummy(
         FeelSpin(dummy, f, batchDt);
         const bool rolledOver = (f.up.y < 0.42f);
         const bool hostExploded = hostActor->ar_exploded;
+        const bool hostDisassembled = hostActor->ar_disassembled;
         const SeatHold hold = HoldOfSeat(dummy, *hostActor);
         const float severity = HitSeverity(dummy, f, hold);
         dummy.hardestHit = std::max(dummy.hardestHit, severity);
@@ -2051,12 +2054,12 @@ void StepCrashDummy(
         {
             if (hold == SeatHold::BELT)
             {
-                triggerRagdoll = hostExploded || severity > 17.0f || FallsToDoor(dummy, *hostActor, f, batchDt);
+                triggerRagdoll = hostExploded || hostDisassembled || severity > 17.0f || FallsToDoor(dummy, *hostActor, f, batchDt);
             }
             else if (unbeltedInCabin)
-                triggerRagdoll = hostExploded || severity > UNBELTED_THROWN || dummy.overTimer > 0.15f;
+                triggerRagdoll = hostExploded || hostDisassembled || severity > UNBELTED_THROWN || dummy.overTimer > 0.15f;
             else
-                triggerRagdoll = hostExploded || rolledOver || severity > (hold == SeatHold::NO_BELT ? 9.5f : 6.0f);
+                triggerRagdoll = hostExploded || hostDisassembled || rolledOver || severity > (hold == SeatHold::NO_BELT ? 9.5f : 6.0f);
         }
 
         if (triggerRagdoll)
@@ -2067,7 +2070,7 @@ void StepCrashDummy(
                 if (dummy.handOff[i >= CrashDummy::N_R_ELBOW] > 0.0f) dummy.pos[i] = pos[i];
             const float ragDt = 1.0f / 120.0f;
 
-            if (!hostExploded && (hold == SeatHold::BELT || (unbeltedInCabin && severity <= UNBELTED_EJECTED)))
+            if (!hostExploded && !hostDisassembled && (hold == SeatHold::BELT || (unbeltedInCabin && severity <= UNBELTED_EJECTED)))
             {
                 // PATH B HANDOFF: senseless until the vehicle is reset or repaired
                 dummy.ragdollInCabin = true;
@@ -2125,6 +2128,13 @@ void StepCrashDummy(
     {
         const LiveActorFrame f = SeatFrame(dummy, *hostActor);
         const Ogre::Vector3 carVel = ComputeActorVelocity(*hostActor);
+        // If the vehicle explodes or is disassembled while a dummy is slumped/belted in Path B, eject them cleanly!
+        if (hostActor->ar_exploded || hostActor->ar_disassembled)
+        {
+            FlyOut(dummy, *hostActor, f, carVel, hostActor->ar_exploded ? 22.0f : 6.5f);
+        }
+        else
+        {
         dummy.seatWorldPos = ToWorld(f, dummy.baseSeatLocal + dummy.manualOffset);
 
         // Detect teleport/reset if car moved hugely in one tick
@@ -2265,6 +2275,7 @@ void StepCrashDummy(
 
         UpdateRagdollHeadOrientation(dummy);
         return;
+        }
     }
 
     // =========================================================================

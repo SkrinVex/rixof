@@ -59,6 +59,7 @@ void Actor::SoftReset()
     ar_origin = m_spawn_position;
     m_bike.fallen = m_bike.lifting = false;
     m_bike.lean = m_bike.leanRate = m_bike.target = m_bike.yawRate = m_bike.steer = m_bike.wait = m_bike.air = m_bike.trim = m_bike.deeper = m_bike.input = m_bike.slowYaw = 0.0f;
+    m_bike.wheelieCmd = m_bike.pitch = m_bike.pitchRate = 0.0f;
     m_bike.hold = m_bike.maxLean;
     m_bike.steerMax = m_bike.baseSteerMax;
     for (int i = 0; i < ar_num_nodes; i++)
@@ -117,7 +118,7 @@ void Actor::SoftReset()
     ar_oil_level = 1.0f;
     ar_coolant_level = 1.0f;
     ar_fuel_level = 1.0f;
-    ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+    ar_engine_temp_c = HasIceEngine() ? s_thermal_cfg.normal_temp_c : ar_ambient_temp_c;
     if (ar_engine)
     {
         ar_engine->resetColdStart();
@@ -136,6 +137,7 @@ void Actor::SoftReset()
     ar_cold_oil_viscosity = 0.0f;
     ar_diesel_runaway = false;
     ar_runaway_intensity = 0.0f;
+    ar_rollover_oil_timer = 0.0f;
     ar_oil_event = 0;
     if (ar_engine)
     {
@@ -179,6 +181,9 @@ void Actor::SoftReset()
     ar_spark_events.clear();
     m_rigid_dirty = true;
     m_susp.height[0] = m_susp.height[1] = 0.0f;
+    m_susp.airTankPsi = 145.0f;
+    m_susp.airVentRate = 0.0f;
+    m_susp.airCompressorOn = false;
     ApplySuspension(); // the lengths above are stock again
     m_panel_open_mask = 0;
     for (auto& ps : m_parts) { ps.openAngle = 0.0f; ps.openAngVel = 0.0f; ps.detached = false; }
@@ -327,7 +332,7 @@ void Actor::InitEngineBayDamageZones()
     ar_oil_level = 1.0f;
     ar_coolant_level = 1.0f;
     ar_fuel_level = 1.0f;
-    ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+    ar_engine_temp_c = HasIceEngine() ? s_thermal_cfg.normal_temp_c : ar_ambient_temp_c;
     if (ar_engine)
     {
         ar_engine->resetColdStart();
@@ -346,6 +351,7 @@ void Actor::InitEngineBayDamageZones()
     ar_cold_oil_viscosity = 0.0f;
     ar_diesel_runaway = false;
     ar_runaway_intensity = 0.0f;
+    ar_rollover_oil_timer = 0.0f;
     ar_oil_event = 0;
     if (ar_engine)
     {
@@ -714,18 +720,22 @@ void Actor::UpdateLavaHazard(float dtUpdate)
                     if (wh.wh_rim_nodes[k] && wh.wh_rim_nodes[k]->nd_in_lava) wheelInLava = true;
                 if (!wheelInLava) continue;
 
-                wh.wh_tyre_temp_c = std::min(650.0f, wh.wh_tyre_temp_c + 165.0f * dtUpdate);
-                wh.wh_brake_temp_c = std::min(850.0f, wh.wh_brake_temp_c + 140.0f * dtUpdate);
-                const size_t wi = static_cast<size_t>(w);
-                if (!ar_wheel_shredded[wi])
+                if (HasPneumaticTyres())
                 {
-                    ar_wheel_heat_timer[wi] += dtUpdate * 1.60f;
-                    if (ar_wheel_heat_timer[wi] > 3.0f)
+                    wh.wh_tyre_temp_c = std::min(650.0f, wh.wh_tyre_temp_c + 165.0f * dtUpdate);
+                    const size_t wi = static_cast<size_t>(w);
+                    if (!ar_wheel_shredded[wi])
                     {
-                        ShredWheel(w);
-                        needTyreRefresh = true;
+                        ar_wheel_heat_timer[wi] += dtUpdate * 1.60f;
+                        if (ar_wheel_heat_timer[wi] > 3.0f)
+                        {
+                            ShredWheel(w);
+                            needTyreRefresh = true;
+                        }
                     }
                 }
+                if (HasHydraulicBrakes())
+                    wh.wh_brake_temp_c = std::min(850.0f, wh.wh_brake_temp_c + 140.0f * dtUpdate);
             }
             if (needTyreRefresh)
                 SetTyrePressure(ar_tyre_pressure);
@@ -750,24 +760,39 @@ void Actor::UpdateLavaHazard(float dtUpdate)
             }
         }
 
-        // Heat engine block/coolant & ignite vehicle after ~1.6s; cook off tank/chassis in ~8s total
-        ar_engine_temp_c = std::min(220.0f, ar_engine_temp_c + 52.0f * dtUpdate);
+        // Heat engine block/coolant & ignite vehicle after ~1.6s; cook off tank only on fueled ICE vehicles!
+        if (HasIceEngine())
+            ar_engine_temp_c = std::min(220.0f, ar_engine_temp_c + 52.0f * dtUpdate);
         ar_lava_exposure += dtUpdate * (0.75f + 0.65f * std::min(1.0f, lavaFrac * 3.5f));
-        if (!ar_exploded)
+        if (HasElectricMotor() && ar_lava_exposure >= 1.2f && !ar_battery_dead)
         {
-            if (ar_lava_exposure >= 1.5f && ar_fire_intensity < 0.38f)
+            ar_battery_dead = true;
+            ar_battery_charge = 0.0f;
+            ar_battery_health = 0.0f;
+            ar_battery_dead_notified = true;
+            ar_battery_event = 2;
+            ar_engine->setBatteryCrankFactor(0.0f);
+            ar_engine->setDamagePowerScale(0.0f);
+            ar_engine->stopEngine();
+        }
+        if (!ar_exploded && ar_fire_enabled)
+        {
+            if (ar_lava_exposure >= 1.5f && ar_fire_intensity < 0.38f && (HasIceEngine() || HasElectricMotor()))
             {
-                // Use zone 1 (chassis/engine fire) so pulling the car out in time stops tank cook-off!
+                // Use zone 1 (chassis/engine fire) so pulling the vehicle out in time stops tank cook-off!
                 ar_fire_zone = (ar_fire_zone == 0) ? 1 : ar_fire_zone;
                 ar_fire_intensity = std::max(ar_fire_intensity, 0.45f);
             }
             if (ar_fire_intensity > 0.01f)
                 ar_fire_intensity = std::min(1.0f, ar_fire_intensity + 0.25f * dtUpdate);
 
-            // ~7.5-8.5 seconds continuous lava submersion -> fuel/thermal explosion (gives rescue window!)
-            ar_fuel_tank_heat += (0.115f + 0.045f * std::min(1.0f, lavaFrac * 3.0f)) * dtUpdate;
-            if (ar_fuel_tank_heat >= 1.0f)
-                TriggerFuelExplosion();
+            // ~7.5-8.5 seconds continuous lava submersion -> fuel-tank explosion on fueled ICE vehicles only!
+            if (HasIceEngine() && ar_fuel_level > 0.01f)
+            {
+                ar_fuel_tank_heat += (0.115f + 0.045f * std::min(1.0f, lavaFrac * 3.0f)) * dtUpdate;
+                if (ar_fuel_tank_heat >= 1.0f)
+                    TriggerFuelExplosion();
+            }
         }
     }
     else
@@ -886,11 +911,16 @@ void Actor::TriggerFuelExplosion()
     ar_fire_intensity = 1.0f;
     ar_fire_burn_rem = 15.0f;
     ar_engine_seized = true;
+    ar_battery_dead = true;
+    ar_battery_charge = 0.0f;
+    ar_battery_health = 0.0f;
     if (ar_engine)
     {
         ar_engine->setAcc(0.0f);
         ar_engine->setRPM(0.0f);
         ar_engine->setDamagePowerScale(0.0f);
+        ar_engine->setBatteryCrankFactor(0.0f);
+        ar_engine->setContact(false);
         ar_engine->setEngineDestroyed(true);
     }
     for (int w = 0; w < ar_num_wheels; ++w)
@@ -1619,7 +1649,7 @@ Ogre::Vector3 Actor::GetBrakeLeakPosition(int circuit) const
 
 void Actor::UpdateBrakeHydraulics(float dtUpdate)
 {
-    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || ar_num_wheels <= 0 || dtUpdate <= 0.0f)
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || !HasHydraulicBrakes() || dtUpdate <= 0.0f)
         return;
 
     // 1. Detect per-circuit hydraulic line rupture from detached braked wheels, deformed wheel-hub beams, or frontal master-cylinder crush.
@@ -1750,6 +1780,7 @@ void Actor::ResetBattery()
     ar_battery_charge = 1.0f;
     ar_battery_health = 1.0f;
     ar_battery_dead = false;
+    ar_battery_jump_bypass = false;
     ar_battery_low_notified = false;
     ar_battery_dead_notified = false;
     ar_battery_event = 0;
@@ -1759,29 +1790,32 @@ void Actor::ResetBattery()
 
 float Actor::GetBatteryVoltage() const
 {
+    if (!ar_engine || ar_exploded)
+        return 0.0f;
+    const bool isEv = ar_engine->isElectric();
     if (ar_battery_dead || ar_battery_health <= 0.05f)
     {
-        if (ar_engine && ar_engine->isRunning() && ar_engine_damage < 0.85f)
+        if (!isEv && ar_engine->isRunning() && ar_engine_damage < 0.85f)
             return 13.6f * (1.0f - 0.3f * ar_engine_damage);
         return 0.0f;
     }
-    if (ar_engine && ar_engine->isRunning() && ar_engine_damage < 0.78f)
+    if (!isEv && ar_engine->isRunning() && ar_engine_damage < 0.78f)
     {
         const float rpmFrac = Math::Clamp(ar_engine->getRPM() / std::max(1.0f, ar_engine->getIdleRPM()), 0.5f, 1.3f);
         return Math::Clamp(13.2f + 1.1f * Math::Clamp(rpmFrac, 0.5f, 1.0f) - 0.8f * ar_engine_damage, 12.2f, 14.4f);
     }
-    // Resting 12V lead-acid voltage curve (10.4V deeply discharged .. 12.7V full)
+    // Resting voltage curve (10.4V deeply discharged .. 12.7V full)
     float v = 10.4f + 2.3f * Math::Clamp(ar_battery_charge, 0.0f, 1.0f);
-    if (ar_engine && ar_engine->isStarterActive())
+    if (!isEv && ar_engine->isStarterActive())
         v -= 1.8f + 1.1f * (1.0f - ar_battery_charge);
     return Math::Clamp(v, 0.0f, 14.5f);
 }
 
 float Actor::GetBatteryCrankFactor() const
 {
-    if (ar_battery_dead || ar_battery_charge <= 0.03f || ar_battery_health <= 0.08f)
+    if (!ar_engine || ar_exploded || ar_battery_dead || ar_battery_charge <= 0.03f || ar_battery_health <= 0.08f)
         return 0.0f;
-    // Cold sub-zero temperatures reduce chemical CCA cranking output authentically
+    // Cold sub-zero temperatures reduce chemical output authentically
     const float ambC = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
     const float coldMul = (ambC < -5.0f)
         ? (1.0f - 0.38f * Math::Clamp((-5.0f - ambC) / 35.0f, 0.0f, 1.0f))
@@ -1796,10 +1830,10 @@ float Actor::GetLightVoltageScale() const
         return 0.0f;
     if (!ar_engine)
         return 1.0f;
-    if (ar_engine->isRunning() && ar_engine_damage < 0.80f)
+    if (!ar_engine->isElectric() && ar_engine->isRunning() && ar_engine_damage < 0.80f)
         return 1.0f;
     float s = Math::Clamp(0.40f + 0.60f * std::pow(ar_battery_charge, 0.65f), 0.35f, 1.0f);
-    if (ar_engine->isStarterActive())
+    if (!ar_engine->isElectric() && ar_engine->isStarterActive())
         s *= 0.62f; // classic headlight dim while starter cranks!
     return s;
 }
@@ -1809,6 +1843,7 @@ void Actor::UpdateBattery(float dtUpdate)
     if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset || !ar_engine || dtUpdate <= 0.0f)
         return;
 
+    const bool isEv = ar_engine->isElectric();
     const bool running = ar_engine->isRunning();
     const bool contact = ar_engine->hasContact();
     const bool cranking = ar_engine->isStarterActive();
@@ -1817,8 +1852,9 @@ void Actor::UpdateBattery(float dtUpdate)
         ? (1.0f + 0.75f * Math::Clamp(-ambC / 35.0f, 0.0f, 1.0f))
         : 1.0f;
 
-    // 1. Water submersion short-circuit when engine bay / battery goes underwater
-    const float bayWater = GetWaterDepthAt(GetEngineBayPosition());
+    // 1. Water submersion short-circuit (for EVs measure at chassis/deck center, not nonexistent front engine bay!)
+    const Vector3 battPos = isEv ? GetPosition() : GetEngineBayPosition();
+    const float bayWater = GetWaterDepthAt(battPos);
     if (bayWater > 0.16f && !ar_battery_dead)
     {
         const float sub = Math::Clamp((bayWater - 0.16f) / 0.45f, 0.25f, 1.5f);
@@ -1832,23 +1868,49 @@ void Actor::UpdateBattery(float dtUpdate)
         }
     }
 
-    // 2. Severe frontal engine-bay smash can crack battery / sever terminal
-    const float frontSmash = std::max(ar_radiator_damage, ar_engine_damage);
-    if (frontSmash > 0.66f)
+    // 2. Severe frontal engine-bay smash can crack ICE battery / sever terminal (unless freshly jump-started)
+    if (!isEv && !ar_battery_jump_bypass)
     {
-        const float targetHealth = Math::Clamp(1.0f - (frontSmash - 0.62f) * 3.0f, 0.0f, 1.0f);
-        if (targetHealth < ar_battery_health)
-            ar_battery_health = targetHealth;
-        if (ar_battery_charge > ar_battery_health)
-            ar_battery_charge = ar_battery_health;
+        const float frontSmash = std::max(ar_radiator_damage, ar_engine_damage);
+        if (frontSmash > 0.66f)
+        {
+            const float targetHealth = Math::Clamp(1.0f - (frontSmash - 0.62f) * 3.0f, 0.0f, 1.0f);
+            if (targetHealth < ar_battery_health)
+                ar_battery_health = targetHealth;
+            if (ar_battery_charge > ar_battery_health)
+                ar_battery_charge = ar_battery_health;
+        }
     }
 
-    // 3. Normal electrical load vs alternator charging
+    // 3. Normal electrical load vs alternator charging (ICE) or traction discharge + regen (EV)
     if (!ar_battery_dead)
     {
-        if (running)
+        if (isEv)
         {
-            // Alternator charges battery while engine runs (weakened if front/engine belt heavily damaged)
+            float drain = 0.0f;
+            if (contact)
+            {
+                drain += 0.00025f; // controller idle draw
+                if (ar_headlight_mode >= 2) drain += 0.0014f;
+                else if (ar_headlight_mode == 1 || ar_headlights_on) drain += 0.0008f;
+                if (running)
+                {
+                    const float thr = Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f);
+                    const float rpmFrac = Math::Clamp(ar_engine->getRPM() / std::max(500.0f, ar_engine->getShiftUpRPM()), 0.0f, 1.2f);
+                    // ~12-18 min continuous full-throttle range (faster drain when unlocked or freezing!)
+                    const float unlockMul = ar_engine->isElectricUnlocked() ? 1.55f : 1.0f;
+                    drain += (0.0003f + 0.0022f * thr * (0.35f + 0.65f * rpmFrac)) * unlockMul * coldDrainMul;
+                    // Mild regenerative braking when coasting/braking at speed
+                    if (thr < 0.05f && GetSpeedMs() > 2.5f && ar_brake > 0.15f && ar_battery_charge < ar_battery_health)
+                        ar_battery_charge = std::min(ar_battery_health, ar_battery_charge + 0.0012f * dtUpdate);
+                }
+            }
+            if (drain > 0.0f)
+                ar_battery_charge = std::max(0.0f, ar_battery_charge - drain * dtUpdate);
+        }
+        else if (running)
+        {
+            // Alternator charges battery while ICE engine runs (weakened if front/engine belt heavily damaged)
             if (ar_engine_damage < 0.75f && ar_battery_charge < ar_battery_health)
             {
                 const float rpmFrac = Math::Clamp(ar_engine->getRPM() / std::max(1.0f, ar_engine->getIdleRPM()), 0.5f, 2.2f);
@@ -1895,7 +1957,28 @@ void Actor::UpdateBattery(float dtUpdate)
         }
     }
 
-    ar_engine->setBatteryCrankFactor(GetBatteryCrankFactor());
+    const float battFactor = GetBatteryCrankFactor();
+    ar_engine->setBatteryCrankFactor(battFactor);
+    if (isEv)
+    {
+        if (ar_battery_dead || battFactor <= 0.05f || ar_exploded)
+        {
+            ar_engine->setDamagePowerScale(0.0f);
+            if (ar_engine->isRunning())
+                ar_engine->stopEngine();
+        }
+        else
+        {
+            // Authentic EV voltage sag at low SoC (<25%) or sub-zero frost
+            const float lowSag = (ar_battery_charge < 0.25f)
+                ? Math::Clamp(0.42f + 0.58f * (ar_battery_charge / 0.25f), 0.42f, 1.0f)
+                : 1.0f;
+            const float coldSag = (ambC < -2.0f)
+                ? (1.0f - 0.26f * Math::Clamp((-2.0f - ambC) / 33.0f, 0.0f, 1.0f))
+                : 1.0f;
+            ar_engine->setDamagePowerScale(Math::Clamp(lowSag * coldSag * ar_battery_health, 0.25f, 1.0f));
+        }
+    }
     if (ar_battery_dead && !running && ar_engine->isStarterActive())
         ar_engine->setStarter(false);
 }
@@ -1910,13 +1993,15 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_oil_level = 1.0f;
         ar_coolant_level = 1.0f;
         ar_fuel_level = 1.0f;
-        ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+        ar_engine_temp_c = HasIceEngine() ? s_thermal_cfg.normal_temp_c : ar_ambient_temp_c;
         ar_residual_heat = 0.0f;
+        ar_coolant_pressure = 0.0f;
         ar_coolant_leak_flow = 0.0f;
         ar_thermal_wear = 0.0f;
         ar_oil_seize_progress = 0.0f;
         ar_oil_pressure_low = false;
         ar_engine_seized = false;
+        ar_seize_sound_pending = false;
         ar_oil_burn_wear = 0.0f;
         ar_head_gasket_dmg = 0.0f;
         ar_cold_oil_viscosity = 0.0f;
@@ -1927,9 +2012,19 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_fire_intensity = 0.0f;
         ar_fire_risk = 0.0f;
         ar_fuel_tank_heat = 0.0f;
+        ar_fire_timer = 0.0f;
+        ar_fire_burn_rem = 0.0f;
         ar_fire_zone = 0;
-        ar_exploded = false;
-        ar_disassembled = false;
+        ar_airbags = {};
+        ar_airbag_sensor = {};
+        m_recent_impact_heat = 0.0f;
+        ar_explosion_events.clear();
+        m_susp.airTankPsi = 145.0f;
+        if (GetBrokenBeamCount() == 0)
+        {
+            ar_exploded = false;
+            ar_disassembled = false;
+        }
         ResetFloodState();
         ResetBrakeThermals();
         ResetBrakeHydraulics();
@@ -1944,6 +2039,12 @@ bool Actor::TriggerFault(const std::string& faultId)
             ar_engine->setBatteryCrankFactor(1.0f);
             ar_engine->setRunaway(false, 0.0f);
             ar_engine->setColdOilViscosity(0.0f);
+            if (!ar_exploded)
+            {
+                ar_engine->setContact(true);
+                if (!ar_engine->isRunning())
+                    ar_engine->startEngine();
+            }
         }
         return true;
     }
@@ -1979,6 +2080,7 @@ bool Actor::TriggerFault(const std::string& faultId)
 
     if (faultId == "brake_circuit_a")
     {
+        if (!HasHydraulicBrakes()) return false;
         AssignBrakeCircuits();
         ar_brake_circuit_damage[0] = 1.0f;
         ar_brake_circuit_fluid[0] = 0.0f;
@@ -1994,6 +2096,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "brake_total_fail")
     {
+        if (!HasHydraulicBrakes()) return false;
         AssignBrakeCircuits();
         for (int c = 0; c < 2; ++c)
         {
@@ -2014,6 +2117,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "brake_warp_discs")
     {
+        if (!HasHydraulicBrakes()) return false;
         for (int i = 0; i < ar_num_wheels; ++i)
         {
             if (ar_wheels[i].wh_braking == WheelBraking::NONE) continue;
@@ -2026,6 +2130,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "brake_crack_discs")
     {
+        if (!HasHydraulicBrakes()) return false;
         for (int i = 0; i < ar_num_wheels; ++i)
         {
             if (ar_wheels[i].wh_braking == WheelBraking::NONE) continue;
@@ -2040,12 +2145,14 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "handbrake_snap")
     {
+        if (!HasHydraulicBrakes()) return false;
         ar_handbrake_cable_snapped = true;
         ar_parking_brake = false;
         return true;
     }
     if (faultId == "radiator_leak")
     {
+        if (!HasIceEngine()) return false;
         ar_radiator_damage = 0.88f;
         ar_coolant_level = std::min(ar_coolant_level, 0.22f);
         ar_engine_temp_c = std::max(ar_engine_temp_c, 114.0f);
@@ -2053,6 +2160,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "engine_overheat")
     {
+        if (!HasIceEngine()) return false;
         ar_radiator_damage = std::max(ar_radiator_damage, 0.65f);
         ar_coolant_level = std::min(ar_coolant_level, 0.08f);
         ar_engine_temp_c = 132.0f;
@@ -2061,6 +2169,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "engine_hydrolock")
     {
+        if (!HasIceEngine()) return false;
         ar_hydrolocked = true;
         ar_engine_flooded = true;
         ar_intake_water = 1.0f;
@@ -2074,6 +2183,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "clutch_burn")
     {
+        if (!HasIceEngine()) return false;
         ar_clutch_temp_c = 345.0f;
         ar_clutch_wear = 0.88f;
         ar_clutch_smoke = 0.90f;
@@ -2085,6 +2195,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "battery_low")
     {
+        if (!HasBattery()) return false;
         ar_battery_dead = false;
         ar_battery_health = std::max(ar_battery_health, 0.70f);
         ar_battery_charge = 0.14f;
@@ -2096,6 +2207,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "battery_dead")
     {
+        if (!HasBattery()) return false;
         ar_battery_charge = 0.0f;
         ar_battery_health = 0.0f;
         ar_battery_dead = true;
@@ -2105,36 +2217,53 @@ bool Actor::TriggerFault(const std::string& faultId)
         {
             ar_engine->setBatteryCrankFactor(0.0f);
             ar_engine->setStarter(false);
+            if (ar_engine->isElectric())
+            {
+                ar_engine->setDamagePowerScale(0.0f);
+                ar_engine->stopEngine();
+            }
         }
         return true;
     }
     if (faultId == "battery_jump")
     {
+        if (!HasBattery()) return false;
         ResetBattery();
+        ar_battery_jump_bypass = true;
         ar_battery_event = 4;
+        if (ar_engine && ar_engine->isElectric() && !ar_exploded)
+        {
+            ar_engine->setDamagePowerScale(1.0f);
+            if (!ar_engine->isRunning() && ar_engine->hasContact())
+                ar_engine->startEngine();
+        }
         return true;
     }
     if (faultId == "fuel_empty")
     {
+        if (!HasIceEngine()) return false;
         ar_fuel_level = 0.0f;
-        if (ar_engine && !ar_engine->isElectric() && ar_engine->isRunning())
+        if (ar_engine && ar_engine->isRunning())
             ar_engine->stopEngine();
         return true;
     }
     if (faultId == "oil_pan_leak")
     {
+        if (!HasIceEngine()) return false;
         ar_engine_damage = std::max(ar_engine_damage, 0.54f);
         ar_oil_level = std::min(ar_oil_level, 0.45f);
         return true;
     }
     if (faultId == "oil_burn")
     {
+        if (!HasIceEngine()) return false;
         ar_oil_burn_wear = 0.88f;
         ar_oil_event = 1;
         return true;
     }
     if (faultId == "head_gasket")
     {
+        if (!HasIceEngine()) return false;
         ar_head_gasket_dmg = 0.90f;
         ar_engine_temp_c = std::max(ar_engine_temp_c, 108.0f);
         ar_oil_event = 2;
@@ -2142,9 +2271,9 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "diesel_runaway")
     {
-        if (!ar_engine || ar_engine->isElectric() || ar_engine_seized)
+        if (!IsDieselEngine() || ar_engine_seized)
             return false;
-        ar_oil_level = std::max(ar_oil_level, 0.52f);
+        ar_oil_level = std::max(ar_oil_level, 0.72f);
         ar_oil_burn_wear = std::max(ar_oil_burn_wear, 0.85f);
         if (!ar_engine->isRunning())
             ar_engine->startEngine();
@@ -2156,6 +2285,7 @@ bool Actor::TriggerFault(const std::string& faultId)
     }
     if (faultId == "puncture_fl" || faultId == "puncture_fr" || faultId == "puncture_rl" || faultId == "puncture_rr")
     {
+        if (!HasPneumaticTyres()) return false;
         const bool isF = (faultId == "puncture_fl" || faultId == "puncture_fr");
         const bool isR = (faultId == "puncture_fr" || faultId == "puncture_rr");
         const int wi = findCornerWheel(isF, isR);
@@ -2305,9 +2435,41 @@ void Actor::UpdateClutchThermals(Collisions* collisions, float dtUpdate, bool ha
 void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
 {
     // Strictly simulate on authoritative local actor only; remote MP peers receive state via "DM" trailer.
-    if (ar_state != ActorState::LOCAL_SIMULATED) return;
-    if (!ar_engine || ar_engine->isElectric() || ar_ongoing_reset) return;
+    if (ar_state != ActorState::LOCAL_SIMULATED || ar_ongoing_reset) return;
     dtUpdate = Math::Clamp(dtUpdate, 0.0f, 0.1f);
+    // Fire burnout and water extinguishing MUST run for ALL actors (EVs, carts, chairs, trailers, props), not just ICE!
+    if (!HasIceEngine())
+    {
+        if (ar_fire_intensity > 0.001f || ar_fire_burn_rem > 0.0f)
+        {
+            const bool wet = m_water_present && (GetWaterDepthAt(GetPosition()) > 0.0f);
+            if (wet)
+            {
+                ar_fire_burn_rem = std::max(0.0f, ar_fire_burn_rem - 8.0f * dtUpdate);
+                ar_fire_intensity = std::max(0.0f, ar_fire_intensity - 1.6f * dtUpdate);
+                if (ar_fire_intensity <= 0.005f)
+                {
+                    ar_fire_intensity = 0.0f;
+                    ar_fire_zone = 0;
+                    ar_fire_timer = 0.0f;
+                    ar_fire_burn_rem = 0.0f;
+                    ar_flood_event = 3;
+                }
+            }
+            else if (ar_lava_nodes < 2)
+            {
+                ar_fire_burn_rem = std::max(0.0f, ar_fire_burn_rem - dtUpdate);
+                ar_fire_intensity = std::max(0.0f, ar_fire_intensity - 0.14f * dtUpdate);
+                if (ar_fire_intensity <= 0.005f && ar_fire_burn_rem <= 0.001f)
+                {
+                    ar_fire_intensity = 0.0f;
+                    ar_fire_zone = 0;
+                    ar_fire_timer = 0.0f;
+                }
+            }
+        }
+        return;
+    }
     const EngineThermalConfig& cfg = s_thermal_cfg;
 
     // Measure actual structural damage in radiator, engine block, and fuel tank beam zones
@@ -2485,9 +2647,8 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
 
     // Diesel runaway: natural onset on heavily damaged / overheated oil-burning diesels,
     // rollover breather oil-flood (>72 deg tilt for >3.2s on any running diesel), or via Faults menu!
-    const bool isDieselEng = (ar_engine->getEngineType() == 't' || ar_engine->getEngineType() == 'd' ||
-                              isHeavyTruck || ar_engine->getShiftUpRPM() < 3600.0f);
-    if (!ar_diesel_runaway && engRunning && !ar_engine_seized && isDieselEng && ar_oil_level > 0.22f && !m_bike.on)
+    const bool isDieselEng = IsDieselEngine();
+    if (!ar_diesel_runaway && engRunning && !ar_engine_seized && isDieselEng && ar_oil_level > 0.22f)
     {
         if (GetUp().y < 0.30f)
             ar_rollover_oil_timer += dtUpdate;
@@ -2524,11 +2685,11 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         {
             ar_runaway_intensity = std::min(1.0f, ar_runaway_intensity + dtUpdate * 0.42f);
             ar_engine->setRunaway(true, ar_runaway_intensity);
-            // Rapid crankcase oil consumption (~14-18s of screaming runaway before dry seizure)
-            const float runOilBurn = (0.036f + 0.028f * ar_runaway_intensity);
+            // ~30-35s of screaming runaway so player has tense time to try key & stall under high-gear brake load!
+            const float runOilBurn = (0.017f + 0.013f * ar_runaway_intensity);
             ar_oil_level = std::max(0.0f, ar_oil_level - runOilBurn * dtUpdate);
-            ar_thermal_wear = std::min(1.0f, ar_thermal_wear + 0.042f * ar_runaway_intensity * dtUpdate);
-            ar_oil_seize_progress = std::min(1.0f, ar_oil_seize_progress + 0.052f * ar_runaway_intensity * dtUpdate);
+            ar_thermal_wear = std::min(1.0f, ar_thermal_wear + 0.022f * ar_runaway_intensity * dtUpdate);
+            ar_oil_seize_progress = std::min(1.0f, ar_oil_seize_progress + 0.025f * ar_runaway_intensity * dtUpdate);
         }
     }
 
@@ -2569,7 +2730,7 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
         if (ar_head_gasket_dmg > 0.15f)
             heatIn += 2.6f * ar_head_gasket_dmg;
         if (ar_diesel_runaway)
-            heatIn += 6.5f * ar_runaway_intensity;
+            heatIn += 18.5f * ar_runaway_intensity;
         const float targetResidual = Math::Clamp(
             0.22f + loadFrac * 0.58f + Math::Clamp((ar_engine_temp_c - 85.0f) / 50.0f, 0.0f, 0.40f),
             0.0f, 1.0f);
@@ -2627,7 +2788,8 @@ void Actor::UpdateEngineAndRadiatorDamage(float dtUpdate)
     {
         const float overT = Math::Clamp((ar_engine_temp_c - cfg.overheat_wear_start_c) / 24.0f, 0.0f, 1.3f);
         const float rpmWearMul = 0.55f + cfg.thermal_wear_rpm_gain * rpmFrac;
-        const float twRate = (cfg.thermal_wear_base_rate + cfg.thermal_wear_temp_gain * overT) * rpmWearMul;
+        const float twRunawayMul = ar_diesel_runaway ? 0.16f : 1.0f;
+        const float twRate = (cfg.thermal_wear_base_rate + cfg.thermal_wear_temp_gain * overT) * rpmWearMul * twRunawayMul;
         ar_thermal_wear = std::min(1.0f, ar_thermal_wear + twRate * dtUpdate);
     }
 
@@ -3816,11 +3978,16 @@ void Actor::Explode()
     ar_fire_intensity = 0.95f;
     ar_fire_burn_rem = 12.0f;
     ar_engine_seized = true;
+    ar_battery_dead = true;
+    ar_battery_charge = 0.0f;
+    ar_battery_health = 0.0f;
     if (ar_engine)
     {
         ar_engine->setAcc(0.0f);
         ar_engine->setRPM(0.0f);
         ar_engine->setDamagePowerScale(0.0f);
+        ar_engine->setBatteryCrankFactor(0.0f);
+        ar_engine->setContact(false);
         ar_engine->setEngineDestroyed(true);
     }
     ar_explosion_events.push_back(ExplosionEvent{blastOrigin, 6.5f});
@@ -4635,10 +4802,10 @@ void Actor::UpdateTyrePressureAndPunctures(float dtUpdate)
 
 void Actor::Refuel(float amountFrac)
 {
-    if (!ar_engine) return;
+    if (!HasIceEngine()) return;
     ar_fuel_level = Math::Clamp(ar_fuel_level + std::max(0.0f, amountFrac), 0.0f, 1.0f);
-    // If engine only stopped because tank ran dry (NOT mechanical seizure), allow immediate restart!
-    if (ar_fuel_level > 0.01f && !ar_engine_seized && ar_engine_damage < 0.78f && ar_thermal_wear < 1.0f && ar_oil_seize_progress < 1.0f)
+    // If engine only stopped because tank ran dry (NOT mechanical seizure or hydrolock), allow immediate restart!
+    if (ar_fuel_level > 0.01f && !ar_engine_seized && !ar_hydrolocked && ar_engine_damage < 0.78f && ar_thermal_wear < 1.0f && ar_oil_seize_progress < 1.0f)
     {
         ar_engine->setEngineDestroyed(false);
         ar_engine->setDamagePowerScale(1.0f);
@@ -4956,7 +5123,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_oil_level = 1.0f;
         ar_coolant_level = 1.0f;
         ar_fuel_level = 1.0f;
-        ar_engine_temp_c = s_thermal_cfg.normal_temp_c;
+        ar_engine_temp_c = HasIceEngine() ? s_thermal_cfg.normal_temp_c : ar_ambient_temp_c;
         ar_residual_heat = 0.0f;
         ar_coolant_pressure = 0.0f;
         ar_coolant_leak_flow = 0.0f;
@@ -4964,6 +5131,7 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_oil_seize_progress = 0.0f;
         ar_oil_pressure_low = false;
         ar_engine_seized = false;
+        ar_seize_sound_pending = false;
         ar_oil_burn_wear = 0.0f;
         ar_head_gasket_dmg = 0.0f;
         ar_cold_oil_viscosity = 0.0f;
@@ -4979,6 +5147,12 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_fire_zone = 0;
         ar_exploded = false;
         ar_disassembled = false;
+        m_recent_impact_heat = 0.0f;
+        m_prev_broken_for_fire = 0;
+        m_prev_deformed_for_fire = 0;
+        m_bike.fallen = m_bike.lifting = false;
+        m_bike.wheelieCmd = m_bike.pitch = m_bike.pitchRate = 0.0f;
+        m_susp.airTankPsi = 145.0f;
         ResetFloodState();
         ResetBrakeThermals();
         ResetBrakeHydraulics();
@@ -4991,13 +5165,6 @@ bool Actor::RepairInPlaceStep(float dtSec)
             ar_engine->setRunaway(false, 0.0f);
             ar_engine->setColdOilViscosity(0.0f);
         }
-        ar_oil_burn_wear = 0.0f;
-        ar_head_gasket_dmg = 0.0f;
-        ar_cold_oil_viscosity = 0.0f;
-        ar_diesel_runaway = false;
-        ar_runaway_intensity = 0.0f;
-        ar_rollover_oil_timer = 0.0f;
-        ar_oil_event = 0;
     }
     else
     {
@@ -5007,11 +5174,17 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_oil_level = Math::Clamp(ar_oil_level + (1.0f - ar_oil_level) * alpha, 0.0f, 1.0f);
         ar_coolant_level = Math::Clamp(ar_coolant_level + (1.0f - ar_coolant_level) * alpha, 0.0f, 1.0f);
         ar_fuel_level = Math::Clamp(ar_fuel_level + (1.0f - ar_fuel_level) * alpha, 0.0f, 1.0f);
-        ar_engine_temp_c += (s_thermal_cfg.normal_temp_c - ar_engine_temp_c) * alpha;
+        const float targetTemp = HasIceEngine() ? s_thermal_cfg.normal_temp_c : ar_ambient_temp_c;
+        ar_engine_temp_c += (targetTemp - ar_engine_temp_c) * alpha;
         ar_residual_heat *= (1.0f - alpha);
         ar_coolant_leak_flow *= (1.0f - alpha);
         ar_thermal_wear *= (1.0f - alpha);
         ar_oil_seize_progress *= (1.0f - alpha);
+        ar_oil_burn_wear *= (1.0f - alpha);
+        ar_head_gasket_dmg *= (1.0f - alpha);
+        ar_diesel_runaway = false;
+        ar_runaway_intensity = 0.0f;
+        ar_rollover_oil_timer = 0.0f;
         ar_fire_intensity = std::max(0.0f, ar_fire_intensity - alpha * 1.5f);
         ar_fire_risk *= (1.0f - alpha);
         ar_fuel_tank_heat *= (1.0f - alpha);
@@ -5021,12 +5194,15 @@ bool Actor::RepairInPlaceStep(float dtSec)
         ar_exploded = false;
         ar_disassembled = false;
         ar_oil_pressure_low = (ar_oil_level < 0.28f) || (ar_engine_damage > 0.62f);
+        ResetBrakeHydraulics();
+        ResetBattery();
         if (ar_engine)
         {
             const bool stillDead = (ar_engine_damage >= 0.78f);
             if (!stillDead) { ar_engine_seized = false; ar_hydrolocked = false; }
             ar_intake_water *= (1.0f - alpha);
             ar_engine->setEngineDestroyed(stillDead);
+            ar_engine->setRunaway(false, 0.0f);
             float pScale = (ar_engine_damage > 0.25f)
                 ? (1.0f - 0.58f * Math::Clamp((ar_engine_damage - 0.25f) / 0.53f, 0.0f, 1.0f))
                 : 1.0f;

@@ -292,9 +292,17 @@ func _init(m: Node) -> void:
 	main = m
 
 
+func clear_frost_for(slot: Dictionary) -> void:
+	if slot.is_empty() or slot.get("root") == null or not is_instance_valid(slot.root):
+		return
+	_frost.erase(slot.root.get_instance_id())
+
+
 ## Winter glass frost & cabin heater defrost (0 overhead above 0 C).
 func _update_frost(i: int, slot: Dictionary, s: Dictionary, dt: float) -> Vector2:
 	var sim = main.sim_node
+	if main.has_method("_is_open_cockpit_actor") and main._is_open_cockpit_actor(i):
+		return Vector2.ZERO
 	if (sim.is_open_cockpit_for(i) if sim.has_method("is_open_cockpit_for") else sim.is_bike_for(i)):
 		return Vector2.ZERO
 	var id: int = slot.root.get_instance_id()
@@ -315,7 +323,7 @@ func _update_frost(i: int, slot: Dictionary, s: Dictionary, dt: float) -> Vector
 		var cold := clampf((-amb_c - 0.5) / 24.0, 0.0, 1.0)
 		var target_frost := cold * (0.68 + 0.32 * clampf(snow_amt * 1.4 + open_sky * 0.45, 0.0, 1.0)) if amb_c < -0.5 else 0.0
 		var heater_pwr := clampf((eng_c - 32.0) / 48.0, 0.0, 1.0) if eng_run else 0.0
-		var wash_boost := clampf(float(s.get("spray", 0.0)) * 0.42, 0.0, 0.42)
+		var wash_boost := clampf(float(s.get("spray", 0.0)) * 0.42, 0.0, 0.42) if amb_c > -4.0 else 0.0
 		var target_def := clampf(heater_pwr + wash_boost, 0.0, 1.0) if amb_c < -0.5 else 1.0
 		# Instant frost jump when player clicks "Cool Engine" in freezing air
 		if amb_c <= -2.0 and eng_c <= amb_c + 6.0 and not eng_run and float(st.frost) < target_frost * 0.7:

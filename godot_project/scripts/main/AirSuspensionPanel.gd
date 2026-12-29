@@ -29,6 +29,7 @@ var _targets: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _hold_mask: PackedInt32Array = PackedInt32Array([0, 0, 0, 0])
 var _hold_dir: float = 0.0
 var _refresh_accum: float = 0.0
+var _synced_actor: int = -1
 
 
 func setup(m: Node) -> void:
@@ -66,6 +67,7 @@ func open() -> void:
 func sync_from_sim() -> void:
 	if main == null or main.sim_node == null:
 		return
+	_synced_actor = main.sim_node.get_active_vehicle_index()
 	var st: Dictionary = main.sim_node.get_vehicle_air_suspension()
 	var tgs: PackedFloat32Array = st.get("targets", PackedFloat32Array())
 	if tgs.size() >= 4:
@@ -302,6 +304,11 @@ func _push_targets() -> void:
 func _process(delta: float) -> void:
 	if not visible or main == null or main.sim_node == null:
 		_clear_hold()
+		return
+	var cur_ai: int = main.sim_node.get_active_vehicle_index()
+	if cur_ai != _synced_actor:
+		_clear_hold()
+		sync_from_sim()
 		return
 	if _hold_dir != 0.0:
 		var rate := 0.20 if _hold_dir > 0.0 else 0.28

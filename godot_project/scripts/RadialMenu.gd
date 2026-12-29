@@ -341,7 +341,7 @@ func set_vehicle_state(v_count: int, a_idx: int, cmd_count: int = 0, eng_on: boo
 			it["enabled"] = (vehicle_count < 5)
 	queue_redraw()
 
-func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false, has_particles: bool = false, particles_on: bool = false) -> void:
+func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false, has_particles: bool = false, particles_on: bool = false, has_lights: bool = true, has_pneu_tyres: bool = true, can_explode: bool = true) -> void:
 	for it in physics_items:
 		match str(it["id"]):
 			"live_repair":
@@ -357,6 +357,8 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 				it["enabled"] = has_engine
 				it["label"] = ("CC %d" % int(round(cc_kmh))) if cc_on else "CRUISE"
 				it["active"] = cc_on
+			"explode":
+				it["enabled"] = can_explode
 	for list in [driving_items, drive_items]:
 		for it in list:
 			match str(it["id"]):
@@ -365,14 +367,16 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 					it["label"] = ("CC %d" % int(round(cc_kmh))) if cc_on else "CRUISE"
 					it["active"] = cc_on
 				"tyre_psi":
-					it["label"] = Loc.t("TYRES %d PSI", "ШИНЫ %d PSI") % int(round(tyre_psi))
+					it["enabled"] = has_pneu_tyres
+					it["label"] = (Loc.t("TYRES %d PSI", "ШИНЫ %d PSI") % int(round(tyre_psi))) if has_pneu_tyres else Loc.t("TYRES", "ШИНЫ")
 
 	# Rebuild LIGHTS & CABIN tab cleanly (fitted features only!)
 	lights_items.clear()
-	lights_items.append({"id": "light_low", "label": "LOW BEAM", "enabled": true, "active": hl_mode >= 1})
-	lights_items.append({"id": "light_high", "label": "HIGH BEAM", "enabled": true, "active": hl_mode >= 2})
-	lights_items.append({"id": "signals_drawer", "label": "SIGNALS", "enabled": true, "active": false})
-	lights_items.append({"id": "light_hazard", "label": "HAZARDS", "enabled": true, "active": hazards_on})
+	if has_lights:
+		lights_items.append({"id": "light_low", "label": "LOW BEAM", "enabled": true, "active": hl_mode >= 1})
+		lights_items.append({"id": "light_high", "label": "HIGH BEAM", "enabled": true, "active": hl_mode >= 2})
+		lights_items.append({"id": "signals_drawer", "label": "SIGNALS", "enabled": true, "active": false})
+		lights_items.append({"id": "light_hazard", "label": "HAZARDS", "enabled": true, "active": hazards_on})
 	if has_fog:
 		lights_items.append({"id": "light_fog", "label": "FOG / AUX", "enabled": true, "active": fog_on})
 	if has_beacons:

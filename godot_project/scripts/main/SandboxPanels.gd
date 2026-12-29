@@ -2070,7 +2070,7 @@ func _ensure_faults_panel() -> void:
 	_faults_btns.clear()
 	var sections := [
 		{
-			"en": "BRAKES & ROTORS", "ru": "ТОРМОЗА И ДИСКИ",
+			"key": "brakes", "en": "BRAKES & ROTORS", "ru": "ТОРМОЗА И ДИСКИ",
 			"items": [
 				["brake_circuit_a", "1 Circuit (50%)", "1 контур (50%)", "warn"],
 				["brake_total_fail", "No Brakes (0%)", "Отказ 0%", "danger"],
@@ -2080,7 +2080,7 @@ func _ensure_faults_panel() -> void:
 			],
 		},
 		{
-			"en": "BATTERY & ELECTRICS", "ru": "АККУМУЛЯТОР И ЭЛЕКТРИКА",
+			"key": "battery", "en": "BATTERY & ELECTRICS", "ru": "АККУМУЛЯТОР И ЭЛЕКТРИКА",
 			"items": [
 				["battery_low", "Low Battery", "Посадить АКБ", "warn"],
 				["battery_dead", "Kill Battery", "Убить АКБ (КЗ)", "danger"],
@@ -2088,7 +2088,7 @@ func _ensure_faults_panel() -> void:
 			],
 		},
 		{
-			"en": "ENGINE & DRIVETRAIN", "ru": "ДВИГАТЕЛЬ И ТРАНСМИССИЯ",
+			"key": "engine", "en": "ENGINE & DRIVETRAIN", "ru": "ДВИГАТЕЛЬ И ТРАНСМИССИЯ",
 			"items": [
 				["radiator_leak", "Radiator Leak", "Пробить радиатор", "warn"],
 				["oil_pan_leak", "Oil Pan Leak", "Пробить поддон", "warn"],
@@ -2102,7 +2102,7 @@ func _ensure_faults_panel() -> void:
 			],
 		},
 		{
-			"en": "TYRES", "ru": "ШИНЫ",
+			"key": "tyres", "en": "TYRES", "ru": "ШИНЫ",
 			"items": [
 				["puncture_fl", "Flat FL", "Прокол ПЛ", "warn"],
 				["puncture_fr", "Flat FR", "Прокол ПП", "warn"],
@@ -2112,6 +2112,7 @@ func _ensure_faults_panel() -> void:
 		},
 	]
 
+	main.faults_panel.set_meta("fault_sections", [])
 	for sec in sections:
 		var sl := Label.new()
 		RixofUI.bind_loc(sl, str(sec["en"]), str(sec["ru"]))
@@ -2126,6 +2127,7 @@ func _ensure_faults_panel() -> void:
 		grid.add_theme_constant_override("h_separation", 6)
 		grid.add_theme_constant_override("v_separation", 6)
 		content.add_child(grid)
+		(main.faults_panel.get_meta("fault_sections") as Array).append({"key": str(sec["key"]), "label": sl, "grid": grid})
 
 		for spec in sec["items"]:
 			var fid := str(spec[0])
@@ -2181,6 +2183,29 @@ func _refresh_faults_panel() -> void:
 	if main.faults_panel == null or _faults_status_lbl == null or main.sim_node == null:
 		return
 	var t: Dictionary = main.sim_node.get_telemetry_dict()
+	var has_ice := bool(t.get("has_ice_engine", true))
+	var is_diesel := bool(t.get("is_diesel", false))
+	var has_bat := bool(t.get("has_battery", true))
+	var has_hyd := bool(t.get("has_hydraulic_brakes", true))
+	var has_tyres := bool(t.get("has_pneumatic_tyres", true))
+	var is_bike := bool(t.get("is_bike", false))
+
+	for sec in main.faults_panel.get_meta("fault_sections", []):
+		var k := str(sec["key"])
+		var show_sec := true
+		if k == "brakes": show_sec = has_hyd
+		elif k == "battery": show_sec = has_bat
+		elif k == "engine": show_sec = has_ice
+		elif k == "tyres": show_sec = has_tyres
+		(sec["label"] as Control).visible = show_sec
+		(sec["grid"] as Control).visible = show_sec
+	if _faults_btns.has("diesel_runaway"):
+		(_faults_btns["diesel_runaway"] as Control).visible = has_ice and is_diesel
+	if _faults_btns.has("puncture_fr"):
+		(_faults_btns["puncture_fr"] as Control).visible = has_tyres and not is_bike
+	if _faults_btns.has("puncture_rr"):
+		(_faults_btns["puncture_rr"] as Control).visible = has_tyres and not is_bike
+
 	var pa := roundi(float(t.get("brake_circuit_pressure_a", 1.0)) * 100.0)
 	var pb := roundi(float(t.get("brake_circuit_pressure_b", 1.0)) * 100.0)
 	var warp := roundi(float(t.get("max_disc_warp", 0.0)) * 100.0)
@@ -2195,10 +2220,13 @@ func _refresh_faults_panel() -> void:
 	var oil_pct := roundi(float(t.get("oil_level", 1.0)) * 100.0)
 	var oil_run := bool(t.get("diesel_runaway", false))
 	var oil_s := Loc.t("RUNAWAY!", "РАЗНОС!") if oil_run else ("%d%%" % oil_pct)
-	_faults_status_lbl.text = "%s: A %d%% / B %d%% · %s: %s%s\n%s: %s · %s: %d°C · %s: %s" % [
-		Loc.t("Brakes", "Тормоза"), pa, pb,
-		Loc.t("Discs", "Диски"), disc_s, hb_s,
-		Loc.t("Battery", "АКБ"), bat_s,
-		Loc.t("Eng", "ДВС"), roundi(float(t.get("engine_temp_c", 82.0))),
-		Loc.t("Oil", "Масло"), oil_s,
-	]
+	var lines: PackedStringArray = []
+	if has_hyd:
+		lines.append("%s: A %d%% / B %d%% · %s: %s%s" % [Loc.t("Brakes", "Тормоза"), pa, pb, Loc.t("Discs", "Диски"), disc_s, hb_s])
+	if has_ice:
+		lines.append("%s: %s · %s: %d°C · %s: %s" % [Loc.t("Battery", "АКБ"), bat_s, Loc.t("Eng", "ДВС"), roundi(float(t.get("engine_temp_c", 82.0))), Loc.t("Oil", "Масло"), oil_s])
+	elif has_bat:
+		lines.append("%s: %s" % [Loc.t("Traction Battery", "Тяговая АКБ"), bat_s])
+	if lines.is_empty():
+		lines.append(Loc.t("No engine, battery or hydraulic systems", "Нет двигателя, АКБ и гидравлики"))
+	_faults_status_lbl.text = "\n".join(lines)

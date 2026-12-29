@@ -4844,7 +4844,7 @@ Dictionary RoRSimulationNode::get_vehicle_air_suspension()
     }
     a->AnalyzeSuspension();
     const auto& t = a->GetSuspension();
-    const bool hasSprings = a->GetSuspensionSpringCount() > 0;
+    const bool hasSprings = a->SupportsAirSuspension();
     d["enabled"] = t.air && hasSprings;
     d["supported"] = hasSprings;
     d["tank_psi"] = static_cast<double>(a->GetAirTankPsi());
@@ -4964,7 +4964,7 @@ int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     if (!a || !a->HasLightPower()) return 0;
     const bool running = a->ar_engine && a->ar_engine->isRunning();
-    const bool ice = a->ar_engine != nullptr;
+    const bool ice = a->HasIceEngine();
     const int beam = a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0);
     const RoR::TransferCase* tr = a->m_transfer_case.get();
     const bool lamps[] = {
@@ -4980,7 +4980,7 @@ int RoRSimulationNode::get_dash_lamps_for(int actor_idx) const
         a->m_tractioncontrol,
         ice && a->ar_engine_damage > 0.15f,
         ice && (a->ar_oil_pressure_low || !running),
-        ice && (!running || a->ar_battery_dead || a->ar_battery_charge < 0.25f),
+        (ice && !running) || (a->HasBattery() && (a->ar_battery_dead || a->ar_battery_charge < 0.25f)),
         ice && a->ar_engine_temp_c >= 114.0f,
         ice && a->ar_fuel_level < 0.1f,
         (a->GetPanelOpenMask() & 12) != 0,
@@ -7001,8 +7001,9 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["max_scrape"] = static_cast<double>(maxScrape);
     d["clutch"] = get_clutch();
     d["parking_brake"] = is_parking_brake_on();
-    d["blinker_mode"] = get_blinker_mode();
-    d["blinker_phase"] = get_blinker_phase();
+    const bool lightPower = a ? a->HasLightPower() : false;
+    d["blinker_mode"] = lightPower ? get_blinker_mode() : 0;
+    d["blinker_phase"] = lightPower ? get_blinker_phase() : false;
     d["gear"] = get_current_gear();
     d["gear_str"] = get_gear_string();
     d["nodes"] = get_node_count();
@@ -7047,6 +7048,22 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     RoR::VehicleReplay::TireSound tires;
     if (a) tires.Observe(*a);
     d["has_engine"] = has_engine();
+    d["is_electric"] = (a && a->HasElectricMotor());
+    d["is_diesel"] = (a && a->IsDieselEngine());
+    d["has_battery"] = (a && a->HasBattery());
+    d["has_hydraulic_brakes"] = (a && a->HasHydraulicBrakes());
+    d["has_pneumatic_tyres"] = (a && a->HasPneumaticTyres());
+    d["supports_air_suspension"] = (a && a->SupportsAirSuspension());
+    d["has_light_power"] = (a && a->HasLightPower());
+    bool hydMoving = false;
+    if (a)
+    {
+        for (const auto& cp : a->ar_command_pairs)
+            if (a->GetCommandPairMovingDir(cp) != 0) { hydMoving = true; break; }
+    }
+    d["hydraulics_moving"] = hydMoving;
+    d["air_vent"] = a ? static_cast<double>(a->GetAirVentRate()) : 0.0;
+    d["air_comp"] = (a && a->IsAirCompressorOn());
     d["is_coupled"] = m_world.IsActorCoupled(m_world.GetActiveActorIndex());
     {
         bool hasFog = false, hasBeacons = false;
@@ -7054,9 +7071,10 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
             DetectVehicleAuxLights(a, hasFog, hasBeacons);
         d["has_fog_lights"] = hasFog;
         d["has_beacons"] = hasBeacons;
-        d["headlight_mode"] = (a && a->HasIgnitionContact()) ? (a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0)) : 0;
-        d["fog_lights"] = (a && a->HasIgnitionContact() && hasFog && a->ar_fog_lights_on);
-        d["beacons"] = (a && a->HasIgnitionContact() && hasBeacons && a->ar_beacons_on);
+        const bool lPow = a && a->HasLightPower();
+        d["headlight_mode"] = lPow ? (a->ar_headlight_mode > 0 ? a->ar_headlight_mode : (a->ar_headlights_on ? 1 : 0)) : 0;
+        d["fog_lights"] = (lPow && hasFog && a->ar_fog_lights_on);
+        d["beacons"] = (lPow && hasBeacons && a->ar_beacons_on);
     }
     d["wheel_slip"] = tires.slip;
     d["wheel_speed_kmh"] = a ? static_cast<double>(std::fabs(a->ar_wheel_speed) * 3.6f) : 0.0;
@@ -8128,7 +8146,7 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
     sync_step();
     Array out;
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
-    if (!a || !a->HasEngine() || (a->ar_engine && a->ar_engine->isElectric()))
+    if (!a || a->ar_num_nodes <= 0)
         return out;
 
     const auto& cfg = RoR::Actor::s_thermal_cfg;
@@ -8162,24 +8180,30 @@ Array RoRSimulationNode::get_fluid_leaks_for(int actor_idx) const
         out.append(d);
     };
 
-    pushLeak(0, a->GetOilSumpPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_engine_damage, cfg.oil_damage_leak_thresh, a->ar_oil_level, -1.0f);
-    if (a->ar_coolant_level > 0.001f && (a->ar_coolant_leak_flow > 0.005f || a->ar_radiator_damage > cfg.rad_damage_leak_thresh))
+    if (a->HasIceEngine())
     {
-        Ogre::Vector3 radPos;
-        Ogre::Vector3 radDir;
-        a->GetRadiatorLeakSource(radPos, radDir);
-        const float flow = (a->ar_coolant_leak_flow > 0.005f)
-            ? a->ar_coolant_leak_flow
-            : std::clamp((a->ar_radiator_damage - cfg.rad_damage_leak_thresh) / std::max(0.05f, 1.0f - cfg.rad_damage_leak_thresh) * 0.35f, 0.02f, 1.0f);
-        pushLeak(1, radPos, radDir, a->ar_radiator_damage, cfg.rad_damage_leak_thresh, a->ar_coolant_level, flow);
-    }
-    pushLeak(2, a->GetFuelTankPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_fuel_tank_damage, cfg.fuel_damage_leak_thresh, a->ar_fuel_level, -1.0f);
-    for (int c = 0; c < 2; ++c)
-    {
-        if (a->ar_brake_circuit_damage[c] > 0.12f && a->ar_brake_circuit_fluid[c] > 0.01f)
+        pushLeak(0, a->GetOilSumpPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_engine_damage, cfg.oil_damage_leak_thresh, a->ar_oil_level, -1.0f);
+        if (a->ar_coolant_level > 0.001f && (a->ar_coolant_leak_flow > 0.005f || a->ar_radiator_damage > cfg.rad_damage_leak_thresh))
         {
-            const float bFlow = std::clamp(0.18f * a->ar_brake_circuit_damage[c] + 0.82f * a->ar_brake_circuit_damage[c] * a->ar_brake, 0.08f, 1.0f);
-            pushLeak(0, a->GetBrakeLeakPosition(c), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_brake_circuit_damage[c], 0.12f, a->ar_brake_circuit_fluid[c], bFlow);
+            Ogre::Vector3 radPos;
+            Ogre::Vector3 radDir;
+            a->GetRadiatorLeakSource(radPos, radDir);
+            const float flow = (a->ar_coolant_leak_flow > 0.005f)
+                ? a->ar_coolant_leak_flow
+                : std::clamp((a->ar_radiator_damage - cfg.rad_damage_leak_thresh) / std::max(0.05f, 1.0f - cfg.rad_damage_leak_thresh) * 0.35f, 0.02f, 1.0f);
+            pushLeak(1, radPos, radDir, a->ar_radiator_damage, cfg.rad_damage_leak_thresh, a->ar_coolant_level, flow);
+        }
+        pushLeak(2, a->GetFuelTankPosition(), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_fuel_tank_damage, cfg.fuel_damage_leak_thresh, a->ar_fuel_level, -1.0f);
+    }
+    if (a->HasHydraulicBrakes())
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            if (a->ar_brake_circuit_damage[c] > 0.12f && a->ar_brake_circuit_fluid[c] > 0.01f)
+            {
+                const float bFlow = std::clamp(0.18f * a->ar_brake_circuit_damage[c] + 0.82f * a->ar_brake_circuit_damage[c] * a->ar_brake, 0.08f, 1.0f);
+                pushLeak(0, a->GetBrakeLeakPosition(c), Ogre::Vector3(0.0f, -1.0f, 0.0f), a->ar_brake_circuit_damage[c], 0.12f, a->ar_brake_circuit_fluid[c], bFlow);
+            }
         }
     }
     return out;
@@ -8490,7 +8514,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     sync_step();
     Array out;
     const auto* a = m_world.GetActorAt(actor_idx);
-    if (!a || !a->ar_engine || a->ar_num_nodes <= 0) return out;
+    if (!a || !a->HasIceEngine() || a->ar_num_nodes <= 0) return out;
     const bool running = a->ar_engine->isRunning();
     const bool coldCrank = !running && a->ar_engine->isStarterActive() &&
         (a->ar_engine->getColdFactor() > 0.12f || a->ar_engine->getCrankCough() > 0.08f);
@@ -8499,8 +8523,7 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     const double rpm = static_cast<double>(a->ar_engine->getRPM());
     const double maxRpm = std::max(1000.0, static_cast<double>(a->ar_engine->getShiftUpRPM()));
     const double throttle = static_cast<double>(a->ar_engine->getAcc());
-    const char et = a->ar_engine->getEngineType();
-    const bool isDiesel = (et == 't' || et == 'd') || (a->ar_total_mass > 3500.0f) || (maxRpm < 3600.0);
+    const bool isDiesel = a->IsDieselEngine();
     const double engTempC = static_cast<double>(a->ar_engine_temp_c);
     const double ambTempC = static_cast<double>(a->ar_ambient_temp_c);
     const double cough = static_cast<double>(a->ar_engine->getCrankCough());
@@ -8517,6 +8540,8 @@ Array RoRSimulationNode::get_exhaust_emitters_for(int actor_idx) const
     // vehicle-defined `exhausts` section entries and legacy `nodes` 'x'/'y' exhaust flags.
     // Vehicles without any exhaust definition emit zero fake center-bumper smoke!
     const auto emit = [&](const Ogre::Vector3& pos, const Ogre::Vector3& dir) {
+        // Never emit dry exhaust smoke/flames from submerged tailpipes underwater
+        if (a->GetWaterDepthAt(pos) > 0.05f) return;
         Dictionary d;
         d["pos"] = gv(pos);
         d["dir"] = gv(dir);
@@ -9678,8 +9703,9 @@ Dictionary RoRSimulationNode::get_suspension_rig_for(int actor_idx) const
             bool showCal = (!solidAxle && !hasCaliperMesh);
             if (isBike)
             {
-                // Motorcycle rotor sits outboard beside the spoked hub with a compact caliper
-                discR = Ogre::Math::Clamp(w.wh_radius * 0.46f, 0.12f, 0.165f);
+                // Motorcycle / e-scooter rotor sits outboard beside the spoked hub, clamped cleanly inside rim radius
+                const float maxRimDisc = (w.wh_rim_radius > 0.04f) ? (w.wh_rim_radius * 0.82f) : 0.165f;
+                discR = Ogre::Math::Clamp(w.wh_radius * 0.46f, 0.062f, std::min(0.165f, maxRimDisc));
                 discOff = 0.72f;
                 discThick = 0.09f;
                 showCal = true;

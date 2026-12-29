@@ -366,13 +366,36 @@ public:
     bool  HasFrontHeadlightFlares() const;
     /// Rixof mapping of 'u' (custom light) flares onto the light toggles the player actually has.
     UserFlareRole ClassifyUserFlare(size_t flareIdx, bool hasMainF) const;
+    bool  HasIceEngine() const { return ar_engine && !ar_engine->isElectric(); }
+    bool  HasElectricMotor() const { return ar_engine && ar_engine->isElectric(); }
+    bool  HasBattery() const { return ar_engine != nullptr; }
+    bool  IsDieselEngine() const
+    {
+        if (!HasIceEngine() || m_bike.on) return false;
+        const char et = ar_engine->getEngineType();
+        return (et == 't' || et == 'd' || ar_total_mass >= 3500.0f || ar_engine->getShiftUpRPM() < 3600.0f);
+    }
+    bool  HasPneumaticTyres() const
+    {
+        if (ar_num_wheels <= 0) return false;
+        for (int i = 0; i < ar_num_wheels; ++i)
+            if (ar_wheels[i].wh_radius >= 0.12f) return true;
+        return false;
+    }
+    bool  HasHydraulicBrakes() const { return HasPneumaticTyres() && ar_brake_force >= 150.0f; }
+    bool  HasEffectiveParkingBrake() const { return ar_parking_brake && !ar_handbrake_cable_snapped; }
+    bool  SupportsAirSuspension() const
+    {
+        return !m_bike.on && HasPneumaticTyres() && ar_num_wheels >= 4 && !m_susp.springs.empty() && ar_total_mass >= 250.0f;
+    }
     bool  HasLightPower() const
     {
+        if (ar_exploded) return false;
         if (!ar_engine) return ar_trailer_has_power;
         if (!HasIgnitionContact()) return false;
         if (!ar_battery_dead && ar_battery_charge > 0.02f) return true;
-        // Running alternator still powers electrics while the engine spins (unless heavily damaged)
-        return ar_engine->isRunning() && ar_engine_damage < 0.85f;
+        // Running ICE alternator still powers electrics while the engine spins (never on EVs!)
+        return !ar_engine->isElectric() && ar_engine->isRunning() && ar_engine_damage < 0.85f;
     }
     /// Whether the flare's switch is on (before blinking and inertia).
     bool  IsFlareBaseLit(size_t flareIdx, bool hasMainF) const;
@@ -424,7 +447,11 @@ public:
     {
         if (!ar_engine) return;
         if (on)
+        {
+            if (ar_battery_dead || GetBatteryCrankFactor() <= 0.05f || ar_exploded)
+                return;
             ar_engine->startEngine();
+        }
         else
             ar_engine->offStart();
     }
@@ -1275,6 +1302,7 @@ public:
     float                      ar_battery_charge = 1.0f;       // 0..1 state of charge
     float                      ar_battery_health = 1.0f;       // 0..1 cell/terminal health (degraded by water short / front smash)
     bool                       ar_battery_dead = false;        // true = cannot crank starter or power lights with engine off
+    bool                       ar_battery_jump_bypass = false; // allows jump-start even with crushed front bay
     bool                       ar_battery_low_notified = false;
     bool                       ar_battery_dead_notified = false;
     uint8_t                    ar_battery_event = 0;           // 1=low, 2=dead, 3=water short, 4=jump-started

@@ -704,8 +704,10 @@ var tracks_lifetime_idx: int = 1 # 0=30s, 1=60s, 2=3m, 3=INF
 var saved_slowmo_scale: float = 0.50 # Quick slow-mo toggle target (defaults to half-speed 0.5x!)
 var language_code: String = "en" # "en" or "ru" (auto-detected from OS locale on first launch)
 var quick_slowmo_btn: Button = null
-## Top bar "FM": opens / closes the compact radio panel.
+## Top bar "FM": opens / closes the compact radio panel (visible once opened or played in this session).
 var quick_radio_btn: Button = null
+var _radio_session_active: bool = false
+var _last_has_light_power: bool = true
 ## Missions mode (map selector MODE row): AngelScript missions, board, checkpoints.
 const MISSIONS_SCRIPT := preload("res://scripts/main/MissionManager.gd")
 const TRAFFIC_SCRIPT := preload("res://scripts/main/TrafficManager.gd")
@@ -1101,6 +1103,7 @@ func _ready() -> void:
 	radio = RADIO_SCRIPT.new()
 	add_child(radio)
 	radio.setup(self)
+	radio.state_changed.connect(_refresh_quick_radio_btn)
 	siren = SIREN_SCRIPT.new(self)
 	traffic = TRAFFIC_SCRIPT.new()
 	add_child(traffic)
@@ -1353,6 +1356,12 @@ func _ensure_gas_prompt_ui() -> void:
 
 func _update_gas_station_proximity() -> void:
 	if sim_node == null or sim_node.get_vehicle_count() <= 0 or _gas_station_positions.is_empty() or app_state != AppState.PLAYING or photo_mode_active or is_walking or camera_mode == View.FREE or move_vehicle_mode:
+		_at_gas_station = false
+		if _gas_prompt_panel != null:
+			_gas_prompt_panel.visible = false
+		return
+	var td_gas: Dictionary = sim_node.get_telemetry_dict()
+	if not bool(td_gas.get("has_ice_engine", false)):
 		_at_gas_station = false
 		if _gas_prompt_panel != null:
 			_gas_prompt_panel.visible = false
@@ -1895,7 +1904,7 @@ func _is_open_cockpit_actor(ai: int) -> bool:
 		return true
 	if ai < vehicle_slots.size():
 		var dt_str := str(vehicle_slots[ai].get("entry", {}).get("drivetrain", ""))
-		if dt_str == "FREEWHEEL":
+		if dt_str == "FREEWHEEL" or dt_str == "TRAILER":
 			return true
 	return false
 
@@ -1948,9 +1957,24 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	if active_idx < 0 or active_idx >= vehicle_slots.size():
 		return
 	var entry: Dictionary = vehicle_slots[active_idx]["entry"]
+	# Keep catalog selection indices aligned with the active vehicle so Configurator & Garage Saves never save under the wrong car!
+	var act_path := str(entry.get("path", ""))
+	if not act_path.is_empty():
+		var matched := false
+		for vi in range(VEHICLE_CATALOG.size()):
+			var cfgs: Array = VEHICLE_CATALOG[vi].get("configs", [])
+			for ci in range(cfgs.size()):
+				if str(cfgs[ci].get("path", "")) == act_path:
+					selected_vehicle_idx = vi
+					selected_config_idx = ci
+					matched = true
+					break
+			if matched:
+				break
 	_sync_vehicle_reflection_layers()
 	_sandbox_panels.follow_active_car()
 	_refresh_quick_air_btn()
+	_refresh_quick_radio_btn()
 	_probe_force_refresh = true
 	_rebuild_active_mirrors()
 	sim_node.set_steering_sensitivity(steering_sensitivity)
@@ -1997,10 +2021,21 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	_last_puncture_events = int(sim_node.get_telemetry_dict().get("puncture_event_count", 0))
 	_update_status_pill_display()
 	_refresh_settings_labels()
+	_update_touch_controls_visibility()
+	_last_blinker_ui_state = -1
+	_refresh_signals_ui()
+	if commands_panel != null and commands_panel.visible:
+		_rebuild_commands_panel()
 	if couplers_panel != null and couplers_panel.visible:
 		_rebuild_couplers_panel()
 	if dummies_panel != null and dummies_panel.visible:
 		_refresh_dummies_panel()
+	if faults_panel != null and faults_panel.visible:
+		_refresh_faults_panel()
+	if tyres_panel != null and tyres_panel.visible:
+		_refresh_tyres_panel()
+	if vehicle_panel != null and vehicle_panel.visible:
+		_refresh_vehicle_panel()
 	_maybe_auto_open_mechanism_panel()
 
 func _get_config_entry(v_idx: int, c_idx: int) -> Dictionary:
@@ -2255,7 +2290,7 @@ func _remove_active_vehicle() -> bool:
 		vehicle_slots.remove_at(a_idx)
 	if traffic != null:
 		traffic.reindex()
-	_sync_active_vehicle_settings()
+	_sync_active_vehicle_settings(false, true)
 	_update_all_vehicle_visuals()
 	_refresh_menu_context()
 	return true
@@ -2265,7 +2300,7 @@ func _switch_next_vehicle() -> void:
 		return
 	_prepare_vehicle_change()
 	sim_node.switch_next_vehicle()
-	_sync_active_vehicle_settings()
+	_sync_active_vehicle_settings(false, true)
 
 func _apply_overlay_mode() -> void:
 	var cpp_mode: int = 2
@@ -3030,6 +3065,10 @@ func _sync_radial_state() -> void:
 	)
 	var cc_st: Dictionary = sim_node.get_cruise_control_state()
 	var act_lst: Dictionary = sim_node.get_light_state_for(sim_node.get_active_vehicle_index())
+	var act_td: Dictionary = sim_node.get_telemetry_dict()
+	var has_lights_r: bool = bool(act_lst.get("has_main_f", false)) or bool(act_lst.get("has_fog_lights", false)) or bool(act_lst.get("has_beacons", false)) or bool(act_td.get("has_battery", true))
+	var has_pneu_r: bool = bool(act_td.get("has_pneumatic_tyres", true))
+	var can_explode_r: bool = bool(act_td.get("has_ice_engine", false)) or bool(act_td.get("is_electric", false))
 	radial_menu.set_extra_vehicle_features(
 		live_repair_enabled,
 		node_grab_mode,
@@ -3045,7 +3084,10 @@ func _sync_radial_state() -> void:
 		bool(act_lst.get("has_fog_lights", false)),
 		bool(act_lst.get("has_beacons", false)),
 		sim_node.has_custom_particles(),
-		sim_node.are_custom_particles_active()
+		sim_node.are_custom_particles_active(),
+		has_lights_r,
+		has_pneu_r,
+		can_explode_r
 	)
 	var sai_r: int = sim_node.get_active_vehicle_index()
 	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
@@ -3175,6 +3217,8 @@ func _clear_all_touch_inputs() -> void:
 		world_editor._clear_inputs()
 	_release_handbrake()
 	_release_horn()
+	if sim_node != null and sim_node.has_method("set_bike_wheelie"):
+		sim_node.set_bike_wheelie(0.0)
 	_live_repair_holding = false
 	_walk_jump_queued = false
 	_sandbox_panels._release_all_mech_holds()
@@ -3569,16 +3613,28 @@ func _update_touch_controls_visibility() -> void:
 	if btn_steer_right != null: btn_steer_right.visible = show_touch and (steering_mode == 0)
 	if touch_steering_wheel != null: touch_steering_wheel.visible = show_touch and (steering_mode == 1)
 	if tilt_indicator_panel != null: tilt_indicator_panel.visible = show_touch and (steering_mode == 2)
-	right_pad.visible = show_touch
-	if btn_gas != null: btn_gas.visible = show_touch
-	if btn_brake != null: btn_brake.visible = show_touch
-	btn_handbrake.visible = show_touch
+	var editing_hud_t := is_instance_valid(gauge_editor)
+	var act_has_eng := (sim_node == null or sim_node.get_vehicle_count() <= 0 or sim_node.has_engine())
+	var act_has_hyd := act_has_eng
+	var act_has_pb := true
+	if sim_node != null and sim_node.get_vehicle_count() > 0:
+		var td_tc: Dictionary = sim_node.get_telemetry_dict()
+		act_has_hyd = bool(td_tc.get("has_hydraulic_brakes", act_has_eng))
+		var ai_tc: int = sim_node.get_active_vehicle_index()
+		if ai_tc >= 0 and ai_tc < vehicle_slots.size() and str(vehicle_slots[ai_tc].get("entry", {}).get("drivetrain", "")) == "FREEWHEEL":
+			act_has_pb = act_has_hyd
+	right_pad.visible = show_touch and (editing_hud_t or act_has_eng or act_has_hyd or act_has_pb)
+	if btn_gas != null: btn_gas.visible = show_touch and (editing_hud_t or act_has_eng)
+	if btn_brake != null: btn_brake.visible = show_touch and (editing_hud_t or act_has_hyd)
+	btn_handbrake.visible = show_touch and (editing_hud_t or act_has_pb)
 	if btn_wheelie != null:
 		_refresh_wheelie_allowed()
-		btn_wheelie.visible = show_touch and (_wheelie_cache_allowed or is_instance_valid(gauge_editor))
-	manual_gears_box.visible = show_touch and (gearbox_mode > 0)
-	btn_clutch.visible = show_touch and (gearbox_mode == 2)
-	btn_reverse.visible = show_touch and (gearbox_mode == 0)
+		btn_wheelie.visible = show_touch and (_wheelie_cache_allowed or editing_hud_t)
+	manual_gears_box.visible = show_touch and (gearbox_mode > 0) and (editing_hud_t or act_has_eng)
+	btn_clutch.visible = show_touch and (gearbox_mode == 2) and (editing_hud_t or act_has_eng)
+	btn_reverse.visible = show_touch and (gearbox_mode == 0) and (editing_hud_t or act_has_eng)
+	_refresh_quick_radio_btn()
+	_refresh_quick_air_btn()
 	_update_gauge_cluster_visibility()
 	_update_status_pill_display()
 	if freecam_overlay != null:
@@ -3899,11 +3955,13 @@ func _on_garage_saves_changed() -> void:
 		_refresh_selector_highlights()
 
 func toggle_radio_panel() -> void:
+	_radio_session_active = true
 	if radio_panel == null and hud_root != null:
 		radio_panel = RADIO_PANEL_SCRIPT.new()
 		radio_panel.setup(self, radio)
 		hud_root.add_child(radio_panel)
 		radio_panel.visibility_changed.connect(_refresh_quick_radio_btn)
+	_refresh_quick_radio_btn()
 	if radio_panel == null:
 		return
 	if radio_panel.visible:
@@ -4003,8 +4061,15 @@ func _refresh_quick_traffic_btn() -> void:
 		_style_topbar_btn(quick_traffic_btn, on, false)
 
 func _refresh_quick_radio_btn() -> void:
+	if radio != null and radio.is_playing():
+		_radio_session_active = true
 	if quick_radio_btn != null:
-		_style_topbar_btn(quick_radio_btn, radio_panel != null and radio_panel.visible, false)
+		var want_vis := _radio_session_active and app_state == AppState.PLAYING and not photo_mode_active
+		if quick_radio_btn.visible != want_vis:
+			quick_radio_btn.visible = want_vis
+			_rebuild_topbar_separators()
+		var on: bool = (radio_panel != null and radio_panel.visible) or (radio != null and radio.is_playing())
+		_style_topbar_btn(quick_radio_btn, on, false)
 
 func _ensure_tyres_panel() -> void:
 	_sandbox_panels._ensure_tyres_panel()
@@ -4121,12 +4186,14 @@ func _refresh_vehicle_panel() -> void:
 	if not sim_node.has_engine():
 		if _veh_refuel_box != null:
 			_veh_refuel_box.visible = false
-		lbl_power_status.text = "TRAILER  •  NO ENGINE"
+		var cur_ai := sim_node.get_active_vehicle_index()
+		var is_freewheel := (cur_ai >= 0 and cur_ai < vehicle_slots.size() and str(vehicle_slots[cur_ai].get("entry", {}).get("drivetrain", "")) == "FREEWHEEL")
+		lbl_power_status.text = Loc.t("FREEWHEEL  •  NO ENGINE", "БЕЗ ДВИГАТЕЛЯ") if is_freewheel else Loc.t("TRAILER  •  NO ENGINE", "ПРИЦЕП  •  БЕЗ ДВИГАТЕЛЯ")
 		lbl_power_status.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
 		btn_power_toggle.text = "N/A"
 		btn_power_toggle.disabled = true
 		_style_button(btn_power_toggle, Color(0.12, 0.14, 0.18, 0.75), Color(0.12, 0.14, 0.18, 0.75), 6, 8, 4)
-		lbl_engine_status.text = "ENGINE: NONE (TOWED)"
+		lbl_engine_status.text = Loc.t("ENGINE: NONE (COASTING)", "ДВИГАТЕЛЬ: ОТСУТСТВУЕТ") if is_freewheel else Loc.t("ENGINE: NONE (TOWED)", "ДВИГАТЕЛЬ: НЕТ (ПРИЦЕП)")
 		lbl_engine_status.add_theme_color_override("font_color", Color(0.54, 0.60, 0.68))
 		btn_engine_toggle.text = "N/A"
 		btn_engine_toggle.disabled = true
@@ -4167,39 +4234,40 @@ func _refresh_vehicle_panel() -> void:
 		btn_engine_toggle.disabled = false
 		_style_button(btn_engine_toggle, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 8, 4)
 	if _veh_refuel_box != null:
-		_veh_refuel_box.visible = true
 		var td := sim_node.get_telemetry_dict()
-		var fpct := clampf(float(td.get("fuel_level", 1.0)) * 100.0, 0.0, 100.0)
-		var station_tag := ("  •  АЗС" if language_code == "ru" else "  •  GAS STATION") if _at_gas_station else ""
-		_veh_fuel_lbl.text = ("%s: %d%%%s" % ["ТОПЛИВО / ЗАПРАВИТЬ" if language_code == "ru" else "FUEL / REFUEL", int(round(fpct)), station_tag])
-		_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24) if (_at_gas_station or fpct < 18.0) else Color(0.88, 0.92, 0.98))
-		_veh_fuel_bar.value = fpct
-		if _veh_temp_lbl != null:
-			var bt := roundi(float(td.get("engine_temp_c", 82.0)))
-			var at := roundi(float(td.get("ambient_temp_c", weather.now_temp_c)))
-			var is_ice := bool(td.get("has_ice_engine", true))
-			_veh_temp_lbl.visible = is_ice
-			if _veh_cool_btn != null:
-				_veh_cool_btn.visible = is_ice
-				_veh_cool_btn.text = Loc.t("COOL ENGINE", "ОСТУДИТЬ")
-			if is_ice:
+		var is_ice := bool(td.get("has_ice_engine", true))
+		_veh_refuel_box.visible = is_ice
+		if is_ice:
+			var fpct := clampf(float(td.get("fuel_level", 1.0)) * 100.0, 0.0, 100.0)
+			var station_tag := ("  •  АЗС" if language_code == "ru" else "  •  GAS STATION") if _at_gas_station else ""
+			_veh_fuel_lbl.text = ("%s: %d%%%s" % ["ТОПЛИВО / ЗАПРАВИТЬ" if language_code == "ru" else "FUEL / REFUEL", int(round(fpct)), station_tag])
+			_veh_fuel_lbl.add_theme_color_override("font_color", Color(0.98, 0.56, 0.24) if (_at_gas_station or fpct < 18.0) else Color(0.88, 0.92, 0.98))
+			_veh_fuel_bar.value = fpct
+			if _veh_temp_lbl != null:
+				var bt := roundi(float(td.get("engine_temp_c", 82.0)))
+				var at := roundi(float(td.get("ambient_temp_c", weather.now_temp_c)))
+				_veh_temp_lbl.visible = true
+				if _veh_cool_btn != null:
+					_veh_cool_btn.visible = true
+					_veh_cool_btn.text = Loc.t("COOL ENGINE", "ОСТУДИТЬ")
 				_veh_temp_lbl.text = (Loc.t("BLOCK: %+d°C  •  AIR: %+d°C", "БЛОК: %+d°C  •  ВОЗДУХ: %+d°C")) % [bt, at]
 				_veh_temp_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0) if bt <= 0 else RixofUI.COL_TEXT_MUTED)
 	if vehicle_panel != null:
 		Loc.apply_tree(vehicle_panel)
 
 func _refresh_signals_ui() -> void:
-	var bm := sim_node.get_blinker_mode()
-	var ph := sim_node.get_blinker_phase()
-	var lst: Dictionary = sim_node.get_light_state_for(sim_node.get_active_vehicle_index())
-	var hl_m := sim_node.get_headlight_mode()
+	var sai := sim_node.get_active_vehicle_index()
+	var lst: Dictionary = sim_node.get_light_state_for(sai)
+	var has_pwr := bool(lst.get("has_power", true))
+	var bm := int(lst.get("blinker_mode", 0)) if has_pwr else 0
+	var ph := bool(lst.get("blinker_phase", false)) if has_pwr else false
+	var hl_m := int(lst.get("headlight_mode", 0)) if has_pwr else 0
 	var has_fog := bool(lst.get("has_fog_lights", false))
 	var has_bcn := bool(lst.get("has_beacons", false))
-	var fog_on := has_fog and sim_node.get_fog_lights_on()
-	var bcn_on := has_bcn and sim_node.get_beacons_on()
-	var sai := sim_node.get_active_vehicle_index()
+	var fog_on := has_pwr and has_fog and bool(lst.get("fog_lights", false))
+	var bcn_on := has_pwr and has_bcn and bool(lst.get("beacons", false))
 	var has_srn: bool = siren != null and siren.has_siren(sai)
-	var srn_on: bool = has_srn and siren.is_on(sai)
+	var srn_on: bool = has_pwr and has_srn and siren.is_on(sai)
 	var glass: Dictionary = wipers.state(sai)
 	var wipe := int(glass.get("mode", 0)) if wipers.has_wipers(sai) else -1
 	var washing := int(float(glass.get("spray", 0.0)) > 0.05) if wipers.has_washer(sai) else -1
@@ -4275,17 +4343,26 @@ func wash_windscreen(seconds: float) -> void:
 
 
 func _glass_has_power() -> bool:
-	if sim_node.has_ignition_contact() or not sim_node.has_engine():
+	if not sim_node.has_engine():
 		return true
-	_show_hud_toast(Loc.t("TURN ON THE IGNITION FIRST", "СНАЧАЛА ВКЛЮЧИТЕ ЗАЖИГАНИЕ"), 1.4)
+	var td_gp: Dictionary = sim_node.get_telemetry_dict()
+	if bool(td_gp.get("has_light_power", false)):
+		return true
+	if bool(td_gp.get("battery_dead", false)):
+		_show_hud_toast(Loc.t("BATTERY DEAD — NO POWER", "АККУМУЛЯТОР РАЗРЯЖЕН — НЕТ ПИТАНИЯ"), 1.6)
+	else:
+		_show_hud_toast(Loc.t("TURN ON THE IGNITION FIRST", "СНАЧАЛА ВКЛЮЧИТЕ ЗАЖИГАНИЕ"), 1.4)
 	return false
 
 
 func _reset_active_vehicle() -> void:
 	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
+	var rst_ai := sim_node.get_active_vehicle_index()
+	if _glass != null and rst_ai >= 0 and rst_ai < vehicle_slots.size():
+		_glass.clear_frost_for(vehicle_slots[rst_ai])
 	if bulk_cargo != null:
-		bulk_cargo.refill_actor(sim_node.get_active_vehicle_index())
+		bulk_cargo.refill_actor(rst_ai)
 	smoothed_cam_target = sim_node.get_orbit_center()
 	orbit_velocity = Vector3.ZERO
 	if camera_mode == View.ORBIT:
@@ -4893,6 +4970,8 @@ func _enter_freecam() -> void:
 	sim_node.set_throttle(0.0)
 	sim_node.set_brake(0.0)
 	sim_node.set_steering(0.0)
+	if sim_node.has_method("set_bike_wheelie"):
+		sim_node.set_bike_wheelie(0.0)
 	_update_touch_controls_visibility()
 	_refresh_settings_labels()
 	_show_hud_toast("FREE CAM  •  Radial Menu: Move / Spawn / Set Spawn")
@@ -6344,7 +6423,7 @@ func _input(event: InputEvent) -> void:
 					_live_repair_holding = true
 				else:
 					_show_hud_toast("Live Repair is OFF (enable in Settings -> Gameplay)")
-			elif ke.keycode == KEY_V:
+			elif ke.keycode == KEY_V and sim_node.has_engine():
 				_handle_gamepad_ignition_button()
 			elif ke.keycode in [KEY_COMMA, KEY_PERIOD, KEY_SLASH]:
 				sim_node.toggle_blinker_mode([KEY_COMMA, KEY_PERIOD, KEY_SLASH].find(ke.keycode) + 1)
@@ -6354,16 +6433,16 @@ func _input(event: InputEvent) -> void:
 					wash_windscreen(1.6)
 				else:
 					switch_wipers()
-			elif ke.keycode == KEY_Q and not move_vehicle_mode and camera_mode != View.FREE:
+			elif ke.keycode == KEY_Q and not move_vehicle_mode and camera_mode != View.FREE and sim_node.has_engine():
 				btn_gearbox_mode.pressed.emit()
-			elif gearbox_mode == 0 and camera_mode != View.FREE and not move_vehicle_mode and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
+			elif gearbox_mode == 0 and camera_mode != View.FREE and not move_vehicle_mode and sim_node.has_engine() and (ke.keycode == KEY_B or ke.keycode == KEY_Z):
 				is_reverse_engaged = !is_reverse_engaged
 				sim_node.set_reverse(is_reverse_engaged)
 				_show_hud_toast("REVERSE GEAR (R)" if is_reverse_engaged else "DRIVE GEAR (D)", 1.1)
-			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_X:
+			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and sim_node.has_engine() and ke.keycode == KEY_X:
 				sim_node.shift_up()
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
-			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and ke.keycode == KEY_Z:
+			elif gearbox_mode > 0 and camera_mode != View.FREE and not move_vehicle_mode and sim_node.has_engine() and ke.keycode == KEY_Z:
 				sim_node.shift_down()
 				is_reverse_engaged = (sim_node.get_current_gear() < 0)
 	elif event is InputEventScreenDrag:
@@ -7306,12 +7385,15 @@ func _process(delta: float) -> void:
 			var oil_low := bool(t.get("oil_pressure_low", false))
 			var eng_szd := bool(t.get("engine_seized", false))
 			var is_ice := bool(t.get("has_ice_engine", true))
+			var has_eng_v := bool(t.get("has_engine", true))
+			var has_batt_v := bool(t.get("has_battery", true))
+			_last_has_light_power = bool(t.get("has_light_power", true))
 			gauge_cluster.set_indicators(brake_on, signals, hl_mode, fog_on, bcn_on)
-			gauge_cluster.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice, batt_chg, batt_v, batt_dead)
+			gauge_cluster.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice, batt_chg, batt_v, batt_dead, has_eng_v, has_batt_v, _last_has_light_power)
 			gauge_cluster.set_values(spd, rpm, gear)
 			if dash_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 				dash_gauges.set_indicators(brake_on, signals, hl_mode, fog_on, bcn_on)
-				dash_gauges.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice, batt_chg, batt_v, batt_dead)
+				dash_gauges.set_engine_vitals(eng_temp, fuel_lvl, oil_low, eng_szd, is_ice, batt_chg, batt_v, batt_dead, has_eng_v, has_batt_v, _last_has_light_power)
 				dash_gauges.set_values(spd, rpm, gear)
 		# Drain physical fuel-tank explosion events (local + multiplayer) & engine seizure audio
 		var exp_evts: Array = sim_node.drain_explosion_events()
@@ -7395,7 +7477,9 @@ func _process(delta: float) -> void:
 		vehicle_audio.update_acoustics(closed_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
 		if radio != null and radio.has_tracks():
 			var radio_door := open_door_frac if closed_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
-			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door, open_cockpit)
+			var radio_pwr := (not bool(t.get("exploded", false))) and (bool(t.get("has_light_power", true)) or not bool(t.get("has_battery", true)))
+			var sub_ratio := float(t.get("submerged_ratio", 0.0))
+			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door, open_cockpit, radio_pwr, sub_ratio)
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:
@@ -8352,8 +8436,11 @@ func open_configurator() -> void:
 				parts.append(mi.name)
 
 	var tune: Dictionary = sim_node.get_vehicle_tuning()
+	var td_cfg: Dictionary = sim_node.get_telemetry_dict()
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
 	tune["is_bike"] = sim_node.is_bike_for(ai)
+	tune["has_engine"] = bool(td_cfg.get("has_engine", sim_node.has_engine()))
+	tune["has_pneumatic_tyres"] = bool(td_cfg.get("has_pneumatic_tyres", true))
 	if tune.get("handling") is Dictionary:
 		var h_copy: Dictionary = (tune["handling"] as Dictionary).duplicate()
 		h_copy["ev_wheelie"] = bool(vehicle_slots[ai].get("ev_wheelie", false))
@@ -8426,8 +8513,9 @@ func enter_walk_mode() -> void:
 	signals_dropdown.visible = false
 	vehicle_panel.visible = false
 	commands_panel.visible = false
-	if couplers_panel != null:
-		couplers_panel.visible = false
+	for wp in [couplers_panel, tyres_panel, faults_panel, air_panel, radio_panel, dummies_panel, weather_panel, ai_panel]:
+		if wp != null:
+			wp.visible = false
 	if _gas_prompt_panel != null:
 		_gas_prompt_panel.visible = false
 	map_places.hide_prompt()
@@ -8473,6 +8561,8 @@ func enter_walk_mode() -> void:
 	sim_node.set_throttle(0.0)
 	sim_node.set_brake(0.0)
 	sim_node.set_steering(0.0)
+	if sim_node.has_method("set_bike_wheelie"):
+		sim_node.set_bike_wheelie(0.0)
 	_update_touch_controls_visibility()
 	for it in radial_menu.driving_items:
 		if str(it.get("id", "")) == "walk_mode":
@@ -8497,7 +8587,7 @@ func exit_walk_mode(target_actor_idx: int = -1) -> void:
 	if chosen >= 0 and chosen < sim_node.get_vehicle_count() and not sim_node.is_actor_networked(chosen):
 		if chosen != sim_node.get_active_vehicle_index():
 			sim_node.set_active_vehicle(chosen)
-			_sync_active_vehicle_settings()
+			_sync_active_vehicle_settings(false, true)
 	var enter_ai: int = sim_node.get_active_vehicle_index()
 	for st in sim_node.get_dummy_states():
 		if not (st is Dictionary):

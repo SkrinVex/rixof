@@ -135,8 +135,9 @@ func tick() -> void:
 		if node == null:
 			continue
 		if i == active:
+			var lpow: bool = bool(main.get("_last_has_light_power")) if main.get("_last_has_light_power") != null else main.sim_node.has_ignition_contact()
 			node.show_values(main.sim_node.get_speed_kmh(), main.sim_node.get_engine_rpm(), main.sim_node.get_engine_redline_rpm(),
-				main.sim_node.get_current_gear(), main.sim_node.has_ignition_contact())
+				main.sim_node.get_current_gear(), lpow)
 		else:
 			node.show_values(0.0, 0.0, 1.0, 0, false)
 
@@ -152,6 +153,8 @@ func show_replay(frame: Dictionary) -> void:
 
 func available() -> bool:
 	var actor: int = main.sim_node.get_active_vehicle_index()
+	if main.has_method("_is_open_cockpit_actor") and main._is_open_cockpit_actor(actor):
+		return false
 	return main.sim_node.has_flexbodies_for(actor) and main.sim_node.get_cabin_mount_for(actor, Vector3.ZERO).valid
 
 

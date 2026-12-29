@@ -1100,6 +1100,7 @@ bool RoRWorld::SetActiveActor(int idx)
         GetActor()->SetThrottle(0.0f);
         GetActor()->SetSteering(0.0f);
         GetActor()->SetBrake(0.0f);
+        GetActor()->SetBikeWheelie(0.0f);
     }
     m_active_actor_idx = idx;
     m_actors[idx]->WakeParked();
@@ -1606,7 +1607,7 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
             tr.ar_blinker_phase = poweredTruck->ar_blinker_phase;
             tr.ar_blinker_timer = poweredTruck->ar_blinker_timer;
             tr.ar_blinker_half_period = poweredTruck->ar_blinker_half_period;
-            tr.ar_trailer_has_power = poweredTruck->HasIgnitionContact();
+            tr.ar_trailer_has_power = poweredTruck->HasLightPower();
             tr.ar_trailer_reverse_light = (poweredTruck->ar_engine && poweredTruck->ar_engine->getGear() < 0);
 
             // Auto-retract trailer landing gear / support legs smoothly while coupled to a truck so legs never drag on the road!
@@ -3607,7 +3608,7 @@ void RoRWorld::RunSubsteps(int numSteps)
         air.under = m_has_water && m_water_line > box.getMaximum().y - 0.3f;
         // The switch of a remote driver is not sent: theirs do what the weather asks for.
         if (a->IsNetworked()) a->ar_windscreen->SetMode(fits);
-        a->ar_windscreen->Step(*a, air, a->HasIgnitionContact() || a->IsNetworked(), batchTime);
+        a->ar_windscreen->Step(*a, air, a->HasLightPower() || a->IsNetworked(), batchTime);
     }
 
     if (batchTime > 0.f)

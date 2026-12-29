@@ -527,9 +527,14 @@ func update_effects(sim_node: RoRSimulationNode, delta: float) -> void:
 						if _aux_quality >= 2:
 							_spawn_exhaust_puff(e_pos + e_dir * 0.22, r_vel * 0.72 + Vector3(0.0, 1.2, 0.0), 0.84, max_smoke, Color(0.025, 0.025, 0.032, 1.0), true)
 						if exh_flame > 0.12:
-							_spawn_flame_puff(e_pos + e_dir * 0.06, e_dir * (3.8 + exh_flame * 3.5), clampf(0.55 + exh_flame * 0.45, 0.5, 1.0), 0.46 + exh_flame * 0.38)
+							# Focused, directional pressurized diesel exhaust flame jet anchored FLUSH at the pipe mouth along e_dir!
+							var car_v: Vector3 = sim_node.get_vehicle_velocity() if ai == sim_node.get_active_vehicle_index() else Vector3.ZERO
+							_spawn_flame_puff(e_pos - e_dir * 0.04, car_v, clampf(0.62 + exh_flame * 0.35, 0.58, 0.96), 0.62 + exh_flame * 0.42, e_dir)
 							if _aux_quality >= 2 and randf() < 0.65:
-								_spawn_flame_puff(e_pos + e_dir * 0.18, e_dir * (4.6 + exh_flame * 4.2), clampf(0.45 + exh_flame * 0.45, 0.4, 0.95), 0.32 + exh_flame * 0.28)
+								_spawn_flame_puff(e_pos + e_dir * 0.04, car_v, clampf(0.46 + exh_flame * 0.36, 0.42, 0.84), 0.42 + exh_flame * 0.32, e_dir)
+							if randf() < (0.35 + exh_flame * 0.40):
+								var sp_v := car_v + e_dir * randf_range(5.5, 11.0) + Vector3(randf_range(-1.4, 1.4), randf_range(-1.0, 1.4), randf_range(-1.4, 1.4))
+								_spawn_spark(e_pos + e_dir * 0.08, sp_v, 0.85)
 						continue
 					# Blown head gasket: thick white steam plume pouring out of tailpipe while coolant remains!
 					if head_gasket > 0.18 and coolant_lvl > 0.02:
@@ -1344,17 +1349,20 @@ func _update_coolant_drops(delta: float) -> void:
 	if _coolant_inst:
 		_coolant_inst.visible = (cnt > 0)
 
-func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mul: float = 1.0) -> void:
-	var jitter := Vector3(randf_range(-0.34, 0.34), randf_range(-0.02, 0.18), randf_range(-0.34, 0.34)) * size_mul
+func _spawn_flame_puff(pos: Vector3, car_vel: Vector3, intensity: float, size_mul: float = 1.0, jet_dir: Vector3 = Vector3.ZERO) -> void:
+	var is_jet := jet_dir.length_squared() > 0.01
+	var j_axis := jet_dir.normalized() if is_jet else Vector3.ZERO
+	var jitter := (Vector3(randf_range(-0.04, 0.04), randf_range(-0.04, 0.04), randf_range(-0.04, 0.04)) * size_mul) if is_jet else (Vector3(randf_range(-0.34, 0.34), randf_range(-0.02, 0.18), randf_range(-0.34, 0.34)) * size_mul)
 	var fl := {
 		"pos": pos + jitter,
-		"vel": car_vel * 0.18 + Vector3(randf_range(-0.32, 0.32), randf_range(0.65, 1.45), randf_range(-0.32, 0.32)) * size_mul,
-		"size": randf_range(0.85, 1.35) * (0.80 + intensity * 0.45) * size_mul,
-		"grow": randf_range(0.45, 0.95) * size_mul,
+		"vel": (car_vel * 0.92 + j_axis * randf_range(0.30, 0.95)) if is_jet else (car_vel * 0.18 + Vector3(randf_range(-0.32, 0.32), randf_range(0.65, 1.45), randf_range(-0.32, 0.32)) * size_mul),
+		"dir": j_axis,
+		"size": (randf_range(0.82, 1.18) * (0.82 + intensity * 0.42) * size_mul) if is_jet else (randf_range(0.85, 1.35) * (0.80 + intensity * 0.45) * size_mul),
+		"grow": (randf_range(0.45, 0.85) * size_mul) if is_jet else (randf_range(0.45, 0.95) * size_mul),
 		"phase": randf(),
 		"age": 0.0,
-		"max_age": randf_range(0.36, 0.62) * (0.85 + 0.25 * size_mul),
-		"alpha": clampf(0.80 + intensity * 0.20, 0.72, 1.0),
+		"max_age": randf_range(0.09, 0.15) if is_jet else (randf_range(0.36, 0.62) * (0.85 + 0.25 * size_mul)),
+		"alpha": clampf(0.62 + intensity * 0.22, 0.56, 0.86) if is_jet else clampf(0.80 + intensity * 0.20, 0.72, 1.0),
 	}
 	if _emitting_burst:
 		_burst.flames.append(fl)
@@ -1620,9 +1628,13 @@ func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> vo
 			_flames.remove_at(i)
 		else:
 			var vel: Vector3 = fl["vel"]
-			vel.y += 1.8 * dt
-			vel.x *= maxf(0.0, 1.0 - dt * 2.4)
-			vel.z *= maxf(0.0, 1.0 - dt * 2.4)
+			var jdir: Vector3 = fl.get("dir", Vector3.ZERO)
+			if jdir.length_squared() > 0.01:
+				vel *= maxf(0.0, 1.0 - dt * 4.5)
+			else:
+				vel.y += 1.8 * dt
+				vel.x *= maxf(0.0, 1.0 - dt * 2.4)
+				vel.z *= maxf(0.0, 1.0 - dt * 2.4)
 			fl["vel"] = vel
 			fl["pos"] = (fl["pos"] as Vector3) + vel * dt
 			fl["size"] = float(fl["size"]) + float(fl["grow"]) * dt
@@ -1637,19 +1649,40 @@ func _update_flames(delta: float, max_fire_int: float, light_pos: Vector3) -> vo
 		var fl: Dictionary = _flames[k]
 		var t: float = clampf(float(fl["age"]) / float(fl["max_age"]), 0.0, 1.0)
 		var fpos: Vector3 = fl["pos"]
-		# Upright Y-axis cylindrical billboard so flame tongues ALWAYS rise vertically toward the sky!
-		var to_cam := Vector3(cam_pos.x - fpos.x, 0.0, cam_pos.z - fpos.z)
-		if to_cam.length_squared() < 1e-4:
-			to_cam = Vector3.BACK
-		else:
-			to_cam = to_cam.normalized()
-		var right := Vector3.UP.cross(to_cam).normalized()
+		var jdir: Vector3 = fl.get("dir", Vector3.ZERO)
+		var is_jet := jdir.length_squared() > 0.01
 		var sz: float = float(fl["size"])
-		var basis := Basis(right * (sz * 0.82), Vector3.UP * (sz * 1.38), to_cam * sz)
+		var basis: Basis
+		var draw_pos := fpos
+		if is_jet:
+			# Directional cylindrical billboard strictly aligned with exhaust pipe axis jdir (even upside-down/sideways!)
+			var axis := jdir.normalized()
+			var to_cam := cam_pos - fpos
+			var perp := to_cam - axis * to_cam.dot(axis)
+			if perp.length_squared() < 1e-4:
+				perp = axis.cross(Vector3.UP)
+				if perp.length_squared() < 1e-4:
+					perp = axis.cross(Vector3.RIGHT)
+			perp = perp.normalized()
+			var right := axis.cross(perp).normalized()
+			var jet_len := sz * 1.48
+			var jet_w := sz * 0.58
+			basis = Basis(right * jet_w, axis * jet_len, perp * sz)
+			# Anchor jet flame base flush inside the exhaust pipe rim so it shoots seamlessly OUT of the pipe!
+			draw_pos = fpos + axis * (jet_len * 0.44)
+		else:
+			# Upright Y-axis cylindrical billboard so bonfire flame tongues rise vertically toward the sky!
+			var to_cam := Vector3(cam_pos.x - fpos.x, 0.0, cam_pos.z - fpos.z)
+			if to_cam.length_squared() < 1e-4:
+				to_cam = Vector3.BACK
+			else:
+				to_cam = to_cam.normalized()
+			var right := Vector3.UP.cross(to_cam).normalized()
+			basis = Basis(right * (sz * 0.82), Vector3.UP * (sz * 1.38), to_cam * sz)
 		var fade := clampf(t / 0.14, 0.0, 1.0) * pow(1.0 - t, 1.15)
-		_flame_batch.set_instance_transform(k, Transform3D(basis, fpos))
+		_flame_batch.set_instance_transform(k, Transform3D(basis, draw_pos))
 		_flame_batch.set_instance_color(k, Color(1.0, 1.0, 1.0, float(fl["alpha"]) * fade))
-		_flame_batch.set_instance_custom_data(k, Color(float(fl.get("phase", 0.0)), t, 0.0, 0.0))
+		_flame_batch.set_instance_custom_data(k, Color(float(fl.get("phase", 0.0)), t, 1.0 if is_jet else 0.0, 0.0))
 	_flame_batch.visible_instance_count = cnt
 	if _flame_inst:
 		_flame_inst.visible = (cnt > 0)

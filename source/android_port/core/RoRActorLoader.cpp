@@ -4230,6 +4230,8 @@ bool Actor::LoadFromTruckText(
     CalculateAveragePosition();
     UpdateBoundingBoxes();
     InitEngineBayDamageZones();
+    if (!HasIceEngine())
+        ar_engine_temp_c = ar_ambient_temp_c;
 
     // Finalize command pairs: detect contraction-from-rest (e.g. folding doors 0.05..1.0) &
     // generically infer human-readable labels for unnamed command pairs from connected props/slidenodes!

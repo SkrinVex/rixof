@@ -542,6 +542,11 @@ class DrivetrainWidget extends WidgetBase:
 	var _oil_low: bool = false
 	var _cold_oil: float = 0.0
 	var _runaway: bool = false
+	var _has_ice: bool = true
+	var _has_bat: bool = true
+	var _has_hyd: bool = true
+	var _bat_charge: float = 1.0
+	var _bat_dead: bool = false
 	var _hash: int = -1
 
 	func _ready() -> void:
@@ -561,9 +566,15 @@ class DrivetrainWidget extends WidgetBase:
 		var olow := bool(t.get("oil_pressure_low", false))
 		var coil := float(t.get("cold_oil_viscosity", 0.0))
 		var run := bool(t.get("diesel_runaway", false))
+		var hice := bool(t.get("has_ice_engine", true))
+		var hbat := bool(t.get("has_battery", true))
+		var hhyd := bool(t.get("has_hydraulic_brakes", true))
+		var bc := float(t.get("battery_charge", 1.0))
+		var bdead := bool(t.get("battery_dead", false))
 		var h := int(round(ct * 0.5)) * 997 + int(round(cg * 50.0)) * 131 + int(round(cw * 20.0)) * 31
 		h = h * 17 + int(round(cwet * 10.0)) * 7 + int(round(csl * 10.0)) * 3 + int(round(bp * 50.0)) * 11 + int(round(bd * 10.0)) * 5 + int(round(et * 0.5)) + int(round(at))
 		h = h * 31 + int(round(ol * 40.0)) * 13 + (1 if olow else 0) * 7 + int(round(coil * 10.0)) * 3 + (1 if run else 0) * 29
+		h = h * 19 + (1 if hice else 0) * 3 + (1 if hbat else 0) * 5 + (1 if hhyd else 0) * 7 + int(round(bc * 50.0)) + (1 if bdead else 0) * 41
 		_clutch_temp = ct
 		_clutch_grip = cg
 		_clutch_wear = cw
@@ -577,6 +588,11 @@ class DrivetrainWidget extends WidgetBase:
 		_oil_low = olow
 		_cold_oil = coil
 		_runaway = run
+		_has_ice = hice
+		_has_bat = hbat
+		_has_hyd = hhyd
+		_bat_charge = bc
+		_bat_dead = bdead
 		if h != _hash:
 			_hash = h
 			queue_redraw()
@@ -586,28 +602,32 @@ class DrivetrainWidget extends WidgetBase:
 		var mono_b := RixofUI.mono_bold_font()
 		draw_card_bg(self, size, 0.90)
 
-		draw_string(ui_f, Vector2(11, 18), Loc.t("Drivetrain", "Трансмиссия"), HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
+		var title_s := Loc.t("Drivetrain", "Трансмиссия") if _has_ice else (Loc.t("EV Power", "Электропривод") if _has_bat else Loc.t("Chassis", "Шасси"))
+		draw_string(ui_f, Vector2(11, 18), title_s, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, 10, RixofUI.COL_TEXT_MUTED)
 		var st_txt := ""
 		var st_col := RixofUI.COL_ACCENT
-		if _runaway:
+		if _has_ice and _runaway:
 			st_txt = Loc.t("RUNAWAY!", "РАЗНОС!")
 			st_col = RixofUI.COL_RED
-		elif _oil_low:
+		elif _has_bat and _bat_dead:
+			st_txt = Loc.t("DEAD", "0V!")
+			st_col = RixofUI.COL_RED
+		elif _has_ice and _oil_low:
 			st_txt = Loc.t("LOW OIL", "МАСЛО!")
 			st_col = RixofUI.COL_RED
-		elif _clutch_temp >= 255.0:
+		elif _has_ice and _clutch_temp >= 255.0:
 			st_txt = Loc.t("Hot", "Перегрев")
 			st_col = RixofUI.COL_RED if _clutch_temp >= 330.0 else RixofUI.COL_ACCENT
-		elif _cold_oil >= 0.45:
+		elif _has_ice and _cold_oil >= 0.45:
 			st_txt = Loc.t("Cold oil", "Густ. м.")
 			st_col = Color(0.46, 0.78, 1.0)
-		elif _clutch_wet >= 0.25:
+		elif _has_ice and _clutch_wet >= 0.25:
 			st_txt = Loc.t("Wet", "Мокр.")
 			st_col = Color(0.46, 0.78, 1.0)
-		elif _clutch_slip >= 0.35:
+		elif _has_ice and _clutch_slip >= 0.35:
 			st_txt = Loc.t("Slip", "Букс")
 			st_col = RixofUI.COL_ACCENT
-		elif _clutch_wear >= 0.25:
+		elif _has_ice and _clutch_wear >= 0.25:
 			st_txt = Loc.t("Worn", "Износ")
 			st_col = RixofUI.COL_ACCENT
 		if not st_txt.is_empty():
@@ -615,6 +635,29 @@ class DrivetrainWidget extends WidgetBase:
 
 		var track := Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.11)
 		var bw := size.x - 22.0
+
+		if not _has_ice:
+			if _has_bat:
+				var bf := 0.0 if _bat_dead else clampf(_bat_charge, 0.0, 1.0)
+				var bcol := RixofUI.COL_RED if (_bat_dead or bf < 0.18) else (RixofUI.COL_ACCENT if bf < 0.38 else RixofUI.COL_TEXT)
+				draw_string(ui_f, Vector2(11, 36), Loc.t("Battery", "Батарея"), HORIZONTAL_ALIGNMENT_LEFT, 74, 10, RixofUI.COL_TEXT_MUTED)
+				draw_string(mono_b, Vector2(size.x - 64, 36), Loc.t("DEAD", "0%") if _bat_dead else ("%d%%" % roundi(bf * 100.0)), HORIZONTAL_ALIGNMENT_RIGHT, 53, 9, bcol)
+				draw_rect(Rect2(11, 41, bw, 3.5), track, true)
+				if bf > 0.01:
+					draw_rect(Rect2(11, 41, maxf(2.0, bw * bf), 3.5), bcol, true)
+			else:
+				draw_string(ui_f, Vector2(11, 42), Loc.t("Engineless", "Без привода"), HORIZONTAL_ALIGNMENT_LEFT, bw, 10, RixofUI.COL_TEXT_MUTED)
+			if _has_hyd:
+				var b_col2 := RixofUI.COL_RED if (_brake_dmg > 0.12 or _brake_press < 0.55) else (RixofUI.COL_ACCENT if _brake_press < 0.85 else RixofUI.COL_TEXT)
+				draw_string(ui_f, Vector2(11, 63), Loc.t("Brake line", "Контур торм."), HORIZONTAL_ALIGNMENT_LEFT, 86, 10, RixofUI.COL_TEXT_MUTED)
+				draw_string(mono_b, Vector2(size.x - 52, 63), "%d%%" % roundi(_brake_press * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 41, 9, b_col2)
+				draw_rect(Rect2(11, 68, bw, 3.5), track, true)
+				draw_rect(Rect2(11, 68, maxf(2.0, bw * clampf(_brake_press, 0.0, 1.0)), 3.5), b_col2, true)
+			draw_line(Vector2(11, 82), Vector2(size.x - 11, 82), Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.07), 1.0)
+			draw_string(ui_f, Vector2(11, 99), Loc.t("Air temp", "Воздух"), HORIZONTAL_ALIGNMENT_LEFT, 78, 9, RixofUI.COL_TEXT_MUTED)
+			var a_col0 := Color(0.46, 0.78, 1.0) if _ambient_temp <= 0.0 else RixofUI.COL_TEXT_MUTED
+			draw_string(mono_b, Vector2(size.x - 52, 99), "%+d°C" % roundi(_ambient_temp), HORIZONTAL_ALIGNMENT_RIGHT, 41, 9, a_col0)
+			return
 
 		# 1. Clutch temp & grip bar
 		var c_frac := clampf((_clutch_temp - maxf(_ambient_temp, 0.0)) / 360.0, 0.04, 1.0)
