@@ -12,6 +12,7 @@ const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
 const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
 const SEVER_CREDITS := "res://assets/official/vehicles/sever107/CREDITS.txt"
 const BURAN_CREDITS := "res://assets/official/vehicles/buran650/CREDITS.txt"
+const IMPULSE_CREDITS := "res://assets/official/vehicles/impulse12e/Impulse.txt"
 const KOLOS_CREDITS := "res://assets/official/vehicles/kolos80/CREDITS.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
 
@@ -180,6 +181,19 @@ func _build_about() -> void:
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	if FileAccess.file_exists(BURAN_CREDITS):
 		_credit(_about_vb, "ПГГПУ (vrpspu), Noizemaker, thisisjoewells, 13FPanska_Mikova_Adela, Mihacappy", Loc.t("Original Ural motorcycle model (Sketchfab, CC BY 4.0, modified) and sound recordings for Buran 650 (Freesound, CC0 1.0)", "Исходная модель мотоцикла «Урал» (Sketchfab, CC BY 4.0, с изменениями) и записи звуков для «Буран 650» (Freesound, CC0 1.0)"))
+	if FileAccess.file_exists(IMPULSE_CREDITS):
+		_credit(_about_vb, "IENBA, bsumusictech", Loc.t("Electric hub-motor and bike bell recordings for Impulse 12E (Freesound, CC0 1.0)", "Записи мотор-колеса и велосипедного звонка для «Импульс 12E» (Freesound, CC0 1.0)"))
+	if FileAccess.file_exists(IMPULSE_CREDITS):
+		_license_card(
+			Loc.t("Impulse 12E", "Импульс 12E"),
+			[
+				Loc.t("Electric scooter model, configs (Yard, Courier, Night Shift) and physics: SkrinVex", "Модель электросамоката, комплектации (Yard, Courier, Night Shift) и физика: SkrinVex"),
+				Loc.t("Hub-motor and bell recordings: IENBA, bsumusictech (Freesound, CC0 1.0)", "Записи мотор-колеса и звонка: IENBA, bsumusictech (Freesound, CC0 1.0)"),
+			],
+			Loc.t("Electric scooter (Yard, Courier & Night Shift)", "Электросамокат (Yard, Courier и Night Shift)"),
+			Loc.t("Credits (CC0 1.0 audio)", "Источники и лицензии (звук CC0 1.0)"),
+			FileAccess.get_file_as_string(IMPULSE_CREDITS),
+			"https://creativecommons.org/publicdomain/zero/1.0/")
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_credit(_about_vb, "roboroo, lucasfuchs, jmagiera, mickyman5000, radwoc, Mihacappy, ipears1, chainsaw_dinner_party", Loc.t("Kolos 80 & SV-420 tractor/hoist sound recordings (Freesound, CC0 1.0)", "Записи звуков трактора и подъёмника «Колос 80 и SV-420» (Freesound, CC0 1.0)"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
@@ -347,6 +361,17 @@ func _build_licenses() -> void:
 			"Creative Commons Attribution 4.0 International",
 			FileAccess.get_file_as_string(BURAN_CREDITS),
 			"https://sketchfab.com/3d-models/3eb88a618e2a4b1b82bdd120b959c833")
+	if FileAccess.file_exists(IMPULSE_CREDITS):
+		_license_card(
+			Loc.t("Impulse 12E", "Импульс 12E"),
+			[
+				Loc.t("Electric scooter model, configs (Yard, Courier, Night Shift) and physics: SkrinVex", "Модель электросамоката, комплектации (Yard, Courier, Night Shift) и физика: SkrinVex"),
+				Loc.t("Hub-motor and bell recordings: IENBA, bsumusictech (Freesound, CC0 1.0)", "Записи мотор-колеса и звонка: IENBA, bsumusictech (Freesound, CC0 1.0)"),
+			],
+			Loc.t("Electric scooter (Yard, Courier & Night Shift)", "Электросамокат (Yard, Courier и Night Shift)"),
+			Loc.t("Credits (CC0 1.0 audio)", "Источники и лицензии (звук CC0 1.0)"),
+			FileAccess.get_file_as_string(IMPULSE_CREDITS),
+			"https://creativecommons.org/publicdomain/zero/1.0/")
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_license_card(
 			Loc.t("Kolos 80 & SV-420", "Колос 80 и SV-420"),

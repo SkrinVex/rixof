@@ -697,6 +697,12 @@ func _refresh_vehicle_specs_panel() -> void:
 			var eng_ru := str(v.get("engine_type_ru", "")).strip_edges()
 			if not eng_ru.is_empty():
 				eng_name = eng_ru
+			elif eng_name == "Electric":
+				eng_name = "Электро"
+			elif eng_name == "Diesel":
+				eng_name = "Дизель"
+			elif eng_name == "Gasoline":
+				eng_name = "Бензин"
 		_add_spec_row(
 			Loc.t("ENGINE", "ДВИГАТЕЛЬ"),
 			Loc.t("%s  |  %.0f Nm", "%s  |  %.0f Н·м") % [eng_name, float(v.get("torque_nm", 0.0))]

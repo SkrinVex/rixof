@@ -1093,6 +1093,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var top_gear := 1.0
 	var gears := 0
 	var engine_type := "Gasoline"
+	var wheel_radius := 0.0
+	var speedo_max := 0.0
 	var has_flex := false
 	var node_count := 0
 	var beam_count := 0
@@ -1140,6 +1142,9 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		if first_tok == "default_skin" and ftoks.size() >= 2:
 			default_skin = ftoks[1].replace("_", " ") # upstream Parser::ParseDirectiveDefaultSkin
 			continue
+		if first_tok == "speedomax" and ftoks.size() >= 2 and ftoks[1].is_valid_float():
+			speedo_max = maxf(0.0, float(ftoks[1]))
+			continue
 		if section_names.has(first_tok):
 			sec = first_tok
 			if sec != "transfercase" or ftoks.size() == 1:
@@ -1159,6 +1164,10 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 			var wheel := _split_ws(line.replace(",", " ").replace(":", " ").replace("|", " "))
 			var drive_field := 7 if sec == "wheels" else 8
 			var mass_field := drive_field + 2
+			if wheel.size() > 0 and wheel[0].is_valid_float():
+				var wr := float(wheel[0])
+				if wr > 0.05 and wr < 2.5:
+					wheel_radius = maxf(wheel_radius, wr)
 			if wheel.size() > mass_field and wheel[0].is_valid_float() and wheel[mass_field].is_valid_float():
 				wheel_mass += maxf(0.0, float(wheel[mass_field]))
 			if wheel.size() >= 12 and wheel[0].is_valid_float() and int(wheel[drive_field]) in [1, 2]:
@@ -1183,8 +1192,11 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 				gcnt += 1
 			gears = gcnt
 		elif sec == "engoption" and parts.size() >= 2:
-			if parts[1].to_lower().begins_with("t"):
+			var et := parts[1].to_lower()
+			if et.begins_with("t"):
 				engine_type = "Diesel"
+			elif et.begins_with("e"):
+				engine_type = "Electric"
 			if parts.size() >= 7:
 				var v7 := float(parts[6])
 				var v8 := float(parts[7]) if parts.size() >= 8 else 0.0
@@ -1286,12 +1298,16 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		if is_machine and engine_type == "Gasoline":
 			engine_type = "Diesel"
 		var total_ratio := maxf(0.5, diff_ratio * top_gear)
-		est_top = clampi(int(round(((max_rpm / 60.0) / total_ratio) * (2.0 * PI * 0.34) * 3.6)), 25 if is_machine else 60, 320)
+		var eff_r := wheel_radius if (wheel_radius > 0.05 and wheel_radius < 0.28) else 0.34
+		var raw_top := int(round(((max_rpm / 60.0) / total_ratio) * (2.0 * PI * eff_r) * 3.6))
+		if speedo_max > 0.0 and raw_top > int(speedo_max * 1.15) and engine_type == "Electric":
+			raw_top = int(round(speedo_max))
+		est_top = clampi(raw_top, 15 if engine_type == "Electric" else (25 if is_machine else 60), 320)
 
 	var bbox_len := maxf(max_x - min_x, max_z - min_z) if node_count > 0 else 4.5
 	var bbox_h := (max_y - min_y) if node_count > 0 else 1.6
 	var est_mass := int(round(maxf(150.0, dry_mass + load_mass)))
-	if is_load or is_trailer:
+	if is_load or is_trailer or (dry_mass < 50.0 and node_mass > 0.0):
 		est_mass = int(round(maxf(1.0, dry_mass + load_mass + node_mass + wheel_mass)))
 	return {
 		"name": title,
