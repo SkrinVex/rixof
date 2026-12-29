@@ -118,6 +118,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_ambient_temp_c", "temp_c"), &RoRSimulationNode::set_ambient_temp_c);
     ClassDB::bind_method(D_METHOD("get_ambient_temp_c"), &RoRSimulationNode::get_ambient_temp_c);
     ClassDB::bind_method(D_METHOD("cool_engine_to_ambient"), &RoRSimulationNode::cool_engine_to_ambient);
+    ClassDB::bind_method(D_METHOD("shut_off_air_intake"), &RoRSimulationNode::shut_off_air_intake);
+    ClassDB::bind_method(D_METHOD("set_radio_load_for", "actor_idx", "active"), &RoRSimulationNode::set_radio_load_for);
     ClassDB::bind_method(D_METHOD("pop_cold_start_event"), &RoRSimulationNode::pop_cold_start_event);
     ClassDB::bind_method(D_METHOD("set_weather_noise", "image"), &RoRSimulationNode::set_weather_noise);
     ClassDB::bind_method(D_METHOD("get_weather_patch", "x", "z", "amount"), &RoRSimulationNode::get_weather_patch);
@@ -414,6 +416,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_tie_status"), &RoRSimulationNode::get_tie_status);
     ClassDB::bind_method(D_METHOD("toggle_lockgroups", "group"), &RoRSimulationNode::toggle_lockgroups, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("toggle_quick_tow_rope"), &RoRSimulationNode::toggle_quick_tow_rope);
+    ClassDB::bind_method(D_METHOD("get_tow_anchor_infos"), &RoRSimulationNode::get_tow_anchor_infos);
     ClassDB::bind_method(D_METHOD("toggle_hooks", "group"), &RoRSimulationNode::toggle_hooks, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("get_hook_infos"), &RoRSimulationNode::get_hook_infos);
     ClassDB::bind_method(D_METHOD("get_active_rope_cables"), &RoRSimulationNode::get_active_rope_cables);
@@ -629,6 +632,21 @@ void RoRSimulationNode::cool_engine_to_ambient()
     sync_step();
     if (auto* a = m_world.GetActor())
         a->CoolEngineToAmbient();
+}
+
+bool RoRSimulationNode::shut_off_air_intake()
+{
+    sync_step();
+    if (auto* a = m_world.GetActor())
+        return a->ShutOffAirIntake();
+    return false;
+}
+
+void RoRSimulationNode::set_radio_load_for(int actor_idx, bool active)
+{
+    sync_step();
+    if (auto* a = m_world.GetActorAt(actor_idx))
+        a->SetRadioLoad(active);
 }
 
 int RoRSimulationNode::pop_cold_start_event()
@@ -1586,6 +1604,7 @@ bool RoRSimulationNode::load_vehicle_from_text(const String& truck_text, const S
         m_replay.Clear();
         m_actor_visuals.clear();
         m_actor_visuals.resize(1);
+        apply_preferred_gearbox_to_active();
     }
     return ok;
 }
@@ -1626,6 +1645,7 @@ bool RoRSimulationNode::replace_active_vehicle(const String& truck_text, const S
                 m_actor_visuals.resize(static_cast<size_t>(idx + 1));
             m_actor_visuals[static_cast<size_t>(idx)] = ActorVisualCache{};
         }
+        apply_preferred_gearbox_to_active();
     }
     return ok;
 }
@@ -1640,6 +1660,8 @@ bool RoRSimulationNode::replace_vehicle_at_from_text(int actor_idx, const String
     m_replay.Prune(m_world);
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals[static_cast<size_t>(actor_idx)] = ActorVisualCache{};
+    if (actor_idx == m_world.GetActiveActorIndex())
+        apply_preferred_gearbox_to_active();
     return true;
 }
 
@@ -1802,13 +1824,17 @@ int RoRSimulationNode::get_active_vehicle_index() const
 bool RoRSimulationNode::set_active_vehicle(int idx)
 {
     sync_step();
-    return m_world.SetActiveActor(idx);
+    bool ok = m_world.SetActiveActor(idx);
+    if (ok) apply_preferred_gearbox_to_active();
+    return ok;
 }
 
 int RoRSimulationNode::switch_next_vehicle()
 {
     sync_step();
-    return m_world.SwitchNextActor();
+    int res = m_world.SwitchNextActor();
+    apply_preferred_gearbox_to_active();
+    return res;
 }
 
 void RoRSimulationNode::reset_vehicle()
@@ -4242,11 +4268,22 @@ void RoRSimulationNode::shift_down()
     if (auto* a = m_world.GetActor()) a->ShiftGearDown();
 }
 
+void RoRSimulationNode::apply_preferred_gearbox_to_active()
+{
+    auto* a = m_world.GetActor();
+    if (!a || !a->ar_engine) return;
+    if (a->IsNetworked() || a->m_traffic) return;
+    const auto want = static_cast<RoR::SimGearboxMode>(std::clamp(m_preferred_gearbox_mode, 0, 2));
+    if (a->ar_engine->getAutoMode() != want)
+        a->ar_engine->setAutoMode(want);
+}
+
 void RoRSimulationNode::set_gearbox_mode(int mode)
 {
     sync_step();
+    m_preferred_gearbox_mode = std::clamp(mode, 0, 2);
     if (auto* a = m_world.GetActor(); a && a->ar_engine)
-        a->ar_engine->setAutoMode(static_cast<RoR::SimGearboxMode>(mode));
+        a->ar_engine->setAutoMode(static_cast<RoR::SimGearboxMode>(m_preferred_gearbox_mode));
 }
 
 int RoRSimulationNode::get_gearbox_mode() const
@@ -4260,7 +4297,12 @@ int RoRSimulationNode::get_gearbox_mode() const
 void RoRSimulationNode::toggle_gearbox_mode()
 {
     sync_step();
-    if (auto* a = m_world.GetActor()) a->ToggleGearboxMode();
+    if (auto* a = m_world.GetActor())
+    {
+        a->ToggleGearboxMode();
+        if (a->ar_engine && !a->ar_engine->isElectric())
+            m_preferred_gearbox_mode = static_cast<int>(a->ar_engine->getAutoMode());
+    }
 }
 
 void RoRSimulationNode::set_paused(bool paused)
@@ -6159,6 +6201,8 @@ Dictionary RoRSimulationNode::get_headlight_beams_for(int actor_idx) const
 
     struct Lamp { Ogre::Vector3 pos; float clarity; };
     std::vector<Lamp> primaryFront;
+    std::vector<Lamp> lowerMainF;
+    std::vector<Lamp> upperMainF;
     std::vector<Lamp> highFront;
     std::vector<Lamp> fogFront;
     bool hadAnyFrontFlare = false;
@@ -6190,21 +6234,42 @@ Dictionary RoRSimulationNode::get_headlight_beams_for(int actor_idx) const
         if (LampDamage(a, fl) <= 0.05f)
             continue;
         const float relUp = rel.dotProduct(up);
-        if (isHighType) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
+        if (isHighType)
+        {
+            // Dedicated 'h' flare: lights on high beam, OR on mode 1 when the mod has NO 'f' low-beam flares!
+            if (highOn) highFront.push_back({ pos, a->LampClarity(fi) });
+            else if (mainOn && !hasMainF) primaryFront.push_back({ pos, a->LampClarity(fi) });
+        }
         else if (isFogType) { if (fogOn) fogFront.push_back({ pos, a->LampClarity(fi) }); }
         else if (isUserType)
         {
             const AuxLightRole role = ClassifyUserFlareRole(a, fi, fl, hasMainF);
             if (role == AuxLightRole::BEACON) continue;
             if (role == AuxLightRole::FOG) { if (fogOn) fogFront.push_back({ pos, a->LampClarity(fi) }); }
-            else if (role == AuxLightRole::MAIN_HIGH) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
+            else if (role == AuxLightRole::MAIN_HIGH)
+            {
+                if (highOn) highFront.push_back({ pos, a->LampClarity(fi) });
+                else if (mainOn && !hasMainF) primaryFront.push_back({ pos, a->LampClarity(fi) });
+            }
             else { if (mainOn) primaryFront.push_back({ pos, a->LampClarity(fi) }); }
         }
         else
         {
-            if (relUp > roofSplitUp) { if (highOn) highFront.push_back({ pos, a->LampClarity(fi) }); }
-            else { if (mainOn) primaryFront.push_back({ pos, a->LampClarity(fi) }); }
+            if (relUp > roofSplitUp) upperMainF.push_back({ pos, a->LampClarity(fi) });
+            else lowerMainF.push_back({ pos, a->LampClarity(fi) });
         }
+    }
+    // Only treat upper 'f' lamps as roof high-beams when the vehicle ALSO has lower bumper 'f' headlights.
+    // On scooters (Impulse 12E), motorcycles (Vega 350), and high-cab rigs whose only headlight is mounted
+    // above 62% of body height, those lamps ARE the primary low-beam headlights!
+    if (!lowerMainF.empty())
+    {
+        if (mainOn) primaryFront.insert(primaryFront.end(), lowerMainF.begin(), lowerMainF.end());
+        if (highOn) highFront.insert(highFront.end(), upperMainF.begin(), upperMainF.end());
+    }
+    else if (mainOn)
+    {
+        primaryFront.insert(primaryFront.end(), upperMainF.begin(), upperMainF.end());
     }
 
     auto append = [&](const Lamp& lamp) {
@@ -7383,10 +7448,13 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     const bool hasBeacons = a->ar_has_beacons_cached;
     const bool hasMainF = a->ar_has_main_f_cached;
     const bool hasPwr = a->HasLightPower();
+    const int hlModes = a->GetHeadlightModeCount();
     const bool reversing = a->HasEngine() ? (a->ar_engine->getGear() < 0) : a->ar_trailer_reverse_light;
     d["has_power"] = hasPwr;
     d["battery_voltage_scale"] = static_cast<double>(a->GetLightVoltageScale());
     d["has_main_f"] = hasMainF;
+    d["headlight_modes"] = hlModes;
+    d["has_high_beams"] = (hlModes >= 2);
     d["has_fog_lights"] = hasFog;
     d["has_beacons"] = hasBeacons;
     d["braking"] = hasPwr && (a->ar_brake > 0.1f);
@@ -8380,6 +8448,163 @@ int RoRSimulationNode::toggle_quick_tow_rope()
 {
     sync_step();
     return m_world.ToggleQuickTowRope(m_world.GetActiveActorIndex());
+}
+
+Dictionary RoRSimulationNode::get_tow_anchor_infos() const
+{
+    sync_step();
+    Dictionary res;
+    Array anchors;
+    res["anchors"] = anchors;
+    res["has_target"] = false;
+    res["attached"] = false;
+    res["target_actor"] = -1;
+    res["target_name"] = String("");
+    res["distance"] = -1.0;
+    res["active_is_rear"] = false;
+    res["target_is_rear"] = false;
+
+    const int activeIdx = m_world.GetActiveActorIndex();
+    const RoR::Actor* a = m_world.GetActorAt(activeIdx);
+    if (!a || a->ar_num_nodes <= 0) return res;
+
+    auto nodePos = [](const RoR::Actor* act, RoR::NodeNum_t n) -> Vector3 {
+        if (!act || n < 0 || n >= act->ar_num_nodes) return Vector3();
+        const Ogre::Vector3& p = act->ar_nodes[n].AbsPosition;
+        return Vector3(p.x, p.y, p.z);
+    };
+    auto actorLabel = [](const RoR::Actor* act, int idx) -> String {
+        if (act && !act->ar_design_name.empty()) return String::utf8(act->ar_design_name.c_str());
+        return String("Vehicle #") + String::num_int64(idx + 1);
+    };
+
+    const RoR::NodeNum_t aFront = a->FindFrontOrRearTowNode(false);
+    const RoR::NodeNum_t aRear  = a->FindFrontOrRearTowNode(true);
+
+    // 1. Check if active actor already has an active tow rope (kind == 0)
+    int attachedPartner = -1;
+    RoR::NodeNum_t attachedNodeA = RoR::NODENUM_INVALID;
+    RoR::NodeNum_t attachedNodeB = RoR::NODENUM_INVALID;
+    for (const auto& t : m_world.GetTethers())
+    {
+        if (!t.active || t.broken || t.kind != 0 || t.actorB < 0) continue;
+        if (t.actorA == activeIdx)
+        {
+            attachedPartner = t.actorB;
+            attachedNodeA = t.nodeA;
+            attachedNodeB = t.nodeB;
+            break;
+        }
+        if (t.actorB == activeIdx)
+        {
+            attachedPartner = t.actorA;
+            attachedNodeA = t.nodeB;
+            attachedNodeB = t.nodeA;
+            break;
+        }
+    }
+
+    int targetIdx = attachedPartner;
+    bool useRearA = false;
+    bool useRearB = false;
+    RoR::NodeNum_t selNodeA = RoR::NODENUM_INVALID;
+    RoR::NodeNum_t selNodeB = RoR::NODENUM_INVALID;
+
+    if (attachedPartner >= 0)
+    {
+        const RoR::Actor* b = m_world.GetActorAt(attachedPartner);
+        if (b && b->ar_num_nodes > 0)
+        {
+            selNodeA = attachedNodeA;
+            selNodeB = attachedNodeB;
+            const Ogre::Vector3 relA = (selNodeA >= 0 && selNodeA < a->ar_num_nodes) ? (a->ar_nodes[selNodeA].AbsPosition - a->GetOrbitCenter()) : Ogre::Vector3::ZERO;
+            const Ogre::Vector3 relB = (selNodeB >= 0 && selNodeB < b->ar_num_nodes) ? (b->ar_nodes[selNodeB].AbsPosition - b->GetOrbitCenter()) : Ogre::Vector3::ZERO;
+            useRearA = (relA.dotProduct(a->GetDirection()) < 0.0f);
+            useRearB = (relB.dotProduct(b->GetDirection()) < 0.0f);
+            const Vector3 pA = nodePos(a, selNodeA);
+            const Vector3 pB = nodePos(b, selNodeB);
+            res["attached"] = true;
+            res["has_target"] = true;
+            res["target_actor"] = attachedPartner;
+            res["target_name"] = actorLabel(b, attachedPartner);
+            res["distance"] = static_cast<double>(pA.distance_to(pB));
+            res["pos_a"] = pA;
+            res["pos_b"] = pB;
+            res["active_is_rear"] = useRearA;
+            res["target_is_rear"] = useRearB;
+        }
+    }
+    else
+    {
+        // Mirror ToggleQuickTowRope(): find nearest other vehicle within 18m
+        const Ogre::Vector3 posA = a->GetOrbitCenter();
+        float bestDist = 18.0f;
+        const int total = m_world.GetActorCount();
+        for (int oi = 0; oi < total; ++oi)
+        {
+            if (oi == activeIdx) continue;
+            const RoR::Actor* cand = m_world.GetActorAt(oi);
+            if (!cand || cand->ar_num_nodes <= 0) continue;
+            const float d = (cand->GetOrbitCenter() - posA).length();
+            if (d < bestDist)
+            {
+                bestDist = d;
+                targetIdx = oi;
+            }
+        }
+        if (targetIdx >= 0)
+        {
+            const RoR::Actor* b = m_world.GetActorAt(targetIdx);
+            const Ogre::Vector3 toB = (b->GetOrbitCenter() - posA).normalisedCopy();
+            useRearA = (toB.dotProduct(a->GetDirection()) < 0.0f);
+            useRearB = ((-toB).dotProduct(b->GetDirection()) < 0.0f);
+            selNodeA = useRearA ? aRear : aFront;
+            selNodeB = b->FindFrontOrRearTowNode(useRearB);
+            const Vector3 pA = nodePos(a, selNodeA);
+            const Vector3 pB = nodePos(b, selNodeB);
+            res["has_target"] = true;
+            res["target_actor"] = targetIdx;
+            res["target_name"] = actorLabel(b, targetIdx);
+            res["distance"] = static_cast<double>(pA.distance_to(pB));
+            res["pos_a"] = pA;
+            res["pos_b"] = pB;
+            res["active_is_rear"] = useRearA;
+            res["target_is_rear"] = useRearB;
+        }
+    }
+
+    auto pushAnchor = [&](const RoR::Actor* act, int aIdx, RoR::NodeNum_t nIdx, bool isAct, bool isRear, const char* st) {
+        if (!act || nIdx < 0 || nIdx >= act->ar_num_nodes) return;
+        Dictionary ad;
+        ad["actor_idx"] = aIdx;
+        ad["actor_name"] = actorLabel(act, aIdx);
+        ad["is_active"] = isAct;
+        ad["is_rear"] = isRear;
+        ad["node_idx"] = static_cast<int>(nIdx);
+        ad["pos"] = nodePos(act, nIdx);
+        ad["state"] = String(st);
+        anchors.append(ad);
+    };
+
+    const bool isAtt = static_cast<bool>(res["attached"]);
+    const bool hasTgt = static_cast<bool>(res["has_target"]);
+    pushAnchor(a, activeIdx, aFront, true, false, (hasTgt && !useRearA) ? (isAtt ? "attached" : "ready") : "idle");
+    if (aRear != aFront)
+        pushAnchor(a, activeIdx, aRear, true, true, (hasTgt && useRearA) ? (isAtt ? "attached" : "ready") : "idle");
+
+    if (targetIdx >= 0)
+    {
+        if (const RoR::Actor* b = m_world.GetActorAt(targetIdx))
+        {
+            const RoR::NodeNum_t bFront = b->FindFrontOrRearTowNode(false);
+            const RoR::NodeNum_t bRear  = b->FindFrontOrRearTowNode(true);
+            pushAnchor(b, targetIdx, bFront, false, false, (!useRearB) ? (isAtt ? "attached" : "ready") : "idle");
+            if (bRear != bFront)
+                pushAnchor(b, targetIdx, bRear, false, true, (useRearB) ? (isAtt ? "attached" : "ready") : "idle");
+        }
+    }
+    res["anchors"] = anchors;
+    return res;
 }
 
 int RoRSimulationNode::toggle_hooks(int group)
@@ -10003,5 +10228,6 @@ bool RoRSimulationNode::restore_world(const PackedByteArray& data, const Array& 
     m_actor_visuals.resize(specs.size());
     for (int i = 0; i < vehicles.size(); ++i)
         m_world.GetActorAt(i)->ar_fire_enabled = m_fire_enabled;
+    apply_preferred_gearbox_to_active();
     return true;
 }

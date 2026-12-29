@@ -468,6 +468,12 @@ bool Actor::LoadFromTruckText(
     }
     ar_headlights_on = false;
     ar_headlight_mode = 0;
+    ar_explicit_headlight_modes = 0;
+    ar_headlight_modes_cached = -1;
+    ar_light_caps_cached = false;
+    ar_explicit_tow_front = -1;
+    ar_explicit_tow_rear = -1;
+    ar_radio_load_on = false;
     ar_fog_lights_on = false;
     ar_beacons_on = false;
     ar_beacon_timer = 0.0f;
@@ -945,6 +951,26 @@ bool Actor::LoadFromTruckText(
                 }
                 ar_brake_disc_defs.push_back(bd);
             }
+            continue;
+        }
+        // Rixof extension: explicit headlight mode count (1 = single ON/OFF, 2 = low+high).
+        //   ;rixof_headlight_modes <1|2>
+        static const std::string HL_MODES = ";rixof_headlight_modes ";
+        if (rawLine.compare(0, HL_MODES.size(), HL_MODES) == 0)
+        {
+            const int m = static_cast<int>(std::lround(ParseFloat(rawLine.substr(HL_MODES.size()), 0.f)));
+            if (m == 1 || m == 2) ar_explicit_headlight_modes = m;
+            continue;
+        }
+        // Rixof extension: explicit front & rear tow rope attachment node indices.
+        //   ;rixof_tow_points <front_node> <rear_node>
+        static const std::string TOW_PTS = ";rixof_tow_points ";
+        if (rawLine.compare(0, TOW_PTS.size(), TOW_PTS) == 0)
+        {
+            std::istringstream args(rawLine.substr(TOW_PTS.size()));
+            int fNode = -1, rNode = -1;
+            if (args >> fNode) ar_explicit_tow_front = fNode;
+            if (args >> rNode) ar_explicit_tow_rear = rNode;
             continue;
         }
         // Rixof extension: which body part a mesh belongs to, when its name does not say so.

@@ -139,6 +139,7 @@ void Actor::SoftReset()
     ar_runaway_intensity = 0.0f;
     ar_rollover_oil_timer = 0.0f;
     ar_oil_event = 0;
+    ar_radio_load_on = false;
     if (ar_engine)
     {
         ar_engine->setRunaway(false, 0.0f);
@@ -353,6 +354,7 @@ void Actor::InitEngineBayDamageZones()
     ar_runaway_intensity = 0.0f;
     ar_rollover_oil_timer = 0.0f;
     ar_oil_event = 0;
+    ar_radio_load_on = false;
     if (ar_engine)
     {
         ar_engine->setRunaway(false, 0.0f);
@@ -1029,6 +1031,23 @@ void Actor::CoolEngineToAmbient()
         }
         ar_engine->setThermalState(ar_engine_temp_c, ar_ambient_temp_c);
     }
+}
+
+bool Actor::ShutOffAirIntake()
+{
+    if (!ar_engine || !ar_diesel_runaway || !ar_engine->isRunning())
+        return false;
+    // Realistic emergency air-intake shutoff: cuts oxygen supply to smother crankcase-oil
+    // runaway without resetting engine block temperature or repairing damage/oil loss.
+    ar_diesel_runaway = false;
+    ar_runaway_intensity = 0.0f;
+    ar_rollover_oil_timer = 0.0f;
+    ar_engine->setRunaway(false, 0.0f);
+    ar_engine->stopEngine();
+    ar_engine->setStarter(false);
+    ar_engine->setRPM(0.0f);
+    ar_oil_event = 4; // successfully smothered/snuffed!
+    return true;
 }
 
 void Actor::ResetBrakeThermals()
@@ -1893,6 +1912,7 @@ void Actor::UpdateBattery(float dtUpdate)
                 drain += 0.00025f; // controller idle draw
                 if (ar_headlight_mode >= 2) drain += 0.0014f;
                 else if (ar_headlight_mode == 1 || ar_headlights_on) drain += 0.0008f;
+                if (ar_radio_load_on) drain += 0.00035f; // in-car audio draw
                 if (running)
                 {
                     const float thr = Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f);
@@ -1931,6 +1951,7 @@ void Actor::UpdateBattery(float dtUpdate)
                 if (ar_fog_lights_on) drain += 0.0014f;
                 if (ar_beacons_on) drain += 0.0014f;
                 if (ar_blinker_mode != 0) drain += 0.0006f;
+                if (ar_radio_load_on) drain += 0.0018f; // car radio playing with engine off drains 12V battery
             }
             if (drain > 0.0f)
                 ar_battery_charge = std::max(0.0f, ar_battery_charge - drain * dtUpdate);
@@ -5238,14 +5259,53 @@ NodeNum_t Actor::FindNearestNodeTo(const Vector3& worldPos, float maxDist, bool 
 NodeNum_t Actor::FindFrontOrRearTowNode(bool rear) const
 {
     if (ar_num_nodes <= 0 || !ar_nodes) return NODENUM_INVALID;
-    const Vector3 ctr = GetOrbitCenter();
-    const Vector3 fwd = GetDirection();
+    if (!rear && ar_explicit_tow_front >= 0 && ar_explicit_tow_front < ar_num_nodes)
+        return static_cast<NodeNum_t>(ar_explicit_tow_front);
+    if (rear && ar_explicit_tow_rear >= 0 && ar_explicit_tow_rear < ar_num_nodes)
+        return static_cast<NodeNum_t>(ar_explicit_tow_rear);
+
+    Vector3 fwd = GetDirection().normalisedCopy();
+    if (fwd.squaredLength() < 0.01f) fwd = Vector3(-1, 0, 0);
+    Vector3 up = GetUp().normalisedCopy();
+    if (up.squaredLength() < 0.01f) up = Vector3::UNIT_Y;
+    Vector3 right = fwd.crossProduct(up);
+    if (right.squaredLength() < 0.01f) right = Vector3(0, 0, -1);
+    right.normalise();
     const Vector3 targetDir = rear ? -fwd : fwd;
 
-    // Measure structural beam strength & degree per node so tow ropes hook onto
-    // main chassis frame rails (real tow eye) instead of weak detachable plastic bumpers!
+    // Exclude ALL wheel assembly nodes (tires, rims, AND hub axis nodes!) so tow ropes
+    // never grab spinning hubs or steering knuckles.
+    std::vector<uint8_t> wheelNode(static_cast<size_t>(ar_num_nodes), 0);
+    for (int wi = 0; wi < ar_num_wheels; ++wi)
+    {
+        const wheel_t& w = ar_wheels[wi];
+        if (w.wh_axis_node_0 && w.wh_axis_node_0->pos >= 0 && w.wh_axis_node_0->pos < ar_num_nodes)
+            wheelNode[static_cast<size_t>(w.wh_axis_node_0->pos)] = 1;
+        if (w.wh_axis_node_1 && w.wh_axis_node_1->pos >= 0 && w.wh_axis_node_1->pos < ar_num_nodes)
+            wheelNode[static_cast<size_t>(w.wh_axis_node_1->pos)] = 1;
+        for (int k = 0; k < w.wh_num_nodes; ++k)
+            if (w.wh_nodes[k] && w.wh_nodes[k]->pos >= 0 && w.wh_nodes[k]->pos < ar_num_nodes)
+                wheelNode[static_cast<size_t>(w.wh_nodes[k]->pos)] = 1;
+        for (int k = 0; k < w.wh_num_rim_nodes; ++k)
+            if (w.wh_rim_nodes[k] && w.wh_rim_nodes[k]->pos >= 0 && w.wh_rim_nodes[k]->pos < ar_num_nodes)
+                wheelNode[static_cast<size_t>(w.wh_rim_nodes[k]->pos)] = 1;
+    }
+
+    // Core permanent chassis mask (BFS over permanent detacher_group==0 structural beams).
+    // Unlike panelGroup==1, this KEEPS rigidly welded steel bumpers, crossmembers and rear hitches
+    // that live in sub-panel flexbodies (e.g. Bukhanka, Sever 107, MTZ-80), while excluding
+    // detachable plastic bumpers, doors, hoods and wheels!
+    std::vector<uint8_t> inCoreChassis(static_cast<size_t>(ar_num_nodes), 0);
+    for (int nid : ar_chassis_center_nodes)
+    {
+        if (nid >= 0 && nid < ar_num_nodes)
+            inCoreChassis[static_cast<size_t>(nid)] = 1;
+    }
+    const bool hasCoreMask = (ar_chassis_center_nodes.size() >= 4);
+
+    // Measure structural beam strength & permanent degree per node
     std::vector<int> beamDeg(static_cast<size_t>(ar_num_nodes), 0);
-    std::vector<float> minBreak(static_cast<size_t>(ar_num_nodes), 1e12f);
+    std::vector<int> permDeg(static_cast<size_t>(ar_num_nodes), 0);
     std::vector<float> sumBreak(static_cast<size_t>(ar_num_nodes), 0.0f);
     if (ar_beams && ar_num_beams > 0)
     {
@@ -5259,36 +5319,89 @@ NodeNum_t Actor::FindFrontOrRearTowNode(bool rear) const
             if (i1 < 0 || i1 >= ar_num_nodes || i2 < 0 || i2 >= ar_num_nodes) continue;
             beamDeg[static_cast<size_t>(i1)]++;
             beamDeg[static_cast<size_t>(i2)]++;
+            if (b.detacher_group == 0)
+            {
+                permDeg[static_cast<size_t>(i1)]++;
+                permDeg[static_cast<size_t>(i2)]++;
+            }
             sumBreak[static_cast<size_t>(i1)] += b.strength;
             sumBreak[static_cast<size_t>(i2)] += b.strength;
-            minBreak[static_cast<size_t>(i1)] = std::min(minBreak[static_cast<size_t>(i1)], b.strength);
-            minBreak[static_cast<size_t>(i2)] = std::min(minBreak[static_cast<size_t>(i2)], b.strength);
         }
     }
 
-    const std::vector<int> panelGroup = BuildNodePanelGroups(*this);
-    auto pickBest = [&](bool requireMainChassis) -> NodeNum_t {
+    // Compute true geometric symmetry center of the permanent chassis bounding box along fwd/right/up
+    // (immune to off-center camera anchors like Bukhanka's left-rail node 50 at z=-0.34!).
+    float minF = 1e9f, maxF = -1e9f, minR = 1e9f, maxR = -1e9f, minU = 1e9f, maxU = -1e9f;
+    int boxCnt = 0;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const size_t si = static_cast<size_t>(i);
+        if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_rim_node || ar_nodes[i].nd_cinecam_node || wheelNode[si]) continue;
+        if (beamDeg[si] < 3) continue;
+        if (hasCoreMask && !inCoreChassis[si]) continue;
+        const Vector3& p = ar_nodes[i].AbsPosition;
+        const float pf = p.dotProduct(fwd);
+        const float pr = p.dotProduct(right);
+        const float pu = p.dotProduct(up);
+        if (pf < minF) minF = pf;
+        if (pf > maxF) maxF = pf;
+        if (pr < minR) minR = pr;
+        if (pr > maxR) maxR = pr;
+        if (pu < minU) minU = pu;
+        if (pu > maxU) maxU = pu;
+        ++boxCnt;
+    }
+    const Vector3 ctr = (boxCnt >= 4)
+        ? (fwd * (0.5f * (minF + maxF)) + right * (0.5f * (minR + maxR)) + up * (0.5f * (minU + maxU)))
+        : GetPosition();
+
+    float maxAlong = 0.0f;
+    for (int i = 0; i < ar_num_nodes; ++i)
+    {
+        const size_t si = static_cast<size_t>(i);
+        if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_rim_node || ar_nodes[i].nd_cinecam_node || wheelNode[si]) continue;
+        if (beamDeg[si] < 3) continue;
+        const float al = (ar_nodes[i].AbsPosition - ctr).dotProduct(targetDir);
+        if (al > maxAlong) maxAlong = al;
+    }
+
+    auto pickBest = [&](bool strictCore) -> NodeNum_t {
         NodeNum_t best = NODENUM_INVALID;
         float bestScore = -1e9f;
+        const float minAlong = std::min(0.25f, maxAlong * 0.35f);
         for (int i = 0; i < ar_num_nodes; ++i)
         {
-            if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_cinecam_node) continue;
             const size_t si = static_cast<size_t>(i);
-            if (requireMainChassis)
+            if (ar_nodes[i].nd_tyre_node || ar_nodes[i].nd_rim_node || ar_nodes[i].nd_cinecam_node || wheelNode[si]) continue;
+            if (strictCore)
             {
-                if (si < panelGroup.size() && panelGroup[si] != 1) continue;
-                if (beamDeg[si] < 4) continue;
+                if (beamDeg[si] < 3) continue;
+                if (hasCoreMask && !inCoreChassis[si] && permDeg[si] < 4) continue;
             }
             const Vector3 rel = ar_nodes[i].AbsPosition - ctr;
             const float along = rel.dotProduct(targetDir);
-            if (requireMainChassis && along < 0.35f) continue;
-            const float lateral = std::fabs(rel.crossProduct(targetDir).y);
-            const float heightPenalty = std::fabs(rel.y) * 1.15f;
+            if (strictCore && along < minAlong) continue;
+
+            // Strong lateral centering keeps ropes on centered front/rear tow points, NEVER on headlights or corners!
+            const float lateral = std::fabs(rel.dotProduct(right));
+            const float latPenalty = lateral * 4.2f + (lateral > 0.12f ? (lateral - 0.12f) * 4.5f : 0.0f);
+
+            // Prefer bumper/frame height (~0.2m below center of mass); strongly penalize high hood/headlight/roof nodes
+            const float relUp = rel.dotProduct(up);
+            float upPenalty = 0.0f;
+            if (relUp > 0.08f)
+                upPenalty = (relUp - 0.08f) * 2.8f;
+            else if (relUp < -0.75f)
+                upPenalty = (-0.75f - relUp) * 1.0f;
+            else
+                upPenalty = std::fabs(relUp + 0.20f) * 0.22f;
+
             const float avgStr = (beamDeg[si] > 0) ? (sumBreak[si] / static_cast<float>(beamDeg[si])) : 0.0f;
-            // Favor sturdy structural frame nodes over fragile outer bumper tips
-            const float structuralBonus = std::min(avgStr / 350000.0f, 1.2f) * 0.45f
-                                        + std::min(ar_nodes[i].mass / 25.0f, 1.0f) * 0.25f;
-            const float score = along - lateral * 0.95f - heightPenalty + structuralBonus;
+            const float structuralBonus = std::min(avgStr / 400000.0f, 1.0f) * 0.18f
+                                        + std::min(ar_nodes[i].mass / 30.0f, 1.0f) * 0.10f
+                                        + (inCoreChassis[si] ? 0.08f : 0.0f);
+
+            const float score = along - latPenalty - upPenalty + structuralBonus;
             if (score > bestScore)
             {
                 bestScore = score;

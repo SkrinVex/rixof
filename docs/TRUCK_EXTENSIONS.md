@@ -622,3 +622,15 @@ Example (electric scooter handlebar OLED):
 ```
 
 - Automatically powers off when the ignition is off or the battery is dead, dims smoothly with low battery voltage, and switches to `S+` when EV controller unlock is active.
+
+## Headlight modes & tow rope points
+
+*Available in Rixof 1.7 and later.*
+
+```
+;rixof_headlight_modes 1
+;rixof_tow_points <front_node> <rear_node>
+```
+
+- `;rixof_headlight_modes <1|2>`: overrides auto-detected headlight stages (`1` = direct `OFF <-> ON` single toggle; `2` = `OFF -> LOW -> HIGH -> OFF`). By default Rixof auto-detects single-mode vehicles (single front lamp or `'h'`-only mods) so the road beam lights immediately on the first press.
+- `;rixof_tow_points <front_node> <rear_node>`: optional explicit node indices for the front and rear quick tow rope eyes. When omitted, Rixof automatically picks the centered front and rear structural chassis nodes.

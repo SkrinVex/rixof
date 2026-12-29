@@ -335,12 +335,29 @@ public:
     void SetCommandInput(int cmdIndex, float val);
     void ToggleCommandPair(int shortKey, int longKey);
     void TearOffPanelForBeam(int cmdBeamIdx);
-    void SetHeadlights(bool on) { ar_headlight_mode = on ? std::max(1, ar_headlight_mode) : 0; ar_headlights_on = (ar_headlight_mode > 0); }
+    int  GetHeadlightModeCount() const;
+    void SetHeadlights(bool on)
+    {
+        const int maxMode = std::max(1, GetHeadlightModeCount());
+        ar_headlight_mode = on ? std::clamp(std::max(1, ar_headlight_mode), 1, maxMode) : 0;
+        ar_headlights_on = (ar_headlight_mode > 0);
+    }
     void ToggleHeadlights() { SetHeadlights(!ar_headlights_on); }
     bool AreHeadlightsOn() const { return ar_headlights_on; }
-    void SetHeadlightMode(int mode) { ar_headlight_mode = std::clamp(mode, 0, 2); ar_headlights_on = (ar_headlight_mode > 0); }
-    void CycleHeadlightMode() { SetHeadlightMode((ar_headlight_mode + 1) % 3); }
+    void SetHeadlightMode(int mode)
+    {
+        const int maxMode = std::max(1, GetHeadlightModeCount());
+        ar_headlight_mode = std::clamp(mode, 0, maxMode);
+        ar_headlights_on = (ar_headlight_mode > 0);
+    }
+    void CycleHeadlightMode()
+    {
+        const int maxMode = std::max(1, GetHeadlightModeCount());
+        SetHeadlightMode((ar_headlight_mode + 1) % (maxMode + 1));
+    }
     int  GetHeadlightMode() const { return ar_headlight_mode; }
+    void SetRadioLoad(bool on) { ar_radio_load_on = on; }
+    bool IsRadioLoadOn() const { return ar_radio_load_on; }
     void SetFogLights(bool on) { ar_fog_lights_on = on; }
     void ToggleFogLights() { ar_fog_lights_on = !ar_fog_lights_on; }
     bool AreFogLightsOn() const { return ar_fog_lights_on; }
@@ -457,9 +474,10 @@ public:
     }
     void StopEngineKeepPower()
     {
-        if (!ar_engine) return;
+        if (!ar_engine || ar_diesel_runaway) return;
         ar_engine->stopEngine();
         ar_engine->setStarter(false);
+        ar_engine->setRPM(0.0f);
     }
     void SetIgnitionContact(bool on)
     {
@@ -1133,7 +1151,12 @@ public:
     std::string                     m_src_inertia_models;
     mutable std::shared_ptr<MechanismProbeResult> m_mech_probe;
     bool                            ar_headlights_on = false;
-    int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM, 2=HIGH BEAM
+    int                             ar_headlight_mode = 0; // 0=OFF, 1=LOW BEAM (or ON), 2=HIGH BEAM
+    int                             ar_explicit_headlight_modes = 0; // 0=auto, 1=single ON/OFF, 2=low+high (;rixof_headlight_modes)
+    mutable int                     ar_headlight_modes_cached = -1;
+    int                             ar_explicit_tow_front = -1; // optional ;rixof_tow_points <front> <rear>
+    int                             ar_explicit_tow_rear = -1;
+    bool                            ar_radio_load_on = false;   // active in-car radio audio draw on battery
     bool                            ar_fog_lights_on = false;
     bool                            ar_beacons_on = false;
     mutable bool                    ar_light_caps_cached = false;
@@ -1259,6 +1282,7 @@ public:
     float                      ar_weather_snow = 0.0f;       // 0..1 snowfall intensity
     bool                       ar_winter_mode = false;       // synced from RoRWorld::IsWinterMode()
     void                       CoolEngineToAmbient();
+    bool                       ShutOffAirIntake();
     void                       ResetBrakeThermals();
     void                       UpdateBrakeThermals(Collisions* collisions, float dtUpdate, bool hasWater, float waterLine);
     float                      GetBrakeFadeFactor(int wheelIdx) const;

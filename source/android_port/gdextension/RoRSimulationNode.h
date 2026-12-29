@@ -84,6 +84,8 @@ public:
     void set_ambient_temp_c(double temp_c);
     double get_ambient_temp_c() const;
     void cool_engine_to_ambient();
+    bool shut_off_air_intake();
+    void set_radio_load_for(int actor_idx, bool active);
     int pop_cold_start_event();
     void set_weather_noise(const godot::Ref<godot::Image>& image);
     double get_weather_patch(double x, double z, double amount);
@@ -385,6 +387,7 @@ public:
     int get_pair_skipped_triangles(int owner_idx, int other_idx) const;
     int toggle_lockgroups(int group = -1);
     int toggle_quick_tow_rope();
+    Dictionary get_tow_anchor_infos() const;
     int toggle_hooks(int group = -1);
     Array get_hook_infos() const;
     Array get_active_rope_cables() const;
@@ -639,6 +642,8 @@ private:
     RoR::BeamOverlayMode m_beam_overlay_mode = RoR::BeamOverlayMode::ALL_STRESS;
     bool m_world_initialized = false;
     bool m_fire_enabled = true;
+    int  m_preferred_gearbox_mode = 0; // 0=AUTO, 1=SEMI_AUTO, 2=MANUAL (kept across reloads/switches/restores)
+    void apply_preferred_gearbox_to_active();
 
     std::vector<RoR::RenderVertex> m_scratch_body_verts;
     std::vector<RoR::RenderVertex> m_scratch_wheel_verts;

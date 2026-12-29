@@ -63,6 +63,85 @@ bool Actor::HasFrontHeadlightFlares() const
     return false;
 }
 
+int Actor::GetHeadlightModeCount() const
+{
+    if (ar_explicit_headlight_modes == 1 || ar_explicit_headlight_modes == 2)
+        return ar_explicit_headlight_modes;
+    if (ar_headlight_modes_cached >= 0)
+        return ar_headlight_modes_cached;
+
+    int modeCount = 2;
+    if (ar_num_nodes > 0 && !ar_flares.empty())
+    {
+        const Vector3 center = GetPosition();
+        Vector3 fwd = GetDirection().normalisedCopy();
+        if (fwd.squaredLength() < 0.01f) fwd = Vector3(-1, 0, 0);
+        const bool hasMainF = HasFrontHeadlightFlares();
+
+        int frontLow = 0;
+        int frontHigh = 0;
+        bool hasHighMat = false;
+        for (size_t fi = 0; fi < ar_flares.size(); ++fi)
+        {
+            const auto& fl = ar_flares[fi];
+            if (fl.type != 'f' && fl.type != 'h' && fl.type != 'u') continue;
+            if (fl.refNode >= ar_num_nodes || fl.xNode >= ar_num_nodes || fl.yNode >= ar_num_nodes) continue;
+            const std::string lowMat = LowerAscii(fl.material);
+            if (Contains(lowMat, "red") || Contains(lowMat, "tail") || Contains(lowMat, "brake") ||
+                Contains(lowMat, "beacon") || Contains(lowMat, "strobe") ||
+                Contains(lowMat, "amber") || Contains(lowMat, "blink") || Contains(lowMat, "orange"))
+                continue;
+            const Vector3 pRef = ar_nodes[fl.refNode].AbsPosition;
+            const Vector3 dx = ar_nodes[fl.xNode].AbsPosition - pRef;
+            const Vector3 dy = ar_nodes[fl.yNode].AbsPosition - pRef;
+            const Vector3 pos = pRef + fl.offsetX * dx + fl.offsetY * dy;
+            if ((pos - center).dotProduct(fwd) <= 0.15f) continue;
+
+            if (fl.type == 'h')
+            {
+                frontHigh++;
+            }
+            else if (fl.type == 'u')
+            {
+                const UserFlareRole role = ClassifyUserFlare(fi, hasMainF);
+                if (role == UserFlareRole::MAIN_HIGH) frontHigh++;
+                else if (role == UserFlareRole::MAIN_LOW) frontLow++;
+            }
+            else
+            {
+                frontLow++;
+                for (const auto& [idx, mat] : ar_flare_materials)
+                {
+                    if (idx == static_cast<int>(fi))
+                    {
+                        const std::string lm = LowerAscii(mat);
+                        if (Contains(lm, "highbeam") || Contains(lm, "hibeam") || Contains(lm, "high_beam"))
+                            hasHighMat = true;
+                    }
+                }
+            }
+        }
+
+        if (frontLow > 0 && (frontHigh > 0 || hasHighMat))
+            modeCount = 2; // explicit low + high beam tiers
+        else if (frontLow == 0 && frontHigh > 0)
+            modeCount = 1; // mod only defines 'h' lights -> single ON/OFF toggle!
+        else if (frontLow == 1 && frontHigh == 0 && !hasHighMat)
+            modeCount = 1; // single front headlamp (motorcycle/scooter/moped) without high-beam tier -> single ON/OFF!
+        else if (frontLow >= 2)
+            modeCount = 2; // classic car/truck dual front headlights -> low + high beam
+        else
+            modeCount = 1; // no front headlights (trailer/unlit rig) -> single toggle
+    }
+    else
+    {
+        modeCount = 1;
+    }
+
+    ar_headlight_modes_cached = modeCount;
+    return modeCount;
+}
+
 Actor::UserFlareRole Actor::ClassifyUserFlare(size_t flareIdx, bool hasMainF) const
 {
     if (flareIdx >= ar_flares.size()) return UserFlareRole::FOG;
@@ -103,7 +182,7 @@ bool Actor::IsFlareBaseLit(size_t flareIdx, bool hasMainF) const
     case 'f':
     case 't':
     case 's': return ar_headlights_on;
-    case 'h': return ar_headlight_mode >= 2;
+    case 'h': return (ar_headlight_mode >= 2) || (ar_headlight_mode >= 1 && !hasMainF);
     case 'g': return ar_fog_lights_on;
     case 'b': return ar_brake > 0.1f;
     case 'R': return ar_engine ? (ar_engine->getGear() < 0) : ar_trailer_reverse_light;
@@ -126,7 +205,7 @@ bool Actor::IsFlareBaseLit(size_t flareIdx, bool hasMainF) const
                 ? (std::fmod(ar_beacon_timer, BEACON_STROBE_PERIOD) < BEACON_STROBE_PERIOD * 0.5f) : true;
             return ar_beacons_on && strobe;
         }
-        case UserFlareRole::MAIN_HIGH: return ar_headlight_mode >= 2;
+        case UserFlareRole::MAIN_HIGH: return (ar_headlight_mode >= 2) || (ar_headlight_mode >= 1 && !hasMainF);
         case UserFlareRole::MAIN_LOW:  return ar_headlight_mode >= 1;
         case UserFlareRole::FOG:       return ar_fog_lights_on;
         }

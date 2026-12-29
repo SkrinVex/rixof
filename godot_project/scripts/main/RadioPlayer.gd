@@ -335,8 +335,22 @@ func has_tracks() -> bool:
 	return not tracks.is_empty()
 
 
+func has_power() -> bool:
+	return _powered
+
+
+func set_vehicle_power(powered: bool) -> void:
+	if _powered != powered:
+		_powered = powered
+		state_changed.emit()
+
+
 func is_playing() -> bool:
-	return not _paused and (_player.playing or _player.stream_paused or not _loading_path.is_empty())      # a paused stream does not count as playing
+	return _powered and not _paused and (_player.playing or _player.stream_paused or not _loading_path.is_empty())      # a paused stream or dead battery does not count as playing
+
+
+func is_actively_drawing_power() -> bool:
+	return _powered and not _paused and _since_feed <= 0.4 and ((_player != null and _player.playing and not _player.stream_paused) or not _loading_path.is_empty())
 
 
 func current_title() -> String:
@@ -365,6 +379,9 @@ func length() -> float:
 
 
 func toggle() -> void:
+	if not _powered:
+		state_changed.emit()
+		return
 	if is_playing():
 		pause()
 	else:
@@ -658,7 +675,10 @@ func _notification(what: int) -> void:
 ## open vehicles (bikes, e-scooters, open-cockpit mods, carts) = crisp open-air 3D source with no cabin muffling.
 func feed(delta: float, vehicle_pos: Vector3, inside: bool, door_open: float, open_air: bool = false, powered: bool = true, submerged: float = 0.0) -> void:
 	_since_feed = 0.0
+	var pwr_changed := (_powered != powered)
 	_powered = powered
+	if pwr_changed:
+		state_changed.emit()
 	_submerged = clampf(submerged, 0.0, 1.0)
 	_player.global_position = vehicle_pos + Vector3(0.0, 0.9, 0.0)
 	var cut := 20000.0

@@ -384,6 +384,8 @@ var _coupler_marker_pool: Array = []
 var _coupler_link_pool: Array = []
 var _coupler_pulse_t: float = 0.0
 var _coupler_last_sig: String = ""
+var _tow_marker_flash_timer: float = 0.0
+var _last_radio_load_actor: int = -1
 var sound_volume: float = 0.80
 var _damage_poll_counter: int = 0
 var mods_scroll: ScrollContainer = null
@@ -793,6 +795,7 @@ var _veh_fuel_lbl: Label = null
 var _veh_fuel_bar: ProgressBar = null
 var _veh_temp_lbl: Label = null
 var _veh_cool_btn: Button = null
+var _veh_choke_btn: Button = null
 var _veh_refuel_box: VBoxContainer = null
 var tyres_panel: PanelContainer = null
 var tyres_scroll: ScrollContainer = null
@@ -2522,7 +2525,7 @@ func _update_vehicle_lamp_emission_for(actor_idx: int, slot: Dictionary, lens_on
 	var reversing: bool = bool(lst.get("reversing", false))
 	var head_mode: int = int(lst.get("headlight_mode", 1 if bool(lst.get("headlights", false)) else 0))
 	var head_on: bool = head_mode >= 1
-	var high_on: bool = head_mode >= 2
+	var high_on: bool = (head_mode >= 2) or (head_mode >= 1 and not bool(lst.get("has_main_f", true)))
 	var fog_on: bool = bool(lst.get("fog_lights", false))
 	var beacon_on: bool = bool(lst.get("beacons", false))
 	var left_on: bool = ((bm == 1 or bm == 3) and bp)
@@ -3087,7 +3090,8 @@ func _sync_radial_state() -> void:
 		sim_node.are_custom_particles_active(),
 		has_lights_r,
 		has_pneu_r,
-		can_explode_r
+		can_explode_r,
+		int(act_lst.get("headlight_modes", 2))
 	)
 	var sai_r: int = sim_node.get_active_vehicle_index()
 	radial_menu.set_siren_state(siren != null and siren.has_siren(sai_r), siren != null and siren.is_on(sai_r), siren.mode_label(sai_r) if siren != null else "")
@@ -3199,6 +3203,7 @@ func _release_horn() -> void:
 
 func _prepare_vehicle_change() -> void:
 	# Return temporary controls to the vehicle that received the press.
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_live_repair_auto_timer = 0.0
 
@@ -3329,7 +3334,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_android_go_back()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_clear_all_touch_inputs()
+		_tow_marker_flash_timer = 0.0
+	_clear_all_touch_inputs()
 	if what == NOTIFICATION_APPLICATION_PAUSED and _startup_ready:
 		if replay.active:
 			replay._pause()
@@ -3539,6 +3545,7 @@ func _open_gauge_editor(from_settings: bool = true) -> void:
 	if is_instance_valid(gauge_editor):
 		return
 	_hud_editor_from_settings = from_settings
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	var editor: Control = HUD_LAYOUT_EDITOR_SCRIPT.new()
 	editor.setup(self)
@@ -3555,6 +3562,7 @@ func _open_gauge_editor(from_settings: bool = true) -> void:
 	$UILayer.add_child(editor)
 
 func _close_hud_layout_editor() -> void:
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_apply_hud_scale()
 	_save_persistent_settings()
@@ -4250,6 +4258,11 @@ func _refresh_vehicle_panel() -> void:
 				if _veh_cool_btn != null:
 					_veh_cool_btn.visible = true
 					_veh_cool_btn.text = Loc.t("COOL ENGINE", "ОСТУДИТЬ")
+				if _veh_choke_btn != null:
+					var is_runaway := bool(td.get("diesel_runaway", false))
+					_veh_choke_btn.visible = is_runaway
+					if is_runaway:
+						_veh_choke_btn.text = Loc.t("CUT AIR INTAKE (STOP RUNAWAY)", "ПЕРЕКРЫТЬ ВПУСК (СТОП РАЗНОС)")
 				_veh_temp_lbl.text = (Loc.t("BLOCK: %+d°C  •  AIR: %+d°C", "БЛОК: %+d°C  •  ВОЗДУХ: %+d°C")) % [bt, at]
 				_veh_temp_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0) if bt <= 0 else RixofUI.COL_TEXT_MUTED)
 	if vehicle_panel != null:
@@ -4262,6 +4275,7 @@ func _refresh_signals_ui() -> void:
 	var bm := int(lst.get("blinker_mode", 0)) if has_pwr else 0
 	var ph := bool(lst.get("blinker_phase", false)) if has_pwr else false
 	var hl_m := int(lst.get("headlight_mode", 0)) if has_pwr else 0
+	var hl_modes := int(lst.get("headlight_modes", 2))
 	var has_fog := bool(lst.get("has_fog_lights", false))
 	var has_bcn := bool(lst.get("has_beacons", false))
 	var fog_on := has_pwr and has_fog and bool(lst.get("fog_lights", false))
@@ -4271,7 +4285,7 @@ func _refresh_signals_ui() -> void:
 	var glass: Dictionary = wipers.state(sai)
 	var wipe := int(glass.get("mode", 0)) if wipers.has_wipers(sai) else -1
 	var washing := int(float(glass.get("spray", 0.0)) > 0.05) if wipers.has_washer(sai) else -1
-	var st_key: int = bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0) + (128 if has_srn else 0) + (4096 if srn_on else 0) + (8192 * (int(siren.mode_of(sai)) if has_srn else 0)) + (1 << 24) * (wipe + 1) + (1 << 28) * (washing + 1)
+	var st_key: int = bm * 256 + (1 if ph else 0) + hl_m * 2 + (8 if fog_on else 0) + (16 if bcn_on else 0) + (32 if has_fog else 0) + (64 if has_bcn else 0) + (128 if has_srn else 0) + (4096 if srn_on else 0) + (8192 * (int(siren.mode_of(sai)) if has_srn else 0)) + ((1 << 20) if hl_modes <= 1 else 0) + (1 << 24) * (wipe + 1) + (1 << 28) * (washing + 1)
 	if st_key == _last_blinker_ui_state:
 		return
 	_last_blinker_ui_state = st_key
@@ -4293,7 +4307,10 @@ func _refresh_signals_ui() -> void:
 		_style_topbar_btn(signals_btn, false, false)
 
 	btn_headlights.set_pressed_no_signal(hl_m > 0)
-	btn_headlights.text = Loc.t("HIGH", "ДАЛЬН.") if hl_m >= 2 else (Loc.t("LOW", "БЛИЖН.") if hl_m == 1 else Loc.t("LIGHTS", "ФАРЫ"))
+	if hl_modes <= 1:
+		btn_headlights.text = Loc.t("ON", "ВКЛ") if hl_m > 0 else Loc.t("LIGHTS", "ФАРЫ")
+	else:
+		btn_headlights.text = Loc.t("HIGH", "ДАЛЬН.") if hl_m >= 2 else (Loc.t("LOW", "БЛИЖН.") if hl_m == 1 else Loc.t("LIGHTS", "ФАРЫ"))
 	RixofUI.style_button(btn_headlights, high_on if hl_m >= 2 else (low_on if hl_m == 1 else idle_bg), idle_h, 12, 8, 5, false)
 	if btn_fog_lights != null:
 		btn_fog_lights.visible = has_fog
@@ -4356,6 +4373,7 @@ func _glass_has_power() -> bool:
 
 
 func _reset_active_vehicle() -> void:
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
 	var rst_ai := sim_node.get_active_vehicle_index()
@@ -4414,7 +4432,8 @@ func _set_clean_hud(on: bool) -> void:
 
 func _toggle_radial_menu(show_menu: bool) -> void:
 	if show_menu:
-		_clear_all_touch_inputs()
+		_tow_marker_flash_timer = 0.0
+	_clear_all_touch_inputs()
 	radial_menu.visible = show_menu
 	if gauge_cluster != null:
 		if show_menu:
@@ -4461,7 +4480,11 @@ func _on_radial_action(action_id: String) -> void:
 			"light_low":
 				sim_node.set_headlight_mode(0 if sim_node.get_headlight_mode() >= 1 else 1)
 			"light_high":
-				sim_node.set_headlight_mode(1 if sim_node.get_headlight_mode() >= 2 else 2)
+				var h_lst: Dictionary = sim_node.get_light_state_for(sim_node.get_active_vehicle_index())
+				if int(h_lst.get("headlight_modes", 2)) <= 1:
+					sim_node.set_headlight_mode(0 if sim_node.get_headlight_mode() >= 1 else 1)
+				else:
+					sim_node.set_headlight_mode(1 if sim_node.get_headlight_mode() >= 2 else 2)
 			"light_fog":
 				sim_node.toggle_fog_lights()
 			"light_beacon":
@@ -4807,33 +4830,47 @@ func _update_couplers_panel_and_3d_markers(delta: float) -> void:
 	if couplers_viz_root == null:
 		return
 	_coupler_pulse_t += maxf(0.0, delta)
-	var panel_open: bool = (app_state == AppState.PLAYING) and (couplers_panel != null and couplers_panel.visible)
-	if not panel_open:
+	if _tow_marker_flash_timer > 0.0:
+		_tow_marker_flash_timer = maxf(0.0, _tow_marker_flash_timer - maxf(0.0, delta))
+	var playing_clean: bool = (app_state == AppState.PLAYING) and (not photo_mode_active)
+	var panel_open: bool = playing_clean and (couplers_panel != null and couplers_panel.visible)
+	var show_tow_flash: bool = playing_clean and (_tow_marker_flash_timer > 0.0)
+	if not panel_open and not show_tow_flash:
 		for m in _coupler_marker_pool:
 			(m["root"] as Node3D).visible = false
 		for l in _coupler_link_pool:
 			(l["node"] as MeshInstance3D).visible = false
 		return
 
-	var infos: Array = sim_node.get_coupler_infos()
+	var infos: Array = sim_node.get_coupler_infos() if panel_open else []
+	var tow_info: Dictionary = sim_node.get_tow_anchor_infos() if sim_node.has_method("get_tow_anchor_infos") else {}
+	var tow_anchors: Array = tow_info.get("anchors", []) if (bool(tow_info.get("has_target", false)) or bool(tow_info.get("attached", false)) or show_tow_flash) else []
 
 	# Detect structure or state changes to keep CouplersPanel live without churning widgets
-	var sig := ""
-	for info in infos:
-		sig += "%d:%d|" % [int(info.get("actor_idx", -1)), int(info.get("coupler_idx", -1))]
-	if sig != _coupler_last_sig:
-		_coupler_last_sig = sig
-		_rebuild_couplers_panel()
-	else:
-		for rec in coupler_row_widgets:
-			var ai: int = int(rec["actor_idx"])
-			var ci: int = int(rec["coupler_idx"])
-			for info in infos:
-				if int(info.get("actor_idx", -1)) == ai and int(info.get("coupler_idx", -1)) == ci:
-					_apply_coupler_row_state(rec, info)
-					break
+	if panel_open:
+		var sig := ""
+		for info in infos:
+			sig += "%d:%d|" % [int(info.get("actor_idx", -1)), int(info.get("coupler_idx", -1))]
+		sig += "T:%d:%d:%d:%d:%d" % [
+			1 if bool(tow_info.get("has_target", false)) else 0,
+			1 if bool(tow_info.get("attached", false)) else 0,
+			int(tow_info.get("target_actor", -1)),
+			1 if bool(tow_info.get("active_is_rear", false)) else 0,
+			1 if bool(tow_info.get("target_is_rear", false)) else 0,
+		]
+		if sig != _coupler_last_sig:
+			_coupler_last_sig = sig
+			_rebuild_couplers_panel()
+		else:
+			for rec in coupler_row_widgets:
+				var ai: int = int(rec["actor_idx"])
+				var ci: int = int(rec["coupler_idx"])
+				for info in infos:
+					if int(info.get("actor_idx", -1)) == ai and int(info.get("coupler_idx", -1)) == ci:
+						_apply_coupler_row_state(rec, info)
+						break
 
-	if infos.is_empty():
+	if infos.is_empty() and tow_anchors.is_empty():
 		for m in _coupler_marker_pool:
 			(m["root"] as Node3D).visible = false
 		for l in _coupler_link_pool:
@@ -4892,6 +4929,48 @@ func _update_couplers_panel_and_3d_markers(delta: float) -> void:
 				lnode.scale = Vector3(1.0, 1.0, dist)
 			else:
 				lnode.visible = false
+
+	# Draw glowing 3D tow-rope anchor markers (front/rear centered tow eyes + pair link preview)
+	for ta in tow_anchors:
+		var tpos: Vector3 = ta.get("pos", Vector3.ZERO)
+		var tst: String = str(ta.get("state", "idle"))
+		var tis_act: bool = bool(ta.get("is_active", false))
+		var tcore := Color(0.24, 0.80, 0.98, 0.88) if tis_act else Color(0.42, 0.78, 0.94, 0.76)
+		var thalo := Color(0.16, 0.72, 0.98, 0.36) if tis_act else Color(0.24, 0.68, 0.92, 0.24)
+		var tscale := (0.78 if tis_act else 0.70) + 0.14 * pulse
+		if tst == "attached":
+			tcore = Color(0.18, 0.92, 0.46, 0.98)
+			thalo = Color(0.12, 0.84, 0.38, 0.56)
+			tscale = 0.88 + 0.16 * pulse
+		elif tst == "ready":
+			tcore = Color(1.0, 0.84, 0.18, 0.98)
+			thalo = Color(1.0, 0.76, 0.10, 0.60)
+			tscale = 0.94 + 0.20 * pulse
+		var tmk := _ensure_coupler_marker(m_idx)
+		m_idx += 1
+		var trnode: Node3D = tmk["root"]
+		trnode.visible = true
+		trnode.global_position = tpos
+		(tmk["core"] as MeshInstance3D).scale = Vector3.ONE * (0.76 + 0.10 * pulse)
+		(tmk["halo"] as MeshInstance3D).scale = Vector3.ONE * tscale
+		(tmk["core_mat"] as StandardMaterial3D).albedo_color = tcore
+		(tmk["halo_mat"] as StandardMaterial3D).albedo_color = thalo
+
+	if bool(tow_info.get("has_target", false)) and tow_info.has("pos_a") and tow_info.has("pos_b"):
+		var tpa: Vector3 = tow_info["pos_a"]
+		var tpb: Vector3 = tow_info["pos_b"]
+		var tdist := tpa.distance_to(tpb)
+		if tdist > 0.05:
+			var tlk := _ensure_coupler_link(l_idx)
+			l_idx += 1
+			var tlnode: MeshInstance3D = tlk["node"]
+			var is_t_att := bool(tow_info.get("attached", false))
+			(tlk["mat"] as StandardMaterial3D).albedo_color = Color(0.18, 0.92, 0.46, 0.72) if is_t_att else Color(1.0, 0.82, 0.18, 0.55)
+			tlnode.visible = true
+			tlnode.global_position = (tpa + tpb) * 0.5
+			var tup_ref := Vector3.UP if absf((tpb - tpa).normalized().dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+			tlnode.look_at(tpb, tup_ref)
+			tlnode.scale = Vector3(0.65, 0.65, tdist)
 
 	for k in range(m_idx, _coupler_marker_pool.size()):
 		(_coupler_marker_pool[k]["root"] as Node3D).visible = false
@@ -4961,6 +5040,7 @@ func _enter_freecam() -> void:
 	for hb in _walk_handle_buttons:
 		if is_instance_valid(hb):
 			hb.visible = false
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	freecam_pos = start_pos
 	freecam_yaw = atan2(-start_fwd.x, -start_fwd.z)
@@ -4977,6 +5057,7 @@ func _enter_freecam() -> void:
 	_show_hud_toast("FREE CAM  •  Radial Menu: Move / Spawn / Set Spawn")
 
 func _exit_freecam() -> void:
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	camera_mode = View.ORBIT
 	cam_orbit_yaw = 0.0
@@ -5023,6 +5104,7 @@ func _enter_move_vehicle_mode() -> void:
 		camera_mode = View.ORBIT
 		cam_orbit_yaw = 0.35
 		cam_orbit_pitch = 0.26
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_move_car_saved_pos = sim_node.get_vehicle_position()
 	var d: Vector3 = sim_node.get_vehicle_direction()
@@ -5038,6 +5120,7 @@ func _enter_move_vehicle_mode() -> void:
 func _exit_move_vehicle_mode(cancel: bool = false) -> void:
 	if not move_vehicle_mode:
 		return
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	if cancel:
 		sim_node.teleport_active_vehicle(_move_car_saved_pos, _move_car_saved_yaw, false)
@@ -5430,6 +5513,7 @@ func _refresh_menu_context() -> void:
 func _set_app_state(new_state: AppState) -> void:
 	if app_state == AppState.PLAYING and new_state == AppState.PAUSED:
 		world_saves.capture_preview()
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	if new_state != AppState.PLAYING and clean_hud:
 		_set_clean_hud(false)
@@ -5801,7 +5885,8 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 
 func show_modal(title: String, extent: Vector2, symbol := "save") -> Modal:
 	if app_state == AppState.PLAYING and not active_modal:
-		_clear_all_touch_inputs()
+		_tow_marker_flash_timer = 0.0
+	_clear_all_touch_inputs()
 	var previous := active_modal
 	var quit_on_back := get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
@@ -6403,10 +6488,13 @@ func _input(event: InputEvent) -> void:
 				_refresh_signals_ui()
 				_sync_radial_state()
 			elif ke.keycode == KEY_H:
-				_horn_key_held = true
-				if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
-					vehicle_audio.set_horn_active(true)
-					replay.record_sound(&"horn", sim_node.get_active_vehicle_index())
+				var h_td: Dictionary = sim_node.get_telemetry_dict()
+				var h_pwr: bool = (not bool(h_td.get("has_battery", true))) or bool(h_td.get("has_light_power", true))
+				if h_pwr:
+					_horn_key_held = true
+					if vehicle_audio != null and vehicle_audio.has_method("set_horn_active"):
+						vehicle_audio.set_horn_active(true)
+						replay.record_sound(&"horn", sim_node.get_active_vehicle_index())
 			elif ke.keycode == KEY_T:
 				_trigger_tow_or_ties()
 			elif ke.keycode == KEY_K:
@@ -7475,11 +7563,22 @@ func _process(delta: float) -> void:
 		var open_door_frac := sim_node.get_door_open_fraction_for(active_ai, true) if closed_cabin else 0.0
 		vehicle_audio.acoustics_enabled = audio_acoustics_enabled
 		vehicle_audio.update_acoustics(closed_cabin, _last_fpv_window_open, open_door_frac, cam_d, delta)
-		if radio != null and radio.has_tracks():
-			var radio_door := open_door_frac if closed_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
-			var radio_pwr := (not bool(t.get("exploded", false))) and (bool(t.get("has_light_power", true)) or not bool(t.get("has_battery", true)))
-			var sub_ratio := float(t.get("submerged_ratio", 0.0))
-			radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door, open_cockpit, radio_pwr, sub_ratio)
+		var radio_pwr := (not bool(t.get("exploded", false))) and (bool(t.get("has_light_power", true)) or not bool(t.get("has_battery", true)))
+		if _horn_key_held and not radio_pwr:
+			_release_horn()
+		if radio != null:
+			if radio.has_tracks():
+				var radio_door := open_door_frac if closed_cabin else sim_node.get_door_open_fraction_for(active_ai, false)
+				var sub_ratio := float(t.get("submerged_ratio", 0.0))
+				radio.feed(delta, sim_node.get_vehicle_position(), closed_cabin, radio_door, open_cockpit, radio_pwr, sub_ratio)
+			elif radio.has_method("set_vehicle_power"):
+				radio.set_vehicle_power(radio_pwr)
+			if sim_node.has_method("set_radio_load_for"):
+				if _last_radio_load_actor >= 0 and _last_radio_load_actor != active_ai:
+					sim_node.set_radio_load_for(_last_radio_load_actor, false)
+				var drawing: bool = radio.is_actively_drawing_power() if radio.has_method("is_actively_drawing_power") else radio.is_playing()
+				sim_node.set_radio_load_for(active_ai, drawing)
+				_last_radio_load_actor = active_ai
 		# Detect new physical tyre punctures / blowouts!
 		var p_evts := int(t.get("puncture_event_count", 0))
 		if p_evts > _last_puncture_events:
@@ -7676,7 +7775,14 @@ func _trigger_tow_or_ties() -> void:
 	var prev_tethers: Array = sim_node.get_active_tethers()
 	var res: int = sim_node.toggle_quick_tow_rope()
 	if res > 0:
-		_show_hud_toast("TOW ROPE ATTACHED")
+		_tow_marker_flash_timer = 3.8
+		var t_inf: Dictionary = sim_node.get_tow_anchor_infos() if sim_node.has_method("get_tow_anchor_infos") else {}
+		if bool(t_inf.get("attached", false)):
+			var ea: String = Loc.t("Rear", "Зад") if bool(t_inf.get("active_is_rear", false)) else Loc.t("Front", "Перед")
+			var eb: String = Loc.t("Rear", "Зад") if bool(t_inf.get("target_is_rear", false)) else Loc.t("Front", "Перед")
+			_show_hud_toast((Loc.t("TOW ROPE: %s - %s", "ТРОС ЗАКРЕПЛЁН: %s — %s")) % [ea, eb])
+		else:
+			_show_hud_toast("TOW ROPE ATTACHED")
 		if mp_client != null and mp_client.in_room:
 			var cur_tethers: Array = sim_node.get_active_tethers()
 			for td in cur_tethers:
@@ -7687,6 +7793,7 @@ func _trigger_tow_or_ties() -> void:
 						mp_client.send_tether_update("attach", target_pid, int(td.get("node_a", 0)), int(td.get("node_b", 0)), float(td.get("rest_len", -1.0)), 0)
 					break
 	elif res < 0:
+		_tow_marker_flash_timer = 1.6
 		_show_hud_toast("TOW ROPE DETACHED")
 		if mp_client != null and mp_client.in_room:
 			for td in prev_tethers:
@@ -7879,6 +7986,8 @@ func _update_road_headlights() -> void:
 	var active_idx := view_actor()
 	var lst: Dictionary = sim_node.get_light_state_for(active_idx)
 	var hl_mode: int = int(lst.get("headlight_mode", 1 if bool(lst.get("headlights", false)) else 0))
+	var hl_modes: int = int(lst.get("headlight_modes", 2))
+	var single_hl: bool = (hl_modes <= 1 and hl_mode >= 1)
 	var fog_on: bool = bool(lst.get("fog_lights", false))
 	var beam_active: bool = (hl_mode > 0 or fog_on) and light_dynamic_headlights
 	if not beam_active:
@@ -7887,18 +7996,18 @@ func _update_road_headlights() -> void:
 		return
 	_ensure_headlight_spots()
 	var base_energy := LIGHTING.headlight_energy(_tod_weights) * clampf(float(lst.get("battery_voltage_scale", 1.0)), 0.0, 1.0)
-	var energy := base_energy * (1.50 if hl_mode >= 2 else (1.0 if hl_mode == 1 else 0.72))
+	var energy := base_energy * (1.50 if hl_mode >= 2 else (1.22 if single_hl else (1.0 if hl_mode == 1 else 0.72)))
 	if fog_on and hl_mode >= 1:
 		energy *= 1.15
-	var sp_range := 112.0 if hl_mode >= 2 else (64.0 if hl_mode == 1 else 36.0)
-	var sp_angle := 44.0 if (hl_mode >= 2 or fog_on) else 36.0
+	var sp_range := 112.0 if hl_mode >= 2 else (84.0 if single_hl else (64.0 if hl_mode == 1 else 36.0))
+	var sp_angle := 44.0 if (hl_mode >= 2 or fog_on) else (40.0 if single_hl else 36.0)
 	var sp_col := Color(0.95, 0.97, 1.0) if hl_mode >= 2 else (Color(1.0, 0.91, 0.72) if (fog_on and hl_mode == 0) else Color(1.0, 0.96, 0.86))
 	var beams: Dictionary = sim_node.get_headlight_beams_for(active_idx)
 	var hl_xforms: Array = beams.transforms
 	var frame: Basis = (hl_xforms[0] as Transform3D).basis if not hl_xforms.is_empty() else Basis.IDENTITY
 	var fwd := -frame.z.normalized()
 	var up := frame.y.normalized()
-	var aim_pitch := 0.05 if hl_mode >= 2 else (0.20 if (fog_on and hl_mode == 0) else 0.13)
+	var aim_pitch := 0.05 if hl_mode >= 2 else (0.09 if single_hl else (0.20 if (fog_on and hl_mode == 0) else 0.13))
 	var aim_dir := (fwd - up * aim_pitch).normalized()
 	var positions: Array[Vector3] = []
 	for xf in hl_xforms:
@@ -8846,6 +8955,7 @@ func _enter_photo_mode() -> void:
 	map_places.hide_prompt()
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
+	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_refresh_photo_pause_btn()
 	_refresh_settings_labels()

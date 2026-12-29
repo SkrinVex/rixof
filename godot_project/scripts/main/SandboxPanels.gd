@@ -674,6 +674,22 @@ func _ensure_vehicle_refuel_ui() -> void:
 	)
 	t_hb.add_child(main._veh_cool_btn)
 
+	# Emergency air-intake shutoff (visible only during Diesel Runaway — realistic way to smother runaway on AUTO!)
+	main._veh_choke_btn = Button.new()
+	main._veh_choke_btn.name = "BtnShutOffIntake"
+	main._veh_choke_btn.text = Loc.t("CUT AIR INTAKE (STOP RUNAWAY)", "ПЕРЕКРЫТЬ ВПУСК (СТОП РАЗНОС)")
+	main._veh_choke_btn.custom_minimum_size = Vector2(0, 34)
+	main._veh_choke_btn.add_theme_font_size_override("font_size", 11)
+	main._veh_choke_btn.visible = false
+	RixofUI.style_button(main._veh_choke_btn, RixofUI.COL_RED, RixofUI.COL_RED_HOVER, 10, 8, 4, true)
+	main._veh_choke_btn.pressed.connect(func():
+		if main.sim_node != null and main.sim_node.has_method("shut_off_air_intake"):
+			if main.sim_node.shut_off_air_intake():
+				main._show_hud_toast(Loc.t("AIR INTAKE BLOCKED — RUNAWAY STOPPED", "ВПУСК ПЕРЕКРЫТ — РАЗНОС ОСТАНОВЛЕН"), 3.0)
+				main._refresh_vehicle_panel()
+	)
+	main._veh_refuel_box.add_child(main._veh_choke_btn)
+
 	main._veh_fuel_bar = ProgressBar.new()
 	main._veh_fuel_bar.custom_minimum_size = Vector2(0, 10)
 	main._veh_fuel_bar.min_value = 0.0
@@ -1385,13 +1401,71 @@ func _rebuild_couplers_panel() -> void:
 	main.coupler_row_widgets.clear()
 
 	var infos: Array = main.sim_node.get_coupler_infos()
-	if infos.is_empty():
+	var tow_info: Dictionary = main.sim_node.get_tow_anchor_infos() if main.sim_node.has_method("get_tow_anchor_infos") else {}
+	var has_tow_row: bool = bool(tow_info.get("has_target", false)) or bool(tow_info.get("attached", false))
+	if infos.is_empty() and not has_tow_row:
 		var empty_lbl := Label.new()
 		empty_lbl.text = "No hitches / couplers on current vehicles"
 		empty_lbl.add_theme_font_size_override("font_size", 12)
 		empty_lbl.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76))
 		main.couplers_list.add_child(empty_lbl)
 		return
+
+	if has_tow_row:
+		var tow_panel := PanelContainer.new()
+		tow_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		main._style_panel(tow_panel, Color(0.11, 0.14, 0.19, 0.90), Color(0.22, 0.28, 0.36, 0.65), 8, 9, 7, 1)
+		var thb := HBoxContainer.new()
+		thb.mouse_filter = Control.MOUSE_FILTER_PASS
+		thb.add_theme_constant_override("separation", 8)
+		tow_panel.add_child(thb)
+		var tvb := VBoxContainer.new()
+		tvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tvb.add_theme_constant_override("separation", 2)
+		thb.add_child(tvb)
+		var is_att: bool = bool(tow_info.get("attached", false))
+		var t_dist: float = float(tow_info.get("distance", -1.0))
+		var t_name: String = str(tow_info.get("target_name", "Vehicle"))
+		var end_a: String = Loc.t("Rear", "Зад") if bool(tow_info.get("active_is_rear", false)) else Loc.t("Front", "Перед")
+		var end_b: String = Loc.t("Rear", "Зад") if bool(tow_info.get("target_is_rear", false)) else Loc.t("Front", "Перед")
+		var t_title := Label.new()
+		t_title.text = Loc.t("Tow Rope", "Буксирный трос") + ("  •  %s <-> %s" % [end_a, end_b])
+		t_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t_title.add_theme_font_size_override("font_size", 12)
+		t_title.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+		t_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tvb.add_child(t_title)
+		var t_sub := Label.new()
+		t_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t_sub.add_theme_font_size_override("font_size", 10)
+		t_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if is_att:
+			t_sub.text = (Loc.t("ATTACHED  ->  %s (%.1fm)", "ЗАЦЕПЛЕН  ->  %s (%.1f м)")) % [t_name, t_dist]
+			t_sub.add_theme_color_override("font_color", Color(0.18, 0.92, 0.46))
+		else:
+			t_sub.text = (Loc.t("READY (%.1fm)  •  %s", "ГОТОВ (%.1f м)  •  %s")) % [t_dist, t_name]
+			t_sub.add_theme_color_override("font_color", Color(0.98, 0.80, 0.24))
+		tvb.add_child(t_sub)
+		var t_btn := Button.new()
+		t_btn.name = "BtnTowRopePanel"
+		t_btn.custom_minimum_size = Vector2(86, 30)
+		t_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		t_btn.add_theme_font_size_override("font_size", 11)
+		t_btn.text = Loc.t("DETACH", "ОТЦЕПИТЬ") if is_att else Loc.t("ATTACH", "ЗАЦЕПИТЬ")
+		if is_att:
+			main._style_button(t_btn, Color(0.24, 0.30, 0.39, 0.98), Color(0.30, 0.37, 0.47, 1.0), 6, 8, 3)
+		else:
+			main._style_button(t_btn, Color(0.92, 0.40, 0.12, 0.96), Color(1.0, 0.49, 0.19, 1.0), 6, 8, 3)
+		t_btn.pressed.connect(func():
+			if main._ui_scroll_accum >= 14.0:
+				return
+			main._trigger_tow_or_ties()
+			_rebuild_couplers_panel()
+			main._update_couplers_panel_and_3d_markers(0.0)
+		)
+		thb.add_child(t_btn)
+		main.couplers_list.add_child(tow_panel)
 
 	# Show active vehicle couplers first, followed by other vehicles (so you can chain 2 trailers directly!)
 	var ordered: Array = []

@@ -322,7 +322,7 @@ func set_vehicle_state(v_count: int, a_idx: int, cmd_count: int = 0, eng_on: boo
 					it["enabled"] = (command_count > 0)
 				"couplers":
 					it["label"] = (Loc.t("COUPLERS (%d)", "СЦЕПКИ (%d)") % locked_coupler_count) if locked_coupler_count > 0 else "COUPLERS"
-					it["enabled"] = (coupler_count > 0)
+					it["enabled"] = (coupler_count > 0) or (vehicle_count > 1)
 					it["active"] = (locked_coupler_count > 0)
 
 	# Show Switch Car / Delete Car in Physics tab when multiple vehicles are spawned (replaces cruise/explode only if needed, or appends cleanly)
@@ -341,7 +341,7 @@ func set_vehicle_state(v_count: int, a_idx: int, cmd_count: int = 0, eng_on: boo
 			it["enabled"] = (vehicle_count < 5)
 	queue_redraw()
 
-func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false, has_particles: bool = false, particles_on: bool = false, has_lights: bool = true, has_pneu_tyres: bool = true, can_explode: bool = true) -> void:
+func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on: bool, cc_kmh: float, tyre_psi: float, tod_label: String, tether_cnt: int, hl_mode: int = 0, fog_on: bool = false, beacons_on: bool = false, hazards_on: bool = false, has_fog: bool = false, has_beacons: bool = false, has_particles: bool = false, particles_on: bool = false, has_lights: bool = true, has_pneu_tyres: bool = true, can_explode: bool = true, hl_modes: int = 2) -> void:
 	for it in physics_items:
 		match str(it["id"]):
 			"live_repair":
@@ -373,8 +373,11 @@ func set_extra_vehicle_features(live_repair_on: bool, grab_mode_on: bool, cc_on:
 	# Rebuild LIGHTS & CABIN tab cleanly (fitted features only!)
 	lights_items.clear()
 	if has_lights:
-		lights_items.append({"id": "light_low", "label": "LOW BEAM", "enabled": true, "active": hl_mode >= 1})
-		lights_items.append({"id": "light_high", "label": "HIGH BEAM", "enabled": true, "active": hl_mode >= 2})
+		if hl_modes <= 1:
+			lights_items.append({"id": "light_low", "label": "HEADLIGHT", "enabled": true, "active": hl_mode >= 1})
+		else:
+			lights_items.append({"id": "light_low", "label": "LOW BEAM", "enabled": true, "active": hl_mode >= 1})
+			lights_items.append({"id": "light_high", "label": "HIGH BEAM", "enabled": true, "active": hl_mode >= 2})
 		lights_items.append({"id": "signals_drawer", "label": "SIGNALS", "enabled": true, "active": false})
 		lights_items.append({"id": "light_hazard", "label": "HAZARDS", "enabled": true, "active": hazards_on})
 	if has_fog:

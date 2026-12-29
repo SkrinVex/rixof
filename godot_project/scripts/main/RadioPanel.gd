@@ -233,8 +233,16 @@ func refresh() -> void:
 		return
 	var src_name: String = radio.source_name if not str(radio.source).is_empty() else (Loc.t("My files", "Мои файлы") if radio.has_tracks() else "")
 	_lbl_src.text = Loc.t("RADIO", "РАДИО") + ("  •  " + src_name if not src_name.is_empty() else "")
+	var has_pwr: bool = radio.has_power() if radio.has_method("has_power") else true
 	var title: String = radio.current_title()
-	_lbl_title.text = title if not title.is_empty() else Loc.t("No song", "Нет песни")
+	if not has_pwr:
+		_lbl_title.text = Loc.t("NO POWER (BATTERY DEAD)", "НЕТ ПИТАНИЯ (АКБ РАЗРЯЖЕН)")
+		_lbl_title.add_theme_color_override("font_color", RixofUI.COL_RED)
+	else:
+		_lbl_title.text = title if not title.is_empty() else Loc.t("No song", "Нет песни")
+		_lbl_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.48))
+	_btn_play.disabled = not has_pwr
+	_seek.editable = has_pwr
 	_btn_play.text = "||" if radio.is_playing() else ">"
 	_btn_repeat.text = [Loc.t("REPEAT: OFF", "ПОВТОР: НЕТ"), Loc.t("REPEAT: ALL", "ПОВТОР: ВСЕ"), Loc.t("REPEAT: ONE", "ПОВТОР: ОДНА")][radio.repeat]
 	_btn_shuffle.text = Loc.t("SHUFFLE: ", "ПЕРЕМЕШАТЬ: ") + (Loc.t("ON", "ВКЛ") if radio.shuffle else Loc.t("OFF", "ВЫКЛ"))
@@ -255,6 +263,9 @@ func _process(_delta: float) -> void:
 	if not _seeking:
 		_seek.set_value_no_signal(pos)
 	_lbl_time.text = "%s / %s" % [_fmt(_seek.value if _seeking else pos), _fmt(ln)]
+	var has_pwr: bool = radio.has_power() if radio.has_method("has_power") else true
+	if _btn_play.disabled != (not has_pwr):
+		refresh()
 	var want := "||" if radio.is_playing() else ">"
 	if _btn_play.text != want:
 		_btn_play.text = want

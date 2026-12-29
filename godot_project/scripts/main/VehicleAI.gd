@@ -97,10 +97,13 @@ func give(i: int, mode: int, target := 0) -> void:
 func stop(i: int) -> void:
 	if order(i).is_empty():
 		return
+	var was_taken := bool(order(i).get("taken", false))
 	main.vehicle_slots[i].erase("ai")
 	if not player_drives(i):
 		sim.ai_drive(i, 0.0, 0.0, 0.0, 1)
 		sim.ai_park(i)
+	elif was_taken and i == sim.get_active_vehicle_index():
+		sim.set_gearbox_mode(main.gearbox_mode)
 
 
 func set_option(i: int, key: String, value: Variant) -> void:
@@ -182,7 +185,10 @@ func tick(delta: float) -> void:
 			if _wipe_t <= 0.0:
 				_wipe(i)
 		elif not order(i).is_empty():
-			order(i).taken = false
+			if bool(order(i).get("taken", false)):
+				order(i).taken = false
+				if i == sim.get_active_vehicle_index():
+					sim.set_gearbox_mode(main.gearbox_mode)
 	if _wipe_t <= 0.0:
 		_wipe_t = 1.0
 	_sound(cars, delta)
