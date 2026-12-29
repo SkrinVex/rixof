@@ -1089,22 +1089,7 @@ bool RoRWorld::ApplyRemoteImpact(int actorIdx, const Vector3& worldPos, const Ve
 bool RoRWorld::RemoveActiveVehicle()
 {
     if (m_actors.size() <= 1) return false;
-    ClearCouplerLocksForActor(m_active_actor_idx, true);
-    ClearHookLocksForActor(m_active_actor_idx, true);
-    ClearTethersForActor(m_active_actor_idx, true);
-    ClearDummiesForActor(m_active_actor_idx, true);
-    if (m_node_grab.active)
-    {
-        if (m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
-        else if (m_node_grab.actorIdx > m_active_actor_idx) m_node_grab.actorIdx--;
-    }
-    m_actors.erase(m_actors.begin() + m_active_actor_idx);
-    m_actor_spawn_positions.erase(m_actor_spawn_positions.begin() + m_active_actor_idx);
-    if (m_active_actor_idx < static_cast<int>(m_actor_spawn_rotations.size()))
-        m_actor_spawn_rotations.erase(m_actor_spawn_rotations.begin() + m_active_actor_idx);
-    if (m_active_actor_idx >= static_cast<int>(m_actors.size()))
-        m_active_actor_idx = static_cast<int>(m_actors.size()) - 1;
-    return true;
+    return RemoveVehicleAt(m_active_actor_idx);
 }
 
 bool RoRWorld::SetActiveActor(int idx)
@@ -1381,6 +1366,7 @@ bool RoRWorld::FindNearestCompatibleCoupler(int actorIdx, int couplerIdx, int& o
     {
         if (oi == actorIdx || !m_actors[oi]) continue;
         const auto& b = *m_actors[oi];
+        if (b.IsNetworked() || b.m_traffic) continue;
         for (int ci = 0; ci < static_cast<int>(b.ar_couplers.size()); ++ci)
         {
             const auto& cB = b.ar_couplers[static_cast<size_t>(ci)];
@@ -1576,7 +1562,7 @@ void RoRWorld::UpdateArmedCouplersAndTrailerSync()
     for (int i = 0; i < nActors; ++i)
     {
         grp[i] = i;
-        if (m_actors[i] && !m_actors[i]->HasEngine())
+        if (m_actors[i] && !m_actors[i]->HasEngine() && !m_actors[i]->IsNetworked())
         {
             m_actors[i]->ar_trailer_has_power = false;
             m_actors[i]->ar_trailer_reverse_light = false;
@@ -1771,7 +1757,7 @@ bool RoRWorld::PickNearestNode(const Vector3& rayOrigin, const Vector3& rayDir, 
     for (int ai = 0; ai < nActors; ++ai)
     {
         const Actor* a = m_actors[ai].get();
-        if (!a || a->ar_num_nodes <= 0 || !a->ar_nodes) continue;
+        if (!a || a->ar_num_nodes <= 0 || !a->ar_nodes || a->IsNetworked() || a->m_traffic) continue;
         // Fast AABB rejection
         const Vector3 ctr = 0.5f * (a->ar_bounding_box.getMinimum() + a->ar_bounding_box.getMaximum());
         const float tCtr = (ctr - rayOrigin).dotProduct(d);
@@ -1824,7 +1810,8 @@ bool RoRWorld::PickNearestNode(const Vector3& rayOrigin, const Vector3& rayDir, 
 bool RoRWorld::SetNodeGrab(int actorIdx, NodeNum_t nodeIdx, const Vector3& targetPos, float strength)
 {
     Actor* a = GetActorAt(actorIdx);
-    if (a && nodeIdx <= PlateNode(0, 0))
+    if (!a || a->IsNetworked() || a->m_traffic) return false;
+    if (nodeIdx <= PlateNode(0, 0))
     {
         const int part = PlateNode(0, 0) - nodeIdx;
         if (part >= 8 || !FindLoosePlate(a->ar_instance_id, part / 4)) return false;
@@ -1926,7 +1913,7 @@ void RoRWorld::CalcNodeGrabForceForActors(const int* actorIds, int count)
 int RoRWorld::AddWorldPinTether(int actorIdx, NodeNum_t nodeIdx, const Vector3& anchorPos)
 {
     Actor* a = GetActorAt(actorIdx);
-    if (!a || nodeIdx < 0 || nodeIdx >= a->ar_num_nodes) return -1;
+    if (!a || a->IsNetworked() || a->m_traffic || nodeIdx < 0 || nodeIdx >= a->ar_num_nodes) return -1;
     WorldTether t;
     t.id = m_next_tether_id++;
     t.actorA = actorIdx;
@@ -2578,7 +2565,7 @@ bool RoRWorld::TryLockHook(int actorIdx, int hi, bool manual)
     {
         if (oi == actorIdx && !hd.selfLock) continue;
         const Actor* b = GetActorAt(oi);
-        if (!b || b->ar_ropables.empty() || b->ar_state == ActorState::LOCAL_SLEEPING) continue;
+        if (!b || b->ar_ropables.empty() || b->ar_state == ActorState::LOCAL_SLEEPING || b->IsNetworked() || b->m_traffic) continue;
         for (const auto& r : b->ar_ropables)
         {
             if (r.node < 0 || r.node >= b->ar_num_nodes) continue;
@@ -2603,7 +2590,7 @@ bool RoRWorld::TryLockHook(int actorIdx, int hi, bool manual)
         {
             if (oi == actorIdx && !hd.selfLock) continue;
             const Actor* b = GetActorAt(oi);
-            if (!b || !b->ar_nodes || b->ar_state == ActorState::LOCAL_SLEEPING) continue;
+            if (!b || !b->ar_nodes || b->ar_state == ActorState::LOCAL_SLEEPING || b->IsNetworked() || b->m_traffic) continue;
             for (int ni = 0; ni < b->ar_num_nodes; ++ni)
             {
                 if (oi == actorIdx && ni == hd.node) continue;

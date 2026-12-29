@@ -364,6 +364,7 @@ func leave_room(reason: String = "") -> void:
 		_send_json({"type": "leave_room"})
 		_ws.poll()
 	_cleanup_all_remote_peers()
+	_last_sent_custom = {}
 	in_room = false
 	is_host = false
 	my_peer_id = 0
@@ -383,6 +384,7 @@ func _set_net_quality(q: String, detail: String) -> void:
 func _trigger_reconnect(reason: String) -> void:
 	_close_socket_only()
 	_cleanup_all_remote_peers()
+	_last_sent_custom = {}
 	in_room = false
 	if not _auto_reconnect_allowed or _reconnect_room_code.is_empty():
 		_is_reconnecting = false
@@ -508,6 +510,7 @@ func announce_local_vehicle(spawn_pos: Vector3 = Vector3.ZERO, spawn_yaw: float 
 	var sec_cfg := str(info.get("section_config", ""))
 	if not sec_cfg.is_empty():
 		vdesc["section_config"] = sec_cfg
+	_last_sent_custom = {}
 	_send_json({"type": "vehicle_spawn", "vehicle": vdesc})
 	_send_local_state_now()
 
@@ -746,6 +749,8 @@ func _handle_text_packet(raw: String) -> void:
 						seen_pids[pid] = true
 						_register_remote_peer(p)
 			rejoined = was_reconnecting
+			if not was_reconnecting:
+				_last_sent_custom = {}
 			room_entered.emit(current_room, my_peer_id, peers_arr)
 			if was_reconnecting:
 				if not _last_sent_custom.is_empty():
@@ -851,6 +856,7 @@ func _handle_text_packet(raw: String) -> void:
 				if is_instance_valid(av):
 					av.visible = false
 			_remote_tether_ids.clear()
+			_last_sent_custom = {}
 			peers_changed.emit(remote_peers, current_room)
 			chat_received.emit(0, "SYSTEM", Loc.rf("%s сменил карту на «%s».") % [by_nick, mname], true)
 			map_changed.emit(mid, mname, by_nick)
@@ -878,6 +884,11 @@ func _handle_text_packet(raw: String) -> void:
 			if _is_reconnecting and (code == "room_not_found" or code == "room_full" or code == "wrong_password"):
 				_is_reconnecting = false
 				_auto_reconnect_allowed = false
+				in_room = false
+				is_host = false
+				current_room = {}
+				_last_sent_custom = {}
+				_close_socket_only()
 				room_left.emit(emsg)
 			else:
 				room_error.emit(code, emsg)
@@ -950,8 +961,12 @@ func _spawn_or_replace_peer_vehicle(peer_id: int, vdesc: Dictionary) -> void:
 	if not remote_peers.has(peer_id):
 		return
 	var p: Dictionary = remote_peers[peer_id]
+	var prev_sid := int(p.get("stream_id", 0))
+	var new_sid := int(vdesc.get("stream_id", 1))
 	p["vehicle"] = vdesc
-	p["stream_id"] = int(vdesc.get("stream_id", 1))
+	p["stream_id"] = new_sid
+	if prev_sid != 0 and new_sid != prev_sid:
+		p["custom"] = {}
 
 	var res := _resolve_vehicle_entry(vdesc)
 	var entry: Dictionary = res.get("entry", {})

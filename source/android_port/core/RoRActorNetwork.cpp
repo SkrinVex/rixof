@@ -563,6 +563,15 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
         ar_blinker_timer = 0.0f;
         ar_blinker_phase = false;
     }
+    if (ar_beacons_on)
+        ar_beacon_timer += static_cast<float>(std::max(0.0, dtSec));
+    else
+        ar_beacon_timer = 0.0f;
+    if (!ar_engine)
+    {
+        ar_trailer_has_power = !ar_battery_dead;
+        ar_trailer_reverse_light = (s2.flags & NF_REVERSE) != 0;
+    }
     UpdateDashboardData(static_cast<float>(std::max(0.0, dtSec)));
     UpdateFlareRuntime(static_cast<float>(std::max(0.0, dtSec)));
 
@@ -767,11 +776,12 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
         const size_t nBody = m_net_non_tyre_nodes.size();
         // Clamp per-node shape interpolation strictly to [0, 1] so float16 quantization
         // NEVER extrapolates individual nodes outward into stretched spikes on high-ping peers!
-        const float tShape = Math::Clamp(tratio, 0.0f, 1.0f);
+        const bool jumped = s1.center_pos.squaredDistance(s2.center_pos) > 625.0f; // >25 m reset/teleport
+        const float tShape = jumped ? 1.0f : Math::Clamp(tratio, 0.0f, 1.0f);
 
         // Compute ONE clean rigid chassis velocity for StepPhysics() continuous 2000 Hz advancement
         // and accurate inter-actor impact speed — eliminates per-node float16 velocity jitter!
-        Vector3 bodyVel = (s2.center_pos - s1.center_pos) * static_cast<float>(1.0 / segDtSec);
+        Vector3 bodyVel = jumped ? Vector3::ZERO : (s2.center_pos - s1.center_pos) * static_cast<float>(1.0 / segDtSec);
         const float bvSq = bodyVel.squaredLength();
         if (bvSq < 0.04f) // < 0.2 m/s parked noise floor -> zero drift
             bodyVel = Vector3::ZERO;
@@ -780,7 +790,7 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
 
         // When packets are slightly delayed (tratio > 1.0), translate the whole chassis rigidly
         // by at most 55 ms along bodyVel without ever distorting individual nodes.
-        const float extraLeadSec = (tratio > 1.0f)
+        const float extraLeadSec = (!jumped && tratio > 1.0f)
             ? std::min(0.055f, (tratio - 1.0f) * static_cast<float>(segDtSec))
             : 0.0f;
         const Vector3 rigidLead = bodyVel * extraLeadSec;
@@ -854,10 +864,20 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
     else
     {
         if (!m_net_rest_basis_ready) BuildNetworkNodeTable();
-        const Vector3 ctr = s1.center_pos + (s2.center_pos - s1.center_pos) * tratio;
-        const Vector3 vel = (s2.center_pos - s1.center_pos) * static_cast<float>(1.0 / segDtSec);
-        const Vector3 fwd = s1.forward_dir + (s2.forward_dir - s1.forward_dir) * Math::Clamp(tratio, 0.0f, 1.0f);
-        const Vector3 up = s1.up_dir + (s2.up_dir - s1.up_dir) * Math::Clamp(tratio, 0.0f, 1.0f);
+        const bool jumped = s1.center_pos.squaredDistance(s2.center_pos) > 625.0f;
+        const float tClamp = jumped ? 1.0f : Math::Clamp(tratio, 0.0f, 1.0f);
+        Vector3 vel = jumped ? Vector3::ZERO : (s2.center_pos - s1.center_pos) * static_cast<float>(1.0 / segDtSec);
+        const float vSq = vel.squaredLength();
+        if (vSq < 0.04f)
+            vel = Vector3::ZERO;
+        else if (vSq > 5625.0f)
+            vel *= (75.0f / std::sqrt(vSq));
+        const float extraLeadSec = (!jumped && tratio > 1.0f)
+            ? std::min(0.055f, (tratio - 1.0f) * static_cast<float>(segDtSec))
+            : 0.0f;
+        const Vector3 ctr = s1.center_pos + (s2.center_pos - s1.center_pos) * tClamp + vel * extraLeadSec;
+        const Vector3 fwd = s1.forward_dir + (s2.forward_dir - s1.forward_dir) * tClamp;
+        const Vector3 up = s1.up_dir + (s2.up_dir - s1.up_dir) * tClamp;
         const Matrix3 tb = BuildOrthonormalFrame(fwd, up);
         const Matrix3& rb = m_net_rest_inv_basis;
         Matrix3 rot;

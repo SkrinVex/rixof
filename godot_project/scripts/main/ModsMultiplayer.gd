@@ -179,11 +179,15 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 		main.occupants.reset_mp_sync()
 	# Find requested map in TERRAIN_CATALOG
 	var target_map_id := str(room.get("map_id", ""))
-	var map_idx := 0
+	var map_idx := -1
 	for i in range(main.TERRAIN_CATALOG.size()):
 		if str(main.TERRAIN_CATALOG[i].get("id", "")) == target_map_id:
 			map_idx = i
 			break
+	if map_idx < 0:
+		var mname := str(room.get("map_name", target_map_id))
+		main.mp_client.leave_room(Loc.rf("Карта «%s» не установлена.") % mname)
+		return
 	if main.mp_client.rejoined and main.loaded_terrain_idx == map_idx and main.sim_node.get_vehicle_count() > 0:
 		# Only the connection was lost: go on from the same place.
 		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), 0.0)
@@ -248,6 +252,7 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 			map_idx = i
 			break
 	if map_idx < 0:
+		main.mp_client.leave_room(Loc.rf("Карта «%s» не установлена.") % (map_name if not map_name.is_empty() else map_id))
 		return
 	main.selected_terrain_idx = map_idx
 	main.pending_terrain_idx = map_idx

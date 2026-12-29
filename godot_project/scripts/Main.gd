@@ -1515,6 +1515,17 @@ func _begin_loading(terrain_idx: int) -> void:
 func _load_map_and_play() -> void:
 	if loading_async:
 		return
+	if mp_client != null and (mp_client.in_room or mp_client._is_reconnecting):
+		if pending_terrain_idx != loaded_terrain_idx and pending_terrain_idx >= 0 and pending_terrain_idx < TERRAIN_CATALOG.size():
+			var te: Dictionary = TERRAIN_CATALOG[pending_terrain_idx]
+			if mp_client.is_host and mp_client.in_room:
+				mp_client.change_map(str(te.get("id", "")), str(te.get("name", "")))
+				_set_app_state(AppState.PLAYING)
+				return
+			mp_client.leave_room(Loc.rf("Вы вышли из комнаты при смене карты."))
+		else:
+			_set_app_state(AppState.PLAYING)
+			return
 	var need_reload := (pending_terrain_idx != loaded_terrain_idx) or (sim_node.get_vehicle_count() == 0)
 	selected_terrain_idx = pending_terrain_idx
 	var want_winter: bool = season_picker.winter if season_picker != null else winter_mode
@@ -2197,13 +2208,21 @@ func _replace_active_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), 0.0)
 	return true
 
-## The player's own vehicles (traffic cars not counted).
+## The player's own vehicles (traffic and remote multiplayer actors not counted).
 func player_vehicle_count() -> int:
 	if sim_node == null:
 		return 0
-	return int(sim_node.get_vehicle_count()) - (traffic.car_count() if traffic != null else 0)
+	var total := int(sim_node.get_vehicle_count())
+	var local_cnt := 0
+	for i in total:
+		if not sim_node.is_actor_networked(i) and (traffic == null or not traffic.is_traffic_actor(i)):
+			local_cnt += 1
+	return local_cnt
 
 func _remove_active_vehicle() -> bool:
+	if mp_client != null and (mp_client.in_room or mp_client._is_reconnecting):
+		_show_hud_toast(Loc.rf("В мультиплеере нельзя удалить основную машину"))
+		return false
 	if player_vehicle_count() <= 1:
 		return false
 	var a_idx := sim_node.get_active_vehicle_index()
@@ -3588,7 +3607,7 @@ func _update_touch_controls_visibility() -> void:
 		xray_telemetry_panel.visible = (overlay_mode == 3 or overlay_mode == 4) and (app_state == AppState.PLAYING) and (not photo_mode_active)
 	if mp_ui != null:
 		if mp_ui.ingame_bar != null:
-			mp_ui.ingame_bar.visible = (mp_client != null and mp_client.in_room) and (not photo_mode_active)
+			mp_ui.ingame_bar.visible = (mp_client != null and (mp_client.in_room or mp_client._is_reconnecting)) and (not photo_mode_active)
 		if photo_mode_active:
 			if mp_ui.chat_panel != null:
 				mp_ui.chat_panel.visible = false
