@@ -1878,6 +1878,8 @@ func _sync_active_vehicle_settings(play_starter: bool = false, restored: bool = 
 	plates.restore(active_idx)
 
 	cam_orbit_dist = float(entry.get("cam_dist", 5.5))
+	if sim_node.is_bike_for(active_idx):
+		cam_orbit_dist = maxf(cam_orbit_dist, 5.1)
 	cockpit_index = 0
 	if camera_mode == View.RAIL and sim_node.get_camera_rail().is_empty(): camera_mode = View.ORBIT
 	rail_position = 0.5
@@ -6677,6 +6679,9 @@ func _place_cockpit_camera(fpv: Dictionary, pos: Vector3, dir: Vector3) -> void:
 		eye_pos += right_vec * doff.x + head_up * doff.y + base_fwd * doff.z
 		look_yaw += dynamic_cockpit_cam.yaw_offset * dyn_w
 		look_pitch = clampf(look_pitch + dynamic_cockpit_cam.pitch_offset * dyn_w, -0.92, 1.0)
+	elif is_open_cockpit and cockpit_index == 0 and fallen.is_empty():
+		# Even in Classic camera, pull motorcycle FPV back naturally so bars, gauges & road sit comfortably in view
+		eye_pos += head_up * (0.04 * upright_w) - base_fwd * (0.12 * upright_w)
 
 	var look_dir := base_fwd.rotated(head_up, look_yaw)
 	var look_right := look_dir.cross(head_up).normalized()
@@ -6829,13 +6834,21 @@ func _update_camera(delta: float) -> void:
 			target = points[index].cubic_interpolate(points[index + 1], points[prev], points[next], t - index)
 		elif points.size() == 1:
 			target = points[0]
+	var is_bike_chase := (app_state == AppState.PLAYING) and sim_node.is_bike_for(view_actor())
+	var bike_spd_t := smoothstep(5.5, 36.0, orbit_velocity.length()) if (is_bike_chase and camera_dynamic_fpv) else 0.0
+	if is_bike_chase and camera_dynamic_fpv:
+		camera.fov = clampf(camera_fov_exterior + bike_spd_t * 6.5, 45.0, 110.0)
 	var yaw := orbit_heading + cam_orbit_yaw
 	var pitch := 0.20 if app_state == AppState.MENU else cam_orbit_pitch
 	var dist := cam_orbit_dist * (1.06 if app_state == AppState.MENU else 1.0)
+	if is_bike_chase and camera_dynamic_fpv:
+		dist += 0.35 + bike_spd_t * 0.65
 	var horiz := cos(pitch) * dist
 	var vert := sin(pitch) * dist
 	var cam_offset := Vector3(sin(yaw) * horiz, vert, cos(yaw) * horiz)
 	var cam_pos := target + cam_offset
+	if is_bike_chase and camera_dynamic_fpv:
+		cam_pos.y += 0.14
 	cam_pos.y = maxf(cam_pos.y, sim_node.get_terrain_height_at(cam_pos.x, cam_pos.z) + 0.18)
 	_last_cam_dist = cam_pos.distance_to(target)
 	camera.global_position = cam_pos

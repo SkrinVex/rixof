@@ -442,12 +442,12 @@ func fall_share(fallen: bool) -> float:
 	return smoothstep(0.0, 1.0, _fall)
 
 
-## Where first person looks at first. On a motorcycle nothing of it is in view of a level look, so the eyes start lower.
+## Where first person looks at first. On a motorcycle we pull back naturally so bars, gauges & road stay framed cleanly.
 func first_person_pitch() -> float:
 	var occ := info(main.sim_node.get_active_vehicle_index())
 	for seat: Dictionary in occ.get("seats", []):
 		if seat.role == "driver" and seat.get("hold", {}).size() == 2:
-			return 0.42
+			return 0.24
 	return 0.04
 
 
