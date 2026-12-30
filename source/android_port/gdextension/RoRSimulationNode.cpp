@@ -683,6 +683,7 @@ double RoRSimulationNode::get_weather_patch(double x, double z, double amount)
 
 double RoRSimulationNode::get_open_sky_for(int actor_idx)
 {
+    sync_step();
     const auto* a = m_world.GetActorAt(actor_idx);
     return a ? a->ar_open_sky : 1.0;
 }
@@ -1737,6 +1738,8 @@ bool RoRSimulationNode::remove_active_vehicle()
     m_replay.Prune(m_world);
     if (idx >= 0 && idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals.erase(m_actor_visuals.begin() + idx);
+    if (idx >= 0 && idx < static_cast<int>(m_flex_options.size()))
+        m_flex_options.erase(m_flex_options.begin() + idx);
     return true;
 }
 
@@ -1747,6 +1750,8 @@ bool RoRSimulationNode::remove_vehicle_at(int actor_idx)
     m_replay.Prune(m_world);
     if (actor_idx >= 0 && actor_idx < static_cast<int>(m_actor_visuals.size()))
         m_actor_visuals.erase(m_actor_visuals.begin() + actor_idx);
+    if (actor_idx >= 0 && actor_idx < static_cast<int>(m_flex_options.size()))
+        m_flex_options.erase(m_flex_options.begin() + actor_idx);
     return true;
 }
 
@@ -2100,6 +2105,7 @@ Array RoRSimulationNode::traffic_scan_roads(const Vector3& center, double radius
 
 void RoRSimulationNode::set_actor_visual_frozen(int actor_idx, bool frozen)
 {
+    sync_step();
     if (actor_idx < 0)
         return;
     if (static_cast<int>(m_actor_visuals.size()) <= actor_idx)
@@ -3743,7 +3749,7 @@ void RoRSimulationNode::update_flexbody_visuals_for(
     if (cache.flex_preskinned)
     {
         cache.flex_preskinned = false;
-        if (m_flex_options[actor_idx].skip) return;
+        if (actor_idx < static_cast<int>(m_flex_options.size()) && m_flex_options[actor_idx].skip) return;
     }
     else a->UpdateFlexBodies();
 
@@ -9088,6 +9094,7 @@ void RoRSimulationNode::repair_tyres()
 
 Array RoRSimulationNode::get_wheel_states() const
 {
+    sync_step();
     return get_wheel_states_for(m_world.GetActiveActorIndex());
 }
 
@@ -10289,6 +10296,7 @@ double RoRSimulationNode::get_bike_pitch_deg_for(int actor_idx) const
 
 bool RoRSimulationNode::is_open_cockpit_for(int actor_idx) const
 {
+    sync_step();
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
     return a && a->IsOpenCockpit();
 }

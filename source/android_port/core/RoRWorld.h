@@ -497,10 +497,10 @@ private:
     std::mutex m_pool_mutex;
     std::condition_variable m_pool_cv;
     std::condition_variable m_pool_done_cv;
-    std::function<void(int)> m_pool_fn;
+    const std::function<void(int)>* m_pool_fn_ptr = nullptr;
     int m_pool_task_count = 0;
     std::atomic<int> m_pool_next_task{0};
-    std::atomic<int> m_pool_remaining{0};
+    std::atomic<int> m_pool_workers_remaining{0};
     uint64_t m_pool_gen = 0;
     bool m_pool_stop = false;
 

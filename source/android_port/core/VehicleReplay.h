@@ -292,9 +292,10 @@ public:
         const double period = seconds / (std::min(MaxFrames(), Budget() / bytes) - 3);
         if (!end) nextTime = frames.empty() || interval != period ? clock + period : std::max(nextTime + period, clock);
         interval = period;
-        while (used + bytes > Budget()) {
+        while (!frames.empty() && used + bytes > Budget()) {
             Leave(frames.front(), &world);
-            used -= frames.front().Bytes();
+            const size_t fb = frames.front().Bytes();
+            used = (used > fb) ? (used - fb) : 0;
             frames.pop_front();
         }
         used += bytes;

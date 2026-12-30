@@ -41,10 +41,26 @@ func _run() -> void:
 	check(main.mp_ui != null and main.mp_ui.find_child("MultiplayerBetaBadge", true, false) == null,
 		"MultiplayerUI header has no BETA badge")
 	main.mp_ui.set_terrains(main.TERRAIN_CATALOG)
-	check(main.mp_ui.map_cards_grid != null and main.mp_ui.map_cards_grid.get_child_count() == main.TERRAIN_CATALOG.size(),
-		"Create Room renders %d visual map cover cards" % main.TERRAIN_CATALOG.size())
-	check(main.mp_ui.spawn_cards_grid != null and main.mp_ui.spawn_cards_grid.get_child_count() >= 4,
-		"Create Room renders visual spawn point cover cards for selected map (%d)" % main.mp_ui.spawn_cards_grid.get_child_count())
+	main.mp_ui.switch_tab("create")
+	check(main.mp_ui.create_subscreen == "form" and main.mp_ui.create_form_scroll.visible and not main.mp_ui.create_map_picker.visible and not main.mp_ui.create_spawn_picker.visible,
+		"Create Room opens on compact Form sub-screen with Selected Map & Spawn summary card")
+	check(main.mp_ui.find_child("MPSelectedMapCard", true, false) != null and main.mp_ui.find_child("BtnMPChooseMap", true, false) != null,
+		"Create Room Form exposes Selected Map Summary Card + Choose Map button")
+	main.mp_ui._set_create_subscreen("map")
+	check(main.mp_ui.create_map_picker.visible and not main.mp_ui.create_form_scroll.visible and main.mp_ui.map_cards_grid.get_child_count() == main.TERRAIN_CATALOG.size(),
+		"Step 1 Map Picker sub-screen renders %d visual map cover cards with search bar" % main.TERRAIN_CATALOG.size())
+	main.mp_ui._map_search_input.text = "caldera"
+	main.mp_ui._map_search_input.text_changed.emit("caldera")
+	check(main.mp_ui.map_cards_grid.get_child_count() == 1,
+		"Map Picker search bar filters maps cleanly ('caldera' -> %d match)" % main.mp_ui.map_cards_grid.get_child_count())
+	main.mp_ui._map_search_input.text = ""
+	main.mp_ui._map_search_input.text_changed.emit("")
+	main.mp_ui._on_map_card_picked(0)
+	check(main.mp_ui.create_subscreen == "spawn" and main.mp_ui.create_spawn_picker.visible and main.mp_ui.spawn_cards_grid.get_child_count() >= 4,
+		"Step 2 Spawn Picker sub-screen renders visual spawn point cover cards (%d)" % main.mp_ui.spawn_cards_grid.get_child_count())
+	main.mp_ui._on_spawn_card_picked(1)
+	check(main.mp_ui.create_subscreen == "form" and main.mp_ui.create_form_scroll.visible and main.mp_ui.selected_spawn_idx == 1,
+		"Picking a spawn point returns cleanly to Form sub-screen with spawn selected")
 	check(main.mp_ui.find_child("MPLANIPInput", true, false) != null and main.mp_ui.find_child("BtnMPLANConnect", true, false) != null,
 		"WI-FI / LAN tab exposes Direct IP input and Connect button")
 	check(main.mp_ui.find_child("MPConnectingOverlay", true, false) != null,
@@ -167,13 +183,16 @@ func _run() -> void:
 	check(is_instance_valid(tag_lbl) and ("ПАУЗА" in tag_lbl.text or "PAUSED" in tag_lbl.text),
 		"Remote nametag displays pause badge alongside nickname ('%s')" % (tag_lbl.text if is_instance_valid(tag_lbl) else ""))
 
-	# 6. Safe collision-free spawn/respawn check!
+	# 6. Safe collision-free + ground-flush spawn/respawn check!
 	var occupied_pos: Vector3 = main.sim_node.get_vehicle_position()
 	var safe_res: Dictionary = guest_client.find_safe_spawn_pose(occupied_pos, 0.0, -1)
 	var shifted_pos: Vector3 = safe_res.get("pos", Vector3.ZERO)
 	var dist_xz := Vector2(shifted_pos.x - occupied_pos.x, shifted_pos.z - occupied_pos.z).length()
+	var surf_at_shifted: float = float(main.sim_node.get_surface_height_at(shifted_pos.x, shifted_pos.z, shifted_pos.y + 3.0))
 	check(bool(safe_res.get("shifted", false)) and dist_xz >= 4.8,
 		"find_safe_spawn_pose shifts away from occupied spawn point (dist=%.2fm)" % dist_xz)
+	check(absf(shifted_pos.y - surf_at_shifted) <= 0.05,
+		"find_safe_spawn_pose places vehicle flush on ground surface (pos.y=%.3f vs surf=%.3f)" % [shifted_pos.y, surf_at_shifted])
 
 	# 7. Host map + spawn point change propagation
 	host_client.change_map("caldera_island", "Caldera Island", "harbor_pier", "Причал")
@@ -184,9 +203,52 @@ func _run() -> void:
 	check(guest_map_changed[0] == "caldera_island" and str(guest_client.current_room.get("spawn_id", "")) == "harbor_pier",
 		"Host map change propagated map_id='caldera_island' + spawn_id='harbor_pier' to Guest")
 
+	# 8. Host closes LAN room -> Guest receives clean room_closed (no crash, exits cleanly!)
+	var guest_left_reason := [""]
+	guest_client.room_left.connect(func(r: String): guest_left_reason[0] = r)
+	host_client.leave_room("")
+	for _i in range(25):
+		guest_client.tick(0.02)
+		await process_frame
+	check(not guest_client.in_room and not guest_client._is_reconnecting,
+		"Guest exits cleanly when LAN host closes room (reason='%s')" % guest_left_reason[0])
+
+	# 9. Handbrake static-hold check on BMW M4 (kurogane_f82_street): 0 phantom heating & minimal drift, while gas still overpowers handbrake!
+	var f82_path := "res://assets/vehicles/kurogane_f82/kurogane_f82_street.truck"
+	if FileAccess.file_exists(f82_path):
+		main.sim_node.load_vehicle_from_text(FileAccess.get_file_as_string(f82_path), f82_path, Vector3.ZERO)
+		main.sim_node.step_exact_substeps(400)
+		main.sim_node.set_parking_brake(true)
+		main.sim_node.set_throttle(0.0)
+		main.sim_node.set_brake(0.0)
+		var hb_p0: Vector3 = main.sim_node.get_vehicle_position()
+		var hb_max_drift := 0.0
+		for _s in range(180):
+			main.sim_node.step_exact_substeps(33)
+			hb_max_drift = maxf(hb_max_drift, main.sim_node.get_vehicle_position().distance_to(hb_p0))
+		var hb_max_bt := 0.0
+		for w in main.sim_node.get_wheel_states():
+			hb_max_bt = maxf(hb_max_bt, float(w.get("brake_temp_c", 22.0)))
+		check(hb_max_bt < 26.0 and hb_max_drift < 0.03,
+			"BMW M4 parked on handbrake stays still with 0 phantom brake heating (max_temp=%.1fC, drift=%.4fm)" % [hb_max_bt, hb_max_drift])
+
+		# Verify flooring throttle against handbrake STILL moves and heats rear brakes realistically!
+		main.sim_node.set_paused(false)
+		main.sim_node.set_gearbox_mode(0)
+		main.sim_node.set_throttle(1.0)
+		for _s in range(240):
+			main.sim_node.step_exact_substeps(33)
+		var drag_dist: float = main.sim_node.get_vehicle_position().distance_to(hb_p0)
+		var drag_bt := 0.0
+		for w in main.sim_node.get_wheel_states():
+			drag_bt = maxf(drag_bt, float(w.get("brake_temp_c", 22.0)))
+		check(drag_dist > 1.5 and drag_bt > 35.0,
+			"BMW M4 full throttle overpowers handbrake and realistically heats brakes (dist=%.2fm, max_temp=%.1fC)" % [drag_dist, drag_bt])
+		main.sim_node.set_throttle(0.0)
+		main.sim_node.set_parking_brake(false)
+
 	# Clean teardown
 	guest_client.leave_room("")
-	host_client.leave_room("")
 	guest_client.queue_free()
 
 	print("\n=== RESULT: %d PASSED, %d FAILED ===" % [_passed, _failed])

@@ -42,8 +42,24 @@ var _lan_rooms_cache: Array = []
 var _online_rooms_ok: bool = true
 var _online_rooms_err: String = ""
 
-# Create Room widgets (Visual Map Covers + Visual Spawn Point Covers + Internet/LAN toggle)
-var create_view: ScrollContainer = null
+# Create Room widgets (3-screen flow: Form -> Map Picker (searchable) -> Spawn Picker -> Form)
+var create_view: VBoxContainer = null
+var create_subscreen: String = "form" # form | map | spawn
+var create_form_scroll: ScrollContainer = null
+var create_map_picker: VBoxContainer = null
+var create_map_scroll: ScrollContainer = null
+var create_spawn_picker: VBoxContainer = null
+var create_spawn_scroll: ScrollContainer = null
+var _summary_thumb: TextureRect = null
+var _summary_map_lbl: Label = null
+var _summary_spawn_lbl: Label = null
+var _summary_meta_lbl: Label = null
+var _btn_choose_map: Button = null
+var _btn_choose_spawn: Button = null
+var _map_search_input: LineEdit = null
+var _map_count_lbl: Label = null
+var _spawn_picker_title: Label = null
+var _map_search_query: String = ""
 var room_name_input: LineEdit = null
 var create_lan_mode: bool = false
 var _mode_btn_net: Button = null
@@ -166,7 +182,11 @@ func on_opened() -> void:
 	if _conn_backdrop != null:
 		_conn_backdrop.visible = (mp_client != null and mp_client.is_connecting)
 	_refresh_lan_ip_labels()
+	_map_search_query = ""
+	if _map_search_input != null:
+		_map_search_input.text = ""
 	_rebuild_map_cards()
+	_set_create_subscreen("form")
 	if mp_client != null:
 		_lan_rooms_cache = mp_client.get_discovered_lan_rooms()
 		_rebuild_lan_tab_rooms()
@@ -177,7 +197,11 @@ func on_opened() -> void:
 
 func get_active_scroll() -> ScrollContainer:
 	if current_tab == "create":
-		return create_view
+		if create_subscreen == "map" and create_map_scroll != null:
+			return create_map_scroll
+		if create_subscreen == "spawn" and create_spawn_scroll != null:
+			return create_spawn_scroll
+		return create_form_scroll
 	if current_tab == "lan":
 		return lan_view
 	return rooms_scroll
@@ -788,21 +812,29 @@ func _build_lobby_ui() -> void:
 	rooms_list_vbox.add_child(empty_rooms_lbl)
 
 	# ------------------------------------------------------------------
-	# Tab 2: Create Room (Internet / LAN toggle + Map Covers + Spawn Point Covers!)
+	# Tab 2: Create Room (Multi-Screen: Form -> Map Picker -> Spawn Picker)
+	# Scales effortlessly even with 1,000+ installed maps!
 	# ------------------------------------------------------------------
-	create_view = ScrollContainer.new()
+	create_view = VBoxContainer.new()
 	create_view.visible = false
 	create_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	create_view.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	create_view.add_theme_constant_override("separation", 0)
 	root_vb.add_child(create_view)
+
+	# --- Sub-screen 2A: Compact Create Room Form ---
+	create_form_scroll = ScrollContainer.new()
+	create_form_scroll.name = "MPCreateFormScreen"
+	create_form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	create_form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	create_view.add_child(create_form_scroll)
 
 	var form_card := PanelContainer.new()
 	form_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 16, 20, 20, 18, 18))
-	create_view.add_child(form_card)
+	create_form_scroll.add_child(form_card)
 
 	var fvb := VBoxContainer.new()
-	fvb.add_theme_constant_override("separation", 16)
+	fvb.add_theme_constant_override("separation", 14)
 	form_card.add_child(fvb)
 
 	# Connection mode: Internet vs Local Wi-Fi (LAN)
@@ -850,31 +882,77 @@ func _build_lobby_ui() -> void:
 	RixofUI.style_input(room_name_input)
 	fvb.add_child(_make_form_row_loc("ROOM NAME", "НАЗВАНИЕ КОМНАТЫ", room_name_input))
 
-	# Visual Map Selector Grid (16:9 Map Covers — comfortable on phones & PC!)
-	map_cards_grid = GridContainer.new()
-	map_cards_grid.name = "MPMapCardsGrid"
-	map_cards_grid.columns = 3
-	map_cards_grid.add_theme_constant_override("h_separation", 12)
-	map_cards_grid.add_theme_constant_override("v_separation", 12)
-	fvb.add_child(_make_form_row_loc("SELECT MAP", "ВЫБОР КАРТЫ", map_cards_grid))
+	# Compact Selected Map & Spawn Summary Card (opens full-screen Map / Spawn sub-screens!)
+	var sum_card := PanelContainer.new()
+	sum_card.name = "MPSelectedMapCard"
+	sum_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 14, 12, 14, 10, 10))
+	var sum_hb := HBoxContainer.new()
+	sum_hb.add_theme_constant_override("separation", 14)
+	sum_card.add_child(sum_hb)
 
-	# Visual Spawn Point Selector Grid (3D Spawn Point Covers for the chosen map!)
-	spawn_cards_section = VBoxContainer.new()
-	spawn_cards_section.add_theme_constant_override("separation", 6)
-	var sp_hdr := Label.new()
-	_lt(sp_hdr, "SPAWN POINT", "ТОЧКА СПАВНА")
-	sp_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
-	sp_hdr.add_theme_font_size_override("font_size", 12)
-	sp_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
-	spawn_cards_section.add_child(sp_hdr)
+	var thumb_wrap := PanelContainer.new()
+	thumb_wrap.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	thumb_wrap.custom_minimum_size = Vector2(156, 88)
+	thumb_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	thumb_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
+	_summary_thumb = TextureRect.new()
+	_summary_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_summary_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_summary_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	thumb_wrap.add_child(_summary_thumb)
+	sum_hb.add_child(thumb_wrap)
 
-	spawn_cards_grid = GridContainer.new()
-	spawn_cards_grid.name = "MPSpawnCardsGrid"
-	spawn_cards_grid.columns = 3
-	spawn_cards_grid.add_theme_constant_override("h_separation", 10)
-	spawn_cards_grid.add_theme_constant_override("v_separation", 10)
-	spawn_cards_section.add_child(spawn_cards_grid)
-	fvb.add_child(spawn_cards_section)
+	var sum_info := VBoxContainer.new()
+	sum_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sum_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sum_info.add_theme_constant_override("separation", 4)
+	sum_hb.add_child(sum_info)
+
+	_summary_map_lbl = Label.new()
+	_summary_map_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_summary_map_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_summary_map_lbl.add_theme_font_size_override("font_size", 16)
+	_summary_map_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	sum_info.add_child(_summary_map_lbl)
+
+	_summary_spawn_lbl = Label.new()
+	_summary_spawn_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_summary_spawn_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_summary_spawn_lbl.add_theme_font_size_override("font_size", 13)
+	_summary_spawn_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	sum_info.add_child(_summary_spawn_lbl)
+
+	_summary_meta_lbl = Label.new()
+	_summary_meta_lbl.add_theme_font_size_override("font_size", 12)
+	_summary_meta_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	sum_info.add_child(_summary_meta_lbl)
+
+	var sum_btns := VBoxContainer.new()
+	sum_btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sum_btns.add_theme_constant_override("separation", 6)
+	sum_hb.add_child(sum_btns)
+
+	_btn_choose_map = Button.new()
+	_btn_choose_map.name = "BtnMPChooseMap"
+	_lt(_btn_choose_map, "CHOOSE MAP", "ВЫБРАТЬ КАРТУ")
+	_btn_choose_map.custom_minimum_size = Vector2(162, 38)
+	_btn_choose_map.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_btn_choose_map.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_accent_button(_btn_choose_map, 10, 14, 6)
+	_btn_choose_map.pressed.connect(func(): _set_create_subscreen("map"))
+	sum_btns.add_child(_btn_choose_map)
+
+	_btn_choose_spawn = Button.new()
+	_btn_choose_spawn.name = "BtnMPChooseSpawn"
+	_lt(_btn_choose_spawn, "SPAWN POINT", "ТОЧКА СПАВНА")
+	_btn_choose_spawn.custom_minimum_size = Vector2(162, 36)
+	_btn_choose_spawn.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_btn_choose_spawn.add_theme_font_size_override("font_size", 12)
+	RixofUI.style_button(_btn_choose_spawn, RixofUI.graphite(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
+	_btn_choose_spawn.pressed.connect(func(): _set_create_subscreen("spawn"))
+	sum_btns.add_child(_btn_choose_spawn)
+
+	fvb.add_child(_make_form_row_loc("MAP & SPAWN POINT", "КАРТА И ТОЧКА СПАВНА", sum_card))
 
 	# Segmented Max Players selector (2..5)
 	var max_hb := HBoxContainer.new()
@@ -912,8 +990,8 @@ func _build_lobby_ui() -> void:
 	fvb.add_child(toggles_grid)
 
 	var priv_res := _make_styled_toggle_card(
-		Loc.t("PRIVATE ROOM", "ПРИВАТНАЯ КОМНАТА"),
-		Loc.t("Hidden from list, join by code / IP only", "Скрыта из списка, вход только по коду / IP"),
+		"PRIVATE ROOM", "ПРИВАТНАЯ КОМНАТА",
+		"Hidden from list, join by code / IP only", "Скрыта из списка, вход только по коду / IP",
 		private_room_on,
 		func():
 			private_room_on = not private_room_on
@@ -924,8 +1002,8 @@ func _build_lobby_ui() -> void:
 	toggles_grid.add_child(priv_res["card"])
 
 	var zip_res := _make_styled_toggle_card(
-		Loc.t("LOCAL ZIP MODS", "ЛОКАЛЬНЫЕ ZIP-МОДЫ"),
-		Loc.t("Other players see proxy or own archive", "У других игроков прокси или свой архив"),
+		"LOCAL ZIP MODS", "ЛОКАЛЬНЫЕ ZIP-МОДЫ",
+		"Other players see proxy or own archive", "У других игроков прокси или свой архив",
 		allow_local_mods_on,
 		func():
 			allow_local_mods_on = not allow_local_mods_on
@@ -937,13 +1015,133 @@ func _build_lobby_ui() -> void:
 
 	btn_create_go = Button.new()
 	btn_create_go.name = "BtnMPCreateGo"
-	btn_create_go.text = Loc.t("CREATE & ENTER", "СОЗДАТЬ И ВОЙТИ")
+	_lt(btn_create_go, "CREATE & ENTER", "СОЗДАТЬ И ВОЙТИ")
 	btn_create_go.custom_minimum_size = Vector2(260, 50)
 	btn_create_go.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_create_go.add_theme_font_size_override("font_size", 16)
 	RixofUI.style_accent_button(btn_create_go, 14, 20, 10)
 	btn_create_go.pressed.connect(_on_create_submit)
 	fvb.add_child(btn_create_go)
+
+	# --- Sub-screen 2B: Dedicated Full-Screen Map Picker (with instant Search for 1,000+ maps!) ---
+	create_map_picker = VBoxContainer.new()
+	create_map_picker.name = "MPMapPickerScreen"
+	create_map_picker.visible = false
+	create_map_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	create_map_picker.add_theme_constant_override("separation", 12)
+	create_view.add_child(create_map_picker)
+
+	var mp_hdr_card := PanelContainer.new()
+	mp_hdr_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 14, 14, 14, 10, 10))
+	create_map_picker.add_child(mp_hdr_card)
+	var mp_hdr := HBoxContainer.new()
+	mp_hdr.add_theme_constant_override("separation", 12)
+	mp_hdr_card.add_child(mp_hdr)
+
+	var btn_map_back := Button.new()
+	btn_map_back.name = "BtnMPMapPickerBack"
+	_lt(btn_map_back, "← BACK", "← НАЗАД")
+	btn_map_back.custom_minimum_size = Vector2(108, 40)
+	btn_map_back.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_map_back.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(btn_map_back, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
+	btn_map_back.pressed.connect(func(): _set_create_subscreen("form"))
+	mp_hdr.add_child(btn_map_back)
+
+	var mp_title := Label.new()
+	_lt(mp_title, "STEP 1 • SELECT MAP", "ШАГ 1 • ВЫБЕРИТЕ КАРТУ")
+	mp_title.add_theme_font_override("font", RixofUI.ui_bold_font())
+	mp_title.add_theme_font_size_override("font_size", 15)
+	mp_title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	mp_hdr.add_child(mp_title)
+
+	_map_search_input = LineEdit.new()
+	_map_search_input.name = "MPMapSearchInput"
+	_lph(_map_search_input, "Search maps...", "Поиск карты...")
+	_map_search_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map_search_input.custom_minimum_size = Vector2(160, 40)
+	RixofUI.style_input(_map_search_input)
+	_map_search_input.text_changed.connect(func(q: String):
+		_map_search_query = q.strip_edges().to_lower()
+		_rebuild_map_cards()
+	)
+	mp_hdr.add_child(_map_search_input)
+
+	_map_count_lbl = Label.new()
+	_map_count_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_map_count_lbl.add_theme_font_size_override("font_size", 13)
+	_map_count_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	mp_hdr.add_child(_map_count_lbl)
+
+	create_map_scroll = ScrollContainer.new()
+	create_map_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	create_map_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	create_map_picker.add_child(create_map_scroll)
+
+	map_cards_grid = GridContainer.new()
+	map_cards_grid.name = "MPMapCardsGrid"
+	map_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_cards_grid.columns = 3
+	map_cards_grid.add_theme_constant_override("h_separation", 12)
+	map_cards_grid.add_theme_constant_override("v_separation", 12)
+	create_map_scroll.add_child(map_cards_grid)
+
+	# --- Sub-screen 2C: Dedicated Full-Screen Spawn Point Picker ---
+	create_spawn_picker = VBoxContainer.new()
+	create_spawn_picker.name = "MPSpawnPickerScreen"
+	create_spawn_picker.visible = false
+	create_spawn_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	create_spawn_picker.add_theme_constant_override("separation", 12)
+	create_view.add_child(create_spawn_picker)
+	spawn_cards_section = create_spawn_picker
+
+	var sp_hdr_card := PanelContainer.new()
+	sp_hdr_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 14, 14, 14, 10, 10))
+	create_spawn_picker.add_child(sp_hdr_card)
+	var sp_hdr_row := HBoxContainer.new()
+	sp_hdr_row.add_theme_constant_override("separation", 12)
+	sp_hdr_card.add_child(sp_hdr_row)
+
+	var btn_sp_back := Button.new()
+	btn_sp_back.name = "BtnMPSpawnPickerBack"
+	_lt(btn_sp_back, "← MAPS", "← КАРТЫ")
+	btn_sp_back.custom_minimum_size = Vector2(114, 40)
+	btn_sp_back.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_sp_back.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(btn_sp_back, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
+	btn_sp_back.pressed.connect(func(): _set_create_subscreen("map"))
+	sp_hdr_row.add_child(btn_sp_back)
+
+	_spawn_picker_title = Label.new()
+	_spawn_picker_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spawn_picker_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_spawn_picker_title.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_spawn_picker_title.add_theme_font_size_override("font_size", 15)
+	_spawn_picker_title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	sp_hdr_row.add_child(_spawn_picker_title)
+
+	var btn_sp_done := Button.new()
+	btn_sp_done.name = "BtnMPSpawnPickerDone"
+	_lt(btn_sp_done, "CONFIRM", "ГОТОВО")
+	btn_sp_done.custom_minimum_size = Vector2(124, 40)
+	btn_sp_done.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_sp_done.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_accent_button(btn_sp_done, 10, 14, 6)
+	btn_sp_done.pressed.connect(func(): _set_create_subscreen("form"))
+	sp_hdr_row.add_child(btn_sp_done)
+
+	create_spawn_scroll = ScrollContainer.new()
+	create_spawn_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	create_spawn_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	create_spawn_picker.add_child(create_spawn_scroll)
+
+	spawn_cards_grid = GridContainer.new()
+	spawn_cards_grid.name = "MPSpawnCardsGrid"
+	spawn_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spawn_cards_grid.columns = 3
+	spawn_cards_grid.add_theme_constant_override("h_separation", 12)
+	spawn_cards_grid.add_theme_constant_override("v_separation", 12)
+	create_spawn_scroll.add_child(spawn_cards_grid)
 
 	# ------------------------------------------------------------------
 	# Tab 3: Wi-Fi / LAN Direct Connect & Auto-Discovery
@@ -1073,7 +1271,11 @@ func _build_lobby_ui() -> void:
 	_build_connecting_overlay()
 	_set_create_lan_mode(false)
 	_refresh_lan_ip_labels()
+	_map_search_query = ""
+	if _map_search_input != null:
+		_map_search_input.text = ""
 	_rebuild_map_cards()
+	_set_create_subscreen("form")
 
 func _refresh_lan_ip_labels() -> void:
 	var ip: String = LAN_SERVER_SCRIPT.get_primary_lan_ip()
@@ -1127,7 +1329,7 @@ func _make_form_row(label_txt: String, ctrl: Control) -> VBoxContainer:
 	vb.add_child(ctrl)
 	return vb
 
-func _make_styled_toggle_card(title: String, subtitle: String, initial_on: bool, on_toggle: Callable) -> Dictionary:
+func _make_styled_toggle_card(title_en: String, title_ru: String, sub_en: String, sub_ru: String, initial_on: bool, on_toggle: Callable) -> Dictionary:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.94), 12, 14, 14, 10, 10))
@@ -1142,14 +1344,14 @@ func _make_styled_toggle_card(title: String, subtitle: String, initial_on: bool,
 	hb.add_child(tvb)
 
 	var tlbl := Label.new()
-	tlbl.text = title
+	_lt(tlbl, title_en, title_ru)
 	tlbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	tlbl.add_theme_font_size_override("font_size", 13)
 	tlbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	tvb.add_child(tlbl)
 
 	var slbl := Label.new()
-	slbl.text = subtitle
+	_lt(slbl, sub_en, sub_ru)
 	slbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	slbl.add_theme_font_size_override("font_size", 11)
 	slbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
@@ -1264,70 +1466,154 @@ func _create_visual_picker_card(title: String, subtitle: String, preview_path: S
 		vb.add_child(slbl)
 	return card
 
+func _set_create_subscreen(screen: String) -> void:
+	create_subscreen = screen
+	if create_form_scroll != null:
+		create_form_scroll.visible = (screen == "form")
+	if create_map_picker != null:
+		create_map_picker.visible = (screen == "map")
+	if create_spawn_picker != null:
+		create_spawn_picker.visible = (screen == "spawn")
+	if screen == "map":
+		_rebuild_map_cards()
+		if create_map_scroll != null:
+			create_map_scroll.scroll_vertical = 0
+	elif screen == "spawn":
+		_rebuild_spawn_cards()
+		if create_spawn_scroll != null:
+			create_spawn_scroll.scroll_vertical = 0
+	else:
+		_refresh_selected_map_summary()
+
+func _refresh_selected_map_summary() -> void:
+	if terrains.is_empty():
+		return
+	var t: Dictionary = terrains[clampi(selected_map_idx, 0, terrains.size() - 1)]
+	var mname := _terrain_title(t)
+	var prev_path := str(t.get("preview", ""))
+	var sps: Array = t.get("spawn_points", [])
+	var sp_title := Loc.t("Default Start", "Стартовая точка")
+	if not sps.is_empty():
+		var sp: Dictionary = sps[clampi(selected_spawn_idx, 0, sps.size() - 1)]
+		sp_title = _spawn_title(sp)
+		var sp_prev := str(sp.get("preview", ""))
+		if not sp_prev.is_empty():
+			prev_path = sp_prev
+	if _summary_thumb != null:
+		var tex := _load_tex(prev_path)
+		if tex != null:
+			_summary_thumb.texture = tex
+	if _summary_map_lbl != null:
+		_summary_map_lbl.text = mname
+	if _summary_spawn_lbl != null:
+		_summary_spawn_lbl.text = Loc.t("Spawn: %s", "Точка спавна: %s") % sp_title
+	if _summary_meta_lbl != null:
+		var ws_arr: Array = t.get("world_size", [512, 1, 512])
+		var sp_cnt := sps.size()
+		var sp_info := ("%d %s" % [sp_cnt, Loc.ru_plural(sp_cnt, "точка", "точки", "точек")] if Loc.is_ru() else "%d spawns" % sp_cnt) if sp_cnt > 1 else Loc.t("1 spawn", "1 точка")
+		_summary_meta_lbl.text = "%d×%d %s  •  %s" % [int(ws_arr[0]), int(ws_arr[2]), Loc.t("m", "м"), sp_info]
+	if _btn_choose_spawn != null:
+		_btn_choose_spawn.visible = sps.size() > 1
+
 func _rebuild_map_cards() -> void:
 	if map_cards_grid == null:
 		return
 	for ch in map_cards_grid.get_children():
+		map_cards_grid.remove_child(ch)
 		ch.queue_free()
 	_map_card_panels.clear()
 	if terrains.is_empty():
 		return
 	selected_map_idx = clampi(selected_map_idx, 0, terrains.size() - 1)
+	var shown := 0
 	for i in range(terrains.size()):
 		var t: Dictionary = terrains[i]
 		var mname := _terrain_title(t)
+		var id_low := str(t.get("id", "")).to_lower()
+		var en_low := str(t.get("name", "")).to_lower()
+		var ru_low := str(t.get("name_ru", "")).to_lower()
+		if not _map_search_query.is_empty() and mname.to_lower().find(_map_search_query) == -1 and en_low.find(_map_search_query) == -1 and ru_low.find(_map_search_query) == -1 and id_low.find(_map_search_query) == -1:
+			continue
 		var sp_cnt := (t.get("spawn_points", []) as Array).size()
 		var badge := ("%d %s" % [sp_cnt, Loc.ru_plural(sp_cnt, "ТОЧКА", "ТОЧКИ", "ТОЧЕК")] if Loc.is_ru() else "%d SPAWNS" % sp_cnt) if sp_cnt > 1 else ""
 		var ws_arr: Array = t.get("world_size", [512, 1, 512])
 		var sub := "%d×%d %s" % [int(ws_arr[0]), int(ws_arr[2]), Loc.t("m", "м")]
-		var card := _create_visual_picker_card(mname, sub, str(t.get("preview", "")), badge, _select_map_idx.bind(i))
+		var card := _create_visual_picker_card(mname, sub, str(t.get("preview", "")), badge, _on_map_card_picked.bind(i))
 		card.name = "MPMapCard_%d" % i
+		card.set_meta("terrain_idx", i)
 		map_cards_grid.add_child(card)
 		_map_card_panels.append(card)
-	_select_map_idx(selected_map_idx)
+		shown += 1
+	if _map_count_lbl != null:
+		_map_count_lbl.text = "%d / %d" % [shown, terrains.size()] if not _map_search_query.is_empty() else str(terrains.size())
+	_refresh_map_card_highlights()
+	_rebuild_spawn_cards()
+	_refresh_selected_map_summary()
 
-func _select_map_idx(idx: int) -> void:
-	if terrains.is_empty():
-		return
-	selected_map_idx = clampi(idx, 0, terrains.size() - 1)
-	for i in range(_map_card_panels.size()):
-		var card := _map_card_panels[i]
-		var act := (i == selected_map_idx)
+func _refresh_map_card_highlights() -> void:
+	for card in _map_card_panels:
+		var act := (int(card.get_meta("terrain_idx", -1)) == selected_map_idx)
 		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.accent(0.24) if act else RixofUI.asphalt(0.96), 14, 8, 8, 8, 8))
 		var sb: Control = card.get_meta("selected_badge", null)
 		if sb != null:
 			sb.visible = act
+
+func _on_map_card_picked(idx: int) -> void:
+	_select_map_idx(idx)
+	var t: Dictionary = terrains[clampi(selected_map_idx, 0, terrains.size() - 1)]
+	var sps: Array = t.get("spawn_points", [])
+	if sps.size() > 1:
+		_set_create_subscreen("spawn")
+	else:
+		_set_create_subscreen("form")
+
+func _select_map_idx(idx: int) -> void:
+	if terrains.is_empty():
+		return
+	var clamped := clampi(idx, 0, terrains.size() - 1)
+	if clamped != selected_map_idx:
+		selected_spawn_idx = -1
+	selected_map_idx = clamped
+	_refresh_map_card_highlights()
 	_rebuild_spawn_cards()
+	_refresh_selected_map_summary()
 
 func _rebuild_spawn_cards() -> void:
 	if spawn_cards_grid == null or terrains.is_empty():
 		return
 	for ch in spawn_cards_grid.get_children():
+		spawn_cards_grid.remove_child(ch)
 		ch.queue_free()
 	_spawn_card_panels.clear()
 	var t: Dictionary = terrains[clampi(selected_map_idx, 0, terrains.size() - 1)]
+	if _spawn_picker_title != null:
+		_spawn_picker_title.text = Loc.t("STEP 2 • %s — SPAWN POINT", "ШАГ 2 • %s — ТОЧКА СПАВНА") % _terrain_title(t)
 	var sps: Array = t.get("spawn_points", [])
-	if spawn_cards_section != null:
-		spawn_cards_section.visible = not sps.is_empty()
 	if sps.is_empty():
 		selected_spawn_idx = 0
+		_refresh_selected_map_summary()
 		return
-	selected_spawn_idx = 0
-	for si in range(sps.size()):
-		if bool((sps[si] as Dictionary).get("default", false)):
-			selected_spawn_idx = si
-			break
+	if selected_spawn_idx < 0 or selected_spawn_idx >= sps.size():
+		selected_spawn_idx = 0
+		for si in range(sps.size()):
+			if bool((sps[si] as Dictionary).get("default", false)):
+				selected_spawn_idx = si
+				break
 	for si in range(sps.size()):
 		var sp: Dictionary = sps[si]
 		var sname := _spawn_title(sp)
 		var sdesc := str(sp.get("description_ru", "") if Loc.is_ru() else sp.get("description", "")).strip_edges()
 		var badge := Loc.t("★ DEFAULT", "★ СТАРТ") if bool(sp.get("default", false)) else ""
-		var card := _create_visual_picker_card(sname, sdesc, str(sp.get("preview", t.get("preview", ""))), badge, _select_spawn_idx.bind(si))
-		card.custom_minimum_size = Vector2(0, 146)
+		var card := _create_visual_picker_card(sname, sdesc, str(sp.get("preview", t.get("preview", ""))), badge, _on_spawn_card_picked.bind(si))
+		card.custom_minimum_size = Vector2(0, 162)
 		card.name = "MPSpawnCard_%d" % si
 		spawn_cards_grid.add_child(card)
 		_spawn_card_panels.append(card)
 	_select_spawn_idx(selected_spawn_idx)
+
+func _on_spawn_card_picked(idx: int) -> void:
+	_select_spawn_idx(idx)
+	_set_create_subscreen("form")
 
 func _select_spawn_idx(idx: int) -> void:
 	selected_spawn_idx = clampi(idx, 0, max(0, _spawn_card_panels.size() - 1))
@@ -1338,6 +1624,7 @@ func _select_spawn_idx(idx: int) -> void:
 		var sb: Control = card.get_meta("selected_badge", null)
 		if sb != null:
 			sb.visible = act
+	_refresh_selected_map_summary()
 
 func _build_connecting_overlay() -> void:
 	_conn_backdrop = ColorRect.new()
@@ -1646,7 +1933,9 @@ func switch_tab(tab_key: String) -> void:
 	create_view.visible = (tab_key == "create")
 	if lan_view != null:
 		lan_view.visible = (tab_key == "lan")
-	if tab_key == "rooms" and mp_client != null:
+	if tab_key == "create":
+		_set_create_subscreen("form")
+	elif tab_key == "rooms" and mp_client != null:
 		mp_client.fetch_rooms()
 	elif tab_key == "lan":
 		_refresh_lan_ip_labels()

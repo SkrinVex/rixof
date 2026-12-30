@@ -238,22 +238,29 @@ void RoRWorld::StartWorkerPool()
             uint64_t myGen = 0;
             for (;;)
             {
+                const std::function<void(int)>* fnPtr = nullptr;
+                int taskCount = 0;
                 {
                     std::unique_lock<std::mutex> lk(m_pool_mutex);
                     m_pool_cv.wait(lk, [&]() { return m_pool_stop || m_pool_gen != myGen; });
                     if (m_pool_stop) return;
                     myGen = m_pool_gen;
+                    fnPtr = m_pool_fn_ptr;
+                    taskCount = m_pool_task_count;
                 }
-                for (;;)
+                if (fnPtr)
                 {
-                    int idx = m_pool_next_task.fetch_add(1, std::memory_order_relaxed);
-                    if (idx >= m_pool_task_count) break;
-                    m_pool_fn(idx);
-                    if (m_pool_remaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
+                    for (;;)
                     {
-                        std::lock_guard<std::mutex> lk(m_pool_mutex);
-                        m_pool_done_cv.notify_one();
+                        int idx = m_pool_next_task.fetch_add(1, std::memory_order_relaxed);
+                        if (idx >= taskCount) break;
+                        (*fnPtr)(idx);
                     }
+                }
+                if (m_pool_workers_remaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
+                {
+                    std::lock_guard<std::mutex> lk(m_pool_mutex);
+                    m_pool_done_cv.notify_one();
                 }
             }
         });
@@ -282,10 +289,10 @@ void RoRWorld::DispatchParallel(int count, const std::function<void(int)>& fn)
     }
     {
         std::lock_guard<std::mutex> lk(m_pool_mutex);
-        m_pool_fn = fn;
+        m_pool_fn_ptr = &fn;
         m_pool_task_count = count;
         m_pool_next_task.store(0, std::memory_order_relaxed);
-        m_pool_remaining.store(count, std::memory_order_release);
+        m_pool_workers_remaining.store(static_cast<int>(m_workers.size()), std::memory_order_release);
         m_pool_gen++;
     }
     m_pool_cv.notify_all();
@@ -296,14 +303,18 @@ void RoRWorld::DispatchParallel(int count, const std::function<void(int)>& fn)
         int idx = m_pool_next_task.fetch_add(1, std::memory_order_relaxed);
         if (idx >= count) break;
         fn(idx);
-        if (m_pool_remaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
-            break;
     }
 
-    if (m_pool_remaining.load(std::memory_order_acquire) > 0)
+    // Strict full-worker barrier: wait until EVERY worker has completely exited this generation
+    // before returning (eliminates any race with subsequent DispatchParallel or m_actors.erase!).
+    if (m_pool_workers_remaining.load(std::memory_order_acquire) > 0)
     {
         std::unique_lock<std::mutex> lk(m_pool_mutex);
-        m_pool_done_cv.wait(lk, [&]() { return m_pool_remaining.load(std::memory_order_acquire) == 0; });
+        m_pool_done_cv.wait(lk, [&]() { return m_pool_workers_remaining.load(std::memory_order_acquire) == 0; });
+    }
+    {
+        std::lock_guard<std::mutex> lk(m_pool_mutex);
+        m_pool_fn_ptr = nullptr;
     }
 }
 
@@ -781,13 +792,13 @@ std::unique_ptr<Actor> RoRWorld::CreateGroundedActor(
             actor->ar_submesh_ground_model = *smGm;
     }
 
-    // Auto-place lowest node cleanly 8cm above terrain/floor surface so every vehicle settles gently
+    // Auto-place lowest node cleanly 3cm above terrain/floor surface so every vehicle settles gently with zero drop
     if (actor->ar_num_nodes > 0)
     {
         // Upstream Actor::getMinHeight(skip_virtual_nodes=true): no-ground-contact ('c') and cinecam nodes may sit
         // below the wheels by design (tow truck booms, chains) and must not lift the spawn.
         const float minY = actor->GetMinGroundContactHeight();
-        float desiredBottomY = groundY + 0.08f + yOffset;
+        float desiredBottomY = groundY + 0.03f + yOffset;
         spawnPos.y += (desiredBottomY - minY);
         actor->ResetPosition(spawnPos, Quaternion::IDENTITY);
     }
@@ -924,7 +935,9 @@ int RoRWorld::SpawnRemoteVehicleAt(const std::string& truckText, const std::stri
     if (!actor) return -1;
 
     const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 4.0f);
-    const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
+    // Snap ground/road/bridge spawn points flush to surfY (legacy start_pos.y often includes +0.45..1.5m center offset)
+    const float targetY = (worldPos.y <= surfY + 1.8f) ? surfY : worldPos.y;
+    const Vector3 targetGround(worldPos.x, targetY, worldPos.z);
     const Quaternion q(Radian(yawRad), Vector3::UNIT_Y);
     const Vector3 sp = actor->ComputeSpawnPosForTarget(targetGround, q);
     actor->ResetPosition(sp, q);
@@ -1221,8 +1234,9 @@ bool RoRWorld::SetActiveVehicleSpawnPoint(const Vector3& worldPos, float yawRad)
     auto* a = GetActor();
     if (!a || m_active_actor_idx < 0 || m_active_actor_idx >= static_cast<int>(m_actor_spawn_positions.size()))
         return false;
-    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 1.5f);
-    const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
+    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 2.5f);
+    const float targetY = (worldPos.y <= surfY + 1.8f) ? surfY : worldPos.y;
+    const Vector3 targetGround(worldPos.x, targetY, worldPos.z);
     const Quaternion q(Radian(yawRad), Vector3::UNIT_Y);
     const Vector3 sp = a->ComputeSpawnPosForTarget(targetGround, q);
     m_actor_spawn_positions[m_active_actor_idx] = sp;
@@ -1242,8 +1256,11 @@ bool RoRWorld::TeleportActiveVehicle(const Vector3& worldPos, float yawRad, bool
     ClearHookLocksForActor(m_active_actor_idx, false);
     ClearTethersForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
-    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 1.5f);
-    const Vector3 targetGround(worldPos.x, std::max(worldPos.y, surfY), worldPos.z);
+    const float surfY = GetSurfaceHeightAt(worldPos.x, worldPos.z, worldPos.y + 2.5f);
+    // Ground-hugging snap for spawn points & normal teleports (legacy start_pos.y adds +0.45..1.5m),
+    // while preserving intentional high air-drops (> 1.8m above surface, e.g. freecam drop or drop tests).
+    const float targetY = (worldPos.y <= surfY + 1.8f) ? surfY : worldPos.y;
+    const Vector3 targetGround(worldPos.x, targetY, worldPos.z);
     a->TeleportTo(targetGround, yawRad, resetDamage);
     ResetDummiesForActor(m_active_actor_idx);
     m_accumulator = 0.0f;
@@ -1315,8 +1332,10 @@ void RoRWorld::ClearCouplerLocksForActor(int actorIdx, bool reindexAfterRemove)
     }
     for (int tid : releasedTrailers)
     {
-        int adj = (reindexAfterRemove && tid > actorIdx) ? (tid - 1) : tid;
-        if (auto* tr = GetActorAt(adj); tr && !tr->HasEngine() && !IsActorCoupled(adj))
+        // Note: ClearCouplerLocksForActor runs BEFORE m_actors.erase(actorIdx), so tid is the live index in m_actors,
+        // while m_coupler_locks entries have already been reindexed to adj!
+        const int lockIdx = (reindexAfterRemove && tid > actorIdx) ? (tid - 1) : tid;
+        if (auto* tr = GetActorAt(tid); tr && !tr->HasEngine() && !IsActorCoupled(lockIdx))
         {
             tr->SetParkingBrake(true);
             tr->SetLandingLegsExtended(true);

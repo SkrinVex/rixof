@@ -1628,6 +1628,10 @@ func _apply_spawn_point_to_active_vehicle(sp_entry: Dictionary, force_teleport: 
 	if sp_arr.size() < 3:
 		return
 	var sp_pos := Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2]))
+	if sim_node.has_method("get_surface_height_at"):
+		var surf_y: float = float(sim_node.get_surface_height_at(sp_pos.x, sp_pos.z, sp_pos.y + 3.0))
+		if is_finite(surf_y):
+			sp_pos.y = surf_y
 	var yaw_rad := deg_to_rad(float(sp_entry.get("yaw", 0.0)))
 	selected_spawn_id = str(sp_entry.get("id", "default"))
 	if sim_node.has_method("set_vehicle_spawn_point"):
@@ -3448,6 +3452,23 @@ func _handle_android_go_back() -> void:
 			return
 		if mod_hub_ui.detail_view_root != null and mod_hub_ui.detail_view_root.visible:
 			mod_hub_ui._show_list_view()
+			return
+		_set_app_state(return_state)
+		return
+	if app_state == AppState.MULTIPLAYER and mp_ui != null:
+		if mp_ui._pw_backdrop != null and mp_ui._pw_backdrop.visible:
+			mp_ui._pw_backdrop.visible = false
+			return
+		if mp_ui._nick_backdrop != null and mp_ui._nick_backdrop.visible:
+			mp_ui._nick_backdrop.visible = false
+			if not mp_ui.nickname_configured:
+				_set_app_state(return_state)
+			return
+		if mp_ui.current_tab == "create" and mp_ui.create_subscreen == "spawn":
+			mp_ui._set_create_subscreen("map")
+			return
+		if mp_ui.current_tab == "create" and mp_ui.create_subscreen == "map":
+			mp_ui._set_create_subscreen("form")
 			return
 		_set_app_state(return_state)
 		return

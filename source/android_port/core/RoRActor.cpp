@@ -3170,7 +3170,7 @@ Vector3 Actor::ComputeSpawnPosForTarget(const Vector3& targetGroundPos, const Qu
     Vector3 rotCenter = rotSum / static_cast<float>(n);
     return Vector3(
         targetGroundPos.x - rotCenter.x,
-        targetGroundPos.y + 0.08f - rotMinY,
+        targetGroundPos.y + 0.03f - rotMinY,
         targetGroundPos.z - rotCenter.z);
 }
 
@@ -3280,7 +3280,7 @@ void Actor::TeleportTo(const Vector3& targetGroundPos, float targetYawRad, bool 
 
     Vector3 delta(
         targetGroundPos.x - geomCenter.x,
-        (targetGroundPos.y + 0.08f) - minY,
+        (targetGroundPos.y + 0.03f) - minY,
         targetGroundPos.z - geomCenter.z);
     TranslateAndRotateInPlace(delta, 0.0f, false);
 }

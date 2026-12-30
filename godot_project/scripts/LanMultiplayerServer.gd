@@ -104,9 +104,13 @@ func start_host(opts: Dictionary) -> Dictionary:
 
 func stop_host() -> void:
 	is_running = false
+	var closed_raw := JSON.stringify({"type": "room_closed", "message": Loc.rf("Хост закрыл локальную комнату.")})
 	for pid in _peers.keys():
 		var ws: WebSocketPeer = _peers[pid].get("ws", null)
 		if ws != null:
+			if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+				ws.send_text(closed_raw)
+				ws.poll()
 			ws.close(1000, "host_stopped")
 			ws.poll()
 	_peers.clear()
@@ -154,6 +158,8 @@ func poll(delta: float) -> void:
 	# 2. Poll all connected peers
 	var to_remove: Array[int] = []
 	for pid in _peers.keys():
+		if not _peers.has(pid):
+			continue
 		var p: Dictionary = _peers[pid]
 		var ws: WebSocketPeer = p["ws"]
 		ws.poll()

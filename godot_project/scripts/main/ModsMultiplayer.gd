@@ -52,6 +52,7 @@ func _build_multiplayer_ui() -> void:
 				main.bulk_cargo.refill_actor(actor_idx),
 		"reload_catalogs_fn": main.reload_catalogs_live,
 		"show_toast_fn": main._show_hud_toast,
+		"is_loading_fn": func() -> bool: return main.loading_async,
 	})
 	main.mp_client.room_entered.connect(main._on_mp_room_entered)
 	main.mp_client.room_left.connect(main._on_mp_room_left)
@@ -216,16 +217,23 @@ func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> vo
 
 	# Spawn existing room peers FIRST so our safe-spawn finder sees every occupied spot!
 	await main._loading_step(0.92, Loc.t("Syncing players", "Синхронизация игроков"))
+	var prev_loading := main.loading_async
+	main.loading_async = false
 	if main.mp_client != null and main.mp_client.in_room:
 		main.mp_client.spawn_existing_room_peers()
+	main.loading_async = prev_loading
 
-	# Find a guaranteed collision-free position around the room's chosen spawn point
+	# Find a guaranteed collision-free, ground-flush position around the room's chosen spawn point
 	var safe_pos := sp_pos
 	var safe_yaw := sp_yaw
 	if main.mp_client != null and main.mp_client.in_room:
 		var safe: Dictionary = main.mp_client.find_safe_spawn_pose(sp_pos, sp_yaw, 0)
 		safe_pos = safe.get("pos", sp_pos)
 		safe_yaw = float(safe.get("yaw", sp_yaw))
+	elif main.sim_node.has_method("get_surface_height_at"):
+		var gy: float = float(main.sim_node.get_surface_height_at(sp_pos.x, sp_pos.z, sp_pos.y + 3.0))
+		if is_finite(gy):
+			safe_pos.y = gy
 	if main.sim_node.has_method("set_vehicle_spawn_point"):
 		main.sim_node.set_vehicle_spawn_point(safe_pos, safe_yaw)
 	if main.sim_node.get_vehicle_count() > 0:
@@ -316,6 +324,8 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	_load_mp_map_async(map_idx, sp_id, Loc.rf("Карта изменена (%s): %s") % [by, map_name])
 
 func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: float) -> int:
+	if main.loading_async:
+		return -1
 	if main.traffic != null:
 		main.traffic.clear_cars()   # no traffic in multiplayer
 	if entry.is_empty() or main.player_vehicle_count() >= Main.MAX_VEHICLES:
@@ -326,17 +336,29 @@ func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: 
 	var sp := spawn_pos
 	if sp.length_squared() < 0.01:
 		sp = main.sim_node.get_vehicle_position() + Vector3(6.0, 0.0, 0.0)
+	if main.sim_node.has_method("get_surface_height_at"):
+		var gy: float = float(main.sim_node.get_surface_height_at(sp.x, sp.z, sp.y + 3.0))
+		if is_finite(gy) and sp.y <= gy + 1.8:
+			sp.y = gy
 	# Remote vehicles use the sender's section config ("" = default for peers on older builds)
 	main._apply_pending_section_config(entry, str(entry.get("_section_config", "")))
 	var new_idx: int = main.sim_node.spawn_remote_vehicle_at(truck_text, entry["path"], sp, spawn_yaw)
 	if new_idx < 0:
 		return -1
-	main.vehicle_slots.append(main._build_visual_slot(new_idx, entry))
+	var slot := main._build_visual_slot(new_idx, entry)
+	if new_idx < main.vehicle_slots.size():
+		main.vehicle_slots[new_idx] = slot
+	else:
+		main.vehicle_slots.append(slot)
 	main._update_all_vehicle_visuals()
 	return new_idx
 
 func _mp_replace_remote_vehicle(actor_idx: int, entry: Dictionary) -> bool:
+	if main.loading_async:
+		return false
 	if entry.is_empty() or actor_idx < 0 or actor_idx >= main.sim_node.get_vehicle_count():
+		return false
+	if not main.sim_node.is_actor_networked(actor_idx):
 		return false
 	var truck_text := main._read_asset_text(entry["path"])
 	if truck_text.is_empty():
@@ -345,7 +367,12 @@ func _mp_replace_remote_vehicle(actor_idx: int, entry: Dictionary) -> bool:
 	if not main.sim_node.replace_vehicle_at_from_text(actor_idx, truck_text, entry["path"]):
 		return false
 	if actor_idx < main.vehicle_slots.size():
-		var old_r: Node3D = main.vehicle_slots[actor_idx].get("root", null)
+		var old_slot: Dictionary = main.vehicle_slots[actor_idx]
+		if main._dirt != null:
+			main._dirt.clean(old_slot)
+		if main._glass != null:
+			main._glass._off(old_slot)
+		var old_r: Node3D = old_slot.get("root", null)
 		if is_instance_valid(old_r):
 			old_r.queue_free()
 		main.vehicle_slots[actor_idx] = main._build_visual_slot(actor_idx, entry)
@@ -353,15 +380,34 @@ func _mp_replace_remote_vehicle(actor_idx: int, entry: Dictionary) -> bool:
 	return true
 
 func _mp_remove_remote_vehicle(actor_idx: int) -> bool:
+	if main.loading_async:
+		return false
 	if actor_idx < 0 or actor_idx >= main.sim_node.get_vehicle_count():
 		return false
+	if not main.sim_node.is_actor_networked(actor_idx):
+		return false
+	if main._grab_active:
+		if main._grab_actor_idx == actor_idx:
+			main._end_node_grab()
+		elif main._grab_actor_idx > actor_idx:
+			main._grab_actor_idx -= 1
+	if main._last_radio_load_actor == actor_idx:
+		main._last_radio_load_actor = -1
+	elif main._last_radio_load_actor > actor_idx:
+		main._last_radio_load_actor -= 1
 	if not main.sim_node.remove_vehicle_at(actor_idx):
 		return false
 	if main.bulk_cargo != null:
 		main.bulk_cargo.on_actor_removed(actor_idx)
 	if actor_idx < main.vehicle_slots.size():
-		var old_r: Node3D = main.vehicle_slots[actor_idx].get("root", null)
+		var old_slot: Dictionary = main.vehicle_slots[actor_idx]
+		if main._dirt != null:
+			main._dirt.clean(old_slot)
+		if main._glass != null:
+			main._glass._off(old_slot)
+		var old_r: Node3D = old_slot.get("root", null)
 		if is_instance_valid(old_r):
+			old_r.visible = false
 			old_r.queue_free()
 		main.vehicle_slots.remove_at(actor_idx)
 	if main.traffic != null:

@@ -2028,6 +2028,7 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
 
         bool brakeApplied = false;
         float totalBrakeCap = 0.0f;
+        const float driveTorqueBeforeBrake = ar_wheels[i].wh_torque;
         if (ar_wheels[i].wh_braking != WheelBraking::NONE)
         {
             const float hydFactor = GetBrakeHydraulicFactor(i);
@@ -2059,22 +2060,39 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
                 }
 
                 totalBrakeCap = (adbrake + hbrake) * discFactor + warpDrag;
-                // Avoid opposite-sign wh_speed vs wh_avg_speed canceling brake torque to zero after a crash kick!
-                const float effBrakeSpd = (ar_wheels[i].wh_speed * ar_wheels[i].wh_avg_speed >= 0.0f)
-                    ? ar_wheels[i].wh_avg_speed
-                    : ar_wheels[i].wh_speed;
-                const float maxRetorque = std::max(5000.0f, totalBrakeCap * 2.0f);
-                const float safeRetorque = Math::Clamp(ar_wheels[i].wh_last_retorque, -maxRetorque, maxRetorque);
-                float force = -effBrakeSpd * ar_wheels[i].wh_radius * ar_wheels[i].wh_mass / m_step_dt;
-                force -= safeRetorque;
-                const float appliedBrakeTorque = (ar_wheels[i].wh_speed > 0.0f)
-                    ? Math::Clamp(force, -totalBrakeCap, 0.0f)
-                    : Math::Clamp(force, 0.0f, +totalBrakeCap);
-                ar_wheels[i].wh_torque += appliedBrakeTorque;
                 const float absWhSpd = std::fabs(ar_wheels[i].wh_speed);
-                if (absWhSpd > 0.35f)
+
+                // Critically-damped Coulomb static-hold near 0 m/s (eliminates 10x-lagged wh_avg_speed overshoot,
+                // rear-wheel handbrake tremor, body rocking, and phantom brake heating on high-grip/low-profile tyres!)
+                const float effOuterMass = ar_wheels[i].wh_mass * 0.38f;
+                const float critStopTorque = -ar_wheels[i].wh_speed * ar_wheels[i].wh_radius * effOuterMass / m_step_dt;
+                const float staticHoldTorque = Math::Clamp(critStopTorque - driveTorqueBeforeBrake, -totalBrakeCap, +totalBrakeCap);
+
+                // Kinetic Coulomb braking at rolling speeds (smoothly blended across 0.6..1.2 m/s)
+                float appliedBrakeTorque = staticHoldTorque;
+                if (absWhSpd > 0.6f)
                 {
-                    const float omega = absWhSpd / std::max(0.12f, ar_wheels[i].wh_radius);
+                    const float effBrakeSpd = (ar_wheels[i].wh_speed * ar_wheels[i].wh_avg_speed >= 0.0f)
+                        ? ar_wheels[i].wh_avg_speed
+                        : ar_wheels[i].wh_speed;
+                    const float maxRetorque = std::max(5000.0f, totalBrakeCap * 2.0f);
+                    const float safeRetorque = Math::Clamp(ar_wheels[i].wh_last_retorque, -maxRetorque, maxRetorque);
+                    float kinForce = -effBrakeSpd * ar_wheels[i].wh_radius * ar_wheels[i].wh_mass / m_step_dt - safeRetorque;
+                    const float kinTorque = (ar_wheels[i].wh_speed > 0.0f)
+                        ? Math::Clamp(kinForce, -totalBrakeCap, 0.0f)
+                        : Math::Clamp(kinForce, 0.0f, +totalBrakeCap);
+                    const float blend = Math::Clamp((absWhSpd - 0.6f) / 0.6f, 0.0f, 1.0f);
+                    appliedBrakeTorque = staticHoldTorque + blend * (kinTorque - staticHoldTorque);
+                }
+
+                ar_wheels[i].wh_torque += appliedBrakeTorque;
+                // Only integrate real mechanical brake work (steady rotation or slipping against engine torque,
+                // NOT zero-mean sub-millimeter node vibration while parked!).
+                const float smoothWhSpd = std::fabs(ar_wheels[i].wh_avg_speed) * 0.12f;
+                const float effThermSpd = std::min(absWhSpd, smoothWhSpd);
+                if (effThermSpd > 0.35f)
+                {
+                    const float omega = effThermSpd / std::max(0.12f, ar_wheels[i].wh_radius);
                     ar_wheels[i].wh_brake_power_acc += std::fabs(appliedBrakeTorque) * omega * m_step_dt;
                 }
             }
@@ -2090,6 +2108,13 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
         // Emergency viscous brake assist when firmly braking a stationary/crashed vehicle with a runaway wheel
         // (also catches quirky mod wheels with wh_braking == NONE that got kicked into endless spin during a wreck).
         const bool stationaryRunawayBrake = (ar_brake > 0.25f || HasEffectiveParkingBrake()) && (curspeed < 1.5f) && (std::fabs(ar_wheels[i].wh_speed) > 1.5f);
+        // Passive Newton-3rd-law per-node tread stiction damping when a braked wheel is holding static
+        // (kills internal rim-to-tread micro-oscillation & parking-brake rocking while still letting full throttle overpower the brake!).
+        const bool staticBrakeHold = brakeApplied && (totalBrakeCap > 100.0f) && (curspeed < 1.2f) &&
+            (std::fabs(ar_wheels[i].wh_speed) < 0.85f) && (std::fabs(driveTorqueBeforeBrake) < totalBrakeCap * 0.90f);
+        const float maxNodeBrakeForce = (ar_wheels[i].wh_num_nodes > 0)
+            ? (totalBrakeCap / (static_cast<float>(ar_wheels[i].wh_num_nodes) * std::max(0.12f, ar_wheels[i].wh_radius)))
+            : 0.0f;
         const float minSafeR = std::max(0.08f, ar_wheels[i].wh_radius * 0.35f);
         const float axis_precalc = ar_wheels[i].wh_torque / static_cast<Real>(ar_wheels[i].wh_num_nodes);
         float expected_wheel_speed = ar_wheels[i].wh_speed;
@@ -2123,15 +2148,22 @@ void Actor::CalcWheels(bool doUpdate, int num_steps)
             // Zero drag during normal driving/idle; ONLY damp extreme runaway spin (> 125 m/s),
             // actively braked stationary/crashed wheels, or a perched/wrecked wheel spinning hands-free!
             float spinDampRate = 0.0f;
+            float dampCapN = 1e9f;
             if (std::fabs(vTan) > 125.0f)
                 spinDampRate = 25.0f;
             else if (stationaryRunawayBrake)
                 spinDampRate = (brakeApplied ? 14.0f : 8.0f);
+            else if (staticBrakeHold)
+            {
+                spinDampRate = 48.0f;
+                dampCapN = maxNodeBrakeForce;
+            }
             else if ((severelyWreckedIdle && std::fabs(vTan) > 1.8f) || (perchedIdleSpin && std::fabs(vTan) > 0.8f))
                 spinDampRate = 9.0f;
-            if (spinDampRate > 0.0f && std::fabs(vTan) > 0.02f)
+            if (spinDampRate > 0.0f && std::fabs(vTan) > (staticBrakeHold ? 0.001f : 0.02f))
             {
-                const Vector3 dampVec = dir * (outer_node->mass * vTan * (spinDampRate / (1.0f + spinDampRate * m_step_dt)));
+                const float fMag = std::min(dampCapN, outer_node->mass * std::fabs(vTan) * (spinDampRate / (1.0f + spinDampRate * m_step_dt)));
+                const Vector3 dampVec = dir * ((vTan >= 0.0f ? 1.0f : -1.0f) * fMag);
                 outer_node->Forces -= dampVec;
                 inner_node->Forces += dampVec;
             }

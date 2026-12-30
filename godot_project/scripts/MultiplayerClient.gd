@@ -132,6 +132,7 @@ var apply_remote_vehicle_custom_fn: Callable = Callable()
 var on_remote_reset_fn: Callable = Callable()
 var reload_catalogs_fn: Callable = Callable()
 var show_toast_fn: Callable = Callable()
+var is_loading_fn: Callable = Callable()
 var _walk_send_last_ms: int = 0
 var _last_walk_on_foot: bool = false
 var _last_walk_pos: Vector3 = Vector3.ZERO
@@ -192,6 +193,7 @@ func setup(deps: Dictionary) -> void:
 	on_remote_reset_fn = deps.get("on_remote_reset_fn", Callable())
 	reload_catalogs_fn = deps.get("reload_catalogs_fn", Callable())
 	show_toast_fn = deps.get("show_toast_fn", Callable())
+	is_loading_fn = deps.get("is_loading_fn", Callable())
 
 	if mod_dl_mgr != null:
 		if not mod_dl_mgr.mod_installed.is_connected(_on_mod_hub_installed):
@@ -729,9 +731,8 @@ func find_safe_spawn_pose(base_pos: Vector3, base_yaw: float, ignore_actor_idx: 
 		var bg := float(sim_node.get_surface_height_at(base_pos.x, base_pos.z, base_pos.y + 4.0))
 		if is_finite(bg):
 			base_ground_y = bg
-	var lift_above_ground := clampf(base_pos.y - base_ground_y, 0.25, 2.5)
 
-	var best_pos := base_pos
+	var best_pos := Vector3(base_pos.x, base_ground_y, base_pos.z)
 	var best_clearance_score := -1e9
 	for cand in candidates_local:
 		var world_xz := base_pos + right * cand.x + fwd * cand.y
@@ -743,7 +744,7 @@ func find_safe_spawn_pose(base_pos: Vector3, base_yaw: float, ignore_actor_idx: 
 				ground_ok = false
 			else:
 				gy = h
-		var candidate_pos := Vector3(world_xz.x, gy + lift_above_ground, world_xz.z)
+		var candidate_pos := Vector3(world_xz.x, gy, world_xz.z)
 		var min_margin := 999.0
 		for occ in occupied:
 			var op: Vector3 = occ["pos"]
@@ -946,13 +947,23 @@ func tick(delta: float) -> void:
 				_handle_binary_packet(pkt)
 	elif st == WebSocketPeer.STATE_CLOSED:
 		if _ws_state_prev != WebSocketPeer.STATE_CLOSED:
+			var close_reason := _ws.get_close_reason() if _ws != null else ""
+			var close_code := _ws.get_close_code() if _ws != null else -1
 			var was_in := in_room
 			var had_pending := not _pending_action.is_empty() or is_connecting
 			_pending_action = {}
 			_ws = null
 			_ws_state_prev = WebSocketPeer.STATE_CLOSED
 			_set_connecting_state(false, "")
-			if was_in:
+			if was_in and is_lan_mode and (close_reason == "host_stopped" or close_code == 1000):
+				_auto_reconnect_allowed = false
+				_is_reconnecting = false
+				_cleanup_all_remote_peers()
+				in_room = false
+				is_host = false
+				current_room = {}
+				room_left.emit(Loc.rf("Хост закрыл локальную комнату."))
+			elif was_in:
 				_trigger_reconnect(Loc.rf("Связь с сервером прервалась."))
 			elif _is_reconnecting:
 				_schedule_next_reconnect(Loc.rf("Не удалось подключиться."))
@@ -981,6 +992,10 @@ func tick(delta: float) -> void:
 	if _ping_accum >= 2.0:
 		_ping_accum = 0.0
 		_send_json({"type": "ping", "client_time_ms": now_ms})
+
+	var world_loading: bool = is_loading_fn.is_valid() and bool(is_loading_fn.call())
+	if world_loading:
+		return
 
 	# Adaptive, backpressure-aware RoRnet state broadcasting:
 	# - Compact ROR2 (~100B) on high-frequency motion ticks + full ROR1 soft-body keyframes
@@ -1225,8 +1240,9 @@ func _handle_text_packet(raw: String) -> void:
 				str(msg.get("text", "")),
 				false
 			)
-		"kicked":
-			var kmsg := str(msg.get("message", Loc.rf("Вы были исключены из комнаты хостом.")))
+		"kicked", "room_closed":
+			var default_msg := Loc.rf("Хост закрыл локальную комнату.") if mtype == "room_closed" else Loc.rf("Вы были исключены из комнаты хостом.")
+			var kmsg := str(msg.get("message", default_msg))
 			_auto_reconnect_allowed = false
 			_is_reconnecting = false
 			_cleanup_all_remote_peers()
@@ -1306,6 +1322,8 @@ func _handle_text_packet(raw: String) -> void:
 func _handle_binary_packet(pkt: PackedByteArray) -> void:
 	if pkt.size() < 9 or pkt[0] != BIN_MSG_VEHICLE_STATE or sim_node == null:
 		return
+	if is_loading_fn.is_valid() and bool(is_loading_fn.call()):
+		return
 	var peer_id := int(pkt[1]) | (int(pkt[2]) << 8)
 	var stream_id := int(pkt[3]) | (int(pkt[4]) << 8)
 	if not remote_peers.has(peer_id):
@@ -1322,6 +1340,7 @@ func _handle_binary_packet(pkt: PackedByteArray) -> void:
 func spawn_existing_room_peers() -> void:
 	for pid in remote_peers.keys():
 		var p: Dictionary = remote_peers[pid]
+		p["actor_idx"] = -1
 		var vdesc: Variant = p.get("vehicle", null)
 		if vdesc is Dictionary and not (vdesc as Dictionary).is_empty():
 			_spawn_or_replace_peer_vehicle(int(pid), vdesc)
@@ -1378,6 +1397,9 @@ func _spawn_or_replace_peer_vehicle(peer_id: int, vdesc: Dictionary) -> void:
 	p["stream_id"] = new_sid
 	if prev_sid != 0 and new_sid != prev_sid:
 		p["custom"] = {}
+	if is_loading_fn.is_valid() and bool(is_loading_fn.call()):
+		# World/terrain is mid-load: keep metadata only; spawn_existing_room_peers() will spawn cleanly once ready.
+		return
 
 	var res := _resolve_vehicle_entry(vdesc)
 	var entry: Dictionary = res.get("entry", {})
@@ -1598,7 +1620,8 @@ func _despawn_peer_actor(peer_id: int) -> void:
 		return
 	var p: Dictionary = remote_peers[peer_id]
 	var a_idx: int = int(p.get("actor_idx", -1))
-	if a_idx >= 0 and remove_remote_vehicle_fn.is_valid():
+	var world_loading: bool = is_loading_fn.is_valid() and bool(is_loading_fn.call())
+	if a_idx >= 0 and not world_loading and remove_remote_vehicle_fn.is_valid():
 		if remove_remote_vehicle_fn.call(a_idx):
 			for other_id in remote_peers.keys():
 				var op: Dictionary = remote_peers[other_id]
