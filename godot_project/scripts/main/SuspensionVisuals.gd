@@ -237,7 +237,7 @@ static func build_for_slot(sim_node, actor_idx: int, root_n: Node3D, entry: Dict
 	root_n.add_child(susp_root)
 
 	var entry_id := str(entry.get("id", "")).to_lower()
-	var is_sport := entry_id.find("e36") != -1 or entry_id.find("f82") != -1 or entry_id.find("s86") != -1 or entry_id.find("s13") != -1
+	var is_sport := entry_id.find("e36") != -1 or entry_id.find("f82") != -1 or entry_id.find("s86") != -1 or entry_id.find("s13") != -1 or entry_id.find("sport") != -1
 
 	var shock_nodes: Array = []
 	var shocks_spec: Array = rig.get("shocks", [])

@@ -91,6 +91,7 @@ static func should_strip_flexbody(mesh_name: String) -> bool:
 		low.find("floor__") != -1 or
 		low.find("svbottom") != -1 or
 		low.find("undercarriage") != -1 or
+		low.find("_susp_") != -1 or
 		low.find("caliper") != -1 or
 		low.find("vt_buckets") != -1 or
 		low.find("vt_screenplate") != -1 or
