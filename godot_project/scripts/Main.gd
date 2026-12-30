@@ -1204,7 +1204,56 @@ func _complete_deferred_startup() -> void:
 	_refresh_settings_labels()
 	Loc.apply_tree(self)
 	_startup_ready = true
-	_set_app_state(AppState.MENU)
+	var cli_test_mod := _find_cli_test_mod_arg()
+	if not cli_test_mod.is_empty() and FileAccess.file_exists(cli_test_mod):
+		_launch_cli_test_mod(cli_test_mod)
+	else:
+		_set_app_state(AppState.MENU)
+
+func _find_cli_test_mod_arg() -> String:
+	var all_args := PackedStringArray()
+	all_args.append_array(OS.get_cmdline_args())
+	all_args.append_array(OS.get_cmdline_user_args())
+	for i in range(all_args.size()):
+		var a := str(all_args[i])
+		if a == "--test-mod" and i + 1 < all_args.size():
+			return str(all_args[i + 1]).strip_edges()
+		if a.begins_with("--test-mod="):
+			return a.substr(11).strip_edges()
+	return ""
+
+func _launch_cli_test_mod(zip_path: String) -> void:
+	if boot_splash != null:
+		boot_splash.visible = false
+	if hardware_notice != null:
+		hardware_notice.visible = false
+	var res := import_mod_zip(zip_path)
+	if not bool(res.get("ok", false)):
+		_set_app_state(AppState.MENU)
+		_show_hud_toast("Ошибка теста мода: " + str(res.get("error", zip_path.get_file())), 6.0)
+		return
+	var target_id := str(res.get("id", ""))
+	var target_dir := str(res.get("dir", ""))
+	for i in range(VEHICLE_CATALOG.size()):
+		var v: Dictionary = VEHICLE_CATALOG[i]
+		if (not target_id.is_empty() and str(v.get("id", "")) == target_id) or (not target_dir.is_empty() and str(v.get("dir", "")) == target_dir):
+			selected_vehicle_idx = i
+			selected_config_idx = 0
+			break
+	for ti in range(TERRAIN_CATALOG.size()):
+		var tid := str(TERRAIN_CATALOG[ti].get("id", "")).to_lower()
+		if tid.find("proving") != -1 or tid.find("poly") != -1:
+			if selected_terrain_idx != ti:
+				selected_terrain_idx = ti
+				_load_selected_terrain()
+			break
+	_load_initial_vehicle()
+	if sim_node != null and sim_node.get_vehicle_count() > 0:
+		sim_node.set_paused(false)
+		sim_node.step_exact_substeps(400)
+		_update_all_vehicle_visuals()
+	_set_app_state(AppState.PLAYING)
+	_show_hud_toast("Тест из Vehicle Studio: " + str(res.get("name", target_id)), 4.5)
 
 func _setup_shaders() -> void:
 	_vehicle_visuals._setup_shaders()
