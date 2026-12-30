@@ -303,7 +303,7 @@ public:
     };
 
     bool SetActorNetworked(int actorIdx, bool networked);
-    std::vector<uint8_t> PackActorNetworkState(int actorIdx, uint32_t timestampMs) const;
+    std::vector<uint8_t> PackActorNetworkState(int actorIdx, uint32_t timestampMs, bool compact = false, bool paused = false) const;
     bool PushActorNetworkState(int actorIdx, const uint8_t* data, size_t size, double localNowMs);
     void UpdateNetworkActors(double localNowMs);
     std::vector<PendingNetImpact> PopPendingNetImpacts();

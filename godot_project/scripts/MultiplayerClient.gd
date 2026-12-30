@@ -8,7 +8,9 @@ class_name MultiplayerClient
 # - Compact 2D screen-space projected nametags (never blow up when cars collide!)
 
 signal rooms_loaded(ok: bool, rooms: Array, error_msg: String)
+signal lan_rooms_updated(rooms: Array)
 signal server_status_changed(online: bool, players: int, rooms: int, error_msg: String)
+signal connecting_state_changed(connecting: bool, message: String)
 signal room_entered(room: Dictionary, my_peer_id: int, peers: Array)
 signal room_left(reason: String)
 signal room_error(code: String, message: String)
@@ -20,12 +22,13 @@ signal map_changed(map_id: String, map_name: String, by: String)
 
 const DEFAULT_SERVER_URL := "https://mp-rixof.nyxora.top"
 const PROTOCOL_VERSION := "rixof-mp-1"
-const CLIENT_VERSION := "1.2.0.22"
+const CLIENT_VERSION := "1.7.0"
 const BIN_MSG_VEHICLE_STATE := 0x01
 const NICK_MIN_LEN := 3
 const NICK_MAX_LEN := 10
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
 const ON_FOOT := preload("res://scripts/main/OnFoot.gd")
+const LAN_SERVER_SCRIPT := preload("res://scripts/LanMultiplayerServer.gd")
 
 const PEER_COLORS: Array[Color] = [
 	Color(1.00, 0.48, 0.22),
@@ -89,11 +92,25 @@ var server_rooms_online: int = 0
 
 var in_room: bool = false
 var is_host: bool = false
+var is_lan_mode: bool = false
+var is_connecting: bool = false
+var local_paused: bool = false
 var my_peer_id: int = 0
 var current_room: Dictionary = {}
 var remote_peers: Dictionary = {} # int peer_id -> Dictionary
 var rtt_ms: int = 0
 var net_quality: String = "good"
+var lan_server: Node = null
+var lan_connect_url: String = ""
+var lan_host_display_addr: String = ""
+var _lan_udp: PacketPeerUDP = null
+var _lan_rooms: Dictionary = {} # "ip:port" -> {"room": Dictionary, "last_ms": int}
+var _lan_prune_accum: float = 0.0
+var _compact_since_kf: int = 99
+var _last_has_tether: bool = false
+var _last_cmd_send_count: int = 0
+var _pending_room_spawn_id: String = ""
+var _pending_room_spawn_name: String = ""
 
 # Bound references from Main.gd
 var sim_node: Object = null
@@ -205,11 +222,113 @@ func has_valid_nickname() -> bool:
 	return bool(validate_nickname(nickname)["ok"])
 
 func _ws_url() -> String:
+	if is_lan_mode and not lan_connect_url.is_empty():
+		return lan_connect_url
 	if server_url.begins_with("https://"):
 		return "wss://" + server_url.substr(8) + "/ws"
 	if server_url.begins_with("http://"):
 		return "ws://" + server_url.substr(7) + "/ws"
 	return "wss://" + server_url + "/ws"
+
+func _set_connecting_state(active: bool, msg: String = "") -> void:
+	if is_connecting != active or (active and not msg.is_empty()):
+		is_connecting = active
+		connecting_state_changed.emit(active, msg)
+
+func cancel_connecting() -> void:
+	if not is_connecting:
+		return
+	_pending_action = {}
+	_close_socket_only()
+	if lan_server != null and not in_room:
+		lan_server.stop_host()
+		lan_server.queue_free()
+		lan_server = null
+		is_lan_mode = false
+		lan_connect_url = ""
+		lan_host_display_addr = ""
+	_set_connecting_state(false, "")
+
+func start_lan_discovery() -> void:
+	if _lan_udp != null:
+		return
+	var udp := PacketPeerUDP.new()
+	if udp.bind(LAN_SERVER_SCRIPT.DISCOVERY_PORT) == OK:
+		_lan_udp = udp
+	else:
+		# Fallback if another instance on the same machine already bound 41289
+		udp.close()
+
+func stop_lan_discovery() -> void:
+	if _lan_udp != null:
+		_lan_udp.close()
+		_lan_udp = null
+
+func get_discovered_lan_rooms() -> Array:
+	var out: Array = []
+	for k in _lan_rooms.keys():
+		var rec: Dictionary = _lan_rooms[k]
+		if rec.get("room") is Dictionary:
+			out.append(rec["room"])
+	return out
+
+func _poll_lan_discovery(delta: float, now_ms: int) -> void:
+	if _lan_udp == null:
+		return
+	var changed := false
+	while _lan_udp.get_available_packet_count() > 0:
+		var pkt := _lan_udp.get_packet()
+		var sender_ip := _lan_udp.get_packet_ip()
+		var parsed: Variant = JSON.parse_string(pkt.get_string_from_utf8())
+		if not (parsed is Dictionary):
+			continue
+		var d: Dictionary = parsed
+		if int(d.get("rixof_lan", 0)) != 1:
+			continue
+		var port := int(d.get("port", LAN_SERVER_SCRIPT.DEFAULT_PORT))
+		var ip := sender_ip if not sender_ip.is_empty() else str(d.get("ip", ""))
+		if ip.is_empty() or ip.begins_with("127."):
+			ip = str(d.get("ip", "127.0.0.1"))
+		d["ip"] = ip
+		d["port"] = port
+		d["is_lan"] = true
+		var key := "%s:%d" % [ip, port]
+		var prev_room: Dictionary = _lan_rooms[key].get("room", {}) if _lan_rooms.has(key) else {}
+		if not _lan_rooms.has(key) or int(prev_room.get("players", -1)) != int(d.get("players", 0)) or str(prev_room.get("map_id", "")) != str(d.get("map_id", "")) or str(prev_room.get("name", "")) != str(d.get("name", "")):
+			changed = true
+		_lan_rooms[key] = {"room": d, "last_ms": now_ms}
+	_lan_prune_accum += delta
+	if _lan_prune_accum >= 1.0:
+		_lan_prune_accum = 0.0
+		var stale: Array = []
+		for k in _lan_rooms.keys():
+			if now_ms - int(_lan_rooms[k].get("last_ms", 0)) > 4800:
+				stale.append(k)
+		for k in stale:
+			_lan_rooms.erase(k)
+			changed = true
+	if changed:
+		lan_rooms_updated.emit(get_discovered_lan_rooms())
+
+static func parse_lan_ws_url(raw_addr: String) -> String:
+	var s := raw_addr.strip_edges()
+	if s.is_empty():
+		return ""
+	if s.begins_with("ws://") or s.begins_with("wss://"):
+		return s
+	if s.begins_with("http://"):
+		return "ws://" + s.substr(7)
+	if s.begins_with("https://"):
+		return "wss://" + s.substr(8)
+	var host := s
+	var port := LAN_SERVER_SCRIPT.DEFAULT_PORT
+	var colon := s.rfind(":")
+	if colon > 0 and colon < s.length() - 1:
+		var pstr := s.substr(colon + 1)
+		if pstr.is_valid_int():
+			host = s.substr(0, colon)
+			port = clampi(int(pstr), 1, 65535)
+	return "ws://%s:%d" % [host, port]
 
 func _http_get_json(path: String, cb: Callable) -> void:
 	var req := HTTPRequest.new()
@@ -272,6 +391,16 @@ func create_room(opts: Dictionary) -> void:
 	if not bool(nv["ok"]):
 		room_error.emit("bad_nickname", str(nv["error"]))
 		return
+	if bool(opts.get("is_lan", false)):
+		host_lan_room(opts)
+		return
+	is_lan_mode = false
+	lan_connect_url = ""
+	lan_host_display_addr = ""
+	if lan_server != null:
+		lan_server.stop_host()
+		lan_server.queue_free()
+		lan_server = null
 	var pw := str(opts.get("password", ""))
 	_reconnect_room_password = pw
 	var payload := {
@@ -279,14 +408,98 @@ func create_room(opts: Dictionary) -> void:
 		"client_id": client_id,
 		"nickname": str(nv["clean"]),
 		"name": str(opts.get("name", "Rixof Room")),
-		"map_id": str(opts.get("map_id", "nlabs_cm05")),
+		"map_id": str(opts.get("map_id", "rixof_proving_grounds")),
 		"map_name": str(opts.get("map_name", "")),
+		"spawn_id": str(opts.get("spawn_id", "")),
+		"spawn_name": str(opts.get("spawn_name", "")),
 		"max_players": clampi(int(opts.get("max_players", 5)), 2, 5),
 		"password": pw,
 		"is_private": bool(opts.get("is_private", false)),
 		"allow_local_mods": bool(opts.get("allow_local_mods", true)),
 	}
+	_pending_room_spawn_id = str(opts.get("spawn_id", ""))
+	_pending_room_spawn_name = str(opts.get("spawn_name", ""))
+	_set_connecting_state(true, Loc.rf("Создание комнаты..."))
 	_connect_and_send(payload)
+
+func host_lan_room(opts: Dictionary) -> void:
+	var nv := validate_nickname(nickname)
+	if not bool(nv["ok"]):
+		room_error.emit("bad_nickname", str(nv["error"]))
+		return
+	if in_room and not _is_reconnecting:
+		leave_room("")
+	if lan_server != null:
+		lan_server.stop_host()
+		lan_server.queue_free()
+		lan_server = null
+	lan_server = LAN_SERVER_SCRIPT.new()
+	lan_server.name = "LanMultiplayerServer"
+	add_child(lan_server)
+	var host_opts := opts.duplicate()
+	host_opts["host_name"] = str(nv["clean"])
+	var res: Dictionary = lan_server.start_host(host_opts)
+	if not bool(res.get("ok", false)):
+		lan_server.queue_free()
+		lan_server = null
+		room_error.emit("lan_bind_failed", str(res.get("error", Loc.rf("Не удалось запустить локальный сервер."))))
+		return
+	is_lan_mode = true
+	var port := int(res.get("port", LAN_SERVER_SCRIPT.DEFAULT_PORT))
+	var ip := str(res.get("ip", "127.0.0.1"))
+	lan_connect_url = "ws://127.0.0.1:%d" % port
+	lan_host_display_addr = "%s:%d" % [ip, port]
+	var pw := str(opts.get("password", ""))
+	_reconnect_room_password = pw
+	_pending_room_spawn_id = str(opts.get("spawn_id", ""))
+	_pending_room_spawn_name = str(opts.get("spawn_name", ""))
+	_set_connecting_state(true, Loc.rf("Запуск локальной комнаты (%s)...") % lan_host_display_addr)
+	_connect_and_send({
+		"type": "create_room",
+		"client_id": client_id,
+		"nickname": str(nv["clean"]),
+		"name": str(opts.get("name", "Rixof LAN")),
+		"map_id": str(opts.get("map_id", "rixof_proving_grounds")),
+		"map_name": str(opts.get("map_name", "")),
+		"spawn_id": _pending_room_spawn_id,
+		"spawn_name": _pending_room_spawn_name,
+		"max_players": clampi(int(opts.get("max_players", 5)), 2, 5),
+		"password": pw,
+		"is_private": bool(opts.get("is_private", false)),
+		"allow_local_mods": bool(opts.get("allow_local_mods", true)),
+	})
+
+func join_lan_room(addr: String, password: String = "") -> void:
+	var nv := validate_nickname(nickname)
+	if not bool(nv["ok"]):
+		room_error.emit("bad_nickname", str(nv["error"]))
+		return
+	var ws_u := parse_lan_ws_url(addr)
+	if ws_u.is_empty():
+		room_error.emit("bad_ip", Loc.rf("Введите IP-адрес хоста (например: 192.168.1.42)."))
+		return
+	if in_room and not _is_reconnecting:
+		leave_room("")
+	if lan_server != null:
+		lan_server.stop_host()
+		lan_server.queue_free()
+		lan_server = null
+	is_lan_mode = true
+	lan_connect_url = ws_u
+	lan_host_display_addr = addr.strip_edges()
+	_reconnect_room_code = "LAN"
+	_reconnect_room_password = password
+	_pending_room_spawn_id = ""
+	_pending_room_spawn_name = ""
+	_set_connecting_state(true, Loc.rf("Подключение по Wi-Fi (%s)...") % lan_host_display_addr)
+	_connect_and_send({
+		"type": "join_room",
+		"client_id": client_id,
+		"nickname": str(nv["clean"]),
+		"code": "LAN",
+		"room_id": "LAN",
+		"password": password,
+	})
 
 func join_room(code_or_id: String, password: String = "") -> void:
 	var nv := validate_nickname(nickname)
@@ -297,8 +510,18 @@ func join_room(code_or_id: String, password: String = "") -> void:
 	if key.is_empty():
 		room_error.emit("empty_code", Loc.rf("Введите код комнаты."))
 		return
+	if not _is_reconnecting:
+		is_lan_mode = false
+		lan_connect_url = ""
+		lan_host_display_addr = ""
+		if lan_server != null:
+			lan_server.stop_host()
+			lan_server.queue_free()
+			lan_server = null
 	_reconnect_room_code = key.to_upper()
 	_reconnect_room_password = password
+	_pending_room_spawn_id = ""
+	_pending_room_spawn_name = ""
 	var payload := {
 		"type": "join_room",
 		"client_id": client_id,
@@ -307,6 +530,8 @@ func join_room(code_or_id: String, password: String = "") -> void:
 		"room_id": key,
 		"password": password,
 	}
+	if not _is_reconnecting:
+		_set_connecting_state(true, Loc.rf("Подключение к комнате %s...") % key.to_upper())
 	_connect_and_send(payload)
 
 func _connect_and_send(action_payload: Dictionary) -> void:
@@ -324,16 +549,17 @@ func _connect_and_send(action_payload: Dictionary) -> void:
 			return
 	_close_socket_only()
 	_ws = WebSocketPeer.new()
-	_ws.inbound_buffer_size = 131072
-	_ws.outbound_buffer_size = 131072
+	_ws.inbound_buffer_size = 65536
+	_ws.outbound_buffer_size = 65536
 	var err := _ws.connect_to_url(_ws_url())
 	if err != OK:
 		_ws = null
 		_pending_action = {}
+		_set_connecting_state(false, "")
 		if _is_reconnecting:
 			_schedule_next_reconnect(Loc.rf("Нет подключения к серверу."))
 		else:
-			room_error.emit("connect_failed", Loc.rf("Нет подключения к интернету или сервер недоступен."))
+			room_error.emit("connect_failed", Loc.rf("Не удалось подключиться к локальному хосту.") if is_lan_mode else Loc.rf("Нет подключения к интернету или сервер недоступен."))
 		return
 	_ws_state_prev = WebSocketPeer.STATE_CONNECTING
 	_connect_start_ms = Time.get_ticks_msec()
@@ -367,12 +593,21 @@ func leave_room(reason: String = "") -> void:
 	_last_sent_custom = {}
 	in_room = false
 	is_host = false
+	local_paused = false
 	my_peer_id = 0
 	current_room = {}
 	rtt_ms = 0
 	_pending_action = {}
+	_set_connecting_state(false, "")
 	_set_net_quality("good", "")
 	_close_socket_only()
+	if lan_server != null:
+		lan_server.stop_host()
+		lan_server.queue_free()
+		lan_server = null
+	is_lan_mode = false
+	lan_connect_url = ""
+	lan_host_display_addr = ""
 	if was_in_room:
 		room_left.emit(reason)
 
@@ -426,7 +661,7 @@ func notify_local_reset() -> void:
 		return
 	_impact_burst_timer = 1.0
 	_send_json({"type": "vehicle_reset", "stream_id": _local_stream_id})
-	_send_local_state_now()
+	_send_local_state_now(true)
 
 func get_spawn_slot_offset() -> Vector3:
 	var slot_idx := 0
@@ -442,6 +677,88 @@ func get_spawn_slot_offset() -> Vector3:
 		Vector3(-5.0, 0.0, -8.0),
 	]
 	return offsets[slot_idx]
+
+## Finds a collision-free world spawn/respawn position around (base_pos, base_yaw)
+## so joining or respawning NEVER overlaps another player's vehicle, a walking player, or steep obstacles.
+func find_safe_spawn_pose(base_pos: Vector3, base_yaw: float, ignore_actor_idx: int = -1, min_clearance: float = 5.6) -> Dictionary:
+	var occupied: Array[Dictionary] = [] # {"pos": Vector3, "rad": float}
+	if sim_node != null:
+		var n_veh: int = int(sim_node.get_vehicle_count())
+		for ai in range(n_veh):
+			if ai == ignore_actor_idx:
+				continue
+			var vp: Vector3 = sim_node.get_vehicle_position_for(ai)
+			var rad := min_clearance
+			if sim_node.has_method("get_actor_bounds_for"):
+				var ab: AABB = sim_node.get_actor_bounds_for(ai)
+				if ab.size.length_squared() > 0.25:
+					rad = maxf(min_clearance, maxf(ab.size.x, ab.size.z) * 0.5 + 2.4)
+			occupied.append({"pos": vp, "rad": rad})
+	for pid in remote_peers.keys():
+		var rp: Dictionary = remote_peers[pid]
+		var wdict: Variant = rp.get("walk", {})
+		if wdict is Dictionary and bool((wdict as Dictionary).get("on_foot", false)):
+			var av: Node3D = rp.get("avatar", null)
+			if is_instance_valid(av) and av.visible:
+				occupied.append({"pos": av.global_position, "rad": 3.4})
+
+	# Oriented parking grid in spawn local space: (right_m, back_m)
+	# Note: in RoR/Rixof, local vehicle forward is rotated by base_yaw around +Y.
+	var fwd := Vector3(-cos(base_yaw), 0.0, sin(base_yaw)).normalized()
+	var right := Vector3(-sin(base_yaw), 0.0, -cos(base_yaw)).normalized()
+	var candidates_local: Array[Vector2] = [
+		Vector2(0.0, 0.0),
+		Vector2(5.2, 0.0),
+		Vector2(-5.2, 0.0),
+		Vector2(0.0, -8.5),
+		Vector2(5.2, -8.5),
+		Vector2(-5.2, -8.5),
+		Vector2(10.4, 0.0),
+		Vector2(-10.4, 0.0),
+		Vector2(0.0, 8.5),
+		Vector2(5.2, 8.5),
+		Vector2(-5.2, 8.5),
+		Vector2(10.4, -8.5),
+		Vector2(-10.4, -8.5),
+		Vector2(0.0, -16.5),
+		Vector2(6.5, -16.5),
+		Vector2(-6.5, -16.5),
+	]
+	var base_ground_y := base_pos.y
+	if sim_node != null and sim_node.has_method("get_surface_height_at"):
+		var bg := float(sim_node.get_surface_height_at(base_pos.x, base_pos.z, base_pos.y + 4.0))
+		if is_finite(bg):
+			base_ground_y = bg
+	var lift_above_ground := clampf(base_pos.y - base_ground_y, 0.25, 2.5)
+
+	var best_pos := base_pos
+	var best_clearance_score := -1e9
+	for cand in candidates_local:
+		var world_xz := base_pos + right * cand.x + fwd * cand.y
+		var gy := base_ground_y
+		var ground_ok := true
+		if sim_node != null and sim_node.has_method("get_surface_height_at"):
+			var h := float(sim_node.get_surface_height_at(world_xz.x, world_xz.z, base_ground_y + 4.0))
+			if not is_finite(h) or absf(h - base_ground_y) > 3.2:
+				ground_ok = false
+			else:
+				gy = h
+		var candidate_pos := Vector3(world_xz.x, gy + lift_above_ground, world_xz.z)
+		var min_margin := 999.0
+		for occ in occupied:
+			var op: Vector3 = occ["pos"]
+			var req_r: float = float(occ["rad"])
+			var d_xz := Vector2(candidate_pos.x - op.x, candidate_pos.z - op.z).length()
+			var margin := d_xz - req_r
+			if margin < min_margin:
+				min_margin = margin
+		if ground_ok and min_margin >= 0.0:
+			return {"pos": candidate_pos, "yaw": base_yaw, "shifted": cand.length_squared() > 0.01}
+		var score := min_margin - (10.0 if not ground_ok else 0.0)
+		if score > best_clearance_score:
+			best_clearance_score = score
+			best_pos = candidate_pos
+	return {"pos": best_pos, "yaw": base_yaw, "shifted": best_pos.distance_squared_to(base_pos) > 0.25}
 
 func announce_local_vehicle(spawn_pos: Vector3 = Vector3.ZERO, spawn_yaw: float = 0.0) -> void:
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
@@ -512,14 +829,16 @@ func announce_local_vehicle(spawn_pos: Vector3 = Vector3.ZERO, spawn_yaw: float 
 		vdesc["section_config"] = sec_cfg
 	_last_sent_custom = {}
 	_send_json({"type": "vehicle_spawn", "vehicle": vdesc})
-	_send_local_state_now()
+	_send_local_state_now(true)
+	if is_host and not str(current_room.get("spawn_id", "")).is_empty():
+		send_vehicle_custom({})
 
 func _send_json(obj: Dictionary) -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
 	_ws.send_text(JSON.stringify(obj))
 
-func _send_local_state_now() -> void:
+func _send_local_state_now(force_keyframe: bool = false) -> void:
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN or sim_node == null:
 		return
 	if sim_node.get_vehicle_count() <= 0:
@@ -527,9 +846,24 @@ func _send_local_state_now() -> void:
 	var active_idx: int = sim_node.get_active_vehicle_index()
 	if active_idx < 0 or sim_node.is_actor_networked(active_idx):
 		return
-	var payload: PackedByteArray = sim_node.pack_actor_net_state(active_idx, Time.get_ticks_msec())
+	# Strict outbound backpressure guard: NEVER queue stale frames behind TCP retransmits (eliminates rising ping / bufferbloat!).
+	var out_buf := _ws.get_current_outbound_buffered_amount()
+	if not force_keyframe and out_buf > 4096:
+		return
+	var kf_every := 3 if is_lan_mode else (4 if (rtt_ms < 140 and out_buf < 1500) else 6)
+	var need_full := force_keyframe or _impact_burst_timer > 0.0 or _last_has_tether or _compact_since_kf >= kf_every
+	var now_ms := Time.get_ticks_msec()
+	var payload: PackedByteArray
+	if sim_node.has_method("pack_actor_net_state_ex"):
+		payload = sim_node.pack_actor_net_state_ex(active_idx, now_ms, not need_full, local_paused)
+	else:
+		payload = sim_node.pack_actor_net_state(active_idx, now_ms)
 	if payload.size() <= 0:
 		return
+	if need_full:
+		_compact_since_kf = 0
+	else:
+		_compact_since_kf += 1
 	var frame := PackedByteArray()
 	frame.resize(3)
 	frame[0] = BIN_MSG_VEHICLE_STATE
@@ -538,19 +872,45 @@ func _send_local_state_now() -> void:
 	frame.append_array(payload)
 	_ws.send(frame, WebSocketPeer.WRITE_MODE_BINARY)
 
+func set_local_paused(paused: bool) -> void:
+	if local_paused == paused:
+		return
+	local_paused = paused
+	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	if is_lan_mode:
+		_send_json({"type": "peer_paused", "paused": paused})
+	# Mirror in vehicle_custom + NF_PAUSED binary flag so live internet relay servers propagate it immediately!
+	var merged := _last_sent_custom.duplicate(true)
+	merged["paused"] = paused
+	if is_host and not str(current_room.get("spawn_id", "")).is_empty():
+		merged["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
+	_send_json({
+		"type": "vehicle_custom",
+		"custom": merged.merged({"driver": driver_skin}, true),
+	})
+	_send_local_state_now(false)
+
 func tick(delta: float) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if lan_server != null and lan_server.is_running:
+		lan_server.poll(delta)
+	_poll_lan_discovery(delta, now_ms)
+
 	# Handle auto-reconnect backoff timer
 	if _is_reconnecting and _ws == null:
 		_reconnect_wait_timer -= delta
 		if _reconnect_wait_timer <= 0.0:
-			join_room(_reconnect_room_code, _reconnect_room_password)
+			if is_lan_mode and not lan_connect_url.is_empty():
+				join_lan_room(lan_connect_url, _reconnect_room_password)
+			else:
+				join_room(_reconnect_room_code, _reconnect_room_password)
 		return
 
 	if _ws == null:
 		return
 	_ws.poll()
 	var st := _ws.get_ready_state()
-	var now_ms := Time.get_ticks_msec()
 	# A map was loading and nobody listened: that time is not the silence of the server.
 	if _tick_ms > 0 and now_ms - _tick_ms > 1500:
 		_last_server_rx_ms += now_ms - _tick_ms
@@ -560,11 +920,12 @@ func tick(delta: float) -> void:
 	if st == WebSocketPeer.STATE_CONNECTING:
 		if now_ms - _connect_start_ms > 8000:
 			_close_socket_only()
+			_set_connecting_state(false, "")
 			if _is_reconnecting:
 				_schedule_next_reconnect(Loc.rf("Таймаут подключения."))
 			else:
 				_pending_action = {}
-				room_error.emit("timeout", Loc.rf("Сервер не отвечает. Проверьте интернет-соединение."))
+				room_error.emit("timeout", Loc.rf("Локальный хост не отвечает. Проверьте IP и Wi-Fi.") if is_lan_mode else Loc.rf("Сервер не отвечает. Проверьте интернет-соединение."))
 			return
 	elif st == WebSocketPeer.STATE_OPEN:
 		if not _hello_sent:
@@ -586,16 +947,17 @@ func tick(delta: float) -> void:
 	elif st == WebSocketPeer.STATE_CLOSED:
 		if _ws_state_prev != WebSocketPeer.STATE_CLOSED:
 			var was_in := in_room
-			var had_pending := not _pending_action.is_empty()
+			var had_pending := not _pending_action.is_empty() or is_connecting
 			_pending_action = {}
 			_ws = null
 			_ws_state_prev = WebSocketPeer.STATE_CLOSED
+			_set_connecting_state(false, "")
 			if was_in:
 				_trigger_reconnect(Loc.rf("Связь с сервером прервалась."))
 			elif _is_reconnecting:
 				_schedule_next_reconnect(Loc.rf("Не удалось подключиться."))
 			elif had_pending:
-				room_error.emit("disconnected", Loc.rf("Нет подключения к серверу мультиплеера."))
+				room_error.emit("disconnected", Loc.rf("Не удалось подключиться к локальному хосту (проверьте IP и порт).") if is_lan_mode else Loc.rf("Нет подключения к серверу мультиплеера."))
 			return
 	_ws_state_prev = st
 
@@ -620,11 +982,10 @@ func tick(delta: float) -> void:
 		_ping_accum = 0.0
 		_send_json({"type": "ping", "client_time_ms": now_ms})
 
-	# Broadcast local vehicle RoRnet state:
-	# - Relay local->remote crash impulses immediately so BOTH vehicles crumple & transfer real momentum!
-	# - Immediate burst on ANY deformation / broken beam change (instant crash damage sync!)
-	# - 33 Hz (30 ms) within 25m of any player or during 2.0s post-impact burst
-	# - 25 Hz (40 ms) while moving further away, 10 Hz (100 ms) when parked far away
+	# Adaptive, backpressure-aware RoRnet state broadcasting:
+	# - Compact ROR2 (~100B) on high-frequency motion ticks + full ROR1 soft-body keyframes
+	# - Immediate ROR1 burst on impacts / beam deformation
+	# - Auto-throttles gracefully on high-RTT / congested Wi-Fi without ever growing ping!
 	if sim_node != null and sim_node.get_vehicle_count() > 0:
 		var sent_impact := false
 		var pending_impacts: Array = sim_node.pop_pending_net_impacts()
@@ -649,7 +1010,7 @@ func tick(delta: float) -> void:
 				"speed": float(imp.get("speed", 0.0)),
 				"mass": float(imp.get("mass", 1500.0)),
 			})
-			_impact_burst_timer = 2.0
+			_impact_burst_timer = 1.6
 			sent_impact = true
 
 		var active_idx: int = sim_node.get_active_vehicle_index()
@@ -660,7 +1021,7 @@ func tick(delta: float) -> void:
 			if damage_changed:
 				_last_deformed_beams = def_now
 				_last_broken_beams = brk_now
-				_impact_burst_timer = 2.0
+				_impact_burst_timer = 1.6
 
 			if _impact_burst_timer > 0.0:
 				_impact_burst_timer = maxf(0.0, _impact_burst_timer - delta)
@@ -675,24 +1036,41 @@ func tick(delta: float) -> void:
 					near_peer = true
 					break
 			var has_active_tether: bool = has_peers and (not (sim_node.get_active_tethers() as Array).is_empty())
+			_last_has_tether = has_active_tether
+			var out_buf := _ws.get_current_outbound_buffered_amount()
+			var weak_link := (not is_lan_mode) and (rtt_ms >= 150 or out_buf >= 1500)
 
-			# Avoid hammering binary serialization at 33-60 Hz when solo in an empty room (eliminates solo-room micro-hitches),
-			# and boost to 50 Hz (20 ms) during active peer-to-peer towing for smooth rope tension!
-			var send_interval := 0.25 if not has_peers else (0.02 if has_active_tether else (0.03 if (near_peer or _impact_burst_timer > 0.0) else (0.04 if moved else 0.10)))
+			var send_interval := 0.25
+			if has_peers:
+				if is_lan_mode:
+					send_interval = 0.025 if has_active_tether else (0.033 if (near_peer or moved or _impact_burst_timer > 0.0) else 0.12)
+				elif weak_link:
+					send_interval = 0.055 if has_active_tether else (0.065 if (_impact_burst_timer > 0.0) else (0.08 if moved else 0.22))
+				else:
+					send_interval = 0.033 if has_active_tether else (0.04 if (near_peer or _impact_burst_timer > 0.0) else (0.05 if moved else 0.15))
+
 			_send_accum += delta
 			if (has_peers and (damage_changed or sent_impact)) or _send_accum >= send_interval:
 				_send_accum = 0.0
 				_last_sent_pos = cur_pos
-				_send_local_state_now()
+				_send_local_state_now(damage_changed or sent_impact)
 
 	# Interpolate all remote soft-body/proxy vehicles, update crisp 2D nametags & 3D spatial remote audio
 	if sim_node != null:
 		sim_node.update_network_actors(float(now_ms))
-		if vehicle_audio != null and vehicle_audio.has_method("update_remote_peer_audio"):
-			for pid in remote_peers.keys():
-				var rp: Dictionary = remote_peers[pid]
-				var a_idx: int = int(rp.get("actor_idx", -1))
-				if a_idx >= 0:
+		var pause_changed := false
+		for pid in remote_peers.keys():
+			var rp: Dictionary = remote_peers[pid]
+			var a_idx: int = int(rp.get("actor_idx", -1))
+			if a_idx >= 0:
+				if sim_node.has_method("is_actor_net_paused"):
+					var np := bool(sim_node.is_actor_net_paused(a_idx))
+					if np != bool(rp.get("paused_bin", false)):
+						rp["paused_bin"] = np
+						rp["paused"] = np or bool(rp.get("paused_msg", false))
+						_refresh_nametag_text(int(pid))
+						pause_changed = true
+				if vehicle_audio != null and vehicle_audio.has_method("update_remote_peer_audio"):
 					var ast: Dictionary = sim_node.get_actor_audio_state_for(a_idx)
 					if not ast.is_empty():
 						vehicle_audio.update_remote_peer_audio(
@@ -701,11 +1079,13 @@ func tick(delta: float) -> void:
 							float(ast.get("rpm", 0.0)),
 							float(ast.get("max_rpm", 5500.0)),
 							float(ast.get("throttle", 0.0)),
-							bool(ast.get("running", false)),
+							bool(ast.get("running", false)) and not bool(rp.get("paused", false)),
 							int(ast.get("deformed", 0)),
 							delta,
 							1.0
 						)
+		if pause_changed:
+			peers_changed.emit(remote_peers, current_room)
 	_update_nametags()
 
 func _handle_text_packet(raw: String) -> void:
@@ -730,13 +1110,22 @@ func _handle_text_packet(raw: String) -> void:
 			var was_reconnecting := _is_reconnecting
 			_is_reconnecting = false
 			_reconnect_attempts = 0
+			_set_connecting_state(false, "")
 			_cleanup_all_remote_peers()
 			my_peer_id = int(msg.get("peer_id", my_peer_id))
 			current_room = msg.get("room", {})
+			if is_lan_mode:
+				current_room["is_lan"] = true
+				if not lan_host_display_addr.is_empty():
+					current_room["lan_addr"] = lan_host_display_addr
+			if str(current_room.get("spawn_id", "")).is_empty() and not _pending_room_spawn_id.is_empty():
+				current_room["spawn_id"] = _pending_room_spawn_id
+				current_room["spawn_name"] = _pending_room_spawn_name
 			_reconnect_room_code = str(current_room.get("code", _reconnect_room_code))
 			_auto_reconnect_allowed = true
 			in_room = true
 			is_host = false
+			_compact_since_kf = 99
 			_set_net_quality("good", "")
 			var peers_arr: Array = msg.get("peers", [])
 			var seen_pids := {}
@@ -748,6 +1137,11 @@ func _handle_text_packet(raw: String) -> void:
 					elif pid > 0 and not seen_pids.has(pid):
 						seen_pids[pid] = true
 						_register_remote_peer(p)
+						# Fallback spawn_id discovery from host's custom dict on legacy servers
+						if str(current_room.get("spawn_id", "")).is_empty() and bool(p.get("is_host", false)):
+							var hc: Variant = p.get("custom", {})
+							if hc is Dictionary and not str((hc as Dictionary).get("_room_spawn_id", "")).is_empty():
+								current_room["spawn_id"] = str((hc as Dictionary).get("_room_spawn_id", ""))
 			rejoined = was_reconnecting
 			if not was_reconnecting:
 				_last_sent_custom = {}
@@ -844,9 +1238,13 @@ func _handle_text_packet(raw: String) -> void:
 		"map_changed":
 			var mid := str(msg.get("map_id", ""))
 			var mname := str(msg.get("map_name", mid))
+			var sp_id := str(msg.get("spawn_id", ""))
+			var sp_name := str(msg.get("spawn_name", ""))
 			var by_nick := str(msg.get("by", Loc.rf("Хост")))
 			current_room["map_id"] = mid
 			current_room["map_name"] = mname
+			current_room["spawn_id"] = sp_id
+			current_room["spawn_name"] = sp_name
 			for pid in remote_peers.keys():
 				_despawn_peer_actor(int(pid))
 				remote_peers[pid]["vehicle"] = {}
@@ -857,9 +1255,18 @@ func _handle_text_packet(raw: String) -> void:
 					av.visible = false
 			_remote_tether_ids.clear()
 			_last_sent_custom = {}
+			_compact_since_kf = 99
 			peers_changed.emit(remote_peers, current_room)
 			chat_received.emit(0, "SYSTEM", Loc.rf("%s сменил карту на «%s».") % [by_nick, mname], true)
 			map_changed.emit(mid, mname, by_nick)
+		"peer_paused":
+			var pid := int(msg.get("peer_id", 0))
+			if remote_peers.has(pid):
+				var is_p := bool(msg.get("paused", false))
+				remote_peers[pid]["paused_msg"] = is_p
+				remote_peers[pid]["paused"] = is_p
+				_refresh_nametag_text(pid)
+				peers_changed.emit(remote_peers, current_room)
 		"tether_update":
 			_handle_remote_tether_update(msg)
 		"player_walk":
@@ -879,6 +1286,7 @@ func _handle_text_packet(raw: String) -> void:
 		"vehicle_impact":
 			_handle_remote_vehicle_impact(msg)
 		"error":
+			_set_connecting_state(false, "")
 			var code := str(msg.get("code", "error"))
 			var emsg := str(msg.get("message", Loc.rf("Ошибка сервера.")))
 			if _is_reconnecting and (code == "room_not_found" or code == "room_full" or code == "wrong_password"):
@@ -953,6 +1361,9 @@ func _register_remote_peer(pinfo: Dictionary) -> void:
 		"is_proxy": false,
 		"pending_hub_id": "",
 		"status_tag": "",
+		"paused": bool(pinfo.get("paused", false)),
+		"paused_msg": bool(pinfo.get("paused", false)),
+		"paused_bin": false,
 		"tag_panel": null,
 		"tag_label": null,
 	}
@@ -1231,10 +1642,12 @@ func kick_peer(target_peer_id: int) -> void:
 		return
 	_send_json({"type": "kick_peer", "target_peer_id": target_peer_id})
 
-func change_map(map_id: String, map_name: String = "") -> void:
+func change_map(map_id: String, map_name: String = "", spawn_id: String = "", spawn_name: String = "") -> void:
 	if not in_room or not is_host or map_id.is_empty():
 		return
-	_send_json({"type": "change_map", "map_id": map_id, "map_name": map_name})
+	current_room["spawn_id"] = spawn_id
+	current_room["spawn_name"] = spawn_name
+	_send_json({"type": "change_map", "map_id": map_id, "map_name": map_name, "spawn_id": spawn_id, "spawn_name": spawn_name})
 
 func send_walk_state(on_foot: bool, pos: Vector3, yaw: float, vel: Vector3, grounded: bool, force: bool = false) -> void:
 	_last_walk_pos = pos
@@ -1246,10 +1659,13 @@ func send_walk_state(on_foot: bool, pos: Vector3, yaw: float, vel: Vector3, grou
 		return
 	var now_ms := Time.get_ticks_msec()
 	var state_changed := (on_foot != _last_walk_on_foot)
+	var min_ms := 40 if is_lan_mode else (65 if rtt_ms < 160 else 95)
 	if not force and not state_changed:
 		if not on_foot:
 			return
-		if now_ms - _walk_send_last_ms < 50:
+		if now_ms - _walk_send_last_ms < min_ms:
+			return
+		if _ws.get_current_outbound_buffered_amount() > 6144:
 			return
 	_last_walk_on_foot = on_foot
 	_walk_send_last_ms = now_ms
@@ -1269,9 +1685,12 @@ func send_vehicle_custom(custom: Dictionary) -> void:
 	_last_sent_custom = custom.duplicate(true)
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
+	var out := custom.merged({"driver": driver_skin, "paused": local_paused}, true)
+	if is_host and not str(current_room.get("spawn_id", "")).is_empty():
+		out["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
 	_send_json({
 		"type": "vehicle_custom",
-		"custom": custom.merged({"driver": driver_skin}, true),
+		"custom": out,
 	})
 
 func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
@@ -1314,6 +1733,13 @@ func _apply_remote_custom(peer_id: int, cdict: Dictionary) -> void:
 		return
 	var p: Dictionary = remote_peers[peer_id]
 	p["custom"] = cdict
+	if cdict.has("paused"):
+		var np := bool(cdict.get("paused", false))
+		if np != bool(p.get("paused", false)):
+			p["paused_msg"] = np
+			p["paused"] = np
+			_refresh_nametag_text(peer_id)
+			peers_changed.emit(remote_peers, current_room)
 	var a_idx := int(p.get("actor_idx", -1))
 	if a_idx >= 0 and apply_remote_vehicle_custom_fn.is_valid():
 		apply_remote_vehicle_custom_fn.call(a_idx, cdict)
@@ -1474,8 +1900,15 @@ func _refresh_nametag_text(peer_id: int) -> void:
 	if not is_instance_valid(lbl):
 		return
 	var nick := str(p.get("nickname", "Driver"))
+	var parts: PackedStringArray = [nick]
+	var is_p := bool(p.get("paused", false))
+	if is_p:
+		parts.append(Loc.t("PAUSED", "ПАУЗА"))
 	var tag := str(p.get("status_tag", ""))
-	lbl.text = nick if tag.is_empty() else ("%s • %s" % [nick, tag])
+	if not tag.is_empty():
+		parts.append(tag)
+	lbl.text = " • ".join(parts)
+	lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.36) if is_p else Color(0.96, 0.98, 1.0))
 
 func _update_nametags() -> void:
 	if sim_node == null or camera == null or nametag_layer == null:

@@ -34,7 +34,8 @@ using namespace RoR;
 // ----------------------------------------------------------------------------
 namespace {
 
-static constexpr uint32_t ROR_NET_MAGIC = 0x31524F52u; // "ROR1"
+static constexpr uint32_t ROR_NET_MAGIC = 0x31524F52u;         // "ROR1" full soft-body frame
+static constexpr uint32_t ROR_NET_MAGIC_COMPACT = 0x32524F52u; // "ROR2" compact kinematic+effects frame (~100B)
 
 #pragma pack(push, 1)
 struct NetStateHeader
@@ -72,6 +73,7 @@ enum NetStateFlags : uint16_t
     NF_FOGLIGHTS    = 1u << 11,
     NF_BEACONS      = 1u << 12,
     NF_BATTERY_DEAD = 1u << 13,
+    NF_PAUSED       = 1u << 14,
 };
 
 static uint16_t FloatToHalf(float f)
@@ -205,16 +207,22 @@ void Actor::SetNetworked(bool networked)
     {
         ar_state = ActorState::NETWORKED_OK;
         m_net_snapshots.clear();
+        m_net_last_local_nodes.clear();
+        m_net_last_damaged_bits.clear();
         m_net_clock_synced = false;
         m_net_proxy_mode = false;
+        m_net_peer_paused = false;
         BuildNetworkNodeTable();
     }
     else
     {
         ar_state = ActorState::LOCAL_SIMULATED;
         m_net_snapshots.clear();
+        m_net_last_local_nodes.clear();
+        m_net_last_damaged_bits.clear();
         m_net_clock_synced = false;
         m_net_proxy_mode = false;
+        m_net_peer_paused = false;
     }
 }
 
@@ -230,7 +238,7 @@ int Actor::GetNetNonTyreNodeCount() const
     return static_cast<int>(m_net_non_tyre_nodes.size());
 }
 
-std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
+std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs, bool compact, bool paused) const
 {
     std::vector<uint8_t> out;
     if (ar_num_nodes <= 0 || !ar_nodes) return out;
@@ -239,17 +247,19 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
     const int nWheels = ar_num_wheels;
     if (nBody <= 0) return out;
 
-    const size_t dmgBytes = static_cast<size_t>((nBody + 7) / 8);
+    const size_t dmgBytes = compact ? 0u : static_cast<size_t>((nBody + 7) / 8);
+    const size_t nodeBytes = compact
+        ? 0u
+        : (sizeof(float) * 3 + static_cast<size_t>(std::max(0, nBody - 1)) * 3 * sizeof(uint16_t));
     const size_t totalSize =
         sizeof(NetStateHeader) +
-        sizeof(float) * 3 +
-        static_cast<size_t>(std::max(0, nBody - 1)) * 3 * sizeof(uint16_t) +
+        nodeBytes +
         static_cast<size_t>(nWheels) * sizeof(float) +
         dmgBytes;
     out.resize(totalSize, 0);
 
     NetStateHeader hdr{};
-    hdr.magic = ROR_NET_MAGIC;
+    hdr.magic = compact ? ROR_NET_MAGIC_COMPACT : ROR_NET_MAGIC;
     hdr.timestamp_ms = timestampMs;
     hdr.non_tyre_count = static_cast<uint16_t>(nBody);
     hdr.wheel_count = static_cast<uint16_t>(nWheels);
@@ -283,23 +293,27 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
     if (ar_fog_lights_on) flags |= NF_FOGLIGHTS;
     if (ar_beacons_on) flags |= NF_BEACONS;
     if (ar_battery_dead) flags |= NF_BATTERY_DEAD;
+    if (paused) flags |= NF_PAUSED;
     hdr.flags = flags;
 
     uint8_t* ptr = out.data();
     std::memcpy(ptr, &hdr, sizeof(hdr));
     ptr += sizeof(hdr);
 
-    const Vector3 refPos = ar_nodes[m_net_non_tyre_nodes[0]].AbsPosition;
-    float rp[3] = {refPos.x, refPos.y, refPos.z};
-    std::memcpy(ptr, rp, sizeof(rp));
-    ptr += sizeof(rp);
-
-    for (int i = 1; i < nBody; ++i)
+    if (!compact)
     {
-        const Vector3 rel = ar_nodes[m_net_non_tyre_nodes[i]].AbsPosition - refPos;
-        uint16_t h[3] = {FloatToHalf(rel.x), FloatToHalf(rel.y), FloatToHalf(rel.z)};
-        std::memcpy(ptr, h, sizeof(h));
-        ptr += sizeof(h);
+        const Vector3 refPos = ar_nodes[m_net_non_tyre_nodes[0]].AbsPosition;
+        float rp[3] = {refPos.x, refPos.y, refPos.z};
+        std::memcpy(ptr, rp, sizeof(rp));
+        ptr += sizeof(rp);
+
+        for (int i = 1; i < nBody; ++i)
+        {
+            const Vector3 rel = ar_nodes[m_net_non_tyre_nodes[i]].AbsPosition - refPos;
+            uint16_t h[3] = {FloatToHalf(rel.x), FloatToHalf(rel.y), FloatToHalf(rel.z)};
+            std::memcpy(ptr, h, sizeof(h));
+            ptr += sizeof(h);
+        }
     }
 
     for (int w = 0; w < nWheels; ++w)
@@ -309,10 +323,13 @@ std::vector<uint8_t> Actor::PackNetworkState(uint32_t timestampMs) const
         ptr += sizeof(float);
     }
 
-    for (int i = 0; i < nBody; ++i)
+    if (!compact)
     {
-        if (ar_nodes[m_net_non_tyre_nodes[i]].nd_damaged)
-            ptr[i >> 3] |= static_cast<uint8_t>(1u << (i & 7));
+        for (int i = 0; i < nBody; ++i)
+        {
+            if (ar_nodes[m_net_non_tyre_nodes[i]].nd_damaged)
+                ptr[i >> 3] |= static_cast<uint8_t>(1u << (i & 7));
+        }
     }
 
     // Optional tagged command-progress trailer ("CM" + count + u8[count]) for MP door/crane/prop sync
@@ -388,7 +405,8 @@ bool Actor::PushNetworkState(const uint8_t* data, size_t size, double localNowMs
 
     NetStateHeader hdr{};
     std::memcpy(&hdr, data, sizeof(hdr));
-    if (hdr.magic != ROR_NET_MAGIC)
+    const bool isCompact = (hdr.magic == ROR_NET_MAGIC_COMPACT);
+    if (hdr.magic != ROR_NET_MAGIC && !isCompact)
         return false;
 
     NetSnapshot snap;
@@ -412,38 +430,12 @@ bool Actor::PushNetworkState(const uint8_t* data, size_t size, double localNowMs
         static_cast<size_t>(std::max(0, nBody - 1)) * 3 * sizeof(uint16_t) +
         static_cast<size_t>(ar_num_wheels) * sizeof(float) +
         static_cast<size_t>((nBody + 7) / 8);
+    const size_t expectedCompactSize =
+        sizeof(NetStateHeader) +
+        static_cast<size_t>(ar_num_wheels) * sizeof(float);
 
-    if (hdr.non_tyre_count == nBody && hdr.wheel_count == ar_num_wheels && size >= expectedFullSize)
+    auto readTrailers = [&](const uint8_t* ptr)
     {
-        snap.is_proxy = false;
-        m_net_proxy_mode = false;
-        const uint8_t* ptr = data + sizeof(NetStateHeader);
-        float rp[3];
-        std::memcpy(rp, ptr, sizeof(rp));
-        ptr += sizeof(rp);
-        const Vector3 refPos(rp[0], rp[1], rp[2]);
-
-        snap.node_pos.resize(nBody);
-        snap.node_pos[0] = refPos;
-        for (int i = 1; i < nBody; ++i)
-        {
-            uint16_t h[3];
-            std::memcpy(h, ptr, sizeof(h));
-            ptr += sizeof(h);
-            snap.node_pos[i] = refPos + Vector3(HalfToFloat(h[0]), HalfToFloat(h[1]), HalfToFloat(h[2]));
-        }
-
-        snap.wheel_rp.resize(ar_num_wheels);
-        for (int w = 0; w < ar_num_wheels; ++w)
-        {
-            std::memcpy(&snap.wheel_rp[w], ptr, sizeof(float));
-            ptr += sizeof(float);
-        }
-
-        const size_t dmgBytes = static_cast<size_t>((nBody + 7) / 8);
-        snap.damaged_bits.assign(ptr, ptr + dmgBytes);
-        ptr += dmgBytes;
-
         size_t consumed = static_cast<size_t>(ptr - data);
         if (size >= consumed + 3 && ptr[0] == 0x43 && ptr[1] == 0x4D)
         {
@@ -491,6 +483,79 @@ bool Actor::PushNetworkState(const uint8_t* data, size_t size, double localNowMs
                 consumed = static_cast<size_t>(ptr - data);
             }
         }
+    };
+
+    if (!isCompact && hdr.non_tyre_count == nBody && hdr.wheel_count == ar_num_wheels && size >= expectedFullSize)
+    {
+        snap.is_proxy = false;
+        m_net_proxy_mode = false;
+        const uint8_t* ptr = data + sizeof(NetStateHeader);
+        float rp[3];
+        std::memcpy(rp, ptr, sizeof(rp));
+        ptr += sizeof(rp);
+        const Vector3 refPos(rp[0], rp[1], rp[2]);
+
+        snap.node_pos.resize(nBody);
+        snap.node_pos[0] = refPos;
+        for (int i = 1; i < nBody; ++i)
+        {
+            uint16_t h[3];
+            std::memcpy(h, ptr, sizeof(h));
+            ptr += sizeof(h);
+            snap.node_pos[i] = refPos + Vector3(HalfToFloat(h[0]), HalfToFloat(h[1]), HalfToFloat(h[2]));
+        }
+
+        // Cache deformed soft-body shape in chassis local frame so subsequent ROR2 compact frames
+        // preserve every dent and scratch at ~100 bytes/packet!
+        const Matrix3 basis = BuildOrthonormalFrame(snap.forward_dir, snap.up_dir);
+        const Matrix3 invBasis(
+            basis.m[0][0], basis.m[1][0], basis.m[2][0],
+            basis.m[0][1], basis.m[1][1], basis.m[2][1],
+            basis.m[0][2], basis.m[1][2], basis.m[2][2]);
+        m_net_last_local_nodes.resize(nBody);
+        for (int i = 0; i < nBody; ++i)
+            m_net_last_local_nodes[i] = invBasis * (snap.node_pos[i] - snap.center_pos);
+
+        snap.wheel_rp.resize(ar_num_wheels);
+        for (int w = 0; w < ar_num_wheels; ++w)
+        {
+            std::memcpy(&snap.wheel_rp[w], ptr, sizeof(float));
+            ptr += sizeof(float);
+        }
+
+        const size_t dmgBytes = static_cast<size_t>((nBody + 7) / 8);
+        snap.damaged_bits.assign(ptr, ptr + dmgBytes);
+        m_net_last_damaged_bits = snap.damaged_bits;
+        ptr += dmgBytes;
+
+        readTrailers(ptr);
+    }
+    else if (isCompact && hdr.non_tyre_count == nBody && hdr.wheel_count == ar_num_wheels && size >= expectedCompactSize)
+    {
+        const uint8_t* ptr = data + sizeof(NetStateHeader);
+        snap.wheel_rp.resize(ar_num_wheels);
+        for (int w = 0; w < ar_num_wheels; ++w)
+        {
+            std::memcpy(&snap.wheel_rp[w], ptr, sizeof(float));
+            ptr += sizeof(float);
+        }
+        readTrailers(ptr);
+
+        if (static_cast<int>(m_net_last_local_nodes.size()) == nBody)
+        {
+            snap.is_proxy = false;
+            m_net_proxy_mode = false;
+            const Matrix3 basis = BuildOrthonormalFrame(snap.forward_dir, snap.up_dir);
+            snap.node_pos.resize(nBody);
+            for (int i = 0; i < nBody; ++i)
+                snap.node_pos[i] = snap.center_pos + basis * m_net_last_local_nodes[i];
+            snap.damaged_bits = m_net_last_damaged_bits;
+        }
+        else
+        {
+            snap.is_proxy = true;
+            m_net_proxy_mode = true;
+        }
     }
     else
     {
@@ -513,8 +578,8 @@ bool Actor::PushNetworkState(const uint8_t* data, size_t size, double localNowMs
         if (arrivalDelta > 0.0 && arrivalDelta < 1000.0 && senderDelta > 0.0 && senderDelta < 1000.0)
         {
             const double d = std::fabs(arrivalDelta - senderDelta);
-            m_net_jitter_ms += (d - m_net_jitter_ms) * 0.15;
-            m_net_jitter_ms = Math::Clamp(m_net_jitter_ms, 5.0, 90.0);
+            m_net_jitter_ms += (d - m_net_jitter_ms) * 0.14;
+            m_net_jitter_ms = Math::Clamp(m_net_jitter_ms, 5.0, 180.0);
         }
         m_net_last_recv_ms = localNowMs;
         m_net_last_sender_ms = snap.sender_ms;
@@ -548,6 +613,7 @@ void Actor::ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot&
     ar_battery_dead = (s2.flags & NF_BATTERY_DEAD) != 0;
     ar_battery_charge = ar_battery_dead ? 0.0f : 1.0f;
     ar_cparticles_active = (s2.flags & NF_CPARTICLES) != 0;
+    m_net_peer_paused = (s2.flags & NF_PAUSED) != 0;
     if (s2.flags & NF_BLINK_WARN) ar_blinker_mode = 3;
     else if (s2.flags & NF_BLINK_LEFT) ar_blinker_mode = 1;
     else if (s2.flags & NF_BLINK_RIGHT) ar_blinker_mode = 2;
@@ -720,17 +786,17 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
         const double firstT = static_cast<double>(m_net_snapshots.front().sender_ms);
         const double lastT = static_cast<double>(m_net_snapshots.back().sender_ms);
 
-        const double targetDelay = Math::Clamp(28.0 + m_net_jitter_ms * 1.25, 28.0, 95.0);
+        const double targetDelay = Math::Clamp(24.0 + m_net_jitter_ms * 1.35, 24.0, 180.0);
         const double targetRenderTime = lastT - targetDelay;
         const double err = targetRenderTime - renderTime;
-        if (std::fabs(err) > 180.0)
+        if (std::fabs(err) > 260.0)
         {
             m_net_time_offset_ms += err;
             renderTime = targetRenderTime;
         }
         else
         {
-            m_net_time_offset_ms += err * 0.35;
+            m_net_time_offset_ms += err * 0.22;
             renderTime = localNowMs + m_net_time_offset_ms;
         }
 
@@ -789,9 +855,9 @@ void Actor::UpdateNetworkInterpolation(double localNowMs)
             bodyVel *= (75.0f / std::sqrt(bvSq));
 
         // When packets are slightly delayed (tratio > 1.0), translate the whole chassis rigidly
-        // by at most 55 ms along bodyVel without ever distorting individual nodes.
+        // by at most 85 ms along bodyVel without ever distorting individual nodes.
         const float extraLeadSec = (!jumped && tratio > 1.0f)
-            ? std::min(0.055f, (tratio - 1.0f) * static_cast<float>(segDtSec))
+            ? std::min(0.085f, (tratio - 1.0f) * static_cast<float>(segDtSec))
             : 0.0f;
         const Vector3 rigidLead = bodyVel * extraLeadSec;
 

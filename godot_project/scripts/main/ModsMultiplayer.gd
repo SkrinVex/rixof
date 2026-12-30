@@ -21,7 +21,6 @@ func _build_multiplayer_ui() -> void:
 		main.btn_menu_multiplayer.custom_minimum_size = Vector2(0, 52)
 		main.btn_menu_multiplayer.add_theme_font_size_override("font_size", 18)
 		RixofUI.style_sidebar_item(main.btn_menu_multiplayer, false)
-		main._attach_beta_badge(main.btn_menu_multiplayer, "BETA", 36.0)
 		main.btn_menu_multiplayer.pressed.connect(func():
 			main.return_state = Main.AppState.MENU
 			main._set_app_state(Main.AppState.MULTIPLAYER)
@@ -61,7 +60,7 @@ func _build_multiplayer_ui() -> void:
 	main.add_child(main.mp_client)
 
 	main.mp_ui = Main.MULTIPLAYER_UI_SCRIPT.new()
-	main.mp_ui.setup(main.mp_client, main.TERRAIN_CATALOG)
+	main.mp_ui.setup(main.mp_client, main.TERRAIN_CATALOG, main._load_texture)
 	main.mp_ui.set_nickname_configured(main.mp_nickname_set)
 	main.mp_ui.back_requested.connect(func(): main._set_app_state(main.return_state))
 	main.mp_ui.nickname_changed.connect(func(n: String, explicit_save: bool):
@@ -74,17 +73,6 @@ func _build_multiplayer_ui() -> void:
 	)
 	main.ui_layer.add_child(main.mp_ui)
 	main.mp_ui.build_ingame_hud(main.hud_root)
-	_enforce_mp_neutral_borders(main.mp_ui)
-	main.mp_ui.visibility_changed.connect(func():
-		if main.mp_ui.visible:
-			_enforce_mp_neutral_borders(main.mp_ui)
-	)
-	if main.mp_ui.ingame_bar != null:
-		_enforce_mp_neutral_borders(main.mp_ui.ingame_bar)
-	if main.mp_ui.chat_panel != null:
-		_enforce_mp_neutral_borders(main.mp_ui.chat_panel)
-	if main.mp_ui.players_panel != null:
-		_enforce_mp_neutral_borders(main.mp_ui.players_panel)
 
 func _enforce_mp_neutral_borders(node: Node) -> void:
 	# Unify MultiplayerUI onto the borderless rounded matte RixofUI palette
@@ -174,6 +162,103 @@ func _mp_get_local_vehicle_info() -> Dictionary:
 		sec = main._effective_section_config(entry)
 	return {"fam": fam, "entry": entry, "section_config": sec}
 
+func _resolve_room_spawn_entry(map_idx: int, spawn_id: String) -> Dictionary:
+	if map_idx < 0 or map_idx >= main.TERRAIN_CATALOG.size():
+		return {}
+	var t_entry: Dictionary = main.TERRAIN_CATALOG[map_idx]
+	var sps: Array = t_entry.get("spawn_points", [])
+	if sps.is_empty():
+		return main._get_active_spawn_point(t_entry, 0)
+	if not spawn_id.is_empty():
+		for sp in sps:
+			if sp is Dictionary and str((sp as Dictionary).get("id", "")) == spawn_id:
+				return sp
+	return main._get_active_spawn_point(t_entry, main._get_default_spawn_idx(t_entry))
+
+func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> void:
+	if main.loading_async:
+		# Wait briefly if another transition is finishing
+		var wait_t0 := Time.get_ticks_msec()
+		while main.loading_async and Time.get_ticks_msec() - wait_t0 < 4000:
+			await main.get_tree().process_frame
+	main.selected_terrain_idx = map_idx
+	main.pending_terrain_idx = map_idx
+	var sp_entry := _resolve_room_spawn_entry(map_idx, spawn_id)
+	var sp_arr: Array = sp_entry.get("pos", [0.0, 0.5, 0.0])
+	var sp_pos := Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])) if sp_arr.size() >= 3 else Vector3.ZERO
+	var sp_yaw := deg_to_rad(float(sp_entry.get("yaw", 0.0)))
+	main.selected_spawn_id = str(sp_entry.get("id", "default"))
+
+	# Silence audio & pause physics immediately while LoadingScreen covers the screen!
+	main.sim_node.set_paused(true)
+	if main.vehicle_audio != null:
+		main.vehicle_audio.set_paused(true)
+	if main.mp_ui != null:
+		main.mp_ui.visible = false
+	main._begin_loading(map_idx)
+	main._loading_last_yield_us = 0
+	await main._loading_step(0.04, Loc.t("Loading map", "Загрузка карты"))
+	await main._load_selected_terrain()
+
+	await main._loading_step(0.86, Loc.t("Preparing vehicle", "Подготовка транспорта"))
+	var entry := main._get_config_entry(main.selected_vehicle_idx, main.selected_config_idx)
+	if not entry.is_empty():
+		var truck_text := main._read_asset_text(entry["path"])
+		if not truck_text.is_empty():
+			if main.traffic != null:
+				main.traffic.clear_cars()
+			main._clear_all_vehicle_slots()
+			main._apply_pending_section_config(entry)
+			if main.sim_node.load_vehicle_from_text(truck_text, entry["path"], Vector3.ZERO):
+				main.overlay_mode = int(entry.get("default_overlay", 2))
+				main.vehicle_slots.append(main._build_visual_slot(0, entry))
+				main._sync_active_vehicle_settings()
+
+	# Spawn existing room peers FIRST so our safe-spawn finder sees every occupied spot!
+	await main._loading_step(0.92, Loc.t("Syncing players", "Синхронизация игроков"))
+	if main.mp_client != null and main.mp_client.in_room:
+		main.mp_client.spawn_existing_room_peers()
+
+	# Find a guaranteed collision-free position around the room's chosen spawn point
+	var safe_pos := sp_pos
+	var safe_yaw := sp_yaw
+	if main.mp_client != null and main.mp_client.in_room:
+		var safe: Dictionary = main.mp_client.find_safe_spawn_pose(sp_pos, sp_yaw, 0)
+		safe_pos = safe.get("pos", sp_pos)
+		safe_yaw = float(safe.get("yaw", sp_yaw))
+	if main.sim_node.has_method("set_vehicle_spawn_point"):
+		main.sim_node.set_vehicle_spawn_point(safe_pos, safe_yaw)
+	if main.sim_node.get_vehicle_count() > 0:
+		main.sim_node.teleport_active_vehicle(safe_pos, safe_yaw, true)
+		await main._loading_step(0.96, Loc.t("Settling physics", "Расчёт физики"))
+		main.sim_node.step_exact_substeps(400)
+		main._update_all_vehicle_visuals()
+
+	if main.mp_client != null and main.mp_client.in_room:
+		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), safe_yaw)
+
+	await main._loading_step(1.0, Loc.t("Ready", "Готово"))
+	var t0 := Time.get_ticks_msec()
+	while main.loading_screen != null and main.loading_screen.shown_fraction() < 0.999 and Time.get_ticks_msec() - t0 < 500:
+		await main.get_tree().process_frame
+	main.loading_async = false
+	if main.loading_screen != null:
+		main.loading_screen.finish()
+
+	var fwd := main.sim_node.get_vehicle_direction()
+	if Vector2(fwd.x, fwd.z).length_squared() > 0.04:
+		main.orbit_heading = atan2(-fwd.x, -fwd.z)
+	main.smoothed_cam_target = main.sim_node.get_orbit_center()
+	main.orbit_velocity = Vector3.ZERO
+	main.cam_orbit_yaw = 0.0
+	main.cam_orbit_pitch = 0.22
+	main.garage_showing_configs = false
+	main._rebuild_vehicle_grid()
+	main._refresh_selector_highlights()
+	main._set_app_state(Main.AppState.PLAYING)
+	if not toast_msg.is_empty():
+		main._show_hud_toast(toast_msg)
+
 func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> void:
 	if main.occupants != null:
 		main.occupants.reset_mp_sync()
@@ -193,9 +278,6 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), 0.0)
 		main.mp_client.spawn_existing_room_peers()
 		return
-	main.selected_terrain_idx = map_idx
-	main.pending_terrain_idx = map_idx
-	main._load_selected_terrain()
 
 	# If room disallows local ZIP mods and current car is a manual local ZIP, switch to built-in vehicle 0
 	if not bool(room.get("allow_local_mods", true)):
@@ -209,34 +291,10 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 					break
 			main._show_hud_toast(Loc.rf("В комнате запрещены локальные ZIP-моды — выбрана базовая машина"))
 
-	# Load local player's vehicle at slight slot offset so players don't overlap on spawn
-	var entry := main._get_config_entry(main.selected_vehicle_idx, main.selected_config_idx)
-	if not entry.is_empty():
-		var truck_text := main._read_asset_text(entry["path"])
-		if not truck_text.is_empty():
-			if main.traffic != null:
-				main.traffic.clear_cars()
-			main._clear_all_vehicle_slots()
-			var offset: Vector3 = main.mp_client.get_spawn_slot_offset() if main.mp_client != null else Vector3.ZERO
-			main._apply_pending_section_config(entry)
-			if main.sim_node.load_vehicle_from_text(truck_text, entry["path"], offset):
-				main.overlay_mode = int(entry.get("default_overlay", 2))
-				main.vehicle_slots.append(main._build_visual_slot(0, entry))
-				main._sync_active_vehicle_settings()
-				main.sim_node.step_exact_substeps(400)
-				main._update_all_vehicle_visuals()
-
-	if main.mp_client != null:
-		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), 0.0)
-		main.mp_client.spawn_existing_room_peers()
-
-	main.cam_orbit_yaw = 0.0
-	main.cam_orbit_pitch = 0.22
-	main.garage_showing_configs = false
-	main._rebuild_vehicle_grid()
-	main._refresh_selector_highlights()
-	main._set_app_state(Main.AppState.PLAYING)
-	main._show_hud_toast(Loc.rf("Комната: %s [%s]") % [str(room.get("name", "")), str(room.get("code", ""))])
+	var sp_id := str(room.get("spawn_id", ""))
+	var lan_tag := (" • LAN " + str(room.get("lan_addr", ""))) if bool(room.get("is_lan", false)) else ""
+	var toast := Loc.rf("Комната: %s [%s]%s") % [str(room.get("name", "")), str(room.get("code", "")), lan_tag]
+	_load_mp_map_async(map_idx, sp_id, toast)
 
 func _on_mp_room_left(reason: String) -> void:
 	main.garage_showing_configs = false
@@ -254,27 +312,8 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	if map_idx < 0:
 		main.mp_client.leave_room(Loc.rf("Карта «%s» не установлена.") % (map_name if not map_name.is_empty() else map_id))
 		return
-	main.selected_terrain_idx = map_idx
-	main.pending_terrain_idx = map_idx
-	main._load_selected_terrain()
-	var entry := main._get_config_entry(main.selected_vehicle_idx, main.selected_config_idx)
-	if not entry.is_empty():
-		var truck_text := main._read_asset_text(entry["path"])
-		if not truck_text.is_empty():
-			if main.traffic != null:
-				main.traffic.clear_cars()
-			main._clear_all_vehicle_slots()
-			var offset: Vector3 = main.mp_client.get_spawn_slot_offset() if main.mp_client != null else Vector3.ZERO
-			main._apply_pending_section_config(entry)
-			if main.sim_node.load_vehicle_from_text(truck_text, entry["path"], offset):
-				main.overlay_mode = int(entry.get("default_overlay", 2))
-				main.vehicle_slots.append(main._build_visual_slot(0, entry))
-				main._sync_active_vehicle_settings()
-				main.sim_node.step_exact_substeps(400)
-				main._update_all_vehicle_visuals()
-	if main.mp_client != null:
-		main.mp_client.announce_local_vehicle(main.sim_node.get_vehicle_position(), 0.0)
-	main._show_hud_toast(Loc.rf("Карта изменена (%s): %s") % [by, map_name])
+	var sp_id := str(main.mp_client.current_room.get("spawn_id", "")) if main.mp_client != null else ""
+	_load_mp_map_async(map_idx, sp_id, Loc.rf("Карта изменена (%s): %s") % [by, map_name])
 
 func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: float) -> int:
 	if main.traffic != null:

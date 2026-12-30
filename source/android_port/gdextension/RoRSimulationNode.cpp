@@ -214,8 +214,10 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("toggle_traction_control"), &RoRSimulationNode::toggle_traction_control);
     ClassDB::bind_method(D_METHOD("toggle_anti_lock_brake"), &RoRSimulationNode::toggle_anti_lock_brake);
     ClassDB::bind_method(D_METHOD("is_actor_network_proxy", "actor_idx"), &RoRSimulationNode::is_actor_network_proxy);
+    ClassDB::bind_method(D_METHOD("is_actor_net_paused", "actor_idx"), &RoRSimulationNode::is_actor_net_paused);
     ClassDB::bind_method(D_METHOD("get_actor_net_signature", "actor_idx"), &RoRSimulationNode::get_actor_net_signature);
     ClassDB::bind_method(D_METHOD("pack_actor_net_state", "actor_idx", "timestamp_ms"), &RoRSimulationNode::pack_actor_net_state);
+    ClassDB::bind_method(D_METHOD("pack_actor_net_state_ex", "actor_idx", "timestamp_ms", "compact", "paused"), &RoRSimulationNode::pack_actor_net_state_ex);
     ClassDB::bind_method(D_METHOD("push_actor_net_state", "actor_idx", "data", "local_now_ms"), &RoRSimulationNode::push_actor_net_state);
     ClassDB::bind_method(D_METHOD("update_network_actors", "local_now_ms"), &RoRSimulationNode::update_network_actors);
     ClassDB::bind_method(D_METHOD("pop_pending_net_impacts"), &RoRSimulationNode::pop_pending_net_impacts);
@@ -1817,11 +1819,23 @@ Dictionary RoRSimulationNode::get_actor_net_signature(int actor_idx) const
     return d;
 }
 
+bool RoRSimulationNode::is_actor_net_paused(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    return a ? a->IsNetworkPaused() : false;
+}
+
 PackedByteArray RoRSimulationNode::pack_actor_net_state(int actor_idx, int timestamp_ms) const
+{
+    return pack_actor_net_state_ex(actor_idx, timestamp_ms, false, false);
+}
+
+PackedByteArray RoRSimulationNode::pack_actor_net_state_ex(int actor_idx, int timestamp_ms, bool compact, bool paused) const
 {
     sync_step();
     PackedByteArray out;
-    auto bytes = m_world.PackActorNetworkState(actor_idx, static_cast<uint32_t>(timestamp_ms));
+    auto bytes = m_world.PackActorNetworkState(actor_idx, static_cast<uint32_t>(timestamp_ms), compact, paused);
     if (bytes.empty()) return out;
     out.resize(static_cast<int64_t>(bytes.size()));
     std::memcpy(out.ptrw(), bytes.data(), bytes.size());

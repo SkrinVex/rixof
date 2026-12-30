@@ -251,8 +251,9 @@ public:
     void SetNetworked(bool networked);
     bool IsNetworked() const { return ar_state == ActorState::NETWORKED_OK; }
     bool IsNetworkProxyMode() const { return m_net_proxy_mode; }
+    bool IsNetworkPaused() const { return m_net_peer_paused; }
     int  GetNetNonTyreNodeCount() const;
-    std::vector<uint8_t> PackNetworkState(uint32_t timestampMs) const;
+    std::vector<uint8_t> PackNetworkState(uint32_t timestampMs, bool compact = false, bool paused = false) const;
     bool PushNetworkState(const uint8_t* data, size_t size, double localNowMs);
     void UpdateNetworkInterpolation(double localNowMs);
 
@@ -1617,12 +1618,15 @@ private:
     void ApplyNetworkWheelsAndState(const NetSnapshot& s1, const NetSnapshot& s2, float t, double dtSec);
     mutable std::vector<int> m_net_non_tyre_nodes;
     std::vector<NetSnapshot> m_net_snapshots;
+    std::vector<Ogre::Vector3> m_net_last_local_nodes;
+    std::vector<uint8_t> m_net_last_damaged_bits;
     double m_net_time_offset_ms = 0.0;
     double m_net_jitter_ms = 12.0;
     double m_net_last_recv_ms = 0.0;
     uint32_t m_net_last_sender_ms = 0;
     bool   m_net_clock_synced = false;
     bool   m_net_proxy_mode = false;
+    bool   m_net_peer_paused = false;
     double m_net_last_interp_ms = 0.0;
     float  m_net_proxy_wheel_angle = 0.0f;
     Ogre::Vector3 m_net_rest_center = Ogre::Vector3::ZERO;

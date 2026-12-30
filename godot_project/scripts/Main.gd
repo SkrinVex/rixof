@@ -1646,15 +1646,39 @@ func _load_map_and_play() -> void:
 	if loading_async:
 		return
 	if mp_client != null and (mp_client.in_room or mp_client._is_reconnecting):
-		if pending_terrain_idx != loaded_terrain_idx and pending_terrain_idx >= 0 and pending_terrain_idx < TERRAIN_CATALOG.size():
-			var te: Dictionary = TERRAIN_CATALOG[pending_terrain_idx]
+		var mp_t_idx := clampi(pending_terrain_idx, 0, max(0, TERRAIN_CATALOG.size() - 1))
+		var mp_te: Dictionary = TERRAIN_CATALOG[mp_t_idx] if not TERRAIN_CATALOG.is_empty() else {}
+		var mp_sp_idx := pending_spawn_idx if map_showing_spawns else _get_default_spawn_idx(mp_te)
+		var mp_sp: Dictionary = _get_active_spawn_point(mp_te, mp_sp_idx)
+		if mp_t_idx != loaded_terrain_idx and not mp_te.is_empty():
 			if mp_client.is_host and mp_client.in_room:
-				mp_client.change_map(str(te.get("id", "")), str(te.get("name", "")))
+				mp_client.change_map(
+					str(mp_te.get("id", "")),
+					_terrain_display_name(mp_te),
+					str(mp_sp.get("id", "")),
+					str(mp_sp.get("name_ru", mp_sp.get("name", "")))
+				)
 				map_showing_spawns = false
-				_set_app_state(AppState.PLAYING)
+				map_selector_panel.visible = false
 				return
 			mp_client.leave_room(Loc.rf("Вы вышли из комнаты при смене карты."))
 		else:
+			# Same map in multiplayer: safely teleport to chosen spawn point without overlapping other players!
+			if map_showing_spawns and not mp_sp.is_empty():
+				var sp_arr: Array = mp_sp.get("pos", [0.0, 0.5, 0.0])
+				if sp_arr.size() >= 3:
+					var base_p := Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2]))
+					var base_y := deg_to_rad(float(mp_sp.get("yaw", 0.0)))
+					var ai := sim_node.get_active_vehicle_index()
+					var safe: Dictionary = mp_client.find_safe_spawn_pose(base_p, base_y, ai)
+					selected_spawn_id = str(mp_sp.get("id", "default"))
+					if sim_node.has_method("set_vehicle_spawn_point"):
+						sim_node.set_vehicle_spawn_point(safe["pos"], float(safe["yaw"]))
+					sim_node.teleport_active_vehicle(safe["pos"], float(safe["yaw"]), true)
+					sim_node.step_exact_substeps(160)
+					_update_all_vehicle_visuals()
+					_update_terrain_chunk_lod(true)
+					mp_client.notify_local_reset()
 			map_showing_spawns = false
 			_set_app_state(AppState.PLAYING)
 			return
@@ -2348,7 +2372,15 @@ func _spawn_additional_vehicle(v_idx: int, c_idx: int = 0, settle: bool = true) 
 	_update_all_vehicle_visuals()
 	_refresh_menu_context()
 	if mp_client != null and mp_client.in_room:
-		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), 0.0)
+		var swap_pos := sim_node.get_vehicle_position()
+		var swap_fwd := sim_node.get_vehicle_direction()
+		var swap_yaw := atan2(swap_fwd.z, -swap_fwd.x) if Vector2(swap_fwd.x, swap_fwd.z).length_squared() > 0.04 else 0.0
+		var safe_swap: Dictionary = mp_client.find_safe_spawn_pose(swap_pos, swap_yaw, sim_node.get_active_vehicle_index())
+		if bool(safe_swap.get("shifted", false)):
+			sim_node.teleport_active_vehicle(safe_swap["pos"], float(safe_swap["yaw"]), true)
+			sim_node.step_exact_substeps(80)
+			_update_all_vehicle_visuals()
+		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), swap_yaw)
 	return true
 
 func _replace_active_vehicle(v_idx: int, c_idx: int = 0) -> bool:
@@ -2386,7 +2418,15 @@ func _replace_active_vehicle(v_idx: int, c_idx: int = 0) -> bool:
 	_update_all_vehicle_visuals()
 	_refresh_menu_context()
 	if mp_client != null and mp_client.in_room:
-		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), 0.0)
+		var swap_pos := sim_node.get_vehicle_position()
+		var swap_fwd := sim_node.get_vehicle_direction()
+		var swap_yaw := atan2(swap_fwd.z, -swap_fwd.x) if Vector2(swap_fwd.x, swap_fwd.z).length_squared() > 0.04 else 0.0
+		var safe_swap: Dictionary = mp_client.find_safe_spawn_pose(swap_pos, swap_yaw, sim_node.get_active_vehicle_index())
+		if bool(safe_swap.get("shifted", false)):
+			sim_node.teleport_active_vehicle(safe_swap["pos"], float(safe_swap["yaw"]), true)
+			sim_node.step_exact_substeps(80)
+			_update_all_vehicle_visuals()
+		mp_client.announce_local_vehicle(sim_node.get_vehicle_position(), swap_yaw)
 	return true
 
 ## The player's own vehicles (traffic and remote multiplayer actors not counted).
@@ -4499,6 +4539,14 @@ func _reset_active_vehicle() -> void:
 	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
 	var rst_ai := sim_node.get_active_vehicle_index()
+	if mp_client != null and mp_client.in_room and rst_ai >= 0:
+		var rst_pos := sim_node.get_vehicle_position()
+		var rst_fwd := sim_node.get_vehicle_direction()
+		var rst_yaw := atan2(rst_fwd.z, -rst_fwd.x) if Vector2(rst_fwd.x, rst_fwd.z).length_squared() > 0.04 else 0.0
+		var safe_rst: Dictionary = mp_client.find_safe_spawn_pose(rst_pos, rst_yaw, rst_ai)
+		if bool(safe_rst.get("shifted", false)):
+			sim_node.teleport_active_vehicle(safe_rst["pos"], float(safe_rst["yaw"]), true)
+			sim_node.step_exact_substeps(80)
 	if _glass != null and rst_ai >= 0 and rst_ai < vehicle_slots.size():
 		_glass.clear_frost_for(vehicle_slots[rst_ai])
 	if bulk_cargo != null:
@@ -5687,7 +5735,10 @@ func _set_app_state(new_state: AppState) -> void:
 		if opening_mp:
 			mp_ui.set_terrains(TERRAIN_CATALOG)
 			mp_ui.on_opened()
-			call_deferred("_enforce_mp_neutral_borders", mp_ui)
+			if mp_client != null:
+				mp_client.start_lan_discovery()
+		elif app_state != AppState.MULTIPLAYER and mp_client != null:
+			mp_client.stop_lan_discovery()
 	if about_ui != null:
 		var opening_about := (app_state == AppState.ABOUT) and not about_ui.visible
 		about_ui.visible = (app_state == AppState.ABOUT)
@@ -5702,6 +5753,8 @@ func _set_app_state(new_state: AppState) -> void:
 	var is_paused := (app_state != AppState.PLAYING) or move_vehicle_mode or physics_frozen
 	sim_node.set_paused(is_paused)
 	vehicle_audio.set_paused(is_paused)
+	if mp_client != null and mp_client.in_room:
+		mp_client.set_local_paused(app_state != AppState.PLAYING)
 	replay.state_changed()
 	_refresh_settings_labels()
 	_update_node_grab_hud_pill()

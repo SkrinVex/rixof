@@ -231,8 +231,10 @@ public:
     void toggle_traction_control();
     void toggle_anti_lock_brake();
     bool is_actor_network_proxy(int actor_idx) const;
+    bool is_actor_net_paused(int actor_idx) const;
     Dictionary get_actor_net_signature(int actor_idx) const;
     PackedByteArray pack_actor_net_state(int actor_idx, int timestamp_ms) const;
+    PackedByteArray pack_actor_net_state_ex(int actor_idx, int timestamp_ms, bool compact, bool paused) const;
     bool push_actor_net_state(int actor_idx, const PackedByteArray& data, double local_now_ms);
     void update_network_actors(double local_now_ms);
     Array pop_pending_net_impacts();

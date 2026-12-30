@@ -1,36 +1,26 @@
 extends PanelContainer
 class_name MultiplayerUI
 
-# Native Rixof Multiplayer Lobby + In-Game Room HUD & Chat.
-# 100% custom Rixof styling: ZERO stock Godot OptionButtons, CheckButtons, or unstyled LineEdits!
-# - Welcome Nickname prompt modal (strict 3..10 chars, letters & digits only, zero special symbols)
-# - Custom styled map selector cards, segmented 2..5 player pills, custom pill toggles, styled inputs
-# - Row-2 Top-Right compact in-game HUD pill (zero overlap with StatusPill/ActionPill/DamagePanel!)
-# - Weak-network / reconnecting status & host badge
+## Native Rixof Multiplayer Lobby + LAN (Wi-Fi Direct IP) + In-Game Room HUD & Chat.
+## 100% unified RixofUI borderless matte palette (identical to Garage, Map Selector & ModHub):
+## - Styled Room Cards with 16:9 Map Covers, LAN/Internet badges, password pills & player counts
+## - Create Room with Internet / Wi-Fi LAN toggle, 16:9 Map Cover cards & 3D Spawn Point Cover cards
+## - Dedicated LAN / Wi-Fi tab with UDP auto-discovery + manual Direct IP:port connection
+## - Instant Connecting Overlay (zero frozen UI on join/create)
+## - In-game Players Panel with Pause / On-Foot badges & LAN IP copy (map switching via Pause Menu!)
 
 signal back_requested
 signal nickname_changed(new_nick: String, explicit_save: bool)
 
-const COL_BG := Color(0.07, 0.09, 0.12, 0.96)
-const COL_CARD := Color(0.11, 0.14, 0.20, 0.95)
-const COL_CARD_SUB := Color(0.09, 0.11, 0.16, 0.95)
-const COL_INPUT_BG := Color(0.06, 0.08, 0.13, 0.98)
-const COL_BORDER := Color(0.24, 0.30, 0.40, 0.80)
-const COL_ACCENT := Color(0.92, 0.40, 0.12, 0.96)
-const COL_ACCENT_H := Color(1.0, 0.49, 0.19, 1.0)
-const COL_NEUTRAL := Color(0.16, 0.19, 0.25, 0.94)
-const COL_NEUTRAL_H := Color(0.23, 0.28, 0.36, 0.98)
-const COL_TEXT := Color(0.96, 0.98, 1.0)
-const COL_MUTED := Color(0.68, 0.75, 0.85)
-const COL_OK := Color(0.20, 0.70, 0.45, 0.95)
-const COL_WARN := Color(0.95, 0.70, 0.18, 0.96)
-const COL_ERR := Color(0.80, 0.24, 0.24, 0.95)
+const LAN_SERVER_SCRIPT := preload("res://scripts/LanMultiplayerServer.gd")
+const COL_OK := Color(0.24, 0.78, 0.48, 0.96)
 
 var mp_client: MultiplayerClient = null
 var terrains: Array = []
+var load_texture_fn: Callable = Callable()
 var nickname_configured: bool = false
 
-var current_tab: String = "rooms" # rooms | create
+var current_tab: String = "rooms" # rooms | create | lan
 var tab_buttons: Dictionary = {}
 
 # Lobby widgets
@@ -47,13 +37,26 @@ var rooms_view: VBoxContainer = null
 var rooms_scroll: ScrollContainer = null
 var rooms_list_vbox: VBoxContainer = null
 var empty_rooms_lbl: Label = null
+var _online_rooms_cache: Array = []
+var _lan_rooms_cache: Array = []
+var _online_rooms_ok: bool = true
+var _online_rooms_err: String = ""
 
-# Create Room custom-styled widgets (ZERO stock Godot OptionButton/CheckButton!)
+# Create Room widgets (Visual Map Covers + Visual Spawn Point Covers + Internet/LAN toggle)
 var create_view: ScrollContainer = null
 var room_name_input: LineEdit = null
+var create_lan_mode: bool = false
+var _mode_btn_net: Button = null
+var _mode_btn_lan: Button = null
+var _lan_ip_banner: PanelContainer = null
+var _lan_ip_banner_lbl: Label = null
 var map_cards_grid: GridContainer = null
-var _map_card_btns: Array[Button] = []
+var _map_card_panels: Array[PanelContainer] = []
 var selected_map_idx: int = 0
+var spawn_cards_section: VBoxContainer = null
+var spawn_cards_grid: GridContainer = null
+var _spawn_card_panels: Array[PanelContainer] = []
+var selected_spawn_idx: int = 0
 var _player_cnt_btns: Dictionary = {} # int -> Button
 var selected_max_players: int = 5
 var room_pass_input: LineEdit = null
@@ -63,7 +66,16 @@ var btn_toggle_private: Button = null
 var btn_toggle_local_mods: Button = null
 var btn_create_go: Button = null
 
-# Modals
+# LAN / Wi-Fi Direct tab widgets
+var lan_view: ScrollContainer = null
+var lan_ip_input: LineEdit = null
+var lan_pass_input: LineEdit = null
+var btn_lan_connect: Button = null
+var lan_rooms_vbox: VBoxContainer = null
+var lan_empty_lbl: Label = null
+var lan_my_ip_lbl: Label = null
+
+# Modals & Connecting Overlay
 var _nick_backdrop: ColorRect = null
 var _nick_modal_input: LineEdit = null
 var _nick_modal_err: Label = null
@@ -74,11 +86,18 @@ var _pw_backdrop: ColorRect = null
 var _pw_title_lbl: Label = null
 var _pw_input: LineEdit = null
 var _pw_target_code: String = ""
+var _pw_target_lan_addr: String = ""
+
+var _conn_backdrop: ColorRect = null
+var _conn_msg_lbl: Label = null
+var _conn_dots_accum: float = 0.0
+var _conn_base_msg: String = ""
 
 # In-game HUD overlay (Row 2 Top-Right — zero overlap with StatusPill/ActionPill/DamagePanel!)
 var nametag_layer: Control = null
 var ingame_bar: PanelContainer = null
 var ingame_dot: ColorRect = null
+var ingame_lan_badge: Label = null
 var ingame_host_badge: Label = null
 var ingame_info_lbl: Label = null
 var ingame_ping_lbl: Label = null
@@ -88,22 +107,36 @@ var btn_chat_toggle: Button = null
 var btn_leave_room: Button = null
 var players_panel: PanelContainer = null
 var players_list_vbox: VBoxContainer = null
-var host_maps_section: VBoxContainer = null
-var host_maps_grid: GridContainer = null
 var chat_panel: PanelContainer = null
 var chat_log: RichTextLabel = null
 var chat_input: LineEdit = null
 var btn_chat_send: Button = null
 var _unread_chat: int = 0
 var _filtering_nick: bool = false
+var _loc_bindings: Array = []
 
-func setup(p_client: MultiplayerClient, p_terrains: Array) -> void:
+func _lt(ctrl: Object, en: String, ru: String) -> void:
+	if ctrl == null:
+		return
+	ctrl.set("text", Loc.t(en, ru))
+	_loc_bindings.append([ctrl, "text", en, ru])
+
+func _lph(ctrl: Object, en: String, ru: String) -> void:
+	if ctrl == null:
+		return
+	ctrl.set("placeholder_text", Loc.t(en, ru))
+	_loc_bindings.append([ctrl, "placeholder_text", en, ru])
+
+func setup(p_client: MultiplayerClient, p_terrains: Array, p_load_tex: Callable = Callable()) -> void:
 	mp_client = p_client
 	terrains = p_terrains
+	load_texture_fn = p_load_tex
 	_build_lobby_ui()
 	if mp_client != null:
 		mp_client.rooms_loaded.connect(_on_rooms_loaded)
+		mp_client.lan_rooms_updated.connect(_on_lan_rooms_updated)
 		mp_client.server_status_changed.connect(_on_server_status_changed)
+		mp_client.connecting_state_changed.connect(_on_connecting_state_changed)
 		mp_client.room_error.connect(_on_room_error)
 		mp_client.room_entered.connect(_on_room_entered)
 		mp_client.room_left.connect(_on_room_left)
@@ -115,6 +148,7 @@ func setup(p_client: MultiplayerClient, p_terrains: Array) -> void:
 func set_terrains(p_terrains: Array) -> void:
 	terrains = p_terrains
 	_rebuild_map_cards()
+	_rebuild_all_room_cards()
 
 func set_nickname_configured(configured: bool) -> void:
 	nickname_configured = configured
@@ -126,18 +160,70 @@ func on_opened() -> void:
 		_filtering_nick = false
 		_update_toolbar_nick_hint()
 	_hide_error()
+	refresh_localization()
 	if _pw_backdrop != null:
 		_pw_backdrop.visible = false
+	if _conn_backdrop != null:
+		_conn_backdrop.visible = (mp_client != null and mp_client.is_connecting)
+	_refresh_lan_ip_labels()
 	_rebuild_map_cards()
 	if mp_client != null:
+		_lan_rooms_cache = mp_client.get_discovered_lan_rooms()
+		_rebuild_lan_tab_rooms()
 		mp_client.fetch_health()
 		mp_client.fetch_rooms()
-		# Prompt for nickname if player hasn't chosen a valid 3..10 char nickname yet!
 		if not nickname_configured or not mp_client.has_valid_nickname():
 			_open_nickname_modal()
 
 func get_active_scroll() -> ScrollContainer:
-	return rooms_scroll if current_tab == "rooms" else create_view
+	if current_tab == "create":
+		return create_view
+	if current_tab == "lan":
+		return lan_view
+	return rooms_scroll
+
+func _process(delta: float) -> void:
+	if _conn_backdrop != null and _conn_backdrop.visible and _conn_msg_lbl != null:
+		_conn_dots_accum += delta * 2.5
+		var n := int(_conn_dots_accum) % 4
+		_conn_msg_lbl.text = _conn_base_msg.trim_suffix("...") + ".".repeat(n)
+
+func _load_tex(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	if load_texture_fn.is_valid():
+		var t: Variant = load_texture_fn.call(path)
+		if t is Texture2D:
+			return t
+	if ResourceLoader.exists(path):
+		var r := ResourceLoader.load(path)
+		if r is Texture2D:
+			return r
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
+
+func _find_terrain_by_id(map_id: String) -> Dictionary:
+	for t in terrains:
+		if str(t.get("id", "")) == map_id:
+			return t
+	return {}
+
+func _terrain_title(t: Dictionary) -> String:
+	if Loc.is_ru():
+		var nr := str(t.get("name_ru", "")).strip_edges()
+		if not nr.is_empty():
+			return nr
+	return str(t.get("name", t.get("id", "Map")))
+
+func _spawn_title(sp: Dictionary) -> String:
+	if Loc.is_ru():
+		var nr := str(sp.get("name_ru", "")).strip_edges()
+		if not nr.is_empty():
+			return nr
+	return str(sp.get("name", Loc.t("Spawn", "Точка спавна")))
 
 func build_ingame_hud(hud_root: Control) -> void:
 	# 1. Dedicated 2D Nametag projection layer BEHIND all HUD buttons/pills
@@ -150,7 +236,7 @@ func build_ingame_hud(hud_root: Control) -> void:
 	if mp_client != null:
 		mp_client.set_nametag_layer(nametag_layer)
 
-	# 2. Compact Row-2 Top-Right Pill (below ActionPill, ZERO overlap with StatusPill/ActionPill/DamagePanel!)
+	# 2. Compact Row-2 Top-Right Pill (native RixofUI borderless graphite)
 	ingame_bar = PanelContainer.new()
 	ingame_bar.name = "MultiplayerHUDPill"
 	ingame_bar.visible = false
@@ -159,8 +245,8 @@ func build_ingame_hud(hud_root: Control) -> void:
 	ingame_bar.offset_top = 62.0
 	ingame_bar.offset_bottom = 98.0
 	ingame_bar.offset_right = 0.0
-	ingame_bar.offset_left = -410.0
-	_apply_panel_style(ingame_bar, Color(0.06, 0.08, 0.11, 0.88), COL_BORDER, 10, 10, 4, 1)
+	ingame_bar.offset_left = -430.0
+	ingame_bar.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.90), 12, 10, 10, 4, 4))
 	hud_root.add_child(ingame_bar)
 
 	var hb := HBoxContainer.new()
@@ -174,79 +260,90 @@ func build_ingame_hud(hud_root: Control) -> void:
 	ingame_dot.color = COL_OK
 	hb.add_child(ingame_dot)
 
+	ingame_lan_badge = Label.new()
+	ingame_lan_badge.text = "LAN"
+	ingame_lan_badge.visible = false
+	ingame_lan_badge.add_theme_font_override("font", RixofUI.mono_bold_font())
+	ingame_lan_badge.add_theme_font_size_override("font_size", 11)
+	ingame_lan_badge.add_theme_color_override("font_color", COL_OK)
+	hb.add_child(ingame_lan_badge)
+
 	ingame_host_badge = Label.new()
-	ingame_host_badge.text = Loc.rf("ХОСТ")
+	ingame_host_badge.text = Loc.t("HOST", "ХОСТ")
 	ingame_host_badge.visible = false
+	ingame_host_badge.add_theme_font_override("font", RixofUI.ui_bold_font())
 	ingame_host_badge.add_theme_font_size_override("font_size", 11)
-	ingame_host_badge.add_theme_color_override("font_color", COL_WARN)
+	ingame_host_badge.add_theme_color_override("font_color", RixofUI.accent_text())
 	hb.add_child(ingame_host_badge)
 
 	ingame_info_lbl = Label.new()
 	ingame_info_lbl.text = "RX-0000 • 1/5"
+	ingame_info_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
 	ingame_info_lbl.add_theme_font_size_override("font_size", 13)
-	ingame_info_lbl.add_theme_color_override("font_color", COL_TEXT)
+	ingame_info_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	hb.add_child(ingame_info_lbl)
 
 	ingame_ping_lbl = Label.new()
 	ingame_ping_lbl.text = "-- ms"
+	ingame_ping_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
 	ingame_ping_lbl.add_theme_font_size_override("font_size", 12)
-	ingame_ping_lbl.add_theme_color_override("font_color", COL_MUTED)
+	ingame_ping_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	hb.add_child(ingame_ping_lbl)
 
 	btn_copy_code = Button.new()
-	btn_copy_code.text = Loc.rf("КОД")
-	btn_copy_code.custom_minimum_size = Vector2(50, 28)
+	btn_copy_code.text = Loc.t("CODE", "КОД")
+	btn_copy_code.custom_minimum_size = Vector2(52, 28)
 	btn_copy_code.focus_mode = Control.FOCUS_NONE
 	btn_copy_code.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_copy_code, COL_NEUTRAL, COL_NEUTRAL_H, 7, 8, 2)
+	RixofUI.style_button(btn_copy_code, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 8, 8, 2, false)
 	btn_copy_code.pressed.connect(_on_copy_code_pressed)
 	hb.add_child(btn_copy_code)
 
 	btn_players_toggle = Button.new()
 	btn_players_toggle.name = "BtnMPPlayersPanel"
-	btn_players_toggle.text = Loc.rf("ИГРОКИ")
-	btn_players_toggle.custom_minimum_size = Vector2(68, 28)
+	btn_players_toggle.text = Loc.t("PLAYERS", "ИГРОКИ")
+	btn_players_toggle.custom_minimum_size = Vector2(70, 28)
 	btn_players_toggle.focus_mode = Control.FOCUS_NONE
 	btn_players_toggle.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_players_toggle, COL_NEUTRAL, COL_NEUTRAL_H, 7, 8, 2)
+	RixofUI.style_button(btn_players_toggle, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 8, 8, 2, false)
 	btn_players_toggle.pressed.connect(toggle_players_panel)
 	hb.add_child(btn_players_toggle)
 
 	btn_chat_toggle = Button.new()
-	btn_chat_toggle.text = Loc.rf("ЧАТ")
+	btn_chat_toggle.text = Loc.t("CHAT", "ЧАТ")
 	btn_chat_toggle.custom_minimum_size = Vector2(56, 28)
 	btn_chat_toggle.focus_mode = Control.FOCUS_NONE
 	btn_chat_toggle.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_chat_toggle, COL_NEUTRAL, COL_NEUTRAL_H, 7, 8, 2)
+	RixofUI.style_button(btn_chat_toggle, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 8, 8, 2, false)
 	btn_chat_toggle.pressed.connect(toggle_chat)
 	hb.add_child(btn_chat_toggle)
 
 	btn_leave_room = Button.new()
-	btn_leave_room.text = Loc.rf("ВЫЙТИ")
+	btn_leave_room.text = Loc.t("LEAVE", "ВЫЙТИ")
 	btn_leave_room.custom_minimum_size = Vector2(64, 28)
 	btn_leave_room.focus_mode = Control.FOCUS_NONE
 	btn_leave_room.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_leave_room, COL_ERR, COL_ERR.lightened(0.12), 7, 8, 2)
+	RixofUI.style_button(btn_leave_room, RixofUI.COL_RED, RixofUI.COL_RED.lightened(0.12), 8, 8, 2, false)
 	btn_leave_room.pressed.connect(func():
 		if mp_client != null:
 			mp_client.leave_room(Loc.rf("Вы покинули комнату."))
 	)
 	hb.add_child(btn_leave_room)
 
-	# 3. Compact styled Chat Drawer directly below the Row-2 Top-Right MP pill (zero overlap!)
+	# 3. Chat Drawer
 	chat_panel = PanelContainer.new()
 	chat_panel.name = "MultiplayerChatPanel"
 	chat_panel.visible = false
 	chat_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	chat_panel.offset_right = 0.0
-	chat_panel.offset_left = -350.0
+	chat_panel.offset_left = -356.0
 	chat_panel.offset_top = 106.0
-	chat_panel.offset_bottom = 306.0
-	_apply_panel_style(chat_panel, Color(0.06, 0.08, 0.12, 0.92), COL_BORDER, 12, 10, 10, 1)
+	chat_panel.offset_bottom = 312.0
+	chat_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.94), 14, 12, 12, 12, 12))
 	hud_root.add_child(chat_panel)
 
 	var cvb := VBoxContainer.new()
-	cvb.add_theme_constant_override("separation", 6)
+	cvb.add_theme_constant_override("separation", 8)
 	chat_panel.add_child(cvb)
 
 	chat_log = RichTextLabel.new()
@@ -254,7 +351,7 @@ func build_ingame_hud(hud_root: Control) -> void:
 	chat_log.scroll_following = true
 	chat_log.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chat_log.add_theme_font_size_override("normal_font_size", 13)
-	chat_log.add_theme_color_override("default_color", COL_TEXT)
+	chat_log.add_theme_color_override("default_color", RixofUI.COL_TEXT)
 	cvb.add_child(chat_log)
 
 	var cin_hb := HBoxContainer.new()
@@ -262,32 +359,32 @@ func build_ingame_hud(hud_root: Control) -> void:
 	cvb.add_child(cin_hb)
 
 	chat_input = LineEdit.new()
-	chat_input.placeholder_text = Loc.rf("Сообщение...")
+	chat_input.placeholder_text = Loc.t("Message...", "Сообщение...")
 	chat_input.max_length = 200
 	chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chat_input.custom_minimum_size = Vector2(0, 34)
-	_style_input(chat_input, 8)
+	chat_input.custom_minimum_size = Vector2(0, 36)
+	RixofUI.style_input(chat_input)
 	chat_input.text_submitted.connect(func(_t: String): _send_chat_from_input())
 	cin_hb.add_child(chat_input)
 
 	btn_chat_send = Button.new()
-	btn_chat_send.text = Loc.rf("ОТПР.")
-	btn_chat_send.custom_minimum_size = Vector2(68, 34)
+	btn_chat_send.text = Loc.t("SEND", "ОТПР.")
+	btn_chat_send.custom_minimum_size = Vector2(72, 36)
 	btn_chat_send.focus_mode = Control.FOCUS_NONE
-	_style_btn(btn_chat_send, COL_ACCENT, COL_ACCENT_H, 8, 8, 4)
+	RixofUI.style_accent_button(btn_chat_send, 10, 10, 4)
 	btn_chat_send.pressed.connect(_send_chat_from_input)
 	cin_hb.add_child(btn_chat_send)
 
-	# 4. Room Players & Host Management Drawer (clean dark-graphite panel, ZERO colored borders!)
+	# 4. Players Panel (clean roster + pause/walk status + LAN IP + host kick; map switching lives in Pause Menu!)
 	players_panel = PanelContainer.new()
 	players_panel.name = "MultiplayerPlayersPanel"
 	players_panel.visible = false
 	players_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	players_panel.offset_right = 0.0
-	players_panel.offset_left = -360.0
+	players_panel.offset_left = -364.0
 	players_panel.offset_top = 106.0
-	players_panel.offset_bottom = 420.0
-	_apply_panel_style(players_panel, Color(0.06, 0.08, 0.12, 0.94), COL_BORDER, 12, 12, 12, 1)
+	players_panel.offset_bottom = 390.0
+	players_panel.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.95), 14, 14, 14, 12, 12))
 	hud_root.add_child(players_panel)
 
 	var p_scroll := ScrollContainer.new()
@@ -297,37 +394,20 @@ func build_ingame_hud(hud_root: Control) -> void:
 
 	var p_root := VBoxContainer.new()
 	p_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_root.add_theme_constant_override("separation", 10)
+	p_root.add_theme_constant_override("separation", 8)
 	p_scroll.add_child(p_root)
 
 	var p_hdr := Label.new()
-	p_hdr.text = Loc.rf("УЧАСТНИКИ КОМНАТЫ")
+	p_hdr.text = Loc.t("ROOM PLAYERS", "УЧАСТНИКИ КОМНАТЫ")
+	p_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
 	p_hdr.add_theme_font_size_override("font_size", 12)
-	p_hdr.add_theme_color_override("font_color", COL_MUTED)
+	p_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	p_root.add_child(p_hdr)
 
 	players_list_vbox = VBoxContainer.new()
 	players_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	players_list_vbox.add_theme_constant_override("separation", 6)
 	p_root.add_child(players_list_vbox)
-
-	host_maps_section = VBoxContainer.new()
-	host_maps_section.visible = false
-	host_maps_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_maps_section.add_theme_constant_override("separation", 6)
-	p_root.add_child(host_maps_section)
-
-	var m_hdr := Label.new()
-	m_hdr.text = Loc.rf("СМЕНА КАРТЫ (ХОСТ)")
-	m_hdr.add_theme_font_size_override("font_size", 12)
-	m_hdr.add_theme_color_override("font_color", COL_MUTED)
-	host_maps_section.add_child(m_hdr)
-
-	host_maps_grid = GridContainer.new()
-	host_maps_grid.columns = 2
-	host_maps_grid.add_theme_constant_override("h_separation", 6)
-	host_maps_grid.add_theme_constant_override("v_separation", 6)
-	host_maps_section.add_child(host_maps_grid)
 
 func toggle_players_panel() -> void:
 	if players_panel == null:
@@ -337,9 +417,23 @@ func toggle_players_panel() -> void:
 		if chat_panel != null and chat_panel.visible:
 			toggle_chat()
 		_rebuild_players_panel()
-		_style_btn(btn_players_toggle, COL_ACCENT, COL_ACCENT_H, 7, 8, 2)
+		RixofUI.style_accent_button(btn_players_toggle, 8, 8, 2)
 	else:
-		_style_btn(btn_players_toggle, COL_NEUTRAL, COL_NEUTRAL_H, 7, 8, 2)
+		RixofUI.style_button(btn_players_toggle, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 8, 8, 2, false)
+
+func _make_badge_pill(txt: String, bg: Color, fg: Color, mono: bool = false) -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", RixofUI.box(bg, 7, 8, 8, 2, 2))
+	var lbl := Label.new()
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.text = txt
+	lbl.add_theme_font_override("font", RixofUI.mono_bold_font() if mono else RixofUI.ui_bold_font())
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", fg)
+	pill.add_child(lbl)
+	return pill
 
 func _rebuild_players_panel() -> void:
 	if players_list_vbox == null or mp_client == null:
@@ -347,18 +441,51 @@ func _rebuild_players_panel() -> void:
 	for c in players_list_vbox.get_children():
 		c.queue_free()
 
+	# If in LAN mode, show direct Wi-Fi IP banner so friends can connect anytime!
+	if mp_client.is_lan_mode and not mp_client.lan_host_display_addr.is_empty():
+		var lan_card := PanelContainer.new()
+		lan_card.add_theme_stylebox_override("panel", RixofUI.box(Color(0.10, 0.24, 0.16, 0.92), 10, 10, 10, 7, 7))
+		var lhb := HBoxContainer.new()
+		lhb.add_theme_constant_override("separation", 8)
+		lan_card.add_child(lhb)
+		var llbl := Label.new()
+		llbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		llbl.text = "Wi-Fi IP: %s" % mp_client.lan_host_display_addr
+		llbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+		llbl.add_theme_font_size_override("font_size", 12)
+		llbl.add_theme_color_override("font_color", Color(0.75, 1.0, 0.84))
+		lhb.add_child(llbl)
+		var bcp := Button.new()
+		bcp.text = Loc.t("COPY", "КОПИР.")
+		bcp.custom_minimum_size = Vector2(64, 26)
+		bcp.focus_mode = Control.FOCUS_NONE
+		bcp.add_theme_font_size_override("font_size", 11)
+		RixofUI.style_button(bcp, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 7, 8, 2, false)
+		bcp.pressed.connect(func():
+			DisplayServer.clipboard_set(mp_client.lan_host_display_addr)
+			if mp_client.show_toast_fn.is_valid():
+				mp_client.show_toast_fn.call(Loc.rf("LAN IP скопирован: %s") % mp_client.lan_host_display_addr)
+		)
+		lhb.add_child(bcp)
+		players_list_vbox.add_child(lan_card)
+
 	# Local player row
 	var self_card := PanelContainer.new()
-	_apply_panel_style(self_card, COL_CARD_SUB, COL_BORDER, 8, 10, 6, 1)
+	self_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 10, 10, 10, 8, 8))
 	var shb := HBoxContainer.new()
-	shb.add_theme_constant_override("separation", 8)
+	shb.add_theme_constant_override("separation", 6)
 	self_card.add_child(shb)
 	var slbl := Label.new()
 	slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slbl.text = Loc.rf("%s  (Вы)%s") % [mp_client.nickname, Loc.rf("  • ХОСТ") if mp_client.is_host else ""]
+	slbl.text = "%s (%s)" % [mp_client.nickname, Loc.t("You", "Вы")]
+	slbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	slbl.add_theme_font_size_override("font_size", 13)
-	slbl.add_theme_color_override("font_color", COL_TEXT)
+	slbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	shb.add_child(slbl)
+	if mp_client.is_host:
+		shb.add_child(_make_badge_pill(Loc.t("HOST", "ХОСТ"), RixofUI.accent(0.22), RixofUI.accent_text()))
+	if mp_client.local_paused:
+		shb.add_child(_make_badge_pill(Loc.t("PAUSED", "В ПАУЗЕ"), Color(0.95, 0.65, 0.14, 0.22), Color(1.0, 0.80, 0.34)))
 	players_list_vbox.add_child(self_card)
 
 	# Remote peers
@@ -367,37 +494,58 @@ func _rebuild_players_panel() -> void:
 	for pid in pids:
 		var rp: Dictionary = mp_client.remote_peers[pid]
 		var card := PanelContainer.new()
-		_apply_panel_style(card, COL_CARD_SUB, COL_BORDER, 8, 10, 6, 1)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 10, 10, 10, 8, 8))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
 		card.add_child(hb)
 
+		var cidx := int(rp.get("color_idx", 0)) % MultiplayerClient.PEER_COLORS.size()
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.color = MultiplayerClient.PEER_COLORS[cidx]
+		hb.add_child(dot)
+
 		var vb := VBoxContainer.new()
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_theme_constant_override("separation", 1)
+		vb.add_theme_constant_override("separation", 3)
 		hb.add_child(vb)
 
+		var top_r := HBoxContainer.new()
+		top_r.add_theme_constant_override("separation", 6)
+		vb.add_child(top_r)
+
 		var nlbl := Label.new()
-		nlbl.text = "%s%s" % [str(rp.get("nickname", "Driver")), Loc.rf("  • ХОСТ") if bool(rp.get("is_host", false)) else ""]
+		nlbl.text = str(rp.get("nickname", "Driver"))
+		nlbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 		nlbl.add_theme_font_size_override("font_size", 13)
-		nlbl.add_theme_color_override("font_color", COL_TEXT)
-		vb.add_child(nlbl)
+		nlbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+		top_r.add_child(nlbl)
+
+		if bool(rp.get("is_host", false)):
+			top_r.add_child(_make_badge_pill(Loc.t("HOST", "ХОСТ"), RixofUI.accent(0.22), RixofUI.accent_text()))
+		if bool(rp.get("paused", false)):
+			top_r.add_child(_make_badge_pill(Loc.t("PAUSED", "В ПАУЗЕ"), Color(0.95, 0.65, 0.14, 0.22), Color(1.0, 0.80, 0.34)))
+		var wdict: Variant = rp.get("walk", {})
+		if wdict is Dictionary and bool((wdict as Dictionary).get("on_foot", false)):
+			top_r.add_child(_make_badge_pill(Loc.t("ON FOOT", "ПЕШКОМ"), Color(0.22, 0.72, 0.96, 0.20), Color(0.54, 0.86, 1.0)))
 
 		var vdesc: Variant = rp.get("vehicle", {})
 		var vname := str((vdesc as Dictionary).get("display_name", "—")) if vdesc is Dictionary else "—"
 		var vlbl := Label.new()
 		vlbl.text = vname
 		vlbl.add_theme_font_size_override("font_size", 11)
-		vlbl.add_theme_color_override("font_color", COL_MUTED)
+		vlbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		vb.add_child(vlbl)
 
 		if mp_client.is_host:
 			var bkick := Button.new()
-			bkick.text = Loc.rf("КИК")
+			bkick.text = Loc.t("KICK", "КИК")
 			bkick.custom_minimum_size = Vector2(54, 28)
+			bkick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			bkick.focus_mode = Control.FOCUS_NONE
 			bkick.add_theme_font_size_override("font_size", 11)
-			_style_btn(bkick, COL_ERR, COL_ERR.lightened(0.12), 7, 8, 2)
+			RixofUI.style_button(bkick, RixofUI.COL_RED, RixofUI.COL_RED.lightened(0.12), 8, 8, 2, false)
 			var target_id := int(pid)
 			bkick.pressed.connect(func():
 				if mp_client != null:
@@ -406,31 +554,13 @@ func _rebuild_players_panel() -> void:
 			hb.add_child(bkick)
 		players_list_vbox.add_child(card)
 
-	# Host-only Map Switcher Grid
-	if host_maps_section != null and host_maps_grid != null:
-		host_maps_section.visible = mp_client.is_host
-		for c in host_maps_grid.get_children():
-			c.queue_free()
-		if mp_client.is_host:
-			var cur_mid := str(mp_client.current_room.get("map_id", ""))
-			for t in terrains:
-				var tid := str(t.get("id", ""))
-				var tname := str(t.get("name", tid))
-				var mb := Button.new()
-				mb.text = tname
-				mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mb.custom_minimum_size = Vector2(0, 34)
-				mb.focus_mode = Control.FOCUS_NONE
-				mb.add_theme_font_size_override("font_size", 12)
-				var is_cur := (tid == cur_mid)
-				_style_btn(mb, COL_ACCENT if is_cur else COL_NEUTRAL, COL_ACCENT_H if is_cur else COL_NEUTRAL_H, 8, 8, 4)
-				mb.disabled = is_cur
-				mb.pressed.connect(func():
-					if mp_client != null:
-						mp_client.change_map(tid, tname)
-						toggle_players_panel()
-				)
-				host_maps_grid.add_child(mb)
+	if mp_client.is_host:
+		var hint := Label.new()
+		hint.text = Loc.t("Tip: change map & spawn point anytime via Pause → Maps.", "Совет: сменить карту и точку спавна можно через меню паузы → Карты.")
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.add_theme_font_size_override("font_size", 11)
+		hint.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		players_list_vbox.add_child(hint)
 
 func toggle_chat() -> void:
 	if chat_panel == null:
@@ -440,10 +570,10 @@ func toggle_chat() -> void:
 		if players_panel != null and players_panel.visible:
 			toggle_players_panel()
 		_unread_chat = 0
-		btn_chat_toggle.text = Loc.rf("ЧАТ")
-		_style_btn(btn_chat_toggle, COL_ACCENT, COL_ACCENT_H, 7, 8, 2)
+		btn_chat_toggle.text = Loc.t("CHAT", "ЧАТ")
+		RixofUI.style_accent_button(btn_chat_toggle, 8, 8, 2)
 	else:
-		_style_btn(btn_chat_toggle, COL_NEUTRAL, COL_NEUTRAL_H, 7, 8, 2)
+		RixofUI.style_button(btn_chat_toggle, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 8, 8, 2, false)
 
 func is_point_inside_ingame_ui(pos: Vector2) -> bool:
 	if ingame_bar != null and ingame_bar.visible and ingame_bar.get_global_rect().has_point(pos):
@@ -466,11 +596,11 @@ func _send_chat_from_input() -> void:
 func _on_copy_code_pressed() -> void:
 	if mp_client == null or mp_client.current_room.is_empty():
 		return
-	var code := str(mp_client.current_room.get("code", ""))
-	if not code.is_empty():
-		DisplayServer.clipboard_set(code)
+	var to_copy := mp_client.lan_host_display_addr if (mp_client.is_lan_mode and not mp_client.lan_host_display_addr.is_empty()) else str(mp_client.current_room.get("code", ""))
+	if not to_copy.is_empty():
+		DisplayServer.clipboard_set(to_copy)
 		if mp_client.show_toast_fn.is_valid():
-			mp_client.show_toast_fn.call(Loc.rf("Код скопирован: %s") % code)
+			mp_client.show_toast_fn.call((Loc.rf("LAN IP скопирован: %s") if mp_client.is_lan_mode else Loc.rf("Код скопирован: %s")) % to_copy)
 
 func _build_lobby_ui() -> void:
 	name = "MultiplayerPanel"
@@ -479,82 +609,73 @@ func _build_lobby_ui() -> void:
 	_apply_safe_area_margins()
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe_area_margins):
 		get_viewport().size_changed.connect(_apply_safe_area_margins)
-	_apply_panel_style(self, COL_BG, COL_BORDER, 16, 20, 16, 2)
+	add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.97), 20, 22, 22, 18, 18))
 
 	var root_vb := VBoxContainer.new()
 	root_vb.add_theme_constant_override("separation", 12)
 	add_child(root_vb)
 
-	# Header
+	# Header (NO BETA badge!)
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 10)
 	root_vb.add_child(hdr)
 
 	var accent_bar := ColorRect.new()
 	accent_bar.custom_minimum_size = Vector2(5, 32)
-	accent_bar.color = COL_ACCENT
+	accent_bar.color = RixofUI.COL_ACCENT
 	hdr.add_child(accent_bar)
 
 	var title_lbl := Label.new()
-	title_lbl.text = Loc.rf("МУЛЬТИПЛЕЕР")
+	_lt(title_lbl, "MULTIPLAYER", "МУЛЬТИПЛЕЕР")
+	title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	title_lbl.add_theme_font_size_override("font_size", 22)
-	title_lbl.add_theme_color_override("font_color", COL_TEXT)
+	title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	hdr.add_child(title_lbl)
-
-	var beta_pill := PanelContainer.new()
-	beta_pill.name = "MultiplayerBetaBadge"
-	beta_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var beta_sb := StyleBoxFlat.new()
-	beta_sb.bg_color = Color(0.95, 0.62, 0.12, 0.22)
-	beta_sb.border_color = Color(0.98, 0.68, 0.18, 0.88)
-	beta_sb.set_border_width_all(1)
-	beta_sb.set_corner_radius_all(6)
-	beta_sb.content_margin_left = 7
-	beta_sb.content_margin_right = 7
-	beta_sb.content_margin_top = 2
-	beta_sb.content_margin_bottom = 2
-	beta_pill.add_theme_stylebox_override("panel", beta_sb)
-	var beta_lbl := Label.new()
-	beta_lbl.text = "BETA"
-	beta_lbl.add_theme_font_size_override("font_size", 11)
-	beta_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28))
-	beta_pill.add_child(beta_lbl)
-	hdr.add_child(beta_pill)
 
 	var tabs_hb := HBoxContainer.new()
 	tabs_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs_hb.add_theme_constant_override("separation", 8)
 	hdr.add_child(tabs_hb)
 
-	for spec in [["rooms", Loc.rf("КОМНАТЫ")], ["create", Loc.rf("СОЗДАТЬ КОМНАТУ")]]:
+	for spec in [
+		["rooms", "ROOMS", "КОМНАТЫ"],
+		["create", "CREATE ROOM", "СОЗДАТЬ КОМНАТУ"],
+		["lan", "WI-FI / LAN", "WI-FI / LAN"],
+	]:
 		var tb := Button.new()
 		tb.name = "BtnMPTab_" + str(spec[0])
-		tb.text = str(spec[1])
-		tb.custom_minimum_size = Vector2(146, 42)
-		tb.add_theme_font_size_override("font_size", 14)
-		_style_btn(tb, COL_ACCENT if spec[0] == "rooms" else COL_NEUTRAL, COL_ACCENT_H if spec[0] == "rooms" else COL_NEUTRAL_H, 9)
+		_lt(tb, str(spec[1]), str(spec[2]))
+		tb.custom_minimum_size = Vector2(126, 42)
+		tb.add_theme_font_override("font", RixofUI.ui_bold_font())
+		tb.add_theme_font_size_override("font_size", 13)
+		if spec[0] == "rooms":
+			RixofUI.style_accent_button(tb, 12, 14, 8)
+		else:
+			RixofUI.style_button(tb, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
 		tb.pressed.connect(switch_tab.bind(str(spec[0])))
 		tabs_hb.add_child(tb)
 		tab_buttons[str(spec[0])] = tb
 
 	status_pill_lbl = Label.new()
-	status_pill_lbl.text = Loc.rf("ПРОВЕРКА...")
-	status_pill_lbl.add_theme_font_size_override("font_size", 13)
-	status_pill_lbl.add_theme_color_override("font_color", COL_MUTED)
+	status_pill_lbl.text = Loc.t("CHECKING...", "ПРОВЕРКА...")
+	status_pill_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	status_pill_lbl.add_theme_font_size_override("font_size", 12)
+	status_pill_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	hdr.add_child(status_pill_lbl)
 
 	var btn_back := Button.new()
 	btn_back.name = "BtnMPBack"
-	btn_back.text = Loc.rf("НАЗАД")
-	btn_back.custom_minimum_size = Vector2(106, 42)
+	_lt(btn_back, "BACK", "НАЗАД")
+	btn_back.custom_minimum_size = Vector2(104, 42)
+	btn_back.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_back.add_theme_font_size_override("font_size", 14)
-	_style_btn(btn_back, COL_NEUTRAL, COL_NEUTRAL_H, 9)
+	RixofUI.style_button(btn_back, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
 	btn_back.pressed.connect(func(): back_requested.emit())
 	hdr.add_child(btn_back)
 
-	# Profile + Join-by-code toolbar (all custom styled inputs!)
+	# Profile + Join-by-code toolbar
 	var bar := PanelContainer.new()
-	_apply_panel_style(bar, COL_CARD_SUB, COL_BORDER, 10, 12, 8, 1)
+	bar.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 14, 14, 14, 10, 10))
 	root_vb.add_child(bar)
 
 	var bar_hb := HBoxContainer.new()
@@ -562,24 +683,26 @@ func _build_lobby_ui() -> void:
 	bar.add_child(bar_hb)
 
 	var nick_lbl := Label.new()
-	nick_lbl.text = Loc.rf("НИК:")
-	nick_lbl.add_theme_font_size_override("font_size", 13)
-	nick_lbl.add_theme_color_override("font_color", COL_MUTED)
+	_lt(nick_lbl, "NICK:", "НИК:")
+	nick_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	nick_lbl.add_theme_font_size_override("font_size", 12)
+	nick_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	bar_hb.add_child(nick_lbl)
 
 	nick_input = LineEdit.new()
 	nick_input.name = "MPNickInput"
-	nick_input.placeholder_text = Loc.rf("3–10 символов")
+	_lph(nick_input, "3–10 chars", "3–10 символов")
 	nick_input.max_length = MultiplayerClient.NICK_MAX_LEN
-	nick_input.custom_minimum_size = Vector2(165, 38)
-	_style_input(nick_input, 8)
+	nick_input.custom_minimum_size = Vector2(158, 38)
+	RixofUI.style_input(nick_input)
 	nick_input.text_changed.connect(_on_toolbar_nick_changed)
 	bar_hb.add_child(nick_input)
 
 	nick_hint_lbl = Label.new()
-	nick_hint_lbl.text = Loc.rf("3–10 букв/цифр")
+	nick_hint_lbl.text = Loc.t("3–10 letters/digits", "3–10 букв/цифр")
+	nick_hint_lbl.add_theme_font_override("font", RixofUI.mono_font())
 	nick_hint_lbl.add_theme_font_size_override("font_size", 11)
-	nick_hint_lbl.add_theme_color_override("font_color", COL_MUTED)
+	nick_hint_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	bar_hb.add_child(nick_hint_lbl)
 
 	var sp := Control.new()
@@ -588,18 +711,19 @@ func _build_lobby_ui() -> void:
 
 	code_input = LineEdit.new()
 	code_input.name = "MPCodeInput"
-	code_input.placeholder_text = Loc.rf("Код (RX-XXXX)")
+	_lph(code_input, "Code (RX-XXXX)", "Код (RX-XXXX)")
 	code_input.max_length = 12
-	code_input.custom_minimum_size = Vector2(160, 38)
-	_style_input(code_input, 8)
+	code_input.custom_minimum_size = Vector2(156, 38)
+	RixofUI.style_input(code_input)
 	bar_hb.add_child(code_input)
 
 	btn_join_code = Button.new()
 	btn_join_code.name = "BtnMPJoinCode"
-	btn_join_code.text = Loc.rf("ВОЙТИ ПО КОДУ")
+	_lt(btn_join_code, "JOIN BY CODE", "ВОЙТИ ПО КОДУ")
 	btn_join_code.custom_minimum_size = Vector2(138, 38)
+	btn_join_code.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_join_code.add_theme_font_size_override("font_size", 13)
-	_style_btn(btn_join_code, COL_ACCENT, COL_ACCENT_H, 8)
+	RixofUI.style_accent_button(btn_join_code, 10, 12, 6)
 	btn_join_code.pressed.connect(func():
 		if not _ensure_valid_nick_before_action():
 			return
@@ -610,10 +734,11 @@ func _build_lobby_ui() -> void:
 
 	btn_refresh = Button.new()
 	btn_refresh.name = "BtnMPRefresh"
-	btn_refresh.text = Loc.rf("ОБНОВИТЬ")
-	btn_refresh.custom_minimum_size = Vector2(100, 38)
+	_lt(btn_refresh, "REFRESH", "ОБНОВИТЬ")
+	btn_refresh.custom_minimum_size = Vector2(104, 38)
+	btn_refresh.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_refresh.add_theme_font_size_override("font_size", 13)
-	_style_btn(btn_refresh, COL_NEUTRAL, COL_NEUTRAL_H, 8)
+	RixofUI.style_button(btn_refresh, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
 	btn_refresh.pressed.connect(func():
 		if mp_client != null:
 			_hide_error()
@@ -625,16 +750,18 @@ func _build_lobby_ui() -> void:
 	# Error banner
 	error_banner = PanelContainer.new()
 	error_banner.visible = false
-	_apply_panel_style(error_banner, Color(0.24, 0.11, 0.12, 0.94), COL_BORDER, 9, 12, 8, 1)
+	error_banner.add_theme_stylebox_override("panel", RixofUI.box(Color(0.32, 0.11, 0.12, 0.94), 12, 14, 14, 10, 10))
 	root_vb.add_child(error_banner)
 
 	error_banner_lbl = Label.new()
 	error_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	error_banner_lbl.add_theme_font_size_override("font_size", 14)
-	error_banner_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.85))
+	error_banner_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.86))
 	error_banner.add_child(error_banner_lbl)
 
-	# Tab 1: Public Rooms List
+	# ------------------------------------------------------------------
+	# Tab 1: Rooms List (Styled RixofUI cards with 16:9 Map Covers + LAN rooms!)
+	# ------------------------------------------------------------------
 	rooms_view = VBoxContainer.new()
 	rooms_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rooms_view.add_theme_constant_override("separation", 8)
@@ -647,17 +774,22 @@ func _build_lobby_ui() -> void:
 
 	rooms_list_vbox = VBoxContainer.new()
 	rooms_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rooms_list_vbox.add_theme_constant_override("separation", 8)
+	rooms_list_vbox.add_theme_constant_override("separation", 10)
 	rooms_scroll.add_child(rooms_list_vbox)
 
 	empty_rooms_lbl = Label.new()
-	empty_rooms_lbl.text = Loc.rf("Активных публичных комнат пока нет.\nНажмите «СОЗДАТЬ КОМНАТУ», чтобы начать сессию до 5 игроков!")
+	empty_rooms_lbl.text = Loc.t(
+		"No public rooms yet.\nTap «CREATE ROOM» to host up to 5 players (Internet or local Wi-Fi)!",
+		"Активных публичных комнат пока нет.\nНажмите «СОЗДАТЬ КОМНАТУ», чтобы начать сессию до 5 игроков (Интернет или локальный Wi-Fi)!"
+	)
 	empty_rooms_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_rooms_lbl.add_theme_font_size_override("font_size", 15)
-	empty_rooms_lbl.add_theme_color_override("font_color", COL_MUTED)
+	empty_rooms_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	rooms_list_vbox.add_child(empty_rooms_lbl)
 
-	# Tab 2: Create Room Form (100% custom Rixof styling — ZERO stock Godot widgets!)
+	# ------------------------------------------------------------------
+	# Tab 2: Create Room (Internet / LAN toggle + Map Covers + Spawn Point Covers!)
+	# ------------------------------------------------------------------
 	create_view = ScrollContainer.new()
 	create_view.visible = false
 	create_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -666,109 +798,331 @@ func _build_lobby_ui() -> void:
 
 	var form_card := PanelContainer.new()
 	form_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_panel_style(form_card, COL_CARD, COL_BORDER, 12, 20, 18, 1)
+	form_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 16, 20, 20, 18, 18))
 	create_view.add_child(form_card)
 
 	var fvb := VBoxContainer.new()
-	fvb.add_theme_constant_override("separation", 14)
+	fvb.add_theme_constant_override("separation", 16)
 	form_card.add_child(fvb)
 
-	# Room name (styled LineEdit)
+	# Connection mode: Internet vs Local Wi-Fi (LAN)
+	var mode_hb := HBoxContainer.new()
+	mode_hb.add_theme_constant_override("separation", 10)
+	_mode_btn_net = Button.new()
+	_mode_btn_net.name = "BtnMPModeInternet"
+	_lt(_mode_btn_net, "INTERNET (SERVER)", "ИНТЕРНЕТ (СЕРВЕР)")
+	_mode_btn_net.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_btn_net.custom_minimum_size = Vector2(0, 44)
+	_mode_btn_net.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_mode_btn_net.add_theme_font_size_override("font_size", 14)
+	_mode_btn_net.pressed.connect(_set_create_lan_mode.bind(false))
+	mode_hb.add_child(_mode_btn_net)
+
+	_mode_btn_lan = Button.new()
+	_mode_btn_lan.name = "BtnMPModeLAN"
+	_lt(_mode_btn_lan, "LOCAL WI-FI (LAN • DIRECT IP)", "ЛОКАЛЬНАЯ СЕТЬ (WI-FI / LAN)")
+	_mode_btn_lan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_btn_lan.custom_minimum_size = Vector2(0, 44)
+	_mode_btn_lan.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_mode_btn_lan.add_theme_font_size_override("font_size", 14)
+	_mode_btn_lan.pressed.connect(_set_create_lan_mode.bind(true))
+	mode_hb.add_child(_mode_btn_lan)
+	fvb.add_child(_make_form_row_loc("CONNECTION MODE", "РЕЖИМ СОЕДИНЕНИЯ", mode_hb))
+
+	_lan_ip_banner = PanelContainer.new()
+	_lan_ip_banner.visible = false
+	_lan_ip_banner.add_theme_stylebox_override("panel", RixofUI.box(Color(0.10, 0.24, 0.16, 0.92), 12, 14, 14, 10, 10))
+	_lan_ip_banner_lbl = Label.new()
+	_lan_ip_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lan_ip_banner_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	_lan_ip_banner_lbl.add_theme_font_size_override("font_size", 13)
+	_lan_ip_banner_lbl.add_theme_color_override("font_color", Color(0.76, 1.0, 0.84))
+	_lan_ip_banner.add_child(_lan_ip_banner_lbl)
+	fvb.add_child(_lan_ip_banner)
+
+	# Room name
 	room_name_input = LineEdit.new()
 	room_name_input.name = "MPRoomNameInput"
-	room_name_input.placeholder_text = Loc.rf("Название комнаты (например: Rixof Drift)")
+	_lph(room_name_input, "Room name (e.g. Rixof Drift)", "Название комнаты (например: Rixof Drift)")
 	room_name_input.text = "Rixof Room"
 	room_name_input.max_length = 40
 	room_name_input.custom_minimum_size = Vector2(0, 44)
-	_style_input(room_name_input, 9)
-	fvb.add_child(_make_form_row(Loc.rf("НАЗВАНИЕ КОМНАТЫ"), room_name_input))
+	RixofUI.style_input(room_name_input)
+	fvb.add_child(_make_form_row_loc("ROOM NAME", "НАЗВАНИЕ КОМНАТЫ", room_name_input))
 
-	# Custom stylized Map Selector Card Grid (replaces Godot OptionButton!)
+	# Visual Map Selector Grid (16:9 Map Covers — comfortable on phones & PC!)
 	map_cards_grid = GridContainer.new()
 	map_cards_grid.name = "MPMapCardsGrid"
-	map_cards_grid.columns = 2
-	map_cards_grid.add_theme_constant_override("h_separation", 10)
-	map_cards_grid.add_theme_constant_override("v_separation", 10)
-	fvb.add_child(_make_form_row(Loc.rf("ВЫБОР КАРТЫ"), map_cards_grid))
+	map_cards_grid.columns = 3
+	map_cards_grid.add_theme_constant_override("h_separation", 12)
+	map_cards_grid.add_theme_constant_override("v_separation", 12)
+	fvb.add_child(_make_form_row_loc("SELECT MAP", "ВЫБОР КАРТЫ", map_cards_grid))
 
-	# Custom segmented Max Players pill selector (2..5, replaces Godot OptionButton!)
+	# Visual Spawn Point Selector Grid (3D Spawn Point Covers for the chosen map!)
+	spawn_cards_section = VBoxContainer.new()
+	spawn_cards_section.add_theme_constant_override("separation", 6)
+	var sp_hdr := Label.new()
+	_lt(sp_hdr, "SPAWN POINT", "ТОЧКА СПАВНА")
+	sp_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
+	sp_hdr.add_theme_font_size_override("font_size", 12)
+	sp_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	spawn_cards_section.add_child(sp_hdr)
+
+	spawn_cards_grid = GridContainer.new()
+	spawn_cards_grid.name = "MPSpawnCardsGrid"
+	spawn_cards_grid.columns = 3
+	spawn_cards_grid.add_theme_constant_override("h_separation", 10)
+	spawn_cards_grid.add_theme_constant_override("v_separation", 10)
+	spawn_cards_section.add_child(spawn_cards_grid)
+	fvb.add_child(spawn_cards_section)
+
+	# Segmented Max Players selector (2..5)
 	var max_hb := HBoxContainer.new()
 	max_hb.name = "MPMaxPlayersBar"
 	max_hb.add_theme_constant_override("separation", 8)
 	for n in [2, 3, 4, 5]:
 		var pb := Button.new()
 		pb.name = "BtnMPMax_%d" % n
-		pb.text = Loc.rf("%d ИГР.") % n
+		_lt(pb, "%d PLR" % n, "%d ИГР." % n)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.custom_minimum_size = Vector2(0, 42)
+		pb.add_theme_font_override("font", RixofUI.ui_bold_font())
 		pb.add_theme_font_size_override("font_size", 14)
 		pb.pressed.connect(_select_max_players.bind(n))
 		max_hb.add_child(pb)
 		_player_cnt_btns[n] = pb
 	_select_max_players(5)
-	fvb.add_child(_make_form_row(Loc.rf("МАКС. ИГРОКОВ"), max_hb))
+	fvb.add_child(_make_form_row_loc("MAX PLAYERS", "МАКС. ИГРОКОВ", max_hb))
 
-	# Password (styled LineEdit)
+	# Password
 	room_pass_input = LineEdit.new()
 	room_pass_input.name = "MPRoomPassInput"
-	room_pass_input.placeholder_text = Loc.rf("Необязательно — оставьте пустым для открытой комнаты")
+	_lph(room_pass_input, "Optional — leave empty for an open room", "Необязательно — оставьте пустым для открытой комнаты")
 	room_pass_input.secret = true
 	room_pass_input.max_length = 32
 	room_pass_input.custom_minimum_size = Vector2(0, 44)
-	_style_input(room_pass_input, 9)
-	fvb.add_child(_make_form_row(Loc.rf("ПАРОЛЬ КОМНАТЫ"), room_pass_input))
+	RixofUI.style_input(room_pass_input)
+	fvb.add_child(_make_form_row_loc("ROOM PASSWORD", "ПАРОЛЬ КОМНАТЫ", room_pass_input))
 
-	# Custom styled Pill Toggle Cards (replaces stock Godot CheckButton!)
+	# Styled Toggle Cards
 	var toggles_grid := GridContainer.new()
 	toggles_grid.columns = 2
 	toggles_grid.add_theme_constant_override("h_separation", 12)
 	toggles_grid.add_theme_constant_override("v_separation", 10)
 	fvb.add_child(toggles_grid)
 
-	var priv_res := _make_styled_toggle_card(Loc.rf("ПРИВАТНАЯ КОМНАТА"), Loc.rf("Скрыта из списка, вход только по коду"), private_room_on, func():
-		private_room_on = not private_room_on
-		_refresh_toggle_visual(btn_toggle_private, private_room_on)
+	var priv_res := _make_styled_toggle_card(
+		Loc.t("PRIVATE ROOM", "ПРИВАТНАЯ КОМНАТА"),
+		Loc.t("Hidden from list, join by code / IP only", "Скрыта из списка, вход только по коду / IP"),
+		private_room_on,
+		func():
+			private_room_on = not private_room_on
+			_refresh_toggle_visual(btn_toggle_private, private_room_on)
 	)
 	btn_toggle_private = priv_res["btn"]
 	btn_toggle_private.name = "BtnMPTogglePrivate"
 	toggles_grid.add_child(priv_res["card"])
 
-	var zip_res := _make_styled_toggle_card(Loc.rf("ЛОКАЛЬНЫЕ ZIP-МОДЫ"), Loc.rf("У других игроков прокси или свой архив"), allow_local_mods_on, func():
-		allow_local_mods_on = not allow_local_mods_on
-		_refresh_toggle_visual(btn_toggle_local_mods, allow_local_mods_on)
+	var zip_res := _make_styled_toggle_card(
+		Loc.t("LOCAL ZIP MODS", "ЛОКАЛЬНЫЕ ZIP-МОДЫ"),
+		Loc.t("Other players see proxy or own archive", "У других игроков прокси или свой архив"),
+		allow_local_mods_on,
+		func():
+			allow_local_mods_on = not allow_local_mods_on
+			_refresh_toggle_visual(btn_toggle_local_mods, allow_local_mods_on)
 	)
 	btn_toggle_local_mods = zip_res["btn"]
 	btn_toggle_local_mods.name = "BtnMPToggleLocalMods"
 	toggles_grid.add_child(zip_res["card"])
 
-	var hint := Label.new()
-	hint.text = Loc.rf("Моды из Rixof Mod Hub синхронизируются автоматически в фоне. При выходе хоста права автоматически передаются следующему игроку.")
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", COL_MUTED)
-	fvb.add_child(hint)
-
 	btn_create_go = Button.new()
 	btn_create_go.name = "BtnMPCreateGo"
-	btn_create_go.text = Loc.rf("СОЗДАТЬ И ВОЙТИ")
-	btn_create_go.custom_minimum_size = Vector2(240, 48)
+	btn_create_go.text = Loc.t("CREATE & ENTER", "СОЗДАТЬ И ВОЙТИ")
+	btn_create_go.custom_minimum_size = Vector2(260, 50)
+	btn_create_go.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_create_go.add_theme_font_size_override("font_size", 16)
-	_style_btn(btn_create_go, COL_ACCENT, COL_ACCENT_H, 10)
+	RixofUI.style_accent_button(btn_create_go, 14, 20, 10)
 	btn_create_go.pressed.connect(_on_create_submit)
 	fvb.add_child(btn_create_go)
 
-	# Modals (Welcome Nickname + Password)
+	# ------------------------------------------------------------------
+	# Tab 3: Wi-Fi / LAN Direct Connect & Auto-Discovery
+	# ------------------------------------------------------------------
+	lan_view = ScrollContainer.new()
+	lan_view.visible = false
+	lan_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lan_view.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(lan_view)
+
+	var lan_vb := VBoxContainer.new()
+	lan_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_vb.add_theme_constant_override("separation", 14)
+	lan_view.add_child(lan_vb)
+
+	# Direct IP connection card
+	var ip_card := PanelContainer.new()
+	ip_card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 16, 18, 18, 16, 16))
+	lan_vb.add_child(ip_card)
+
+	var ip_vb := VBoxContainer.new()
+	ip_vb.add_theme_constant_override("separation", 10)
+	ip_card.add_child(ip_vb)
+
+	var ip_hdr := Label.new()
+	_lt(ip_hdr, "DIRECT WI-FI / LAN CONNECTION (BYPASSES SERVERS)", "ПРЯМОЕ ПОДКЛЮЧЕНИЕ ПО WI-FI / LAN (В ОБХОД СЕРВЕРОВ)")
+	ip_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
+	ip_hdr.add_theme_font_size_override("font_size", 14)
+	ip_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	ip_vb.add_child(ip_hdr)
+
+	var ip_sub := Label.new()
+	_lt(ip_sub,
+		"Connect directly over the same Wi-Fi router or hotspot with ~1–5 ms latency. Enter the host IP shown on their screen.",
+		"Играйте напрямую по одному Wi-Fi роутеру или точке доступа с пингом ~1–5 мс. Введите IP-адрес хоста или выберите найденную комнату ниже."
+	)
+	ip_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ip_sub.add_theme_font_size_override("font_size", 13)
+	ip_sub.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	ip_vb.add_child(ip_sub)
+
+	var ip_row := HBoxContainer.new()
+	ip_row.add_theme_constant_override("separation", 10)
+	ip_vb.add_child(ip_row)
+
+	lan_ip_input = LineEdit.new()
+	lan_ip_input.name = "MPLANIPInput"
+	_lph(lan_ip_input, "Host IP (e.g. 192.168.1.42)", "IP хоста (например: 192.168.1.42)")
+	lan_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_ip_input.custom_minimum_size = Vector2(0, 44)
+	RixofUI.style_input(lan_ip_input)
+	ip_row.add_child(lan_ip_input)
+
+	lan_pass_input = LineEdit.new()
+	lan_pass_input.name = "MPLANPassInput"
+	_lph(lan_pass_input, "Password (opt.)", "Пароль")
+	lan_pass_input.secret = true
+	lan_pass_input.custom_minimum_size = Vector2(180, 44)
+	RixofUI.style_input(lan_pass_input)
+	ip_row.add_child(lan_pass_input)
+
+	btn_lan_connect = Button.new()
+	btn_lan_connect.name = "BtnMPLANConnect"
+	_lt(btn_lan_connect, "CONNECT", "ПОДКЛЮЧИТЬСЯ")
+	btn_lan_connect.custom_minimum_size = Vector2(160, 44)
+	btn_lan_connect.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_lan_connect.add_theme_font_size_override("font_size", 14)
+	RixofUI.style_accent_button(btn_lan_connect, 12, 16, 8)
+	btn_lan_connect.pressed.connect(func():
+		if not _ensure_valid_nick_before_action():
+			return
+		_hide_error()
+		mp_client.join_lan_room(lan_ip_input.text, lan_pass_input.text)
+	)
+	ip_row.add_child(btn_lan_connect)
+
+	var host_row := HBoxContainer.new()
+	host_row.add_theme_constant_override("separation", 12)
+	ip_vb.add_child(host_row)
+
+	lan_my_ip_lbl = Label.new()
+	lan_my_ip_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_my_ip_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	lan_my_ip_lbl.add_theme_font_size_override("font_size", 13)
+	lan_my_ip_lbl.add_theme_color_override("font_color", COL_OK)
+	host_row.add_child(lan_my_ip_lbl)
+
+	var btn_host_lan := Button.new()
+	btn_host_lan.name = "BtnMPQuickHostLAN"
+	_lt(btn_host_lan, "HOST LOCAL ROOM (WI-FI)", "СОЗДАТЬ ЛОКАЛЬНУЮ КОМНАТУ")
+	btn_host_lan.custom_minimum_size = Vector2(230, 40)
+	btn_host_lan.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_host_lan.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(btn_host_lan, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 14, 6, false)
+	btn_host_lan.pressed.connect(func():
+		_set_create_lan_mode(true)
+		switch_tab("create")
+	)
+	host_row.add_child(btn_host_lan)
+
+	var lan_list_hdr := Label.new()
+	_lt(lan_list_hdr, "DISCOVERED ROOMS IN YOUR WI-FI NETWORK", "НАЙДЕННЫЕ КОМНАТЫ В ВАШЕЙ СЕТИ WI-FI")
+	lan_list_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
+	lan_list_hdr.add_theme_font_size_override("font_size", 12)
+	lan_list_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	lan_vb.add_child(lan_list_hdr)
+
+	lan_rooms_vbox = VBoxContainer.new()
+	lan_rooms_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_rooms_vbox.add_theme_constant_override("separation", 10)
+	lan_vb.add_child(lan_rooms_vbox)
+
+	lan_empty_lbl = Label.new()
+	_lt(lan_empty_lbl,
+		"Scanning local Wi-Fi network (UDP 41289)...\nRooms hosted on another PC or phone on the same Wi-Fi will appear here automatically.",
+		"Поиск комнат в локальной сети Wi-Fi...\nКомнаты, созданные на другом ПК или телефоне в том же Wi-Fi, появятся здесь автоматически."
+	)
+	lan_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lan_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lan_empty_lbl.add_theme_font_size_override("font_size", 14)
+	lan_empty_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	lan_rooms_vbox.add_child(lan_empty_lbl)
+
+	# Modals + Instant Connecting Overlay
 	_build_password_modal()
 	_build_nickname_modal()
+	_build_connecting_overlay()
+	_set_create_lan_mode(false)
+	_refresh_lan_ip_labels()
 	_rebuild_map_cards()
+
+func _refresh_lan_ip_labels() -> void:
+	var ip: String = LAN_SERVER_SCRIPT.get_primary_lan_ip()
+	var addr := "%s:%d" % [ip, LAN_SERVER_SCRIPT.DEFAULT_PORT]
+	if lan_my_ip_lbl != null:
+		lan_my_ip_lbl.text = Loc.t("Your Wi-Fi IP: %s", "Ваш Wi-Fi IP: %s") % addr
+	if _lan_ip_banner_lbl != null:
+		_lan_ip_banner_lbl.text = Loc.t(
+			"Local Wi-Fi Host — friends on the same Wi-Fi will see this room automatically or can connect to %s",
+			"Локальный Wi-Fi хост — друзья в том же Wi-Fi увидят комнату автоматически или смогут зайти по адресу %s"
+		) % addr
+
+func _set_create_lan_mode(enabled: bool) -> void:
+	create_lan_mode = enabled
+	if _mode_btn_net != null:
+		if not enabled:
+			RixofUI.style_accent_button(_mode_btn_net, 12, 14, 8)
+		else:
+			RixofUI.style_button(_mode_btn_net, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
+	if _mode_btn_lan != null:
+		if enabled:
+			RixofUI.style_accent_button(_mode_btn_lan, 12, 14, 8)
+		else:
+			RixofUI.style_button(_mode_btn_lan, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
+	if _lan_ip_banner != null:
+		_lan_ip_banner.visible = enabled
+	if btn_create_go != null:
+		btn_create_go.text = Loc.t("START WI-FI ROOM", "ЗАПУСТИТЬ WI-FI КОМНАТУ") if enabled else Loc.t("CREATE & ENTER", "СОЗДАТЬ И ВОЙТИ")
+
+func _make_form_row_loc(en_txt: String, ru_txt: String, ctrl: Control) -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	var lbl := Label.new()
+	_lt(lbl, en_txt, ru_txt)
+	lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	vb.add_child(lbl)
+	vb.add_child(ctrl)
+	return vb
 
 func _make_form_row(label_txt: String, ctrl: Control) -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	var lbl := Label.new()
 	lbl.text = label_txt
+	lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", COL_MUTED)
+	lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	vb.add_child(lbl)
 	vb.add_child(ctrl)
 	return vb
@@ -776,7 +1130,7 @@ func _make_form_row(label_txt: String, ctrl: Control) -> VBoxContainer:
 func _make_styled_toggle_card(title: String, subtitle: String, initial_on: bool, on_toggle: Callable) -> Dictionary:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_panel_style(card, COL_CARD_SUB, COL_BORDER, 10, 12, 10, 1)
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.94), 12, 14, 14, 10, 10))
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 10)
@@ -789,20 +1143,22 @@ func _make_styled_toggle_card(title: String, subtitle: String, initial_on: bool,
 
 	var tlbl := Label.new()
 	tlbl.text = title
+	tlbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	tlbl.add_theme_font_size_override("font_size", 13)
-	tlbl.add_theme_color_override("font_color", COL_TEXT)
+	tlbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	tvb.add_child(tlbl)
 
 	var slbl := Label.new()
 	slbl.text = subtitle
 	slbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	slbl.add_theme_font_size_override("font_size", 11)
-	slbl.add_theme_color_override("font_color", COL_MUTED)
+	slbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	tvb.add_child(slbl)
 
 	var btn := Button.new()
 	btn.custom_minimum_size = Vector2(78, 36)
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn.add_theme_font_size_override("font_size", 13)
 	btn.pressed.connect(on_toggle)
 	_refresh_toggle_visual(btn, initial_on)
@@ -812,61 +1168,250 @@ func _make_styled_toggle_card(title: String, subtitle: String, initial_on: bool,
 func _refresh_toggle_visual(btn: Button, is_on: bool) -> void:
 	if btn == null:
 		return
-	btn.text = Loc.rf("ВКЛ") if is_on else Loc.rf("ВЫКЛ")
-	_style_btn(btn, COL_OK if is_on else COL_NEUTRAL, COL_OK.lightened(0.1) if is_on else COL_NEUTRAL_H, 8, 10, 5)
+	btn.text = Loc.t("ON", "ВКЛ") if is_on else Loc.t("OFF", "ВЫКЛ")
+	if is_on:
+		RixofUI.style_button(btn, COL_OK, COL_OK.lightened(0.10), 10, 10, 5, false)
+	else:
+		RixofUI.style_button(btn, RixofUI.graphite(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 10, 5, false)
 
 func _select_max_players(n: int) -> void:
 	selected_max_players = clampi(n, 2, 5)
 	for k in _player_cnt_btns.keys():
 		var b: Button = _player_cnt_btns[k]
-		var act := (int(k) == selected_max_players)
-		_style_btn(b, COL_ACCENT if act else COL_NEUTRAL, COL_ACCENT_H if act else COL_NEUTRAL_H, 8)
+		if int(k) == selected_max_players:
+			RixofUI.style_accent_button(b, 10, 10, 6)
+		else:
+			RixofUI.style_button(b, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 10, 6, false)
+
+func _create_visual_picker_card(title: String, subtitle: String, preview_path: String, badge_txt: String, on_click: Callable) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(0, 162)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.96), 14, 8, 8, 8, 8))
+
+	var btn := Button.new()
+	btn.flat = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.pressed.connect(on_click)
+	card.add_child(btn)
+
+	var vb := VBoxContainer.new()
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_theme_constant_override("separation", 6)
+	card.add_child(vb)
+
+	var img_wrap := PanelContainer.new()
+	img_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	img_wrap.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	img_wrap.custom_minimum_size = Vector2(0, 102)
+	img_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	img_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
+	vb.add_child(img_wrap)
+
+	var tex_rect := TextureRect.new()
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var tex := _load_tex(preview_path)
+	if tex != null:
+		tex_rect.texture = tex
+	img_wrap.add_child(tex_rect)
+
+	var ov := MarginContainer.new()
+	ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.add_theme_constant_override("margin_left", 6)
+	ov.add_theme_constant_override("margin_right", 6)
+	ov.add_theme_constant_override("margin_top", 6)
+	img_wrap.add_child(ov)
+
+	var brow := HBoxContainer.new()
+	brow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	ov.add_child(brow)
+
+	if not badge_txt.is_empty():
+		brow.add_child(_make_badge_pill(badge_txt, RixofUI.graphite(0.86), RixofUI.accent_text()))
+
+	var flx := Control.new()
+	flx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brow.add_child(flx)
+
+	var sel_pill := _make_badge_pill("✓", RixofUI.COL_ACCENT, RixofUI.COL_TEXT_DARK)
+	sel_pill.visible = false
+	brow.add_child(sel_pill)
+	card.set_meta("selected_badge", sel_pill)
+
+	var tlbl := Label.new()
+	tlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tlbl.text = title
+	tlbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tlbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	tlbl.add_theme_font_size_override("font_size", 14)
+	tlbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	vb.add_child(tlbl)
+
+	if not subtitle.is_empty():
+		var slbl := Label.new()
+		slbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slbl.text = subtitle
+		slbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		slbl.add_theme_font_size_override("font_size", 11)
+		slbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+		vb.add_child(slbl)
+	return card
 
 func _rebuild_map_cards() -> void:
 	if map_cards_grid == null:
 		return
 	for ch in map_cards_grid.get_children():
 		ch.queue_free()
-	_map_card_btns.clear()
+	_map_card_panels.clear()
 	if terrains.is_empty():
 		return
 	selected_map_idx = clampi(selected_map_idx, 0, terrains.size() - 1)
 	for i in range(terrains.size()):
 		var t: Dictionary = terrains[i]
-		var mname := str(t.get("name", t.get("id", "Map")))
-		var b := Button.new()
-		b.name = "BtnMPMap_%d" % i
-		b.text = mname
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 46)
-		b.add_theme_font_size_override("font_size", 14)
-		b.pressed.connect(_select_map_idx.bind(i))
-		map_cards_grid.add_child(b)
-		_map_card_btns.append(b)
+		var mname := _terrain_title(t)
+		var sp_cnt := (t.get("spawn_points", []) as Array).size()
+		var badge := ("%d %s" % [sp_cnt, Loc.ru_plural(sp_cnt, "ТОЧКА", "ТОЧКИ", "ТОЧЕК")] if Loc.is_ru() else "%d SPAWNS" % sp_cnt) if sp_cnt > 1 else ""
+		var ws_arr: Array = t.get("world_size", [512, 1, 512])
+		var sub := "%d×%d %s" % [int(ws_arr[0]), int(ws_arr[2]), Loc.t("m", "м")]
+		var card := _create_visual_picker_card(mname, sub, str(t.get("preview", "")), badge, _select_map_idx.bind(i))
+		card.name = "MPMapCard_%d" % i
+		map_cards_grid.add_child(card)
+		_map_card_panels.append(card)
 	_select_map_idx(selected_map_idx)
 
 func _select_map_idx(idx: int) -> void:
 	if terrains.is_empty():
 		return
 	selected_map_idx = clampi(idx, 0, terrains.size() - 1)
-	for i in range(_map_card_btns.size()):
-		var b := _map_card_btns[i]
+	for i in range(_map_card_panels.size()):
+		var card := _map_card_panels[i]
 		var act := (i == selected_map_idx)
-		_style_btn(b, COL_ACCENT if act else COL_CARD_SUB, COL_ACCENT_H if act else COL_NEUTRAL_H, 9, 12, 8)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.accent(0.24) if act else RixofUI.asphalt(0.96), 14, 8, 8, 8, 8))
+		var sb: Control = card.get_meta("selected_badge", null)
+		if sb != null:
+			sb.visible = act
+	_rebuild_spawn_cards()
+
+func _rebuild_spawn_cards() -> void:
+	if spawn_cards_grid == null or terrains.is_empty():
+		return
+	for ch in spawn_cards_grid.get_children():
+		ch.queue_free()
+	_spawn_card_panels.clear()
+	var t: Dictionary = terrains[clampi(selected_map_idx, 0, terrains.size() - 1)]
+	var sps: Array = t.get("spawn_points", [])
+	if spawn_cards_section != null:
+		spawn_cards_section.visible = not sps.is_empty()
+	if sps.is_empty():
+		selected_spawn_idx = 0
+		return
+	selected_spawn_idx = 0
+	for si in range(sps.size()):
+		if bool((sps[si] as Dictionary).get("default", false)):
+			selected_spawn_idx = si
+			break
+	for si in range(sps.size()):
+		var sp: Dictionary = sps[si]
+		var sname := _spawn_title(sp)
+		var sdesc := str(sp.get("description_ru", "") if Loc.is_ru() else sp.get("description", "")).strip_edges()
+		var badge := Loc.t("★ DEFAULT", "★ СТАРТ") if bool(sp.get("default", false)) else ""
+		var card := _create_visual_picker_card(sname, sdesc, str(sp.get("preview", t.get("preview", ""))), badge, _select_spawn_idx.bind(si))
+		card.custom_minimum_size = Vector2(0, 146)
+		card.name = "MPSpawnCard_%d" % si
+		spawn_cards_grid.add_child(card)
+		_spawn_card_panels.append(card)
+	_select_spawn_idx(selected_spawn_idx)
+
+func _select_spawn_idx(idx: int) -> void:
+	selected_spawn_idx = clampi(idx, 0, max(0, _spawn_card_panels.size() - 1))
+	for i in range(_spawn_card_panels.size()):
+		var card := _spawn_card_panels[i]
+		var act := (i == selected_spawn_idx)
+		card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.accent(0.24) if act else RixofUI.asphalt(0.96), 14, 8, 8, 8, 8))
+		var sb: Control = card.get_meta("selected_badge", null)
+		if sb != null:
+			sb.visible = act
+
+func _build_connecting_overlay() -> void:
+	_conn_backdrop = ColorRect.new()
+	_conn_backdrop.name = "MPConnectingOverlay"
+	_conn_backdrop.visible = false
+	_conn_backdrop.color = Color(0.03, 0.04, 0.06, 0.78)
+	_conn_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_conn_backdrop)
+
+	var card := PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -220.0; card.offset_right = 220.0
+	card.offset_top = -90.0; card.offset_bottom = 90.0
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 18, 24, 24, 20, 20))
+	_conn_backdrop.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 14)
+	card.add_child(vb)
+
+	var title := Label.new()
+	title.text = Loc.t("MULTIPLAYER", "МУЛЬТИПЛЕЕР")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", RixofUI.ui_bold_font())
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", RixofUI.accent_text())
+	vb.add_child(title)
+
+	_conn_msg_lbl = Label.new()
+	_conn_msg_lbl.text = Loc.t("Connecting...", "Подключение...")
+	_conn_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_conn_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_conn_msg_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	_conn_msg_lbl.add_theme_font_size_override("font_size", 16)
+	_conn_msg_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	vb.add_child(_conn_msg_lbl)
+
+	var btn_cancel := Button.new()
+	btn_cancel.text = Loc.t("CANCEL", "ОТМЕНА")
+	btn_cancel.custom_minimum_size = Vector2(140, 40)
+	btn_cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn_cancel.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_cancel.add_theme_font_size_override("font_size", 13)
+	RixofUI.style_button(btn_cancel, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 14, 6, false)
+	btn_cancel.pressed.connect(func():
+		if mp_client != null:
+			mp_client.cancel_connecting()
+	)
+	vb.add_child(btn_cancel)
+
+func _on_connecting_state_changed(connecting: bool, message: String) -> void:
+	if _conn_backdrop == null:
+		return
+	_conn_backdrop.visible = connecting
+	if connecting:
+		_conn_base_msg = message if not message.is_empty() else Loc.t("Connecting...", "Подключение...")
+		_conn_dots_accum = 0.0
+		if _conn_msg_lbl != null:
+			_conn_msg_lbl.text = _conn_base_msg
 
 func _build_nickname_modal() -> void:
 	_nick_backdrop = ColorRect.new()
 	_nick_backdrop.name = "MPNicknameModal"
 	_nick_backdrop.visible = false
-	_nick_backdrop.color = Color(0.0, 0.0, 0.0, 0.72)
+	_nick_backdrop.color = Color(0.0, 0.0, 0.0, 0.74)
 	_nick_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_nick_backdrop)
 
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -230.0; card.offset_right = 230.0
-	card.offset_top = -132.0; card.offset_bottom = 132.0
-	_apply_panel_style(card, COL_CARD, COL_BORDER, 14, 22, 18, 1)
+	card.offset_left = -236.0; card.offset_right = 236.0
+	card.offset_top = -138.0; card.offset_bottom = 138.0
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 18, 24, 24, 20, 20))
 	_nick_backdrop.add_child(card)
 
 	var vb := VBoxContainer.new()
@@ -874,16 +1419,17 @@ func _build_nickname_modal() -> void:
 	card.add_child(vb)
 
 	var title := Label.new()
-	title.text = Loc.rf("ВАШ НИКНЕЙМ В МУЛЬТИПЛЕЕРЕ")
+	title.text = Loc.t("YOUR MULTIPLAYER NICKNAME", "ВАШ НИКНЕЙМ В МУЛЬТИПЛЕЕРЕ")
+	title.add_theme_font_override("font", RixofUI.ui_bold_font())
 	title.add_theme_font_size_override("font_size", 17)
-	title.add_theme_color_override("font_color", COL_TEXT)
+	title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	vb.add_child(title)
 
 	var sub := Label.new()
-	sub.text = Loc.rf("От 3 до 10 символов. Только буквы и цифры — без пробелов и спецсимволов.")
+	sub.text = Loc.t("3 to 10 characters. Letters and digits only.", "От 3 до 10 символов. Только буквы и цифры — без пробелов и спецсимволов.")
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", COL_MUTED)
+	sub.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	vb.add_child(sub)
 
 	var in_hb := HBoxContainer.new()
@@ -892,21 +1438,22 @@ func _build_nickname_modal() -> void:
 
 	_nick_modal_input = LineEdit.new()
 	_nick_modal_input.name = "MPNickModalInput"
-	_nick_modal_input.placeholder_text = Loc.rf("Например: Racer77")
+	_nick_modal_input.placeholder_text = Loc.t("e.g. Racer77", "Например: Racer77")
 	_nick_modal_input.max_length = MultiplayerClient.NICK_MAX_LEN
 	_nick_modal_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_nick_modal_input.custom_minimum_size = Vector2(0, 44)
-	_style_input(_nick_modal_input, 9)
+	RixofUI.style_input(_nick_modal_input)
 	_nick_modal_input.text_changed.connect(_on_modal_nick_changed)
 	_nick_modal_input.text_submitted.connect(func(_t: String): _confirm_nickname_modal())
 	in_hb.add_child(_nick_modal_input)
 
 	_nick_modal_count = Label.new()
 	_nick_modal_count.text = "0/10"
-	_nick_modal_count.custom_minimum_size = Vector2(44, 0)
+	_nick_modal_count.custom_minimum_size = Vector2(46, 0)
 	_nick_modal_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_nick_modal_count.add_theme_font_override("font", RixofUI.mono_bold_font())
 	_nick_modal_count.add_theme_font_size_override("font_size", 13)
-	_nick_modal_count.add_theme_color_override("font_color", COL_MUTED)
+	_nick_modal_count.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	in_hb.add_child(_nick_modal_count)
 
 	_nick_modal_err = Label.new()
@@ -922,9 +1469,9 @@ func _build_nickname_modal() -> void:
 	vb.add_child(hb)
 
 	var btn_back := Button.new()
-	btn_back.text = Loc.rf("НАЗАД")
-	btn_back.custom_minimum_size = Vector2(104, 40)
-	_style_btn(btn_back, COL_NEUTRAL, COL_NEUTRAL_H, 8)
+	btn_back.text = Loc.t("BACK", "НАЗАД")
+	btn_back.custom_minimum_size = Vector2(104, 42)
+	RixofUI.style_button(btn_back, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 14, 6, false)
 	btn_back.pressed.connect(func():
 		_nick_backdrop.visible = false
 		if not nickname_configured:
@@ -934,9 +1481,9 @@ func _build_nickname_modal() -> void:
 
 	_nick_modal_ok = Button.new()
 	_nick_modal_ok.name = "BtnMPNickConfirm"
-	_nick_modal_ok.text = Loc.rf("ПРОДОЛЖИТЬ")
-	_nick_modal_ok.custom_minimum_size = Vector2(142, 40)
-	_style_btn(_nick_modal_ok, COL_ACCENT, COL_ACCENT_H, 8)
+	_nick_modal_ok.text = Loc.t("CONTINUE", "ПРОДОЛЖИТЬ")
+	_nick_modal_ok.custom_minimum_size = Vector2(146, 42)
+	RixofUI.style_accent_button(_nick_modal_ok, 10, 14, 6)
 	_nick_modal_ok.pressed.connect(_confirm_nickname_modal)
 	hb.add_child(_nick_modal_ok)
 
@@ -971,7 +1518,7 @@ func _refresh_modal_nick_state() -> void:
 	_nick_modal_count.text = "%d/%d" % [txt.length(), MultiplayerClient.NICK_MAX_LEN]
 	var v := MultiplayerClient.validate_nickname(txt)
 	_nick_modal_ok.disabled = not bool(v["ok"])
-	_nick_modal_count.add_theme_color_override("font_color", COL_OK if bool(v["ok"]) else COL_MUTED)
+	_nick_modal_count.add_theme_color_override("font_color", COL_OK if bool(v["ok"]) else RixofUI.COL_TEXT_MUTED)
 
 func _confirm_nickname_modal() -> void:
 	var v := MultiplayerClient.validate_nickname(_nick_modal_input.text)
@@ -1014,7 +1561,7 @@ func _update_toolbar_nick_hint() -> void:
 	var l := nick_input.text.length()
 	var ok := bool(MultiplayerClient.validate_nickname(nick_input.text)["ok"])
 	nick_hint_lbl.text = "%d/10" % l if ok else Loc.rf("%d/10 (мин. 3)") % l
-	nick_hint_lbl.add_theme_color_override("font_color", COL_OK if ok else COL_WARN)
+	nick_hint_lbl.add_theme_color_override("font_color", COL_OK if ok else RixofUI.accent_text())
 
 func _ensure_valid_nick_before_action() -> bool:
 	if mp_client == null:
@@ -1032,32 +1579,33 @@ func _ensure_valid_nick_before_action() -> bool:
 func _build_password_modal() -> void:
 	_pw_backdrop = ColorRect.new()
 	_pw_backdrop.visible = false
-	_pw_backdrop.color = Color(0.0, 0.0, 0.0, 0.68)
+	_pw_backdrop.color = Color(0.0, 0.0, 0.0, 0.72)
 	_pw_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_pw_backdrop)
 
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.offset_left = -210.0; card.offset_right = 210.0
-	card.offset_top = -105.0; card.offset_bottom = 105.0
-	_apply_panel_style(card, COL_CARD, COL_BORDER, 14, 18, 16, 1)
+	card.offset_left = -216.0; card.offset_right = 216.0
+	card.offset_top = -108.0; card.offset_bottom = 108.0
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.98), 18, 22, 22, 18, 18))
 	_pw_backdrop.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 12)
 	card.add_child(vb)
 
 	_pw_title_lbl = Label.new()
-	_pw_title_lbl.text = Loc.rf("ПАРОЛЬ КОМНАТЫ")
+	_pw_title_lbl.text = Loc.t("ROOM PASSWORD", "ПАРОЛЬ КОМНАТЫ")
+	_pw_title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
 	_pw_title_lbl.add_theme_font_size_override("font_size", 17)
-	_pw_title_lbl.add_theme_color_override("font_color", COL_TEXT)
+	_pw_title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	vb.add_child(_pw_title_lbl)
 
 	_pw_input = LineEdit.new()
-	_pw_input.placeholder_text = Loc.rf("Введите пароль")
+	_pw_input.placeholder_text = Loc.t("Enter password", "Введите пароль")
 	_pw_input.secret = true
-	_pw_input.custom_minimum_size = Vector2(0, 42)
-	_style_input(_pw_input, 9)
+	_pw_input.custom_minimum_size = Vector2(0, 44)
+	RixofUI.style_input(_pw_input)
 	vb.add_child(_pw_input)
 
 	var hb := HBoxContainer.new()
@@ -1066,20 +1614,23 @@ func _build_password_modal() -> void:
 	vb.add_child(hb)
 
 	var btn_cancel := Button.new()
-	btn_cancel.text = Loc.rf("ОТМЕНА")
-	btn_cancel.custom_minimum_size = Vector2(100, 38)
-	_style_btn(btn_cancel, COL_NEUTRAL, COL_NEUTRAL_H, 8)
+	btn_cancel.text = Loc.t("CANCEL", "ОТМЕНА")
+	btn_cancel.custom_minimum_size = Vector2(104, 40)
+	RixofUI.style_button(btn_cancel, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 10, 12, 6, false)
 	btn_cancel.pressed.connect(func(): _pw_backdrop.visible = false)
 	hb.add_child(btn_cancel)
 
 	var btn_ok := Button.new()
-	btn_ok.text = Loc.rf("ВОЙТИ")
-	btn_ok.custom_minimum_size = Vector2(100, 38)
-	_style_btn(btn_ok, COL_ACCENT, COL_ACCENT_H, 8)
+	btn_ok.text = Loc.t("JOIN", "ВОЙТИ")
+	btn_ok.custom_minimum_size = Vector2(104, 40)
+	RixofUI.style_accent_button(btn_ok, 10, 12, 6)
 	btn_ok.pressed.connect(func():
 		_pw_backdrop.visible = false
 		if _ensure_valid_nick_before_action():
-			mp_client.join_room(_pw_target_code, _pw_input.text)
+			if not _pw_target_lan_addr.is_empty():
+				mp_client.join_lan_room(_pw_target_lan_addr, _pw_input.text)
+			else:
+				mp_client.join_room(_pw_target_code, _pw_input.text)
 	)
 	hb.add_child(btn_ok)
 
@@ -1087,29 +1638,48 @@ func switch_tab(tab_key: String) -> void:
 	current_tab = tab_key
 	for k in tab_buttons.keys():
 		var b: Button = tab_buttons[k]
-		_style_btn(b, COL_ACCENT if k == tab_key else COL_NEUTRAL, COL_ACCENT_H if k == tab_key else COL_NEUTRAL_H, 9)
+		if k == tab_key:
+			RixofUI.style_accent_button(b, 12, 14, 8)
+		else:
+			RixofUI.style_button(b, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 12, 14, 8, false)
 	rooms_view.visible = (tab_key == "rooms")
 	create_view.visible = (tab_key == "create")
+	if lan_view != null:
+		lan_view.visible = (tab_key == "lan")
 	if tab_key == "rooms" and mp_client != null:
 		mp_client.fetch_rooms()
+	elif tab_key == "lan":
+		_refresh_lan_ip_labels()
+		_rebuild_lan_tab_rooms()
 
 func _on_create_submit() -> void:
 	if not _ensure_valid_nick_before_action():
 		return
 	_hide_error()
-	var map_id := "nlabs_cm05"
-	var map_name := "N-Labs 0.5"
+	var map_id := "rixof_proving_grounds"
+	var map_name := "Rixof Proving Grounds"
+	var spawn_id := ""
+	var spawn_name := ""
 	if selected_map_idx >= 0 and selected_map_idx < terrains.size():
-		map_id = str(terrains[selected_map_idx].get("id", map_id))
-		map_name = str(terrains[selected_map_idx].get("name", map_name))
+		var t: Dictionary = terrains[selected_map_idx]
+		map_id = str(t.get("id", map_id))
+		map_name = _terrain_title(t)
+		var sps: Array = t.get("spawn_points", [])
+		if not sps.is_empty():
+			var sp: Dictionary = sps[clampi(selected_spawn_idx, 0, sps.size() - 1)]
+			spawn_id = str(sp.get("id", ""))
+			spawn_name = _spawn_title(sp)
 	mp_client.create_room({
 		"name": room_name_input.text.strip_edges(),
 		"map_id": map_id,
 		"map_name": map_name,
+		"spawn_id": spawn_id,
+		"spawn_name": spawn_name,
 		"max_players": selected_max_players,
 		"password": room_pass_input.text,
 		"is_private": private_room_on,
 		"allow_local_mods": allow_local_mods_on,
+		"is_lan": create_lan_mode,
 	})
 
 func _on_server_status_changed(online: bool, players: int, rooms: int, err: String) -> void:
@@ -1119,90 +1689,189 @@ func _on_server_status_changed(online: bool, players: int, rooms: int, err: Stri
 		status_pill_lbl.text = Loc.rf("ОНЛАЙН • %d игр. • %d комн.") % [players, rooms]
 		status_pill_lbl.add_theme_color_override("font_color", COL_OK)
 	else:
-		status_pill_lbl.text = Loc.rf("ОФЛАЙН")
-		status_pill_lbl.add_theme_color_override("font_color", COL_ERR)
-		if not err.is_empty():
+		status_pill_lbl.text = Loc.t("OFFLINE (LAN OK)", "ОФЛАЙН (LAN ДОСТУПЕН)")
+		status_pill_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+		if not err.is_empty() and current_tab == "rooms":
 			_show_error(err)
 
+func _on_lan_rooms_updated(rooms: Array) -> void:
+	_lan_rooms_cache = rooms
+	_rebuild_all_room_cards()
+	_rebuild_lan_tab_rooms()
+
 func _on_rooms_loaded(ok: bool, rooms: Array, err: String) -> void:
+	_online_rooms_ok = ok
+	_online_rooms_cache = rooms
+	_online_rooms_err = err
+	_rebuild_all_room_cards()
+
+func _rebuild_lan_tab_rooms() -> void:
+	if lan_rooms_vbox == null:
+		return
+	for ch in lan_rooms_vbox.get_children():
+		if ch != lan_empty_lbl:
+			ch.queue_free()
+	if _lan_rooms_cache.is_empty():
+		lan_empty_lbl.visible = true
+		return
+	lan_empty_lbl.visible = false
+	for r in _lan_rooms_cache:
+		if r is Dictionary:
+			lan_rooms_vbox.add_child(_build_room_card(r))
+
+func _rebuild_all_room_cards() -> void:
 	if rooms_list_vbox == null:
 		return
 	for ch in rooms_list_vbox.get_children():
 		if ch != empty_rooms_lbl:
 			ch.queue_free()
-	if not ok:
-		empty_rooms_lbl.visible = true
-		empty_rooms_lbl.text = err if not err.is_empty() else Loc.rf("Нет подключения к серверу. Нажмите «ОБНОВИТЬ».")
-		return
-	if rooms.is_empty():
-		empty_rooms_lbl.visible = true
-		empty_rooms_lbl.text = Loc.rf("Активных публичных комнат пока нет.\nНажмите «СОЗДАТЬ КОМНАТУ», чтобы начать сессию до 5 игроков!")
-		return
-	empty_rooms_lbl.visible = false
-	for r in rooms:
+	var total := 0
+	# Show local Wi-Fi rooms first (lowest latency!)
+	for r in _lan_rooms_cache:
 		if r is Dictionary:
 			rooms_list_vbox.add_child(_build_room_card(r))
+			total += 1
+	for r in _online_rooms_cache:
+		if r is Dictionary:
+			rooms_list_vbox.add_child(_build_room_card(r))
+			total += 1
+	if total == 0:
+		empty_rooms_lbl.visible = true
+		if not _online_rooms_ok and not _online_rooms_err.is_empty():
+			empty_rooms_lbl.text = _online_rooms_err + "\n" + Loc.t("Tip: use the WI-FI / LAN tab to play on local Wi-Fi without servers!", "Совет: используйте вкладку «WI-FI / LAN» для игры по локальной сети без серверов!")
+		else:
+			empty_rooms_lbl.text = Loc.t(
+				"No active rooms yet.\nTap «CREATE ROOM» to host up to 5 players!",
+				"Активных комнат пока нет.\nНажмите «СОЗДАТЬ КОМНАТУ», чтобы начать сессию до 5 игроков!"
+			)
+	else:
+		empty_rooms_lbl.visible = false
 
 func _build_room_card(r: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
-	_apply_panel_style(card, COL_CARD, COL_BORDER, 11, 14, 12, 1)
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.card(0.96), 16, 12, 14, 10, 10))
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
+	hb.add_theme_constant_override("separation", 14)
 	card.add_child(hb)
+
+	var mid := str(r.get("map_id", ""))
+	var t_entry := _find_terrain_by_id(mid)
+	var prev_path := str(t_entry.get("preview", ""))
+	var r_spawn_id := str(r.get("spawn_id", ""))
+	var r_spawn_name := str(r.get("spawn_name", ""))
+	if not t_entry.is_empty() and not r_spawn_id.is_empty():
+		for sp in t_entry.get("spawn_points", []):
+			if sp is Dictionary and str((sp as Dictionary).get("id", "")) == r_spawn_id:
+				if r_spawn_name.is_empty():
+					r_spawn_name = _spawn_title(sp)
+				var sp_prev := str((sp as Dictionary).get("preview", ""))
+				if not sp_prev.is_empty():
+					prev_path = sp_prev
+				break
+
+	# Left 16:9 Map / Spawn Cover Thumbnail
+	var thumb_wrap := PanelContainer.new()
+	thumb_wrap.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	thumb_wrap.custom_minimum_size = Vector2(128, 74)
+	thumb_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	thumb_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 10, 0, 0, 0, 0))
+	var tex_rect := TextureRect.new()
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var tex := _load_tex(prev_path)
+	if tex != null:
+		tex_rect.texture = tex
+	thumb_wrap.add_child(tex_rect)
+	hb.add_child(thumb_wrap)
 
 	var info_vb := VBoxContainer.new()
 	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vb.add_theme_constant_override("separation", 4)
+	info_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info_vb.add_theme_constant_override("separation", 5)
 	hb.add_child(info_vb)
 
 	var rname := str(r.get("name", "Room"))
 	var rcode := str(r.get("code", ""))
+	var is_lan := bool(r.get("is_lan", false))
+	var lan_ip := str(r.get("ip", ""))
+	var lan_port := int(r.get("port", LAN_SERVER_SCRIPT.DEFAULT_PORT))
+	var lan_addr := "%s:%d" % [lan_ip, lan_port] if not lan_ip.is_empty() else ""
 	var has_pw := bool(r.get("has_password", false))
 	var allow_zip := bool(r.get("allow_local_mods", true))
 	var cur_p := int(r.get("players", 0))
 	var max_p := int(r.get("max_players", 5))
-	var mname := str(r.get("map_name", r.get("map_id", "")))
+	var mname := _terrain_title(t_entry) if not t_entry.is_empty() else str(r.get("map_name", mid))
 	var hname := str(r.get("host_name", ""))
 
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	info_vb.add_child(title_row)
+
 	var title := Label.new()
-	title.text = "%s   [%s]%s" % [rname, rcode, Loc.rf("   • ПАРОЛЬ") if has_pw else ""]
+	title.text = rname
+	title.add_theme_font_override("font", RixofUI.ui_bold_font())
 	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", COL_TEXT)
-	info_vb.add_child(title)
+	title.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	title_row.add_child(title)
+
+	if is_lan:
+		title_row.add_child(_make_badge_pill("WI-FI LAN", Color(0.14, 0.42, 0.24, 0.90), Color(0.75, 1.0, 0.84), true))
+	if not rcode.is_empty():
+		title_row.add_child(_make_badge_pill(rcode, RixofUI.asphalt(0.95), RixofUI.COL_TEXT_MUTED, true))
+	if has_pw:
+		title_row.add_child(_make_badge_pill(Loc.t("LOCKED", "ПАРОЛЬ"), Color(0.95, 0.62, 0.14, 0.22), RixofUI.accent_text()))
+
+	var sub_parts: PackedStringArray = [mname]
+	if not r_spawn_name.is_empty():
+		sub_parts.append(r_spawn_name)
+	if not hname.is_empty():
+		sub_parts.append(Loc.t("Host: %s", "Хост: %s") % hname)
+	if is_lan and not lan_addr.is_empty():
+		sub_parts.append(lan_addr)
+	elif not allow_zip:
+		sub_parts.append(Loc.t("Mod Hub only", "Только Mod Hub"))
 
 	var sub := Label.new()
-	sub.text = Loc.rf("Карта: %s   •   Хост: %s   •   %s") % [
-		mname,
-		hname if not hname.is_empty() else "—",
-		Loc.rf("ZIP-моды: ДА") if allow_zip else Loc.rf("Только Mod Hub")
-	]
+	sub.text = "  •  ".join(sub_parts)
+	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", COL_MUTED)
+	sub.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 	info_vb.add_child(sub)
 
+	var cnt_pill := PanelContainer.new()
+	cnt_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cnt_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.asphalt(0.95), 10, 12, 12, 6, 6))
 	var cnt_lbl := Label.new()
 	cnt_lbl.text = "%d / %d" % [cur_p, max_p]
-	cnt_lbl.add_theme_font_size_override("font_size", 17)
-	cnt_lbl.add_theme_color_override("font_color", COL_ERR if cur_p >= max_p else COL_OK)
-	hb.add_child(cnt_lbl)
+	cnt_lbl.add_theme_font_override("font", RixofUI.mono_bold_font())
+	cnt_lbl.add_theme_font_size_override("font_size", 15)
+	cnt_lbl.add_theme_color_override("font_color", RixofUI.COL_RED if cur_p >= max_p else COL_OK)
+	cnt_pill.add_child(cnt_lbl)
+	hb.add_child(cnt_pill)
 
 	var btn_join := Button.new()
-	btn_join.text = Loc.rf("ПОЛНАЯ") if cur_p >= max_p else Loc.rf("ВОЙТИ")
+	btn_join.text = Loc.t("FULL", "ПОЛНАЯ") if cur_p >= max_p else Loc.t("JOIN", "ВОЙТИ")
 	btn_join.disabled = (cur_p >= max_p)
-	btn_join.custom_minimum_size = Vector2(110, 42)
+	btn_join.custom_minimum_size = Vector2(114, 44)
+	btn_join.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_join.add_theme_font_override("font", RixofUI.ui_bold_font())
 	btn_join.add_theme_font_size_override("font_size", 14)
-	_style_btn(btn_join, COL_ACCENT, COL_ACCENT_H, 9)
+	RixofUI.style_accent_button(btn_join, 12, 14, 8)
 	btn_join.pressed.connect(func():
 		if not _ensure_valid_nick_before_action():
 			return
 		_hide_error()
 		if has_pw:
 			_pw_target_code = rcode
+			_pw_target_lan_addr = lan_addr if is_lan else ""
 			_pw_title_lbl.text = Loc.rf("ПАРОЛЬ: %s") % rname
 			_pw_input.text = ""
 			_pw_backdrop.visible = true
 			_pw_input.grab_focus()
+		elif is_lan and not lan_addr.is_empty():
+			mp_client.join_lan_room(lan_addr, "")
 		else:
 			mp_client.join_room(rcode, "")
 	)
@@ -1210,12 +1879,16 @@ func _build_room_card(r: Dictionary) -> PanelContainer:
 	return card
 
 func _on_room_error(code: String, message: String) -> void:
-	if code == "wrong_password" and not _pw_target_code.is_empty():
+	if _conn_backdrop != null:
+		_conn_backdrop.visible = false
+	if code == "wrong_password" and (not _pw_target_code.is_empty() or not _pw_target_lan_addr.is_empty()):
 		_pw_backdrop.visible = true
 	_show_error(message)
 
 func _on_room_entered(room: Dictionary, _my_id: int, _peers: Array) -> void:
 	_hide_error()
+	if _conn_backdrop != null:
+		_conn_backdrop.visible = false
 	if chat_log != null:
 		chat_log.clear()
 	_unread_chat = 0
@@ -1224,6 +1897,8 @@ func _on_room_entered(room: Dictionary, _my_id: int, _peers: Array) -> void:
 	_refresh_ingame_header(room)
 
 func _on_room_left(_reason: String) -> void:
+	if _conn_backdrop != null:
+		_conn_backdrop.visible = false
 	if ingame_bar != null:
 		ingame_bar.visible = false
 	if chat_panel != null:
@@ -1243,11 +1918,14 @@ func _refresh_ingame_header(room: Dictionary) -> void:
 	var cur_p := mp_client.remote_peers.size() + 1
 	var max_p := int(room.get("max_players", 5))
 	ingame_info_lbl.text = "%s • %d/%d" % [rcode, cur_p, max_p]
+	if ingame_lan_badge != null:
+		ingame_lan_badge.visible = mp_client.is_lan_mode
 	if ingame_host_badge != null:
 		ingame_host_badge.visible = mp_client.is_host
-	# Re-fit compact pill cleanly against right edge
+	if btn_copy_code != null:
+		btn_copy_code.text = "IP" if mp_client.is_lan_mode else Loc.t("CODE", "КОД")
 	if ingame_bar != null:
-		var min_w := maxf(290.0, ingame_bar.get_combined_minimum_size().x + 4.0)
+		var min_w := maxf(300.0, ingame_bar.get_combined_minimum_size().x + 6.0)
 		ingame_bar.offset_right = 0.0
 		ingame_bar.offset_left = -min_w
 
@@ -1258,23 +1936,23 @@ func _on_connection_quality_changed(state: String, detail: String) -> void:
 		"good":
 			ingame_dot.color = COL_OK
 		"weak":
-			ingame_dot.color = COL_WARN
+			ingame_dot.color = RixofUI.COL_ACCENT
 			if not detail.is_empty():
 				ingame_ping_lbl.text = detail
-				ingame_ping_lbl.add_theme_color_override("font_color", COL_WARN)
+				ingame_ping_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
 		"reconnecting":
-			ingame_dot.color = COL_WARN
-			ingame_ping_lbl.text = detail if not detail.is_empty() else Loc.rf("ПЕРЕПОДКЛ...")
-			ingame_ping_lbl.add_theme_color_override("font_color", COL_WARN)
+			ingame_dot.color = RixofUI.COL_ACCENT
+			ingame_ping_lbl.text = detail if not detail.is_empty() else Loc.t("RECONN...", "ПЕРЕПОДКЛ...")
+			ingame_ping_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
 		"offline":
-			ingame_dot.color = COL_ERR
-			ingame_ping_lbl.text = Loc.rf("ОФЛАЙН")
-			ingame_ping_lbl.add_theme_color_override("font_color", COL_ERR)
+			ingame_dot.color = RixofUI.COL_RED
+			ingame_ping_lbl.text = Loc.t("OFFLINE", "ОФЛАЙН")
+			ingame_ping_lbl.add_theme_color_override("font_color", RixofUI.COL_RED)
 
 func _on_ping_updated(rtt: int) -> void:
 	if ingame_ping_lbl != null and (mp_client == null or mp_client.net_quality != "reconnecting"):
 		ingame_ping_lbl.text = "%d ms" % rtt
-		var col := COL_OK if rtt < 100 else (COL_WARN if rtt < 220 else COL_ERR)
+		var col := COL_OK if rtt < 100 else (RixofUI.accent_text() if rtt < 220 else RixofUI.COL_RED)
 		ingame_ping_lbl.add_theme_color_override("font_color", col)
 
 func _on_chat_received(peer_id: int, sender: String, text: String, is_system: bool) -> void:
@@ -1290,7 +1968,7 @@ func _on_chat_received(peer_id: int, sender: String, text: String, is_system: bo
 	if chat_panel != null and not chat_panel.visible and not is_system:
 		_unread_chat += 1
 		if btn_chat_toggle != null:
-			btn_chat_toggle.text = Loc.rf("ЧАТ (%d)") % _unread_chat
+			btn_chat_toggle.text = Loc.t("CHAT (%d)", "ЧАТ (%d)") % _unread_chat
 
 func _show_error(msg: String) -> void:
 	if error_banner != null and error_banner_lbl != null:
@@ -1317,63 +1995,19 @@ func _apply_safe_area_margins() -> void:
 			bottom = maxf(bottom, float(maxi(0, win_sz.y - (safe.position.y + safe.size.y))) * sy + 12.0)
 	offset_left = left; offset_right = -right; offset_top = top; offset_bottom = -bottom
 
-func _apply_panel_style(p: PanelContainer, bg: Color, border: Color, rad: int, pad_h: int, pad_v: int, bw: int = 1) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad_h; sb.content_margin_right = pad_h
-	sb.content_margin_top = pad_v; sb.content_margin_bottom = pad_v
-	p.add_theme_stylebox_override("panel", sb)
-
-func _style_input(le: LineEdit, rad: int = 9) -> void:
-	var n := StyleBoxFlat.new()
-	n.bg_color = COL_INPUT_BG
-	n.border_color = COL_BORDER
-	n.set_border_width_all(1)
-	n.set_corner_radius_all(rad)
-	n.content_margin_left = 12; n.content_margin_right = 12
-	n.content_margin_top = 6; n.content_margin_bottom = 6
-
-	var f := n.duplicate()
-	f.border_color = Color(0.36, 0.43, 0.54, 0.88)
-	f.set_border_width_all(1)
-
-	var ro := n.duplicate()
-	ro.bg_color = Color(0.08, 0.10, 0.14, 0.65)
-
-	le.add_theme_stylebox_override("normal", n)
-	le.add_theme_stylebox_override("focus", f)
-	le.add_theme_stylebox_override("read_only", ro)
-	le.add_theme_color_override("font_color", COL_TEXT)
-	le.add_theme_color_override("font_placeholder_color", Color(0.45, 0.52, 0.63))
-	le.add_theme_color_override("caret_color", COL_ACCENT)
-	le.add_theme_color_override("selection_color", Color(0.92, 0.40, 0.12, 0.42))
-	le.add_theme_font_size_override("font_size", 14)
-
-func _style_btn(b: Button, bg: Color, hover: Color, rad: int = 9, pad_h: int = 12, pad_v: int = 7) -> void:
-	var n := StyleBoxFlat.new()
-	n.bg_color = bg
-	n.border_color = Color(0.24, 0.29, 0.38, 0.45)
-	n.set_border_width_all(1)
-	n.set_corner_radius_all(rad)
-	n.content_margin_left = pad_h; n.content_margin_right = pad_h
-	n.content_margin_top = pad_v; n.content_margin_bottom = pad_v
-	var h := n.duplicate(); h.bg_color = hover
-	var p := n.duplicate(); p.bg_color = Color(bg.r * 0.80, bg.g * 0.80, bg.b * 0.80, 0.98)
-	var d := n.duplicate(); d.bg_color = Color(0.11, 0.13, 0.17, 0.50)
-	b.add_theme_stylebox_override("normal", n)
-	b.add_theme_stylebox_override("hover", h)
-	b.add_theme_stylebox_override("pressed", p)
-	b.add_theme_stylebox_override("disabled", d)
-	b.add_theme_color_override("font_color", COL_TEXT)
-	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.49, 0.56))
-
 func refresh_localization() -> void:
+	for b in _loc_bindings:
+		if b.size() >= 4 and is_instance_valid(b[0]):
+			b[0].set(str(b[1]), Loc.t(str(b[2]), str(b[3])))
 	Loc.apply_tree(self)
+	_set_create_lan_mode(create_lan_mode)
+	_refresh_toggle_visual(btn_toggle_private, private_room_on)
+	_refresh_toggle_visual(btn_toggle_local_mods, allow_local_mods_on)
 	_rebuild_map_cards()
+	_rebuild_all_room_cards()
+	_rebuild_lan_tab_rooms()
+	_refresh_lan_ip_labels()
 	if btn_chat_toggle != null:
-		btn_chat_toggle.text = (Loc.rf("ЧАТ (%d)") % _unread_chat) if _unread_chat > 0 else Loc.rf("ЧАТ")
+		btn_chat_toggle.text = (Loc.t("CHAT (%d)", "ЧАТ (%d)") % _unread_chat) if _unread_chat > 0 else Loc.t("CHAT", "ЧАТ")
 	if players_panel != null and players_panel.visible:
 		_rebuild_players_panel()

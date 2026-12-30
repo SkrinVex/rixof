@@ -1047,11 +1047,11 @@ bool RoRWorld::SetActorNetworked(int actorIdx, bool networked)
     return true;
 }
 
-std::vector<uint8_t> RoRWorld::PackActorNetworkState(int actorIdx, uint32_t timestampMs) const
+std::vector<uint8_t> RoRWorld::PackActorNetworkState(int actorIdx, uint32_t timestampMs, bool compact, bool paused) const
 {
     const Actor* a = GetActorAt(actorIdx);
     if (!a) return {};
-    return a->PackNetworkState(timestampMs);
+    return a->PackNetworkState(timestampMs, compact, paused);
 }
 
 bool RoRWorld::PushActorNetworkState(int actorIdx, const uint8_t* data, size_t size, double localNowMs)
