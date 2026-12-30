@@ -458,7 +458,7 @@ func _on(i: int, slot: Dictionary, s: Dictionary, fr: Vector2 = Vector2.ZERO) ->
 	var cabin: Dictionary = main.sim_node.get_cabin_for(i)
 	if cabin.is_empty():
 		return
-	var g: Dictionary = slot.get_or_add("glass", {"rev": -1, "flow": 0.0, "rising": false})
+	var g: Dictionary = slot.get_or_add("glass", {"rev": -1, "rear_rev": -1, "flow": 0.0, "rising": false})
 	var rich := _rich()
 	if g.get("rich") != rich:
 		_off(slot)
@@ -472,6 +472,19 @@ func _on(i: int, slot: Dictionary, s: Dictionary, fr: Vector2 = Vector2.ZERO) ->
 		g.pane.set_shader_parameter("mud_albedo", _textures.mud_albedo)
 		g.pane.set_shader_parameter("wiper", _wiped(info))
 		g.has_map = not info.is_empty()
+		var rinfo: Variant = info.get("rear", {})
+		g.has_rear = (rinfo is Dictionary) and not (rinfo as Dictionary).is_empty()
+		if g.has_rear:
+			var rd: Dictionary = rinfo
+			g.rear_part = int(rd.get("part", -1))
+			g.rear_pane = _material("PANE" + ("\n#define RICH" if rich else ""))
+			g.rear_pane.set_shader_parameter("size", rd.get("size", Vector2.ONE))
+			g.rear_pane.set_shader_parameter("mud_albedo", _textures.mud_albedo)
+			g.rear_pane.set_shader_parameter("wiper", _wiped(rd))
+			g.rear_rev = -1
+		else:
+			g.rear_part = -1
+			g.rear_pane = null
 	if not s.is_empty() and g.has_map:
 		if g.rev != s.rev:
 			g.rev = s.rev
@@ -484,9 +497,26 @@ func _on(i: int, slot: Dictionary, s: Dictionary, fr: Vector2 = Vector2.ZERO) ->
 		if s.flow != g.flow:
 			g.rising = s.flow < g.flow and g.flow - s.flow < 10.0
 			g.flow = s.flow
+	if g.get("has_rear", false) and g.get("rear_pane", null) != null and main.sim_node.has_method("get_rear_windscreen_state_for"):
+		var rs: PackedFloat32Array = main.sim_node.get_rear_windscreen_state_for(i)
+		if rs.size() >= 1:
+			var rrev := int(rs[0])
+			if g.get("rear_rev", -1) != rrev:
+				g.rear_rev = rrev
+				var rimg: Image = main.sim_node.get_rear_windscreen_image_for(i)
+				if rimg != null:
+					if g.has("rear_tex"):
+						g.rear_tex.update(rimg)
+					else:
+						g.rear_tex = ImageTexture.create_from_image(rimg)
+			if g.has("rear_tex"):
+				g.rear_pane.set_shader_parameter("pane", g.rear_tex)
 	var light := _light()
-	VehicleDirt.tell_cabin([g.pane, g.other], cabin)
-	for m: ShaderMaterial in [g.pane, g.other]:
+	var mats: Array[ShaderMaterial] = [g.pane, g.other]
+	if g.get("rear_pane", null) != null:
+		mats.append(g.rear_pane)
+	VehicleDirt.tell_cabin(mats, cabin)
+	for m: ShaderMaterial in mats:
 		m.set_shader_parameter("side", s.get("side", _drying.get(slot.root.get_instance_id(), 0.0)))
 		m.set_shader_parameter("flow", s.get("flow", 0.0))
 		m.set_shader_parameter("rising", g.rising)
@@ -532,12 +562,16 @@ func _cover(slot: Dictionary, g: Dictionary) -> void:
 		if not is_instance_valid(mi):
 			g.windows = []
 			return
-		var mine: ShaderMaterial = g.pane if g.has_map and g.part >= 0 and g.part < parts.size() and parts[g.part] == mi else g.other
+		var mine: ShaderMaterial = g.other
+		if g.has_map and g.part >= 0 and g.part < parts.size() and parts[g.part] == mi:
+			mine = g.pane
+		elif g.get("has_rear", false) and g.get("rear_pane", null) != null and g.get("rear_part", -1) >= 0 and g.rear_part < parts.size() and parts[g.rear_part] == mi:
+			mine = g.rear_pane
 		var under := mi.material_overlay as ShaderMaterial
 		if not d.is_empty() and under != null and (under == d.get("glass") or under == d.get("pane")):
 			if under.next_pass != mine:
 				under.next_pass = mine
-				under.set_shader_parameter("split", mine == g.pane)
+				under.set_shader_parameter("split", mine == g.pane or mine == g.get("rear_pane", null))
 		elif under != mine:
 			mi.material_overlay = mine
 	g.on = true
@@ -549,7 +583,7 @@ func _off(slot: Dictionary) -> void:
 		return
 	g.on = false
 	for mi in g.windows:
-		if is_instance_valid(mi) and mi.material_overlay in [g.pane, g.other]:
+		if is_instance_valid(mi) and mi.material_overlay in [g.pane, g.other, g.get("rear_pane", null)]:
 			mi.material_overlay = null
 	var d: Dictionary = slot.get("dirt", {})
 	for k: String in ["glass", "pane"]:

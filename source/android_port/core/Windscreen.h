@@ -25,7 +25,7 @@ public:
     struct Picture { uint32_t id = 0; std::vector<uint8_t> cells; };    // drops, mud, snow, film
 
     /// None when the vehicle names no windscreen or the mesh has none.
-    static std::shared_ptr<Windscreen> Make(Actor& a, const WindscreenDef& def);
+    static std::shared_ptr<Windscreen> Make(Actor& a, const WindscreenDef& def, bool isRear = false);
 
     struct Air { float rain = 0.f, snow = 0.f, speed = 0.f; bool under = false; };       // under water
     void Step(const Actor& a, const Air& air, bool power, float dt);

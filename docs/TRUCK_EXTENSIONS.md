@@ -211,6 +211,15 @@ edge of the bonnet.
 - A blade that leaves the glass is drawn over the frame. Shorten it, or change `parked` and `sweep`.
 - Are there wipers in the model already? Take them out with [`;rixof_cut`](#cutting-pieces-out-of-a-mesh).
 
+**Rear windscreen and rear wiper** *(Rixof 1.7 and later)* work the same way for hatchbacks, wagons and SUVs:
+
+```
+;rixof_rear_windscreen mycar_trunk_glass.mesh
+;rixof_rear_wiper 1.725 0.935 -0.02, 0.34, 0.40, 14, 152, frame
+```
+
+Angles for a rear wiper are measured looking at the rear glass from behind the vehicle (`0` right, `90` up, `180` left). You can also use `;rixof_windscreen rear <mesh>` or add `rear` to `;rixof_wiper` and `;rixof_rear_washer`.
+
 ## Wiper and indicator levers
 
 *Available in Rixof 1.6 and later.*

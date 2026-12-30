@@ -8667,6 +8667,8 @@ func open_configurator() -> void:
 	var tune: Dictionary = sim_node.get_vehicle_tuning()
 	var td_cfg: Dictionary = sim_node.get_telemetry_dict()
 	tune["tyre_psi"] = sim_node.get_tyre_pressure()
+	if sim_node.has_method("get_wheel_pressure_info"):
+		tune["wheel_pressures"] = sim_node.get_wheel_pressure_info()
 	tune["is_bike"] = sim_node.is_bike_for(ai)
 	tune["has_engine"] = bool(td_cfg.get("has_engine", sim_node.has_engine()))
 	tune["has_pneumatic_tyres"] = bool(td_cfg.get("has_pneumatic_tyres", true))

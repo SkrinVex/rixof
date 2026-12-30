@@ -71,7 +71,7 @@ void CutPieces(const Actor& a, FlexBodyInstance& fb)
     }
 }
 
-std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
+std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def, bool isRear)
 {
     if (def.mesh.empty()) return nullptr;
     BodyDirt::Pose rest;
@@ -103,18 +103,21 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
         const Vector3 &A = p[idx[t]], &B = p[idx[t + 1]], &C = p[idx[t + 2]];
         Vector3 n = (B - A).crossProduct(C - A) * 0.5f;
         const float area = n.length();
-        if (n.x < 0.f) n = -n;                              // facing the front, whichever way it is wound
+        if (!isRear ? (n.x < 0.f) : (n.x > 0.f)) n = -n;    // facing outwards (front +X or rear -X), whichever way it is wound
         Pane& q = panes[piece[idx[t]]];
         q.n += n; q.c += (A + B + C) * (area / 3.f); q.area += area;
         for (const Vector3& v : { A, B, C }) { back = std::min(back, v.x); front = std::max(front, v.x); top = std::max(top, v.y); }
     }
     float largest = 0.f;
-    const auto is_front = [&](const Pane& q) {
+    const auto is_target = [&](const Pane& q) {
         if (q.area < 0.02f) return false;
         const Vector3 n = q.n.normalisedCopy();
-        return n.x > 0.30f && std::fabs(n.z) < 0.6f && q.c.x / q.area > (back + front) * 0.5f;
+        if (!isRear)
+            return n.x > 0.30f && std::fabs(n.z) < 0.6f && q.c.x / q.area > (back + front) * 0.5f;
+        const bool spans_body = (front - back) > 1.2f;
+        return n.x < -0.20f && std::fabs(n.z) < 0.65f && (!spans_body || q.c.x / q.area <= (back + front) * 0.5f);
     };
-    for (auto& kv : panes) if (is_front(kv.second)) largest = std::max(largest, kv.second.area);
+    for (auto& kv : panes) if (is_target(kv.second)) largest = std::max(largest, kv.second.area);
     if (largest <= 0.f) return nullptr;
 
     auto w = std::make_shared<Windscreen>();
@@ -125,15 +128,18 @@ std::shared_ptr<Windscreen> Windscreen::Make(Actor& a, const WindscreenDef& def)
     float area = 0.f;
     std::vector<uint8_t> chosen(p.size(), 0);
     for (auto& kv : panes)
-        if (is_front(kv.second) && kv.second.area > 0.3f * largest) { n += kv.second.n; c += kv.second.c; area += kv.second.area; kv.second.area = -1.f; }
+        if (is_target(kv.second) && kv.second.area > 0.3f * largest) { n += kv.second.n; c += kv.second.c; area += kv.second.area; kv.second.area = -1.f; }
     for (uint32_t i = 0; i < p.size(); ++i) { const auto it = panes.find(piece[i]); chosen[i] = it != panes.end() && it->second.area < 0.f; }
     w->m_n = n.normalisedCopy();
     w->m_center = c / area;
-    // Straight across the vehicle; the frame of the pose may be turned a little when its nodes are not the same on both sides.
-    const Vector3 right(-a.ar_dirt_axis.z, 0.f, a.ar_dirt_axis.x);
+    // Straight across the vehicle; for rear glass u runs left-to-right as viewed from behind the vehicle so u x n still points up.
+    const Vector3 right = !isRear
+        ? Vector3(-a.ar_dirt_axis.z, 0.f, a.ar_dirt_axis.x)
+        : Vector3(a.ar_dirt_axis.z, 0.f, -a.ar_dirt_axis.x);
     const Vector3 level(right.dotProduct(rest.along), right.dotProduct(rest.up), right.dotProduct(rest.side));
     w->m_u = (level - w->m_n * level.dotProduct(w->m_n)).normalisedCopy();
     w->m_v = w->m_u.crossProduct(w->m_n).normalisedCopy();
+    if (w->m_v.y < 0.f) w->m_v = -w->m_v;
 
     std::vector<Vector2> flat(p.size());
     std::vector<float> rise(p.size());

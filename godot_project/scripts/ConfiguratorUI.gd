@@ -20,6 +20,7 @@ signal parts_changed(hidden_parts: Array)
 signal fitted_parts_changed(fitted: Dictionary)
 signal rim_color_changed(rgba: Array)
 signal tuning_changed(power_mul: float, grip_mul: float, tyre_psi: float)
+signal wheel_tyre_pressure_changed(wheel_idx: int, psi: float)
 signal handling_changed(values: Dictionary)
 signal drivetrain_action(action_id: String)
 signal tyre_kind_selected(kind: int)
@@ -190,6 +191,11 @@ var _tune_power_val: Label
 var _tune_grip_val: Label
 var suspension := SuspensionPage.new()
 var _tune_psi_val: Label
+var _wheel_psi_toggle: Button
+var _wheel_psi_box: VBoxContainer
+var _wheel_psi_rows: Array = [] # [{wheel_idx, slider, val, punctured}]
+var _wheel_psi_expanded: bool = false
+var _last_wheel_pressures: Array = []
 var _ev_unlock_box: VBoxContainer
 var _ev_unlock_btn: Button
 var _ev_wheelie_btn: Button
@@ -677,8 +683,27 @@ func _build_tuning_page(parent: Control) -> void:
 	_tune_power_sl = r1["slider"]; _tune_power_val = r1["val"]; _tune_power_row = r1["box"]
 	var r2 := _make_slider_row(core_vb, "Tyre grip", 60.0, 160.0, 5.0, 100.0, "Сцепление шин")
 	_tune_grip_sl = r2["slider"]; _tune_grip_val = r2["val"]
-	var r5 := _make_slider_row(core_vb, "Tyre pressure", 20.0, 75.0, 5.0, 50.0, "Давление в шинах")
+	var r5 := _make_slider_row(core_vb, "Tyre pressure", 15.0, 95.0, 1.0, 50.0, "Давление в шинах")
 	_tune_psi_sl = r5["slider"]; _tune_psi_val = r5["val"]; _tune_psi_row = r5["box"]
+
+	_wheel_psi_toggle = Button.new()
+	_wheel_psi_toggle.name = "BtnPerWheelPsi"
+	_wheel_psi_toggle.focus_mode = Control.FOCUS_NONE
+	_wheel_psi_toggle.custom_minimum_size = Vector2(0, 34)
+	_wheel_psi_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_wheel_psi_toggle.add_theme_font_size_override("font_size", 11)
+	_wheel_psi_toggle.visible = false
+	_wheel_psi_toggle.pressed.connect(func():
+		_wheel_psi_expanded = not _wheel_psi_expanded
+		_refresh_wheel_psi_toggle_visual()
+	)
+	core_vb.add_child(_wheel_psi_toggle)
+
+	_wheel_psi_box = VBoxContainer.new()
+	_wheel_psi_box.name = "PerWheelPsiBox"
+	_wheel_psi_box.visible = false
+	_wheel_psi_box.add_theme_constant_override("separation", 4)
+	core_vb.add_child(_wheel_psi_box)
 
 	_ev_unlock_box = VBoxContainer.new()
 	_ev_unlock_box.visible = false
@@ -720,8 +745,21 @@ func _build_tuning_page(parent: Control) -> void:
 		_sync_tuning_labels()
 		_emit_tuning()
 
-	for sl in [_tune_power_sl, _tune_grip_sl, _tune_psi_sl]:
+	for sl in [_tune_power_sl, _tune_grip_sl]:
 		sl.value_changed.connect(on_tune)
+	_tune_psi_sl.value_changed.connect(func(v: float):
+		if _suppress_tuning_emit:
+			return
+		_sync_tuning_labels()
+		_suppress_tuning_emit = true
+		for wr in _wheel_psi_rows:
+			if not bool(wr.get("punctured", false)):
+				var wsl: HSlider = wr["slider"]
+				wsl.value = v
+				(wr["val"] as Label).text = "%d PSI" % int(round(v))
+		_suppress_tuning_emit = false
+		_emit_tuning()
+	)
 
 	page.add_child(RixofUI.make_section_header("HANDLING", 4, "УПРАВЛЯЕМОСТЬ"))
 	var hand_vb := _make_card(page, 12, 10, false)
@@ -1397,10 +1435,150 @@ func set_tuning_values(power_mul: float, grip_mul: float, tyre_psi: float) -> vo
 	_suppress_tuning_emit = true
 	_tune_power_sl.value = clampf(round(power_mul * 100.0), 50.0, 250.0)
 	_tune_grip_sl.value = clampf(round(grip_mul * 100.0), 60.0, 160.0)
-	_tune_psi_sl.value = clampf(round(tyre_psi), 20.0, 75.0)
+	_tune_psi_sl.value = clampf(round(tyre_psi), 15.0, 95.0)
+	for wr in _wheel_psi_rows:
+		if not bool(wr.get("punctured", false)):
+			(wr["slider"] as HSlider).value = _tune_psi_sl.value
+			(wr["val"] as Label).text = "%d PSI" % int(round(_tune_psi_sl.value))
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()
 	_emit_tuning()
+
+
+func _refresh_wheel_psi_toggle_visual() -> void:
+	if _wheel_psi_toggle == null or _wheel_psi_box == null:
+		return
+	var n := _last_wheel_pressures.size()
+	var arrow := "▾  " if _wheel_psi_expanded else "▸  "
+	_wheel_psi_toggle.text = arrow + (
+		Loc.t("PER-WHEEL PRESSURE (%d wheels)", "ДАВЛЕНИЕ ПО КОЛЁСАМ (%d кол.)") % n
+	)
+	RixofUI.style_button(_wheel_psi_toggle, RixofUI.asphalt(0.95), RixofUI.COL_ASPHALT_HOVER, 9, 10, 5, false)
+	_wheel_psi_toggle.add_theme_color_override("font_color", RixofUI.COL_ACCENT if _wheel_psi_expanded else RixofUI.COL_TEXT)
+	_wheel_psi_box.visible = _wheel_psi_expanded and n > 0
+
+
+static func _build_labeled_wheels(raw_wheels: Array) -> Array:
+	# Groups wheels into axles by longitudinal position (`along`), front-to-back, left-to-right,
+	# automatically distinguishing dual inner/outer wheels (e.g. Z-130's 6 wheels)!
+	if raw_wheels.is_empty():
+		return []
+	var items: Array = []
+	for w in raw_wheels:
+		if w is Dictionary:
+			items.append((w as Dictionary).duplicate())
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("along", 0.0)) > float(b.get("along", 0.0))
+	)
+	var axles: Array = []
+	for it in items:
+		var al := float(it.get("along", 0.0))
+		if axles.is_empty():
+			axles.append({"along": al, "wheels": [it]})
+		else:
+			var last_ax: Dictionary = axles[axles.size() - 1]
+			if absf(al - float(last_ax["along"])) < 0.65:
+				(last_ax["wheels"] as Array).append(it)
+			else:
+				axles.append({"along": al, "wheels": [it]})
+	var out: Array = []
+	var n_ax := axles.size()
+	for ai in range(n_ax):
+		var ax_ws: Array = axles[ai]["wheels"]
+		var ax_en := "Front" if ai == 0 else ("Rear" if ai == n_ax - 1 else "Axle %d" % (ai + 1))
+		var ax_ru := "Переднее" if ai == 0 else ("Заднее" if ai == n_ax - 1 else "Ось %d" % (ai + 1))
+		if ax_ws.size() == 1:
+			var w0: Dictionary = ax_ws[0]
+			w0["label_en"] = ax_en
+			w0["label_ru"] = ax_ru
+			out.append(w0)
+			continue
+		var lat_sum := 0.0
+		for w in ax_ws:
+			lat_sum += float(w.get("lateral", 0.0))
+		var mid_lat := lat_sum / float(ax_ws.size())
+		var lefts: Array = []
+		var rights: Array = []
+		for w in ax_ws:
+			if float(w.get("lateral", 0.0)) < mid_lat:
+				lefts.append(w)
+			else:
+				rights.append(w)
+		# Sort lefts outer->inner (most negative lateral first), rights inner->outer (smallest positive first)
+		lefts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("lateral", 0.0)) < float(b.get("lateral", 0.0)))
+		rights.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("lateral", 0.0)) < float(b.get("lateral", 0.0)))
+		for li in range(lefts.size()):
+			var wl: Dictionary = lefts[li]
+			var dual_en := (" Outer" if li == 0 else " Inner") if lefts.size() == 2 else (" #%d" % (li + 1) if lefts.size() > 2 else "")
+			var dual_ru := (" наруж." if li == 0 else " внутр.") if lefts.size() == 2 else (" #%d" % (li + 1) if lefts.size() > 2 else "")
+			wl["label_en"] = "%s Left%s" % [ax_en, dual_en]
+			wl["label_ru"] = "%s левое%s" % [ax_ru, dual_ru]
+			out.append(wl)
+		for ri in range(rights.size()):
+			var wr: Dictionary = rights[ri]
+			var dual_en := (" Inner" if ri == 0 else " Outer") if rights.size() == 2 else (" #%d" % (ri + 1) if rights.size() > 2 else "")
+			var dual_ru := (" внутр." if ri == 0 else " наруж.") if rights.size() == 2 else (" #%d" % (ri + 1) if rights.size() > 2 else "")
+			wr["label_en"] = "%s Right%s" % [ax_en, dual_en]
+			wr["label_ru"] = "%s правое%s" % [ax_ru, dual_ru]
+			out.append(wr)
+	return out
+
+
+func _populate_wheel_pressures(raw_wheels: Array, has_pneu: bool) -> void:
+	_last_wheel_pressures = raw_wheels.duplicate(true) if has_pneu else []
+	_wheel_psi_rows.clear()
+	if _wheel_psi_box == null or _wheel_psi_toggle == null:
+		return
+	for ch in _wheel_psi_box.get_children():
+		_wheel_psi_box.remove_child(ch)
+		ch.queue_free()
+	var show_ctrl := has_pneu and raw_wheels.size() >= 2
+	_wheel_psi_toggle.visible = show_ctrl
+	if not show_ctrl:
+		_wheel_psi_box.visible = false
+		return
+	# Auto-expand for multi-wheel / dual-wheel trucks (e.g. Z-130 6 wheels!) so individual dual pressures are immediately accessible
+	if raw_wheels.size() > 4:
+		_wheel_psi_expanded = true
+	var labeled := _build_labeled_wheels(raw_wheels)
+	for lw in labeled:
+		var w_idx: int = int(lw.get("index", 0))
+		var is_flat: bool = bool(lw.get("punctured", false)) or bool(lw.get("shredded", false))
+		var cur_psi: float = clampf(round(float(lw.get("psi", _tune_psi_sl.value))), 15.0, 95.0)
+		var row := _make_slider_row(
+			_wheel_psi_box,
+			str(lw.get("label_en", "Wheel %d" % (w_idx + 1))),
+			15.0, 95.0, 1.0, cur_psi,
+			str(lw.get("label_ru", "Колесо %d" % (w_idx + 1)))
+		)
+		var sl: HSlider = row["slider"]
+		var vl: Label = row["val"]
+		sl.name = "WheelPsiSlider_%d" % w_idx
+		if is_flat:
+			sl.editable = false
+			vl.text = Loc.t("FLAT", "ПРОКОЛ")
+			vl.add_theme_color_override("font_color", RixofUI.COL_RED)
+		else:
+			vl.text = "%d PSI" % int(round(cur_psi))
+		sl.value_changed.connect(func(v: float):
+			if _suppress_tuning_emit or is_flat:
+				return
+			vl.text = "%d PSI" % int(round(v))
+			wheel_tyre_pressure_changed.emit(w_idx, v)
+			# Sync master PSI display to average of intact wheels without overwriting individual sliders
+			var sum := 0.0; var cnt := 0
+			for wr in _wheel_psi_rows:
+				if not bool(wr.get("punctured", false)):
+					sum += (wr["slider"] as HSlider).value
+					cnt += 1
+			if cnt > 0:
+				_suppress_tuning_emit = true
+				_tune_psi_sl.value = clampf(round(sum / float(cnt)), 15.0, 95.0)
+				_tune_psi_val.text = "%d PSI" % int(round(_tune_psi_sl.value))
+				_suppress_tuning_emit = false
+		)
+		_wheel_psi_rows.append({"wheel_idx": w_idx, "slider": sl, "val": vl, "punctured": is_flat})
+	_refresh_wheel_psi_toggle_visual()
 
 static func _humanize_part_name(raw_name: String) -> Dictionary:
 	# Returns {"base": String, "sub": String} — clean human Russian/English name without ugly vehicle mesh IDs!
@@ -1824,7 +2002,8 @@ func open_for_vehicle(info: Dictionary) -> void:
 	_suppress_tuning_emit = true
 	_tune_power_sl.value = clampf(round(float(tune.get("power_mul", 1.0)) * 100.0), 50.0, 250.0)
 	_tune_grip_sl.value = clampf(round(float(tune.get("grip_mul", 1.0)) * 100.0), 60.0, 160.0)
-	_tune_psi_sl.value = clampf(round(float(tune.get("tyre_psi", 50.0))), 20.0, 75.0)
+	_tune_psi_sl.value = clampf(round(float(tune.get("tyre_psi", 50.0))), 15.0, 95.0)
+	_populate_wheel_pressures(tune.get("wheel_pressures", []), has_pneu)
 	_suppress_tuning_emit = false
 	_sync_tuning_labels()
 

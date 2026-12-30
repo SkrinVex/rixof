@@ -132,6 +132,21 @@ func _run() -> void:
 			check(ok_v and int(td.get("broken_beams", 1)) == 0, "VLT 2109 config %d settles cleanly (broken=%d)" % [ci, int(td.get("broken_beams", -1))])
 		var wi_v: Dictionary = main.sim_node.get_windscreen_info_for(0)
 		check(float(wi_v.get("coverage", 0.0)) >= 0.70, "VLT 2109 wipers clear >= 70%% of windscreen (%.1f%%)" % (float(wi_v.get("coverage", 0.0)) * 100.0))
+		var rw_v: Dictionary = wi_v.get("rear", {})
+		check(not rw_v.is_empty() and (rw_v.get("wipers", []) as Array).size() == 1, "VLT 2109 configures 1 rear windscreen wiper")
+		check(float(rw_v.get("coverage", 0.0)) >= 0.35, "VLT 2109 rear wiper covers >= 35%% of rear glass (%.1f%%)" % (float(rw_v.get("coverage", 0.0)) * 100.0))
+		check(main.sim_node.get_rear_wiper_poses_for(0).size() >= 10, "VLT 2109 exposes live 3D rear wiper poses")
+		var rimg_v: Image = main.sim_node.get_rear_windscreen_image_for(0)
+		check(rimg_v != null and rimg_v.get_width() > 0, "VLT 2109 exposes rear windscreen rain/mud map (%dx%d)" % [rimg_v.get_width() if rimg_v != null else 0, rimg_v.get_height() if rimg_v != null else 0])
+
+	# 5. Verify Kurogane S86 rear wiper
+	var ok_s86: bool = main._replace_active_vehicle(0, 0)
+	main.sim_node.step_exact_substeps(200)
+	var wi_s86: Dictionary = main.sim_node.get_windscreen_info_for(0)
+	var rw_s86: Dictionary = wi_s86.get("rear", {})
+	check(ok_s86 and not rw_s86.is_empty() and (rw_s86.get("wipers", []) as Array).size() == 1, "Kurogane S86 configures 1 rear windscreen wiper")
+	check(float(rw_s86.get("coverage", 0.0)) >= 0.35, "Kurogane S86 rear wiper covers >= 35%% of rear glass (%.1f%%)" % (float(rw_s86.get("coverage", 0.0)) * 100.0))
+	check(main.sim_node.get_rear_wiper_poses_for(0).size() >= 10, "Kurogane S86 exposes live 3D rear wiper poses")
 
 	if z_idx >= 0:
 		var ok_z: bool = main._replace_active_vehicle(z_idx, 0)
@@ -141,6 +156,17 @@ func _run() -> void:
 		var wi_z: Dictionary = main.sim_node.get_windscreen_info_for(0)
 		check(float(wi_z.get("coverage", 0.0)) >= 0.72, "Z-130 Flatbed wipers clear >= 72%% of windscreen (%.1f%%)" % (float(wi_z.get("coverage", 0.0)) * 100.0))
 		check((wi_z.get("wipers", []) as Array).size() == 2, "Z-130 Flatbed has 2 active parallel wipers")
+		# 6-wheel independent per-wheel tyre pressure control
+		main.sim_node.set_tyre_pressure(68.0)
+		main.sim_node.set_wheel_tyre_pressure(3, 28.0)
+		main.sim_node.set_wheel_tyre_pressure(5, 41.0)
+		var wp_info: Array = main.sim_node.get_wheel_pressure_info()
+		check(wp_info.size() == 6, "Z-130 get_wheel_pressure_info() exposes all 6 wheels (found %d)" % wp_info.size())
+		if wp_info.size() == 6:
+			check(absf(float(wp_info[2].get("psi", 0.0)) - 68.0) < 0.2 and absf(float(wp_info[3].get("psi", 0.0)) - 28.0) < 0.2 and absf(float(wp_info[5].get("psi", 0.0)) - 41.0) < 0.2,
+				"Z-130 independent per-wheel pressure keeps wheel 2=68 PSI while wheel 3=28 PSI and wheel 5=41 PSI")
+		var w_states: Array = main.sim_node.get_wheel_states()
+		check(w_states.size() == 6 and (w_states[0] as Dictionary).has("lateral"), "Z-130 get_wheel_states() exposes lateral offset for 6-wheel dual-rear HUD layout")
 
 	print("\n=== RESULT: %d PASSED, %d FAILED ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)

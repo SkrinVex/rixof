@@ -141,6 +141,9 @@ public:
     PackedFloat32Array get_windscreen_state_for(int actor_idx) const;
     godot::Ref<godot::Image> get_windscreen_image_for(int actor_idx) const;
     godot::PackedVector3Array get_wiper_poses_for(int actor_idx) const;
+    PackedFloat32Array get_rear_windscreen_state_for(int actor_idx) const;
+    godot::Ref<godot::Image> get_rear_windscreen_image_for(int actor_idx) const;
+    godot::PackedVector3Array get_rear_wiper_poses_for(int actor_idx) const;
     godot::PackedVector3Array get_washer_jets_for(int actor_idx) const;
     void set_wipers_for(int actor_idx, int mode);
     void wash_windscreen_for(int actor_idx, double seconds);
@@ -432,6 +435,8 @@ public:
     Array drain_spark_events();
     Array get_sound_sources_for(int actor_idx) const;
     void set_tyre_pressure(double psi);
+    void set_wheel_tyre_pressure(int wheel_idx, double psi);
+    Array get_wheel_pressure_info() const;
     void adjust_tyre_pressure(double delta_psi);
     double get_tyre_pressure() const;
     void toggle_cruise_control();

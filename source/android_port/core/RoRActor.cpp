@@ -32,6 +32,7 @@ void Actor::CleanDirt()
 {
     ar_dirt.reset();
     if (ar_windscreen) ar_windscreen->Clean();
+    if (ar_rear_windscreen) ar_rear_windscreen->Clean();
     ar_windscreen_kept.cells.clear();
     for (auto& lamp : ar_flare_rt) lamp.clarity = 1.f;
 }
@@ -3359,7 +3360,7 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
     }
     auto& kept = ar_windscreen_kept;
     if (const Windscreen* w = ar_windscreen.get()) kept = { w->GetMode(), w->Phase(), w->Idle() ? std::vector<uint8_t>() : ar_windscreen->Keep()->cells };
-    ar_windscreen = Windscreen::Make(*this, ar_windscreen_def);
+    ar_windscreen = Windscreen::Make(*this, ar_windscreen_def, false);
     if (ar_windscreen)
     {
         ar_windscreen->SetMode(kept.mode);
@@ -3370,6 +3371,11 @@ void Actor::LoadFlexBodyMeshes(const std::unordered_map<std::string, std::vector
             ar_windscreen->Restore(&glass);
         }
         kept = {};
+    }
+    ar_rear_windscreen = Windscreen::Make(*this, ar_rear_windscreen_def, true);
+    if (ar_rear_windscreen && ar_windscreen)
+    {
+        ar_rear_windscreen->SetMode(ar_windscreen->GetMode());
     }
     ar_shell.reset();
 }
@@ -4427,6 +4433,31 @@ void Actor::SetTyrePressure(float psi)
         if (w < ar_wheel_punctured.size() && !ar_wheel_punctured[w])
             ar_wheel_pressure[w] = ar_tyre_pressure;
     }
+    ApplyWheelTyrePressures();
+}
+
+void Actor::SetWheelTyrePressure(int wheelIdx, float psi)
+{
+    if (wheelIdx < 0 || wheelIdx >= static_cast<int>(ar_wheel_pressure.size()))
+        return;
+    if (wheelIdx < static_cast<int>(ar_wheel_punctured.size()) && ar_wheel_punctured[static_cast<size_t>(wheelIdx)])
+        return;
+    ar_wheel_pressure[static_cast<size_t>(wheelIdx)] = Math::Clamp(psi, 10.0f, 100.0f);
+    float sum = 0.0f;
+    int cnt = 0;
+    for (size_t w = 0; w < ar_wheel_pressure.size(); ++w)
+    {
+        if (w < ar_wheel_punctured.size() && ar_wheel_punctured[w]) continue;
+        sum += ar_wheel_pressure[w];
+        cnt++;
+    }
+    if (cnt > 0)
+        ar_tyre_pressure = Math::Clamp(sum / static_cast<float>(cnt), 10.0f, 100.0f);
+    ApplyWheelTyrePressures();
+}
+
+void Actor::ApplyWheelTyrePressures()
+{
     const bool isHeavyTruck = (ar_engine && ar_engine->getEngineType() == 't') || (ar_total_mass > 4800.0f);
     const float refPsi = isHeavyTruck ? 75.0f : 34.0f;
 

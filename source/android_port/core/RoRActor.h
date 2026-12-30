@@ -367,6 +367,8 @@ public:
 
     // Tyre Pressure (10..100 PSI), Cruise Control & Live In-Place Repair
     void  SetTyrePressure(float psi);
+    void  SetWheelTyrePressure(int wheelIdx, float psi);
+    void  ApplyWheelTyrePressures();
     void  AdjustTyrePressure(float deltaPsi);
     float GetTyrePressure() const { return ar_tyre_pressure; }
     /// Tyre compound for all tyre nodes (TyreKind). Running gear: 0 none (sled / dozer blade),
@@ -853,10 +855,12 @@ public:
     float                      ar_dirt_wait = 0.f;
     float                      ar_wash = 0.f;                          // s: how long the car wash still sprays it
     WindscreenDef              ar_windscreen_def;
+    WindscreenDef              ar_rear_windscreen_def;
     std::vector<MeshCut>       ar_mesh_cuts;
     std::vector<BrakeDiscDef>  ar_brake_disc_defs;
     struct { int mode = 0; float phase = 0.f; std::vector<uint8_t> cells; } ar_windscreen_kept;     // of a saved world, until the meshes are there
     std::shared_ptr<Windscreen> ar_windscreen;                         // drops, dirt and wipers on it; none without the line in the .truck file
+    std::shared_ptr<Windscreen> ar_rear_windscreen;                    // optional rear hatch/tailgate windscreen & rear wiper (;rixof_rear_windscreen / ;rixof_rear_wiper)
     bool                       ar_windy = false;                       // wind blows and it stands or drives in it
     Ogre::Vector3              ar_wind_push = Ogre::Vector3::ZERO;     // N per node, on top of the drag of its own speed
     Ogre::Vector3              ar_body_size = Ogre::Vector3::ZERO;     // length, height, width; 0 = not measured yet

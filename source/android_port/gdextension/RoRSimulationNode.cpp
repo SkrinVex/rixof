@@ -156,6 +156,9 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_windscreen_state_for", "actor_idx"), &RoRSimulationNode::get_windscreen_state_for);
     ClassDB::bind_method(D_METHOD("get_windscreen_image_for", "actor_idx"), &RoRSimulationNode::get_windscreen_image_for);
     ClassDB::bind_method(D_METHOD("get_wiper_poses_for", "actor_idx"), &RoRSimulationNode::get_wiper_poses_for);
+    ClassDB::bind_method(D_METHOD("get_rear_windscreen_state_for", "actor_idx"), &RoRSimulationNode::get_rear_windscreen_state_for);
+    ClassDB::bind_method(D_METHOD("get_rear_windscreen_image_for", "actor_idx"), &RoRSimulationNode::get_rear_windscreen_image_for);
+    ClassDB::bind_method(D_METHOD("get_rear_wiper_poses_for", "actor_idx"), &RoRSimulationNode::get_rear_wiper_poses_for);
     ClassDB::bind_method(D_METHOD("get_washer_jets_for", "actor_idx"), &RoRSimulationNode::get_washer_jets_for);
     ClassDB::bind_method(D_METHOD("set_wipers_for", "actor_idx", "mode"), &RoRSimulationNode::set_wipers_for);
     ClassDB::bind_method(D_METHOD("wash_windscreen_for", "actor_idx", "seconds"), &RoRSimulationNode::wash_windscreen_for);
@@ -460,6 +463,8 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("drain_spark_events"), &RoRSimulationNode::drain_spark_events);
     ClassDB::bind_method(D_METHOD("get_sound_sources_for", "actor_idx"), &RoRSimulationNode::get_sound_sources_for);
     ClassDB::bind_method(D_METHOD("set_tyre_pressure", "psi"), &RoRSimulationNode::set_tyre_pressure);
+    ClassDB::bind_method(D_METHOD("set_wheel_tyre_pressure", "wheel_idx", "psi"), &RoRSimulationNode::set_wheel_tyre_pressure);
+    ClassDB::bind_method(D_METHOD("get_wheel_pressure_info"), &RoRSimulationNode::get_wheel_pressure_info);
     ClassDB::bind_method(D_METHOD("adjust_tyre_pressure", "delta_psi"), &RoRSimulationNode::adjust_tyre_pressure);
     ClassDB::bind_method(D_METHOD("get_vehicle_seats_for", "actor_idx"), &RoRSimulationNode::get_vehicle_seats_for);
     ClassDB::bind_method(D_METHOD("get_occupants_for", "actor_idx"), &RoRSimulationNode::get_occupants_for);
@@ -1024,6 +1029,29 @@ Dictionary RoRSimulationNode::get_windscreen_info_for(int actor_idx) const
     out["stalks"] = def.stalks;
     out["stalk_rods"] = def.stalkRods;
     out["stalk_depth"] = def.stalkDepth;
+    if (a->ar_rear_windscreen)
+    {
+        const auto& rw = *a->ar_rear_windscreen;
+        Dictionary rdict;
+        rdict["part"] = rw.Part();
+        rdict["size"] = Vector2(rw.Width(), rw.Height());
+        rdict["coverage"] = rw.Coverage();
+        Ogre::Vector3 rat[4];
+        rw.InFile(*a, rat);
+        for (int i = 0; i < 4; ++i) rdict[names[i]] = Vector3(rat[i].x, rat[i].y, rat[i].z);
+        Array rwipers;
+        for (int i = 0; i < rw.WiperCount(); ++i)
+        {
+            const auto& d = rw.Definition(i);
+            Dictionary e;
+            e["arm"] = d.arm; e["blade"] = d.blade; e["park"] = d.park; e["sweep"] = d.sweep; e["tilt"] = d.tilt; e["flat"] = d.style == 1;
+            const auto pv = rw.Pivot(i);
+            e["at"] = Vector2(pv.x, pv.y);
+            rwipers.append(e);
+        }
+        rdict["wipers"] = rwipers;
+        out["rear"] = rdict;
+    }
     return out;
 }
 
@@ -1068,6 +1096,38 @@ PackedVector3Array RoRSimulationNode::get_wiper_poses_for(int actor_idx) const
     return packed(out);
 }
 
+PackedFloat32Array RoRSimulationNode::get_rear_windscreen_state_for(int actor_idx) const
+{
+    sync_step();
+    PackedFloat32Array out;
+    const auto* a = m_world.GetActorAt(actor_idx);
+    const RoR::Windscreen* w = a ? a->ar_rear_windscreen.get() : nullptr;
+    if (!w) return out;
+    for (float v : { static_cast<float>(w->Revision() & 0xFFFFFFu), static_cast<float>(w->GetMode()), w->Phase(), w->Spray(), w->Scrape(), w->Moving() ? 1.f : 0.f, w->Flow(), w->SideWet(), w->Idle() ? 0.f : 1.f }) out.push_back(v);
+    return out;
+}
+
+Ref<Image> RoRSimulationNode::get_rear_windscreen_image_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    const RoR::Windscreen* w = a ? a->ar_rear_windscreen.get() : nullptr;
+    if (!w) return Ref<Image>();
+    PackedByteArray d;
+    d.resize(RoR::Windscreen::W * RoR::Windscreen::H * 4);
+    w->Bytes(d.ptrw());
+    return Image::create_from_data(RoR::Windscreen::W, RoR::Windscreen::H, false, Image::FORMAT_RGBA8, d);
+}
+
+PackedVector3Array RoRSimulationNode::get_rear_wiper_poses_for(int actor_idx) const
+{
+    sync_step();
+    const auto* a = m_world.GetActorAt(actor_idx);
+    std::vector<Ogre::Vector3> out;
+    if (a && a->ar_rear_windscreen) a->ar_rear_windscreen->Poses(*a, out);
+    return packed(out);
+}
+
 /// Per nozzle where it is and where its jet hits the glass
 PackedVector3Array RoRSimulationNode::get_washer_jets_for(int actor_idx) const
 {
@@ -1084,6 +1144,7 @@ void RoRSimulationNode::set_wipers_for(int actor_idx, int mode)
     sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (a && a->ar_windscreen) a->ar_windscreen->SetMode(mode);
+    if (a && a->ar_rear_windscreen) a->ar_rear_windscreen->SetMode(mode);
 }
 
 void RoRSimulationNode::wash_windscreen_for(int actor_idx, double seconds)
@@ -1091,6 +1152,7 @@ void RoRSimulationNode::wash_windscreen_for(int actor_idx, double seconds)
     sync_step();
     auto* a = m_world.GetActorAt(actor_idx);
     if (a && a->ar_windscreen) a->ar_windscreen->Wash(static_cast<float>(std::clamp(seconds, 0.0, 5.0)));
+    if (a && a->ar_rear_windscreen) a->ar_rear_windscreen->Wash(static_cast<float>(std::clamp(seconds, 0.0, 5.0)));
 }
 
 /// The car wash: takes mud and snow off the whole vehicle in some six seconds.
@@ -8900,6 +8962,50 @@ void RoRSimulationNode::set_tyre_pressure(double psi)
     if (auto* a = m_world.GetActor()) a->SetTyrePressure(static_cast<float>(psi));
 }
 
+void RoRSimulationNode::set_wheel_tyre_pressure(int wheel_idx, double psi)
+{
+    sync_step();
+    if (auto* a = m_world.GetActor()) a->SetWheelTyrePressure(wheel_idx, static_cast<float>(psi));
+}
+
+Array RoRSimulationNode::get_wheel_pressure_info() const
+{
+    sync_step();
+    Array out;
+    const auto* a = m_world.GetActor();
+    if (!a || a->ar_num_wheels <= 0) return out;
+    const Ogre::Vector3 ctr = a->GetOrbitCenter();
+    Ogre::Vector3 fwd = a->GetDirection();
+    fwd.y = 0.0f;
+    if (fwd.squaredLength() < 1e-6f) fwd = Ogre::Vector3(-1.0f, 0.0f, 0.0f);
+    else fwd.normalise();
+    Ogre::Vector3 right = fwd.crossProduct(Ogre::Vector3::UNIT_Y).normalisedCopy();
+    for (int wi = 0; wi < a->ar_num_wheels; ++wi)
+    {
+        const auto& wh = a->ar_wheels[wi];
+        Ogre::Vector3 wpos = ctr;
+        if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
+            wpos = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition);
+        Ogre::Vector3 rel = wpos - ctr;
+        const float along = rel.dotProduct(fwd);
+        const float lateral = rel.dotProduct(right);
+        Dictionary wd;
+        wd["index"] = wi;
+        wd["psi"] = (wi < static_cast<int>(a->ar_wheel_pressure.size()))
+            ? static_cast<double>(a->ar_wheel_pressure[static_cast<size_t>(wi)])
+            : static_cast<double>(a->GetTyrePressure());
+        wd["punctured"] = (wi < static_cast<int>(a->ar_wheel_punctured.size())) ? static_cast<bool>(a->ar_wheel_punctured[static_cast<size_t>(wi)]) : false;
+        wd["shredded"] = a->IsWheelShredded(wi);
+        wd["detached"] = wh.wh_is_detached;
+        wd["is_front"] = along >= 0.0f;
+        wd["is_right"] = lateral >= 0.0f;
+        wd["along"] = static_cast<double>(along);
+        wd["lateral"] = static_cast<double>(lateral);
+        out.append(wd);
+    }
+    return out;
+}
+
 void RoRSimulationNode::adjust_tyre_pressure(double delta_psi)
 {
     sync_step();
@@ -8987,11 +9093,13 @@ Array RoRSimulationNode::get_wheel_states_for(int actor_idx) const
         String lbl = String("W") + String::num_int64(w + 1);
         bool isFront = (w < 2);
         bool isRight = (w % 2 == 1);
+        float latPos = isRight ? 0.5f : -0.5f;
         if (wh.wh_axis_node_0 && wh.wh_axis_node_1)
         {
             Ogre::Vector3 wp = 0.5f * (wh.wh_axis_node_0->AbsPosition + wh.wh_axis_node_1->AbsPosition) - ctr;
             isFront = wp.dotProduct(fwd) >= 0.0f;
-            isRight = wp.dotProduct(right) >= 0.0f;
+            latPos = wp.dotProduct(right);
+            isRight = latPos >= 0.0f;
             if (a->ar_num_wheels == 2)
                 lbl = String(isFront ? "F" : "R");
             else if (a->ar_num_wheels == 4)
@@ -9009,6 +9117,7 @@ Array RoRSimulationNode::get_wheel_states_for(int actor_idx) const
         d["label"] = lbl;
         d["is_front"] = isFront;
         d["is_right"] = isRight;
+        d["lateral"] = static_cast<double>(latPos);
         d["detached"] = wh.wh_is_detached;
         d["pressure"] = static_cast<double>(thermalPsi);
         d["punctured"] = punc;

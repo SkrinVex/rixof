@@ -305,6 +305,57 @@ class TyreTempWidget extends WidgetBase:
 		draw_string(ui_f, Vector2(cx - 16.0, (f_y + r_y) * 0.5 + 3.0), "PSI", HORIZONTAL_ALIGNMENT_CENTER, 32, 8, Color(RixofUI.COL_TEXT.r, RixofUI.COL_TEXT.g, RixofUI.COL_TEXT.b, 0.72))
 
 		var ui_b := RixofUI.ui_bold_font()
+		if _wheels.size() == 6:
+			# 6-wheel dual rear axle (e.g. Z-130 Flatbed): 2 front tyres + twin dual inner/outer tyres per rear side!
+			var fronts: Array = []
+			var rears_l: Array = []
+			var rears_r: Array = []
+			for w in _wheels:
+				if bool(w.get("is_front", false)):
+					fronts.append(w)
+				elif bool(w.get("is_right", false)):
+					rears_r.append(w)
+				else:
+					rears_l.append(w)
+			fronts.sort_custom(func(a, b): return float(a.get("lateral", -1.0 if not bool(a.get("is_right", false)) else 1.0)) < float(b.get("lateral", -1.0 if not bool(b.get("is_right", false)) else 1.0)))
+			rears_l.sort_custom(func(a, b): return float(a.get("lateral", 0.0)) < float(b.get("lateral", 0.0)))
+			rears_r.sort_custom(func(a, b): return float(a.get("lateral", 0.0)) < float(b.get("lateral", 0.0)))
+			# Draw 2 front tyres
+			var f_pos := [Vector2(cx - 32.0, f_y), Vector2(cx + 32.0, f_y)]
+			for fi in mini(2, fronts.size()):
+				var w: Dictionary = fronts[fi]
+				var det := bool(w.get("detached", false))
+				var flat := bool(w.get("punctured", false)) or bool(w.get("shredded", false))
+				var tc := float(w.get("tyre_temp_c", 28.0))
+				var psi := float(w.get("pressure", 34.0))
+				var p: Vector2 = f_pos[fi]
+				var r := Rect2(p.x - 13.0, p.y - 13.0, 26.0, 26.0)
+				draw_matte_rect(self, r, Color(RixofUI.COL_ASPHALT.r, RixofUI.COL_ASPHALT.g, RixofUI.COL_ASPHALT.b, 0.45) if det else _tyre_fill(tc, flat), 6)
+				draw_string(mono_b, Vector2(p.x - 22.0, p.y + 3.5), "—" if det else ("%d°" % roundi(tc)), HORIZONTAL_ALIGNMENT_CENTER, 44, 9, RixofUI.COL_TEXT if not det else RixofUI.COL_TEXT_MUTED)
+				if not det:
+					draw_string(ui_b if flat else mono, Vector2(p.x - 22.0, p.y + 22.5), Loc.t("FLAT", "ПРОК") if flat else "%d" % roundi(psi), HORIZONTAL_ALIGNMENT_CENTER, 44, 8, RixofUI.COL_RED if flat else RixofUI.COL_TEXT_MUTED)
+			# Draw 4 rear dual tyres (2 left, 2 right)
+			var r_slots := [
+				[rears_l[0] if rears_l.size() > 0 else {}, Vector2(cx - 44.0, r_y)],
+				[rears_l[1] if rears_l.size() > 1 else {}, Vector2(cx - 21.0, r_y)],
+				[rears_r[0] if rears_r.size() > 0 else {}, Vector2(cx + 21.0, r_y)],
+				[rears_r[1] if rears_r.size() > 1 else {}, Vector2(cx + 44.0, r_y)],
+			]
+			for rs in r_slots:
+				var w: Dictionary = rs[0]
+				if w.is_empty(): continue
+				var det := bool(w.get("detached", false))
+				var flat := bool(w.get("punctured", false)) or bool(w.get("shredded", false))
+				var tc := float(w.get("tyre_temp_c", 28.0))
+				var psi := float(w.get("pressure", 34.0))
+				var p: Vector2 = rs[1]
+				var r := Rect2(p.x - 10.0, p.y - 13.0, 20.0, 26.0)
+				draw_matte_rect(self, r, Color(RixofUI.COL_ASPHALT.r, RixofUI.COL_ASPHALT.g, RixofUI.COL_ASPHALT.b, 0.45) if det else _tyre_fill(tc, flat), 5)
+				draw_string(mono_b, Vector2(p.x - 16.0, p.y + 3.5), "—" if det else ("%d°" % roundi(tc)), HORIZONTAL_ALIGNMENT_CENTER, 32, 8, RixofUI.COL_TEXT if not det else RixofUI.COL_TEXT_MUTED)
+				if not det:
+					draw_string(ui_b if flat else mono, Vector2(p.x - 16.0, p.y + 22.5), Loc.t("FLT", "ПРК") if flat else "%d" % roundi(psi), HORIZONTAL_ALIGNMENT_CENTER, 32, 7, RixofUI.COL_RED if flat else RixofUI.COL_TEXT_MUTED)
+			return
+
 		var pos4 := [
 			Vector2(cx - 32.0, f_y),
 			Vector2(cx + 32.0, f_y),

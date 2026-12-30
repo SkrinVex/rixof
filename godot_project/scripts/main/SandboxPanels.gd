@@ -411,6 +411,10 @@ func _build_sandbox_overlays() -> void:
 		main.sim_node.set_vehicle_tuning(pwr, grip, NAN, NAN) # the suspension has a tab of its own
 		main.sim_node.set_tyre_pressure(psi)
 	)
+	main.configurator_ui.wheel_tyre_pressure_changed.connect(func(w_idx: int, psi: float):
+		if main.sim_node.has_method("set_wheel_tyre_pressure"):
+			main.sim_node.set_wheel_tyre_pressure(w_idx, psi)
+	)
 	main.configurator_ui.handling_changed.connect(func(values: Dictionary):
 		main.sim_node.set_vehicle_handling(values)
 		if values.has("ev_unlock") or values.has("ev_wheelie"):

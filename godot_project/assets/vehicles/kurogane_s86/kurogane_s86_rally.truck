@@ -4,6 +4,10 @@ Kurogane S86 Rally AWD
 ;rixof_windscreen kurogane_s86_carbody_windows_0.mesh
 ;rixof_wiper -0.801 0.864 -0.572, 0.385, 0.5, 171, -79, frame
 ;rixof_wiper -0.823 0.851 -0.022, 0.385, 0.5, 166, -77, frame
+;rixof_rear_windscreen kurogane_s86_trunk_glass__carbody_windows_0.mesh
+;rixof_rear_wiper 1.725 0.935 -0.02, 0.34, 0.40, 14, 152, frame
+;rixof_cut kurogane_s86_trunk__carbody_trim2_0.mesh 1.65 0.88 -0.62 1.88 1.01 0.30
+;rixof_cut kurogane_s86_carbody_trim2_0.mesh 1.65 0.88 -0.62 1.88 1.01 0.30
 ;rixof_washer -0.955 0.897 0.283 hidden
 ;rixof_washer -0.955 0.897 -0.283 hidden
 ;rixof_stalks wipers, rod

@@ -122,9 +122,18 @@ func capture_active() -> Dictionary:
 			"ride_h": float(tune.get("ride_height_m", 0.0)),
 			"suspension": SuspensionPage.clean(tune.get("suspension", {})),
 			"psi": float(sim.get_tyre_pressure()),
+			"wheel_psi": _capture_wheel_psi(sim),
 		},
 	}
 
+
+static func _capture_wheel_psi(sim: Node) -> Array:
+	var out: Array = []
+	if sim != null and sim.has_method("get_wheel_pressure_info"):
+		for wd in sim.get_wheel_pressure_info():
+			if wd is Dictionary:
+				out.append(float((wd as Dictionary).get("psi", sim.get_tyre_pressure())))
+	return out
 
 func default_name() -> String:
 	var b := capture_active()
@@ -278,6 +287,10 @@ func apply_to_active(s: Dictionary) -> void:
 	main._refresh_quick_air_btn()
 	if t.has("psi"):
 		sim.set_tyre_pressure(float(t["psi"]))
+	if t.get("wheel_psi") is Array and sim.has_method("set_wheel_tyre_pressure"):
+		var wps: Array = t["wheel_psi"]
+		for wi in range(wps.size()):
+			sim.set_wheel_tyre_pressure(wi, float(wps[wi]))
 	if sim.has_method("set_tyre_kind"):
 		sim.set_tyre_kind(int(custom.get("tyre_kind", 0)))
 	main._show_hud_toast(Loc.t("Loaded: ", "Загружено: ") + str(s.get("name", "")), 1.8)

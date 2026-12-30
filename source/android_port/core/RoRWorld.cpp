@@ -3587,10 +3587,10 @@ void RoRWorld::RunSubsteps(int numSteps)
         a->ar_dirt->ShadeLamps(*a, a->ar_dirt->Shown().get());
         if (!dirtyPlace && a->ar_dirt->Clean() && !a->ar_dirt->Pending()) a->ar_dirt.reset();
     }
-    // Their windscreens and wipers
+    // Their windscreens and wipers (front + optional rear hatch windscreen)
     for (auto& a : m_actors)
     {
-        if (!a || !a->ar_windscreen) continue;
+        if (!a || (!a->ar_windscreen && !a->ar_rear_windscreen)) continue;
         Windscreen::Air air;
         air.rain = std::max(m_weather.rain * a->ar_open_sky, a->ar_wash > 0.f ? 0.9f : 0.f);
         air.snow = snowing ? m_weather.snow * a->ar_open_sky : 0.f;
@@ -3599,16 +3599,25 @@ void RoRWorld::RunSubsteps(int numSteps)
         {
             // No two cars wipe in step.
             const float pace = 0.90f + 0.02f * static_cast<float>(static_cast<uint32_t>(a->ar_instance_id) * 7u % 11u);
-            a->ar_windscreen->SetMode(fits);
-            a->ar_windscreen->Swing(batchTime * pace);
+            if (a->ar_windscreen) { a->ar_windscreen->SetMode(fits); a->ar_windscreen->Swing(batchTime * pace); }
+            if (a->ar_rear_windscreen) { a->ar_rear_windscreen->SetMode(fits); a->ar_rear_windscreen->Swing(batchTime * pace); }
             continue;
         }
         air.speed = std::max(0.f, a->GetDirection().dotProduct(a->ar_nodes[0].Velocity));
         const auto& box = a->ar_bounding_box;
         air.under = m_has_water && m_water_line > box.getMaximum().y - 0.3f;
+        const bool powered = a->HasLightPower() || a->IsNetworked();
         // The switch of a remote driver is not sent: theirs do what the weather asks for.
-        if (a->IsNetworked()) a->ar_windscreen->SetMode(fits);
-        a->ar_windscreen->Step(*a, air, a->HasLightPower() || a->IsNetworked(), batchTime);
+        if (a->ar_windscreen)
+        {
+            if (a->IsNetworked()) a->ar_windscreen->SetMode(fits);
+            a->ar_windscreen->Step(*a, air, powered, batchTime);
+        }
+        if (a->ar_rear_windscreen)
+        {
+            if (a->IsNetworked()) a->ar_rear_windscreen->SetMode(fits);
+            a->ar_rear_windscreen->Step(*a, air, powered, batchTime);
+        }
     }
 
     if (batchTime > 0.f)

@@ -171,7 +171,7 @@ func state(i: int) -> Dictionary:
 ## Is there anything to switch on? The buttons ask.
 func has_wipers(i: int) -> bool:
 	var w: Dictionary = main.vehicle_slots[i].get("wipers", {}) if i >= 0 and i < main.vehicle_slots.size() else {}
-	return not w.get("arms", []).is_empty()
+	return not w.get("arms", []).is_empty() or not w.get("rear_arms", []).is_empty()
 
 
 func has_washer(i: int) -> bool:
@@ -180,7 +180,7 @@ func has_washer(i: int) -> bool:
 
 func _make(i: int, slot: Dictionary) -> Dictionary:
 	var info: Dictionary = main.sim_node.get_windscreen_info_for(i)
-	var w := {"arms": [], "washer": info.get("washer", false), "drawn": info.get("nozzles_drawn", PackedByteArray()), "nozzles": [], "info": info, "old": false, "root": slot.get("root")}
+	var w := {"arms": [], "rear_arms": [], "washer": info.get("washer", false), "drawn": info.get("nozzles_drawn", PackedByteArray()), "nozzles": [], "info": info, "old": false, "root": slot.get("root")}
 	slot["wipers"] = w
 	var root: Node3D = slot.get("root", null)
 	if not is_instance_valid(root):
@@ -201,6 +201,23 @@ func _make(i: int, slot: Dictionary) -> Dictionary:
 		root.add_child(mi)
 		w.arms.append(mi)
 		w.old = w.old or d.blade < 0.47 and not d.flat
+	var rear_info: Variant = info.get("rear", {})
+	if rear_info is Dictionary:
+		for d: Dictionary in (rear_info as Dictionary).get("wipers", []):
+			if _shader == null:
+				_shader = Shader.new()
+				_shader.code = SHADER
+			var mi := MeshInstance3D.new()
+			mi.name = "RearWiper"
+			mi.set_meta("no_proxy", true)
+			mi.mesh = _mesh(d.flat)
+			mi.material_override = ShaderMaterial.new()
+			mi.material_override.shader = _shader
+			mi.custom_aabb = AABB(Vector3.ONE * -1.3, Vector3.ONE * 2.6)
+			mi.visibility_range_end = REACH
+			mi.top_level = false
+			root.add_child(mi)
+			w.rear_arms.append(mi)
 	return w
 
 
@@ -220,6 +237,20 @@ func _pose(i: int, w: Dictionary) -> void:
 		m.set_shader_parameter("hub", p[o + 1])
 		m.set_shader_parameter("at", p.slice(o + 2, o + 2 + POINTS))
 		m.set_shader_parameter("out_of", p.slice(o + 2 + POINTS, o + per))
+	var rarms: Array = w.get("rear_arms", [])
+	if not rarms.is_empty() and main.sim_node.has_method("get_rear_wiper_poses_for"):
+		var rp: PackedVector3Array = main.sim_node.get_rear_wiper_poses_for(i)
+		for k: int in rarms.size():
+			var mi: MeshInstance3D = rarms[k]
+			mi.visible = rp.size() >= (k + 1) * per
+			if not mi.visible:
+				continue
+			var o := k * per
+			mi.global_transform = Transform3D(Basis.IDENTITY, rp[o])
+			var m: ShaderMaterial = mi.material_override
+			m.set_shader_parameter("hub", rp[o + 1])
+			m.set_shader_parameter("at", rp.slice(o + 2, o + 2 + POINTS))
+			m.set_shader_parameter("out_of", rp.slice(o + 2 + POINTS, o + per))
 
 
 func _jet(i: int, slot: Dictionary, w: Dictionary, far: float) -> void:
