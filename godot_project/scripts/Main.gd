@@ -50,6 +50,10 @@ var snowfall_level: int:
 		weather.goal.snow = [0.0, 0.4, 1.0][clampi(level, 0, 2)]
 
 func set_winter_mode(on: bool) -> void:
+	if is_mp_guest_time_locked():
+		_show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		_refresh_settings_labels()
+		return
 	if on == winter_mode and _winter.applied == on:
 		return
 	winter_mode = on
@@ -61,15 +65,35 @@ func set_winter_mode(on: bool) -> void:
 		survey_map.rebuild(sim_node, _current_terrain_id())
 		_capture_survey_map_picture()
 	_show_hud_toast(Loc.t("WINTER ON", "ЗИМА ВКЛЮЧЕНА") if on else Loc.t("WINTER OFF", "ЗИМА ВЫКЛЮЧЕНА"), 1.6)
+	_push_mp_weather(true, true)
+
+func _apply_mp_winter_mode(on: bool, depth_level: int) -> void:
+	depth_level = clampi(depth_level, 0, 3)
+	var depth_changed := (depth_level != snow_depth_level)
+	var season_changed := (on != winter_mode or _winter.applied != on)
+	snow_depth_level = depth_level
+	if season_changed:
+		winter_mode = on
+		_winter.apply(on)
+		if survey_map != null and survey_map.map_texture != null:
+			survey_map.rebuild(sim_node, _current_terrain_id())
+			_capture_survey_map_picture()
+	elif depth_changed and _winter.applied:
+		_winter.refresh_deep()
 
 func set_snowfall_level(level: int) -> void:
 	snowfall_level = level
 	weather.asked()
+	_push_mp_weather(false, true)
 
 ## Deep snow (drifts you sink into, ruts): 0 none, 1 thin, 2 medium, 3 deep. Rebuilds it live.
 var snow_depth_level := 2
 
 func set_snow_depth_level(level: int) -> void:
+	if is_mp_guest_time_locked():
+		_show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		_refresh_settings_labels()
+		return
 	level = clampi(level, 0, 3)
 	if level == snow_depth_level:
 		return
@@ -77,6 +101,11 @@ func set_snow_depth_level(level: int) -> void:
 	if _winter.applied:
 		_winter.refresh_deep()
 	_save_persistent_settings()
+	_push_mp_weather(false, true)
+
+func _push_mp_weather(announce: bool = false, immediate: bool = true) -> void:
+	if mp_client != null and mp_client.in_room and mp_client.is_host:
+		mp_client.send_room_weather(weather.pack_mp_state(), announce, immediate)
 
 ## Labels shared by the map selector and the graphics settings.
 func weather_label() -> String:
@@ -588,6 +617,10 @@ var _time_flow_accum: float = 0.0
 var _mp_saved_time_valid: bool = false
 var _mp_saved_time_hours: float = 13.0
 var _mp_saved_time_flow: bool = false
+var _mp_saved_weather_valid: bool = false
+var _mp_saved_weather: Dictionary = {}
+var _mp_saved_winter: bool = false
+var _mp_saved_snow_depth: int = 2
 var slider_time_of_day: HSlider = null
 var lbl_time_of_day: Label = null
 var btn_time_flow: Button = null
@@ -3044,6 +3077,9 @@ func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 
 func _on_mp_room_time_changed(hours: float, flow: bool, by: String, announce: bool) -> void:
 	_mods_mp._on_mp_room_time_changed(hours, flow, by, announce)
+
+func _on_mp_room_weather_changed(w: Dictionary, by: String, announce: bool, snap_now: bool) -> void:
+	_mods_mp._on_mp_room_weather_changed(w, by, announce, snap_now)
 
 func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: float) -> int:
 	return _mods_mp._mp_spawn_remote_vehicle(entry, spawn_pos, spawn_yaw)

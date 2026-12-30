@@ -87,6 +87,7 @@ func start_host(opts: Dictionary) -> Dictionary:
 		"port": listen_port,
 		"time_hours": fposmod(float(opts.get("time_hours", 13.0)), 24.0),
 		"time_flow": bool(opts.get("time_flow", false)),
+		"weather": (opts.get("weather", {}) as Dictionary).duplicate(true) if opts.get("weather") is Dictionary else {},
 	}
 	if str(room["name"]).is_empty():
 		room["name"] = "Rixof LAN"
@@ -228,6 +229,7 @@ func _room_summary() -> Dictionary:
 		"ip": get_primary_lan_ip(),
 		"time_hours": fposmod(float(room.get("time_hours", 13.0)), 24.0),
 		"time_flow": bool(room.get("time_flow", false)),
+		"weather": room.get("weather", {}),
 	}
 
 func _peer_infos() -> Array:
@@ -479,6 +481,18 @@ func _handle_text(pid: int, raw: String) -> void:
 				"announce": ann,
 				"by": str(p.get("nickname", "Host")),
 			})
+		"room_weather":
+			if pid != int(room.get("host_peer_id", 0)):
+				return
+			var w: Variant = msg.get("weather", {})
+			if w is Dictionary:
+				room["weather"] = (w as Dictionary).duplicate(true)
+				_broadcast_json(pid, false, {
+					"type": "room_weather",
+					"weather": room["weather"],
+					"announce": bool(msg.get("announce", false)),
+					"by": str(p.get("nickname", "Host")),
+				})
 		"vehicle_impact":
 			var tid := int(msg.get("target_peer_id", 0))
 			if tid > 0 and _peers.has(tid) and bool(_peers[tid].get("in_room", false)):

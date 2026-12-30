@@ -19,6 +19,7 @@ var _hour_text: Label
 var _temp: HSlider
 var _temp_text: Label
 var _state: Label
+var _host_lock_lbl: Label
 var _syncing := false
 
 
@@ -47,6 +48,11 @@ func setup(game: Main, two_columns: bool) -> void:
 	grid.columns = CARDS
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
+	_host_lock_lbl = _label(Loc.t("Weather & time are controlled by the room host", "Погодой и временем управляет хост комнаты"), 12, RixofUI.accent_text())
+	_host_lock_lbl.name = "HostLockNote"
+	_host_lock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_host_lock_lbl.visible = false
+	left.add_child(_host_lock_lbl)
 	left.add_child(grid)
 	for p: Dictionary in Weather.PRESETS:
 		var b := Button.new()
@@ -114,9 +120,14 @@ func setup(game: Main, two_columns: bool) -> void:
 	_hour.name = "Hour"
 	_hour.value_changed.connect(func(v: float) -> void:
 		if not _syncing:
+			if main.is_mp_guest_time_locked():
+				refresh()
+				return
 			main.set_time_hours(v, false)
 			_hour_text.text = main.LIGHTING.format_clock(main.time_hours))
-	_hour.drag_ended.connect(func(_c: bool) -> void: main.set_time_hours(_hour.value))
+	_hour.drag_ended.connect(func(_c: bool) -> void:
+		if not main.is_mp_guest_time_locked():
+			main.set_time_hours(_hour.value, true, true, false))
 	time.add_child(_hour)
 	_hour_text = _value()
 	time.add_child(_hour_text)
@@ -149,10 +160,14 @@ func _process(_delta: float) -> void:
 
 func refresh() -> void:
 	_syncing = true
+	var locked := main.is_mp_guest_time_locked()
+	if _host_lock_lbl != null:
+		_host_lock_lbl.visible = locked
 	var at := weather.preset_id()
 	for id: String in _cards:
 		var on: bool = id == at
 		var b: Button = _cards[id]
+		b.disabled = locked
 		if on:
 			RixofUI.style_accent_button(b, 12, 6, 6)
 		else:
@@ -164,14 +179,17 @@ func refresh() -> void:
 				ch.queue_redraw()
 	for key: String in _rows:
 		_rows[key].bar.value = _asked(key)
+		_rows[key].bar.editable = not locked
 		_rows[key].text.text = _reading(key)
 	_compass.heading = weather.goal.heading
 	_compass.strength = weather.goal.wind
 	_compass.queue_redraw()
 	_hour.value = main.time_hours
+	_hour.editable = not locked
 	_hour_text.text = main.LIGHTING.format_clock(main.time_hours)
 	if _temp != null:
 		_temp.value = weather.temp_c
+		_temp.editable = not locked
 		_update_temp_label(weather.temp_c)
 	_btns.Summer.text = Loc.t("SUMMER", "ЛЕТО")
 	_btns.Winter.text = Loc.t("WINTER", "ЗИМА")
@@ -179,6 +197,7 @@ func refresh() -> void:
 	_btns.Soak.text = Loc.t("ICE NOW", "СРАЗУ ЛЁД") if main.winter_mode else Loc.t("WET NOW", "СРАЗУ МОКРО")
 	_btns.Dry.text = Loc.t("NO ICE", "УБРАТЬ ЛЁД") if main.winter_mode else Loc.t("DRY NOW", "СРАЗУ СУХО")
 	for pair: Array in [["Summer", not main.winter_mode], ["Winter", main.winter_mode], ["Changing", weather.changing], ["Soak", false], ["Dry", false]]:
+		_btns[pair[0]].disabled = locked
 		if pair[1]:
 			RixofUI.style_accent_button(_btns[pair[0]], 12, 10, 6)
 		else:
@@ -324,6 +343,8 @@ class Compass extends Control:
 			queue_redraw()
 
 	func _gui_input(e: InputEvent) -> void:
+		if main != null and main.is_mp_guest_time_locked():
+			return
 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed or e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			var d: Vector2 = e.position - size * 0.5
 			if d.length() > 4.0:

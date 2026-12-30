@@ -110,11 +110,15 @@ func _run() -> void:
 	var guest_entered := [false]
 	var guest_map_changed := [""]
 	var guest_tod_events: Array = []
+	var guest_weather_events: Array = []
 	host_client.room_entered.connect(func(_r, _id, _p): host_entered[0] = true)
 	guest_client.room_entered.connect(func(_r, _id, _p): guest_entered[0] = true)
 	guest_client.map_changed.connect(func(mid, _mn, _by): guest_map_changed[0] = mid)
 	guest_client.room_time_changed.connect(func(h: float, f: bool, by: String, ann: bool):
 		guest_tod_events.append({"hours": h, "flow": f, "by": by, "announce": ann})
+	)
+	guest_client.room_weather_changed.connect(func(w: Dictionary, by: String, ann: bool, snap: bool):
+		guest_weather_events.append({"weather": w, "by": by, "announce": ann, "snap": snap})
 	)
 
 	# Disconnect Main's async scene reload during this pure protocol test so we can assert immediately
@@ -123,9 +127,10 @@ func _run() -> void:
 	if host_client.map_changed.is_connected(main._on_mp_map_changed):
 		host_client.map_changed.disconnect(main._on_mp_map_changed)
 
-	# Set Host local clock to 22:30 + Time Flow ON before hosting room
+	# Set Host local clock to 22:30 + Time Flow ON and Weather to Storm before hosting room
 	main.time_hours = 22.5
 	main.time_flow_enabled = true
+	main.weather.preset("storm")
 
 	host_client.host_lan_room({
 		"name": "WiFi Test Room",
@@ -167,11 +172,15 @@ func _run() -> void:
 		"Guest sees Host peer (id=%d) in remote_peers" % host_client.my_peer_id)
 	check(absf(guest_client.room_time_hours - 22.5) < 0.05 and guest_client.room_time_flow == true,
 		"Guest inherited Host time-of-day on join (hours=%.2f, flow=%s)" % [guest_client.room_time_hours, str(guest_client.room_time_flow)])
+	check(absf(float(guest_client.room_weather.get("r", 0.0)) - 0.9) < 0.05 and absf(float(guest_client.room_weather.get("t", 0.0)) - 0.7) < 0.05,
+		"Guest inherited Host storm weather on join (rain=%.2f, thunder=%.2f)" % [float(guest_client.room_weather.get("r", 0.0)), float(guest_client.room_weather.get("t", 0.0))])
 
-	# 3b. Live Host time-of-day & time-flow broadcast (both LAN room_time + Internet vehicle_custom mirror!)
+	# 3b. Live Host time-of-day, time-flow, weather & winter season broadcast (both LAN + Internet vehicle_custom mirror!)
 	guest_tod_events.clear()
+	guest_weather_events.clear()
 	main.set_time_hours(6.25, true, true, true)
 	main.set_time_flow_enabled(false)
+	main.weather.preset("blizzard")
 	for _i in range(25):
 		host_client.tick(0.02)
 		guest_client.tick(0.02)
@@ -181,6 +190,14 @@ func _run() -> void:
 		"Host live time-of-day change propagated to Guest (hours=%.2f, flow=%s, events=%d)" % [guest_client.room_time_hours, str(guest_client.room_time_flow), guest_tod_events.size()])
 	check(h_custom_on_guest.has("_room_time_hours") and absf(float(h_custom_on_guest.get("_room_time_hours", -1.0)) - 6.25) < 0.05,
 		"Host vehicle_custom mirrors _room_time_hours for live Internet relay servers (%.2f)" % float(h_custom_on_guest.get("_room_time_hours", -1.0)))
+	check(bool(guest_client.room_weather.get("win", false)) == true and absf(float(guest_client.room_weather.get("s", 0.0)) - 1.0) < 0.05 and not guest_weather_events.is_empty(),
+		"Host live weather + winter change ('blizzard') propagated to Guest (win=%s, snow=%.2f, events=%d)" % [str(guest_client.room_weather.get("win", false)), float(guest_client.room_weather.get("s", 0.0)), guest_weather_events.size()])
+	var h_cw: Variant = h_custom_on_guest.get("_room_weather", {})
+	check(h_cw is Dictionary and bool((h_cw as Dictionary).get("win", false)) == true and absf(float((h_cw as Dictionary).get("s", 0.0)) - 1.0) < 0.05,
+		"Host vehicle_custom mirrors _room_weather for live Internet relay servers")
+	# Restore clean summer clear weather after test so later checks start clean
+	main.set_winter_mode(false)
+	main.weather.preset("clear")
 
 	# 4. Pause status sync (Host pauses -> Guest sees paused=true + nametag shows pause badge)
 	host_client.set_local_paused(true)

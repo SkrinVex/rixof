@@ -54,11 +54,13 @@ func _build_multiplayer_ui() -> void:
 		"show_toast_fn": main._show_hud_toast,
 		"is_loading_fn": func() -> bool: return main.loading_async,
 		"get_local_time_fn": func() -> Dictionary: return {"time_hours": main.time_hours, "time_flow": main.time_flow_enabled},
+		"get_local_weather_fn": func() -> Dictionary: return main.weather.pack_mp_state(),
 	})
 	main.mp_client.room_entered.connect(main._on_mp_room_entered)
 	main.mp_client.room_left.connect(main._on_mp_room_left)
 	main.mp_client.map_changed.connect(main._on_mp_map_changed)
 	main.mp_client.room_time_changed.connect(main._on_mp_room_time_changed)
+	main.mp_client.room_weather_changed.connect(main._on_mp_room_weather_changed)
 	main.mp_client.peers_changed.connect(func(_p: Dictionary, _r: Dictionary): main._refresh_settings_labels())
 	main.mp_client.set_vehicle_audio(main.vehicle_audio)
 	main.add_child(main.mp_client)
@@ -203,10 +205,13 @@ func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> vo
 	main._loading_last_yield_us = 0
 	await main._loading_step(0.04, Loc.t("Loading map", "Загрузка карты"))
 	await main._load_selected_terrain()
-	if main.mp_client != null and main.mp_client.in_room and not main.mp_client.is_host and main.mp_client.room_time_hours >= 0.0:
-		main.time_flow_enabled = main.mp_client.room_time_flow
-		main._time_flow_accum = 0.0
-		main.show_time(main.mp_client.room_time_hours)
+	if main.mp_client != null and main.mp_client.in_room and not main.mp_client.is_host:
+		if main.mp_client.room_time_hours >= 0.0:
+			main.time_flow_enabled = main.mp_client.room_time_flow
+			main._time_flow_accum = 0.0
+			main.show_time(main.mp_client.room_time_hours)
+		if not main.mp_client.room_weather.is_empty():
+			main.weather.apply_mp_state(main.mp_client.room_weather, true)
 		main._refresh_settings_labels()
 
 	await main._loading_step(0.86, Loc.t("Preparing vehicle", "Подготовка транспорта"))
@@ -278,11 +283,17 @@ func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> vo
 func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> void:
 	if main.occupants != null:
 		main.occupants.reset_mp_sync()
-	# Snapshot single-player clock before syncing to host's room clock so leaving restores player's preference
-	if main.mp_client != null and not main.mp_client.is_host and not main._mp_saved_time_valid:
-		main._mp_saved_time_valid = true
-		main._mp_saved_time_hours = main.time_hours
-		main._mp_saved_time_flow = main.time_flow_enabled
+	# Snapshot single-player clock & weather before syncing to host so leaving restores player's preferences
+	if main.mp_client != null and not main.mp_client.is_host:
+		if not main._mp_saved_time_valid:
+			main._mp_saved_time_valid = true
+			main._mp_saved_time_hours = main.time_hours
+			main._mp_saved_time_flow = main.time_flow_enabled
+		if not main._mp_saved_weather_valid:
+			main._mp_saved_weather_valid = true
+			main._mp_saved_weather = main.weather.to_save()
+			main._mp_saved_winter = main.winter_mode
+			main._mp_saved_snow_depth = main.snow_depth_level
 	main._refresh_settings_labels()
 	# Find requested map in TERRAIN_CATALOG
 	var target_map_id := str(room.get("map_id", ""))
@@ -324,6 +335,12 @@ func _on_mp_room_left(reason: String) -> void:
 		main.time_flow_enabled = main._mp_saved_time_flow
 		main._time_flow_accum = 0.0
 		main.show_time(main._mp_saved_time_hours)
+	if main._mp_saved_weather_valid:
+		main._mp_saved_weather_valid = false
+		main._apply_mp_winter_mode(main._mp_saved_winter, main._mp_saved_snow_depth)
+		main.weather.from_save(main._mp_saved_weather)
+		main.weather.arrive()
+		main.weather.changed.emit()
 	main._refresh_settings_labels()
 	main.garage_showing_configs = false
 	main._rebuild_vehicle_grid()
@@ -342,10 +359,29 @@ func _on_mp_room_time_changed(hours: float, flow: bool, by: String, announce: bo
 	main._time_flow_accum = 0.0
 	main.show_time(hours)
 	main._refresh_settings_labels()
+	if main.weather_panel != null and main.weather_panel.visible and is_instance_valid(main.weather_panel.board):
+		main.weather_panel.board.refresh()
 	if announce and not main.loading_async:
 		var clk := Main.LIGHTING.format_clock(main.time_hours)
 		var host_lbl := by if not by.is_empty() else Loc.t("Host", "Хост")
 		main._show_hud_toast(Loc.t("Time of day (%s): %s", "Время суток (%s): %s") % [host_lbl, clk])
+
+func _on_mp_room_weather_changed(w: Dictionary, by: String, announce: bool, snap_now: bool) -> void:
+	if main.mp_client != null and main.mp_client.is_host:
+		return
+	if not main._mp_saved_weather_valid:
+		main._mp_saved_weather_valid = true
+		main._mp_saved_weather = main.weather.to_save()
+		main._mp_saved_winter = main.winter_mode
+		main._mp_saved_snow_depth = main.snow_depth_level
+	main.weather.apply_mp_state(w, snap_now)
+	main._refresh_settings_labels()
+	if announce and not main.loading_async:
+		var host_lbl := by if not by.is_empty() else Loc.t("Host", "Хост")
+		var wtitle := main.weather.title()
+		if main.winter_mode:
+			wtitle += " • " + Loc.t("WINTER", "ЗИМА")
+		main._show_hud_toast(Loc.t("Weather (%s): %s", "Погода (%s): %s") % [host_lbl, wtitle])
 
 func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	var map_idx := -1

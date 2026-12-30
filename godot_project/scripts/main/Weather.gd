@@ -75,6 +75,10 @@ func _init(m: Node) -> void:
 # ------------------------------------------------------------------------------------------- what the player asks for
 
 func preset(id: String) -> void:
+	if main.is_mp_guest_time_locked():
+		main._show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		changed.emit()
+		return
 	for p in PRESETS:
 		if p.id == id:
 			var heading: float = goal.heading
@@ -86,6 +90,7 @@ func preset(id: String) -> void:
 			_temp_custom = false
 			temp_c = _default_temp_for(id, main.winter_mode)
 	asked()
+	main._push_mp_weather(true, true)
 
 func _default_temp_for(id: String, is_winter: bool) -> float:
 	if is_winter:
@@ -93,12 +98,17 @@ func _default_temp_for(id: String, is_winter: bool) -> float:
 	return float(SUMMER_TEMPS.get(id, 20.0))
 
 func set_temp_c(v: float) -> void:
+	if main.is_mp_guest_time_locked():
+		main._show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		changed.emit()
+		return
 	temp_c = clampf(v, MIN_TEMP_C, MAX_TEMP_C)
 	now_temp_c = temp_c
 	_temp_custom = true
 	_send()
 	main._save_persistent_settings()
 	changed.emit()
+	main._push_mp_weather(false, false)
 
 
 ## Which preset this is, "" = the player's own mixture.
@@ -123,6 +133,10 @@ func title() -> String:
 
 
 func ask(key: String, value: float) -> void:
+	if main.is_mp_guest_time_locked():
+		main._show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		changed.emit()
+		return
 	goal[key] = fposmod(value, TAU) if key == "heading" else clampf(value, 0.0, 1.0)
 	if key in ["rain", "snow"] and value > 0.0:
 		goal.clouds = maxf(goal.clouds, 0.55 + 0.45 * value)
@@ -132,6 +146,7 @@ func ask(key: String, value: float) -> void:
 	if key == "snow" and value > 0.0 and not main.winter_mode:
 		main.set_winter_mode(true)
 	asked()
+	main._push_mp_weather(false, false)
 
 
 func asked() -> void:
@@ -142,18 +157,28 @@ func asked() -> void:
 
 
 func set_changing(on: bool) -> void:
+	if main.is_mp_guest_time_locked():
+		main._show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		changed.emit()
+		return
 	changing = on
 	asked()
+	main._push_mp_weather(false, true)
 
 
 ## Dry or soak the ground at once.
 func soak(on: bool) -> void:
+	if main.is_mp_guest_time_locked():
+		main._show_hud_toast(Loc.t("Weather is controlled by the room host", "Погодой управляет хост комнаты"))
+		changed.emit()
+		return
 	wet = 1.0 if on and not main.winter_mode else 0.0
 	puddles = 0.75 if on and not main.winter_mode else 0.0
 	ice = 0.85 if on and main.winter_mode else 0.0
 	_prepare_ground()
 	_send()
 	changed.emit()
+	main._push_mp_weather(false, true)
 
 
 ## No fading: a map or a save was just loaded, or a test asks.
@@ -219,6 +244,66 @@ func to_save() -> Dictionary:
 	return {"goal": goal.duplicate(), "changing": changing, "wet": wet, "puddles": puddles, "ice": ice, "temp_c": temp_c, "temp_custom": _temp_custom}
 
 
+func pack_mp_state() -> Dictionary:
+	return {
+		"r": snappedf(float(goal.get("rain", 0.0)), 0.01),
+		"s": snappedf(float(goal.get("snow", 0.0)), 0.01),
+		"f": snappedf(float(goal.get("fog", 0.0)), 0.01),
+		"c": snappedf(float(goal.get("clouds", 0.0)), 0.01),
+		"w": snappedf(float(goal.get("wind", 0.0)), 0.01),
+		"h": snappedf(float(goal.get("heading", 0.6)), 0.01),
+		"t": snappedf(float(goal.get("thunder", 0.0)), 0.01),
+		"tc": snappedf(temp_c, 0.1),
+		"ch": changing,
+		"wet": snappedf(wet, 0.02),
+		"pud": snappedf(puddles, 0.02),
+		"ice": snappedf(ice, 0.02),
+		"win": bool(main.winter_mode),
+		"sd": int(main.snow_depth_level),
+	}
+
+
+func apply_mp_state(d: Dictionary, snap_now: bool = false) -> void:
+	if d.is_empty():
+		return
+	var target_win := bool(d.get("win", main.winter_mode))
+	var target_sd := clampi(int(d.get("sd", main.snow_depth_level)), 0, 3)
+	if main.has_method("_apply_mp_winter_mode"):
+		main._apply_mp_winter_mode(target_win, target_sd)
+	var mapping := {"r": "rain", "s": "snow", "f": "fog", "c": "clouds", "w": "wind", "h": "heading", "t": "thunder"}
+	for short_k in mapping.keys():
+		if d.has(short_k):
+			var full_k: String = mapping[short_k]
+			var v := float(d.get(short_k, goal[full_k]))
+			if is_finite(v):
+				goal[full_k] = fposmod(v, TAU) if full_k == "heading" else clampf(v, 0.0, 1.0)
+	if d.has("tc"):
+		var tv := float(d.get("tc", temp_c))
+		if is_finite(tv):
+			temp_c = clampf(tv, MIN_TEMP_C, MAX_TEMP_C)
+	if d.has("ch"):
+		changing = bool(d.get("ch", false))
+	if d.has("wet"):
+		var nw := clampf(float(d.get("wet", wet)), 0.0, 1.0)
+		if snap_now or absf(nw - wet) > 0.18:
+			wet = nw
+	if d.has("pud"):
+		var np := clampf(float(d.get("pud", puddles)), 0.0, 1.0)
+		if snap_now or absf(np - puddles) > 0.18:
+			puddles = np
+	if d.has("ice"):
+		var ni := clampf(float(d.get("ice", ice)), 0.0, 1.0)
+		if snap_now or absf(ni - ice) > 0.18:
+			ice = ni
+	_season()
+	if snap_now:
+		arrive()
+	else:
+		_prepare_ground()
+		_send()
+	changed.emit()
+
+
 func from_save(d: Variant) -> void:
 	goal = CLEAR.duplicate()
 	changing = false
@@ -280,7 +365,7 @@ func tick(delta: float) -> void:
 	var dt: float = delta * main.world_rate()
 	if dt > 0.0:
 		clock += dt
-		if changing and clock > _next_change:
+		if changing and clock > _next_change and not main.is_mp_guest_time_locked():
 			_another()
 		for k in KEYS:
 			if k == "heading":

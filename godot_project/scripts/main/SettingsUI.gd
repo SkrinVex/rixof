@@ -2253,10 +2253,11 @@ func _refresh_settings_labels() -> void:
 	if main.btn_mirrors != null:
 		main.btn_mirrors.text = "MIRRORS: " + Main.REFLECT_MIRROR_LABELS[clampi(main.mirrors_quality, 0, 3)]
 	if main.btn_winter != null:
-		main.btn_winter.text = Loc.t("WINTER: ", "ЗИМА: ") + (Loc.t("ON", "ВКЛ") if main.winter_mode else Loc.t("OFF", "ВЫКЛ"))
-		main.btn_weather.text = main.weather_label()
-		main.btn_snow_depth.text = main.snow_depth_label()
-		main.btn_snow_depth.disabled = not main.winter_mode
+		main.btn_winter.text = Loc.t("WINTER: ", "ЗИМА: ") + (Loc.t("ON", "ВКЛ") if main.winter_mode else Loc.t("OFF", "ВЫКЛ")) + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+		main.btn_winter.disabled = guest_tod_locked
+		main.btn_weather.text = main.weather_label() + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+		main.btn_snow_depth.text = main.snow_depth_label() + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+		main.btn_snow_depth.disabled = (not main.winter_mode) or guest_tod_locked
 	if main.lbl_fov_ext != null:
 		main.lbl_fov_ext.text = "EXTERIOR FOV: %d°" % int(round(main.camera_fov_exterior))
 	if main.slider_fov_ext != null and absf(main.slider_fov_ext.value - main.camera_fov_exterior) > 0.5:
