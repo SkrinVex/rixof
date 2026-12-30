@@ -67,9 +67,29 @@ func _run() -> void:
 	var sim = main.sim_node
 	sim.set_paused(false)
 	sim.set_parking_brake(false)
-	sim.set_throttle(0.0); sim.set_steering(0.0); sim.set_brake(0.0)
+	sim.set_throttle(0.0); sim.set_steering(0.0); sim.set_brake(0.8)
 	sim.step_exact_substeps(700)
 	sim.set_headlight_mode(1)
+	sim.set_blinker_mode(3) # Hazards ON!
+	var bx_aidx := int(sim.get_active_vehicle_index())
+	for _t in range(20):
+		sim.step_exact_substeps(100)
+		if bool(sim.get_light_state_for(bx_aidx).get("blinker_phase", false)):
+			break
+	var bx_emitters: Array = sim.get_lamp_emitters_for(bx_aidx)
+	var bx_flares_bind: Dictionary = sim.get_flare_material_types(bx_aidx)
+	print("  [BX LIGHTS] emitters=%d materialflarebindings=%d (%s)" % [bx_emitters.size(), bx_flares_bind.size(), str(bx_flares_bind)])
+	_check(bx_emitters.size() >= 4, "Converted BX-Series emits live 3D lamp glow (%d emitters)" % bx_emitters.size())
+	_check(bx_flares_bind.size() >= 4, "Converted BX-Series bound materialflarebindings (%d materials)" % bx_flares_bind.size())
+	main._update_all_vehicle_visuals()
+	# Rear-side 3/4 view showing BOTH 5-spoke wheels AND glowing taillights/brakelights/hazards!
+	main.cam_orbit_yaw = 0.65
+	main.cam_orbit_pitch = 0.16
+	for _i in range(5): await process_frame
+	root.get_texture().get_image().save_png(OUT_DIR.path_join("verify_beamng_bx_lights_and_wheels.png"))
+	print("  Saved verify_beamng_bx_lights_and_wheels.png")
+	sim.set_blinker_mode(0)
+	sim.set_brake(0.0)
 
 	# 1. Straight-line driving symmetry test + 45m concrete wall crash!
 	var pos0: Vector3 = sim.get_vehicle_position()

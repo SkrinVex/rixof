@@ -79,6 +79,9 @@ func _discover_catalogs() -> void:
 				"compat": cfg.get("compat", {}) if cfg.get("compat", {}) is Dictionary else {},
 				"ror_handling": bool(cfg.get("ror_handling", m.get("ror_handling", false))),
 				"traffic": bool(cfg.get("traffic", m.get("traffic", true))),
+				"beta": bool(cfg.get("beta", m.get("beta", false))),
+				"beta_note": str(cfg.get("beta_note", m.get("beta_note", ""))),
+				"beta_note_ru": str(cfg.get("beta_note_ru", m.get("beta_note_ru", ""))),
 			}
 			# RoR skins (.skin) usable by this config: matched by truck GUID like upstream SkinManager
 			var all_skins: Array = m.get("skins", [])
@@ -145,6 +148,9 @@ func _discover_catalogs() -> void:
 			"id": str(m.get("id", fallback_id)),
 			"label": fam_label,
 			"category": fam_cat,
+			"beta": bool(m.get("beta", false)),
+			"beta_note": str(m.get("beta_note", "")),
+			"beta_note_ru": str(m.get("beta_note_ru", "")),
 			"is_user_mod": is_user,
 			"dir": vdir,
 			"preview": vdir.path_join(fam_prev) if not fam_prev.is_empty() else str(configs_list[0].get("preview", "")),
@@ -484,7 +490,8 @@ func _rebuild_vehicle_grid() -> void:
 				136,
 				func(): _on_vehicle_model_clicked(i),
 				is_blocked,
-				Loc.rf("ZIP ЗАПРЕЩЁН В КОМНАТЕ") if is_blocked else ""
+				Loc.rf("ZIP ЗАПРЕЩЁН В КОМНАТЕ") if is_blocked else "",
+				Loc.t("BETA", "БЕТА") if bool(fam.get("beta", false)) else ""
 			)
 			main.vehicle_grid.add_child(card)
 			main.vehicle_card_panels.append(card)
@@ -535,14 +542,17 @@ func _rebuild_vehicle_grid() -> void:
 					str(v.get("preview", "")),
 					Vector2(230, 166),
 					104,
-					func(): _on_vehicle_config_selected(ci, sec_name)
+					func(): _on_vehicle_config_selected(ci, sec_name),
+					false,
+					"",
+					Loc.t("BETA", "БЕТА") if bool(v.get("beta", false)) else ""
 				)
 				card.set_meta("section_config", sec_name)
 				main.vehicle_grid.add_child(card)
 				main.vehicle_card_panels.append(card)
 				main.garage_config_cards.append({"c_idx": ci, "section": sec_name})
 
-func _create_preview_card(title: String, subtitle: String, preview_path: String, min_sz: Vector2, thumb_h: int, on_click: Callable, is_disabled: bool = false, disabled_badge: String = "") -> PanelContainer:
+func _create_preview_card(title: String, subtitle: String, preview_path: String, min_sz: Vector2, thumb_h: int, on_click: Callable, is_disabled: bool = false, disabled_badge: String = "", status_badge: String = "") -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.custom_minimum_size = min_sz
@@ -601,6 +611,35 @@ func _create_preview_card(title: String, subtitle: String, preview_path: String,
 			badge_wrap.add_child(badge_panel)
 			tex_rect.add_child(badge_wrap)
 	thumb_clip.add_child(tex_rect)
+
+	if not status_badge.is_empty() and not is_disabled:
+		var st_overlay := MarginContainer.new()
+		st_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		st_overlay.add_theme_constant_override("margin_left", 8)
+		st_overlay.add_theme_constant_override("margin_right", 8)
+		st_overlay.add_theme_constant_override("margin_top", 8)
+		st_overlay.add_theme_constant_override("margin_bottom", 8)
+		thumb_clip.add_child(st_overlay)
+
+		var st_row := HBoxContainer.new()
+		st_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		st_row.alignment = BoxContainer.ALIGNMENT_END
+		st_overlay.add_child(st_row)
+
+		var st_pill := PanelContainer.new()
+		st_pill.name = "StatusBadge"
+		st_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st_pill.add_theme_stylebox_override("panel", RixofUI.box(Color(0.96, 0.57, 0.08, 0.96), 8, 9, 9, 3, 3))
+		var st_lbl := Label.new()
+		st_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st_lbl.text = status_badge
+		st_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+		st_lbl.add_theme_font_size_override("font_size", 11)
+		st_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+		st_pill.add_child(st_lbl)
+		st_row.add_child(st_pill)
 
 	var lbl_title := Label.new()
 	lbl_title.text = title
@@ -683,6 +722,41 @@ func _refresh_vehicle_specs_panel() -> void:
 
 	for c in main.specs_list.get_children():
 		c.queue_free()
+
+	if bool(v.get("beta", false)):
+		var beta_box := PanelContainer.new()
+		beta_box.name = "BetaNotice"
+		beta_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		beta_box.add_theme_stylebox_override("panel", RixofUI.box(Color(0.24, 0.16, 0.07, 1.0), 10, 10, 10, 7, 7))
+		var beta_vb := VBoxContainer.new()
+		beta_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		beta_vb.add_theme_constant_override("separation", 3)
+		beta_box.add_child(beta_vb)
+		var beta_hdr := Label.new()
+		beta_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		beta_hdr.text = Loc.t("BETA MODEL", "БЕТА-МОДЕЛЬ")
+		beta_hdr.add_theme_font_override("font", RixofUI.ui_bold_font())
+		beta_hdr.add_theme_font_size_override("font_size", 12)
+		beta_hdr.add_theme_color_override("font_color", Color(1.0, 0.68, 0.22, 1.0))
+		beta_vb.add_child(beta_hdr)
+		var beta_desc_txt := (
+			str(v.get("beta_note_ru", "")).strip_edges()
+			if Loc.is_ru() else
+			str(v.get("beta_note", "")).strip_edges()
+		)
+		if beta_desc_txt.is_empty():
+			beta_desc_txt = Loc.t(
+				"Actively being refined — damage physics may be unstable.",
+				"Активно дорабатывается — повреждения могут вести себя нестабильно."
+			)
+		var beta_desc := Label.new()
+		beta_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		beta_desc.text = beta_desc_txt
+		beta_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		beta_desc.add_theme_font_size_override("font_size", 11)
+		beta_desc.add_theme_color_override("font_color", Color(0.92, 0.86, 0.76, 0.95))
+		beta_vb.add_child(beta_desc)
+		main.specs_list.add_child(beta_box)
 
 	var dt_spec: String = str(v.get("drivetrain", "2WD"))
 	var is_non_eng_spec: bool = (dt_spec == "TRAILER" or dt_spec == "PROP" or dt_spec == "FREEWHEEL")
