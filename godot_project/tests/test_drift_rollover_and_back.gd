@@ -87,6 +87,8 @@ func _run() -> void:
 		["kurogane_f82_street", false, 110.0],
 		["kurogane_e36_street", false, 105.0],
 		["sever107", false, 65.0],
+		["vlt_2110_sport", false, 75.0],
+		["vlt_2109_street", false, 75.0],
 	]
 
 	for spec in cars:
