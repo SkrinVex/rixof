@@ -53,10 +53,13 @@ func _build_multiplayer_ui() -> void:
 		"reload_catalogs_fn": main.reload_catalogs_live,
 		"show_toast_fn": main._show_hud_toast,
 		"is_loading_fn": func() -> bool: return main.loading_async,
+		"get_local_time_fn": func() -> Dictionary: return {"time_hours": main.time_hours, "time_flow": main.time_flow_enabled},
 	})
 	main.mp_client.room_entered.connect(main._on_mp_room_entered)
 	main.mp_client.room_left.connect(main._on_mp_room_left)
 	main.mp_client.map_changed.connect(main._on_mp_map_changed)
+	main.mp_client.room_time_changed.connect(main._on_mp_room_time_changed)
+	main.mp_client.peers_changed.connect(func(_p: Dictionary, _r: Dictionary): main._refresh_settings_labels())
 	main.mp_client.set_vehicle_audio(main.vehicle_audio)
 	main.add_child(main.mp_client)
 
@@ -200,6 +203,11 @@ func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> vo
 	main._loading_last_yield_us = 0
 	await main._loading_step(0.04, Loc.t("Loading map", "Загрузка карты"))
 	await main._load_selected_terrain()
+	if main.mp_client != null and main.mp_client.in_room and not main.mp_client.is_host and main.mp_client.room_time_hours >= 0.0:
+		main.time_flow_enabled = main.mp_client.room_time_flow
+		main._time_flow_accum = 0.0
+		main.show_time(main.mp_client.room_time_hours)
+		main._refresh_settings_labels()
 
 	await main._loading_step(0.86, Loc.t("Preparing vehicle", "Подготовка транспорта"))
 	var entry := main._get_config_entry(main.selected_vehicle_idx, main.selected_config_idx)
@@ -270,6 +278,12 @@ func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> vo
 func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> void:
 	if main.occupants != null:
 		main.occupants.reset_mp_sync()
+	# Snapshot single-player clock before syncing to host's room clock so leaving restores player's preference
+	if main.mp_client != null and not main.mp_client.is_host and not main._mp_saved_time_valid:
+		main._mp_saved_time_valid = true
+		main._mp_saved_time_hours = main.time_hours
+		main._mp_saved_time_flow = main.time_flow_enabled
+	main._refresh_settings_labels()
 	# Find requested map in TERRAIN_CATALOG
 	var target_map_id := str(room.get("map_id", ""))
 	var map_idx := -1
@@ -305,11 +319,33 @@ func _on_mp_room_entered(room: Dictionary, _my_peer_id: int, _peers: Array) -> v
 	_load_mp_map_async(map_idx, sp_id, toast)
 
 func _on_mp_room_left(reason: String) -> void:
+	if main._mp_saved_time_valid:
+		main._mp_saved_time_valid = false
+		main.time_flow_enabled = main._mp_saved_time_flow
+		main._time_flow_accum = 0.0
+		main.show_time(main._mp_saved_time_hours)
+	main._refresh_settings_labels()
 	main.garage_showing_configs = false
 	main._rebuild_vehicle_grid()
 	main._refresh_selector_highlights()
 	if not reason.is_empty():
 		main._show_hud_toast(reason)
+
+func _on_mp_room_time_changed(hours: float, flow: bool, by: String, announce: bool) -> void:
+	if main.mp_client != null and main.mp_client.is_host:
+		return
+	if not main._mp_saved_time_valid:
+		main._mp_saved_time_valid = true
+		main._mp_saved_time_hours = main.time_hours
+		main._mp_saved_time_flow = main.time_flow_enabled
+	main.time_flow_enabled = flow
+	main._time_flow_accum = 0.0
+	main.show_time(hours)
+	main._refresh_settings_labels()
+	if announce and not main.loading_async:
+		var clk := Main.LIGHTING.format_clock(main.time_hours)
+		var host_lbl := by if not by.is_empty() else Loc.t("Host", "Хост")
+		main._show_hud_toast(Loc.t("Time of day (%s): %s", "Время суток (%s): %s") % [host_lbl, clk])
 
 func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	var map_idx := -1

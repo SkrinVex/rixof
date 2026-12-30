@@ -19,6 +19,7 @@ signal chat_received(peer_id: int, nickname: String, text: String, is_system: bo
 signal ping_updated(rtt_ms: int)
 signal connection_quality_changed(state: String, detail: String) # good | weak | reconnecting | offline
 signal map_changed(map_id: String, map_name: String, by: String)
+signal room_time_changed(time_hours: float, time_flow: bool, by: String, announce: bool)
 
 const DEFAULT_SERVER_URL := "https://mp-rixof.nyxora.top"
 const PROTOCOL_VERSION := "rixof-mp-1"
@@ -111,6 +112,12 @@ var _last_has_tether: bool = false
 var _last_cmd_send_count: int = 0
 var _pending_room_spawn_id: String = ""
 var _pending_room_spawn_name: String = ""
+var room_time_hours: float = -1.0
+var room_time_flow: bool = false
+var _host_time_sync_accum: float = 0.0
+var _host_time_debounce_timer: float = 0.0
+var _host_time_debounce_pending: bool = false
+var _host_time_debounce_announce: bool = false
 
 # Bound references from Main.gd
 var sim_node: Object = null
@@ -133,6 +140,7 @@ var on_remote_reset_fn: Callable = Callable()
 var reload_catalogs_fn: Callable = Callable()
 var show_toast_fn: Callable = Callable()
 var is_loading_fn: Callable = Callable()
+var get_local_time_fn: Callable = Callable()
 var _walk_send_last_ms: int = 0
 var _last_walk_on_foot: bool = false
 var _last_walk_pos: Vector3 = Vector3.ZERO
@@ -194,6 +202,7 @@ func setup(deps: Dictionary) -> void:
 	reload_catalogs_fn = deps.get("reload_catalogs_fn", Callable())
 	show_toast_fn = deps.get("show_toast_fn", Callable())
 	is_loading_fn = deps.get("is_loading_fn", Callable())
+	get_local_time_fn = deps.get("get_local_time_fn", Callable())
 
 	if mod_dl_mgr != null:
 		if not mod_dl_mgr.mod_installed.is_connected(_on_mod_hub_installed):
@@ -440,6 +449,11 @@ func host_lan_room(opts: Dictionary) -> void:
 	add_child(lan_server)
 	var host_opts := opts.duplicate()
 	host_opts["host_name"] = str(nv["clean"])
+	if get_local_time_fn.is_valid():
+		var lt: Variant = get_local_time_fn.call()
+		if lt is Dictionary:
+			host_opts["time_hours"] = fposmod(float((lt as Dictionary).get("time_hours", 13.0)), 24.0)
+			host_opts["time_flow"] = bool((lt as Dictionary).get("time_flow", false))
 	var res: Dictionary = lan_server.start_host(host_opts)
 	if not bool(res.get("ok", false)):
 		lan_server.queue_free()
@@ -596,6 +610,12 @@ func leave_room(reason: String = "") -> void:
 	in_room = false
 	is_host = false
 	local_paused = false
+	room_time_hours = -1.0
+	room_time_flow = false
+	_host_time_sync_accum = 0.0
+	_host_time_debounce_timer = 0.0
+	_host_time_debounce_pending = false
+	_host_time_debounce_announce = false
 	my_peer_id = 0
 	current_room = {}
 	rtt_ms = 0
@@ -993,6 +1013,26 @@ func tick(delta: float) -> void:
 		_ping_accum = 0.0
 		_send_json({"type": "ping", "client_time_ms": now_ms})
 
+	# Host authoritative time-of-day sync (debounced slider changes + 15s drift guard when time flow is on)
+	if is_host:
+		if _host_time_debounce_pending:
+			_host_time_debounce_timer -= delta
+			if _host_time_debounce_timer <= 0.0:
+				_host_time_debounce_pending = false
+				var ann := _host_time_debounce_announce
+				_host_time_debounce_announce = false
+				_flush_room_time_now(ann)
+		if room_time_flow:
+			_host_time_sync_accum += delta
+			if _host_time_sync_accum >= 15.0:
+				_host_time_sync_accum = 0.0
+				if get_local_time_fn.is_valid():
+					var lt: Variant = get_local_time_fn.call()
+					if lt is Dictionary:
+						send_room_time(float((lt as Dictionary).get("time_hours", room_time_hours)), bool((lt as Dictionary).get("time_flow", room_time_flow)), false, true)
+		else:
+			_host_time_sync_accum = 0.0
+
 	var world_loading: bool = is_loading_fn.is_valid() and bool(is_loading_fn.call())
 	if world_loading:
 		return
@@ -1152,15 +1192,41 @@ func _handle_text_packet(raw: String) -> void:
 					elif pid > 0 and not seen_pids.has(pid):
 						seen_pids[pid] = true
 						_register_remote_peer(p)
-						# Fallback spawn_id discovery from host's custom dict on legacy servers
-						if str(current_room.get("spawn_id", "")).is_empty() and bool(p.get("is_host", false)):
+						# Fallback spawn_id & time-of-day discovery from host's custom dict on legacy/Internet relay servers
+						if bool(p.get("is_host", false)):
 							var hc: Variant = p.get("custom", {})
-							if hc is Dictionary and not str((hc as Dictionary).get("_room_spawn_id", "")).is_empty():
-								current_room["spawn_id"] = str((hc as Dictionary).get("_room_spawn_id", ""))
+							if hc is Dictionary:
+								var hcd := hc as Dictionary
+								if str(current_room.get("spawn_id", "")).is_empty() and not str(hcd.get("_room_spawn_id", "")).is_empty():
+									current_room["spawn_id"] = str(hcd.get("_room_spawn_id", ""))
+								if not current_room.has("time_hours") and hcd.has("_room_time_hours"):
+									current_room["time_hours"] = fposmod(float(hcd.get("_room_time_hours", 13.0)), 24.0)
+									current_room["time_flow"] = bool(hcd.get("_room_time_flow", false))
+			if is_host:
+				if get_local_time_fn.is_valid():
+					var lt: Variant = get_local_time_fn.call()
+					if lt is Dictionary:
+						room_time_hours = fposmod(float((lt as Dictionary).get("time_hours", 13.0)), 24.0)
+						room_time_flow = bool((lt as Dictionary).get("time_flow", false))
+				elif room_time_hours < 0.0:
+					room_time_hours = fposmod(float(current_room.get("time_hours", 13.0)), 24.0)
+					room_time_flow = bool(current_room.get("time_flow", false))
+				current_room["time_hours"] = room_time_hours
+				current_room["time_flow"] = room_time_flow
+			elif current_room.has("time_hours"):
+				room_time_hours = fposmod(float(current_room.get("time_hours", 13.0)), 24.0)
+				room_time_flow = bool(current_room.get("time_flow", false))
+			else:
+				room_time_hours = -1.0
+				room_time_flow = false
 			rejoined = was_reconnecting
 			if not was_reconnecting:
 				_last_sent_custom = {}
 			room_entered.emit(current_room, my_peer_id, peers_arr)
+			if is_host and room_time_hours >= 0.0:
+				_flush_room_time_now(false)
+			elif not is_host and room_time_hours >= 0.0:
+				room_time_changed.emit(room_time_hours, room_time_flow, str(current_room.get("host_name", "")), false)
 			if was_reconnecting:
 				if not _last_sent_custom.is_empty():
 					send_vehicle_custom(_last_sent_custom)
@@ -1194,6 +1260,14 @@ func _handle_text_packet(raw: String) -> void:
 				chat_received.emit(0, "SYSTEM", Loc.rf("%s присоединился к комнате.") % str(p.get("nickname", "Driver")), true)
 				if show_toast_fn.is_valid():
 					show_toast_fn.call(Loc.rf("%s вошёл в комнату") % str(p.get("nickname", "Driver")))
+				# Push exact live time-of-day to newly joined peer so late joiners never lag behind
+				if is_host:
+					if get_local_time_fn.is_valid():
+						var lt: Variant = get_local_time_fn.call()
+						if lt is Dictionary:
+							send_room_time(float((lt as Dictionary).get("time_hours", 13.0)), bool((lt as Dictionary).get("time_flow", false)), false, true)
+					elif room_time_hours >= 0.0:
+						_flush_room_time_now(false)
 		"peer_left":
 			var pid := int(msg.get("peer_id", 0))
 			var pname := str(msg.get("nickname", "Driver"))
@@ -1214,6 +1288,10 @@ func _handle_text_packet(raw: String) -> void:
 				chat_received.emit(0, "SYSTEM", Loc.rf("Вы стали новым хостом комнаты!"), true)
 				if show_toast_fn.is_valid():
 					show_toast_fn.call(Loc.rf("Вы стали новым хостом комнаты!"))
+				if get_local_time_fn.is_valid():
+					var lt: Variant = get_local_time_fn.call()
+					if lt is Dictionary:
+						send_room_time(float((lt as Dictionary).get("time_hours", 13.0)), bool((lt as Dictionary).get("time_flow", false)), false, true)
 			else:
 				chat_received.emit(0, "SYSTEM", Loc.rf("Новый хост комнаты: %s.") % new_host_name, true)
 		"vehicle_spawned":
@@ -1248,6 +1326,8 @@ func _handle_text_packet(raw: String) -> void:
 			_cleanup_all_remote_peers()
 			in_room = false
 			is_host = false
+			room_time_hours = -1.0
+			room_time_flow = false
 			current_room = {}
 			_close_socket_only()
 			room_left.emit(kmsg)
@@ -1283,6 +1363,13 @@ func _handle_text_packet(raw: String) -> void:
 				remote_peers[pid]["paused"] = is_p
 				_refresh_nametag_text(pid)
 				peers_changed.emit(remote_peers, current_room)
+		"room_time":
+			if not is_host:
+				var th := fposmod(float(msg.get("time_hours", 13.0)), 24.0)
+				var tf := bool(msg.get("time_flow", false))
+				var ann := bool(msg.get("announce", false))
+				var by_nick := str(msg.get("by", current_room.get("host_name", Loc.rf("Хост"))))
+				_apply_remote_room_time(th, tf, by_nick, ann)
 		"tether_update":
 			_handle_remote_tether_update(msg)
 		"player_walk":
@@ -1709,12 +1796,61 @@ func send_vehicle_custom(custom: Dictionary) -> void:
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
 	var out := custom.merged({"driver": driver_skin, "paused": local_paused}, true)
-	if is_host and not str(current_room.get("spawn_id", "")).is_empty():
-		out["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
+	if is_host:
+		if not str(current_room.get("spawn_id", "")).is_empty():
+			out["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
+		if room_time_hours >= 0.0:
+			out["_room_time_hours"] = snappedf(room_time_hours, 0.01)
+			out["_room_time_flow"] = room_time_flow
 	_send_json({
 		"type": "vehicle_custom",
 		"custom": out,
 	})
+
+func send_room_time(hours: float, flow: bool, announce: bool = false, immediate: bool = true) -> void:
+	if not in_room or not is_host:
+		return
+	room_time_hours = fposmod(hours, 24.0)
+	room_time_flow = flow
+	current_room["time_hours"] = room_time_hours
+	current_room["time_flow"] = room_time_flow
+	if not immediate:
+		_host_time_debounce_pending = true
+		_host_time_debounce_timer = 0.14
+		_host_time_debounce_announce = _host_time_debounce_announce or announce
+		return
+	_host_time_debounce_pending = false
+	_host_time_debounce_announce = false
+	_flush_room_time_now(announce)
+
+func _flush_room_time_now(announce: bool) -> void:
+	if not in_room or not is_host or room_time_hours < 0.0:
+		return
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	_send_json({
+		"type": "room_time",
+		"time_hours": snappedf(room_time_hours, 0.01),
+		"time_flow": room_time_flow,
+		"announce": announce,
+	})
+	# Mirror inside host's vehicle_custom so live Internet relay servers propagate immediately & cache for late joiners!
+	send_vehicle_custom(_last_sent_custom)
+
+func _apply_remote_room_time(hours: float, flow: bool, by_nick: String, announce: bool) -> void:
+	var h := fposmod(hours, 24.0)
+	var prev_h := room_time_hours
+	var prev_f := room_time_flow
+	var h_diff := absf(h - prev_h)
+	if h_diff > 12.0:
+		h_diff = 24.0 - h_diff
+	var changed := (prev_h < 0.0) or (h_diff >= 0.04) or (flow != prev_f)
+	room_time_hours = h
+	room_time_flow = flow
+	current_room["time_hours"] = h
+	current_room["time_flow"] = flow
+	if changed:
+		room_time_changed.emit(h, flow, by_nick, announce)
 
 func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
 	if not remote_peers.has(peer_id):
@@ -1763,6 +1899,10 @@ func _apply_remote_custom(peer_id: int, cdict: Dictionary) -> void:
 			p["paused"] = np
 			_refresh_nametag_text(peer_id)
 			peers_changed.emit(remote_peers, current_room)
+	if not is_host and bool(p.get("is_host", false)) and cdict.has("_room_time_hours"):
+		var th := fposmod(float(cdict.get("_room_time_hours", 13.0)), 24.0)
+		var tf := bool(cdict.get("_room_time_flow", false))
+		_apply_remote_room_time(th, tf, str(p.get("nickname", current_room.get("host_name", Loc.rf("Хост")))), false)
 	var a_idx := int(p.get("actor_idx", -1))
 	if a_idx >= 0 and apply_remote_vehicle_custom_fn.is_valid():
 		apply_remote_vehicle_custom_fn.call(a_idx, cdict)

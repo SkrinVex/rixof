@@ -109,15 +109,23 @@ func _run() -> void:
 	var host_entered := [false]
 	var guest_entered := [false]
 	var guest_map_changed := [""]
+	var guest_tod_events: Array = []
 	host_client.room_entered.connect(func(_r, _id, _p): host_entered[0] = true)
 	guest_client.room_entered.connect(func(_r, _id, _p): guest_entered[0] = true)
 	guest_client.map_changed.connect(func(mid, _mn, _by): guest_map_changed[0] = mid)
+	guest_client.room_time_changed.connect(func(h: float, f: bool, by: String, ann: bool):
+		guest_tod_events.append({"hours": h, "flow": f, "by": by, "announce": ann})
+	)
 
 	# Disconnect Main's async scene reload during this pure protocol test so we can assert immediately
 	if host_client.room_entered.is_connected(main._on_mp_room_entered):
 		host_client.room_entered.disconnect(main._on_mp_room_entered)
 	if host_client.map_changed.is_connected(main._on_mp_map_changed):
 		host_client.map_changed.disconnect(main._on_mp_map_changed)
+
+	# Set Host local clock to 22:30 + Time Flow ON before hosting room
+	main.time_hours = 22.5
+	main.time_flow_enabled = true
 
 	host_client.host_lan_room({
 		"name": "WiFi Test Room",
@@ -157,6 +165,22 @@ func _run() -> void:
 		"Guest received room's custom spawn_id='jump_ramps'")
 	check(guest_client.remote_peers.has(host_client.my_peer_id),
 		"Guest sees Host peer (id=%d) in remote_peers" % host_client.my_peer_id)
+	check(absf(guest_client.room_time_hours - 22.5) < 0.05 and guest_client.room_time_flow == true,
+		"Guest inherited Host time-of-day on join (hours=%.2f, flow=%s)" % [guest_client.room_time_hours, str(guest_client.room_time_flow)])
+
+	# 3b. Live Host time-of-day & time-flow broadcast (both LAN room_time + Internet vehicle_custom mirror!)
+	guest_tod_events.clear()
+	main.set_time_hours(6.25, true, true, true)
+	main.set_time_flow_enabled(false)
+	for _i in range(25):
+		host_client.tick(0.02)
+		guest_client.tick(0.02)
+		await process_frame
+	var h_custom_on_guest: Dictionary = guest_client.remote_peers.get(host_client.my_peer_id, {}).get("custom", {})
+	check(absf(guest_client.room_time_hours - 6.25) < 0.05 and guest_client.room_time_flow == false and not guest_tod_events.is_empty(),
+		"Host live time-of-day change propagated to Guest (hours=%.2f, flow=%s, events=%d)" % [guest_client.room_time_hours, str(guest_client.room_time_flow), guest_tod_events.size()])
+	check(h_custom_on_guest.has("_room_time_hours") and absf(float(h_custom_on_guest.get("_room_time_hours", -1.0)) - 6.25) < 0.05,
+		"Host vehicle_custom mirrors _room_time_hours for live Internet relay servers (%.2f)" % float(h_custom_on_guest.get("_room_time_hours", -1.0)))
 
 	# 4. Pause status sync (Host pauses -> Guest sees paused=true + nametag shows pause badge)
 	host_client.set_local_paused(true)

@@ -2030,10 +2030,7 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_time_flow.text = Loc.tr_text("TIME FLOW: " + ("ON" if main.time_flow_enabled else "OFF"))
 		main._style_button(main.btn_time_flow, Color(0.16, 0.19, 0.25, 0.94), Color(0.23, 0.28, 0.36, 0.98), 8)
 		main.btn_time_flow.pressed.connect(func():
-			main.time_flow_enabled = not main.time_flow_enabled
-			main._time_flow_accum = 0.0
-			main._save_persistent_settings()
-			_refresh_settings_labels()
+			main.set_time_flow_enabled(not main.time_flow_enabled)
 		)
 		tod_vb.add_child(main.btn_time_flow)
 
@@ -2238,14 +2235,19 @@ func _refresh_settings_labels() -> void:
 		main.btn_tracks_lifetime.text = "TRACKS & FLUIDS LIFETIME: " + main.tire_effects.TRACK_LIFETIME_LABELS[clampi(main.tracks_lifetime_idx, 0, main.tire_effects.TRACK_LIFETIME_LABELS.size() - 1)]
 	if main.photo_btn_wm != null:
 		main.photo_btn_wm.text = "WATERMARK: " + ("ON" if main.photo_watermark_enabled else "OFF")
+	var guest_tod_locked := main.is_mp_guest_time_locked()
 	if main.btn_time_of_day != null:
-		main.btn_time_of_day.text = "TIME OF DAY: " + main._time_of_day_text()
+		main.btn_time_of_day.text = "TIME OF DAY: " + main._time_of_day_text() + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+		main.btn_time_of_day.disabled = guest_tod_locked
 	if main.lbl_time_of_day != null:
-		main.lbl_time_of_day.text = Loc.tr_text("CLOCK: " + Main.LIGHTING.format_clock(main.time_hours))
-	if main.slider_time_of_day != null and absf(main.slider_time_of_day.value - main.time_hours) > 0.01:
-		main.slider_time_of_day.set_value_no_signal(main.time_hours)
+		main.lbl_time_of_day.text = Loc.tr_text("CLOCK: " + Main.LIGHTING.format_clock(main.time_hours)) + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+	if main.slider_time_of_day != null:
+		if absf(main.slider_time_of_day.value - main.time_hours) > 0.01:
+			main.slider_time_of_day.set_value_no_signal(main.time_hours)
+		main.slider_time_of_day.editable = not guest_tod_locked
 	if main.btn_time_flow != null:
-		main.btn_time_flow.text = Loc.tr_text("TIME FLOW: " + ("ON" if main.time_flow_enabled else "OFF"))
+		main.btn_time_flow.text = Loc.tr_text("TIME FLOW: " + ("ON" if main.time_flow_enabled else "OFF")) + (Loc.t(" (HOST)", " (ХОСТ)") if guest_tod_locked else "")
+		main.btn_time_flow.disabled = guest_tod_locked
 	if main.btn_reflections != null:
 		main.btn_reflections.text = "REFLECTIONS: " + Main.REFLECT_MIRROR_LABELS[clampi(main.reflections_quality, 0, 3)]
 	if main.btn_mirrors != null:

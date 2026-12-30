@@ -585,6 +585,9 @@ var time_hours: float = 13.0 # clock time driving the sun, sky and headlights
 var time_flow_enabled: bool = false # let the clock run (1 game hour per 2 real minutes)
 var _tod_weights: Dictionary = {"dusk": 0.0, "night": 0.0}
 var _time_flow_accum: float = 0.0
+var _mp_saved_time_valid: bool = false
+var _mp_saved_time_hours: float = 13.0
+var _mp_saved_time_flow: bool = false
 var slider_time_of_day: HSlider = null
 var lbl_time_of_day: Label = null
 var btn_time_flow: Button = null
@@ -1476,18 +1479,37 @@ func _sync_water_shader_atmosphere() -> void:
 		var sdir := (sun_light.global_transform.basis.z).normalized()
 		wmat.set_shader_parameter("sun_dir", sdir)
 
+func is_mp_guest_time_locked() -> bool:
+	return mp_client != null and mp_client.in_room and not mp_client.is_host
+
 func set_time_of_day(mode: int) -> void:
-	set_time_hours(LIGHTING.hour_for_mode(mode))
+	set_time_hours(LIGHTING.hour_for_mode(mode), true, true, true)
+
+func set_time_flow_enabled(enabled: bool) -> void:
+	if is_mp_guest_time_locked():
+		_show_hud_toast(Loc.t("Time of day is controlled by the room host", "Время суток задаёт хост комнаты"))
+		_refresh_settings_labels()
+		return
+	time_flow_enabled = enabled
+	_time_flow_accum = 0.0
+	_save_persistent_settings()
+	_refresh_settings_labels()
+	if mp_client != null and mp_client.in_room and mp_client.is_host:
+		mp_client.send_room_time(time_hours, time_flow_enabled, true, true)
 
 func _time_of_day_text() -> String:
 	return "%s %s" % [TIME_OF_DAY_LABELS[clampi(time_of_day, 0, 2)], LIGHTING.format_clock(time_hours)]
 
-func set_time_hours(hours: float, persist: bool = true) -> void:
+func set_time_hours(hours: float, persist: bool = true, mp_immediate: bool = false, mp_announce: bool = false) -> void:
+	if persist and is_mp_guest_time_locked():
+		_show_hud_toast(Loc.t("Time of day is controlled by the room host", "Время суток задаёт хост комнаты"))
+		_refresh_settings_labels()
+		return
 	time_hours = fposmod(hours, 24.0)
 	_tod_weights = LIGHTING.tod_weights(time_hours)
 	time_of_day = LIGHTING.phase(_tod_weights)
 	if not persist:
-		# Running clock: only re-light the scene, skip settings I/O and probe refresh.
+		# Running clock / MP guest sync: only re-light the scene, skip settings I/O and probe refresh.
 		_reapply_current_atmosphere()
 		return
 	_reapply_current_atmosphere()
@@ -1495,6 +1517,8 @@ func set_time_hours(hours: float, persist: bool = true) -> void:
 	_apply_graphics_settings()
 	_save_persistent_settings()
 	_refresh_settings_labels()
+	if mp_client != null and mp_client.in_room and mp_client.is_host:
+		mp_client.send_room_time(time_hours, time_flow_enabled, mp_announce, mp_immediate)
 
 func _reapply_current_atmosphere() -> void:
 	if not TERRAIN_CATALOG.is_empty():
@@ -3017,6 +3041,9 @@ func _on_mp_room_left(reason: String) -> void:
 
 func _on_mp_map_changed(map_id: String, map_name: String, by: String) -> void:
 	_mods_mp._on_mp_map_changed(map_id, map_name, by)
+
+func _on_mp_room_time_changed(hours: float, flow: bool, by: String, announce: bool) -> void:
+	_mods_mp._on_mp_room_time_changed(hours, flow, by, announce)
 
 func _mp_spawn_remote_vehicle(entry: Dictionary, spawn_pos: Vector3, spawn_yaw: float) -> int:
 	return _mods_mp._mp_spawn_remote_vehicle(entry, spawn_pos, spawn_yaw)
@@ -4885,8 +4912,11 @@ func _on_radial_action(action_id: String) -> void:
 		"weather":
 			toggle_weather_panel()
 		"time_of_day":
-			set_time_of_day((time_of_day + 1) % 3)
-			_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
+			if is_mp_guest_time_locked():
+				_show_hud_toast(Loc.t("Time of day is controlled by the room host", "Время суток задаёт хост комнаты"))
+			else:
+				set_time_of_day((time_of_day + 1) % 3)
+				_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
 		"live_repair":
 			if live_repair_enabled:
 				_live_repair_auto_timer = 1.6
@@ -6694,8 +6724,11 @@ func _input(event: InputEvent) -> void:
 			elif ke.keycode == KEY_K:
 				_on_radial_action("cruise")
 			elif ke.keycode == KEY_Y:
-				set_time_of_day((time_of_day + 1) % 3)
-				_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
+				if is_mp_guest_time_locked():
+					_show_hud_toast(Loc.t("Time of day is controlled by the room host", "Время суток задаёт хост комнаты"))
+				else:
+					set_time_of_day((time_of_day + 1) % 3)
+					_show_hud_toast("TIME OF DAY: %s" % _time_of_day_text())
 			elif ke.keycode == KEY_O:
 				_trigger_ties_or_slings()
 			elif ke.keycode == KEY_L:

@@ -85,6 +85,8 @@ func start_host(opts: Dictionary) -> Dictionary:
 		"host_name": str(opts.get("host_name", "Host")),
 		"is_lan": true,
 		"port": listen_port,
+		"time_hours": fposmod(float(opts.get("time_hours", 13.0)), 24.0),
+		"time_flow": bool(opts.get("time_flow", false)),
 	}
 	if str(room["name"]).is_empty():
 		room["name"] = "Rixof LAN"
@@ -224,6 +226,8 @@ func _room_summary() -> Dictionary:
 		"is_lan": true,
 		"port": listen_port,
 		"ip": get_primary_lan_ip(),
+		"time_hours": fposmod(float(room.get("time_hours", 13.0)), 24.0),
+		"time_flow": bool(room.get("time_flow", false)),
 	}
 
 func _peer_infos() -> Array:
@@ -459,6 +463,21 @@ func _handle_text(pid: int, raw: String) -> void:
 				"type": "peer_paused",
 				"peer_id": pid,
 				"paused": is_p,
+			})
+		"room_time":
+			if pid != int(room.get("host_peer_id", 0)):
+				return
+			var th := fposmod(float(msg.get("time_hours", room.get("time_hours", 13.0))), 24.0)
+			var tf := bool(msg.get("time_flow", room.get("time_flow", false)))
+			var ann := bool(msg.get("announce", false))
+			room["time_hours"] = th
+			room["time_flow"] = tf
+			_broadcast_json(pid, false, {
+				"type": "room_time",
+				"time_hours": th,
+				"time_flow": tf,
+				"announce": ann,
+				"by": str(p.get("nickname", "Host")),
 			})
 		"vehicle_impact":
 			var tid := int(msg.get("target_peer_id", 0))
