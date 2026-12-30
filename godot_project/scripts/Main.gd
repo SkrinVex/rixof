@@ -3203,7 +3203,6 @@ func _release_horn() -> void:
 
 func _prepare_vehicle_change() -> void:
 	# Return temporary controls to the vehicle that received the press.
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_live_repair_auto_timer = 0.0
 
@@ -3216,6 +3215,7 @@ func _release_hud_focus_if_non_text() -> void:
 		fo.release_focus()
 
 func _clear_all_touch_inputs() -> void:
+	_tow_marker_flash_timer = 0.0
 	if replay.active:
 		replay.reset_input()
 	if world_editor != null and world_editor.active:
@@ -3334,8 +3334,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_android_go_back()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_tow_marker_flash_timer = 0.0
-	_clear_all_touch_inputs()
+		_clear_all_touch_inputs()
 	if what == NOTIFICATION_APPLICATION_PAUSED and _startup_ready:
 		if replay.active:
 			replay._pause()
@@ -3545,7 +3544,6 @@ func _open_gauge_editor(from_settings: bool = true) -> void:
 	if is_instance_valid(gauge_editor):
 		return
 	_hud_editor_from_settings = from_settings
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	var editor: Control = HUD_LAYOUT_EDITOR_SCRIPT.new()
 	editor.setup(self)
@@ -3562,7 +3560,6 @@ func _open_gauge_editor(from_settings: bool = true) -> void:
 	$UILayer.add_child(editor)
 
 func _close_hud_layout_editor() -> void:
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_apply_hud_scale()
 	_save_persistent_settings()
@@ -4373,7 +4370,6 @@ func _glass_has_power() -> bool:
 
 
 func _reset_active_vehicle() -> void:
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	sim_node.reset_vehicle()
 	var rst_ai := sim_node.get_active_vehicle_index()
@@ -4432,8 +4428,7 @@ func _set_clean_hud(on: bool) -> void:
 
 func _toggle_radial_menu(show_menu: bool) -> void:
 	if show_menu:
-		_tow_marker_flash_timer = 0.0
-	_clear_all_touch_inputs()
+		_clear_all_touch_inputs()
 	radial_menu.visible = show_menu
 	if gauge_cluster != null:
 		if show_menu:
@@ -5040,7 +5035,6 @@ func _enter_freecam() -> void:
 	for hb in _walk_handle_buttons:
 		if is_instance_valid(hb):
 			hb.visible = false
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	freecam_pos = start_pos
 	freecam_yaw = atan2(-start_fwd.x, -start_fwd.z)
@@ -5057,7 +5051,6 @@ func _enter_freecam() -> void:
 	_show_hud_toast("FREE CAM  •  Radial Menu: Move / Spawn / Set Spawn")
 
 func _exit_freecam() -> void:
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	camera_mode = View.ORBIT
 	cam_orbit_yaw = 0.0
@@ -5104,7 +5097,6 @@ func _enter_move_vehicle_mode() -> void:
 		camera_mode = View.ORBIT
 		cam_orbit_yaw = 0.35
 		cam_orbit_pitch = 0.26
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_move_car_saved_pos = sim_node.get_vehicle_position()
 	var d: Vector3 = sim_node.get_vehicle_direction()
@@ -5120,7 +5112,6 @@ func _enter_move_vehicle_mode() -> void:
 func _exit_move_vehicle_mode(cancel: bool = false) -> void:
 	if not move_vehicle_mode:
 		return
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	if cancel:
 		sim_node.teleport_active_vehicle(_move_car_saved_pos, _move_car_saved_yaw, false)
@@ -5513,7 +5504,6 @@ func _refresh_menu_context() -> void:
 func _set_app_state(new_state: AppState) -> void:
 	if app_state == AppState.PLAYING and new_state == AppState.PAUSED:
 		world_saves.capture_preview()
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	if new_state != AppState.PLAYING and clean_hud:
 		_set_clean_hud(false)
@@ -5885,8 +5875,7 @@ func _find_scroll_container_at(pos: Vector2) -> ScrollContainer:
 
 func show_modal(title: String, extent: Vector2, symbol := "save") -> Modal:
 	if app_state == AppState.PLAYING and not active_modal:
-		_tow_marker_flash_timer = 0.0
-	_clear_all_touch_inputs()
+		_clear_all_touch_inputs()
 	var previous := active_modal
 	var quit_on_back := get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
@@ -8955,7 +8944,6 @@ func _enter_photo_mode() -> void:
 	map_places.hide_prompt()
 	if hud_toast_panel != null:
 		hud_toast_panel.visible = false
-	_tow_marker_flash_timer = 0.0
 	_clear_all_touch_inputs()
 	_refresh_photo_pause_btn()
 	_refresh_settings_labels()

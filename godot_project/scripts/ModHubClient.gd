@@ -298,14 +298,20 @@ func fetch_mirrors(callback: Callable = Callable()) -> void:
 func fetch_categories(callback: Callable) -> void:
 	_json_request(HTTPClient.METHOD_GET, "/api/v1/categories", null, callback)
 
-func fetch_mods(query: Dictionary, callback: Callable) -> void:
+func build_mods_endpoint(query: Dictionary) -> String:
 	var parts: Array[String] = []
 	var q_txt := str(query.get("q", "")).strip_edges()
 	if not q_txt.is_empty():
 		parts.append("q=" + q_txt.uri_encode())
 	var cat := str(query.get("category", "")).strip_edges()
+	var official_only := bool(query.get("official", false))
+	if cat == "official":
+		official_only = true
+		cat = ""
 	if not cat.is_empty() and cat != "all":
 		parts.append("category=" + cat.uri_encode())
+	if official_only:
+		parts.append("official=1")
 	var sort_by := str(query.get("sort", "popular")).strip_edges()
 	if not sort_by.is_empty():
 		parts.append("sort=" + sort_by.uri_encode())
@@ -313,7 +319,10 @@ func fetch_mods(query: Dictionary, callback: Callable) -> void:
 	var per_page := clampi(int(query.get("per_page", 18)), 1, 60)
 	parts.append("page=%d" % page)
 	parts.append("per_page=%d" % per_page)
-	_json_request(HTTPClient.METHOD_GET, "/api/v1/mods?" + "&".join(parts), null, callback)
+	return "/api/v1/mods?" + "&".join(parts)
+
+func fetch_mods(query: Dictionary, callback: Callable) -> void:
+	_json_request(HTTPClient.METHOD_GET, build_mods_endpoint(query), null, callback)
 
 func fetch_mod_detail(mod_id: String, callback: Callable) -> void:
 	_json_request(HTTPClient.METHOD_GET, "/api/v1/mods/" + mod_id.uri_encode(), null, callback)

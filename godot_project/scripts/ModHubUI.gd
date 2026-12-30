@@ -24,6 +24,8 @@ var scroll_accum_fn: Callable = Callable() # returns float drag delta to ignore 
 # Navigation state
 var current_tab: String = "catalog" # catalog, installed, updates, import
 var current_category: String = "all"
+var official_only: bool = false
+var official_count: int = 0
 var current_sort: String = "popular"
 var current_search: String = ""
 var current_page: int = 1
@@ -880,13 +882,16 @@ func load_catalog(reset_page: bool = true) -> void:
 	if categories_data.is_empty():
 		client.fetch_categories(func(res: Dictionary):
 			if bool(res.get("ok", false)) and res.get("data") is Dictionary:
-				categories_data = (res["data"] as Dictionary).get("items", [])
+				var cdict := res["data"] as Dictionary
+				categories_data = cdict.get("items", [])
+				official_count = int(cdict.get("official_count", 0))
 				_rebuild_category_pills()
 		)
 
 	var q := {
 		"q": current_search,
 		"category": current_category,
+		"official": official_only,
 		"sort": current_sort,
 		"page": current_page,
 		"per_page": 18,
@@ -915,7 +920,10 @@ func load_catalog(reset_page: bool = true) -> void:
 
 		empty_state_lbl.visible = catalog_items.is_empty()
 		if catalog_items.is_empty():
-			empty_state_lbl.text = Loc.rf("По вашему запросу модификаций пока не найдено.")
+			if official_only:
+				empty_state_lbl.text = Loc.rf("Официальных модификаций в этой категории пока нет.")
+			else:
+				empty_state_lbl.text = Loc.rf("По вашему запросу модификаций пока не найдено.")
 		load_more_btn.visible = has_more_pages
 	)
 
@@ -926,15 +934,52 @@ func _rebuild_category_pills() -> void:
 		cat_pills_hbox.remove_child(c)
 		c.queue_free()
 
-	var all_list: Array = [{"slug": "all", "name": Loc.rf("Все категории")}]
-	for cat in categories_data:
-		if cat is Dictionary:
-			all_list.append(cat)
+	# First pill: "All categories" (resets official_only when already on "all")
+	var btn_all := Button.new()
+	btn_all.name = "BtnModHubCat_all"
+	btn_all.text = Loc.rf("Все категории")
+	btn_all.custom_minimum_size = Vector2(0, 34)
+	btn_all.add_theme_font_size_override("font_size", 12)
+	RixofUI.style_pill_tab(btn_all, (current_category == "all" and not official_only), 16, 14, 6)
+	btn_all.pressed.connect(func():
+		current_category = "all"
+		official_only = false
+		_rebuild_category_pills()
+		load_catalog(true)
+	)
+	cat_pills_hbox.add_child(btn_all)
 
-	for cat in all_list:
+	# Second pill: prominent toggleable "★ Official" filter (combinable with any category!)
+	var btn_off := Button.new()
+	btn_off.name = "BtnModHubOfficialFilter"
+	btn_off.text = ("★ " + Loc.rf("Официальные") + " (%d)" % official_count) if official_count > 0 else ("★ " + Loc.rf("Официальные"))
+	btn_off.custom_minimum_size = Vector2(0, 34)
+	btn_off.add_theme_font_override("font", RixofUI.ui_bold_font())
+	btn_off.add_theme_font_size_override("font_size", 12)
+	if official_only:
+		RixofUI.style_accent_button(btn_off, 16, 14, 6)
+	else:
+		var soft_bg := RixofUI.COL_ACCENT.lerp(RixofUI.COL_ASPHALT, 0.80)
+		var soft_hov := RixofUI.COL_ACCENT.lerp(RixofUI.COL_ASPHALT_HOVER, 0.68)
+		RixofUI.style_button(btn_off, soft_bg, soft_hov, 16, 14, 6, false)
+		btn_off.add_theme_color_override("font_color", RixofUI.COL_ACCENT_HOVER)
+		btn_off.add_theme_color_override("font_hover_color", RixofUI.COL_TEXT)
+	btn_off.pressed.connect(func():
+		official_only = not official_only
+		_rebuild_category_pills()
+		load_catalog(true)
+	)
+	cat_pills_hbox.add_child(btn_off)
+
+	for cat in categories_data:
+		if not (cat is Dictionary):
+			continue
 		var slug := str(cat.get("slug", "all"))
+		if slug == "all" or slug == "official":
+			continue
 		var cname := Loc.tr_text(str(cat.get("name", slug)))
 		var b := Button.new()
+		b.name = "BtnModHubCat_" + slug
 		b.text = cname
 		b.custom_minimum_size = Vector2(0, 34)
 		b.add_theme_font_size_override("font_size", 12)
@@ -1031,7 +1076,12 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 	top_badges.add_theme_constant_override("separation", 6)
 	badge_vb.add_child(top_badges)
 
-	if not cat_name.is_empty():
+	var is_official := bool(mod_data.get("official", false))
+	if is_official:
+		var off_pill := _make_overlay_pill("★ " + Loc.rf("ОФИЦИАЛЬНЫЙ"), RixofUI.COL_ACCENT, RixofUI.COL_TEXT_DARK, false)
+		off_pill.name = "BadgeOfficial"
+		top_badges.add_child(off_pill)
+	elif not cat_name.is_empty():
 		var cat_pill := _make_overlay_pill(cat_name, RixofUI.graphite(0.84), RixofUI.COL_TEXT, false)
 		top_badges.add_child(cat_pill)
 
@@ -1056,11 +1106,20 @@ func _append_mod_card(mod_data: Dictionary, is_offline_installed: bool) -> void:
 
 	var bot_badges := HBoxContainer.new()
 	bot_badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_badges.add_theme_constant_override("separation", 6)
 	badge_vb.add_child(bot_badges)
 
 	var state_badge := _make_overlay_pill("", COL_OK_BG, Color(0.95, 1.0, 0.96, 1.0), false)
 	state_badge.visible = false
 	bot_badges.add_child(state_badge)
+
+	if is_official and not cat_name.is_empty():
+		var bot_sp := Control.new()
+		bot_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bot_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bot_badges.add_child(bot_sp)
+		var cat_bot_pill := _make_overlay_pill(cat_name, RixofUI.graphite(0.84), RixofUI.COL_TEXT, false)
+		bot_badges.add_child(cat_bot_pill)
 
 	# Cover tap opens Detail View
 	var cover_hit := Button.new()
@@ -1624,6 +1683,12 @@ func _render_detail_content(m: Dictionary, is_offline_installed: bool, is_loadin
 	btn_to_list.pressed.connect(_show_list_view)
 	crumb_hb.add_child(btn_to_list)
 
+	var is_official := bool(m.get("official", false))
+	if is_official:
+		var det_off := _make_overlay_pill("★ " + Loc.rf("ОФИЦИАЛЬНЫЙ КОНТЕНТ RIXOF"), RixofUI.COL_ACCENT, RixofUI.COL_TEXT_DARK, false)
+		det_off.name = "DetailBadgeOfficial"
+		crumb_hb.add_child(det_off)
+
 	var cat_txt := Loc.tr_text(str(m.get("category_name", m.get("category_slug", "")))).to_upper()
 	if not cat_txt.is_empty():
 		crumb_hb.add_child(_make_overlay_pill(cat_txt, RixofUI.asphalt(0.98), RixofUI.COL_TEXT_MUTED, false))
@@ -1784,6 +1849,16 @@ func _render_detail_content(m: Dictionary, is_offline_installed: bool, is_loadin
 	t_lbl.add_theme_font_size_override("font_size", 24)
 	t_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	right_vb.add_child(t_lbl)
+
+	if is_official:
+		var off_note := Label.new()
+		off_note.name = "DetailOfficialNote"
+		off_note.text = "★ " + Loc.rf("Официальный дополнительный контент от команды Rixof")
+		off_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		off_note.add_theme_font_override("font", RixofUI.ui_bold_font())
+		off_note.add_theme_font_size_override("font_size", 12)
+		off_note.add_theme_color_override("font_color", RixofUI.COL_ACCENT)
+		right_vb.add_child(off_note)
 
 	var meta_lines: Array[String] = []
 	var pub_s := str(m.get("publisher", "")).strip_edges()
