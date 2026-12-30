@@ -164,6 +164,52 @@ func _discover_catalogs() -> void:
 		var prev_rel := str(m.get("preview", ""))
 		if is_user and FileAccess.file_exists(tdir.path_join("hub_cover.png")):
 			prev_rel = "hub_cover.png"
+		var map_prev_abs := tdir.path_join(prev_rel) if not prev_rel.is_empty() else ""
+		var base_sp: Array = m.get("start_pos", [256.0, 5.0, 256.0])
+		if base_sp.size() < 3:
+			base_sp = [256.0, 5.0, 256.0]
+		var spawn_points_out: Array = []
+		var raw_sps: Variant = m.get("spawn_points", [])
+		if raw_sps is Array:
+			for spi in range((raw_sps as Array).size()):
+				var rsp: Variant = (raw_sps as Array)[spi]
+				if not (rsp is Dictionary):
+					continue
+				var d_sp: Dictionary = rsp
+				var p_arr: Array = d_sp.get("pos", base_sp)
+				if p_arr.size() < 3:
+					p_arr = base_sp
+				var sp_prev_rel := str(d_sp.get("preview", "")).strip_edges()
+				var sp_prev_abs := ""
+				if not sp_prev_rel.is_empty():
+					var cand_p := tdir.path_join(sp_prev_rel)
+					if FileAccess.file_exists(cand_p) or ResourceLoader.exists(cand_p):
+						sp_prev_abs = cand_p
+				if sp_prev_abs.is_empty():
+					sp_prev_abs = map_prev_abs
+				spawn_points_out.append({
+					"id": str(d_sp.get("id", "spawn_%d" % spi)),
+					"name": str(d_sp.get("name", "Spawn %d" % (spi + 1))),
+					"name_ru": str(d_sp.get("name_ru", "")),
+					"description": str(d_sp.get("description", "")),
+					"description_ru": str(d_sp.get("description_ru", "")),
+					"pos": [float(p_arr[0]), float(p_arr[1]), float(p_arr[2])],
+					"yaw": float(d_sp.get("yaw", 0.0)),
+					"preview": sp_prev_abs,
+					"default": bool(d_sp.get("default", spi == 0)),
+				})
+		if spawn_points_out.is_empty():
+			spawn_points_out.append({
+				"id": "default",
+				"name": "Default Spawn",
+				"name_ru": "Стартовая точка",
+				"description": "Map default starting location",
+				"description_ru": "Стандартная точка старта карты",
+				"pos": [float(base_sp[0]), float(base_sp[1]), float(base_sp[2])],
+				"yaw": 0.0,
+				"preview": map_prev_abs,
+				"default": true,
+			})
 		main.TERRAIN_CATALOG.append({
 			"id": str(m.get("id", fallback_id)),
 			"name": str(m.get("name", "RoR Terrain")),
@@ -176,7 +222,8 @@ func _discover_catalogs() -> void:
 			"dir": tdir,
 			"manifest": mpath,
 			"world_size": m.get("world_size", [512.0, 1.0, 512.0]),
-			"start_pos": m.get("start_pos", [256.0, 5.0, 256.0]),
+			"start_pos": base_sp,
+			"spawn_points": spawn_points_out,
 			"gravity": float(m.get("gravity", -9.807)),
 			"has_water": bool(m.get("has_water", false)),
 			"open_sea": bool(m.get("open_sea", false)),
@@ -249,6 +296,20 @@ func _terrain_display_desc(t: Dictionary) -> String:
 			return dr
 	return str(t.get("description", ""))
 
+func _spawn_display_name(sp: Dictionary) -> String:
+	if Loc.is_ru():
+		var nr := str(sp.get("name_ru", "")).strip_edges()
+		if not nr.is_empty():
+			return nr
+	return str(sp.get("name", Loc.t("Spawn Point", "Точка спавна")))
+
+func _spawn_display_desc(sp: Dictionary) -> String:
+	if Loc.is_ru():
+		var dr := str(sp.get("description_ru", "")).strip_edges()
+		if not dr.is_empty():
+			return dr
+	return str(sp.get("description", ""))
+
 func _build_selector_cards() -> void:
 	# Style Map Selector header, grid & footer cleanly for both Mobile and PC!
 	var map_hdr := main.map_selector_panel.get_node_or_null("VBox/Header/Heading") as Label
@@ -258,15 +319,28 @@ func _build_selector_cards() -> void:
 		map_hdr.add_theme_font_size_override("font_size", 24)
 		map_hdr.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	if main.btn_map_back != null:
-		main.btn_map_back.custom_minimum_size = Vector2(124, 44)
+		main.btn_map_back.custom_minimum_size = Vector2(132, 44)
 		main.btn_map_back.add_theme_font_override("font", RixofUI.ui_bold_font())
 		main.btn_map_back.add_theme_font_size_override("font_size", 14)
 		RixofUI.style_button(main.btn_map_back, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 12, 18, 10, false)
 	if main.btn_map_load != null:
-		main.btn_map_load.custom_minimum_size = Vector2(248, 52)
+		main.btn_map_load.custom_minimum_size = Vector2(232, 52)
 		main.btn_map_load.add_theme_font_override("font", RixofUI.ui_bold_font())
 		main.btn_map_load.add_theme_font_size_override("font_size", 16)
-		RixofUI.style_accent_button(main.btn_map_load, 14, 24, 12)
+		RixofUI.style_accent_button(main.btn_map_load, 14, 22, 12)
+	var map_footer := main.map_selector_panel.get_node_or_null("VBox/Footer") as HBoxContainer
+	if map_footer != null and main.btn_map_set_default == null:
+		main.btn_map_set_default = Button.new()
+		main.btn_map_set_default.name = "BtnMapSetDefault"
+		main.btn_map_set_default.custom_minimum_size = Vector2(186, 52)
+		main.btn_map_set_default.add_theme_font_override("font", RixofUI.ui_bold_font())
+		main.btn_map_set_default.add_theme_font_size_override("font_size", 13)
+		main.btn_map_set_default.visible = false
+		RixofUI.style_button(main.btn_map_set_default, RixofUI.COL_ASPHALT, RixofUI.COL_ASPHALT_HOVER, 14, 16, 10, false)
+		main.btn_map_set_default.pressed.connect(func(): _on_map_set_default_spawn())
+		map_footer.add_child(main.btn_map_set_default)
+		if main.btn_map_load != null:
+			map_footer.move_child(main.btn_map_set_default, main.btn_map_load.get_index())
 	if main.map_grid != null:
 		main.map_grid.columns = 2
 		main.map_grid.add_theme_constant_override("h_separation", 16)
@@ -281,19 +355,175 @@ func _build_selector_cards() -> void:
 		main.map_selected_info.add_theme_font_size_override("font_size", 15)
 		main.map_selected_info.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 
+	_rebuild_map_grid()
+	_rebuild_vehicle_grid()
+	_refresh_selector_highlights()
+
+
+func _rebuild_map_grid() -> void:
+	if main.map_grid == null:
+		return
 	for c in main.map_grid.get_children():
 		main.map_grid.remove_child(c)
 		c.queue_free()
 	main.map_card_panels.clear()
+	main.map_spawn_card_panels.clear()
 
-	for i in range(main.TERRAIN_CATALOG.size()):
-		var t: Dictionary = main.TERRAIN_CATALOG[i]
-		var card := _create_map_hero_card(i, t)
-		main.map_grid.add_child(card)
-		main.map_card_panels.append(card)
+	var map_scroll := main.map_selector_panel.get_node_or_null("VBox/Scroll") as ScrollContainer
+	if map_scroll != null:
+		map_scroll.scroll_vertical = 0
 
-	_rebuild_vehicle_grid()
-	_refresh_selector_highlights()
+	var map_hdr := main.map_selector_panel.get_node_or_null("VBox/Header/Heading") as Label
+	if not main.map_showing_spawns or main.TERRAIN_CATALOG.is_empty():
+		if map_hdr != null:
+			map_hdr.text = Loc.t("SELECT MAP", "ВЫБОР КАРТЫ")
+		if main.btn_map_back != null:
+			main.btn_map_back.text = Loc.t("BACK", "НАЗАД")
+		if main.btn_map_set_default != null:
+			main.btn_map_set_default.visible = false
+		for i in range(main.TERRAIN_CATALOG.size()):
+			var t: Dictionary = main.TERRAIN_CATALOG[i]
+			var card := _create_map_hero_card(i, t)
+			main.map_grid.add_child(card)
+			main.map_card_panels.append(card)
+	else:
+		main.pending_terrain_idx = clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)
+		var t: Dictionary = main.TERRAIN_CATALOG[main.pending_terrain_idx]
+		var sps: Array = t.get("spawn_points", [])
+		main.pending_spawn_idx = clampi(main.pending_spawn_idx, 0, max(0, sps.size() - 1))
+		if map_hdr != null:
+			map_hdr.text = "%s  •  %s" % [_terrain_display_name(t).to_upper(), Loc.t("SPAWN POINTS", "ТОЧКИ СПАВНА")]
+		if main.btn_map_back != null:
+			main.btn_map_back.text = Loc.t("← MAPS", "← КАРТЫ")
+		if main.btn_map_set_default != null:
+			main.btn_map_set_default.visible = sps.size() > 1
+		var def_idx: int = main._get_default_spawn_idx(t)
+		for si in range(sps.size()):
+			var sp: Dictionary = sps[si]
+			var scard := _create_spawn_hero_card(si, sp, si == def_idx)
+			main.map_grid.add_child(scard)
+			main.map_spawn_card_panels.append(scard)
+
+
+func _create_spawn_hero_card(s_idx: int, sp: Dictionary, is_default: bool) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(0, 256)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
+
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.pressed.connect(func():
+		if main.using_gamepad_hud or main._ui_scroll_accum < 14.0:
+			_on_spawn_card_selected(s_idx)
+	)
+	card.add_child(btn)
+
+	var vb := VBoxContainer.new()
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_theme_constant_override("separation", 10)
+	card.add_child(vb)
+
+	var img_wrap := PanelContainer.new()
+	img_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	img_wrap.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	img_wrap.custom_minimum_size = Vector2(0, 166)
+	img_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	img_wrap.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_GRAPHITE, 14, 0, 0, 0, 0))
+	vb.add_child(img_wrap)
+
+	var tex_rect := TextureRect.new()
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var prev_path := str(sp.get("preview", ""))
+	if not prev_path.is_empty():
+		var tex: Texture2D = main._load_texture(prev_path)
+		if tex != null:
+			tex_rect.texture = tex
+	img_wrap.add_child(tex_rect)
+
+	var overlay := MarginContainer.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_theme_constant_override("margin_left", 10)
+	overlay.add_theme_constant_override("margin_right", 10)
+	overlay.add_theme_constant_override("margin_top", 10)
+	overlay.add_theme_constant_override("margin_bottom", 10)
+	img_wrap.add_child(overlay)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	badge_row.add_theme_constant_override("separation", 8)
+	overlay.add_child(badge_row)
+
+	# Default badge (top-left, toggled live when user sets a new default!)
+	var def_pill := PanelContainer.new()
+	def_pill.name = "DefaultBadge"
+	def_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	def_pill.visible = is_default
+	def_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.88), 9, 10, 10, 4, 4))
+	var def_lbl := Label.new()
+	def_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	def_lbl.text = Loc.t("★ DEFAULT", "★ ПО УМОЛЧАНИЮ")
+	def_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	def_lbl.add_theme_font_size_override("font_size", 11)
+	def_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+	def_pill.add_child(def_lbl)
+	badge_row.add_child(def_pill)
+	card.set_meta("default_badge", def_pill)
+
+	var sp_flex := Control.new()
+	sp_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sp_flex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_row.add_child(sp_flex)
+
+	var sel_pill := PanelContainer.new()
+	sel_pill.name = "SelectedBadge"
+	sel_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sel_pill.visible = false
+	sel_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
+	var sel_lbl := Label.new()
+	sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sel_lbl.text = Loc.t("✓ SELECTED", "✓ ВЫБРАНО")
+	sel_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	sel_lbl.add_theme_font_size_override("font_size", 11)
+	sel_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_DARK)
+	sel_pill.add_child(sel_lbl)
+	badge_row.add_child(sel_pill)
+	card.set_meta("selected_badge", sel_pill)
+
+	var text_vb := VBoxContainer.new()
+	text_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_vb.add_theme_constant_override("separation", 3)
+	vb.add_child(text_vb)
+
+	var title_lbl := Label.new()
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_lbl.text = _spawn_display_name(sp)
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+	title_lbl.add_theme_font_size_override("font_size", 18)
+	title_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
+	text_vb.add_child(title_lbl)
+
+	var sub_lbl := Label.new()
+	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var d_txt := _spawn_display_desc(sp)
+	if d_txt.is_empty():
+		var p_arr: Array = sp.get("pos", [0.0, 0.0, 0.0])
+		d_txt = "X:%d  Z:%d" % [int(round(float(p_arr[0]))), int(round(float(p_arr[2])))]
+	sub_lbl.text = d_txt
+	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub_lbl.add_theme_font_size_override("font_size", 13)
+	sub_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
+	text_vb.add_child(sub_lbl)
+
+	return card
 
 
 func _create_map_hero_card(idx: int, t: Dictionary) -> PanelContainer:
@@ -306,7 +536,10 @@ func _create_map_hero_card(idx: int, t: Dictionary) -> PanelContainer:
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.flat = true
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
-	btn.pressed.connect(func(): _on_map_card_selected(idx))
+	btn.pressed.connect(func():
+		if main.using_gamepad_hud or main._ui_scroll_accum < 14.0:
+			_on_map_card_selected(idx)
+	)
 	card.add_child(btn)
 
 	var vb := VBoxContainer.new()
@@ -364,6 +597,24 @@ func _create_map_hero_card(idx: int, t: Dictionary) -> PanelContainer:
 	sz_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT)
 	sz_pill.add_child(sz_lbl)
 	badge_row.add_child(sz_pill)
+
+	var sp_count := (t.get("spawn_points", []) as Array).size()
+	if sp_count > 1:
+		var sp_pill := PanelContainer.new()
+		sp_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sp_pill.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.graphite(0.86), 9, 10, 10, 4, 4))
+		var sp_lbl := Label.new()
+		sp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sp_lbl.text = (
+			"%d %s" % [sp_count, Loc.ru_plural(sp_count, "ТОЧКА", "ТОЧКИ", "ТОЧЕК")]
+			if Loc.is_ru() else
+			"%d SPAWNS" % sp_count
+		)
+		sp_lbl.add_theme_font_override("font", RixofUI.ui_bold_font())
+		sp_lbl.add_theme_font_size_override("font_size", 11)
+		sp_lbl.add_theme_color_override("font_color", RixofUI.accent_text())
+		sp_pill.add_child(sp_lbl)
+		badge_row.add_child(sp_pill)
 
 	if bool(t.get("is_user_mod", false)):
 		var mod_pill := PanelContainer.new()
@@ -827,17 +1078,55 @@ func _add_compat_card(v: Dictionary) -> void:
 	main.specs_list.add_child(card)
 
 func _refresh_selector_highlights() -> void:
-	for i in range(main.map_card_panels.size()):
-		var sel := (i == main.pending_terrain_idx)
-		var mcard: PanelContainer = main.map_card_panels[i]
-		mcard.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
-		var sbadge: PanelContainer = mcard.get_meta("selected_badge", null)
-		if sbadge != null:
-			sbadge.visible = sel
-			sbadge.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
-	if not main.TERRAIN_CATALOG.is_empty():
-		var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
-		main.map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]
+	if not main.map_showing_spawns:
+		for i in range(main.map_card_panels.size()):
+			var sel := (i == main.pending_terrain_idx)
+			var mcard: PanelContainer = main.map_card_panels[i]
+			mcard.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
+			var sbadge: PanelContainer = mcard.get_meta("selected_badge", null)
+			if sbadge != null:
+				sbadge.visible = sel
+				sbadge.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
+		if not main.TERRAIN_CATALOG.is_empty():
+			var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
+			main.map_selected_info.text = "%s — %s" % [_terrain_display_name(t), _terrain_display_desc(t)]
+		if main.btn_map_load != null:
+			main.btn_map_load.text = Loc.t("LOAD & DRIVE", "ЗАГРУЗИТЬ И ЕХАТЬ")
+	else:
+		if not main.TERRAIN_CATALOG.is_empty():
+			var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
+			var sps: Array = t.get("spawn_points", [])
+			var def_idx: int = main._get_default_spawn_idx(t)
+			main.pending_spawn_idx = clampi(main.pending_spawn_idx, 0, max(0, sps.size() - 1))
+			for i in range(main.map_spawn_card_panels.size()):
+				var sel := (i == main.pending_spawn_idx)
+				var scard: PanelContainer = main.map_spawn_card_panels[i]
+				scard.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ASPHALT_HOVER if sel else RixofUI.COL_ASPHALT, 18, 12, 12, 12, 12))
+				RixofUI.set_left_indicator(scard, sel, RixofUI.COL_ACCENT, 4.0)
+				var sbadge: PanelContainer = scard.get_meta("selected_badge", null)
+				if sbadge != null:
+					sbadge.visible = sel
+					sbadge.add_theme_stylebox_override("panel", RixofUI.box(RixofUI.COL_ACCENT, 9, 10, 10, 4, 4))
+				var dbadge: PanelContainer = scard.get_meta("default_badge", null)
+				if dbadge != null:
+					dbadge.visible = (i == def_idx)
+			if not sps.is_empty():
+				var cur_sp: Dictionary = sps[main.pending_spawn_idx]
+				var sp_n := _spawn_display_name(cur_sp)
+				var sp_d := _spawn_display_desc(cur_sp)
+				main.map_selected_info.text = ("%s — %s" % [sp_n, sp_d]) if not sp_d.is_empty() else sp_n
+			if main.btn_map_set_default != null:
+				var is_already_def := (main.pending_spawn_idx == def_idx)
+				main.btn_map_set_default.visible = sps.size() > 1
+				main.btn_map_set_default.disabled = is_already_def
+				main.btn_map_set_default.text = (
+					Loc.t("★ DEFAULT", "★ ПО УМОЛЧАНИЮ")
+					if is_already_def else
+					Loc.t("☆ SET DEFAULT", "☆ ПО УМОЛЧАНИЮ")
+				)
+			if main.btn_map_load != null:
+				var same_loaded := (main.pending_terrain_idx == main.loaded_terrain_idx) and (main.sim_node != null and main.sim_node.get_vehicle_count() > 0)
+				main.btn_map_load.text = Loc.t("SPAWN HERE", "ПОЯВИТЬСЯ ЗДЕСЬ") if same_loaded else Loc.t("LOAD & DRIVE", "ЗАГРУЗИТЬ И ЕХАТЬ")
 
 	for i in range(main.vehicle_card_panels.size()):
 		var card: PanelContainer = main.vehicle_card_panels[i]
@@ -1343,8 +1632,41 @@ func _small_btn(t: String, nm: String) -> Button:
 
 
 func _on_map_card_selected(idx: int) -> void:
-	main.pending_terrain_idx = idx
+	main.pending_terrain_idx = clampi(idx, 0, max(0, main.TERRAIN_CATALOG.size() - 1))
+	var t: Dictionary = main.TERRAIN_CATALOG[main.pending_terrain_idx] if not main.TERRAIN_CATALOG.is_empty() else {}
+	main.pending_spawn_idx = main._get_default_spawn_idx(t)
+	main.map_showing_spawns = true
+	_rebuild_map_grid()
+	if main.using_gamepad_hud:
+		main._focus_menu_entry.call_deferred()
 	_refresh_selector_highlights()
+
+
+func _on_spawn_card_selected(s_idx: int) -> void:
+	main.pending_spawn_idx = s_idx
+	_refresh_selector_highlights()
+	if main.using_gamepad_hud and main.btn_map_load != null:
+		main.btn_map_load.grab_focus()
+
+
+func _on_map_set_default_spawn() -> void:
+	if main.TERRAIN_CATALOG.is_empty():
+		return
+	var t: Dictionary = main.TERRAIN_CATALOG[clampi(main.pending_terrain_idx, 0, main.TERRAIN_CATALOG.size() - 1)]
+	var sps: Array = t.get("spawn_points", [])
+	if sps.is_empty():
+		return
+	var sp: Dictionary = sps[clampi(main.pending_spawn_idx, 0, sps.size() - 1)]
+	var tid := str(t.get("id", ""))
+	var sid := str(sp.get("id", "default"))
+	if not tid.is_empty() and not sid.is_empty():
+		main.map_default_spawns[tid] = sid
+		main._save_persistent_settings()
+		_refresh_selector_highlights()
+		main._show_hud_toast(
+			Loc.t("Default spawn: %s", "По умолчанию: %s") % _spawn_display_name(sp),
+			1.6
+		)
 
 func _on_vehicle_model_clicked(v_idx: int) -> void:
 	if main._is_vehicle_blocked_in_current_room(v_idx):

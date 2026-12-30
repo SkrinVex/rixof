@@ -42,6 +42,8 @@ func _load_persistent_settings() -> void:
 		main.commands_view_list = bool(cfg.get_value("gameplay", "commands_view_list", false))
 		var sc_choice: Variant = cfg.get_value("garage", "section_configs", {})
 		main.section_config_choice = (sc_choice as Dictionary).duplicate() if sc_choice is Dictionary else {}
+		var ds_choice: Variant = cfg.get_value("maps", "default_spawns", {})
+		main.map_default_spawns = (ds_choice as Dictionary).duplicate() if ds_choice is Dictionary else {}
 		main.steering_mode = clampi(int(cfg.get_value("controls", "steering_mode", 0)), 0, 2)
 		main.tilt_sensitivity = clampf(float(cfg.get_value("controls", "tilt_sensitivity", 1.0)), 0.5, 2.0)
 		main.saved_slowmo_scale = clampf(float(cfg.get_value("gameplay", "saved_slowmo_scale", 0.50)), 0.05, 0.90)
@@ -203,6 +205,7 @@ func _save_persistent_settings() -> void:
 	cfg.set_value("gameplay", "mech_panel_auto_open", main.mech_panel_auto_open)
 	cfg.set_value("gameplay", "commands_view_list", main.commands_view_list)
 	cfg.set_value("garage", "section_configs", main.section_config_choice)
+	cfg.set_value("maps", "default_spawns", main.map_default_spawns)
 	cfg.set_value("gameplay", "saved_slowmo_scale", main.saved_slowmo_scale)
 	cfg.set_value("camera", "fov_exterior", main.camera_fov_exterior)
 	cfg.set_value("camera", "fov_cockpit", main.camera_fov_cockpit)

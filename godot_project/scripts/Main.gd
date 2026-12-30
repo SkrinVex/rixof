@@ -314,6 +314,12 @@ var app_state: AppState = AppState.MENU
 var return_state: AppState = AppState.MENU
 var selected_terrain_idx: int = 0
 var pending_terrain_idx: int = 0
+var map_showing_spawns: bool = false
+var selected_spawn_id: String = ""
+var pending_spawn_idx: int = 0
+var map_default_spawns: Dictionary = {} # terrain_id -> spawn_id (persisted in rixof_settings.cfg)
+var btn_map_set_default: Button = null
+var map_spawn_card_panels: Array = []
 var selected_vehicle_idx: int = 0
 var selected_config_idx: int = 0
 var pending_vehicle_idx: int = 0
@@ -958,8 +964,8 @@ func _load_texture(path: String) -> Texture2D:
 	if texture_cache.has(path):
 		return texture_cache[path]
 	var tex: Texture2D = null
-	# Official content pack files are kept raw ("keep" import), read like mod files below.
-	if not path.begins_with("res://assets/official/") and ResourceLoader.exists(path):
+	# Official content pack files and spawn_*.jpg thumbnails are kept raw ("keep" import), read like mod files below.
+	if not path.begins_with("res://assets/official/") and not path.get_file().begins_with("spawn_") and ResourceLoader.exists(path):
 		var res := ResourceLoader.load(path)
 		if res is Texture2D:
 			tex = res
@@ -1580,6 +1586,61 @@ func _begin_loading(terrain_idx: int) -> void:
 	loading_async = true
 
 
+func _get_default_spawn_idx(t_entry: Dictionary) -> int:
+	var sps: Array = t_entry.get("spawn_points", [])
+	if sps.is_empty():
+		return 0
+	var tid := str(t_entry.get("id", ""))
+	var saved_id := str(map_default_spawns.get(tid, ""))
+	if not saved_id.is_empty():
+		for i in range(sps.size()):
+			if str(sps[i].get("id", "")) == saved_id:
+				return i
+	for i in range(sps.size()):
+		if bool(sps[i].get("default", false)):
+			return i
+	return 0
+
+
+func _get_active_spawn_point(t_entry: Dictionary, spawn_idx: int = -1) -> Dictionary:
+	var sps: Array = t_entry.get("spawn_points", [])
+	if sps.is_empty():
+		var base_sp: Array = t_entry.get("start_pos", [256.0, 5.0, 256.0])
+		return {
+			"id": "default",
+			"name": "Default Spawn",
+			"name_ru": "Стартовая точка",
+			"description": "",
+			"description_ru": "",
+			"pos": base_sp,
+			"yaw": 0.0,
+			"preview": str(t_entry.get("preview", "")),
+			"default": true,
+		}
+	var idx := spawn_idx if (spawn_idx >= 0 and spawn_idx < sps.size()) else _get_default_spawn_idx(t_entry)
+	return sps[clampi(idx, 0, sps.size() - 1)]
+
+
+func _apply_spawn_point_to_active_vehicle(sp_entry: Dictionary, force_teleport: bool = false) -> void:
+	if sp_entry.is_empty() or sim_node == null or sim_node.get_vehicle_count() <= 0:
+		return
+	var sp_arr: Array = sp_entry.get("pos", [256.0, 5.0, 256.0])
+	if sp_arr.size() < 3:
+		return
+	var sp_pos := Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2]))
+	var yaw_rad := deg_to_rad(float(sp_entry.get("yaw", 0.0)))
+	selected_spawn_id = str(sp_entry.get("id", "default"))
+	if sim_node.has_method("set_vehicle_spawn_point"):
+		sim_node.set_vehicle_spawn_point(sp_pos, yaw_rad)
+	if force_teleport or absf(yaw_rad) > 0.001:
+		sim_node.teleport_active_vehicle(sp_pos, yaw_rad, true)
+	var fwd := sim_node.get_vehicle_direction()
+	if Vector2(fwd.x, fwd.z).length_squared() > 0.04:
+		orbit_heading = atan2(-fwd.x, -fwd.z)
+	smoothed_cam_target = sim_node.get_orbit_center()
+	orbit_velocity = Vector3.ZERO
+
+
 ## Map selector "Load & Play": map + vehicle behind the loading screen, then play.
 func _load_map_and_play() -> void:
 	if loading_async:
@@ -1589,13 +1650,22 @@ func _load_map_and_play() -> void:
 			var te: Dictionary = TERRAIN_CATALOG[pending_terrain_idx]
 			if mp_client.is_host and mp_client.in_room:
 				mp_client.change_map(str(te.get("id", "")), str(te.get("name", "")))
+				map_showing_spawns = false
 				_set_app_state(AppState.PLAYING)
 				return
 			mp_client.leave_room(Loc.rf("Вы вышли из комнаты при смене карты."))
 		else:
+			map_showing_spawns = false
 			_set_app_state(AppState.PLAYING)
 			return
+	var t_idx := clampi(pending_terrain_idx, 0, max(0, TERRAIN_CATALOG.size() - 1))
+	var t_entry: Dictionary = TERRAIN_CATALOG[t_idx] if not TERRAIN_CATALOG.is_empty() else {}
+	var chosen_sp_idx := pending_spawn_idx if map_showing_spawns else _get_default_spawn_idx(t_entry)
+	var sp_entry: Dictionary = _get_active_spawn_point(t_entry, chosen_sp_idx)
+	var target_spawn_id := str(sp_entry.get("id", "default"))
 	var need_reload := (pending_terrain_idx != loaded_terrain_idx) or (sim_node.get_vehicle_count() == 0)
+	var same_map_teleport := (not need_reload) and map_showing_spawns and (not target_spawn_id.is_empty()) and (target_spawn_id != selected_spawn_id or (t_entry.get("spawn_points", []) as Array).size() > 1)
+	pending_spawn_idx = chosen_sp_idx
 	selected_terrain_idx = pending_terrain_idx
 	var want_winter: bool = season_picker.winter if season_picker != null else winter_mode
 	var want_depth: int = season_picker.depth_level if season_picker != null else snow_depth_level
@@ -1618,6 +1688,7 @@ func _load_map_and_play() -> void:
 		await _load_selected_terrain()
 		await _loading_step(0.90, Loc.t("Loading vehicle", "Загрузка машины"))
 		_load_initial_vehicle()
+		_apply_spawn_point_to_active_vehicle(sp_entry, false)
 		if traffic != null and traffic.enabled:
 			await _loading_step(0.93, Loc.t("Traffic", "Трафик"))
 			traffic.on_map_loaded()
@@ -1634,6 +1705,12 @@ func _load_map_and_play() -> void:
 			await get_tree().process_frame
 		loading_async = false
 		loading_screen.finish()
+	elif same_map_teleport:
+		_apply_spawn_point_to_active_vehicle(sp_entry, true)
+		sim_node.step_exact_substeps(160)
+		_update_all_vehicle_visuals()
+		_update_terrain_chunk_lod(true)
+	map_showing_spawns = false
 	cam_orbit_yaw = 0.0
 	cam_orbit_pitch = 0.22
 	_set_app_state(AppState.PLAYING)
@@ -5588,6 +5665,11 @@ func _set_app_state(new_state: AppState) -> void:
 		_refresh_menu_context()
 	var opening_maps := (app_state == AppState.MAP_SELECT) and not map_selector_panel.visible
 	map_selector_panel.visible = (app_state == AppState.MAP_SELECT)
+	if opening_maps:
+		map_showing_spawns = false
+		if _garage_ui != null:
+			_garage_ui._rebuild_map_grid()
+			_garage_ui._refresh_selector_highlights()
 	if opening_maps and season_picker != null:
 		season_picker.sync_from_game()
 	if opening_maps and mode_picker != null:

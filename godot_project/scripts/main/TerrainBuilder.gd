@@ -264,7 +264,9 @@ func _load_selected_terrain() -> void:
 	# Generic RoR .terrn2 map loader (zero hardcode! Supports 16-bit .r16 heightmaps, splat shaders & per-pixel ground_models!)
 	await main._loading_step(0.06, Loc.t("Loading terrain", "Загрузка рельефа"))
 	var ws: Array = t_entry.get("world_size", [512.0, 1.0, 512.0])
-	var sp: Array = t_entry.get("start_pos", [256.0, 5.0, 256.0])
+	var sp_entry: Dictionary = main._get_active_spawn_point(t_entry, main.pending_spawn_idx if main.map_showing_spawns else -1)
+	var sp: Array = sp_entry.get("pos", t_entry.get("start_pos", [256.0, 5.0, 256.0]))
+	main.selected_spawn_id = str(sp_entry.get("id", "default"))
 	var grav := float(t_entry.get("gravity", -9.807))
 
 	var r16_path: String = str(t_entry.get("heightmap_r16", ""))

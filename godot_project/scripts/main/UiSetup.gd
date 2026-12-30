@@ -243,8 +243,15 @@ func _connect_ui_signals() -> void:
 	)
 	main.get_node("UILayer/MainMenuPanel/VBox/BtnExit").pressed.connect(func(): main.get_tree().quit())
 
-	# Map selector actions
-	main.btn_map_back.pressed.connect(func(): main._set_app_state(main.return_state))
+	# Map selector actions (2-step BeamNG flow: Maps -> Spawn Points -> Load & Drive)
+	main.btn_map_back.pressed.connect(func():
+		if main.map_showing_spawns:
+			main.map_showing_spawns = false
+			main._garage_ui._rebuild_map_grid()
+			main._garage_ui._refresh_selector_highlights()
+		else:
+			main._set_app_state(main.return_state)
+	)
 	main.btn_map_load.pressed.connect(func(): main._load_map_and_play())
 	main.season_picker = main.SEASON_PICKER_SCRIPT.new()
 	main.season_picker.setup(main)

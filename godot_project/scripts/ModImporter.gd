@@ -2402,11 +2402,53 @@ func _import_terrain_zip(
 	var tobj_files: Array[String] = []
 	var script_files: Array[String] = []
 	var assetpack_files: Array[String] = []
+	var rixof_spawns: Array = [] # Custom ;rixof_spawn directives in .terrn2!
+	var rixof_spawns_ru: Dictionary = {} # id -> {name_ru, description_ru}
+	var rixof_spawn_default_id := ""
 	var section := ""
 
 	for raw_l in terrn_txt.split("\n"):
 		var line := raw_l.strip_edges()
-		if line.is_empty() or line.begins_with("//") or line.begins_with(";") or line.begins_with("#"):
+		if line.is_empty():
+			continue
+		if line.to_lower().begins_with(";rixof_spawn_default "):
+			rixof_spawn_default_id = line.substr(21).strip_edges()
+			continue
+		elif line.to_lower().begins_with(";rixof_spawn_ru "):
+			var parts_ru := line.substr(16).split("|")
+			if parts_ru.size() >= 2:
+				var sid_ru := parts_ru[0].strip_edges()
+				if not sid_ru.is_empty():
+					rixof_spawns_ru[sid_ru] = {
+						"name_ru": parts_ru[1].strip_edges(),
+						"description_ru": parts_ru[2].strip_edges() if parts_ru.size() >= 3 else "",
+					}
+			continue
+		elif line.to_lower().begins_with(";rixof_spawn "):
+			# Syntax: ;rixof_spawn <id> | <x> <y> <z> | [yaw_deg] | <name> | [preview_rel] | [description]
+			var parts_sp := line.substr(13).split("|")
+			if parts_sp.size() >= 3:
+				var sid := parts_sp[0].strip_edges()
+				var coords := _split_comma_or_ws(parts_sp[1].strip_edges(), 3)
+				if not sid.is_empty() and coords.size() >= 3 and coords[0].is_valid_float():
+					var yaw_deg := 0.0
+					var name_idx := 2
+					if parts_sp.size() >= 4 and parts_sp[2].strip_edges().is_valid_float():
+						yaw_deg = float(parts_sp[2].strip_edges())
+						name_idx = 3
+					var sp_name := parts_sp[name_idx].strip_edges() if parts_sp.size() > name_idx else sid
+					var sp_prev := parts_sp[name_idx + 1].strip_edges() if parts_sp.size() > name_idx + 1 else ""
+					var sp_desc := parts_sp[name_idx + 2].strip_edges() if parts_sp.size() > name_idx + 2 else ""
+					rixof_spawns.append({
+						"id": sid,
+						"pos": [float(coords[0]), float(coords[1]), float(coords[2])],
+						"yaw": yaw_deg,
+						"name": sp_name,
+						"preview": sp_prev,
+						"description": sp_desc,
+					})
+			continue
+		if line.begins_with("//") or line.begins_with(";") or line.begins_with("#"):
 			continue
 		if line.begins_with("[") and line.ends_with("]"):
 			section = line.substr(1, line.length() - 2).strip_edges().to_lower()
@@ -3517,6 +3559,37 @@ func _import_terrain_zip(
 				if _save_resized_png(_decode_image_bytes(zsrc.read_file(zp), zp), dst_dir.path_join("preview.png"), 640):
 					preview_rel = "preview.png"
 					break
+	var spawn_points_out: Array = []
+	if not rixof_spawns.is_empty():
+		for spi in range(rixof_spawns.size()):
+			var rsp: Dictionary = rixof_spawns[spi]
+			var rsid := str(rsp.get("id", "spawn_%d" % spi))
+			var rpos: Array = rsp.get("pos", start_pos)
+			var rprev_req := str(rsp.get("preview", "")).strip_edges()
+			var rprev_saved := ""
+			if not rprev_req.is_empty():
+				var zmatch := str(entry_map.get(rprev_req.to_lower(), entry_map.get(rprev_req.get_file().to_lower(), "")))
+				if not zmatch.is_empty():
+					var pbytes := zsrc.read_file(zmatch)
+					if not pbytes.is_empty():
+						rprev_saved = zmatch.get_file()
+						var pf := FileAccess.open(dst_dir.path_join(rprev_saved), FileAccess.WRITE)
+						if pf != null:
+							pf.store_buffer(pbytes)
+							pf.close()
+			var ru_meta: Dictionary = rixof_spawns_ru.get(rsid, {})
+			var is_def := (rsid == rixof_spawn_default_id) if not rixof_spawn_default_id.is_empty() else (spi == 0)
+			spawn_points_out.append({
+				"id": rsid,
+				"name": str(rsp.get("name", rsid)),
+				"name_ru": str(ru_meta.get("name_ru", "")),
+				"description": str(rsp.get("description", "")),
+				"description_ru": str(ru_meta.get("description_ru", "")),
+				"pos": [float(rpos[0]) - shift_x, float(rpos[1]), float(rpos[2]) - shift_z],
+				"yaw": float(rsp.get("yaw", 0.0)),
+				"preview": rprev_saved,
+				"default": is_def,
+			})
 	zr.close()
 	for apr_c in zsrc.packs:
 		(apr_c as ZIPReader).close()
@@ -3540,6 +3613,7 @@ func _import_terrain_zip(
 		"is_user_mod": true,
 		"world_size": [world_x, world_y, world_z],
 		"start_pos": [float(start_pos[0]) - shift_x, float(start_pos[1]), float(start_pos[2]) - shift_z],
+		"spawn_points": spawn_points_out,
 		# Original (single-page) RoR bounds inside the stitched terrain: density/colour maps of
 		# grass and trees span exactly this rectangle upstream.
 		"map_bounds": [-shift_x, -shift_z, orig_wx - shift_x, orig_wz - shift_z],
