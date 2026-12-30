@@ -15,6 +15,7 @@ class MockModHubClient extends ModHubClient:
 	var last_endpoint: String = ""
 	var mock_items: Array = []
 	var mock_categories: Array = []
+	var simulate_legacy_server: bool = false
 
 	func fetch_categories(callback: Callable) -> void:
 		var off_cnt := 0
@@ -30,7 +31,7 @@ class MockModHubClient extends ModHubClient:
 		var want_cat := str(query.get("category", "all"))
 		var filtered: Array = []
 		for it in mock_items:
-			if want_off and not bool(it.get("official", false)):
+			if not simulate_legacy_server and want_off and not bool(it.get("official", false)):
 				continue
 			if want_cat != "" and want_cat != "all" and want_cat != "official":
 				if str(it.get("category_slug", "")) != want_cat:
@@ -239,6 +240,14 @@ func _run() -> void:
 	await process_frame
 	_check(ui.official_only == false and ui.current_category == "all", "Clicking All Categories resets official_only & category")
 	_check(ui.grid_container.get_child_count() == 3, "Resetting filter restores all 3 cards (got %d)" % ui.grid_container.get_child_count())
+
+	# Legacy server safeguard: if server ignores ?official=1 and returns non-official mods, UI filters them out cleanly
+	client.simulate_legacy_server = true
+	var btn_off_legacy := ui.cat_pills_hbox.get_node_or_null("BtnModHubOfficialFilter") as Button
+	btn_off_legacy.pressed.emit()
+	await process_frame
+	_check(ui.official_only == true and ui.grid_container.get_child_count() == 2, "Client-side safeguard hides non-official mods even if server ignores ?official=1 (got %d)" % ui.grid_container.get_child_count())
+	client.simulate_legacy_server = false
 
 	print("=== ModHub Official Suite: %d passed, %d failed ===" % [passed, failed])
 	quit(0 if failed == 0 else 1)

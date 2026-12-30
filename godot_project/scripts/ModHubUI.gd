@@ -912,11 +912,15 @@ func load_catalog(reset_page: bool = true) -> void:
 
 		var data: Dictionary = res.get("data", {})
 		var items: Array = data.get("items", [])
-		has_more_pages = bool(data.get("has_more", false))
+		var matched_page := 0
 		for it in items:
 			if it is Dictionary:
+				if official_only and not bool((it as Dictionary).get("official", false)):
+					continue
+				matched_page += 1
 				catalog_items.append(it)
 				_append_mod_card(it, false)
+		has_more_pages = bool(data.get("has_more", false)) and (not official_only or matched_page > 0)
 
 		empty_state_lbl.visible = catalog_items.is_empty()
 		if catalog_items.is_empty():
