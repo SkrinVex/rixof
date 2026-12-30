@@ -1887,18 +1887,15 @@ void Actor::UpdateBattery(float dtUpdate)
         }
     }
 
-    // 2. Severe frontal engine-bay smash can crack ICE battery / sever terminal (unless freshly jump-started)
-    if (!isEv && !ar_battery_jump_bypass)
+    // 2. Extreme frontal engine-block crush can sever ICE battery terminal (unless freshly jump-started).
+    //    A punctured radiator alone must NOT kill the 12V battery so rear hazards & taillights keep working after a front wall hit!
+    if (!isEv && !ar_battery_jump_bypass && ar_engine_damage > 0.86f)
     {
-        const float frontSmash = std::max(ar_radiator_damage, ar_engine_damage);
-        if (frontSmash > 0.66f)
-        {
-            const float targetHealth = Math::Clamp(1.0f - (frontSmash - 0.62f) * 3.0f, 0.0f, 1.0f);
-            if (targetHealth < ar_battery_health)
-                ar_battery_health = targetHealth;
-            if (ar_battery_charge > ar_battery_health)
-                ar_battery_charge = ar_battery_health;
-        }
+        const float targetHealth = Math::Clamp(1.0f - (ar_engine_damage - 0.84f) * 5.0f, 0.20f, 1.0f);
+        if (targetHealth < ar_battery_health)
+            ar_battery_health = targetHealth;
+        if (ar_battery_charge > ar_battery_health)
+            ar_battery_charge = ar_battery_health;
     }
 
     // 3. Normal electrical load vs alternator charging (ICE) or traction discharge + regen (EV)

@@ -6053,7 +6053,7 @@ static float LampDamage(const RoR::Actor* a, const RoR::Actor::FlareDef& fl)
     const Ogre::Vector3 rDx = a->ar_initial_node_positions[fl.xNode] - rRef;
     const Ogre::Vector3 rDy = a->ar_initial_node_positions[fl.yNode] - rRef;
     const Ogre::Vector3 rNrm = rDy.crossProduct(rDx).normalisedCopy();
-    const Ogre::Vector3 flareRestPos = rRef + fl.offsetX * rDx + fl.offsetY * rDy + fl.offsetZ * rNrm;
+    const Ogre::Vector3 flareRestPos = rRef + fl.offsetX * rDx + fl.offsetY * rDy - 0.05f * fl.offsetZ * rNrm;
     if (flareRestPos.distance(rRef) > 0.70f)
     {
         int bestA = -1, bestB = -1;
@@ -7475,6 +7475,7 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
     const Ogre::Vector3 fwd = a->GetDirection().normalisedCopy();
     const bool intactBody = !a->ar_exploded && a->GetBrokenBeamCount() == 0 && a->GetDeformedBeamCount() == 0;
     std::vector<float> flareHealth(a->ar_flares.size(), 1.0f);
+    std::vector<bool> flareIsFront(a->ar_flares.size(), true);
     for (size_t fi = 0; fi < a->ar_flares.size(); ++fi)
     {
         const auto& fl = a->ar_flares[fi];
@@ -7482,16 +7483,40 @@ Dictionary RoRSimulationNode::get_light_state_for(int actor_idx) const
         const float h = intactBody ? std::sqrt(a->LampClarity(fi)) : ComputeFlareHealth(a, fi);
         flareHealth[fi] = h;
         const Ogre::Vector3 pR = a->ar_nodes[fl.refNode].AbsPosition;
-        const Ogre::Vector3 fPos = pR + fl.offsetX * (a->ar_nodes[fl.xNode].AbsPosition - pR) + fl.offsetY * (a->ar_nodes[fl.yNode].AbsPosition - pR);
+        const Ogre::Vector3 dX = a->ar_nodes[fl.xNode].AbsPosition - pR;
+        const Ogre::Vector3 dY = a->ar_nodes[fl.yNode].AbsPosition - pR;
+        const Ogre::Vector3 nrm = dY.crossProduct(dX).normalisedCopy();
+        const Ogre::Vector3 fPos = pR + fl.offsetX * dX + fl.offsetY * dY - 0.05f * fl.offsetZ * nrm;
         const bool isFront = (fPos - ctr).dotProduct(fwd) >= 0.0f;
+        flareIsFront[fi] = isFront;
         if (isFront) { frontSum += h; frontCnt++; }
         else { rearSum += h; rearCnt++; }
+    }
+    // Track whether each flare type has separate front & rear material bindings (e.g. blinker_l_ref + blinker_l_ref2)
+    // vs a single shared material across both ends (e.g. blinker_l_lens).
+    std::unordered_map<char, int> typeEndMask; // bit 1 = front bound, bit 2 = rear bound
+    for (const auto& [fidx, mname] : a->ar_flare_materials)
+    {
+        if (fidx >= 0 && fidx < static_cast<int>(a->ar_flares.size()))
+            typeEndMask[a->ar_flares[static_cast<size_t>(fidx)].type] |= (flareIsFront[static_cast<size_t>(fidx)] ? 1 : 2);
     }
     for (const auto& [fidx, mname] : a->ar_flare_materials)
     {
         if (fidx >= 0 && fidx < static_cast<int>(a->ar_flares.size()))
         {
-            const float h = flareHealth[static_cast<size_t>(fidx)];
+            const size_t idx = static_cast<size_t>(fidx);
+            const char ftype = a->ar_flares[idx].type;
+            const bool isF = flareIsFront[idx];
+            const bool splitEnds = (typeEndMask[ftype] == 3);
+            float h = flareHealth[idx];
+            // Aggregate max health across sibling flares of the same type (same end if split, or both ends if shared!)
+            // so smashing ONE side/end never extinguishes intact twin headlights, taillights, or rear hazards!
+            for (size_t j = 0; j < a->ar_flares.size(); ++j)
+            {
+                if (a->ar_flares[j].type != ftype) continue;
+                if (splitEnds && flareIsFront[j] != isF) continue;
+                h = std::max(h, flareHealth[j]);
+            }
             const String k(ToLowerAscii(mname).c_str());
             if (matHealth.has(k))
                 matHealth[k] = std::max(static_cast<float>(matHealth[k]), h);

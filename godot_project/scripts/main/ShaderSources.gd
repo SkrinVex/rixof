@@ -7,7 +7,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D albedo_tex : source_color;
-uniform sampler2D damage_tex : source_color;
+uniform sampler2D damage_tex : source_color, filter_linear_mipmap;
 uniform sampler2D spec_tex : hint_default_white;
 uniform sampler2D emission_tex : source_color, hint_default_black;
 uniform sampler2D scratch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
@@ -293,7 +293,7 @@ render_mode blend_mix, depth_prepass_alpha, cull_disabled;
 #endif
 
 uniform sampler2D albedo_tex : source_color;
-uniform sampler2D damage_tex : source_color;
+uniform sampler2D damage_tex : source_color, filter_linear_mipmap;
 uniform sampler2D scratch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform bool has_damage = false;
 uniform float probe_reflect_boost = 0.0;
@@ -353,6 +353,32 @@ void fragment() {
 	vec3 tint_clean = mix(glass_base, sky_ref, fresnel * mix(0.36, 0.08, probe_reflect_boost));
 	float alpha_clean = clamp(base_c.a * 0.24 + fresnel * 0.30 + base_sat * 0.34 + glass_scuff * 0.28, 0.12, 0.78);
 	vec4 dmg_c = dmg_w > 0.0 ? texture(damage_tex, UV) : base_c;
+	// Universal cracked-glass detector: works cleanly BOTH for proper alpha-masked crack textures
+	// AND for opaque-background crack sheets (solid grey/tinted sheets from RoR / converted mods)
+	// so broken windshields never turn into a flat opaque grey cardboard slab on any car or preset!
+	float crack_mask = 0.0;
+	float crack_bright = 0.5;
+	if (dmg_w > 0.001) {
+		float a_c = dmg_c.a;
+		vec4 s1 = texture(damage_tex, UV + vec2(0.0045, 0.0));
+		vec4 s2 = texture(damage_tex, UV - vec2(0.0045, 0.0));
+		vec4 s3 = texture(damage_tex, UV + vec2(0.0, 0.0045));
+		vec4 s4 = texture(damage_tex, UV - vec2(0.0, 0.0045));
+		float a_ring = 0.25 * (s1.a + s2.a + s3.a + s4.a);
+		if (min(a_c, a_ring) < 0.82) {
+			crack_mask = smoothstep(0.14, 0.68, a_c);
+			crack_bright = smoothstep(0.45, 0.85, dot(dmg_c.rgb, vec3(0.299, 0.587, 0.114)));
+		} else {
+			vec3 bg_avg = 0.25 * (s1.rgb + s2.rgb + s3.rgb + s4.rgb);
+			float diff = length(dmg_c.rgb - bg_avg);
+			float luma_c = dot(dmg_c.rgb, vec3(0.299, 0.587, 0.114));
+			float luma_bg = dot(bg_avg, vec3(0.299, 0.587, 0.114));
+			crack_mask = smoothstep(0.065, 0.24, diff);
+			crack_bright = smoothstep(-0.04, 0.06, luma_c - luma_bg);
+		}
+	}
+	float crack_w = clamp(crack_mask * smoothstep(0.12, 0.55, dmg_w), 0.0, 1.0);
+	float haze_w = smoothstep(0.22, 0.80, dmg_w) * (1.0 - crack_w) * 0.08;
 	vec3 lamp_emit = vec3(0.0);
 	float tinted_glow = 0.0;
 	float clear_hl_scatter = 0.0;
@@ -385,24 +411,26 @@ void fragment() {
 		}
 	}
 #endif
-	vec3 dmg_tint = mix(dmg_c.rgb, base_c.rgb * 0.62 + dmg_c.rgb * 0.38, tinted_lens * 0.75);
-	vec3 clean_albedo = mix(mix(tint_clean, vec3(0.76, 0.80, 0.84), glass_scuff * 0.55), dmg_tint, dmg_w);
+	vec3 crack_col = mix(vec3(0.16, 0.20, 0.25), vec3(0.84, 0.90, 0.96), crack_bright);
+	vec3 dmg_tint = mix(crack_col, base_c.rgb * 0.55 + crack_col * 0.45, tinted_lens * 0.75);
+	vec3 base_glass_col = mix(tint_clean, vec3(0.72, 0.77, 0.82), glass_scuff * 0.55 + haze_w * 0.40);
+	vec3 clean_albedo = mix(base_glass_col, dmg_tint, crack_w * 0.88);
 	ALBEDO = mix(clean_albedo, clamp(lamp_emit * 0.45 + clean_albedo * 0.55, 0.0, 1.0), tinted_glow * 0.18);
 	vec3 mat_emit = (has_emission && emission_strength > 0.001) ? (max(base_c.rgb, vec3(0.35)) * emission_tint * emission_strength) : vec3(0.0);
-	EMISSION = (lamp_emit + mat_emit) * (1.0 - dmg_w * tinted_lens * 0.55);
+	EMISSION = (lamp_emit + mat_emit) * (1.0 - crack_w * tinted_lens * 0.45);
 	float lit_alpha = alpha_clean * (1.0 - clear_hl_scatter * 0.82);
-	// Keep broken windows nearly opaque and colored lenses translucent.
-	// Medium and High also use this alpha for their depth prepass.
-	float target_dmg_alpha = mix(0.995, 0.62, tinted_lens);
-	float shattered_alpha = mix(lit_alpha, target_dmg_alpha, smoothstep(0.25, 0.65, dmg_w));
-	ALPHA = clamp(shattered_alpha + tinted_glow * 0.12, 0.04, 1.0);
+	// Unbroken glass between spiderweb cracks stays genuinely transparent so the cabin & road remain visible;
+	// sharp fracture lines catch light and stay crisply translucent-opaque like real laminated automotive glass!
+	float crack_alpha = mix(0.66, 0.62, tinted_lens);
+	float shattered_alpha = mix(lit_alpha + haze_w * 0.45, crack_alpha, crack_w);
+	ALPHA = clamp(shattered_alpha + tinted_glow * 0.12, 0.04, 0.92);
 #ifndef LOW_DETAIL
-	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42, 0.58, dmg_w);
+	ROUGHNESS = mix(mix(0.05, 0.02, probe_reflect_boost) + glass_scuff * 0.42 + haze_w * 0.45, 0.30, crack_w);
 	// Dielectric automotive glass (NEVER 0.42 metallic, which makes clear headlamp covers look cloudy grey in daytime!)
-	METALLIC = mix(mix(0.04, 0.10, probe_reflect_boost), 0.02, dmg_w);
+	METALLIC = mix(mix(0.04, 0.10, probe_reflect_boost), 0.03, crack_w);
 	SPECULAR = 0.95;
-	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6) * (1.0 - clear_hl_scatter * 0.65), 0.0, dmg_w);
-	CLEARCOAT_ROUGHNESS = 0.03 + glass_scuff * 0.25;
+	CLEARCOAT = mix(0.95 * (1.0 - glass_scuff * 0.6) * (1.0 - clear_hl_scatter * 0.65), 0.28, crack_w);
+	CLEARCOAT_ROUGHNESS = 0.03 + glass_scuff * 0.25 + crack_w * 0.18;
 #endif
 }
 """
