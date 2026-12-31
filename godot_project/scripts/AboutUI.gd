@@ -12,6 +12,9 @@ const GPL_TEXT_PATH := "res://assets/LICENSE_CONTENT.txt"
 const VAN_README := "res://assets/official/vehicles/furgon4x4/README.txt"
 const SEVER_CREDITS := "res://assets/official/vehicles/sever107/CREDITS.txt"
 const BURAN_CREDITS := "res://assets/official/vehicles/buran650/CREDITS.txt"
+const Z130_CREDITS := "res://assets/official/vehicles/z130/CREDITS.txt"
+const VLT2109_CREDITS := "res://assets/official/vehicles/vlt_2109/CREDITS.txt"
+const VLT2110_CREDITS := "res://assets/official/vehicles/vlt_2110/CREDITS.txt"
 const IMPULSE_CREDITS := "res://assets/official/vehicles/impulse12e/Impulse.txt"
 const KOLOS_CREDITS := "res://assets/official/vehicles/kolos80/CREDITS.txt"
 const GITHUB_ICON_PATH := "res://assets/ui/github_mark.png"
@@ -181,19 +184,15 @@ func _build_about() -> void:
 		_credit(_about_vb, "free3dart, Masa", Loc.t("Furgon III 4x4: 3D model; truck, textures and off-road tyre", "Фургон III 4×4: 3D-модель; трак, текстуры и внедорожная шина"))
 	if FileAccess.file_exists(BURAN_CREDITS):
 		_credit(_about_vb, "ПГГПУ (vrpspu), Noizemaker, thisisjoewells, 13FPanska_Mikova_Adela, Mihacappy", Loc.t("Original Ural motorcycle model (Sketchfab, CC BY 4.0, modified) and sound recordings for Buran 650 (Freesound, CC0 1.0)", "Исходная модель мотоцикла «Урал» (Sketchfab, CC BY 4.0, с изменениями) и записи звуков для «Буран 650» (Freesound, CC0 1.0)"))
+	if FileAccess.file_exists(Z130_CREDITS):
+		_credit(_about_vb, "romunql", Loc.t("Original body model of the Z-130 (Sketchfab, CC BY 4.0, modified)", "Исходная модель кузова З-130 (Sketchfab, CC BY 4.0, с изменениями)"))
+		_credit(_about_vb, "jerry.berumen, InspectorJ, ikbenraar", Loc.t("Engine, air brake and horn recordings of the Z-130 (Freesound, CC BY 4.0, CC0 1.0)", "Записи двигателя, пневматики и сигнала З-130 (Freesound, CC BY 4.0, CC0 1.0)"))
+	if FileAccess.file_exists(VLT2109_CREDITS):
+		_credit(_about_vb, "mamont nikita", Loc.t("Original model of the VLT 2109 (Sketchfab, CC BY 4.0, modified)", "Исходная модель ВЛТ 2109 (Sketchfab, CC BY 4.0, с изменениями)"))
+	if FileAccess.file_exists(VLT2110_CREDITS):
+		_credit(_about_vb, "nyranarod", Loc.t("Original model of the VLT 2110 (Sketchfab Free Standard, modified)", "Исходная модель ВЛТ 2110 (Sketchfab Free Standard, с изменениями)"))
 	if FileAccess.file_exists(IMPULSE_CREDITS):
 		_credit(_about_vb, "IENBA, bsumusictech", Loc.t("Electric hub-motor and bike bell recordings for Impulse 12E (Freesound, CC0 1.0)", "Записи мотор-колеса и велосипедного звонка для «Импульс 12E» (Freesound, CC0 1.0)"))
-	if FileAccess.file_exists(IMPULSE_CREDITS):
-		_license_card(
-			Loc.t("Impulse 12E", "Импульс 12E"),
-			[
-				Loc.t("Electric scooter model, configs (Yard, Courier, Night Shift) and physics: SkrinVex", "Модель электросамоката, комплектации (Yard, Courier, Night Shift) и физика: SkrinVex"),
-				Loc.t("Hub-motor and bell recordings: IENBA, bsumusictech (Freesound, CC0 1.0)", "Записи мотор-колеса и звонка: IENBA, bsumusictech (Freesound, CC0 1.0)"),
-			],
-			Loc.t("Electric scooter (Yard, Courier & Night Shift)", "Электросамокат (Yard, Courier и Night Shift)"),
-			Loc.t("Credits (CC0 1.0 audio)", "Источники и лицензии (звук CC0 1.0)"),
-			FileAccess.get_file_as_string(IMPULSE_CREDITS),
-			"https://creativecommons.org/publicdomain/zero/1.0/")
 	if FileAccess.file_exists(KOLOS_CREDITS):
 		_credit(_about_vb, "roboroo, lucasfuchs, jmagiera, mickyman5000, radwoc, Mihacappy, ipears1, chainsaw_dinner_party", Loc.t("Kolos 80 & SV-420 tractor/hoist sound recordings (Freesound, CC0 1.0)", "Записи звуков трактора и подъёмника «Колос 80 и SV-420» (Freesound, CC0 1.0)"))
 	_credit(_about_vb, "Andreabarata, ikbenraar, Adam Vrtílka, EvanBoyerman", Loc.t("Engine recordings of the Kurogane F82, E36, S13 and K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; cut into loops)", "Записи двигателей Kurogane F82, E36, S13 и K-250 (CC0, CC BY 4.0, CC BY 3.0, CC BY 4.0; нарезаны на петли)"))
@@ -361,6 +360,39 @@ func _build_licenses() -> void:
 			"Creative Commons Attribution 4.0 International",
 			FileAccess.get_file_as_string(BURAN_CREDITS),
 			"https://sketchfab.com/3d-models/3eb88a618e2a4b1b82bdd120b959c833")
+	if FileAccess.file_exists(Z130_CREDITS):
+		_license_card(
+			Loc.t("Z-130", "З-130"),
+			[
+				Loc.t("Body model: \"ZIL 130 (body) / Lowpoly\" by romunql, CC BY 4.0, modified by SkrinVex (separated parts, chassis, gauges, lights, materials, physics)", "Модель кузова: «ZIL 130 (body) / Lowpoly», автор romunql, CC BY 4.0, изменена SkrinVex (разделение деталей, ходовая часть, приборы, свет, материалы, физика)"),
+				Loc.t("Sounds: jerry.berumen, InspectorJ (CC BY 4.0), ikbenraar (CC0 1.0), Freesound", "Звуки: jerry.berumen, InspectorJ (CC BY 4.0), ikbenraar (CC0 1.0), Freesound"),
+			],
+			Loc.t("Vehicle", "Автомобиль"),
+			"Creative Commons Attribution 4.0 International",
+			FileAccess.get_file_as_string(Z130_CREDITS),
+			"https://sketchfab.com/3d-models/zil-130-body-lowpoly-48c2d4c7691c411396a0c22aca853518")
+	if FileAccess.file_exists(VLT2109_CREDITS):
+		_license_card(
+			Loc.t("VLT 2109", "ВЛТ 2109"),
+			[
+				Loc.t("3D model: \"VAZ 2109\" by mamont nikita, CC BY 4.0, modified by VLT", "3D-модель: «VAZ 2109», автор mamont nikita, CC BY 4.0, изменена VLT"),
+				Loc.t("Engine sound: qopsinonstudios. Node-and-beam base: SkrinVex / Rixof", "Звук двигателя: qopsinonstudios. Основа физической сетки: SkrinVex / Rixof"),
+			],
+			Loc.t("Vehicle", "Автомобиль"),
+			"Creative Commons Attribution 4.0 International",
+			FileAccess.get_file_as_string(VLT2109_CREDITS),
+			"https://sketchfab.com/3d-models/vaz-2109-cae567b477284a0c978da6e68d660200")
+	if FileAccess.file_exists(VLT2110_CREDITS):
+		_license_card(
+			Loc.t("VLT 2110", "ВЛТ 2110"),
+			[
+				Loc.t("3D model: \"Lada (VAZ) 2110\" by nyranarod, Sketchfab Free Standard, modified by VLT", "3D-модель: «Lada (VAZ) 2110», автор nyranarod, Sketchfab Free Standard, изменена VLT"),
+				Loc.t("Engine sound: qopsinonstudios. Node-and-beam base: SkrinVex / Rixof", "Звук двигателя: qopsinonstudios. Основа физической сетки: SkrinVex / Rixof"),
+			],
+			Loc.t("Vehicle", "Автомобиль"),
+			"Sketchfab Free Standard",
+			FileAccess.get_file_as_string(VLT2110_CREDITS),
+			"https://sketchfab.com/3d-models/lada-vaz-2110-6622502050b548ef85796886f319dc99")
 	if FileAccess.file_exists(IMPULSE_CREDITS):
 		_license_card(
 			Loc.t("Impulse 12E", "Импульс 12E"),
