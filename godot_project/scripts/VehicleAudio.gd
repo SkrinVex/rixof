@@ -918,7 +918,7 @@ func update_from_telemetry(t: Dictionary, time_scale: float, delta: float, is_in
 						weight = clampf((next_p - rpm) / maxf(80.0, next_p - ref_p), 0.0, 1.0)
 				var pitch: float = (maxf(250.0, rpm) / maxf(200.0, ref_p)) * p_mul * ts * misfire_pitch * run_pitch_mul
 				if in_step:
-					together.append([p, eng_gain * weight, clampf(pitch, 0.35, max_pitch)])
+					together.append([p, eng_gain * weight, pitch]) # not clamped: at different limits the loops leave the step
 				else:
 					_set_loop_player(p, eng_gain * weight, clampf(pitch, 0.35, max_pitch))
 			if in_step:
