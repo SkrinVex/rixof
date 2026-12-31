@@ -8923,7 +8923,7 @@ func enter_walk_mode() -> void:
 				if did >= 0:
 					sim_node.remove_dummy(did)
 	if had_ejected_driver:
-		var ground_y: float = sim_node.get_terrain_height(ejected_pos.x, ejected_pos.z)
+		var ground_y: float = sim_node.get_terrain_height_at(ejected_pos.x, ejected_pos.z)
 		walk_pos = Vector3(ejected_pos.x, maxf(ground_y, ejected_pos.y - 0.6), ejected_pos.z)
 	else:
 		walk_pos = sim_node.find_vehicle_exit_position(ai, side_offset)
