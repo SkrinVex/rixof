@@ -183,6 +183,7 @@ var _reconnect_room_password: String = ""
 var _reconnect_attempts: int = 0
 var _reconnect_wait_timer: float = 0.0
 var _is_reconnecting: bool = false
+var _world_was_loading: bool = false
 
 func _init() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -576,7 +577,9 @@ func _connect_and_send(action_payload: Dictionary) -> void:
 			return
 	_close_socket_only()
 	_ws = WebSocketPeer.new()
-	_ws.inbound_buffer_size = 65536
+	# Nobody reads while a map loads, and what does not fit is dropped, "a player left" as well as old positions.
+	_ws.inbound_buffer_size = 1 << 21
+	_ws.max_queued_packets = 16384
 	_ws.outbound_buffer_size = 65536
 	var err := _ws.connect_to_url(_ws_url())
 	if err != OK:
@@ -1060,7 +1063,11 @@ func tick(delta: float) -> void:
 
 	var world_loading: bool = is_loading_fn.is_valid() and bool(is_loading_fn.call())
 	if world_loading:
+		_world_was_loading = true
 		return
+	if _world_was_loading:
+		_world_was_loading = false
+		match_cars_to_peers()
 
 	# Adaptive, backpressure-aware RoRnet state broadcasting:
 	# - Compact ROR2 (~100B) on high-frequency motion ticks + full ROR1 soft-body keyframes
@@ -1361,6 +1368,7 @@ func _handle_text_packet(raw: String) -> void:
 			var pid := int(msg.get("peer_id", 0))
 			if remote_peers.has(pid):
 				_despawn_peer_actor(pid)
+				remote_peers[pid]["vehicle"] = {}
 		"vehicle_reset":
 			var pid := int(msg.get("peer_id", 0))
 			if remote_peers.has(pid):
@@ -1508,6 +1516,34 @@ func spawn_existing_room_peers() -> void:
 		var wdict: Variant = p.get("walk", null)
 		if wdict is Dictionary and bool((wdict as Dictionary).get("on_foot", false)):
 			_apply_remote_walk(int(pid), wdict)
+
+## Players come, change cars and leave while the map loads, when no car can be added or removed: afterwards the cars in the
+## world are made to match the players in the room.
+func match_cars_to_peers() -> void:
+	if sim_node == null or not in_room:
+		return
+	var owned := {}
+	for pid in remote_peers.keys():
+		owned[int(remote_peers[pid].get("actor_idx", -1))] = true
+	for i in range(int(sim_node.get_vehicle_count()) - 1, -1, -1):
+		if owned.has(i) or not sim_node.is_actor_networked(i) or not remove_remote_vehicle_fn.is_valid():
+			continue
+		if remove_remote_vehicle_fn.call(i):
+			_shift_actors_after(i)
+	for pid in remote_peers.keys():
+		var p: Dictionary = remote_peers[pid]
+		var vdesc: Variant = p.get("vehicle", null)
+		if int(p.get("actor_idx", -1)) < 0 and vdesc is Dictionary and not (vdesc as Dictionary).is_empty():
+			_spawn_or_replace_peer_vehicle(int(pid), vdesc)
+			var wdict: Variant = p.get("walk", null)
+			if wdict is Dictionary and bool((wdict as Dictionary).get("on_foot", false)):
+				_apply_remote_walk(int(pid), wdict)
+
+func _shift_actors_after(removed_idx: int) -> void:
+	for pid in remote_peers.keys():
+		var p: Dictionary = remote_peers[pid]
+		if int(p.get("actor_idx", -1)) > removed_idx:
+			p["actor_idx"] = int(p["actor_idx"]) - 1
 
 func _register_remote_peer(pinfo: Dictionary) -> void:
 	var pid := int(pinfo.get("peer_id", 0))
@@ -1781,10 +1817,7 @@ func _despawn_peer_actor(peer_id: int) -> void:
 	var world_loading: bool = is_loading_fn.is_valid() and bool(is_loading_fn.call())
 	if a_idx >= 0 and not world_loading and remove_remote_vehicle_fn.is_valid():
 		if remove_remote_vehicle_fn.call(a_idx):
-			for other_id in remote_peers.keys():
-				var op: Dictionary = remote_peers[other_id]
-				if int(op.get("actor_idx", -1)) > a_idx:
-					op["actor_idx"] = int(op["actor_idx"]) - 1
+			_shift_actors_after(a_idx)
 	p["actor_idx"] = -1
 	var tp: PanelContainer = p.get("tag_panel", null)
 	if is_instance_valid(tp):

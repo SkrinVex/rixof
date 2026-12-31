@@ -5,6 +5,7 @@ extends RefCounted
 ## All scene state still lives on Main and is accessed through `main`.
 
 var main: Main
+var _map_request := 0   # number of the latest map asked for by a room
 
 
 func _init(m: Main) -> void:
@@ -182,11 +183,15 @@ func _resolve_room_spawn_entry(map_idx: int, spawn_id: String) -> Dictionary:
 	return main._get_active_spawn_point(t_entry, main._get_default_spawn_idx(t_entry))
 
 func _load_mp_map_async(map_idx: int, spawn_id: String, toast_msg: String) -> void:
-	if main.loading_async:
-		# Wait briefly if another transition is finishing
-		var wait_t0 := Time.get_ticks_msec()
-		while main.loading_async and Time.get_ticks_msec() - wait_t0 < 4000:
-			await main.get_tree().process_frame
+	# Whoever leaves and joins again at once is still loading the previous room: two maps must never load together, and only
+	# the last request counts.
+	_map_request += 1
+	var request := _map_request
+	var wait_t0 := Time.get_ticks_msec()
+	while main.loading_async and Time.get_ticks_msec() - wait_t0 < 120000:
+		await main.get_tree().process_frame
+	if request != _map_request or main.mp_client == null or not (main.mp_client.in_room or main.mp_client._is_reconnecting):
+		return
 	main.selected_terrain_idx = map_idx
 	main.pending_terrain_idx = map_idx
 	var sp_entry := _resolve_room_spawn_entry(map_idx, spawn_id)
