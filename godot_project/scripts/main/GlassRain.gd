@@ -20,6 +20,8 @@ uniform bool rising = false;            // the wind of driving pushes them up
 uniform float light = 1.0;              // how bright it is around
 uniform float frost = 0.0;              // 0..1 winter glass frost cover
 uniform float defrost = 0.0;            // 0..1 heater defrost progress from cabin vents
+uniform vec4 cabin_film = vec4(0.0);          // tint film: between the camera outside and a window seen through the cabin,
+uniform vec4 pane_film = vec4(0.0);     // and on this window; VehicleDirt.order_windows()
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;         // normal x, y, height
 #ifdef PANE
 uniform sampler2D pane : filter_linear, repeat_disable;                  // drops, mud, snow, film
@@ -157,7 +159,8 @@ void fragment() {
 	vec3 vx = normalize(back * ax);
 	vec3 vy = normalize(cross(vx, vn));
 	if (dot(back * vec3(0.0, 1.0, 0.0), vy) < 0.0) vy = -vy;
-	if (dot(vn, VIEW) < 0.0) vn = -vn;
+	bool through = dot(vn, VIEW) < 0.0;         // the inner side
+	if (through) vn = -vn;
 
 	// A drop is a lens: it shows what is behind it upside down, dark at its rim.
 	float wet = max(w.z, sheet * 0.5);
@@ -167,6 +170,7 @@ void fragment() {
 	vec2 lens = (vx.xy * slope.x + vy.xy * slope.y) * vec2(1.0, -1.0) * (w.z > 0.01 ? 0.085 : 0.018);
 	lens.x *= VIEWPORT_SIZE.y / VIEWPORT_SIZE.x;
 	seen = textureLod(screen, clamp(SCREEN_UV - lens, vec2(0.002), vec2(0.998)), w.z > 0.01 ? 0.0 : 1.5 * sheet).rgb * mix(1.04, 0.62, deep * deep * w.z);
+	if (!through) seen = mix(seen, pane_film.rgb * weather_low.rgb, pane_film.a);        // the picture behind the drop has no glass in it yet
 	seen += weather_low.rgb * 0.05 * (1.0 - deep) * light;
 	a = max(w.z * 0.96, sheet * 0.75);
 #else
@@ -269,6 +273,10 @@ void fragment() {
 	}
 	if (a < 0.004) {
 		discard;
+	}
+	if (through) {
+		paint = mix(paint, cabin_film.rgb, cabin_film.a);
+		glow *= 1.0 - cabin_film.a;
 	}
 	ALBEDO = paint;
 	EMISSION = glow;
@@ -376,6 +384,9 @@ func update() -> void:
 			_on(near[k][1], slots[near[k][1]], near[k][2], near[k][3])
 		else:
 			_off(slots[near[k][1]])
+	for i in count:
+		if not slots[i].get("traffic_simplified", false):
+			main._dirt.order_windows(slots[i])
 
 
 ## Vehicles that name no windscreen still get wet.
@@ -546,29 +557,19 @@ func _light() -> float:
 	return 1.0 + main.weather._flash * 0.8
 
 
-func _windows(slot: Dictionary, g: Dictionary) -> Array:
-	if g.windows.is_empty():
-		for mi: MeshInstance3D in slot.get("flex_instances", []):
-			if main._dirt.is_window(mi):
-				g.windows.append(mi)
-	return g.windows
-
-
 ## The dirt of the car lies on the same meshes: then this is its second pass.
 func _cover(slot: Dictionary, g: Dictionary) -> void:
 	var parts: Array = slot.get("flex_instances", [])
 	var d: Dictionary = slot.get("dirt", {})
-	for mi: MeshInstance3D in _windows(slot, g):
-		if not is_instance_valid(mi):
-			g.windows = []
-			return
+	g.windows = main._dirt.windows(slot).glass
+	for mi: MeshInstance3D in g.windows:
 		var mine: ShaderMaterial = g.other
 		if g.has_map and g.part >= 0 and g.part < parts.size() and parts[g.part] == mi:
 			mine = g.pane
 		elif g.get("has_rear", false) and g.get("rear_pane", null) != null and g.get("rear_part", -1) >= 0 and g.rear_part < parts.size() and parts[g.rear_part] == mi:
 			mine = g.rear_pane
 		var under := mi.material_overlay as ShaderMaterial
-		if not d.is_empty() and under != null and (under == d.get("glass") or under == d.get("pane")):
+		if not d.is_empty() and under != null and under in [d.get("glass"), d.get("pane"), d.get("rear")]:
 			if under.next_pass != mine:
 				under.next_pass = mine
 				under.set_shader_parameter("split", mine == g.pane or mine == g.get("rear_pane", null))
@@ -583,10 +584,10 @@ func _off(slot: Dictionary) -> void:
 		return
 	g.on = false
 	for mi in g.windows:
-		if is_instance_valid(mi) and mi.material_overlay in [g.pane, g.other, g.get("rear_pane", null)]:
+		if is_instance_valid(mi) and mi.material_overlay != null and mi.material_overlay in [g.pane, g.other, g.get("rear_pane", null)]:
 			mi.material_overlay = null
 	var d: Dictionary = slot.get("dirt", {})
-	for k: String in ["glass", "pane"]:
+	for k: String in ["glass", "pane", "rear"]:
 		if d.has(k):
 			d[k].next_pass = null
 			d[k].set_shader_parameter("split", false)

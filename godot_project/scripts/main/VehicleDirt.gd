@@ -45,6 +45,9 @@ varying vec3 v_c;
 %s
 #endif
 #endif
+#ifdef WINDOW
+uniform vec4 cabin_film = vec4(0.0);  // tint film between the camera outside and a window it sees through the cabin, see order_windows()
+#endif
 #ifdef PANE
 uniform bool split = false;     // the windscreen has its own picture of the mud on it, see GlassRain.gd
 #endif
@@ -293,6 +296,9 @@ void fragment() {
 		spec = 0.5;
 	}
 #endif
+#ifdef WINDOW
+	if (outside < 0.0) paint = mix(paint, cabin_film.rgb, cabin_film.a);
+#endif
 	ALBEDO = paint;
 	ALPHA = a;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(bent), 0.0)).xyz);
@@ -336,7 +342,7 @@ func update() -> void:
 		if not slot.has("dirt") or slot.dirt.id != rev:
 			show(slot, sim.get_dirt_for(i), pose)
 		_place(slot, pose)
-		tell_cabin([slot.dirt.glass, slot.dirt.pane] if slot.has("dirt") else [], sim.get_cabin_for(i))
+		tell_cabin([slot.dirt.glass, slot.dirt.pane, slot.dirt.rear] if slot.has("dirt") else [], sim.get_cabin_for(i))
 
 
 ## Where a vehicle can get dirty the shaders are compiled at the start and not at the first splash: specks before the
@@ -410,12 +416,13 @@ func show(slot: Dictionary, picture: Dictionary, _pose: Transform3D) -> void:
 		d.body = _material(variants.body)
 		d.glass = _material(variants.glass)
 		d.pane = _material(variants.pane)
+		d.rear = _material(variants.pane)
 		d.lens = _material(variants.lens)
 		d.lens.render_priority = 1                      # lenses are nearly opaque: over them, not under
 		d.lamp = _material(variants.lamp)
 		d.looks = {}                                    # which of them a mesh gets
 		d.wheels = []
-	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.lens, d.lamp]:
+	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.rear, d.lens, d.lamp]:
 		m.set_shader_parameter("dirt_tex", d.tex)
 	for m: ShaderMaterial in [d.body, d.lens, d.lamp]:
 		m.set_shader_parameter("has_wet", not wet.is_empty())
@@ -468,7 +475,10 @@ func _cover(slot: Dictionary, d: Dictionary) -> void:
 func _for_part(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 	var d: Dictionary = slot.dirt
 	if not d.looks.has(mi):
-		d.looks[mi] = _choose(mi, slot)
+		var look := _choose(mi, slot)
+		if not slot.has("wipers") or not mi.visible:    # it may yet turn out to be the windscreen, or a film
+			return look
+		d.looks[mi] = look
 	return d.looks[mi]
 
 
@@ -485,8 +495,10 @@ func _choose(mi: MeshInstance3D, slot: Dictionary) -> ShaderMaterial:
 	if main.cabin_items._see_through(mat):
 		if _any(LENSES, stem):
 			return d.lens
-		var part := int(slot.get("wipers", {}).get("info", {}).get("part", -1))
-		return d.pane if part >= 0 and part < slot.flex_instances.size() and slot.flex_instances[part] == mi else d.glass
+		if not mi in windows(slot).glass and is_window(mi):
+			return null
+		var which := pane_of(mi, slot)
+		return d.glass if which.is_empty() else d[which]
 	if not _any(LAMPS, stem) and not slot.get("anim_light_mats", []).any(func(al: Dictionary) -> bool: return al.mat == mat):
 		return d.body
 	# A reflector behind its glass stays clean.
@@ -547,6 +559,116 @@ func is_window(mi: MeshInstance3D) -> bool:
 			and not bool(mat.get_meta("ror_invisible", false)) and main.cabin_items._see_through(mat)
 
 
+## The windscreen ("pane") and the rear window with a wiper ("rear") have a picture of their own of what lies on them (core/Windscreen.h).
+func pane_of(mi: MeshInstance3D, slot: Dictionary) -> String:
+	var info: Dictionary = slot.get("wipers", {}).get("info", {})
+	var part := slot.flex_instances.find(mi) as int
+	if part < 0:
+		return ""
+	return "pane" if part == int(info.get("part", -1)) else ("rear" if part == int(info.get("rear", {}).get("part", -1)) else "")
+
+
+## The windows of a vehicle: "glass", and "film" -> the glass it is on: tint and sun strips. Snow, mud and drops lie on the glass, where
+## the wipers take them off, so a film carries none of its own: nothing could wipe it.
+func windows(slot: Dictionary) -> Dictionary:
+	var w: Dictionary = slot.get("windows", {})
+	if w.is_empty() or not w.all.all(func(mi: Variant) -> bool: return is_instance_valid(mi)):
+		var all: Array = slot.get("flex_instances", []).filter(is_window)
+		w = {"all": all, "glass": [], "film": {}, "unfitted": all.duplicate()}
+		slot.windows = w
+	# A part that is not fitted stays where it was when the car was built: only one that is shown can be told by its place.
+	var fitted: Array = w.unfitted.filter(func(mi: MeshInstance3D) -> bool: return mi.visible)
+	for mi: MeshInstance3D in fitted:
+		w.unfitted.erase(mi)
+		var on := _glass_under(mi, w.all)
+		if on == null:
+			w.glass.append(mi)
+		else:
+			w.film[mi] = on
+	return w
+
+
+static func _glass_under(mi: MeshInstance3D, all: Array) -> MeshInstance3D:
+	if not mi.material_override is BaseMaterial3D:
+		return null
+	for glass: MeshInstance3D in all:
+		if glass != mi and glass.visible and glass.material_override is ShaderMaterial:
+			var pane := glass.get_aabb()
+			var box := glass.transform.affine_inverse() * mi.transform * mi.get_aabb()
+			if pane.grow(0.05).encloses(box) and box.get_longest_axis_size() > 0.5 * pane.get_longest_axis_size():
+				return glass
+	return null
+
+
+## What lies on a window is on its outside. From outside it comes over the glass and the film, from the seats both are before it.
+## Once per frame, after the windows got what lies on them; a new film or material may wait a few frames, another view may not.
+func order_windows(slot: Dictionary) -> void:
+	var over: bool = not slot.get("seen_from_seat", false) and (slot.has("dirt") or slot.get("glass", {}).get("on", false))
+	var was: bool = slot.get("windows_first", false)
+	slot.windows_wait = 0 if over != was else int(slot.get("windows_wait", 0)) - 1
+	if not over and not was or slot.windows_wait > 0:
+		return
+	slot.windows_first = over
+	slot.windows_wait = 6
+	var w := windows(slot)
+	var at := PRIORITY - 1 if over else 0
+	for mi: MeshInstance3D in w.all:
+		if mi.material_override.render_priority != at:
+			mi.material_override.render_priority = at
+	if w.film.is_empty():
+		return
+	# The far windows are seen through the cabin: there the film of this side is before the snow, though it was drawn first.
+	var films := {}
+	if over:
+		for mi: MeshInstance3D in w.film:
+			var glass: MeshInstance3D = w.film[mi]
+			if mi.visible and mi.get_aabb().get_longest_axis_size() > 0.9 * glass.get_aabb().get_longest_axis_size():
+				var c := _film_color(mi.material_override)
+				films[glass] = films[glass].blend(c) if films.has(glass) else c
+	var veil := Color(0, 0, 0, 0)
+	var beside := veil
+	for glass: MeshInstance3D in films:
+		if films[glass].a > veil.a:
+			veil = films[glass]
+		if films[glass].a > beside.a and pane_of(glass, slot).is_empty():
+			beside = films[glass]
+	var d: Dictionary = slot.get("dirt", {})
+	for k: String in ["glass", "pane", "rear"]:
+		if d.has(k):
+			d[k].set_shader_parameter("cabin_film", _linear(veil))
+	var g: Dictionary = slot.get("glass", {})
+	for k: String in ["other", "pane", "rear_pane"]:
+		if g.get(k) != null:
+			g[k].set_shader_parameter("cabin_film", _linear(veil))
+			if k == "other":
+				g[k].set_shader_parameter("pane_film", _linear(beside))
+	for glass: MeshInstance3D in w.glass:
+		var which := pane_of(glass, slot)
+		var m: Variant = g.get({"pane": "pane", "rear": "rear_pane"}.get(which, ""))
+		if m != null:
+			m.set_shader_parameter("pane_film", _linear(films.get(glass, Color(0, 0, 0, 0))))
+
+
+static func _linear(c: Color) -> Vector4:
+	var l := c.srgb_to_linear()
+	return Vector4(l.r, l.g, l.b, c.a)
+
+
+## Mean colour of a film and how much it hides.
+static func _film_color(mat: BaseMaterial3D) -> Color:
+	if mat.has_meta("film_color"):
+		return mat.get_meta("film_color")
+	var c := mat.albedo_color
+	var img: Image = mat.albedo_texture.get_image() if mat.albedo_texture != null else null
+	if img != null and not img.is_empty():
+		img = img.duplicate()
+		if not img.is_compressed() or img.decompress() == OK:
+			img.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+			c *= img.get_pixel(0, 0)
+	mat.set_meta("film_color", c)
+	return c
+
+
 static func _any(words: Array, stem: String) -> bool:
 	return words.any(func(word: String) -> bool: return word in stem)
 
@@ -564,7 +686,7 @@ func _place(slot: Dictionary, pose: Transform3D) -> void:
 	if d.is_empty():
 		return
 	var scale := Vector3(1.0 / Vector3(pose.basis.x.x, pose.basis.y.x, pose.basis.z.x).length(), 1.0 / Vector3(pose.basis.x.y, pose.basis.y.y, pose.basis.z.y).length(), 1.0 / Vector3(pose.basis.x.z, pose.basis.y.z, pose.basis.z.z).length())
-	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.lens, d.lamp]:
+	for m: ShaderMaterial in [d.body, d.glass, d.pane, d.rear, d.lens, d.lamp]:
 		m.set_shader_parameter("to_box", pose)
 		m.set_shader_parameter("box_size", scale)
 	var rims: Array = slot.get("rim_instances", [])

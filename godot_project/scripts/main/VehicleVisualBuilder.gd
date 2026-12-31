@@ -113,6 +113,7 @@ func _setup_base_materials() -> void:
 ## an order the whole map is shaded first and then covered by the car. So the car comes before the world, from outside its
 ## panels before what is behind them, from inside the cabin first. For every preset: high ones have the dearest pixels.
 func order_draws(slot: Dictionary, inside: bool) -> void:
+	slot.seen_from_seat = inside
 	for mat: StandardMaterial3D in slot.matte_mats:
 		var at := -4 if inside else -1
 		if mat.render_priority != at:
