@@ -1344,6 +1344,7 @@ public:
     void                       UpdateBattery(float dtUpdate);
     float                      GetBatteryVoltage() const;
     float                      GetBatteryCrankFactor() const;
+    float                      GetBatteryChargeFactor() const; // the same without the frost
     float                      GetLightVoltageScale() const;
     bool                       TriggerFault(const std::string& faultId);
 

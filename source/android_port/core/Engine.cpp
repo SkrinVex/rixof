@@ -387,7 +387,8 @@ void Engine::UpdateEngine(float dt, int doUpdate)
                         throttleAssist = 1.35f; // gentle throttle helps atomize / clear cold mix
                     else if (m_cur_acc > 0.85f && m_engine_type != 't')
                         throttleAssist = 0.82f; // flooring cold petrol slightly over-riches plugs
-                    const float needSec = (0.85f + 5.65f * std::pow(cold, 1.45f)) / std::max(0.35f, battCrank);
+                    // The times above already hold a battery weakened by the frost: only its charge and wear count here.
+                    const float needSec = (0.85f + 5.65f * std::pow(cold, 1.45f)) / std::max(0.35f, m_battery_charge_factor);
                     const float rpmReady = Math::Clamp(m_cur_engine_rpm / std::max(80.0f, crankCap * 0.72f), 0.35f, 1.15f);
                     m_cold_catch_progress += (dt * throttleAssist * rpmReady) / needSec;
 
@@ -430,7 +431,20 @@ void Engine::UpdateEngine(float dt, int doUpdate)
             {
                 m_crank_cough = 0.0f;
                 if (m_starter)
+                {
                     totaltorque += m_engine_torque * battCrank * std::exp(-2.7f * m_cur_engine_rpm / std::max(1.0f, m_engine_idle_rpm)) - m_braking_torque;
+                    // A heavy flywheel takes long to reach the idle revs: a warm engine fires before, never later than a cold one.
+                    m_cold_catch_progress += dt * std::max(0.35f, m_battery_charge_factor) / 0.85f;
+                    if (m_cold_catch_progress >= 1.0f)
+                    {
+                        m_engine_is_running = true;
+                        m_starter = 0;
+                        m_cold_catch_progress = 0.0f;
+                        m_cur_engine_rpm = std::max(m_cur_engine_rpm, getEffectiveIdleRPM() * 0.90f);
+                    }
+                }
+                else
+                    m_cold_catch_progress = std::max(0.0f, m_cold_catch_progress - dt / 18.0f);
             }
             else
             {

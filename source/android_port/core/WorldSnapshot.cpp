@@ -212,7 +212,7 @@ bool vehicle(Stream& s, int version, Actor& a, Ogre::Vector3& spawn, Ogre::Quate
             a.ar_brake_line_damage = std::max(a.ar_brake_circuit_damage[0], a.ar_brake_circuit_damage[1]);
             a.ar_brake_fluid_level = 0.5f * (a.ar_brake_circuit_fluid[0] + a.ar_brake_circuit_fluid[1]);
             a.ar_brake_line_pressure = 0.5f * (a.ar_brake_circuit_pressure[0] + a.ar_brake_circuit_pressure[1]);
-            if (a.ar_engine) a.ar_engine->setBatteryCrankFactor(a.GetBatteryCrankFactor());
+            if (a.ar_engine) a.ar_engine->setBatteryCrankFactor(a.GetBatteryCrankFactor(), a.GetBatteryChargeFactor());
         }
     } else if (s.input) {
         a.ResetBrakeHydraulics();

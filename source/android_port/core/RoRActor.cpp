@@ -1848,8 +1848,13 @@ float Actor::GetBatteryCrankFactor() const
     const float coldMul = (ambC < -5.0f)
         ? (1.0f - 0.38f * Math::Clamp((-5.0f - ambC) / 35.0f, 0.0f, 1.0f))
         : 1.0f;
+    return Math::Clamp(GetBatteryChargeFactor() * coldMul, 0.0f, 1.0f);
+}
+
+float Actor::GetBatteryChargeFactor() const
+{
     const float socMul = Math::Clamp(0.28f + 0.72f * std::pow(ar_battery_charge, 0.72f), 0.15f, 1.0f);
-    return Math::Clamp(socMul * ar_battery_health * coldMul, 0.0f, 1.0f);
+    return Math::Clamp(socMul * ar_battery_health, 0.0f, 1.0f);
 }
 
 float Actor::GetLightVoltageScale() const
@@ -2055,7 +2060,7 @@ void Actor::UpdateBattery(float dtUpdate)
     }
 
     const float battFactor = GetBatteryCrankFactor();
-    ar_engine->setBatteryCrankFactor(battFactor);
+    ar_engine->setBatteryCrankFactor(battFactor, GetBatteryChargeFactor());
     if (isEv)
     {
         if (ar_battery_dead || battFactor <= 0.05f || ar_exploded)
@@ -2307,7 +2312,7 @@ bool Actor::TriggerFault(const std::string& faultId)
         ar_battery_low_notified = true;
         ar_battery_event = 1;
         if (ar_engine)
-            ar_engine->setBatteryCrankFactor(GetBatteryCrankFactor());
+            ar_engine->setBatteryCrankFactor(GetBatteryCrankFactor(), GetBatteryChargeFactor());
         return true;
     }
     if (faultId == "battery_dead")
