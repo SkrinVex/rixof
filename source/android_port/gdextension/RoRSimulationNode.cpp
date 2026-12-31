@@ -9824,7 +9824,7 @@ bool RoRSimulationNode::set_dummy_body(int dummy_id, double scale, double reclin
 }
 
 /// blow: 12 parts of the body in the order of `nodes`, jolt: 8 zones in the order of `injury`, 0..1 each. key: of the caller,
-/// comes back as "gear" of get_dummy_states, 0 = wears nothing.
+/// comes back as "wears" of get_dummy_states, 0 = wears nothing.
 bool RoRSimulationNode::set_dummy_gear(int dummy_id, const PackedFloat32Array& blow, const PackedFloat32Array& jolt, int key)
 {
     sync_step();
@@ -9966,7 +9966,7 @@ Array RoRSimulationNode::get_dummy_states() const
             return out;
         };
         d["injury"] = zones(dm.injury);
-        d["gear"] = dm.gear.key;
+        d["wears"] = dm.gear.key;
         if (dm.gear.key != 0) d["injury_bare"] = zones(dm.bareInjury);      // what the same hits do without it
         d["daze"] = static_cast<double>(dm.daze);
         d["shock"] = static_cast<double>(dm.shock);
