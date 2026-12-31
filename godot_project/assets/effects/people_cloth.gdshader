@@ -7,11 +7,21 @@ uniform int kind = 0;                                  // 0 high visibility vest
 uniform vec3 accent : source_color = vec3(0.7, 0.05, 0.04);
 uniform vec4 body = vec4(1.03, 1.44, 0.01, 0.18);      // waist, base of the neck: height and depth, half width between the shoulders
 uniform vec2 arm = vec2(0.38, 0.75);                   // where a sleeve ends, middle of the back of the hand
+uniform float pull = 0.0;                               // m
 
 varying vec4 rest;
 
+// Clothes under a thing touch it in the folds: it is drawn a little nearer to the camera than it is.
+vec4 nearer(vec3 at, vec3 out_of, float by, mat4 view, mat4 lens) {
+	vec3 v = (view * vec4(at, 1.0)).xyz;
+	float far = max(length(v), 0.001);
+	float faces = clamp(0.5 - 2.5 * dot(normalize(mat3(view) * out_of), v / far), 0.0, 1.0);
+	return lens * vec4(v * (1.0 - min(by * faces / far, 0.1)), 1.0);
+}
+
 void vertex() {
 	rest = CUSTOM0;
+	POSITION = nearer(VERTEX, NORMAL, IN_SHADOW_PASS ? 0.0 : pull, MODELVIEW_MATRIX, PROJECTION_MATRIX);
 }
 
 float weave(vec2 p) {

@@ -4,11 +4,21 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform vec3 accent : source_color = vec3(0.7, 0.05, 0.04);
+uniform float pull = 0.0;                               // m
 
 varying float kind;
 
+// Clothes under a thing touch it in the folds: it is drawn a little nearer to the camera than it is.
+vec4 nearer(vec3 at, vec3 out_of, float by, mat4 view, mat4 lens) {
+	vec3 v = (view * vec4(at, 1.0)).xyz;
+	float far = max(length(v), 0.001);
+	float faces = clamp(0.5 - 2.5 * dot(normalize(mat3(view) * out_of), v / far), 0.0, 1.0);
+	return lens * vec4(v * (1.0 - min(by * faces / far, 0.1)), 1.0);
+}
+
 void vertex() {
 	kind = COLOR.a;
+	POSITION = nearer(VERTEX, NORMAL, IN_SHADOW_PASS ? 0.0 : pull, MODELVIEW_MATRIX, PROJECTION_MATRIX);
 }
 
 void fragment() {

@@ -9,11 +9,12 @@ const BLACK := Color(0.020, 0.020, 0.022)
 const RUBBER := Vector2(0.75, 0.0)
 const PLASTIC := Vector2(0.34, 0.0)
 const PAINT := Vector2(0.16, 0.0)
+const PULL := 0.012                  # m, how much nearer clothes are drawn: nothing worn below shows in the folds
 enum Part { HEAD, TORSO, ARM_L, ARM_R, HAND_L, HAND_R, LEG_L, LEG_R, FEET }
 
 static var _fits := {}               # skin id -> Fit
 static var _made := {}               # skin id and item -> what build gives
-static var _paints := {}             # colour -> material of the solid things
+static var _paints := {}             # [colour, pull] -> material of the solid things
 
 
 ## A character as the things see it.
@@ -273,13 +274,15 @@ static func build(item: String, id: String, skel: Skeleton3D, body: MeshInstance
 	return _made[key]
 
 
-static func paint(accent: Color) -> ShaderMaterial:
-	if not _paints.has(accent):
+static func paint(accent: Color, pull := 0.0) -> ShaderMaterial:
+	var key := [accent, pull]
+	if not _paints.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = SOLID
 		m.set_shader_parameter("accent", accent)
-		_paints[accent] = m
-	return _paints[accent]
+		m.set_shader_parameter("pull", pull)
+		_paints[key] = m
+	return _paints[key]
 
 
 static func cloth(numbers: Dictionary, accent: Color) -> ShaderMaterial:
@@ -327,13 +330,14 @@ func _make(item: String, head: ArrayMesh) -> Dictionary:
 			_collar()
 			parts.append(_part("neck"))
 		"armor":
-			parts.append(_shell([Part.TORSO, Part.ARM_L, Part.ARM_R], 0.006, {"kind": 1}))
+			parts.append(_shell([Part.TORSO, Part.ARM_L, Part.ARM_R], 0.006, {"kind": 1, "pull": PULL}))
 			_plates()
 			parts.append(_part("body"))
+			parts[-1]["pull"] = PULL
 		"vest":
-			parts.append(_shell([Part.TORSO], 0.010, {"kind": 0}))
+			parts.append(_shell([Part.TORSO], 0.010, {"kind": 0, "pull": PULL}))
 		"gloves":
-			parts.append(_shell([Part.HAND_L, Part.HAND_R, Part.ARM_L, Part.ARM_R], 0.0028, {"kind": 2}))
+			parts.append(_shell([Part.HAND_L, Part.HAND_R, Part.ARM_L, Part.ARM_R], 0.0028, {"kind": 2, "pull": 0.004}))
 		"elbows":
 			for s: String in ["L", "R"]:
 				_sleeve(["upper_arm." + s, "forearm." + s, "hand." + s], Part.ARM_L if s == "L" else Part.ARM_R, Vector3.FORWARD, -0.078, 0.092)

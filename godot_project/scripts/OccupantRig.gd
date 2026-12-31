@@ -153,7 +153,7 @@ func _hang(thing: String, part: Dictionary, accent: Color) -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = "Gear_%s_%s" % [thing, on.replace(".", "_")]
 		mi.mesh = part.mesh
-		mi.material_override = SHAPES.cloth(part.cloth, accent) if part.has("cloth") else SHAPES.paint(accent)
+		mi.material_override = SHAPES.cloth(part.cloth, accent) if part.has("cloth") else SHAPES.paint(accent, part.get("pull", 0.0))
 		mi.set_meta("thing", thing)
 		mi.set_meta("head", on == "head")
 		if on == "body":

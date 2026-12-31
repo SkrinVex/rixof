@@ -11,7 +11,7 @@ const SEAT := [Vector3.ZERO, Vector3(0, 0.295, -0.170), Vector3(0, 0.445, -0.200
 const SEAT_SCALE := 0.92
 const FOV := 28.0
 # How much is seen from far away and up close: middle and height of the picture, m.
-const FRAMES := {"sit": [Vector3(0, 0.22, 0), 1.52, Vector3(0, 0.62, -0.18), 0.50], "stand": [Vector3(0, 0.98, 0), 2.26, Vector3(0, 1.63, 0), 0.56]}
+const FRAMES := {"sit": [Vector3(0, 0.22, 0), 1.52, Vector3(0, 0.62, -0.18), 0.50], "stand": [Vector3(0, 1.0, 0), 2.52, Vector3(0, 1.63, 0), 0.56]}
 const PITCH := Vector2(-0.35, 1.05)
 
 var occ                           # Occupants
@@ -20,6 +20,7 @@ var idle_turn := 3.0              # s without a touch until it turns by itself, 
 var yaw := 0.5
 var pitch := 0.05
 var closer := 0.0                 # 0 the whole person .. 1 the face
+var pad := false                  # the right stick turns the person too
 
 var _skin := ""
 var _gear := []
@@ -148,6 +149,11 @@ func _on_visibility() -> void:
 
 func _process(dt: float) -> void:
 	_idle += dt
+	if pad and not Input.get_connected_joypads().is_empty():
+		var id: int = Input.get_connected_joypads()[0]
+		var stick := Vector2(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X), Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y))
+		if stick.length() > 0.25:
+			turn(stick * Vector2(3.2, 1.4) * dt)
 	if _drag == -1000 and _fingers.is_empty() and _idle > idle_turn:
 		yaw = wrapf(yaw + dt * 0.35, -PI, PI)
 	_place(dt)
@@ -176,13 +182,18 @@ func _place(dt: float) -> void:
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		if _fingers.is_empty():
-			_drag = -1 if e.pressed else -1000
+		if not e.pressed:                 # also of a finger that left the picture and was lifted elsewhere
+			_fingers.clear()
+			_drag = -1000
+		elif _fingers.is_empty():
+			_drag = -1
 	elif e is InputEventMouseButton and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if e.pressed:
 			zoom(closer + (0.12 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -0.12))
 	elif e is InputEventScreenTouch:
 		if e.pressed:
+			if e.index == 0:
+				_fingers.clear()
 			_fingers[e.index] = e.position
 		else:
 			_fingers.erase(e.index)

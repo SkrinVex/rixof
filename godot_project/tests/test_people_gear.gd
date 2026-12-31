@@ -313,6 +313,25 @@ func check_editor() -> void:
 	drag.call(Vector2(100, 100), Vector2(PI / 0.012, 400))
 	ed.view._process(1.0)
 	check(absf(absf(angle_difference(ed.view.yaw, y0)) - PI) < 0.01 and ed.view.pitch == ed.view.PITCH.y and ed.view.idle_turn == INF, "To the back and from above; it stays where it was left")
+	var finger := func(i: int, at: Vector2, down: Variant, by := Vector2.ZERO) -> void:
+		var e: InputEvent = InputEventScreenDrag.new() if down == null else InputEventScreenTouch.new()
+		e.index = i
+		e.position = at
+		if down == null: e.relative = by
+		else: e.pressed = down
+		ed.view._gui_input(e)
+	var yaw: float = ed.view.yaw
+	finger.call(0, Vector2(100, 100), true)
+	finger.call(0, Vector2(150, 100), null, Vector2(50, 0))
+	check(absf(angle_difference(yaw, ed.view.yaw) - 0.6) < 0.01, "One finger turns")
+	yaw = ed.view.yaw
+	finger.call(1, Vector2(250, 100), true)
+	finger.call(1, Vector2(400, 100), null, Vector2(150, 0))
+	check(ed.view.yaw == yaw and ed.view.closer > 0.4, "Two fingers bring closer (%.2f)" % ed.view.closer)
+	finger.call(0, Vector2(100, 100), true)      # both were lifted outside
+	finger.call(0, Vector2(120, 100), null, Vector2(20, 0))
+	check(ed.view.yaw != yaw, "And one finger turns again")
+	finger.call(0, Vector2(120, 100), false)
 	for id: String in ["walk", "sit", "stand"]:
 		ed._poses[id].pressed.emit()
 		for i in 5:

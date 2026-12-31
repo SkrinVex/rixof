@@ -84,6 +84,7 @@ func _make_stage(row: Control) -> void:
 	view.occ = main.occupants
 	view.pose = "stand"
 	view.idle_turn = 0.0
+	view.pad = true
 	view.gui_input.connect(func(e: InputEvent) -> void:      # it turns by itself only until it is touched
 		if e is InputEventMouseButton or e is InputEventScreenTouch:
 			view.idle_turn = INF
