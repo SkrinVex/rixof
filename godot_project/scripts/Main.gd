@@ -4700,6 +4700,13 @@ func _toggle_radial_menu(show_menu: bool) -> void:
 		radial_menu.reset_to_root()
 		_sync_radial_state()
 
+func show_range_toast(drive: Dictionary) -> void:
+	var ratio := float(drive.get("ratio", 1.0))
+	if ratio > 1.01:
+		_show_hud_toast(Loc.t("LOW RANGE ×%s: more pull, lower speed", "ПОНИЖЕННАЯ ×%s: больше тяги, меньше скорость") % str(snappedf(ratio, 0.01)), 3.0)
+	else:
+		_show_hud_toast(Loc.t("LOW RANGE OFF", "ПОНИЖЕННАЯ ВЫКЛЮЧЕНА"), 2.0)
+
 func _on_radial_action(action_id: String) -> void:
 	if action_id in ["drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs"]:
 		match action_id:
@@ -4708,7 +4715,10 @@ func _on_radial_action(action_id: String) -> void:
 			"drive_tc": sim_node.toggle_traction_control()
 			"drive_abs": sim_node.toggle_anti_lock_brake()
 			_: sim_node.cycle_differentials(action_id == "drive_axles")
-		radial_menu.set_drivetrain_state(sim_node.get_drivetrain_state())
+		var drive: Dictionary = sim_node.get_drivetrain_state()
+		radial_menu.set_drivetrain_state(drive)
+		if action_id == "drive_range":
+			show_range_toast(drive)
 		return
 	if action_id == "seat_belts":
 		_toggle_seat_belts(sim_node.get_active_vehicle_index())
@@ -7714,6 +7724,8 @@ func _process(delta: float) -> void:
 		var spd := float(t.get("speed_kmh", 0.0))
 		var rpm := float(t.get("rpm", 0.0))
 		var gear := str(t.get("gear_str", "N"))
+		if bool(t.get("low_range", false)):
+			gear += Loc.t("L", "П")
 		var def_b := int(t.get("deformed_beams", 0))
 		var brk_b := int(t.get("broken_beams", 0))
 		is_reverse_engaged = (int(t.get("gear", 0)) < 0)

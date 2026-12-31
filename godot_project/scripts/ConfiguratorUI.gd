@@ -2113,7 +2113,7 @@ func refresh_drivetrain(dt: Dictionary) -> void:
 		if bool(dt.get("has_low_range", false)):
 			var is_low := not is_equal_approx(float(dt.get("ratio", 1.0)), 1.0)
 			var b_rg := Button.new()
-			b_rg.text = "RANGE: %s" % ("LOW" if is_low else "HIGH")
+			b_rg.text = Loc.t("RANGE: LOW ×%s", "РЯД: ПОН ×%s") % str(snappedf(float(dt.ratio), 0.01)) if is_low else Loc.t("RANGE: HIGH", "РЯД: ВЫС")
 			b_rg.disabled = not bool(dt.get("switch_range", false))
 			_style_dt_button(b_rg, is_low)
 			b_rg.pressed.connect(func(): drivetrain_action.emit("drive_range"))

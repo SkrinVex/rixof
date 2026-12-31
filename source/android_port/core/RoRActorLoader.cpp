@@ -391,6 +391,7 @@ bool Actor::LoadFromTruckText(
     tc_wheelslip_constant = 0.25f;
     tc_slip_floor = 0.0f;
     ar_mud_tyres = 1.0f;
+    m_start_4wd = false;
     std::fill(std::begin(ar_side_slide), std::end(ar_side_slide), 0.0f);
     m_tractioncontrol = false;
     alb_mode = false;
@@ -835,6 +836,13 @@ bool Actor::LoadFromTruckText(
             {
                 ar_side_slide[0] = from; ar_side_slide[1] = to; ar_side_slide[2] = Math::Clamp(loss, 0.0f, 0.8f);
             }
+            continue;
+        }
+        // Rixof extension: a `transfercase` that allows 2WD starts in 4WD all the same.
+        static const std::string START_4WD = ";rixof_start_4wd";
+        if (rawLine.compare(0, START_4WD.size(), START_4WD) == 0)
+        {
+            m_start_4wd = true;
             continue;
         }
         // Rixof extension: the body bends as one sheet (see FlexBody.cpp, "Smooth body"); the number is how much it buckles.
@@ -3716,6 +3724,7 @@ bool Actor::LoadFromTruckText(
         AddDiffModes(*diff, link.options, true);
         m_axle_diffs[m_num_axle_diffs++] = diff;
     }
+    const int authoredLinks = m_num_axle_diffs;
     if (m_num_axle_diffs == 0)
     {
         for (int i = 1; i < m_num_wheel_diffs; i++)
@@ -3738,8 +3747,24 @@ bool Actor::LoadFromTruckText(
     }
     if (m_transfer_case)
     {
-        m_transfer_case->tr_4wd_mode = !m_transfer_case->tr_2wd;
+        m_transfer_case->tr_4wd_mode = !m_transfer_case->tr_2wd || (m_start_4wd && hasCoupling);
         ApplyTransferDrive();
+        // Without a second axle the box only changes the gear ratio: the axles that `interaxles` links to the first one are
+        // driven as well. A lorry with twin rear wheels needs this, its left and right pair are two "axles".
+        for (int pass = 0; !hasCoupling && pass < authoredLinks; ++pass)
+            for (int i = 0; i < authoredLinks; ++i)
+            {
+                const auto& a = *m_wheel_diffs[m_axle_diffs[i]->di_idx_1];
+                const auto& b = *m_wheel_diffs[m_axle_diffs[i]->di_idx_2];
+                const bool drivenA = ar_wheels[a.di_idx_1].wh_propulsed != WheelPropulsion::NONE;
+                const bool drivenB = ar_wheels[b.di_idx_1].wh_propulsed != WheelPropulsion::NONE;
+                if (drivenA == drivenB) continue;
+                for (int w : {drivenA ? b.di_idx_1 : a.di_idx_1, drivenA ? b.di_idx_2 : a.di_idx_2})
+                {
+                    ar_wheels[w].wh_propulsed = WheelPropulsion::FORWARD;
+                    m_proped_wheel_pairs[m_num_proped_wheels++] = w;
+                }
+            }
     }
 
     // Camera nodes

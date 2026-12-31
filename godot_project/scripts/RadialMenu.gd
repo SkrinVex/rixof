@@ -249,10 +249,11 @@ func set_drivetrain_state(state: Dictionary) -> void:
 	drivetrain_items.clear()
 	if state.transfer_case:
 		_add_drive_item("drive_mode", Loc.t("DRIVE", "ПРИВОД"), "4WD" if state.four_wd else "2WD", state.switch_drive,
-			Loc.t("4WD connects the second axle for more traction.", "4WD подключает вторую ось для лучшего сцепления."), state.four_wd)
+			Loc.t("4WD connects the second axle for more traction.", "4WD подключает вторую ось для лучшего сцепления.") if state.switch_drive
+			else Loc.t("Drive layout defined by this vehicle.", "Тип привода задан конструкцией авто."), state.four_wd)
 		if state.has_low_range:
 			var is_low := not is_equal_approx(state.ratio, 1.0)
-			var range_text := Loc.t("HIGH", "ВЫС") if not is_low else (Loc.t("LOW", "ПОН") + " ×%s" % str(state.ratio))
+			var range_text := Loc.t("HIGH", "ВЫС") if not is_low else (Loc.t("LOW", "ПОН") + " ×%s" % str(snappedf(state.ratio, 0.01)))
 			_add_drive_item("drive_range", Loc.t("RANGE", "РЯД"), range_text, state.switch_range,
 				Loc.t("Low range gives more wheel torque at lower speed.", "Пониженная передача увеличивает тягу на малых скоростях.") if state.switch_range else Loc.t("Select 4WD to use low range.", "Включите 4WD для пониженной передачи."), is_low)
 	else:

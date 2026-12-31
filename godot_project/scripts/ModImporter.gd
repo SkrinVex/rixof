@@ -1168,6 +1168,7 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 			continue
 		var parts := _split_comma_or_ws(line)
 		if sec == "transfercase" and parts.size() >= 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+			sec = ""      # one line: what follows may be a section this reader does not know
 			var two_wd := parts.size() < 3 or int(parts[2]) != 0
 			if int(parts[0]) > 0 and int(parts[1]) != int(parts[0]):
 				if int(parts[1]) > 0:

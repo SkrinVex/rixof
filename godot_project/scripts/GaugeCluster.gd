@@ -502,7 +502,7 @@ func _draw_minimal() -> void:
 		draw_style_box(_min_gear_style, gr)
 		var g_font := RixofUI.ui_bold_font()
 		var gw := g_font.get_string_size(gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		var g_col := RixofUI.COL_RED if gear_str == "R" else RixofUI.COL_ACCENT
+		var g_col := RixofUI.COL_RED if gear_str.begins_with("R") else RixofUI.COL_ACCENT
 		draw_string(g_font, Vector2(gr.get_center().x - gw * 0.5, gr.get_center().y + 5.5), gear_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, g_col)
 
 	# 5. Compact matte pill telltale strip above capsule (only drawn when signals/lamps/handbrake active — never raw floating triangles!)

@@ -7159,6 +7159,7 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["blinker_phase"] = lightPower ? get_blinker_phase() : false;
     d["gear"] = get_current_gear();
     d["gear_str"] = get_gear_string();
+    d["low_range"] = a && a->m_transfer_case && a->m_transfer_case->tr_gear_ratios.front() > 1.01f;
     d["nodes"] = get_node_count();
     d["beams"] = get_beam_count();
     d["deformed_beams"] = get_deformed_beam_count();

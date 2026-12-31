@@ -19,6 +19,7 @@ The extensions are available in Rixof 1.5.4 and later, those of the windscreen i
 | [`;rixof_tc_slip`](#traction-control-limit) | the wheel slip at which traction control steps in |
 | [`;rixof_mud_tyres`](#mud-tyres) | how well the tread bites in mud |
 | [`;rixof_side_slide`](#sliding-broadside) | tyres that let go when the car flies sideways, so that it does not roll over |
+| [`;rixof_start_4wd`](#low-range-and-part-time-4x4) | a car with switchable 4WD that appears with it on |
 | [`;rixof_zone`](#body-zones) | which meshes are the doors, the hood, the boot lid and the bumpers |
 | [`;rixof_smooth_body`](#smooth-damage) | the body bends smoothly in a crash, without creases and holes |
 | [`;rixof_bike`](#motorcycle) | a motorcycle on two wheels that leans into turns |
@@ -302,6 +303,28 @@ In Rigs of Rods a sliding tyre grips harder the faster it slides. A low car with
   feels the same as before.
 - It works on hard ground, and only in the version of the car whose file has the line. Remove the line to get the old
   behaviour back.
+
+## Low range and part-time 4x4
+
+Low range is a standard section of Rigs of Rods, `transfercase`. The player switches it in the drivetrain menu, and the gauges
+show an `L` next to the gear.
+
+```
+transfercase
+<rear axle>, <front axle or -1>, <2WD allowed>, <low range in 2WD>, <ratio> [, <ratio> ...]
+```
+
+| Example | Car |
+| --- | --- |
+| `2, 1, 0, 0, 2.62` | permanent 4WD with a low range |
+| `2, 1, 1, 0, 1.94` | 2WD or 4WD, low range only in 4WD |
+| `1, -1, 1, 1, 2.08` | driven rear axle, low range, no 4WD |
+| `1, -1, 1, 1, 1.32, 4.3` | two low ranges, one after the other |
+
+- The axles are numbered as in the `axles` section, from 1. High range (`1.0`) is always there and need not be written.
+- Without a front axle (`-1`) the axles that `interaxles` links to the first one stay driven. A lorry whose twin rear wheels are
+  written as a left and a right "axle" keeps all four wheels and its differential.
+- A car with switchable 4WD appears in 2WD. Add the line `;rixof_start_4wd` and it appears in 4WD.
 
 ## Motorcycle
 

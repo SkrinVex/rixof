@@ -503,6 +503,15 @@ static void verifyTransferCases(RoRWorld& world, const std::string& rig)
     assert(!a->CanToggleTransferMode() && a->CanToggleTransferRange() && a->m_num_proped_wheels == 4);
     a = load("transfercase\n1, -1, 1, 1, 2");
     assert(!a->CanToggleTransferMode() && a->CanToggleTransferRange() && a->m_num_proped_wheels == 2);
+    a = load("transfercase\n1, -1, 1, 1, 2\ninteraxles\n1, 2, d(o)"); // twin rear wheels: both pairs stay driven, their differential too
+    assert(!a->CanToggleTransferMode() && a->CanToggleTransferRange() && a->m_num_proped_wheels == 4);
+    assert(a->GetInterAxleCount() == 1 && a->m_axle_diffs[0]->GetActiveDiffType() == OPEN_DIFF);
+    a = load(";rixof_start_4wd\ntransfercase\n2, 1, 1, 0, 2");
+    assert(a->m_transfer_case->tr_4wd_mode && a->m_num_proped_wheels == 4 && a->CanToggleTransferMode() && a->CanToggleTransferRange());
+    a->ToggleTransferMode();
+    assert(a->m_num_proped_wheels == 2 && !a->CanToggleTransferRange());
+    a = load("transfercase\n2, 1, 1, 0, 2");
+    assert(!a->m_transfer_case->tr_4wd_mode && a->m_num_proped_wheels == 2);
     a = load("transfercase\n1, 99, 1, 1, 2\ninteraxles\n2, 1, d(olvs)");
     assert(!a->m_transfer_case && a->GetInterAxleCount() == 1);
     for (auto expected : {OPEN_DIFF, LOCKED_DIFF, VISCOUS_DIFF, SPLIT_DIFF, OPEN_DIFF})
