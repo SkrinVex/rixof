@@ -1248,6 +1248,40 @@ void Actor::CalcNodes(Collisions* collisions, float gravity, bool hasWater, floa
     }
 }
 
+float Actor::EstimateTopSpeedKmh() const
+{
+    float radius = 0.0f;
+    int driven = 0;
+    for (int i = 0; i < ar_num_wheels; ++i)
+        if (ar_wheels[i].wh_propulsed != WheelPropulsion::NONE && ar_wheels[i].wh_radius > 0.02f)
+        {
+            radius += ar_wheels[i].wh_radius;
+            ++driven;
+        }
+    if (!ar_engine || driven == 0) return 0.0f;
+    radius /= static_cast<float>(driven);
+
+    // The rolling losses are measured on the built-in cars, the drag is the one of the simulation.
+    const float w = m_fusealge_width;
+    const float aero = m_has_fusedrag ? 0.5f * 1.225f * (0.5f * w * w) : DEFAULT_DRAG * static_cast<float>(ar_num_nodes);
+    float best = 0.0f;
+    for (int gear = 1; gear <= ar_engine->getNumGears(); ++gear)
+    {
+        const float ratio = ar_engine->getGearRatio(gear) * ar_engine->getDiffRatio();
+        if (ratio <= 0.0f) continue;
+        for (float rpm = ar_engine->getIdleRPM(); rpm <= ar_engine->getShiftUpRPM() * 1.08f; rpm += 25.0f)
+        {
+            const float v = rpm / ratio * 0.10472f * radius;
+            const float pull = 0.95f * ar_engine->getEnginePower(rpm) * ratio / radius;
+            // The boost is not known at a standstill: a turbo engine is taken to be limited by its gears.
+            if (ar_engine->isNewTurbo() || pull >= aero * v * v + ar_total_mass * (0.1f + 0.006f * v))
+                best = std::max(best, v);
+        }
+    }
+    best *= 3.6f;
+    return ar_sl_enabled ? std::min(best, GetSpeedLimitKmh()) : best;
+}
+
 void Actor::CalcFuseDrag()
 {
     if (m_has_fusedrag && m_fusealge_front && m_fusealge_back && m_fusealge_width > 0.0f && ar_num_nodes > 0)

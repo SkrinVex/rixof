@@ -8,7 +8,7 @@ extends Control
 
 signal closed
 
-const REPORT_VERSION := 1
+const REPORT_VERSION := 2 # 2: the garage card shows the mass from the physics
 
 # Category id -> [EN name, RU name (nominative), RU genitive for "Частичная поддержка ..."]
 const CATEGORY_NAMES := {

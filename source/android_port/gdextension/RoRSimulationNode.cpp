@@ -4822,6 +4822,8 @@ Dictionary RoRSimulationNode::analyze_vehicle_text(const String& truck_text, con
         to_std_string(section_config));
     Dictionary d = compat_report_to_dict(tmp);
     d["load_ok"] = ok;
+    d["mass_kg"] = ok ? static_cast<double>(tmp.ar_total_mass) : 0.0;
+    d["top_speed_kmh"] = ok ? static_cast<double>(tmp.EstimateTopSpeedKmh()) : 0.0;
     return d;
 }
 

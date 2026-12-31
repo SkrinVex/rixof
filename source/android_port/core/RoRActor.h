@@ -440,6 +440,7 @@ public:
     float CruiseMaxSpeedMs() const;
     bool  HasSpeedLimiter() const { return ar_sl_enabled; }
     float GetSpeedLimitKmh() const { return ar_sl_enabled ? ar_sl_speed_limit_ms * 3.6f : 0.0f; }
+    float EstimateTopSpeedKmh() const; //!< on a level road, from the gearing, the torque curve and the drag; 0 = nothing drives it
 
     bool      RepairInPlaceStep(float dtSec);
     NodeNum_t FindNearestNodeTo(const Ogre::Vector3& worldPos, float maxDist, bool excludeTyres = true) const;

@@ -280,6 +280,8 @@ static func analyze_installed_vehicle_mod(mod_dir: String, sim_node: Object, for
 			if rep is Dictionary and not (rep as Dictionary).is_empty():
 				cfg["compat"] = COMPAT_REPORT_SCRIPT.compact_report(rep)
 				changed = true
+				if bool(man.get("is_user_mod", false)): # packs with their own vehicle.json keep the numbers of their author
+					apply_physics_numbers(man, cfg, rep)
 		reports.append({
 			"label": str(cfg.get("name", man.get("name", ""))),
 			"truck_file": tf,
@@ -292,6 +294,17 @@ static func analyze_installed_vehicle_mod(mod_dir: String, sim_node: Object, for
 			fa.store_string(JSON.stringify(man, "\t"))
 			fa.close()
 	return {"name": str(man.get("name", "")), "reports": reports, "analyzed": can_analyze, "changed": changed}
+
+## Mass and top speed on the garage card as the physics has them: nodes, wheels, load and minimum node masses,
+## gearing, torque and drag included. `rep` is what analyze_vehicle_text returned.
+static func apply_physics_numbers(man: Dictionary, cfg: Dictionary, rep: Dictionary) -> void:
+	var numbers := {"approx_mass_kg": int(round(float(rep.get("mass_kg", 0.0)))), "est_top_speed_kmh": int(round(float(rep.get("top_speed_kmh", 0.0))))}
+	for key: String in numbers:
+		if numbers[key] < 1:
+			continue
+		cfg[key] = numbers[key]
+		if str(cfg.get("truck_file", "")) == str(man.get("truck_file", "")):
+			man[key] = numbers[key]
 
 static func ensure_mod_dirs() -> void:
 	DirAccess.make_dir_recursive_absolute(MODS_VEHICLES_DIR)
@@ -1079,7 +1092,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var band_mats: Array = []
 	var sound_sources: Array = []
 	var submesh_material := ""
-	var powered_wheels := 0
+	var node_pos := {}          # node name -> position, to tell dual tyres from two axles
+	var driven_places := {}     # places on the axles with a driven wheel; dual tyres share one
 	var transfer_layout := ""
 	var dry_mass := 0.0
 	var node_mass := 0.0
@@ -1171,7 +1185,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 			if wheel.size() > mass_field and wheel[0].is_valid_float() and wheel[mass_field].is_valid_float():
 				wheel_mass += maxf(0.0, float(wheel[mass_field]))
 			if wheel.size() >= 12 and wheel[0].is_valid_float() and int(wheel[drive_field]) in [1, 2]:
-				powered_wheels += 1
+				var hub: Vector3 = node_pos.get(wheel[drive_field - 4], Vector3(driven_places.size(), 0, 1)) # an unknown node counts as a place
+				driven_places["%d %d" % [roundi(hub.x / 0.4), signi(roundi(hub.z * 10.0))]] = true
 		if sec == "globals" and parts.size() >= 2:
 			dry_mass = float(parts[0])
 			load_mass = float(parts[1])
@@ -1209,6 +1224,7 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 				if options.size() >= 2 and "l" in options[0] and options[1].is_valid_float():
 					node_mass += maxf(0.0, float(options[1]))
 			var nx := float(parts[1]); var ny := float(parts[2]); var nz := float(parts[3])
+			node_pos[parts[0]] = Vector3(nx, ny, nz)
 			min_x = minf(min_x, nx); max_x = maxf(max_x, nx)
 			min_y = minf(min_y, ny); max_y = maxf(max_y, ny)
 			min_z = minf(min_z, nz); max_z = maxf(max_z, nz)
@@ -1281,8 +1297,8 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 	var drivetrain := "FREEWHEEL" if is_freewheel else ("HEAVY" if is_machine else "2WD")
 	if not transfer_layout.is_empty():
 		drivetrain = transfer_layout
-	elif not is_machine and powered_wheels >= 4:
-		drivetrain = "%dWD" % powered_wheels
+	elif not is_machine and driven_places.size() >= 4:
+		drivetrain = "%dWD" % driven_places.size()
 	var category := "vehicle"
 	var est_top := 160
 	if is_load:
@@ -1304,17 +1320,16 @@ static func _parse_truck_meta(truck_text: String, filename: String) -> Dictionar
 		if is_machine and engine_type == "Gasoline":
 			engine_type = "Diesel"
 		var total_ratio := maxf(0.5, diff_ratio * top_gear)
-		var eff_r := wheel_radius if (wheel_radius > 0.05 and wheel_radius < 0.28) else 0.34
+		var eff_r := wheel_radius if (wheel_radius > 0.05 and wheel_radius < 1.6) else 0.34
 		var raw_top := int(round(((max_rpm / 60.0) / total_ratio) * (2.0 * PI * eff_r) * 3.6))
 		if speedo_max > 0.0 and raw_top > int(speedo_max * 1.15) and engine_type == "Electric":
 			raw_top = int(round(speedo_max))
-		est_top = clampi(raw_top, 15 if engine_type == "Electric" else (25 if is_machine else 60), 320)
+		est_top = clampi(raw_top, 15, 320)
 
 	var bbox_len := maxf(max_x - min_x, max_z - min_z) if node_count > 0 else 4.5
 	var bbox_h := (max_y - min_y) if node_count > 0 else 1.6
-	var est_mass := int(round(maxf(150.0, dry_mass + load_mass)))
-	if is_load or is_trailer or (dry_mass < 50.0 and node_mass > 0.0):
-		est_mass = int(round(maxf(1.0, dry_mass + load_mass + node_mass + wheel_mass)))
+	# First guess from the text; analyze_installed_vehicle_mod puts the numbers of the physics in its place.
+	var est_mass := int(round(maxf(1.0, dry_mass + load_mass + node_mass + wheel_mass)))
 	return {
 		"name": title,
 		"category": category,
