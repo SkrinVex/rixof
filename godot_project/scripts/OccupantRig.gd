@@ -4,6 +4,7 @@ class_name OccupantRig
 ## OccupantHands (wheel rim, lever, knees); eyes blink. Characters: docs/OCCUPANTS.md, "Skins".
 
 const KNEES := &"knees"
+const SHAPES := preload("res://scripts/main/GearShapes.gd")
 
 var skin := {}                     # entry of the catalogue
 var skin_id := ""
@@ -26,6 +27,10 @@ var _hand_world := {}              # where each hand ended up, for smooth hand-o
 var _curl_bones := {}              # "L"/"R" -> Array of [bone_idx, rest_quat, factor]
 var _last_curl := {"L": NAN, "R": NAN}
 var _last_rag_fwd := Vector3.ZERO
+var gear := []                     # what the person wears, see wear
+var _gear_nodes: Array[MeshInstance3D] = []
+var _gear_joints: Array = []       # [node, upper bone, lower bone, its tip, outside of the limb in the lower bone]
+var _own_head: Mesh = null         # with the own cap and hair
 
 
 func _build_rig() -> void:
@@ -102,13 +107,114 @@ func has_model() -> bool:
 	return _skel != null
 
 
+## Things of main/PeopleGear.gd, by the names of GearShapes.gd: at most one for each place of the body. accent: their colour.
+func wear(things: Array, accent: Color) -> void:
+	if _skel == null or gear == [things, accent]:
+		return
+	gear = [things.duplicate(), accent]
+	for n in _gear_nodes:
+		n.queue_free()
+	_gear_nodes.clear()
+	_gear_joints.clear()
+	if _own_head == null and head_mesh != null:
+		_own_head = head_mesh.mesh
+	var bare: Mesh = _own_head
+	var hat := false
+	var closed := false
+	for thing: String in things:
+		var made := SHAPES.build(thing, skin_id, _skel, _body_mesh, head_mesh)
+		if made.has("closed"):
+			hat = true
+			closed = closed or made.closed
+			bare = made.get("head", bare)
+		for part: Dictionary in made.parts:
+			_hang(thing, part, accent)
+	if closed:                                 # nobody sees glasses behind a dark visor
+		for n in _gear_nodes:
+			if n.get_meta("thing") == "shades":
+				n.visible = false
+				n.set_meta("covered", true)
+	if head_mesh != null:
+		head_mesh.mesh = bare
+	if _head_attach != null:                   # the marks of the dummy
+		_head_attach.set_meta("covered", hat)
+		_chest_attach.visible = not (things.has("armor") or things.has("vest"))
+	if not _gear_joints.is_empty() and not _skel.skeleton_updated.is_connected(_place_pads):
+		_skel.skeleton_updated.connect(_place_pads)
+	_place_pads()
+	_show_gear()
+
+
+func _hang(thing: String, part: Dictionary, accent: Color) -> void:
+	var places := [part.on]
+	if part.on in ["elbow", "knee"]:
+		places = [part.on + ".L", part.on + ".R"]
+	for on: String in places:
+		var mi := MeshInstance3D.new()
+		mi.name = "Gear_%s_%s" % [thing, on.replace(".", "_")]
+		mi.mesh = part.mesh
+		mi.material_override = SHAPES.cloth(part.cloth, accent) if part.has("cloth") else SHAPES.paint(accent)
+		mi.set_meta("thing", thing)
+		mi.set_meta("head", on == "head")
+		if on == "body":
+			_skel.add_child(mi)
+			mi.skin = _body_mesh.skin
+			mi.skeleton = NodePath("..")
+		elif _bone.has(on):
+			var hold := BoneAttachment3D.new()
+			hold.name = "GearOn_" + on
+			hold.bone_name = _skel.get_bone_name(_bone[on])
+			_skel.add_child(hold)
+			hold.add_child(mi)
+			mi.tree_exited.connect(hold.queue_free)
+		else:
+			_skel.add_child(mi)
+			var s := on.right(1)
+			var elbow := on.begins_with("elbow")
+			var lower: String = ("forearm." if elbow else "shin.") + s
+			var out := _skel.get_bone_global_rest(_bone[lower]).basis.inverse() * (Vector3.FORWARD if elbow else Vector3.BACK)
+			_gear_joints.append([mi, _bone[("upper_arm." if elbow else "thigh.") + s], _bone[lower], _bone[("hand." if elbow else "foot.") + s], out])
+		_gear_nodes.append(mi)
+
+
+## Pads sit over the joint, on the outside of the bend, whichever way the limb is turned.
+func _place_pads() -> void:
+	for j: Array in _gear_joints:
+		var from := _skel.get_bone_global_pose(j[1]).origin
+		var low := _skel.get_bone_global_pose(j[2])
+		var to := _skel.get_bone_global_pose(j[3]).origin
+		var upper := (low.origin - from).normalized()
+		var lower := (to - low.origin).normalized()
+		var way := (upper + lower).normalized() if upper.dot(lower) > -0.95 else upper
+		var bend := (upper - lower) * 0.5           # its length is the sine of half the bend
+		var out := (low.basis * (j[4] as Vector3)).slide(way).normalized()
+		out = out.lerp(bend.normalized(), smoothstep(0.06, 0.30, bend.length())).slide(way).normalized()
+		(j[0] as MeshInstance3D).transform = Transform3D(Basis(way.cross(out), way, out), low.origin)
+
+
+## Goes with the body: its shadow, and the head that is not drawn in first person.
+func _show_gear() -> void:
+	var shadow := _body_mesh.cast_shadow
+	for n in _gear_nodes:
+		var here: bool = _head_visible or not n.get_meta("head")
+		n.visible = not n.has_meta("covered") and (here or cast_shadows and is_human)
+		n.cast_shadow = shadow if here else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	if _head_attach != null:
+		_head_attach.visible = _head_visible and not _head_attach.get_meta("covered", false)
+
+
 ## First person: the head is not drawn but keeps its shadow.
 func set_head_visible(vis: bool) -> void:
+	var changed := vis != _head_visible
 	if not is_human:
 		super(vis)
+		if changed:
+			_show_gear()
 		return
 	_head_visible = vis
 	_head_node.visible = vis
+	if changed:
+		_show_gear()
 	if head_mesh == null:
 		return
 	head_mesh.visible = vis or cast_shadows
@@ -163,6 +269,7 @@ func apply_state(state: Dictionary) -> void:
 		_body_mesh.cast_shadow = shadow
 		if head_mesh != null and _head_visible:
 			head_mesh.cast_shadow = shadow
+		_show_gear()
 
 	# A hit tears hands off the wheel and feet off the pedals; they follow the nodes until the person has a hold again.
 	var off: Vector2 = state.get("hands_off", Vector2.ZERO)
