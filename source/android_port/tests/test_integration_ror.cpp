@@ -1530,8 +1530,22 @@ int main()
         const float localDispAfterRam = (parkedLocal->GetPosition() - parkedPos0).length();
         assert(localDefAfterRam > 0 && localDispAfterRam > 0.15f);
 
+        // Nodes remember the ground they touched: neither the car of a player who left nor the previous map may stay in them.
+        const auto remembers = [&](const ground_model_t* gm) {
+            int n = 0;
+            for (int i = 0; i < parkedLocal->ar_num_nodes; ++i)
+                n += gm ? parkedLocal->ar_nodes[i].nd_last_collision_gm == gm : parkedLocal->ar_nodes[i].nd_last_collision_gm != nullptr;
+            return n;
+        };
+        const ground_model_t* bodyOfRemote = &rammingRemote->ar_submesh_ground_model;
+        assert(remembers(bodyOfRemote) > 0);
         assert(world.RemoveVehicleAt(1));
+        assert(remembers(bodyOfRemote) == 0);
         assert(world.GetActorCount() == 1);
+        world.StepExactSubsteps(200);
+        assert(remembers(nullptr) > 0);
+        world.LoadCustomTerrain(1024.0f, 1.0f, 1024.0f, Vector3(512.0f, 0.0f, 512.0f), -9.81f, 2, 2, std::vector<float>(4, 0.0f));
+        assert(remembers(nullptr) == 0);
         std::cout << "  RoRnet Multiplayer Sync: pkt=" << pkt1.size() << "B, fullPosErr=" << (posErr * 1000.0f)
                   << "mm, proxyPosErr=" << (proxyPosErr * 1000.0f) << "mm, remoteRamDef=" << localDefAfterRam
                   << ", disp=" << localDispAfterRam << "m, hotSwap+Remove OK\n";

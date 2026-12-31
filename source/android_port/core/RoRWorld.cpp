@@ -318,9 +318,25 @@ void RoRWorld::DispatchParallel(int count, const std::function<void(int)>& fn)
     }
 }
 
+// Every node remembers the ground it touched last. The ground belongs to the map or, between two cars, to the body of the
+// other car, and must be forgotten before either of them goes (nullptr: the map).
+void RoRWorld::ForgetGround(const ground_model_t* gone)
+{
+    for (auto& a : m_actors)
+    {
+        if (!a) continue;
+        for (int i = 0; i < a->ar_num_nodes; ++i)
+        {
+            auto& gm = a->ar_nodes[i].nd_last_collision_gm;
+            if (!gone || gm == gone) gm = nullptr;
+        }
+    }
+}
+
 void RoRWorld::RebuildCollisions(const Vector3& worldSize)
 {
     WakeParkedActors();
+    ForgetGround(nullptr);
     m_collisions = std::make_unique<Collisions>(worldSize);
     m_collisions->setTerrainQuery(m_use_custom_terrain ? static_cast<TerrainHeightQuery*>(&m_custom_terrain)
                                                        : static_cast<TerrainHeightQuery*>(&m_terrain));
@@ -964,6 +980,7 @@ bool RoRWorld::ReplaceActiveVehicleFromText(const std::string& truckText, const 
     ClearTethersForActor(m_active_actor_idx, false);
     ClearDummiesForActor(m_active_actor_idx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == m_active_actor_idx) ClearNodeGrab();
+    ForgetGround(&m_actors[m_active_actor_idx]->ar_submesh_ground_model);
     m_actors[m_active_actor_idx] = std::move(actor);
     m_actor_spawn_positions[m_active_actor_idx] = spawnPos;
     if (m_active_actor_idx < static_cast<int>(m_actor_spawn_rotations.size()))
@@ -986,6 +1003,7 @@ bool RoRWorld::ReplaceVehicleAtFromText(int actorIdx, const std::string& truckTe
     ClearTethersForActor(actorIdx, false);
     ClearDummiesForActor(actorIdx, false);
     if (m_node_grab.active && m_node_grab.actorIdx == actorIdx) ClearNodeGrab();
+    ForgetGround(&m_actors[actorIdx]->ar_submesh_ground_model);
     m_actors[actorIdx] = std::move(actor);
     m_actor_spawn_positions[actorIdx] = spawnPos;
     if (actorIdx < static_cast<int>(m_actor_spawn_rotations.size()))
@@ -1031,6 +1049,7 @@ bool RoRWorld::RemoveVehicleAt(int actorIdx)
         }
         m_pending_net_impacts.swap(keptImp);
     }
+    ForgetGround(&m_actors[actorIdx]->ar_submesh_ground_model);
     m_actors.erase(m_actors.begin() + actorIdx);
     m_actor_spawn_positions.erase(m_actor_spawn_positions.begin() + actorIdx);
     if (actorIdx < static_cast<int>(m_actor_spawn_rotations.size()))

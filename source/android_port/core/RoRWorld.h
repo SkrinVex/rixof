@@ -449,6 +449,7 @@ public:
     int  SpawnDummy(int actorIdx, int seatSlot, bool stayInCabin = true);
     bool RemoveDummy(int dummyId);
     void ClearDummiesForActor(int actorIdx, bool reindexAfterRemove = false);
+    void ForgetGround(const ground_model_t* gone);
     bool SetDummyStayInCabin(int dummyId, bool stayInCabin);
     void SetVehicleDummiesStayInCabin(int actorIdx, bool stayInCabin);
     bool SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset);
