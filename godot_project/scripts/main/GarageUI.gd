@@ -414,6 +414,7 @@ func _create_spawn_hero_card(s_idx: int, sp: Dictionary, is_default: bool) -> Pa
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.flat = true
+	btn.add_theme_stylebox_override("focus", RixofUI.focus_frame())
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	btn.pressed.connect(func():
 		if main.using_gamepad_hud or main._ui_scroll_accum < 14.0:
@@ -535,6 +536,7 @@ func _create_map_hero_card(idx: int, t: Dictionary) -> PanelContainer:
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.flat = true
+	btn.add_theme_stylebox_override("focus", RixofUI.focus_frame())
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	btn.pressed.connect(func():
 		if main.using_gamepad_hud or main._ui_scroll_accum < 14.0:

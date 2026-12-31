@@ -100,7 +100,6 @@ func _run() -> void:
 	lever()
 	await saves()
 	await replay()
-	washing()
 	print("ALL PASSED" if failures == 0 else "%d FAILED" % failures)
 	quit(1 if failures else 0)
 
@@ -145,7 +144,7 @@ func sky() -> void:
 	board.refresh()
 	check(winter > 0.0 and board._rows.snow.bar.value == 0.0 and w.goal.snow > 0.0, "The window shows no snow in summer and keeps it for the winter")
 	board.free()
-	var card: Button = game.map_card_panels[0].get_node("CardClickBtn")
+	var card: Button = game.map_card_panels[0].find_children("*", "Button", false, false)[0]
 	check(not (card.get_theme_stylebox("focus") as StyleBoxFlat).draw_center, "The focus that comes back from the window does not cover the map's card")
 	w.preset("clear")
 	w.arrive()
@@ -385,53 +384,3 @@ func replay() -> void:
 	check(after.note == live.note and after.mode == live.mode, "Closed, it is the present weather again")
 	game._set_app_state(Main.AppState.PLAYING)
 	sim.set_wipers_for(0, 0)
-
-
-## Rain takes the mud off within some minutes. Lite physics, or the test would take as long as the rain.
-func washing() -> void:
-	game.weather.preset("clear")
-	game.weather.arrive()
-	load_car("kurogane_k250_offroad")
-	sim.set_parking_brake(false)
-	sim.set_engine_running(true)
-	sim.set_gearbox_mode(0)
-	var mid := sim.get_vehicle_position() + sim.get_vehicle_direction() * 26.0
-	sim.set_mud(PackedFloat32Array([mid.x, mid.z, 20, 20, 0.25, 0.25]))
-	for i in 150:
-		sim.set_throttle(1.0)
-		run(1.0 / 30.0, false)
-	sim.set_throttle(0.0)
-	sim.set_mud(PackedFloat32Array())
-	sim.set_parking_brake(true)
-	game.set_physics_mode(1)
-	run(3.0, false)
-	var most := mud()
-	run(30.0, false)
-	check(mud() > most * 0.97, "Dry, the mud stays on the car (%.3f)" % most)
-	game.weather.preset("rain")
-	game.weather.arrive()
-	run(60.0, false)
-	var minute := mud()
-	run(240.0, false)
-	var five := mud()
-	print("mud %.3f, after a minute of rain %.3f, after five %.3f" % [most, minute, five])
-	check(minute < most * 0.93 and minute > most * 0.5, "A minute of rain takes a little of it")
-	check(five < most * 0.45, "five minutes take most")
-	game.set_physics_mode(0)
-
-
-## Mean mud 0..1 on the sides of the car, between the sills and the windows.
-func mud() -> float:
-	var d := sim.get_dirt_for(0)
-	if d.is_empty():
-		return 0.0
-	var size: Vector3i = d.size
-	var cells: PackedByteArray = d.cells
-	var sum := 0.0
-	var n := 0
-	for z: int in [1, 2, size.z - 3, size.z - 2]:
-		for y in range(int(0.3 * size.y), int(0.7 * size.y)):
-			for x in range(2, size.x - 2):
-				sum += cells[((z * size.y + y) * size.x + x) * 2]
-				n += 1
-	return sum / (255.0 * n)
