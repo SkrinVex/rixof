@@ -1396,8 +1396,10 @@ func _handle_text_packet(raw: String) -> void:
 			var by_nick := str(msg.get("by", Loc.rf("Хост")))
 			current_room["map_id"] = mid
 			current_room["map_name"] = mname
-			current_room["spawn_id"] = sp_id
-			current_room["spawn_name"] = sp_name
+			# Older servers do not return the start point: the host keeps the one it chose, guests learn it from the custom of the host.
+			if msg.has("spawn_id") or not is_host:
+				current_room["spawn_id"] = sp_id
+				current_room["spawn_name"] = sp_name
 			for pid in remote_peers.keys():
 				_despawn_peer_actor(int(pid))
 				remote_peers[pid]["vehicle"] = {}
@@ -1453,8 +1455,10 @@ func _handle_text_packet(raw: String) -> void:
 		"vehicle_impact":
 			_handle_remote_vehicle_impact(msg)
 		"error":
-			_set_connecting_state(false, "")
 			var code := str(msg.get("code", "error"))
+			if code == "unknown_type":
+				return # an older server does not know a newer message: nothing the player did wrong
+			_set_connecting_state(false, "")
 			var emsg := str(msg.get("message", Loc.rf("Ошибка сервера.")))
 			if _is_reconnecting and (code == "room_not_found" or code == "room_full" or code == "wrong_password"):
 				_is_reconnecting = false
@@ -2020,6 +2024,8 @@ func _apply_remote_custom(peer_id: int, cdict: Dictionary) -> void:
 			_refresh_nametag_text(peer_id)
 			peers_changed.emit(remote_peers, current_room)
 	if not is_host and bool(p.get("is_host", false)):
+		if str(current_room.get("spawn_id", "")).is_empty() and not str(cdict.get("_room_spawn_id", "")).is_empty():
+			current_room["spawn_id"] = str(cdict.get("_room_spawn_id", ""))
 		if cdict.has("_room_time_hours"):
 			var th := fposmod(float(cdict.get("_room_time_hours", 13.0)), 24.0)
 			var tf := bool(cdict.get("_room_time_flow", false))
