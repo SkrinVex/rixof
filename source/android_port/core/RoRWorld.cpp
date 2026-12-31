@@ -4196,6 +4196,20 @@ bool RoRWorld::SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset)
     return false;
 }
 
+bool RoRWorld::SetDummyGear(int dummyId, const CrashDummy::Gear& gear)
+{
+    for (auto& d : m_dummies)
+    {
+        if (d.id != dummyId) continue;
+        d.gear = gear;
+        const auto sane = [](float& v) { v = std::isfinite(v) ? std::clamp(v, 0.0f, 0.95f) : 0.0f; };
+        for (float& v : d.gear.blow) sane(v);
+        for (float& v : d.gear.jolt) sane(v);
+        return true;
+    }
+    return false;
+}
+
 bool RoRWorld::SetDummyBody(int dummyId, float scale, float reclineDeg, const Ogre::Vector3& seatShift)
 {
     for (auto& d : m_dummies)

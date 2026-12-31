@@ -877,12 +877,40 @@ float HitSeverity(const CrashDummy& dummy, const LiveActorFrame& f, SeatHold hol
     return Ogre::Vector3(hit.x * 1.35f, hit.y * (hold == SeatHold::HANDLEBAR ? 0.6f : 1.15f), hit.z).length();
 }
 
-// Out of the car, up and ahead, as fast as the hit was hard. From here on PATH C of StepCrashDummy.
-inline void AddZoneInjury(CrashDummy& dummy, int zone, float amount)
+// Gear takes a light hit almost whole; its padding is used up in a heavy one.
+inline float GearLeaves(float guard, float amount)
 {
-    if (zone < 0 || zone >= CrashDummy::NUM_INJURY_ZONES || amount <= 0.002f) return;
-    float& cur = dummy.injury[static_cast<size_t>(zone)];
-    cur = std::min(1.0f, std::max(cur, amount) + std::min(cur, amount) * 0.22f);
+    return 1.0f - guard * (1.0f - 0.4f * std::clamp(amount, 0.0f, 1.0f));
+}
+
+inline void AddZoneInjury(CrashDummy& dummy, int zone, float amount, float guard)
+{
+    if (zone < 0 || zone >= CrashDummy::NUM_INJURY_ZONES) return;
+    auto add = [zone](std::array<float, CrashDummy::NUM_INJURY_ZONES>& injury, float hit) {
+        if (hit <= 0.002f) return;
+        float& cur = injury[static_cast<size_t>(zone)];
+        cur = std::min(1.0f, std::max(cur, hit) + std::min(cur, hit) * 0.22f);
+    };
+    add(dummy.bareInjury, amount);
+    add(dummy.injury, amount * GearLeaves(guard, amount));
+}
+
+// What the gear does for a whole arm or leg when it is not known which part of it was hit.
+inline float ZoneBlowGuard(const CrashDummy& dummy, int zone)
+{
+    const auto& b = dummy.gear.blow;
+    switch (zone)
+    {
+        case CrashDummy::IZ_HEAD:   return b[CrashDummy::N_HEAD];
+        case CrashDummy::IZ_NECK:   return b[CrashDummy::N_NECK];
+        case CrashDummy::IZ_CHEST:  return b[CrashDummy::N_CHEST];
+        case CrashDummy::IZ_PELVIS: return b[CrashDummy::N_PELVIS];
+        case CrashDummy::IZ_ARM_L:  return 0.5f * (b[CrashDummy::N_L_ELBOW] + b[CrashDummy::N_L_HAND]);
+        case CrashDummy::IZ_ARM_R:  return 0.5f * (b[CrashDummy::N_R_ELBOW] + b[CrashDummy::N_R_HAND]);
+        case CrashDummy::IZ_LEG_L:  return 0.5f * (b[CrashDummy::N_L_KNEE] + b[CrashDummy::N_L_FOOT]);
+        case CrashDummy::IZ_LEG_R:  return 0.5f * (b[CrashDummy::N_R_KNEE] + b[CrashDummy::N_R_FOOT]);
+        default: return 0.0f;
+    }
 }
 
 inline int InjuryZoneForNode(int nodeIdx)
@@ -905,6 +933,7 @@ inline int InjuryZoneForNode(int nodeIdx)
     }
 }
 
+// Out of the car, up and ahead, as fast as the hit was hard. From here on PATH C of StepCrashDummy.
 void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, const Ogre::Vector3& carVel, float severity)
 {
     const bool exploded = hostActor.ar_exploded;
@@ -914,14 +943,14 @@ void FlyOut(CrashDummy& dummy, const Actor& hostActor, const LiveActorFrame& f, 
     dummy.injuryCauses |= CrashDummy::CAUSE_EJECTED;
     const float ejFrac = std::clamp((severity - 8.0f) / 14.0f, 0.18f, 1.0f);
     const float headFactor = dummy.airbagCushioned ? 0.55f : 1.0f;
-    AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   ejFrac * 0.62f * headFactor);
-    AddZoneInjury(dummy, CrashDummy::IZ_NECK,   ejFrac * 0.48f);
-    AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  ejFrac * 0.52f);
-    AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, ejFrac * 0.30f);
-    AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  ejFrac * 0.36f);
-    AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  ejFrac * 0.36f);
-    dummy.headPeakG = std::max(dummy.headPeakG, severity * 4.4f * headFactor);
-    dummy.chestPeakG = std::max(dummy.chestPeakG, severity * 3.6f);
+    AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   ejFrac * 0.62f * headFactor, ZoneBlowGuard(dummy, CrashDummy::IZ_HEAD));
+    AddZoneInjury(dummy, CrashDummy::IZ_NECK,   ejFrac * 0.48f, ZoneBlowGuard(dummy, CrashDummy::IZ_NECK));
+    AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  ejFrac * 0.52f, ZoneBlowGuard(dummy, CrashDummy::IZ_CHEST));
+    AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, ejFrac * 0.30f, ZoneBlowGuard(dummy, CrashDummy::IZ_PELVIS));
+    AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  ejFrac * 0.36f, ZoneBlowGuard(dummy, CrashDummy::IZ_LEG_L));
+    AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  ejFrac * 0.36f, ZoneBlowGuard(dummy, CrashDummy::IZ_LEG_R));
+    dummy.headPeakG = std::max(dummy.headPeakG, severity * 4.4f * headFactor * GearLeaves(dummy.gear.blow[CrashDummy::N_HEAD], ejFrac));
+    dummy.chestPeakG = std::max(dummy.chestPeakG, severity * 3.6f * GearLeaves(dummy.gear.blow[CrashDummy::N_CHEST], ejFrac));
     const float kickMag = std::clamp(severity * 0.75f, 4.5f, 16.5f);
     const Ogre::Vector3 ahead = ComputeLiveActorFrame(hostActor).fwd; // not where the seat faces
     Ogre::Vector3 ejectDir = exploded ? (f.up * 0.85f + ahead * 0.45f) : (ahead * 0.82f + f.up * 0.57f);
@@ -1175,9 +1204,9 @@ void SwayInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, 
                     if (strikeSpeed > 1.8f && !dummy.airbagCushioned)
                     {
                         const float hitSev = std::clamp((strikeSpeed - 1.8f) / 6.5f, 0.0f, 1.0f);
-                        AddZoneInjury(dummy, CrashDummy::IZ_HEAD, hitSev * 0.85f);
-                        AddZoneInjury(dummy, CrashDummy::IZ_NECK, hitSev * 0.48f);
-                        dummy.headPeakG = std::max(dummy.headPeakG, strikeSpeed * 12.5f);
+                        AddZoneInjury(dummy, CrashDummy::IZ_HEAD, hitSev * 0.85f, dummy.gear.blow[CrashDummy::N_HEAD]);
+                        AddZoneInjury(dummy, CrashDummy::IZ_NECK, hitSev * 0.48f, dummy.gear.blow[CrashDummy::N_NECK]);
+                        dummy.headPeakG = std::max(dummy.headPeakG, strikeSpeed * 12.5f * GearLeaves(dummy.gear.blow[CrashDummy::N_HEAD], hitSev));
                         dummy.injuryCauses |= CrashDummy::CAUSE_WHEEL;
                     }
                     dummy.headSwayVel -= away * (into * 1.3f);
@@ -1224,30 +1253,33 @@ void SwayInSeat(CrashDummy& dummy, const Actor& actor, const LiveActorFrame& f, 
             const float bagMul = dummy.airbagCushioned ? 0.42f : 1.0f;
             const float latSign = (localAccel.x >= 0.0f) ? 1.0f : -1.0f;
             const float latBias = std::clamp(std::fabs(localAccel.x) / std::max(1.0f, localAccel.length()), 0.0f, 1.0f);
+            const auto jolt = [&dummy](int zone) { return dummy.gear.jolt[static_cast<size_t>(zone)]; };
+            // Without a belt it is the dashboard that stops him, more than half of it is a blow.
+            const auto thrown = [&](int zone) { return 0.6f * ZoneBlowGuard(dummy, zone) + 0.4f * jolt(zone); };
             if (belted)
             {
                 dummy.injuryCauses |= CrashDummy::CAUSE_BELT;
-                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.56f * (dummy.airbagCushioned ? 0.72f : 1.0f));
-                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.54f * (0.55f + 0.45f * bagMul));
-                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.46f * bagMul);
-                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.34f);
-                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * (0.20f + (latSign < 0.0f ? 0.28f * latBias : 0.0f)));
-                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * (0.20f + (latSign > 0.0f ? 0.28f * latBias : 0.0f)));
-                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.26f);
-                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.26f);
+                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.56f * (dummy.airbagCushioned ? 0.72f : 1.0f), jolt(CrashDummy::IZ_CHEST));
+                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.54f * (0.55f + 0.45f * bagMul), jolt(CrashDummy::IZ_NECK));
+                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.46f * bagMul, jolt(CrashDummy::IZ_HEAD));
+                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.34f, jolt(CrashDummy::IZ_PELVIS));
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * (0.20f + (latSign < 0.0f ? 0.28f * latBias : 0.0f)), jolt(CrashDummy::IZ_ARM_L));
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * (0.20f + (latSign > 0.0f ? 0.28f * latBias : 0.0f)), jolt(CrashDummy::IZ_ARM_R));
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.26f, jolt(CrashDummy::IZ_LEG_L));
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.26f, jolt(CrashDummy::IZ_LEG_R));
                 dummy.chestPeakG = std::max(dummy.chestPeakG, accelG * (dummy.airbagCushioned ? 0.68f : 0.85f));
                 dummy.headPeakG  = std::max(dummy.headPeakG,  accelG * (dummy.airbagCushioned ? 0.52f : 0.95f));
             }
             else
             {
-                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.84f * bagMul);
-                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.68f);
-                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.78f * (dummy.airbagCushioned ? 0.65f : 1.0f));
-                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.44f);
-                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.56f);
-                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.56f);
-                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * 0.42f);
-                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * 0.42f);
+                AddZoneInjury(dummy, CrashDummy::IZ_HEAD,   load * 0.84f * bagMul, thrown(CrashDummy::IZ_HEAD));
+                AddZoneInjury(dummy, CrashDummy::IZ_NECK,   load * 0.68f, thrown(CrashDummy::IZ_NECK));
+                AddZoneInjury(dummy, CrashDummy::IZ_CHEST,  load * 0.78f * (dummy.airbagCushioned ? 0.65f : 1.0f), thrown(CrashDummy::IZ_CHEST));
+                AddZoneInjury(dummy, CrashDummy::IZ_PELVIS, load * 0.44f, thrown(CrashDummy::IZ_PELVIS));
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_L,  load * 0.56f, thrown(CrashDummy::IZ_LEG_L));
+                AddZoneInjury(dummy, CrashDummy::IZ_LEG_R,  load * 0.56f, thrown(CrashDummy::IZ_LEG_R));
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_L,  load * 0.42f, thrown(CrashDummy::IZ_ARM_L));
+                AddZoneInjury(dummy, CrashDummy::IZ_ARM_R,  load * 0.42f, thrown(CrashDummy::IZ_ARM_R));
                 dummy.chestPeakG = std::max(dummy.chestPeakG, accelG * 1.08f);
                 dummy.headPeakG  = std::max(dummy.headPeakG,  accelG * (dummy.airbagCushioned ? 0.65f : 1.32f));
             }
@@ -1911,6 +1943,7 @@ void SeatCrashDummy(CrashDummy& dummy, const Actor& actor)
     dummy.doorOpen[0] = dummy.doorOpen[1] = false;
     dummy.peakImpactG = 0.0f;
     dummy.injury.fill(0.0f);
+    dummy.bareInjury.fill(0.0f);
     dummy.headPeakG = 0.0f;
     dummy.chestPeakG = 0.0f;
     dummy.airbagCushioned = false;
@@ -2257,10 +2290,12 @@ void StepCrashDummy(
                 {
                     const int iz = InjuryZoneForNode(i);
                     const float bagMul = (dummy.airbagCushioned && (iz == CrashDummy::IZ_HEAD || iz == CrashDummy::IZ_CHEST)) ? 0.48f : 1.0f;
-                    AddZoneInjury(dummy, iz, std::clamp((dvCab - 3.6f) / 11.5f, 0.0f, 1.0f) * bagMul);
+                    const float sev = std::clamp((dvCab - 3.6f) / 11.5f, 0.0f, 1.0f) * bagMul;
+                    const float left = GearLeaves(dummy.gear.blow[static_cast<size_t>(i)], sev);
+                    AddZoneInjury(dummy, iz, sev, dummy.gear.blow[static_cast<size_t>(i)]);
                     dummy.injuryCauses |= CrashDummy::CAUSE_CABIN;
-                    if (iz == CrashDummy::IZ_HEAD) dummy.headPeakG = std::max(dummy.headPeakG, dvCab * 6.5f * bagMul);
-                    else if (iz == CrashDummy::IZ_CHEST) dummy.chestPeakG = std::max(dummy.chestPeakG, dvCab * 5.2f * bagMul);
+                    if (iz == CrashDummy::IZ_HEAD) dummy.headPeakG = std::max(dummy.headPeakG, dvCab * 6.5f * bagMul * left);
+                    else if (iz == CrashDummy::IZ_CHEST) dummy.chestPeakG = std::max(dummy.chestPeakG, dvCab * 5.2f * bagMul * left);
                 }
             }
         }
@@ -2335,15 +2370,16 @@ void StepCrashDummy(
             {
                 const int iz = InjuryZoneForNode(nodeIdx);
                 const float sev = std::clamp((effImpact - 4.2f) / 13.5f, 0.0f, 1.0f);
-                AddZoneInjury(dummy, iz, sev * 0.90f);
+                const float guard = dummy.gear.blow[static_cast<size_t>(nodeIdx)];
+                AddZoneInjury(dummy, iz, sev * 0.90f, guard);
                 if (iz == CrashDummy::IZ_HEAD)
                 {
-                    AddZoneInjury(dummy, CrashDummy::IZ_NECK, sev * 0.45f);
-                    dummy.headPeakG = std::max(dummy.headPeakG, effImpact * 7.2f);
+                    AddZoneInjury(dummy, CrashDummy::IZ_NECK, sev * 0.45f, dummy.gear.blow[CrashDummy::N_NECK]);
+                    dummy.headPeakG = std::max(dummy.headPeakG, effImpact * 7.2f * GearLeaves(guard, sev));
                 }
                 else if (iz == CrashDummy::IZ_CHEST)
                 {
-                    dummy.chestPeakG = std::max(dummy.chestPeakG, effImpact * 5.8f);
+                    dummy.chestPeakG = std::max(dummy.chestPeakG, effImpact * 5.8f * GearLeaves(guard, sev));
                 }
                 dummy.injuryCauses |= CrashDummy::CAUSE_GROUND;
             }

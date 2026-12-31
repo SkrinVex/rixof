@@ -143,6 +143,16 @@ struct CrashDummy
         CAUSE_GROUND  = 1u << 5
     };
     std::array<float, NUM_INJURY_ZONES> injury{};
+    // Protective gear: how much of an injury it takes away, 0..1. A blow counts for the part of the body that takes it, so
+    // elbow pads do nothing for a hand; the jolt is the hard stop itself and the belt, where a helmet is no help. Gear changes
+    // injuries only, never how the body moves.
+    struct Gear
+    {
+        std::array<float, NUM_NODES> blow{};
+        std::array<float, NUM_INJURY_ZONES> jolt{};
+        int key = 0;              // of whoever dressed him, 0 = nothing on
+    } gear;
+    std::array<float, NUM_INJURY_ZONES> bareInjury{};      // the same hits without the gear
     float headPeakG = 0.0f;
     float chestPeakG = 0.0f;
     bool airbagCushioned = false;

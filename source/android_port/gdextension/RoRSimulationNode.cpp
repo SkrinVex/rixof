@@ -474,6 +474,7 @@ void RoRSimulationNode::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_exhaust_points_for", "actor_idx", "points"), &RoRSimulationNode::set_exhaust_points_for);
     ClassDB::bind_method(D_METHOD("get_command_values_for", "actor_idx", "keys"), &RoRSimulationNode::get_command_values_for);
     ClassDB::bind_method(D_METHOD("set_dummy_body", "dummy_id", "scale", "recline_deg", "seat_shift"), &RoRSimulationNode::set_dummy_body, DEFVAL(Vector3()));
+    ClassDB::bind_method(D_METHOD("set_dummy_gear", "dummy_id", "blow", "jolt", "key"), &RoRSimulationNode::set_dummy_gear);
     ClassDB::bind_method(D_METHOD("spawn_dummy", "actor_idx", "seat_slot", "stay_in_cabin"), &RoRSimulationNode::spawn_dummy, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("remove_dummy", "dummy_id"), &RoRSimulationNode::remove_dummy);
     ClassDB::bind_method(D_METHOD("clear_dummies_for", "actor_idx"), &RoRSimulationNode::clear_dummies_for);
@@ -9822,6 +9823,18 @@ bool RoRSimulationNode::set_dummy_body(int dummy_id, double scale, double reclin
         Ogre::Vector3(seat_shift.x, seat_shift.y, seat_shift.z));
 }
 
+/// blow: 12 parts of the body in the order of `nodes`, jolt: 8 zones in the order of `injury`, 0..1 each. key: of the caller,
+/// comes back as "gear" of get_dummy_states, 0 = wears nothing.
+bool RoRSimulationNode::set_dummy_gear(int dummy_id, const PackedFloat32Array& blow, const PackedFloat32Array& jolt, int key)
+{
+    sync_step();
+    RoR::CrashDummy::Gear gear;
+    for (size_t i = 0; i < gear.blow.size() && i < static_cast<size_t>(blow.size()); ++i) gear.blow[i] = blow[static_cast<int64_t>(i)];
+    for (size_t i = 0; i < gear.jolt.size() && i < static_cast<size_t>(jolt.size()); ++i) gear.jolt[i] = jolt[static_cast<int64_t>(i)];
+    gear.key = key;
+    return m_world.SetDummyGear(dummy_id, gear);
+}
+
 int RoRSimulationNode::spawn_dummy(int actor_idx, int seat_slot, bool stay_in_cabin)
 {
     sync_step();
@@ -9946,16 +9959,15 @@ Array RoRSimulationNode::get_dummy_states() const
         d["chest_peak_g"] = static_cast<double>(dm.chestPeakG);
         d["airbag_cushioned"] = dm.airbagCushioned;
         d["injury_causes"] = static_cast<int64_t>(dm.injuryCauses);
-        Dictionary inj;
-        inj["head"]   = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_HEAD]);
-        inj["neck"]   = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_NECK]);
-        inj["chest"]  = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_CHEST]);
-        inj["pelvis"] = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_PELVIS]);
-        inj["arm_l"]  = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_ARM_L]);
-        inj["arm_r"]  = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_ARM_R]);
-        inj["leg_l"]  = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_LEG_L]);
-        inj["leg_r"]  = static_cast<double>(dm.injury[RoR::CrashDummy::IZ_LEG_R]);
-        d["injury"] = inj;
+        const auto zones = [](const std::array<float, RoR::CrashDummy::NUM_INJURY_ZONES>& v) {
+            static const char* const NAMES[] = {"head", "neck", "chest", "pelvis", "arm_l", "arm_r", "leg_l", "leg_r"};
+            Dictionary out;
+            for (size_t i = 0; i < v.size(); ++i) out[NAMES[i]] = static_cast<double>(v[i]);
+            return out;
+        };
+        d["injury"] = zones(dm.injury);
+        d["gear"] = dm.gear.key;
+        if (dm.gear.key != 0) d["injury_bare"] = zones(dm.bareInjury);      // what the same hits do without it
         d["daze"] = static_cast<double>(dm.daze);
         d["shock"] = static_cast<double>(dm.shock);
         d["hands_off"] = Vector2(dm.handOff[0], dm.handOff[1]);

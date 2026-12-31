@@ -455,6 +455,8 @@ public:
     bool SetDummySeatOffset(int dummyId, const Ogre::Vector3& localOffset);
     /// Height, backrest angle and shift of the seat (x=right, y=up, z=fwd) when tuning changes it.
     bool SetDummyBody(int dummyId, float scale, float reclineDeg, const Ogre::Vector3& seatShift);
+    /// What he wears against injuries. Injuries he has already stay as they are.
+    bool SetDummyGear(int dummyId, const CrashDummy::Gear& gear);
     void ResetDummiesForActor(int actorIdx);
     const std::vector<CrashDummy>& GetDummies() const { return m_dummies; }
 
