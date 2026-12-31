@@ -232,6 +232,8 @@ const EN_TO_RU := {
 	"VEHICLE": "МАШИНА",
 	"CONFIGURATOR": "КОНФИГУРАТОР",
 	"DUMMIES": "МАНЕКЕНЫ",
+	"SAFETY GEAR": "СНАРЯЖЕНИЕ",
+	"CHARACTER": "ПЕРСОНАЖ",
 	"CUSTOMIZE HUD & BUTTONS": "НАСТРОЙКА КНОПОК И HUD",
 	"SCREEN EDGE MARGIN": "ОТСТУП ОТ КРАЁВ ЭКРАНА",
 	"DUMMY": "МАНЕКЕН",

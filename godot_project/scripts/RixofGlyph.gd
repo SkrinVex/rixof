@@ -39,6 +39,10 @@ func _draw() -> void:
 				draw_line(Vector2(8, 10.5), Vector2(17.5, 20), ink, 3.0, true)
 			else:
 				draw_line(Vector2(2.5, 21.5), Vector2(21.5, 2.5), ink, 2.2, true)
+		"helmet":
+			draw_arc(Vector2(12, 12), 9, -PI, -0.05, 26, ink, 1.8, true)
+			_line([Vector2(3, 12), Vector2(3.6, 17), Vector2(7, 20.5), Vector2(11, 20.5), Vector2(11, 16.5)])
+			_line([Vector2(21, 11.5), Vector2(11, 11.5), Vector2(9.5, 14), Vector2(11, 16.5), Vector2(20.4, 16.5), Vector2(21, 11.5)])
 		"play":
 			draw_colored_polygon(PackedVector2Array([Vector2(6, 3), Vector2(20, 12), Vector2(6, 21)]), ink)
 		"record":

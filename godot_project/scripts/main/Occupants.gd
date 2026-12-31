@@ -5,6 +5,7 @@ extends RefCounted
 
 const RIG := preload("res://scripts/OccupantRig.gd")
 const HANDS := preload("res://scripts/OccupantHands.gd")
+const GEAR := preload("res://scripts/main/PeopleGear.gd")
 const BUILTIN := "res://assets/characters/"
 const USER := "user://characters/"
 const DUMMY := "crash_dummy"
@@ -16,9 +17,10 @@ var main: Node
 var driver_enabled := true           # setting "Driver in cabin"
 # Every vehicle has a crew of its own, vehicle_slots[ai].crew: {"skins": {seat slot: skin id}, "sits": the driver is at the
 # wheel although the player is elsewhere, "stay": seat belts on, "belts": {seat slot: on or off} for those who have a switch
-# setting of their own}. The last crew chosen for a vehicle file is what the next vehicle of that kind starts with.
+# setting of their own, "gear": {seat slot: what he wears, see PeopleGear.gd}}. The last crew chosen for a vehicle file is what the next vehicle of that kind starts with.
 var driver_skin := ""                # the last driver chosen anywhere: for vehicles never given one
-var remembered := {}                 # vehicle file -> {"skins": {slot: skin id}, "seated": {slot: Vector3 moved by hand}, "belts": "stay", "belt_of": "belts"}
+var driver_gear := []                # what the player's character wears by default, see set_my_gear
+var remembered := {}                 # vehicle file -> {"skins": {slot: skin id}, "seated": {slot: Vector3 moved by hand}, "belts": "stay", "belt_of": "belts", "gear": the same}
 
 var driver_eyes := false             # setting "First person": the eyes of the driver instead of the cabin camera
 var fixed_dt := -1.0                 # tests step the game without frames
@@ -120,6 +122,48 @@ func set_skin(ai: int, slot: int, id: String) -> void:
 	remember(ai)
 
 
+## The player's character as it is seen now: skin and gear.
+func my_looks() -> Array:
+	var ai: int = main.sim_node.get_active_vehicle_index()
+	if crew(ai).is_empty():
+		return [skin(driver_skin if driver_skin != "" else str(_defaults.driver)).id, driver_gear]
+	return [skin(skin_of(ai, 0)).id, gear_of(ai, 0)]
+
+
+## The player is this one in every vehicle from now on, also in those that have a driver of their own.
+func set_my_skin(id: String) -> void:
+	driver_skin = id
+	_everywhere("skins", id)
+
+
+func set_my_gear(gear: Array) -> void:
+	driver_gear = GEAR.clean(gear)
+	_everywhere("gear", driver_gear)
+
+
+func _everywhere(what: String, value: Variant) -> void:
+	for key: String in remembered:
+		remembered[key].get_or_add(what, {})[0] = value
+	for ai: int in main.vehicle_slots.size():
+		var c := crew(ai)
+		if not c.is_empty():
+			c.get_or_add(what, {})[0] = value
+	main._save_persistent_settings()
+	main._update_all_dummy_visuals()
+
+
+## What whoever sits there wears.
+func gear_of(ai: int, slot: int) -> Array:
+	if ai >= 0 and ai < main.vehicle_slots.size() and main.sim_node.is_actor_networked(ai):
+		return GEAR.clean(main.vehicle_slots[ai].get("custom", {}).get("gear")) if slot == 0 else []
+	return crew(ai).get("gear", {}).get(slot, [])
+
+
+func set_gear(ai: int, slot: int, gear: Array) -> void:
+	crew(ai).get_or_add("gear", {})[slot] = GEAR.clean(gear)
+	remember(ai)
+
+
 # ---------------------------------------------------------------- the crew of each vehicle
 
 ## Traffic and the vehicles of other players have none.
@@ -132,7 +176,11 @@ func crew(ai: int) -> Dictionary:
 		var skins: Dictionary = last.get("skins", {}).duplicate()
 		if not skins.has(0):
 			skins[0] = driver_skin
-		slot["crew"] = {"skins": skins, "sits": false, "stay": bool(last.get("belts", true)), "belts": last.get("belt_of", {}).duplicate(), "to_seat": last.get("seated", {}).duplicate()}
+		var gear := _gear_from(last.get("gear"))
+		if not gear.has(0):
+			gear[0] = driver_gear
+		slot["crew"] = {"skins": skins, "sits": false, "stay": bool(last.get("belts", true)), "belts": last.get("belt_of", {}).duplicate(),
+			"gear": gear, "to_seat": last.get("seated", {}).duplicate()}
 	return slot.crew
 
 
@@ -166,7 +214,8 @@ func remember(ai: int) -> void:
 	for st: Dictionary in main.sim_node.get_dummy_states():
 		if int(st.get("actor_idx", -1)) == ai and int(st.get("seat_slot", 0)) > 0:
 			seated[int(st.seat_slot)] = st.get("manual_offset", Vector3.ZERO)
-	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated, "belts": c.get("stay", true), "belt_of": c.get("belts", {}).duplicate()}
+	remembered[key] = {"skins": c.skins.duplicate(), "seated": seated, "belts": c.get("stay", true), "belt_of": c.get("belts", {}).duplicate(),
+		"gear": c.get("gear", {}).duplicate(true)}
 	main._save_persistent_settings()
 
 
@@ -221,7 +270,8 @@ func toggle_belt_of(ai: int, slot: int) -> bool:
 ## For a saved world. The people themselves are in the snapshot of the physics.
 func crew_to_save(ai: int) -> Dictionary:
 	var c := crew(ai)
-	return {"skins": c.get("skins", {}).duplicate(), "sits": c.get("sits", false), "stay": c.get("stay", true), "belts": c.get("belts", {}).duplicate(), "away": main.vehicle_slots[ai].get("driver_away", false)}
+	return {"skins": c.get("skins", {}).duplicate(), "sits": c.get("sits", false), "stay": c.get("stay", true), "belts": c.get("belts", {}).duplicate(),
+		"gear": c.get("gear", {}).duplicate(true), "away": main.vehicle_slots[ai].get("driver_away", false)}
 
 
 func crew_from_save(ai: int, saved: Variant) -> void:
@@ -236,6 +286,7 @@ func crew_from_save(ai: int, saved: Variant) -> void:
 		for k: Variant in saved.belts:
 			if str(k).is_valid_int():
 				c.belts[int(str(k))] = bool(saved.belts[k])
+	c.gear = _gear_from(saved.get("gear", {0: driver_gear}))
 	main.vehicle_slots[ai]["driver_away"] = bool(saved.get("away", false))
 	if saved.get("skins") is Dictionary:
 		for k: Variant in saved.skins:
@@ -243,9 +294,20 @@ func crew_from_save(ai: int, saved: Variant) -> void:
 				c.skins[int(str(k))] = str(saved.skins[k])
 
 
+## Seat slot -> gear, out of a file: the keys of JSON are strings.
+static func _gear_from(kept: Variant) -> Dictionary:
+	var out := {}
+	if kept is Dictionary:
+		for k: Variant in kept:
+			if str(k).is_valid_int():
+				out[int(str(k))] = GEAR.clean(kept[k])
+	return out
+
+
 ## Settings file. Builds before 1.6 kept the skins of passengers only.
 func load_cfg(cfg: ConfigFile) -> void:
 	driver_skin = str(cfg.get_value("occupants", "driver_skin", ""))
+	driver_gear = GEAR.clean(cfg.get_value("occupants", "driver_gear", []))
 	remembered = {}
 	var kept: Variant = cfg.get_value("occupants", "crews", {})
 	if kept is Dictionary:
@@ -261,6 +323,7 @@ func load_cfg(cfg: ConfigFile) -> void:
 
 func save_cfg(cfg: ConfigFile) -> void:
 	cfg.set_value("occupants", "driver_skin", driver_skin)
+	cfg.set_value("occupants", "driver_gear", driver_gear)
 	cfg.set_value("occupants", "crews", remembered)
 
 
@@ -346,11 +409,20 @@ func sync(states: Array) -> bool:
 	for ai in mini(sim.get_vehicle_count(), main.vehicle_slots.size()):
 		if not drivers.has(ai) and _wants_driver(ai, active):
 			changed = sim.spawn_dummy(ai, 0, belt_on(ai, 0)) >= 0 or changed
+	_protect(sim.get_dummy_states() if changed else states)
 	_announce(active)
 	return changed
 
 
-## Other players only need the name of the skin; the wheel angle already travels with the vehicle.
+## Tells the physics what everybody wears. Whoever sits down anew has nothing on yet.
+func _protect(states: Array) -> void:
+	for st: Dictionary in states:
+		var worn: Dictionary = GEAR.guard(gear_of(int(st.get("actor_idx", -1)), int(st.get("seat_slot", 0))))
+		if int(st.get("wears", 0)) != worn.key:
+			main.sim_node.set_dummy_gear(int(st.id), worn.blow, worn.jolt, worn.key)
+
+
+## Other players only need the name of the skin and of the gear; the wheel angle already travels with the vehicle.
 func reset_mp_sync() -> void:
 	_sent = ""
 
@@ -364,8 +436,10 @@ func _announce(active: int) -> void:
 		return
 	var slot: Dictionary = main.vehicle_slots[active]
 	var id := skin_of(active, 0) if driver_enabled and not slot.get("driver_away", false) and info(active).get("wants_driver", false) else ""
-	var key := "%s %s" % [id, slot.root.get_instance_id() if is_instance_valid(slot.get("root")) else 0]
+	var gear := gear_of(active, 0)
+	var key := "%s %s %s" % [id, gear, slot.root.get_instance_id() if is_instance_valid(slot.get("root")) else 0]
 	mp.driver_skin = id
+	mp.driver_gear = gear
 	if key != _sent:
 		_sent = key
 		mp.send_vehicle_custom(slot.get("custom", {}))
@@ -492,6 +566,7 @@ func draw(st: Dictionary, rigs: Dictionary, parent: Node3D, dt: float, live: boo
 		_body.erase(id)
 	rig.actor_idx = ai
 	rig.seat_slot = slot
+	dress(rig, gear_of(ai, slot))
 	if live:
 		_fit_body(st, id, ai, rig)
 
@@ -511,6 +586,11 @@ func draw(st: Dictionary, rigs: Dictionary, parent: Node3D, dt: float, live: boo
 	if rig.is_human and not (st.get("ejected", false) or st.get("ragdoll_in_cabin", false)):
 		rig.blink(dt)
 	return rig
+
+
+## Cheap when nothing changed.
+static func dress(rig: OccupantRig, gear: Array) -> void:
+	rig.wear(GEAR.things(gear), GEAR.accent(gear))
 
 
 func _make_rig(s: Dictionary) -> OccupantRig:

@@ -4,8 +4,11 @@ extends Control
 ## Matches DamageDiagram's sleek blueprint aesthetic right beside the car silhouette,
 ## and expands on tap into a clean comparison card for all occupants in the vehicle.
 
+const GEAR := preload("res://scripts/main/PeopleGear.gd")
+const COL_SAVED := Color(0.46, 0.88, 0.56)
 const ZONES: Array[String] = ["head", "neck", "chest", "pelvis", "arm_l", "arm_r", "leg_l", "leg_r"]
 
+var gear_fn: Callable                   # vehicle and seat -> what the person there wears
 var _occupants: Array[Dictionary] = []
 var _selected_idx: int = 0
 var _last_hash: int = -1
@@ -74,6 +77,7 @@ func set_occupants(states: Array, actor_idx: int) -> void:
 		h = h * 31 + int(round(float(st.get("peak_g", 0.0))))
 		h = h * 31 + (1 if bool(st.get("belted", false)) else 0) + (2 if bool(st.get("ejected", false)) else 0) + (4 if bool(st.get("airbag_cushioned", false)) else 0)
 		h = h * 31 + int(st.get("injury_causes", 0))
+		h = h * 31 + int(st.get("wears", 0))
 
 	_occupants = mine
 	if _occupants.is_empty():
@@ -268,8 +272,13 @@ func _rebuild_report() -> void:
 		var pk_g := maxf(float(st.get("peak_g", 0.0)), maxf(float(st.get("head_peak_g", 0.0)), float(st.get("chest_peak_g", 0.0))))
 		if pk_g >= 5.0:
 			tags.append("%dG" % roundi(pk_g))
+		var worn: Array = GEAR.things(gear_fn.call(int(st.get("actor_idx", -1)), int(st.get("seat_slot", 0)))) if int(st.get("wears", 0)) != 0 and gear_fn.is_valid() else []
+		for item: String in worn:
+			if GEAR.ITEMS[item].has("blow"):
+				tags.append(GEAR.title(item).to_upper())
 		var meta_lbl := Label.new()
 		meta_lbl.text = "  •  ".join(tags)
+		meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		meta_lbl.add_theme_font_size_override("font_size", 10)
 		meta_lbl.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 		info.add_child(meta_lbl)
@@ -281,6 +290,15 @@ func _rebuild_report() -> void:
 			if v >= 0.06:
 				ranked.append([v, k])
 		ranked.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
+		# What the gear saved him from: the zones where the same blows do clearly more without it.
+		var bare: Dictionary = st.get("injury_bare", {})
+		var saved: Array[Array] = []
+		for k in ZONES:
+			var without := clampf(float(bare.get(k, 0.0)), 0.0, 1.0)
+			var less := without - clampf(float(inj.get(k, 0.0)), 0.0, 1.0)
+			if less >= 0.05:
+				saved.append([less, k, without])
+		saved.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
 		if ranked.is_empty():
 			var ok_lbl := Label.new()
 			ok_lbl.text = Loc.t("No injuries detected", "Травм не зафиксировано")
@@ -306,6 +324,16 @@ func _rebuild_report() -> void:
 				zp.add_theme_color_override("font_color", RixofUI.COL_TEXT_MUTED)
 				RixofUI.apply_mono(zp)
 				z_hb.add_child(zp)
+
+		if not saved.is_empty():
+			var sl := Label.new()
+			sl.name = "Saved"
+			sl.text = Loc.t("Without the gear: ", "Без защиты было бы: ") + ", ".join(saved.slice(0, 3).map(func(z: Array) -> String:
+				return "%s %d%%" % [_zone_label(z[1]).to_lower(), roundi(z[2] * 100.0)]))
+			sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			sl.add_theme_font_size_override("font_size", 10)
+			sl.add_theme_color_override("font_color", COL_SAVED)
+			info.add_child(sl)
 
 		var causes := _format_causes(int(st.get("injury_causes", 0)))
 		if not causes.is_empty():

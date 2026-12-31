@@ -21,6 +21,7 @@ const DummyInjuryPanelScript := preload("res://scripts/DummyInjuryPanel.gd")
 const HudWidgetsScript := preload("res://scripts/HudWidgets.gd")
 var active_modal: Modal
 var world_saves := preload("res://scripts/main/WorldSaves.gd").new(self)
+var character_editor := preload("res://scripts/main/CharacterEditor.gd").new()
 var cabin_items := preload("res://scripts/main/CabinItems.gd").new(self)
 var plates := preload("res://scripts/main/Plates.gd").new(self)
 var cameras := preload("res://scripts/main/Cameras.gd").new(self)
@@ -453,6 +454,7 @@ var gearbox_mode: int = 0 # 0=AUTO, 1=SEMI-AUTO (own gears, automatic clutch), 2
 var brake_reverses := false # holding the brake at a standstill engages reverse (upstream "arcade controls")
 var btn_brake_reverses: Button
 var btn_driver_in_cabin: Button
+var btn_people_gear: Button
 var btn_first_person: Button
 var auto_start_engine: bool = true
 # 0 = VSync (display refresh rate, no tearing, lowest power on phones)
@@ -1176,6 +1178,7 @@ func _ready() -> void:
 	_setup_base_materials()
 	_connect_ui_signals()
 	world_saves.setup()
+	character_editor.setup(self)
 	replay.setup()
 	_init_free_hud_layout_controls()
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
@@ -4776,7 +4779,7 @@ func _on_radial_action(action_id: String) -> void:
 				exit_walk_mode()
 			else:
 				enter_walk_mode()
-		"dummies":
+		"dummies", "gear":
 			slowmo_dropdown.visible = false
 			signals_dropdown.visible = false
 			commands_panel.visible = false
@@ -4788,7 +4791,9 @@ func _on_radial_action(action_id: String) -> void:
 			if faults_panel != null:
 				faults_panel.visible = false
 			_ensure_dummies_panel()
-			if dummies_panel != null:
+			if action_id == "gear":
+				_sandbox_panels.open_gear()
+			elif dummies_panel != null:
 				dummies_panel.visible = not dummies_panel.visible
 				if dummies_panel.visible:
 					_refresh_dummies_panel()
@@ -5685,6 +5690,8 @@ func apply_ui_theme(theme_id: String, save: bool = true) -> void:
 			RixofUI.style_sidebar_item(b, false)
 	if world_saves != null and world_saves.menu_button != null:
 		RixofUI.style_sidebar_item(world_saves.menu_button, false)
+	if character_editor.menu_button != null:
+		RixofUI.style_sidebar_item(character_editor.menu_button, false)
 	var exit_btn := get_node_or_null("UILayer/MainMenuPanel/VBox/BtnExit") as Button
 	if exit_btn != null:
 		RixofUI.style_sidebar_item(exit_btn, true)
@@ -5968,6 +5975,7 @@ func _ensure_dummy_injury_panel() -> void:
 		return
 	dummy_injury_panel = DummyInjuryPanelScript.new()
 	dummy_injury_panel.name = "DummyInjuryPanel"
+	dummy_injury_panel.gear_fn = occupants.gear_of
 	dummy_injury_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	dummy_injury_panel.size = HUD_LAYOUT_BASE_SIZES["dummy_injury"]
 	dummy_injury_panel.visible = false

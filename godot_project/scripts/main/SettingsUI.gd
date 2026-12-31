@@ -664,6 +664,7 @@ func _organize_settings_tabs() -> void:
 			sens_row,
 			_make_sec_hdr("CABIN & MECHANISMS", "КАБИНА И МЕХАНИЗМЫ", 14),
 			main.btn_driver_in_cabin,
+			main.btn_people_gear,
 			main.btn_first_person,
 			main.btn_mech_auto_open,
 			_make_sec_hdr("HUD & INTERFACE", "ИНТЕРФЕЙС (HUD)", 14),
@@ -1128,7 +1129,7 @@ func _sync_all_row_visuals() -> void:
 
 	# Action rows (modals / pickers / resets)
 	var btn_reset_fov := main.tab_camera.get_node_or_null("BtnResetFov") as Button if main.tab_camera != null else null
-	for ab in [main.btn_gauge_editor, main.btn_weather, main.btn_radio_folder, btn_reset_fov]:
+	for ab in [main.btn_gauge_editor, main.btn_people_gear, main.btn_weather, main.btn_radio_folder, btn_reset_fov]:
 		if ab != null:
 			RixofUI.style_setting_row(ab as Button, "action", false)
 
@@ -1309,6 +1310,8 @@ func _build_analog_pedals_ui_and_toggle() -> void:
 		main.btn_brake_reverses = _gameplay_button("BtnBrakeReverses", func(): main.brake_reverses = not main.brake_reverses)
 	if main.btn_driver_in_cabin == null and main.tab_gameplay != null:
 		main.btn_driver_in_cabin = _gameplay_button("BtnDriverInCabin", func(): main.occupants.set_driver_enabled(not main.occupants.driver_enabled))
+	if main.btn_people_gear == null and main.tab_gameplay != null:
+		main.btn_people_gear = _gameplay_button("BtnPeopleGear", func(): main.character_editor.open())
 	if main.btn_first_person == null and main.tab_gameplay != null:
 		main.btn_first_person = _gameplay_button("BtnFirstPerson", func(): main.cameras.set_driver_eyes(not main.occupants.driver_eyes))
 	if main.btn_live_repair == null and main.tab_gameplay != null:
@@ -2152,6 +2155,8 @@ func _refresh_settings_labels() -> void:
 		main.btn_brake_reverses.text = Loc.t("BRAKE ENGAGES REVERSE: ", "ТОРМОЗ ВКЛЮЧАЕТ ЗАДНЮЮ: ") + (Loc.t("ON", "ВКЛ") if main.brake_reverses else Loc.t("OFF", "ВЫКЛ"))
 	if main.btn_driver_in_cabin != null:
 		main.btn_driver_in_cabin.text = Loc.t("DRIVER IN CABIN: ", "ВОДИТЕЛЬ В КАБИНЕ: ") + (Loc.t("ON", "ВКЛ") if main.occupants.driver_enabled else Loc.t("OFF", "ВЫКЛ"))
+	if main.btn_people_gear != null:
+		main.btn_people_gear.text = Loc.t("MY CHARACTER: SKIN, HELMET, PADS", "МОЙ ПЕРСОНАЖ: СКИН, ШЛЕМ, ЗАЩИТА")
 	if main.btn_first_person != null:
 		main.btn_first_person.text = Loc.t("FIRST PERSON: ", "ВИД ИЗ САЛОНА: ") + (Loc.t("EYES OF THE DRIVER", "ГЛАЗАМИ ВОДИТЕЛЯ") if main.occupants.driver_eyes else Loc.t("CABIN CAMERA", "КАМЕРА САЛОНА"))
 	main.btn_auto_start.text = "AUTO-START ENGINE: " + ("ON" if main.auto_start_engine else "OFF")

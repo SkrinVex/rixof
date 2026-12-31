@@ -9,6 +9,7 @@ var _command_revision := 0
 var _handle_presses := {}
 var _crew_car := 0          # uid of the vehicle picked in the DUMMIES panel, 0 = the one the player drives
 const SKIN_PICKER := preload("res://scripts/main/SkinPicker.gd")
+const PEOPLE_GEAR := preload("res://scripts/main/PeopleGear.gd")
 
 
 func _init(m: Main) -> void:
@@ -974,6 +975,11 @@ func _ensure_dummies_panel() -> void:
 	main.skin_picker.chosen.connect(_on_skin_chosen)
 	main.skin_picker.chosen_for_all.connect(func(id: String) -> void: _dress_everybody(func(_slot: int) -> String: return id))
 	main.skin_picker.shuffled.connect(_shuffle_skins)
+	main.skin_picker.dressed.connect(_on_gear_chosen)
+	main.skin_picker.dressed_all.connect(func(gear: Array) -> void:
+		for slot_i: int in _everybody(dummy_car()):
+			main.occupants.set_gear(dummy_car(), slot_i, gear)
+		_show_looks())
 	main.hud_root.add_child(main.skin_picker)
 	main.dummies_panel.visibility_changed.connect(func() -> void:
 		if not main.dummies_panel.visible: main.skin_picker.hide())
@@ -1247,7 +1253,7 @@ func _seat_name(seat: Dictionary) -> String:
 		return known.get(label, label)
 	return {"front": "Front passenger", "rear": "Rear passenger"}.get(label, label.capitalize()) if known.has(label) else label
 
-## One seat: seat or remove the person, and the skin with its portrait.
+## One seat: seat or remove the person, the belt, the eyes, the gear and the skin.
 func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> void:
 	var is_ru := (main.language_code == "ru")
 	var row := HBoxContainer.new()
@@ -1312,21 +1318,58 @@ func _add_seat_row(slot_i: int, seat_name: String, present: bool, ai: int) -> vo
 		row.add_child(cb)
 
 	var id: String = main.occupants.skin(main.occupants.skin_of(ai, slot_i)).id
+	if present:
+		var worn: Array = main.occupants.gear_of(ai, slot_i)
+		var gb := Button.new()
+		gb.name = "BtnGear"
+		gb.custom_minimum_size = Vector2(44, 44)
+		gb.tooltip_text = seat_name + ": " + (Loc.t("no gear", "без снаряжения") if worn.is_empty() else ", ".join(PEOPLE_GEAR.things(worn).map(PEOPLE_GEAR.title)))
+		preload("res://scripts/RixofGlyph.gd").attach(gb, "helmet", RixofUI.COL_TEXT, 10)
+		if worn.is_empty():
+			RixofUI.style_button(gb, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 4, 2)
+		else:
+			_style_belt(gb, true, 4)
+		gb.pressed.connect(func() -> void: _open_looks(slot_i, seat_name, "gear"))
+		row.add_child(gb)
+
 	var sb := Button.new()
 	sb.name = "BtnSkin"
-	sb.custom_minimum_size = Vector2(150 if not present else 126, 44)
+	sb.custom_minimum_size = Vector2(150 if not present else 48, 44)      # there is no room for the name beside a person
+	sb.tooltip_text = Loc.t("Skin: ", "Скин: ") + main.occupants.skin_name(id)
 	sb.clip_text = true
 	sb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sb.expand_icon = true
 	sb.icon = main.occupants.preview(id)
 	sb.add_theme_constant_override("icon_max_width", 38)
 	sb.add_theme_font_size_override("font_size", 12)
-	sb.text = main.occupants.skin_name(id)
+	sb.text = main.occupants.skin_name(id) if not present else ""
 	main._style_button(sb, Color(0.16, 0.19, 0.25, 0.95), Color(0.24, 0.30, 0.38, 1.0), 7, 4, 2)
-	sb.pressed.connect(func() -> void:
-		main._selected_dummy_id = _person_at(dummy_car(), slot_i)
-		main.skin_picker.open(slot_i, seat_name, main.occupants.skin_of(dummy_car(), slot_i)))
+	sb.pressed.connect(func() -> void: _open_looks(slot_i, seat_name, "skin"))
 	row.add_child(sb)
+
+func _open_looks(slot_i: int, seat_name: String, page: String) -> void:
+	var ai := dummy_car()
+	main._selected_dummy_id = _person_at(ai, slot_i)
+	main.skin_picker.open(slot_i, seat_name, main.occupants.skin_of(ai, slot_i), main.occupants.gear_of(ai, slot_i), page)
+
+## From the ring menu and the settings straight to the gear: of the driver, or of whoever is in the car when there is none.
+func open_gear() -> void:
+	_refresh_dummies_panel()
+	if main.dummies_panel == null:
+		return
+	main.dummies_panel.visible = true
+	var ai := dummy_car()
+	var seats: Array = main.sim_node.get_vehicle_seats_for(ai)
+	var slot_i := 0
+	if _person_at(ai, 0) < 0 and not (main.is_walking and ai == main.sim_node.get_active_vehicle_index()):
+		var inside: Array = main._dummy_cached_states.filter(func(st: Dictionary) -> bool: return int(st.get("actor_idx", -1)) == ai)
+		if not inside.is_empty():
+			slot_i = int(inside[0].seat_slot)
+	var seat := {"label": "Driver" if slot_i == 0 else "Custom"}
+	for s: Dictionary in seats:
+		if int(s.get("slot", 0)) == slot_i:
+			seat = s
+	_open_looks(slot_i, _seat_name(seat), "gear")
 
 ## Green on, red off, for the switch of everybody and of each person.
 func _style_belt(b: Button, on: bool, side: int) -> void:
@@ -1359,26 +1402,41 @@ func _seat_person(ai: int, slot_i: int) -> void:
 	main._update_all_dummy_visuals()
 	_refresh_dummies_panel()
 
-## An empty seat gets its person at once: the choice has to be visible in the car.
 func _on_skin_chosen(slot_i: int, id: String) -> void:
+	main.occupants.set_skin(dummy_car(), slot_i, id)
+	_show_choice(slot_i)
+
+func _on_gear_chosen(slot_i: int, gear: Array) -> void:
+	main.occupants.set_gear(dummy_car(), slot_i, gear)
+	_show_choice(slot_i)
+
+## An empty seat gets its person at once: the choice has to be visible in the car.
+func _show_choice(slot_i: int) -> void:
 	var ai := dummy_car()
-	main.occupants.set_skin(ai, slot_i, id)
 	if _person_at(ai, slot_i) < 0 and not (slot_i == 0 and main.is_walking and ai == main.sim_node.get_active_vehicle_index()):      # on foot he is dressed where he stands
 		_seat_person(ai, slot_i)
 	else:
 		main._update_all_dummy_visuals()
 		_refresh_dummies_panel()
 
-func _dress_everybody(pick: Callable) -> void:
-	var ai := dummy_car()
+## Every seat of the car and every place set by hand.
+func _everybody(ai: int) -> Array:
 	var slots := {}
 	for s in main.sim_node.get_vehicle_seats_for(ai):
 		slots[int(s.get("slot", 0))] = true
 	for st in main.sim_node.get_dummy_states():
 		if int(st.get("actor_idx", -1)) == ai:
 			slots[int(st.seat_slot)] = true
-	for slot_i: int in slots:
+	return slots.keys()
+
+func _dress_everybody(pick: Callable) -> void:
+	var ai := dummy_car()
+	for slot_i: int in _everybody(ai):
 		main.occupants.set_skin(ai, slot_i, pick.call(slot_i))
+	_show_looks()
+
+func _show_looks() -> void:
+	var ai := dummy_car()
 	main._update_all_dummy_visuals()
 	_refresh_dummies_panel()
 	if main.skin_picker.visible:

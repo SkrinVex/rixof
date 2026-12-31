@@ -29,6 +29,7 @@ const BIN_MSG_VEHICLE_STATE := 0x01
 const NICK_MIN_LEN := 3
 const NICK_MAX_LEN := 10
 const MOD_IMPORTER_SCRIPT := preload("res://scripts/ModImporter.gd")
+const GEAR := preload("res://scripts/main/PeopleGear.gd")
 const ON_FOOT := preload("res://scripts/main/OnFoot.gd")
 const LAN_SERVER_SCRIPT := preload("res://scripts/LanMultiplayerServer.gd")
 
@@ -158,6 +159,7 @@ var rejoined := false      # the room was entered again after a lost connection:
 var _tick_ms := 0
 var walk_skin := ""        # who is seen on foot
 var driver_skin := ""      # who is seen at the wheel, "" = nobody; travels in "custom"
+var driver_gear := []      # what he wears, at the wheel and on foot; also in "custom"
 
 var _ws: WebSocketPeer = null
 var _ws_state_prev: int = WebSocketPeer.STATE_CLOSED
@@ -926,7 +928,7 @@ func set_local_paused(paused: bool) -> void:
 		merged["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
 	_send_json({
 		"type": "vehicle_custom",
-		"custom": merged.merged({"driver": driver_skin}, true),
+		"custom": merged.merged({"driver": driver_skin, "gear": driver_gear}, true),
 	})
 	_send_local_state_now(false)
 
@@ -1899,7 +1901,7 @@ func send_vehicle_custom(custom: Dictionary) -> void:
 	_last_sent_custom = custom.duplicate(true)
 	if not in_room or _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
-	var out := custom.merged({"driver": driver_skin, "paused": local_paused}, true)
+	var out := custom.merged({"driver": driver_skin, "gear": driver_gear, "paused": local_paused}, true)
 	if is_host:
 		if not str(current_room.get("spawn_id", "")).is_empty():
 			out["_room_spawn_id"] = str(current_room.get("spawn_id", ""))
@@ -2032,6 +2034,7 @@ func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
 			av.set_meta("wanted", skin.id)
 			p["avatar"] = av
 	if is_instance_valid(av):
+		_dress_avatar(p)
 		av.visible = on_foot
 		if on_foot:
 			var pos_arr: Array = wdict.get("pos", [0.0, 0.0, 0.0])
@@ -2044,11 +2047,19 @@ func _apply_remote_walk(peer_id: int, wdict: Dictionary) -> void:
 	_ensure_nametag(peer_id)
 	_refresh_nametag_text(peer_id)
 
+## Another player on foot wears what his driver does. Cheap when nothing changed.
+func _dress_avatar(p: Dictionary) -> void:
+	var av: Node3D = p.get("avatar", null)
+	if is_instance_valid(av):
+		var gear: Array = GEAR.clean(p.custom.get("gear") if p.get("custom") is Dictionary else null)
+		av.wear(GEAR.things(gear), GEAR.accent(gear))
+
 func _apply_remote_custom(peer_id: int, cdict: Dictionary) -> void:
 	if not remote_peers.has(peer_id):
 		return
 	var p: Dictionary = remote_peers[peer_id]
 	p["custom"] = cdict
+	_dress_avatar(p)
 	if cdict.has("paused"):
 		var np := bool(cdict.get("paused", false))
 		if np != bool(p.get("paused", false)):

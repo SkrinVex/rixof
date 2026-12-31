@@ -60,10 +60,11 @@ var world_items: Array = [
 	{"id": "world_saves",   "label": "WORLDS",     "enabled": true},
 ]
 
-# Tab 4: PEOPLE & CAMERA (8 fat wedges)
+# Tab 4: PEOPLE & CAMERA
 var people_items: Array = [
 	{"id": "walk_mode",      "label": "WALK / EXIT", "enabled": true},
 	{"id": "dummies",        "label": "DUMMIES",     "enabled": true},
+	{"id": "gear",           "label": "SAFETY GEAR", "enabled": true},
 	{"id": "seat_belts",     "label": "BELTS: OFF",  "enabled": true},
 	{"id": "free_cam",       "label": "FREE CAM",    "enabled": true},
 	{"id": "lift_car",       "label": "LIFT CAR",    "enabled": true},
@@ -437,7 +438,7 @@ func set_belt_state(state: int) -> void:
 		var lbl_test: String = ["BELTS: OFF", "BELTS: ON", "BELTS: SOME"][state]
 		var lbl_ui: String = [Loc.t("BELTS: OFF", "РЕМНИ: ВЫКЛ"), Loc.t("BELTS: ON", "РЕМНИ: ВКЛ"), Loc.t("BELTS: SOME", "РЕМНИ: ЧАСТЬ")][state]
 		drive_items.append({"id": "seat_belts", "label": lbl_test, "enabled": true, "active": state == 1})
-		people_items.insert(2, {"id": "seat_belts", "label": lbl_ui, "enabled": true, "active": state == 1})
+		people_items.insert(3, {"id": "seat_belts", "label": lbl_ui, "enabled": true, "active": state == 1})
 	if menu_page == "cat_people":
 		items = people_items
 	queue_redraw()
@@ -467,7 +468,7 @@ func has_icon_for(id: String) -> bool:
 		"respawn", "configurator", "dummies", "vehicle_submenu", "garage", "walk_mode", "lift_car", "free_cam", "clean_hud", "photo_mode", "switch_car", "delete_car", "maps",
 		"cat_drive", "cat_lights", "cat_body", "cat_fun", "cat_world", "vehicle_ai",
 		"vehicle_panel", "drivetrain", "drive_mode", "drive_range", "drive_wheels", "drive_axles", "drive_tc", "drive_abs", "cruise", "tyre_psi", "radio",
-		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts", "wipers", "washer",
+		"light_low", "light_high", "light_fog", "light_beacon", "light_hazard", "light_particles", "light_siren", "light_siren_mode", "light_cabin", "parking_sensors", "seat_belts", "gear", "wipers", "washer",
 		"commands", "couplers", "tow_ties", "node_grab",
 		"live_repair", "disassemble", "explode", "faults",
 		"time_of_day", "weather", "fc_slowmo", "pause_physics", "survey_map",
@@ -763,6 +764,10 @@ func _draw_slice_icon(id: String, p: Vector2, col: Color) -> void:
 			draw_line(p + Vector2(-4.4, -4.5), p + Vector2(4.4, -4.5), col, sw - 0.5, true)
 			draw_line(p + Vector2(0, -8.9), p + Vector2(0, -0.1), col, sw - 0.5, true)
 			draw_arc(p + Vector2(0, 9.5), 8.2, deg_to_rad(205.0), deg_to_rad(335.0), 14, col, sw + 0.2, true)
+		"gear":
+			draw_arc(p, 9.0, PI, TAU - 0.05, 22, col, sw, true)
+			draw_polyline(PackedVector2Array([p + Vector2(-9.0, 0), p + Vector2(-8.4, 5.0), p + Vector2(-5.0, 8.5), p + Vector2(-1.0, 8.5), p + Vector2(-1.0, 4.5)]), col, sw, true)
+			draw_polyline(PackedVector2Array([p + Vector2(9.0, -0.5), p + Vector2(-1.0, -0.5), p + Vector2(-2.5, 2.0), p + Vector2(-1.0, 4.5), p + Vector2(8.4, 4.5), p + Vector2(9.0, -0.5)]), col, sw, true)
 		"tow_ties":
 			draw_line(p + Vector2(-8.0, -5.0), p + Vector2(2.0, -5.0), col, sw, true)
 			draw_arc(p + Vector2(2.0, 1.0), 6.0, deg_to_rad(-90.0), deg_to_rad(140.0), 14, col, sw, true)

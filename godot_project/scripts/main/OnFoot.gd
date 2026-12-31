@@ -1,5 +1,5 @@
 extends RefCounted
-## The player outside the car: his figure in the skin of the driver, and the two views of it (from behind, from the eyes).
+## The player outside the car: his figure in the skin and the gear of the driver, and the two views of it (from behind, from the eyes).
 ## Where he goes is decided by Main._step_walk_mode, how he moves by WalkerRig.
 
 const RIG := preload("res://scripts/WalkerRig.gd")
@@ -50,8 +50,12 @@ static func make(skin: Dictionary, parent: Node, camera: Camera3D, sim: Object) 
 
 func _dress() -> void:
 	var id := skin_id()
-	if is_instance_valid(body) and body.get_meta("wanted", "") == id:
-		return
+	if not is_instance_valid(body) or body.get_meta("wanted", "") != id:
+		_make_body(id)
+	main.occupants.dress(body, main.occupants.gear_of(main.sim_node.get_active_vehicle_index(), 0))
+
+
+func _make_body(id: String) -> void:
 	leave()
 	body = make(main.occupants.skin(id), main, main.camera, main.sim_node)
 	if not body.has_model():
