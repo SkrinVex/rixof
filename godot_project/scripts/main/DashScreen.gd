@@ -875,11 +875,15 @@ static func tick(main: Node, _delta: float) -> void:
 		var throttle_in := 0.0
 		var brake_in := 0.0
 		var ev_unlocked := false
+		var batt_temp_c := 22.0
+		var batt_cutoff := false
 		var has_ice := true
 		if is_active and sim.has_method("get_telemetry_dict"):
 			var t: Dictionary = sim.get_telemetry_dict()
 			batt_dead = bool(t.get("battery_dead", false))
 			batt = 0.0 if batt_dead else clampf(float(t.get("battery_charge", 1.0)), 0.0, 1.0)
+			batt_temp_c = float(t.get("battery_temp_c", 22.0))
+			batt_cutoff = bool(t.get("battery_thermal_cutoff", false))
 			temp_c = float(t.get("engine_temp_c", 82.0))
 			fuel = clampf(float(t.get("fuel_level", 1.0)), 0.0, 1.0)
 			oil_low = bool(t.get("oil_pressure_low", false))
@@ -903,8 +907,9 @@ static func tick(main: Node, _delta: float) -> void:
 		if (dash_mask & 16) != 0 or bool(lst.get("fog_on", false)): lamps_bits |= LAMP_FOG
 		if park_on: lamps_bits |= LAMP_PARK
 		if brake_in > 0.08 or bool(lst.get("brake_on", false)): lamps_bits |= LAMP_BRAKE
-		if batt_dead or batt < 0.16: lamps_bits |= LAMP_WARN_BATT
+		if batt_dead or batt < 0.16 or batt_cutoff: lamps_bits |= LAMP_WARN_BATT
 		if (not is_ev) and temp_c >= 112.0: lamps_bits |= LAMP_WARN_TEMP
+		if is_ev and batt_temp_c >= 72.0: lamps_bits |= LAMP_WARN_TEMP
 		if (not is_ev) and oil_low: lamps_bits |= LAMP_WARN_OIL
 
 		var mode_id := 0
@@ -947,7 +952,7 @@ static func tick(main: Node, _delta: float) -> void:
 
 			var eff_lamps := lamps_bits | (LAMP_SHIFT if shift_now else 0)
 			var pwr_bright := clampf(0.45 + 0.55 * v_scale, 0.0, 1.0) if powered else 0.0
-			var temp_f := clampf((temp_c - 45.0) / 85.0, 0.0, 1.0)
+			var temp_f := clampf((batt_temp_c - 22.0) / 76.0, 0.0, 1.0) if is_ev else clampf((temp_c - 45.0) / 85.0, 0.0, 1.0)
 
 			var key := [
 				disp_spd, g_mask, roundi(batt * 100.0), roundi(meter_x * 24.0),

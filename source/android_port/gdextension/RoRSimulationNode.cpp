@@ -7101,6 +7101,9 @@ Dictionary RoRSimulationNode::get_telemetry_dict() const
     d["any_disc_cracked"] = a ? a->HasCrackedDisc() : false;
     d["battery_charge"] = a ? static_cast<double>(a->ar_battery_charge) : 1.0;
     d["battery_health"] = a ? static_cast<double>(a->ar_battery_health) : 1.0;
+    d["battery_temp_c"] = a ? static_cast<double>(a->ar_battery_temp_c) : 22.0;
+    d["battery_overheat"] = a ? (a->HasElectricMotor() && a->ar_battery_temp_c >= 72.0f) : false;
+    d["battery_thermal_cutoff"] = a ? a->ar_battery_thermal_cutoff : false;
     d["battery_dead"] = a ? a->ar_battery_dead : false;
     d["battery_voltage"] = a ? static_cast<double>(a->GetBatteryVoltage()) : 12.6;
     d["battery_voltage_scale"] = a ? static_cast<double>(a->GetLightVoltageScale()) : 1.0;
@@ -8288,8 +8291,28 @@ Dictionary RoRSimulationNode::get_radiator_steam_for(int actor_idx) const
 {
     sync_step();
     const RoR::Actor* a = m_world.GetActorAt(actor_idx);
-    if (!a || !a->HasEngine() || (a->ar_engine && a->ar_engine->isElectric()))
+    if (!a || !a->HasEngine())
         return Dictionary();
+    // Overheated EV traction battery vents white/gray hot vapor/smoke directly from the battery deck
+    if (a->ar_engine && a->ar_engine->isElectric())
+    {
+        if (a->ar_battery_temp_c < 82.0f)
+            return Dictionary();
+        Dictionary d;
+        Ogre::Vector3 wp = a->GetPosition();
+        wp.y += 0.12f;
+        const Ogre::Vector3 vel = (a->ar_main_camera_node_pos >= 0 && a->ar_main_camera_node_pos < a->ar_num_nodes)
+            ? a->ar_nodes[a->ar_main_camera_node_pos].Velocity
+            : Ogre::Vector3::ZERO;
+        const float inten = std::clamp((a->ar_battery_temp_c - 80.0f) / 22.0f, 0.25f, 1.0f);
+        d["active"] = true;
+        d["pos"] = Vector3(wp.x, wp.y, wp.z);
+        d["vel"] = Vector3(vel.x, vel.y, vel.z);
+        d["intensity"] = static_cast<double>(inten);
+        d["temp_c"] = static_cast<double>(a->ar_battery_temp_c);
+        d["engine_destroyed"] = a->ar_battery_thermal_cutoff;
+        return d;
+    }
     const auto& cfg = RoR::Actor::s_thermal_cfg;
     const bool hasCoolant = (a->ar_coolant_level > 0.005f);
     const bool hotLeak = hasCoolant && (a->ar_coolant_leak_flow > 0.02f) && (a->ar_engine_temp_c >= cfg.steam_temp_c);

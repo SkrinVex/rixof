@@ -7775,6 +7775,12 @@ func _process(delta: float) -> void:
 			_show_hud_toast(Loc.t("BATTERY SHORTED IN WATER!", "КОРОТКОЕ ЗАМЫКАНИЕ АКБ В ВОДЕ!"), 3.6)
 		elif batt_ev == 4:
 			_show_hud_toast(Loc.t("BATTERY CHARGED (100%)", "АККУМУЛЯТОР ЗАРЯЖЕН (100%)"), 2.2)
+		elif batt_ev == 5:
+			_show_hud_toast(Loc.t("EV BATTERY OVERHEATING — POWER THROTTLED (SLOW DOWN)", "ПЕРЕГРЕВ АКБ — МОЩНОСТЬ ОГРАНИЧЕНА (СБРОСЬТЕ СКОРОСТЬ)"), 3.4)
+		elif batt_ev == 6:
+			_show_hud_toast(Loc.t("EV BATTERY CRITICAL OVERHEAT — BMS THERMAL CUTOFF!", "КРИТИЧЕСКИЙ ПЕРЕГРЕВ АКБ — ЗАЩИТА BMS ОТКЛЮЧИЛА ПРИВОД!"), 4.0)
+		elif batt_ev == 7:
+			_show_hud_toast(Loc.t("EV BATTERY COOLED — POWER RESTORED", "АКБ ОСТЫЛ — МОЩНОСТЬ ВОССТАНОВЛЕНА"), 2.6)
 		var clutch_ev: int = sim_node.pop_clutch_event() if sim_node.has_method("pop_clutch_event") else 0
 		if clutch_ev == 1:
 			_show_hud_toast(Loc.t("CLUTCH OVERHEATING — SLIPPING!", "ПЕРЕГРЕВ СЦЕПЛЕНИЯ — ПРОБУКСОВКА!"), 2.8)

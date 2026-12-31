@@ -597,6 +597,8 @@ class DrivetrainWidget extends WidgetBase:
 	var _has_bat: bool = true
 	var _has_hyd: bool = true
 	var _bat_charge: float = 1.0
+	var _bat_temp: float = 22.0
+	var _bat_cutoff: bool = false
 	var _bat_dead: bool = false
 	var _hash: int = -1
 
@@ -621,11 +623,13 @@ class DrivetrainWidget extends WidgetBase:
 		var hbat := bool(t.get("has_battery", true))
 		var hhyd := bool(t.get("has_hydraulic_brakes", true))
 		var bc := float(t.get("battery_charge", 1.0))
+		var btmp := float(t.get("battery_temp_c", at))
+		var bcut := bool(t.get("battery_thermal_cutoff", false))
 		var bdead := bool(t.get("battery_dead", false))
 		var h := int(round(ct * 0.5)) * 997 + int(round(cg * 50.0)) * 131 + int(round(cw * 20.0)) * 31
 		h = h * 17 + int(round(cwet * 10.0)) * 7 + int(round(csl * 10.0)) * 3 + int(round(bp * 50.0)) * 11 + int(round(bd * 10.0)) * 5 + int(round(et * 0.5)) + int(round(at))
 		h = h * 31 + int(round(ol * 40.0)) * 13 + (1 if olow else 0) * 7 + int(round(coil * 10.0)) * 3 + (1 if run else 0) * 29
-		h = h * 19 + (1 if hice else 0) * 3 + (1 if hbat else 0) * 5 + (1 if hhyd else 0) * 7 + int(round(bc * 50.0)) + (1 if bdead else 0) * 41
+		h = h * 19 + (1 if hice else 0) * 3 + (1 if hbat else 0) * 5 + (1 if hhyd else 0) * 7 + int(round(bc * 50.0)) + int(round(btmp)) * 13 + (1 if bcut else 0) * 53 + (1 if bdead else 0) * 41
 		_clutch_temp = ct
 		_clutch_grip = cg
 		_clutch_wear = cw
@@ -643,6 +647,8 @@ class DrivetrainWidget extends WidgetBase:
 		_has_bat = hbat
 		_has_hyd = hhyd
 		_bat_charge = bc
+		_bat_temp = btmp
+		_bat_cutoff = bcut
 		_bat_dead = bdead
 		if h != _hash:
 			_hash = h
@@ -663,6 +669,12 @@ class DrivetrainWidget extends WidgetBase:
 		elif _has_bat and _bat_dead:
 			st_txt = Loc.t("DEAD", "0V!")
 			st_col = RixofUI.COL_RED
+		elif (not _has_ice) and _has_bat and _bat_cutoff:
+			st_txt = Loc.t("BMS CUT", "BMS!")
+			st_col = RixofUI.COL_RED
+		elif (not _has_ice) and _has_bat and _bat_temp >= 72.0:
+			st_txt = Loc.t("HOT", "Перегрев")
+			st_col = RixofUI.COL_RED if _bat_temp >= 88.0 else RixofUI.COL_ACCENT
 		elif _has_ice and _oil_low:
 			st_txt = Loc.t("LOW OIL", "МАСЛО!")
 			st_col = RixofUI.COL_RED
@@ -698,7 +710,16 @@ class DrivetrainWidget extends WidgetBase:
 					draw_rect(Rect2(11, 41, maxf(2.0, bw * bf), 3.5), bcol, true)
 			else:
 				draw_string(ui_f, Vector2(11, 42), Loc.t("Engineless", "Без привода"), HORIZONTAL_ALIGNMENT_LEFT, bw, 10, RixofUI.COL_TEXT_MUTED)
-			if _has_hyd:
+			if _has_bat:
+				var bt_frac := clampf((_bat_temp - maxf(_ambient_temp, 0.0)) / 80.0, 0.06, 1.0)
+				var bt_col := Color(0.46, 0.78, 1.0) if _bat_temp < 8.0 else (
+					RixofUI.COL_RED if (_bat_cutoff or _bat_temp >= 88.0) else (RixofUI.COL_ACCENT if _bat_temp >= 72.0 else RixofUI.COL_TEXT)
+				)
+				draw_string(ui_f, Vector2(11, 63), Loc.t("Batt temp", "Темп. АКБ"), HORIZONTAL_ALIGNMENT_LEFT, 86, 10, RixofUI.COL_TEXT_MUTED)
+				draw_string(mono_b, Vector2(size.x - 52, 63), "%d°C" % roundi(_bat_temp), HORIZONTAL_ALIGNMENT_RIGHT, 41, 9, bt_col)
+				draw_rect(Rect2(11, 68, bw, 3.5), track, true)
+				draw_rect(Rect2(11, 68, maxf(2.0, bw * bt_frac), 3.5), bt_col, true)
+			elif _has_hyd:
 				var b_col2 := RixofUI.COL_RED if (_brake_dmg > 0.12 or _brake_press < 0.55) else (RixofUI.COL_ACCENT if _brake_press < 0.85 else RixofUI.COL_TEXT)
 				draw_string(ui_f, Vector2(11, 63), Loc.t("Brake line", "Контур торм."), HORIZONTAL_ALIGNMENT_LEFT, 86, 10, RixofUI.COL_TEXT_MUTED)
 				draw_string(mono_b, Vector2(size.x - 52, 63), "%d%%" % roundi(_brake_press * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 41, 9, b_col2)

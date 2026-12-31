@@ -2166,6 +2166,7 @@ func _ensure_faults_panel() -> void:
 			"key": "battery", "en": "BATTERY & ELECTRICS", "ru": "АККУМУЛЯТОР И ЭЛЕКТРИКА",
 			"items": [
 				["battery_low", "Low Battery", "Посадить АКБ", "warn"],
+				["battery_overheat", "Overheat EV Pack", "Перегрев АКБ (EV)", "danger"],
 				["battery_dead", "Kill Battery", "Убить АКБ (КЗ)", "danger"],
 				["battery_jump", "Jump-Start", "Прикурить 100%", "ok"],
 			],
@@ -2282,6 +2283,8 @@ func _refresh_faults_panel() -> void:
 		elif k == "tyres": show_sec = has_tyres
 		(sec["label"] as Control).visible = show_sec
 		(sec["grid"] as Control).visible = show_sec
+	if _faults_btns.has("battery_overheat"):
+		(_faults_btns["battery_overheat"] as Control).visible = has_bat and not has_ice
 	if _faults_btns.has("diesel_runaway"):
 		(_faults_btns["diesel_runaway"] as Control).visible = has_ice and is_diesel
 	if _faults_btns.has("puncture_fr"):
@@ -2309,7 +2312,9 @@ func _refresh_faults_panel() -> void:
 	if has_ice:
 		lines.append("%s: %s · %s: %d°C · %s: %s" % [Loc.t("Battery", "АКБ"), bat_s, Loc.t("Eng", "ДВС"), roundi(float(t.get("engine_temp_c", 82.0))), Loc.t("Oil", "Масло"), oil_s])
 	elif has_bat:
-		lines.append("%s: %s" % [Loc.t("Traction Battery", "Тяговая АКБ"), bat_s])
+		var btmp := roundi(float(t.get("battery_temp_c", 22.0)))
+		var bcut_s := (" · " + Loc.t("BMS CUTOFF", "BMS ОТКЛ.")) if bool(t.get("battery_thermal_cutoff", false)) else ""
+		lines.append("%s: %s · %d°C%s" % [Loc.t("Traction Battery", "Тяговая АКБ"), bat_s, btmp, bcut_s])
 	if lines.is_empty():
 		lines.append(Loc.t("No engine, battery or hydraulic systems", "Нет двигателя, АКБ и гидравлики"))
 	_faults_status_lbl.text = "\n".join(lines)

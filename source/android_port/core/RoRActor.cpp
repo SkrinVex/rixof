@@ -1014,6 +1014,10 @@ void Actor::TriggerFuelExplosion()
 void Actor::CoolEngineToAmbient()
 {
     ar_engine_temp_c = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
+    ar_battery_temp_c = ar_engine_temp_c;
+    ar_battery_thermal_cutoff = false;
+    ar_battery_overheat_notified = false;
+    ar_battery_cutoff_notified = false;
     ar_residual_heat = 0.0f;
     ar_coolant_pressure = 0.0f;
     ResetBrakeThermals();
@@ -1799,10 +1803,14 @@ void Actor::ResetBattery()
 {
     ar_battery_charge = 1.0f;
     ar_battery_health = 1.0f;
+    ar_battery_temp_c = Math::Clamp(ar_ambient_temp_c, -40.0f, 45.0f);
     ar_battery_dead = false;
+    ar_battery_thermal_cutoff = false;
     ar_battery_jump_bypass = false;
     ar_battery_low_notified = false;
     ar_battery_dead_notified = false;
+    ar_battery_overheat_notified = false;
+    ar_battery_cutoff_notified = false;
     ar_battery_event = 0;
     if (ar_engine)
         ar_engine->setBatteryCrankFactor(1.0f);
@@ -1924,7 +1932,77 @@ void Actor::UpdateBattery(float dtUpdate)
                 }
             }
             if (drain > 0.0f)
-                ar_battery_charge = std::max(0.0f, ar_battery_charge - drain * dtUpdate);
+            {
+                // Hot lithium cells suffer higher internal resistance & accelerated discharge
+                const float hotDrainMul = (ar_battery_temp_c > 72.0f)
+                    ? (1.0f + 0.45f * Math::Clamp((ar_battery_temp_c - 72.0f) / 30.0f, 0.0f, 1.0f))
+                    : 1.0f;
+                ar_battery_charge = std::max(0.0f, ar_battery_charge - drain * hotDrainMul * dtUpdate);
+            }
+
+            // 3b. Authentic EV traction pack thermal model (Joule I^2*R heating vs passive + airflow cooling):
+            //     - Stock (locked) controller stays safely warm (~34-46 C).
+            //     - Unlocked S+ mode sustained at high/top speed drives heavy phase current & field-weakening heat:
+            //       warning & BMS thermal derating at >= 72 C, deck vapor/smoke at >= 82 C, BMS cutoff at >= 96 C!
+            const float spdMs = GetSpeedMs();
+            const float spdKmh = spdMs * 3.6f;
+            const bool unlocked = ar_engine->isElectricUnlocked();
+            const float thr = (contact && running && !ar_battery_thermal_cutoff)
+                ? Math::Clamp(ar_engine->getAcc(), 0.0f, 1.0f) : 0.0f;
+            const float rpmFrac = (contact && running && !ar_battery_thermal_cutoff)
+                ? Math::Clamp(ar_engine->getRPM() / std::max(500.0f, ar_engine->getShiftUpRPM()), 0.0f, 1.25f) : 0.0f;
+
+            float heatRate = 0.0f;
+            if (thr > 0.05f)
+            {
+                if (unlocked)
+                {
+                    // Mild heat at low speeds; heavy I^2*R heat when pushing unlocked S+ near max speed (>36 km/h)
+                    // for a sustained stretch (~35s to 72C warning, ~55s to 96C BMS cutoff).
+                    const float hiSpeedFactor = Math::Clamp((spdKmh - 36.0f) / 30.0f, 0.0f, 1.35f);
+                    const float loadPow = thr * thr * (0.45f + 0.55f * rpmFrac);
+                    const float hotResMul = 1.0f + 0.50f * Math::Clamp((ar_battery_temp_c - 68.0f) / 28.0f, 0.0f, 1.0f);
+                    heatRate = (0.48f * loadPow + 1.85f * thr * (0.45f + 0.55f * hiSpeedFactor) * hiSpeedFactor) * hotResMul;
+                }
+                else
+                {
+                    // Locked stock controller limits current strictly -> stays well under 45 C
+                    heatRate = 0.28f * thr * (0.40f + 0.60f * rpmFrac);
+                }
+            }
+            const float coolCoeff = 0.012f + 0.00055f * std::min(spdMs, 24.0f) + (bayWater > 0.03f ? 0.08f : 0.0f);
+            const float coolRate = (ar_battery_temp_c - ambC) * coolCoeff;
+            ar_battery_temp_c = Math::Clamp(ar_battery_temp_c + (heatRate - coolRate) * dtUpdate, ambC, 125.0f);
+
+            // Mild cell wear if repeatedly baked above 90 C
+            if (ar_battery_temp_c > 90.0f)
+                ar_battery_health = std::max(0.25f, ar_battery_health - 0.0045f * Math::Clamp((ar_battery_temp_c - 90.0f) / 20.0f, 0.0f, 1.5f) * dtUpdate);
+
+            if (ar_battery_temp_c >= 72.0f && !ar_battery_overheat_notified)
+            {
+                ar_battery_overheat_notified = true;
+                if (ar_battery_event == 0) ar_battery_event = 5; // EV battery overheating
+            }
+            else if (ar_battery_temp_c < 62.0f)
+            {
+                ar_battery_overheat_notified = false;
+            }
+
+            if (ar_battery_temp_c >= 96.0f && !ar_battery_thermal_cutoff)
+            {
+                ar_battery_thermal_cutoff = true;
+                if (!ar_battery_cutoff_notified)
+                {
+                    ar_battery_cutoff_notified = true;
+                    ar_battery_event = 6; // BMS thermal cutoff!
+                }
+            }
+            else if (ar_battery_thermal_cutoff && ar_battery_temp_c <= 70.0f)
+            {
+                ar_battery_thermal_cutoff = false;
+                ar_battery_cutoff_notified = false;
+                if (ar_battery_event == 0) ar_battery_event = 7; // cooled down, power restored
+            }
         }
         else if (running)
         {
@@ -1986,16 +2064,24 @@ void Actor::UpdateBattery(float dtUpdate)
             if (ar_engine->isRunning())
                 ar_engine->stopEngine();
         }
+        else if (ar_battery_thermal_cutoff)
+        {
+            // BMS thermal protection: traction output cut to 0% until pack cools below 70 C (lights & dash stay alive!)
+            ar_engine->setDamagePowerScale(0.0f);
+        }
         else
         {
-            // Authentic EV voltage sag at low SoC (<25%) or sub-zero frost
+            // Authentic EV voltage sag at low SoC (<25%), sub-zero frost, or BMS thermal derating (>=72 C)
             const float lowSag = (ar_battery_charge < 0.25f)
                 ? Math::Clamp(0.42f + 0.58f * (ar_battery_charge / 0.25f), 0.42f, 1.0f)
                 : 1.0f;
             const float coldSag = (ambC < -2.0f)
                 ? (1.0f - 0.26f * Math::Clamp((-2.0f - ambC) / 33.0f, 0.0f, 1.0f))
                 : 1.0f;
-            ar_engine->setDamagePowerScale(Math::Clamp(lowSag * coldSag * ar_battery_health, 0.25f, 1.0f));
+            const float thermalDerate = (ar_battery_temp_c >= 72.0f)
+                ? Math::Clamp(1.0f - 0.58f * ((ar_battery_temp_c - 72.0f) / 24.0f), 0.42f, 1.0f)
+                : 1.0f;
+            ar_engine->setDamagePowerScale(Math::Clamp(lowSag * coldSag * thermalDerate * ar_battery_health, 0.20f, 1.0f));
         }
     }
     if (ar_battery_dead && !running && ar_engine->isStarterActive())
@@ -2242,6 +2328,19 @@ bool Actor::TriggerFault(const std::string& faultId)
                 ar_engine->stopEngine();
             }
         }
+        return true;
+    }
+    if (faultId == "battery_overheat")
+    {
+        if (!HasElectricMotor()) return false;
+        ar_battery_dead = false;
+        ar_battery_temp_c = 98.0f;
+        ar_battery_thermal_cutoff = true;
+        ar_battery_overheat_notified = true;
+        ar_battery_cutoff_notified = true;
+        ar_battery_event = 6;
+        if (ar_engine)
+            ar_engine->setDamagePowerScale(0.0f);
         return true;
     }
     if (faultId == "battery_jump")

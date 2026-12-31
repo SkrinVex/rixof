@@ -1328,13 +1328,18 @@ public:
     Ogre::Vector3              GetBrakeLeakPosition(int circuit = -1) const;
 
     // 12V Battery & Alternator system (cold-crank drain, lights-on drain, water short, front crash disconnect, alternator recharge)
+    // + EV traction battery thermal model (unlocked S+ sustained high-speed Joule heating, BMS derating & thermal cutoff)
     float                      ar_battery_charge = 1.0f;       // 0..1 state of charge
-    float                      ar_battery_health = 1.0f;       // 0..1 cell/terminal health (degraded by water short / front smash)
+    float                      ar_battery_health = 1.0f;       // 0..1 cell/terminal health (degraded by water short / front smash / extreme overheat)
+    float                      ar_battery_temp_c = 22.0f;      // EV pack / battery temperature (C)
     bool                       ar_battery_dead = false;        // true = cannot crank starter or power lights with engine off
+    bool                       ar_battery_thermal_cutoff = false; // EV BMS thermal cutoff (>=96C until cooled <=70C)
     bool                       ar_battery_jump_bypass = false; // allows jump-start even with crushed front bay
     bool                       ar_battery_low_notified = false;
     bool                       ar_battery_dead_notified = false;
-    uint8_t                    ar_battery_event = 0;           // 1=low, 2=dead, 3=water short, 4=jump-started
+    bool                       ar_battery_overheat_notified = false;
+    bool                       ar_battery_cutoff_notified = false;
+    uint8_t                    ar_battery_event = 0;           // 1=low, 2=dead, 3=water short, 4=jump-started, 5=EV overheat, 6=EV BMS cutoff, 7=EV cooled
     void                       ResetBattery();
     void                       UpdateBattery(float dtUpdate);
     float                      GetBatteryVoltage() const;
