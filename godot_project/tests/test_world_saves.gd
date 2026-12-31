@@ -2,6 +2,13 @@ extends SceneTree
 
 var failures := 0
 
+## The wheelie button lives in the vehicle slot, the physics does not report it.
+func _stock_handling(sim) -> bool:
+	var stock := ConfiguratorUI.clean_handling({})
+	stock.erase("ev_wheelie")
+	return sim.get_vehicle_tuning().handling == stock
+
+
 func check(ok: bool, label: String) -> void:
 	print("PASS " if ok else "FAIL ", label)
 	if not ok:
@@ -66,13 +73,13 @@ func _run() -> void:
 		check(is_equal_approx(parsed.tuning.handling[key], setup[key]), "Slider to shared build " + key)
 	build.tuning.erase("handling")
 	garage.apply_to_active(garage.parse_share_text(garage.to_share_text(build)))
-	check(sim.get_vehicle_tuning().handling == ConfiguratorUI.clean_handling({}), "Legacy builds restore stock handling")
+	check(_stock_handling(sim), "Legacy builds restore stock handling")
 	garage.apply_to_active(parsed)
 	check(is_equal_approx(sim.get_vehicle_tuning().handling.rear_grip, 0.85), "Apply shared setup")
 	check(sim.get_telemetry_dict().physics_hz == 2000, "Full rate in telemetry")
 	game.apply_vehicle_custom_for(0, {"paint": [0.2, 0.3, 0.7, 1.0], "finish": 1})
 	check(game._spawn_additional_vehicle(trailer.x, trailer.y), "Spawn trailer")
-	check(sim.get_vehicle_tuning().handling == ConfiguratorUI.clean_handling({}), "Additional vehicle keeps stock handling")
+	check(_stock_handling(sim), "Additional vehicle keeps stock handling")
 	if official:
 		var hitch := {}
 		var pin := {}

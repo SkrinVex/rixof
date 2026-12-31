@@ -71,7 +71,7 @@ func _test_lava() -> void:
 	root.add_child(sim)
 	var h := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	sim.load_custom_terrain(4096.0, 100.0, 4096.0, Vector3(1235.0, 0.0, 465.0), -9.81, 2, 2, h)
-	var lava_bytes := FileAccess.get_file_as_bytes("res://assets/terrains/caldera_island/meshes/lavariver.rormesh")
+	var lava_bytes: PackedByteArray = load("res://scripts/ModImporter.gd").read_bytes("res://assets/terrains/caldera_island/meshes/lavariver.rormesh")
 	check(lava_bytes.size() > 100, "Caldera lavariver.rormesh loaded (%d bytes)" % lava_bytes.size())
 	# Place Caldera lava lake (y ~ 93.0) shifted down by -91.2 so lava surface is at y ~ 1.8m above flat bedrock y = 0.0
 	sim.add_terrain_collision_mesh(lava_bytes, Vector3(0.0, -91.2, 0.0), Vector3.ZERO, Vector3.ONE, true, "lava")

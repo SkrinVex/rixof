@@ -33,7 +33,7 @@ func hold(key: int, substeps: int) -> void:
 
 func body() -> Array:
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
-		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("_carbody__primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body") or str(mi.name).contains("mtz_body")): return mi.mesh.surface_get_arrays(0)
+		if is_instance_valid(mi) and mi.mesh != null and (str(mi.name).contains("svcarbody") or str(mi.name).contains("_carbody_primary") or str(mi.name).contains("_carbody__primary") or str(mi.name).contains("k250_body_paint") or str(mi.name).contains("vt_body") or str(mi.name).contains("mtz_body") or str(mi.name).contains("n9_body__primary") or str(mi.name).contains("t10_body__primary")): return mi.mesh.surface_get_arrays(0)
 	return []
 
 ## Vertices of the lamps and the glass: they may move, but not change their shape.
@@ -41,7 +41,8 @@ func hard() -> Dictionary:
 	var out := {}
 	for mi in main.vehicle_slots[sim.get_active_vehicle_index()].flex_instances:
 		if not is_instance_valid(mi) or mi.mesh == null: continue
-		for word: String in ["mtz_lamps", "mtz_glass", "svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets", "lamp_glass", "headlight_reflector"]:
+		for word: String in ["mtz_lamps", "mtz_glass", "svhead", "svtail", "svwindows", "lampcovers", "taillight_lens", "windows", "cab_glass", "headlight_lens", "vt_buckets", "lamp_glass", "headlight_reflector",
+				"n9_body__headlight", "n9_body__tail", "n9_windshield", "t10_body__headlight", "t10_body__brake", "t10_windshield", "t10_body_glass"]:
 			if str(mi.name).contains(word): out[str(mi.name)] = mi.mesh.surface_get_arrays(0)
 	return out
 
@@ -97,6 +98,9 @@ func car(title: String) -> bool:
 	var parts := [["hood", 94, 24, 1, 2], ["boot", 114, 32, 3, 4]]
 	if title.begins_with("kurogane"):
 		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["hatch", 114, 12, 7, 8]]          # against the foot of its strut
+	if title.begins_with("vlt_"):
+		parts = [["hood", 99, 20, 1, 2], ["left door", 104, 18, 3, 4], ["right door", 109, 19, 5, 6], ["boot", 114, 12, 7, 8],
+			["left rear door", 131, 30, 9, 10], ["right rear door", 135, 31, 11, 12]]
 	var cabin := CABIN
 	if title.begins_with("kurogane_k250"):
 		cabin = CABIN_K250

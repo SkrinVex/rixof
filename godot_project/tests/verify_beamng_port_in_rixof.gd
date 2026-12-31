@@ -9,10 +9,15 @@ extends SceneTree
 #      - Verifies front crash breaks front lights while REAR hazards, taillights & brake lights STAY ALIVE!
 
 const MOD_ZIP := "/tmp/beamng_test_mods/ibishu_bx_rixof_mobile.zip"
-const OUT_DIR := "/home/komari/.agy-second/.gemini/antigravity-cli/brain/72b4fc8c-a3bd-4598-9f28-dd309694f259"
+const OUT_DIR := "user://"
 
 var _passed := 0
 var _failed := 0
+
+## Pictures for the eye; there are none without a display.
+func _shot(file: String) -> void:
+	if DisplayServer.get_name() != "headless":
+		root.get_texture().get_image().save_png(OUT_DIR.path_join(file))
 
 func _check(cond: bool, msg: String) -> void:
 	if cond:
@@ -86,7 +91,7 @@ func _run() -> void:
 	main.cam_orbit_yaw = 0.65
 	main.cam_orbit_pitch = 0.16
 	for _i in range(5): await process_frame
-	root.get_texture().get_image().save_png(OUT_DIR.path_join("verify_beamng_bx_lights_and_wheels.png"))
+	_shot("verify_beamng_bx_lights_and_wheels.png")
 	print("  Saved verify_beamng_bx_lights_and_wheels.png")
 	sim.set_blinker_mode(0)
 	sim.set_brake(0.0)
@@ -138,7 +143,7 @@ func _run() -> void:
 	main.cam_orbit_yaw = 2.25
 	main.cam_orbit_pitch = 0.22
 	for _i in range(5): await process_frame
-	root.get_texture().get_image().save_png(OUT_DIR.path_join("verify_beamng_bx_rixof_crashed.png"))
+	_shot("verify_beamng_bx_rixof_crashed.png")
 	print("  Saved verify_beamng_bx_rixof_crashed.png")
 
 	# 2. Kurogane F82 heavy frontal wall crash -> verify universal cracked glass + rear hazards/taillights ALIVE!
@@ -202,14 +207,14 @@ func _run() -> void:
 		main.cam_orbit_yaw = 2.35
 		main.cam_orbit_pitch = 0.24
 		for _i in range(5): await process_frame
-		root.get_texture().get_image().save_png(OUT_DIR.path_join("verify_f82_cracked_glass_fixed.png"))
+		_shot("verify_f82_cracked_glass_fixed.png")
 		print("  Saved verify_f82_cracked_glass_fixed.png")
 
 		# Shot B: Rear view proving rear hazards + taillights + brake lights are glowing bright!
 		main.cam_orbit_yaw = 0.15
 		main.cam_orbit_pitch = 0.20
 		for _i in range(5): await process_frame
-		root.get_texture().get_image().save_png(OUT_DIR.path_join("verify_f82_rear_hazards_after_front_crash.png"))
+		_shot("verify_f82_rear_hazards_after_front_crash.png")
 		print("  Saved verify_f82_rear_hazards_after_front_crash.png")
 
 	print("=== FINAL RESULT: %d passed, %d failed ===" % [_passed, _failed])

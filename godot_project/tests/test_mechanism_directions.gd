@@ -157,6 +157,8 @@ func _run() -> void:
 				sim.step_exact_substeps(1000) # let swinging tools / hooks settle between presses
 				# Arm: measured on the stick's own cylinder joints (a dangling grapple swings on its pin)
 				var secs := PRESS_SECONDS * (2.5 if str(cls.get("aspect", "")) == "rotation" else 1.0) # slews start slowly
+				if str(met[0]) in ["drive", "lateral"]:
+					secs = maxf(secs, 3.0) # tracks and blade shifts creep: in a short press the rocking machine hides them
 				var m: Dictionary = sim.measure_command_key(int(cells[which]["key"]), secs, str(cls.get("aspect", "")) == "reach")
 				sums[which] = float(sums[which]) + _value(m, cls, vtype) * 0.5
 			var d := float(sums["pos"]) - float(sums["neg"])
