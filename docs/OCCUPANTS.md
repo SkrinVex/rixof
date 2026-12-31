@@ -19,6 +19,7 @@ Available in Rixof 1.5.4 and later.
 - [Seats and tuning parts](#seats-and-tuning-parts)
 - [Examples](#examples)
 - [Character skins](#character-skins)
+- [Gear](#gear)
 
 ## Where the section goes
 
@@ -364,3 +365,33 @@ Requirements for the model:
 
 The skins of the driver and the passengers are stored for each vehicle. If a skin is removed, the crash dummy takes its
 place.
+
+Who is at the wheel and on foot is chosen in the main menu: **Character**. The driver and the passengers of one vehicle are
+changed in the game: round menu, **Dummies**.
+
+## Gear
+
+Available in Rixof 1.8 and newer. Everybody can be given a helmet, pads and other things: the player's character in the main menu, the people in the vehicle in
+the round menu (**Safety gear**). One thing goes on each place. Everything is fitted to any skin, also to your own.
+
+A thing takes away a part of the injury from a blow on the part of the body it covers. A light blow is softened as in the
+table, a very heavy one less, down to 0.6 of the number. The jerk of the belt and a hard stop are not softened by a helmet,
+only by the neck brace and a little by the body armour. Gear does not change how the body moves in a crash.
+
+| Thing | Takes from a blow |
+|---|---|
+| Full-face helmet | head 80%, neck 30% |
+| Open helmet | head 62%, neck 10% |
+| Bicycle helmet | head 48% |
+| Tanker helmet | head 38% |
+| Hard hat | head 35% |
+| Bucket, ushanka, traffic cone | head 20, 12, 6% |
+| Neck brace | neck 50%, from a jerk 55% |
+| Body armour | chest 60% (from a jerk 15%), pelvis 25%, elbows 35% |
+| Elbow pads | elbows 75% |
+| Gloves | hands 60% |
+| Knee pads | knees 75%, feet 40% |
+| Santa hat, sunglasses, hi-vis vest | just for looks |
+
+The injury report shows what was worn and what the same blows would have done without it. Gear is remembered for each vehicle,
+saved with the world and seen by other players.
